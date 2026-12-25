@@ -183,7 +183,7 @@ async function failedRun(
         bodyMd: opts.body ?? `@${opts.agent.handle} 해줘`,
         clientMsgId: `c-${uuid()}`,
       });
-  const run = insertRun(t.db, {
+  const run = await insertRun(t.db, {
     channelId: t.channel.id,
     conversationId: await channelConversation(t.db, t.channel.id),
     agentId: opts.agent.id,
@@ -194,7 +194,7 @@ async function failedRun(
     sessionKey: "k",
     createdAt: new Date(),
   });
-  updateRun(t.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
+  await updateRun(t.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
   return { run, notice: await retryNotice(t, run.id) };
 }
 
@@ -533,7 +533,7 @@ describe("components service — interact", () => {
       [{ position: 0, agentId: t.fin.id, runId: null, blockedReason: "run_limit" }],
     );
     await updateDelegation(t.db, m.id, { status: "failed", resultText: "[위임 결과] 맡긴 글: @fin 맡김" });
-    const wake = insertRun(t.db, {
+    const wake = await insertRun(t.db, {
       channelId: t.channel.id,
       conversationId,
       agentId: t.dev.id,
@@ -544,7 +544,7 @@ describe("components service — interact", () => {
       sessionKey: "k",
       createdAt: new Date(),
     });
-    updateRun(t.db, wake.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
+    await updateRun(t.db, wake.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
     const notice = await retryNotice(t, wake.id);
 
     await interact(t.deps, t.click(notice, "retry_run"));
@@ -618,9 +618,9 @@ describe("components service — interact", () => {
       sessionKey: "k",
       createdAt: new Date(),
     };
-    const done = insertRun(t.db, { ...base, triggerKind: "mention", triggerMessageId: uuid() });
-    const noTrigger = insertRun(t.db, { ...base, triggerKind: "interaction" });
-    updateRun(t.db, noTrigger.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
+    const done = await insertRun(t.db, { ...base, triggerKind: "mention", triggerMessageId: uuid() });
+    const noTrigger = await insertRun(t.db, { ...base, triggerKind: "interaction" });
+    await updateRun(t.db, noTrigger.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
     for (const runId of [done.id, noTrigger.id, uuid()]) {
       const notice = await retryNotice(t, runId);
       await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
@@ -855,7 +855,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
       clientMsgId: "t1",
       threadRootId: t.root.id,
     });
-    const run = insertRun(t.db, {
+    const run = await insertRun(t.db, {
       channelId: t.channel.id,
       conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
@@ -867,7 +867,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
       threadRootId: t.root.id,
       createdAt: new Date(),
     });
-    updateRun(t.db, run.id, { status: "error", error: { code: "PLUGIN_OUTDATED", message: "p" } });
+    await updateRun(t.db, run.id, { status: "error", error: { code: "PLUGIN_OUTDATED", message: "p" } });
     const notice = await createSystemMessage(t.db, t.bus, {
       conversationId: await channelConversation(t.db, t.channel.id),
       threadRootId: t.root.id,
@@ -929,7 +929,7 @@ describe("components service — 채널의 둘째 대화에 있는 카드", () =
         createdAt: new Date(),
       })
       .run();
-    const run = insertRun(t.db, {
+    const run = await insertRun(t.db, {
       channelId: t.channel.id,
       conversationId,
       agentId: t.dev.id,

@@ -112,7 +112,7 @@ describe("통합 — 세션 닫기", () => {
     await scenario.idle();
     expect(scenario.turns.map((t) => t.agentId)).toEqual(["dev"]);
     expect(log.states.some((s) => s.agentId === fin.id)).toBe(false);
-    expect(getRun(live.app.db, run.id)?.status).toBe("aborted");
+    expect((await getRun(live.app.db, run.id))?.status).toBe("aborted");
   });
 });
 
@@ -179,7 +179,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       "B 런 done",
     );
     // B 가 끝나는 동안 A 는 여전히 돈다 — 세션 큐가 따로다
-    expect(getRun(live.app.db, runA.id)?.status).toBe("streaming");
+    expect((await getRun(live.app.db, runA.id))?.status).toBe("streaming");
     expect(runB.id).not.toBe(runA.id);
 
     const [turnA, turnB] = scenario.turns;
@@ -394,7 +394,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
         .all(),
     ).toEqual([]);
     // 런은 그대로 돈다 — 거절은 그 정본만
-    expect(getRun(live.app.db, runA.id)?.status).toBe("streaming");
+    expect((await getRun(live.app.db, runA.id))?.status).toBe("streaming");
     // 세션 키의 대화로 오면 받는다(런 없는 정본 — 그 세션의 글)
     const ok = await live.plugin.sendOutbound({
       conversationId: a.id,
@@ -641,8 +641,8 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       ["fin others-channel-key runId", refused, 0],
     ]);
     // 두 런은 그대로 돈다 — 거절은 그 정본만. 자기 DM 세션으로 온 정본은 그 런에 붙는다
-    expect(getRun(live.app.db, dmRun.id)?.status).toBe("streaming");
-    expect(getRun(live.app.db, channelRun.id)?.status).toBe("streaming");
+    expect((await getRun(live.app.db, dmRun.id))?.status).toBe("streaming");
+    expect((await getRun(live.app.db, channelRun.id))?.status).toBe("streaming");
     await live.plugin.sendOutbound({
       outboundId: "dm-own",
       conversationId: inDm.id,
@@ -765,7 +765,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       ["dm→direct no-run", refused, 0],
     ]);
     for (const run of [directRun, channelRun, dmRun])
-      expect(getRun(live.app.db, run.id)?.status).toBe("streaming");
+      expect((await getRun(live.app.db, run.id))?.status).toBe("streaming");
     // 자기 그룹 DM 세션으로 온 정본은 그 런에 붙는다
     await live.plugin.sendOutbound({
       outboundId: "direct-own",

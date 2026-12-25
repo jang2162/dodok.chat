@@ -38,7 +38,7 @@ const hasOpenBackground = async (db: DbOrTx, runId: string) =>
  */
 export async function runSettled(db: DbOrTx, runId: string, hops = 0): Promise<boolean> {
   if (hops > MAX_HOPS) return true;
-  const run = getRun(db, runId);
+  const run = await getRun(db, runId);
   if (!run) return true;
   if (!isTerminal(run.status) || (await hasOpenBackground(db, run.id))) return false;
   for (const d of await delegationsOpenedByRun(db, run.id)) {

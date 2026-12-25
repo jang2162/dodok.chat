@@ -310,7 +310,7 @@ export async function archiveChannel(
     .get();
   const current = row ? rowToChannel(row) : await getChannel(db, id, workspaceId);
   if (!current) throw apiError("NOT_FOUND", "channel not found");
-  for (const run of deps.orchestrator.activeRuns(id).reverse()) await deps.orchestrator.abort(run.id);
+  for (const run of (await deps.orchestrator.activeRuns(id)).reverse()) await deps.orchestrator.abort(run.id);
   return current;
 }
 

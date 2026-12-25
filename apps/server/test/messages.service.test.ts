@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import { type Attachment, INTERACTIONS_MAX, Message, ROOT_RUNS_MAX } from "@dodok/shared";
 import { eq, inArray } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
@@ -707,7 +708,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
       bodyMd: "@dev 봐줘",
       clientMsgId: "r",
     });
-    const run = (
+    const run = async (
       agentId: string,
       triggerMessageId: string,
       extra: { parentRunId?: string; relayDepth?: number } = {},
@@ -731,7 +732,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("hydrateForClient 는 에이전트 메시지에 runRoot 를 붙인다", async () => {
     const { db, root, devId, run, say } = await chain();
-    const r = run(devId, root.id);
+    const r = await run(devId, root.id);
     const [m] = await hydrateForClient(db, [await say(devId, r.id, "o1")]);
     expect(m?.runRoot).toEqual({
       runId: r.id,
@@ -743,9 +744,9 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("릴레이 런의 메시지는 원래 루트와 부른 글을 싣는다", async () => {
     const { db, root, devId, finId, run, say } = await chain();
-    const a = run(devId, root.id);
+    const a = await run(devId, root.id);
     const m1 = await say(devId, a.id, "o1");
-    const b = run(finId, m1.id, { parentRunId: a.id, relayDepth: 1 });
+    const b = await run(finId, m1.id, { parentRunId: a.id, relayDepth: 1 });
     const m2 = await say(finId, b.id, "o2");
     const [h1, h2] = await hydrateForClient(db, [m1, m2]);
     expect(h1?.runRoot?.rootMessageId).toBe(root.id);
@@ -759,7 +760,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("run_error 시스템 메시지에도 붙는다", async () => {
     const { db, bus, conversationId, root, devId, run } = await chain();
-    const r = run(devId, root.id);
+    const r = await run(devId, root.id);
     const sys = await createSystemMessage(db, bus, {
       conversationId,
       kind: "run_error",
@@ -785,10 +786,10 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("사람 최상위 글에 rootRuns — 메시지 없이 중지된 런도 상태와 함께 런 id 순", async () => {
     const { db, root, devId, finId, run, say } = await chain();
-    const a = run(devId, root.id);
+    const a = await run(devId, root.id);
     const m1 = await say(devId, a.id, "o1");
-    const b = run(finId, root.id);
-    updateRun(db, b.id, { status: "aborted" });
+    const b = await run(finId, root.id);
+    await updateRun(db, b.id, { status: "aborted" });
     const [h, agent] = await hydrateForClient(db, [root, m1]);
     expect(h?.rootRuns).toEqual([
       { runId: a.id, agentId: devId, status: "queued", triggerMessageId: root.id },
@@ -799,10 +800,10 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("에이전트 글이 부른 런 둘이 그 에이전트 글의 rootRuns 에 실린다", async () => {
     const { db, root, devId, finId, run, say } = await chain();
-    const a = run(devId, root.id);
+    const a = await run(devId, root.id);
     const m1 = await say(devId, a.id, "o1");
-    const b = run(finId, m1.id, { parentRunId: a.id, relayDepth: 1 });
-    const c = run(devId, m1.id, { parentRunId: a.id, relayDepth: 1 });
+    const b = await run(finId, m1.id, { parentRunId: a.id, relayDepth: 1 });
+    const c = await run(devId, m1.id, { parentRunId: a.id, relayDepth: 1 });
     const [h, agent] = await hydrateForClient(db, [root, m1]);
     expect(h?.rootRuns?.map((r) => r.runId)).toEqual([a.id]);
     expect(agent?.rootRuns?.map((r) => r.runId)).toEqual([b.id, c.id]);
@@ -810,7 +811,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("trigger 없는 런은 root 글에 실린다", async () => {
     const { db, channelId, conversationId, root, devId } = await chain();
-    const r = insertRun(db, {
+    const r = await insertRun(db, {
       channelId,
       conversationId,
       agentId: devId,
@@ -840,7 +841,10 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
       bodyMd: "그냥 글",
       clientMsgId: "b",
     });
-    const made = Array.from({ length: ROOT_RUNS_MAX + 2 }, () => run(devId, root.id).id);
+    const made = await mapAsync(
+      Array.from({ length: ROOT_RUNS_MAX + 2 }),
+      async () => (await run(devId, root.id)).id,
+    );
     const [h, t, n] = await hydrateForClient(db, [root, reply, bare]);
     expect(t?.rootRuns).toBeUndefined();
     expect(n?.rootRuns).toBeUndefined();
@@ -859,7 +863,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
       bodyMd: "@dev 해",
       clientMsgId: "h",
     });
-    const run = (
+    const run = async (
       agentId: string,
       triggerKind: "mention" | "relay" | "gather",
       triggerMessageId: string,
@@ -876,7 +880,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
         sessionKey: `agent:${agentId}:dodok:channel:${conversationId}:${triggerKind}`,
         createdAt: new Date(),
       });
-    const ra = run(devId, "mention", human.id);
+    const ra = await run(devId, "mention", human.id);
     const m = await createAgentMessage(db, bus, {
       conversationId,
       agentId: devId,
@@ -884,7 +888,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
       externalId: "o-m",
       bodyMd: "@fin 맡김",
     });
-    const rf = run(fin.id, "relay", m.id, 1);
+    const rf = await run(fin.id, "relay", m.id, 1);
     const deadline = new Date("2026-12-02T05:00:00.000Z");
     await insertDelegation(
       db,
@@ -908,7 +912,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
 
   it("listMessages carries the delegation summary on the delegation message", async () => {
     const t = await delegated();
-    updateRun(t.db, t.ra.id, { status: "done", endedAt: new Date() });
+    await updateRun(t.db, t.ra.id, { status: "done", endedAt: new Date() });
     const page = async () => (await listMessages(t.db, t.channelId, { limit: 50 })).messages;
     const find = async (id: string) => (await page()).find((m) => m.id === id);
     expect((await find(t.m.id))?.delegation).toEqual({
@@ -918,8 +922,8 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
       deadline: t.deadline.toISOString(),
     });
     expect((await find(t.human.id))?.delegation).toBeUndefined();
-    updateRun(t.db, t.rf.id, { status: "done", endedAt: new Date() });
-    const wake = t.run(t.devId, "gather", t.m.id, 1);
+    await updateRun(t.db, t.rf.id, { status: "done", endedAt: new Date() });
+    const wake = await t.run(t.devId, "gather", t.m.id, 1);
     await updateDelegation(t.db, t.m.id, { status: "summarizing", timedOut: true, wakeRunId: wake.id });
     expect((await find(t.m.id))?.delegation).toEqual({
       status: "summarizing",
@@ -933,7 +937,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
 
   it("gather runs are marked on runRoot and rootRuns", async () => {
     const t = await delegated();
-    const wake = t.run(t.devId, "gather", t.m.id, 1);
+    const wake = await t.run(t.devId, "gather", t.m.id, 1);
     const reply = await createAgentMessage(t.db, t.bus, {
       conversationId: t.conversationId,
       agentId: t.devId,

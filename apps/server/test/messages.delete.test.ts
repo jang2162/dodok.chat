@@ -235,7 +235,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         externalId: `ext-${++n}`,
         components: { blocks: [{ type: "actions", items: [{ type: "button", id: "ok", label: "확인" }] }] },
       });
-      const run = insertRun(app.db, {
+      const run = await insertRun(app.db, {
         channelId: channel.id,
         conversationId,
         agentId: agent.id,
@@ -367,19 +367,21 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const agent = await newAgent();
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const m = await post(conversationId, mia.id, "둘 다 해 줘");
-    const queuedRun = () =>
-      insertRun(app.db, {
-        channelId: channel.id,
-        conversationId,
-        agentId: agent.id,
-        triggerKind: "mention",
-        triggerMessageId: m.id,
-        rootMessageId: m.id,
-        relayDepth: 0,
-        sessionKey: `k:${++n}`,
-        createdAt: new Date(),
-      }).id;
-    const ids = [queuedRun(), queuedRun()];
+    const queuedRun = async () =>
+      (
+        await insertRun(app.db, {
+          channelId: channel.id,
+          conversationId,
+          agentId: agent.id,
+          triggerKind: "mention",
+          triggerMessageId: m.id,
+          rootMessageId: m.id,
+          relayDepth: 0,
+          sessionKey: `k:${++n}`,
+          createdAt: new Date(),
+        })
+      ).id;
+    const ids = [await queuedRun(), await queuedRun()];
     const tried: string[] = [];
     const errors: object[] = [];
     const deleted = await deleteMessage(
@@ -519,7 +521,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const agent = await newAgent();
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const m = await post(conversationId, mia.id, "해 줘");
-    const run = (triggerMessageId: string | undefined) =>
+    const run = async (triggerMessageId: string | undefined) =>
       insertRun(app.db, {
         channelId: channel.id,
         conversationId,
@@ -531,16 +533,16 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         sessionKey: `k:${++n}`,
         createdAt: new Date(),
       });
-    const queued = run(m.id);
-    const running = run(m.id);
+    const queued = await run(m.id);
+    const running = await run(m.id);
     app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, running.id)).run();
     const other = await post(conversationId, mia.id, "다른 글");
-    const untouched = run(other.id);
+    const untouched = await run(other.id);
 
     expect((await del(m.id, mia.headers)).statusCode).toBe(200);
-    expect(getRun(app.db, queued.id)?.status).toBe("aborted");
-    expect(getRun(app.db, running.id)?.status).toBe("streaming");
-    expect(getRun(app.db, untouched.id)?.status).toBe("queued");
+    expect((await getRun(app.db, queued.id))?.status).toBe("aborted");
+    expect((await getRun(app.db, running.id))?.status).toBe("streaming");
+    expect((await getRun(app.db, untouched.id))?.status).toBe("queued");
   });
 
   it("지운 에이전트 답의 런 이벤트 — REST·wire 재생 모두 텍스트·추론 본문을 싣지 않는다(같은 런의 다른 글이 남아도)", async () => {
@@ -549,7 +551,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     await addMember(app.db, channel.id, { memberType: "user", memberId: bob.id }, app.logger);
     const trigger = await post(conversationId, mia.id, "알려 줘");
-    const r = insertRun(app.db, {
+    const r = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: agent.id,
@@ -562,33 +564,43 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     });
     const at = new Date();
     const lane = r.id; // OpenClaw 는 런 하나가 한 줄(messageId = runId)로 여러 글을 낸다 — 줄과 글이 1:1 이 아니다
-    appendRunEvent(app.db, r.id, { runId: r.id, type: "REASONING_MESSAGE_START", messageId: "think" }, at);
-    appendRunEvent(
+    await appendRunEvent(
+      app.db,
+      r.id,
+      { runId: r.id, type: "REASONING_MESSAGE_START", messageId: "think" },
+      at,
+    );
+    await appendRunEvent(
       app.db,
       r.id,
       { runId: r.id, type: "REASONING_MESSAGE_CONTENT", messageId: "think", delta: "비밀추론" },
       at,
     );
-    appendRunEvent(app.db, r.id, { runId: r.id, type: "REASONING_MESSAGE_END", messageId: "think" }, at);
-    appendRunEvent(
+    await appendRunEvent(
+      app.db,
+      r.id,
+      { runId: r.id, type: "REASONING_MESSAGE_END", messageId: "think" },
+      at,
+    );
+    await appendRunEvent(
       app.db,
       r.id,
       { runId: r.id, type: "TEXT_MESSAGE_START", messageId: lane, role: "assistant" },
       at,
     );
-    appendRunEvent(
+    await appendRunEvent(
       app.db,
       r.id,
       { runId: r.id, type: "TEXT_MESSAGE_CONTENT", messageId: lane, delta: "비밀스트림본문" },
       at,
     );
-    appendRunEvent(
+    await appendRunEvent(
       app.db,
       r.id,
       { runId: r.id, type: "TEXT_MESSAGE_REPLACE", messageId: lane, text: "비밀스트림본문 전체" },
       at,
     );
-    appendRunEvent(app.db, r.id, { runId: r.id, type: "TEXT_MESSAGE_END", messageId: lane }, at);
+    await appendRunEvent(app.db, r.id, { runId: r.id, type: "TEXT_MESSAGE_END", messageId: lane }, at);
     const secret = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
@@ -642,7 +654,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     expect((await del(root.id, mia.headers)).statusCode).toBe(200);
     const link = `${ORIGIN}${messageLinkPath({ channelId: channel.id, conversationId, messageId: replyMsg.id })}`;
     const trigger = await post(conversationId, mia.id, `이거 봐 ${link}`);
-    const r = insertRun(app.db, {
+    const r = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: agent.id,
@@ -666,7 +678,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const target = await post(conversationId, mia.id, "링크될 글");
     const link = `${ORIGIN}${messageLinkPath({ channelId: channel.id, conversationId, messageId: target.id })}`;
     const trigger = await post(conversationId, mia.id, `이거 봐 ${link}`);
-    const r = insertRun(app.db, {
+    const r = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: agent.id,

@@ -2,6 +2,7 @@
  * OpenClaw 에이전트를 Gateway 별로 찾고·등록하고·옮긴다(멀티 Gateway 스펙 「에이전트 API」·「오류 처리」 절, Review Focus 4). 같은 id(`main`)도 Gateway 가
  * 다르면 둘 다 등록되고, 지운 Gateway 의 에이전트는 남아 다른 Gateway 로 옮긴 뒤 「다시 실행」이 통한다.
  */
+import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { Agent, ConnectionId } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
@@ -189,11 +190,13 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
       });
       await s.app.services.router.routeMessage(message);
     };
-    const runs = () =>
-      s.app.db.$client
-        .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-        .all(channel.id)
-        .map((r) => getRun(s.app.db, (r as { id: string }).id));
+    const runs = async () =>
+      mapAsync(
+        s.app.db.$client
+          .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
+          .all(channel.id),
+        async (r) => getRun(s.app.db, (r as { id: string }).id),
+      );
     const move = (gatewayId: string, h = s.headers) =>
       s.inject("PUT", `/api/v1/agents/${main.id}/gateway`, { gatewayId }, h);
     return { ...s, main, channel, say, runs, move };
@@ -207,8 +210,8 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     expect(listed.find((a) => a.id === main.id)?.gateway).toBeNull();
 
     await say("@main-office 안녕");
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("error"));
-    const failed = runs()[0];
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("error"));
+    const failed = (await runs())[0];
     expect(failed?.error?.code).toBe("ADAPTER_UNAVAILABLE");
     const [card] = await runErrorMessages(app.db, channel.id, failed?.id ?? "");
     expect(card).toBeDefined();
@@ -225,7 +228,7 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
       userId: app.ownerUserId,
     });
     await vi.waitFor(() => expect(adapter.calls.connections.send.at(-1)).toBe(HOME_ID));
-    const retried = runs()[1];
+    const retried = (await runs())[1];
     expect(retried?.parentRunId).toBe(failed?.id);
     expect(retried?.status).not.toBe("error");
   });

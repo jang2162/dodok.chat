@@ -78,16 +78,16 @@ export type AgentRouteContext = {
  * 러너 상한까지) — 러너가 끊겨 있으면 건너뛴다(런에서 러너가 거절한다 — 러너 일반화 계획 Task 4). null(「기본」)·끄기는 늘 상한
  * 안이다. OpenClaw 에이전트의 러너 필드는 서비스(updateAgent)가 VALIDATION 으로 막는다
  */
-function assertRunnerPatchWithinCeiling(
+async function assertRunnerPatchWithinCeiling(
   ctx: AgentRouteContext,
   id: string,
   patch: UpdateAgentBody,
   workspaceId: string,
-): void {
+): Promise<void> {
   const permissionMode = patch.sessionDefaults?.permissionMode ?? undefined;
   const allowOutsideWorkdir = patch.allowOutsideWorkdir === true ? true : undefined;
   if (permissionMode === undefined && allowOutsideWorkdir === undefined) return;
-  const placement = runnerPlacement(ctx.db, id, workspaceId);
+  const placement = await runnerPlacement(ctx.db, id, workspaceId);
   if (placement?.provider !== "runner" || placement.runnerTokenId === null || placement.program === null)
     return;
   const live = runnerLiveOf(ctx.runners, placement.runnerTokenId);
@@ -133,7 +133,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const user = sessionUser(request);
       const owners = connectionOwners(ctx.db, user.workspaceId);
       return {
-        agents: listAgents(ctx.db, user.workspaceId).map((agent) =>
+        agents: (await listAgents(ctx.db, user.workspaceId)).map((agent) =>
           agentForRole(agent, user.role, isOwner(ownerOfAgent(agent, owners), user.id)),
         ),
       };
@@ -180,12 +180,12 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const { id } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
       // 본문보다 먼저 404 — 옛 순서 그대로(patchAgentAndNotify 도 다시 본다)
-      const current = getAgent(ctx.db, id, user.workspaceId);
+      const current = await getAgent(ctx.db, id, user.workspaceId);
       if (!current) throw apiError("NOT_FOUND", "agent not found");
       authorizeAgentPatch(agentActor(ctx.db, user.workspaceId, id, user));
       const patch = parseBody(UpdateAgentBody, request.body);
       if (current.provider === "runner") assertNoFixedRunnerFields(request.body);
-      assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
+      await assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
       return { agent: await patchAgentAndNotify(ctx, id, patch, sessionUser(request).workspaceId) };
     }),
   );
@@ -213,7 +213,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const { id } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
       authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
-      const { agent, autoRespondOffChannelIds } = restoreAgent(ctx.db, id, user.workspaceId);
+      const { agent, autoRespondOffChannelIds } = await restoreAgent(ctx.db, id, user.workspaceId);
       await changed();
       for (const channelId of autoRespondOffChannelIds)
         await ctx.bus.emit("channel.member.changed", {
@@ -234,7 +234,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
-      if (!getAgent(ctx.db, id, user.workspaceId)) throw apiError("NOT_FOUND", "agent not found");
+      if (!(await getAgent(ctx.db, id, user.workspaceId))) throw apiError("NOT_FOUND", "agent not found");
       authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
       await hideAgent(ctx.db, id, user.workspaceId);
       await changed();
@@ -252,7 +252,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const owners = connectionOwners(ctx.db, user.workspaceId);
       const ids = roleAtLeast(user.role, "admin")
         ? undefined
-        : listAgents(ctx.db, user.workspaceId)
+        : (await listAgents(ctx.db, user.workspaceId))
             .filter((agent) => isOwner(ownerOfAgent(agent, owners), user.id))
             .map((agent) => agent.id);
       const hidden = await hideArchivedAgents(ctx.db, user.workspaceId, ids);
@@ -275,7 +275,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const { workspaceId, id: userId, role } = sessionUser(request);
       // 원래 곳 — OpenClaw 에이전트면 그 Gateway 의 주인(연결이 비었으면 없음). 러너 에이전트는 서비스가 막는다
       const from =
-        getAgent(ctx.db, id, workspaceId)?.provider === "openclaw"
+        (await getAgent(ctx.db, id, workspaceId))?.provider === "openclaw"
           ? agentConnectionOwner(ctx.db, workspaceId, id)
           : null;
       const ownsBoth = isOwner(from, userId) && isOwner(gatewayOwner(ctx.db, workspaceId, gatewayId), userId);

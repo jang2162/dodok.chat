@@ -401,9 +401,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             logger: logger.child({ mod: "adapter" }),
             onCanonical: (message, connectionId) =>
               orchestrator.onCanonical(message, "openclaw", connectionId),
-            onControlCall: (connectionId, call, peer) =>
+            onControlCall: async (connectionId, call, peer) =>
               controlCall(
-                principalForBridge(db, connectionId, call.sessionKey, call.runId, peer.outOfScope),
+                await principalForBridge(db, connectionId, call.sessionKey, call.runId, peer.outOfScope),
                 call,
               ),
             sessionKeysToRecover: (connectionId) =>
@@ -441,8 +441,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
           return { messageId };
         },
         tokenCount: () => runnerTokenCount,
-        onControlCall: (connectionId, call, peer) =>
-          controlCall(principalForRunner(db, connectionId, call.runId, peer.outOfScope), call),
+        onControlCall: async (connectionId, call, peer) =>
+          controlCall(await principalForRunner(db, connectionId, call.runId, peer.outOfScope), call),
         // 백그라운드 작업(백그라운드 작업 스펙 5.5) — 둘 다 있어야 어댑터가 hello 결과에 backgroundTasks 를 알린다
         onFollowup: (connectionId, req) => background.onFollowup(connectionId, req),
         onTasks: (connectionId, update) => background.onTasks(connectionId, update),

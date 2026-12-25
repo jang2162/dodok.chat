@@ -140,7 +140,7 @@ export function createDelegationService(deps: {
 
   /** 그 런 아래(구성원·중첩 정리 런)의 가장 깊은 relayDepth */
   const deepest = async (runId: string, hops = 0): Promise<number> => {
-    const run = getRun(db, runId);
+    const run = await getRun(db, runId);
     if (!run) return 0;
     let depth = run.relayDepth;
     if (hops > MAX_HOPS) return depth;
@@ -155,7 +155,7 @@ export function createDelegationService(deps: {
 
   /** 스펙 「깨우기」 — 위임 한 번 = 릴레이 한 턴. 아래 런이 하나도 없으면(전부 막힘) 위임자 런 + 1 */
   const wakeDepth = async (d: Delegation): Promise<number> => {
-    let depth = (getRun(db, d.delegatorRunId)?.relayDepth ?? 0) + 1;
+    let depth = ((await getRun(db, d.delegatorRunId))?.relayDepth ?? 0) + 1;
     for (const m of await listMembers(db, d.id)) {
       if (m.runId) depth = Math.max(depth, await deepest(m.runId));
     }
@@ -167,7 +167,7 @@ export function createDelegationService(deps: {
     if (hops > MAX_HOPS) return run;
     const woken = (await delegationsOpenedByRun(db, run.id)).filter((d) => d.wakeRunId !== null);
     const last = woken.at(-1);
-    const wake = last?.wakeRunId ? getRun(db, last.wakeRunId) : undefined;
+    const wake = last?.wakeRunId ? await getRun(db, last.wakeRunId) : undefined;
     return wake ? await finalRunOf(wake, hops + 1) : run;
   };
 
@@ -196,7 +196,7 @@ export function createDelegationService(deps: {
   };
 
   const resultOf = async (m: DelegationMember, maxRelayTurns: number): Promise<ResultMember> => {
-    const handle = getAgent(db, m.agentId)?.handle ?? m.agentId;
+    const handle = (await getAgent(db, m.agentId))?.handle ?? m.agentId;
     if (m.subsessionId !== null) return subsessionResultOf(handle, m.subsessionId);
     if (m.runId === null) {
       const reason =
@@ -205,7 +205,7 @@ export function createDelegationService(deps: {
           : (BLOCKED_TEXT[m.blockedReason ?? ""] ?? m.blockedReason ?? undefined);
       return { handle, state: "blocked", ...(reason ? { reason } : {}) };
     }
-    const run = getRun(db, m.runId);
+    const run = await getRun(db, m.runId);
     if (!run) return { handle, state: "error", reason: "런을 찾을 수 없음" };
     if (!(await runSettled(run.id))) {
       return {
@@ -260,9 +260,9 @@ export function createDelegationService(deps: {
    */
   const stopQueuedWake = async (d: Delegation): Promise<boolean> => {
     if (d.status !== "summarizing" || !d.wakeRunId) return false;
-    if (getRun(db, d.delegatorRunId)?.status !== "aborted") return false;
+    if ((await getRun(db, d.delegatorRunId))?.status !== "aborted") return false;
     const wakeRunId = d.wakeRunId;
-    if (getRun(db, wakeRunId)?.status !== "queued") return false;
+    if ((await getRun(db, wakeRunId))?.status !== "queued") return false;
     await close(d.id, { status: "stopped" });
     db.detached(() => deps.abortRun(wakeRunId)).catch((err: unknown) => {
       logger.error({ err, delegationId: d.id, runId: wakeRunId }, "delegation wake abort failed");
@@ -281,7 +281,7 @@ export function createDelegationService(deps: {
   };
 
   const enqueueWake = async (d: Delegation, text: string) => {
-    const delegator = getRun(db, d.delegatorRunId);
+    const delegator = await getRun(db, d.delegatorRunId);
     const plan: RunPlan & { channelId: string; conversationId: string } = {
       agentId: d.delegatorAgentId,
       triggerKind: "gather",
@@ -293,7 +293,7 @@ export function createDelegationService(deps: {
     };
     const trigger: GatherTrigger = {
       gather: { delegationId: d.id, messageId: d.id, text },
-      requestedBy: getRunRequestedBy(db, d.delegatorRunId),
+      requestedBy: await getRunRequestedBy(db, d.delegatorRunId),
     };
     let run: Run | null = null;
     try {
@@ -355,7 +355,7 @@ export function createDelegationService(deps: {
 
   const wake = async (d: Delegation, timedOut: boolean) => {
     if (await stopIfConversationClosed(d, timedOut)) return;
-    const agent = getAgent(db, d.delegatorAgentId);
+    const agent = await getAgent(db, d.delegatorAgentId);
     const { policy, archived } = await policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
       await close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
@@ -381,7 +381,7 @@ export function createDelegationService(deps: {
 
   /** gathering 위임 하나를 잰다 — 상태가 바뀌었으면 true */
   const evaluateGathering = async (d: Delegation): Promise<boolean> => {
-    if (getRun(db, d.delegatorRunId)?.status === "aborted") {
+    if ((await getRun(db, d.delegatorRunId))?.status === "aborted") {
       await close(d.id, { status: "stopped" });
       return true;
     }
@@ -403,7 +403,7 @@ export function createDelegationService(deps: {
   async function evaluateConversation(conversationId: string) {
     for (const d of await listOpenDelegations(db, { conversationId })) {
       if (d.status !== "summarizing" || !d.wakeRunId) continue;
-      const wakeRun = getRun(db, d.wakeRunId);
+      const wakeRun = await getRun(db, d.wakeRunId);
       if (wakeRun && isTerminal(wakeRun.status)) {
         await close(d.id, { status: wakeRun.status === "done" ? "done" : "failed" });
       }
@@ -422,7 +422,7 @@ export function createDelegationService(deps: {
    * 모으는 중 위임에서 그 에이전트가 루프 보호(max_turns·repeat)로 막힌 칸을 갈아 끼운다. 여럿이면 가장 늦은 위임. 끼웠으면 true
    */
   const fillBlockedSlot = async (runId: string): Promise<boolean> => {
-    const run = getRun(db, runId);
+    const run = await getRun(db, runId);
     if (run?.triggerKind !== "continue" || run.triggerInteractionId === undefined) return false;
     const cardId = (
       await db
@@ -531,7 +531,7 @@ export function createDelegationService(deps: {
       await guarded("delegation gather now failed", async () => {
         const d = await getDelegation(db, delegationId);
         if (d?.status !== "gathering") return;
-        if (getRun(db, d.delegatorRunId)?.status === "aborted") {
+        if ((await getRun(db, d.delegatorRunId))?.status === "aborted") {
           await close(d.id, { status: "stopped" });
           return;
         }
@@ -545,7 +545,7 @@ export function createDelegationService(deps: {
       await close(d.id, { status: "stopped" });
       const wakeRunId = d.wakeRunId;
       if (wakeRunId === null) return;
-      const wakeRun = getRun(db, wakeRunId);
+      const wakeRun = await getRun(db, wakeRunId);
       if (!wakeRun || isTerminal(wakeRun.status)) return;
       db.detached(() => deps.abortRun(wakeRunId)).catch((err: unknown) => {
         logger.error({ err, delegationId: d.id, runId: wakeRunId }, "delegation wake abort failed");
@@ -565,7 +565,7 @@ export function createDelegationService(deps: {
         }
         const woken = await delegationByWakeRun(db, id);
         if (woken) queue.push(woken.delegatorRunId);
-        const run = id === sourceRun.id ? sourceRun : getRun(db, id);
+        const run = id === sourceRun.id ? sourceRun : await getRun(db, id);
         if (run?.backgroundOriginRunId) queue.push(run.backgroundOriginRunId);
         if (run?.parentRunId) queue.push(run.parentRunId);
       }

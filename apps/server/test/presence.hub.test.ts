@@ -161,7 +161,7 @@ describe("openRunAgentIds", () => {
   it("끝나지 않은 런의 에이전트만", async () => {
     const db = newTestDb();
     const seed = await seedChannelWithAgent(db);
-    const run = insertRun(db, {
+    const run = await insertRun(db, {
       channelId: seed.channelId,
       conversationId: seed.conversationId,
       agentId: seed.agentId,
@@ -172,7 +172,7 @@ describe("openRunAgentIds", () => {
       createdAt: new Date(),
     });
     expect(await openRunAgentIds(db)).toEqual(new Set([seed.agentId]));
-    updateRun(db, run.id, { status: "done", endedAt: new Date() });
+    await updateRun(db, run.id, { status: "done", endedAt: new Date() });
     expect(await openRunAgentIds(db)).toEqual(new Set());
   });
 });

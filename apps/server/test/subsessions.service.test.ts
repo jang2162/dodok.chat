@@ -93,20 +93,23 @@ async function boot() {
     attention.push({ conversationId: conversation.id, userIds }),
   );
   const byId = new Map([dev, fin, ops].map((a) => [a.id, a]));
-  const runsOf = (agent: Agent, conversationId?: string): Run[] =>
-    db
-      .select({ id: runsTable.id })
-      .from(runsTable)
-      .where(
-        and(
-          eq(runsTable.agentId, agent.id),
-          conversationId === undefined ? undefined : eq(runsTable.conversationId, conversationId),
-        ),
-      )
-      .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
-      .all()
-      .map((r) => getRun(db, r.id) as Run);
-  const latest = (agent: Agent, conversationId?: string) => runsOf(agent, conversationId).at(-1) as Run;
+  const runsOf = async (agent: Agent, conversationId?: string): Promise<Run[]> =>
+    mapAsync(
+      await db
+        .select({ id: runsTable.id })
+        .from(runsTable)
+        .where(
+          and(
+            eq(runsTable.agentId, agent.id),
+            conversationId === undefined ? undefined : eq(runsTable.conversationId, conversationId),
+          ),
+        )
+        .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
+        .all(),
+      async (r) => (await getRun(db, r.id)) as Run,
+    );
+  const latest = async (agent: Agent, conversationId?: string) =>
+    (await runsOf(agent, conversationId)).at(-1) as Run;
   const settle = async () => {
     for (let i = 0; i < 30; i++) await Promise.resolve();
     await new Promise((r) => setTimeout(r, 0));
@@ -275,19 +278,19 @@ describe("openByAgent", () => {
       [t.fin, finSub],
       [t.ops, opsSub],
     ] as const) {
-      const runs = t.runsOf(agent, sub?.id);
+      const runs = await t.runsOf(agent, sub?.id);
       expect(runs).toHaveLength(1);
       const brief = await getMessage(t.db, runs[0]?.rootMessageId ?? "");
       expect(brief).toMatchObject({ conversationId: sub?.id, authorType: "agent", authorId: t.dev.id });
       expect(brief?.runId).toBeUndefined();
       expect(brief?.mentions.agents).toEqual([agent.id]);
       expect(runs[0]).toMatchObject({ relayDepth: 0, triggerKind: "mention" });
-      expect(getRunRequestedBy(t.db, runs[0]?.id ?? "")).toBe(t.userId);
+      expect(await getRunRequestedBy(t.db, runs[0]?.id ?? "")).toBe(t.userId);
       expect(parseDodokSessionKey(runs[0]?.sessionKey ?? "")?.conversationId).toBe(sub?.id);
     }
     // 본 세션에는 런이 더 서지 않는다(브리프는 라우터를 거치지 않는다)
-    expect(t.runsOf(t.fin, t.main)).toHaveLength(0);
-    expect(t.runsOf(t.ops, t.main)).toHaveLength(0);
+    expect(await t.runsOf(t.fin, t.main)).toHaveLength(0);
+    expect(await t.runsOf(t.ops, t.main)).toHaveLength(0);
 
     // 모아 받기 위임 — 구성원은 서브세션 둘 + 막힌 칸 하나
     const members = await listMembers(t.db, result.anchorMessageId);
@@ -335,7 +338,7 @@ describe("openByAgent", () => {
     });
     const sub = opened.subsessions[0]?.conversationId as string;
     const level2 = await t.services.subsessions.openByAgent({
-      run: t.latest(t.fin, sub),
+      run: await t.latest(t.fin, sub),
       targets: [{ handle: "ops", brief: "더 나눠서" }],
     });
     const grand = level2.subsessions[0]?.conversationId as string;
@@ -344,13 +347,13 @@ describe("openByAgent", () => {
     expect(
       await codeOf(
         t.services.subsessions.openByAgent({
-          run: t.latest(t.ops, grand),
+          run: await t.latest(t.ops, grand),
           targets: [{ handle: "dev", brief: "셋째 단" }],
         }),
       ),
     ).toBe("VALIDATION");
 
-    const unattended = insertRun(t.db, {
+    const unattended = await insertRun(t.db, {
       channelId: t.channel.id,
       conversationId: t.main,
       agentId: t.dev.id,
@@ -379,12 +382,12 @@ describe("openByAgent", () => {
       .where(eq(channels.id, t.channel.id))
       .run();
     // 위임자가 깨어난 깊이를 흉내 낸다 — 정리 런은 위임자 런 깊이 + 1 이다
-    const atDepth = (relayDepth: number) => {
-      t.db.update(runsTable).set({ relayDepth }).where(eq(runsTable.id, ra.id)).run();
-      return getRun(t.db, ra.id) as Run;
+    const atDepth = async (relayDepth: number) => {
+      await t.db.update(runsTable).set({ relayDepth }).where(eq(runsTable.id, ra.id)).run();
+      return (await getRun(t.db, ra.id)) as Run;
     };
     const err = await t.services.subsessions
-      .openByAgent({ run: atDepth(2), targets: [{ handle: "fin", brief: "봐 줘" }] })
+      .openByAgent({ run: await atDepth(2), targets: [{ handle: "fin", brief: "봐 줘" }] })
       .then(
         () => undefined,
         (e: unknown) => e,
@@ -394,15 +397,15 @@ describe("openByAgent", () => {
       code: "CONFLICT",
       message: "릴레이 턴 한도 — 이 런에서는 서브세션을 더 열 수 없습니다",
     });
-    expect(t.runsOf(t.fin)).toHaveLength(0);
+    expect(await t.runsOf(t.fin)).toHaveLength(0);
 
     const opened = await t.services.subsessions.openByAgent({
-      run: atDepth(1),
+      run: await atDepth(1),
       targets: [{ handle: "fin", brief: "봐 줘" }],
     });
     expect(opened.subsessions).toHaveLength(1);
     // 서브세션 안의 브리프 런은 깊이 0 부터 다시 센다
-    expect(t.latest(t.fin, opened.subsessions[0]?.conversationId).relayDepth).toBe(0);
+    expect((await t.latest(t.fin, opened.subsessions[0]?.conversationId)).relayDepth).toBe(0);
   });
 
   it("a brief run blocked by the gate leaves the subsession open and needing attention right away", async () => {
@@ -419,7 +422,7 @@ describe("openByAgent", () => {
     expect(result.blocked).toEqual([
       { agentId: t.fin.id, handle: "fin", reason: "run_limit", conversationId: sub },
     ]);
-    expect(t.runsOf(t.fin)).toHaveLength(0);
+    expect(await t.runsOf(t.fin)).toHaveLength(0);
     expect((await t.conv(sub)).subsession?.state).toBe("needs_attention");
     expect(t.attention).toEqual([{ conversationId: sub, userIds: [t.userId] }]);
     // 그 서브세션은 위임의 구성원이다 — 사람이 닫거나 정리할 때까지 기다린다
@@ -449,7 +452,7 @@ describe("openByAgent", () => {
     ).toHaveLength(0);
     // 나머지 둘은 브리프 런이 섰다
     for (const s of result.subsessions)
-      expect(t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
+      expect(await t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
     // 위임은 열린다 — 서브세션 칸 둘 + 막힌 칸 하나
     const [finSub, opsSub] = result.subsessions.map((s) => s.conversationId);
     expect(
@@ -488,9 +491,9 @@ describe("openByAgent", () => {
     expect(result.blocked).toEqual([
       { agentId: qa.id, handle: "qa", reason: "open_failed", conversationId: qaSub },
     ]);
-    expect(t.runsOf(qa)).toHaveLength(0);
-    expect(t.runsOf(t.fin, finSub)).toHaveLength(1);
-    expect(t.runsOf(t.ops, opsSub)).toHaveLength(1);
+    expect(await t.runsOf(qa)).toHaveLength(0);
+    expect(await t.runsOf(t.fin, finSub)).toHaveLength(1);
+    expect(await t.runsOf(t.ops, opsSub)).toHaveLength(1);
     // 위임은 열린다 — 서브세션 칸 셋(qa 의 서브세션도 구성원이다)
     expect(
       (await listMembers(t.db, result.anchorMessageId)).map((m) => [m.subsessionId, m.blockedReason]),
@@ -517,7 +520,7 @@ describe("closing", () => {
     });
     await t.finish(ra);
     const sub = opened.subsessions[0]?.conversationId as string;
-    const rb = t.latest(t.fin, sub);
+    const rb = await t.latest(t.fin, sub);
     await t.services.orchestrator.signal(rb.id, { kind: "gateway_started" });
 
     expect(await t.services.subsessions.reserveCloseByRun({ run: rb, result: "oxc 는 그대로 둔다" })).toEqual(
@@ -532,7 +535,7 @@ describe("closing", () => {
 
     // 그 사이 사람 글은 받되 새 런은 서지 않는다
     await t.human(sub, "@fin 하나 더 봐 줘");
-    expect(t.runsOf(t.fin, sub)).toHaveLength(1);
+    expect(await t.runsOf(t.fin, sub)).toHaveLength(1);
     expect(t.systemTexts(sub)).toContain(CLOSING_NOTICE);
 
     // 같은 런의 마지막 답이 저장되고, 런이 끝난 뒤에 닫힌다
@@ -547,7 +550,7 @@ describe("closing", () => {
     expect(closed.closedAt).toBeDefined();
     expect(closed.subsession).toMatchObject({ state: "closed", resultText: "oxc 는 그대로 둔다" });
     // 위임의 유일한 구성원이 닫혔다 — 위임자가 본 세션에서 한 번 깨어난다
-    const devRuns = t.runsOf(t.dev, t.main);
+    const devRuns = await t.runsOf(t.dev, t.main);
     expect(devRuns.map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
     expect(t.adapter.calls.send.find((d) => d.runId === devRuns[1]?.id)?.message.text).toContain(
       "oxc 는 그대로 둔다",
@@ -583,17 +586,17 @@ describe("closing", () => {
     });
     const sub = opened.subsessions[0]?.conversationId as string;
     expect((await t.conv(sub)).subsession?.state).toBe("open");
-    const rb = t.latest(t.fin, sub);
+    const rb = await t.latest(t.fin, sub);
     await t.reply(rb, "질문이 있어요 — 이 절은 바꿈으로 둘까요?");
     expect((await t.conv(sub)).subsession?.state).toBe("needs_attention");
     expect(t.attention).toEqual([{ conversationId: sub, userIds: [t.userId] }]);
     // 같은 종료가 다시 와도 다시 알리지 않는다
-    await t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
+    await t.services.subsessions.onRunState(toRunState((await getRun(t.db, rb.id)) as Run));
     expect(t.attention).toHaveLength(1);
     // 사람이 답해 새 런이 서면 벗어나고, 그 런이 또 닫지 않고 끝나면 다시 알린다
     await t.human(sub, "@fin 바꿈으로 둬");
     expect((await t.conv(sub)).subsession?.state).toBe("open");
-    await t.reply(t.latest(t.fin, sub), "알겠어요");
+    await t.reply(await t.latest(t.fin, sub), "알겠어요");
     expect(t.attention).toHaveLength(2);
     expect(t.attention[1]).toEqual({ conversationId: sub, userIds: [t.userId] });
   });
@@ -606,7 +609,7 @@ describe("closing", () => {
       targets: [{ handle: "fin", brief: "봐 줘" }],
     });
     const sub = opened.subsessions[0]?.conversationId as string;
-    const rb = t.latest(t.fin, sub);
+    const rb = await t.latest(t.fin, sub);
     await t.reply(rb, "질문이 있어요");
     expect(t.attention).toHaveLength(1);
     const deps = {
@@ -625,11 +628,11 @@ describe("closing", () => {
         .get()?.at;
     expect(notified()).toBeNull();
     // 다시 연 뒤 런 없이 끝남을 다시 재도(늦게 온 종료) 알림이 간다 — 앞 알림 표시가 막지 않는다
-    await t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
+    await t.services.subsessions.onRunState(toRunState((await getRun(t.db, rb.id)) as Run));
     expect(t.attention).toHaveLength(2);
     // 새 런이 서고 닫지 않고 끝나면 또 알린다
     await t.human(sub, "@fin 다시 봐 줘");
-    await t.reply(t.latest(t.fin, sub), "봤어요");
+    await t.reply(await t.latest(t.fin, sub), "봤어요");
     expect(t.attention).toHaveLength(3);
   });
 
@@ -643,7 +646,7 @@ describe("closing", () => {
     await t.reply(ra, "맡겼어요");
     const sub = opened.subsessions[0]?.conversationId as string;
     const nested = await t.services.subsessions.openByAgent({
-      run: t.latest(t.fin, sub),
+      run: await t.latest(t.fin, sub),
       targets: [{ handle: "ops", brief: "셋" }],
     });
     const grand = nested.subsessions[0]?.conversationId as string;
@@ -720,11 +723,11 @@ describe("closing", () => {
     });
     // 위임자 런이 정말 끝나야 한다 — 돌던 채면 부모 닫기가 그 런을 멈춰 위임이 그 길로 stopped 가 된다(연쇄의 위임 닫기를 재지 못한다)
     await t.reply(ra, "맡겼어요");
-    expect(getRun(t.db, ra.id)?.status).toBe("done");
+    expect((await getRun(t.db, ra.id))?.status).toBe("done");
     const [finSub, opsSub] = opened.subsessions.map((s) => s.conversationId) as [string, string];
     // 손자 — fin 이 자기 서브세션 안에서 다시 연다
     const nested = await t.services.subsessions.openByAgent({
-      run: t.latest(t.fin, finSub),
+      run: await t.latest(t.fin, finSub),
       targets: [{ handle: "ops", brief: "셋" }],
     });
     const grand = nested.subsessions[0]?.conversationId as string;
@@ -761,8 +764,8 @@ describe("closing", () => {
     // 위임은 깨우지 않고 닫는다 — 위임자 정리 런이 없다
     expect((await getDelegation(t.db, opened.anchorMessageId))?.status).toBe("stopped");
     expect((await getDelegation(t.db, nested.anchorMessageId))?.status).toBe("stopped");
-    expect(t.runsOf(t.dev).map((r) => r.triggerKind)).toEqual(["mention"]);
-    expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
+    expect((await t.runsOf(t.dev)).map((r) => r.triggerKind)).toEqual(["mention"]);
+    expect((await t.runsOf(t.fin)).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
     // 부모를 다시 열어도 자식은 닫힌 채다
     await setConversationClosed(deps, { conversationId: t.main, byUserId: t.userId, closed: false });
     expect((await t.conv(finSub)).closedAt).toBeDefined();
@@ -777,7 +780,7 @@ describe("closing", () => {
     });
     await t.reply(ra, "맡겼어요");
     const sub = opened.subsessions[0]?.conversationId as string;
-    const rb = t.latest(t.fin, sub);
+    const rb = await t.latest(t.fin, sub);
     await t.services.orchestrator.signal(rb.id, { kind: "gateway_started" });
     const nested = await t.services.subsessions.openByAgent({
       run: rb,
@@ -806,11 +809,11 @@ describe("closing", () => {
     });
     // 닫힌 S 안의 위임은 깨우지 않고 닫는다 — fin 의 정리 런이 없다
     expect((await getDelegation(t.db, nested.anchorMessageId))?.status).toBe("stopped");
-    expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
+    expect((await t.runsOf(t.fin)).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
     // G 의 ops 런은 멈췄다
-    expect(t.runsOf(t.ops, grand).every((r) => r.status === "aborted")).toBe(true);
+    expect((await t.runsOf(t.ops, grand)).every((r) => r.status === "aborted")).toBe(true);
     // 본 세션의 위임은 S 가 닫혀 dev 를 한 번 깨운다
-    expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
+    expect((await t.runsOf(t.dev, t.main)).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
     expect((await getDelegation(t.db, opened.anchorMessageId))?.status).toBe("summarizing");
   });
 
@@ -869,7 +872,7 @@ describe("closing", () => {
     let late: string | undefined;
     // 첫 하위 런을 멈추는 사이 아직 열린 ops 서브세션의 런이 서브세션을 연다 — 위임의 대화는 이미 정리를 지난 ops 서브세션이다
     vi.spyOn(orchestrator, "abortConversation").mockImplementationOnce(async (id) => {
-      const rb = t.latest(t.ops, opsSub);
+      const rb = await t.latest(t.ops, opsSub);
       await orchestrator.signal(rb.id, { kind: "gateway_started" });
       const r = await t.services.subsessions.openByAgent({
         run: rb,
@@ -931,7 +934,7 @@ describe("closing", () => {
         t.services.subsessions.openByAgent({ run: rb, targets: [{ handle: "dev", brief: "넷" }] }),
       ),
     ).toBe("CONFLICT");
-    expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
+    expect((await t.runsOf(t.dev)).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
     expect((await t.conv(sub)).subsession?.state).toBe("closing");
   });
 
@@ -948,7 +951,7 @@ describe("closing", () => {
         }),
       ),
     ).toBe("CONFLICT");
-    expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
+    expect((await t.runsOf(t.dev)).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
     expect((await t.conv(sub)).subsession?.state).toBe("closing");
   });
 
@@ -961,14 +964,14 @@ describe("closing", () => {
     });
     await t.reply(ra, "맡겼어요");
     const sub = opened.subsessions[0]?.conversationId as string;
-    const rb = t.latest(t.fin, sub);
+    const rb = await t.latest(t.fin, sub);
     // 주체 확인과 예약 사이에 런이 끝났다 — onRunState 는 이미 지나갔다
     await t.reply(rb, "다 봤어요");
-    expect(getRun(t.db, rb.id)?.status).toBe("done");
+    expect((await getRun(t.db, rb.id))?.status).toBe("done");
     await t.services.subsessions.reserveCloseByRun({ run: rb, result: "끝난 뒤 보고" });
     await t.settle();
     expect((await t.conv(sub)).subsession).toMatchObject({ state: "closed", resultText: "끝난 뒤 보고" });
-    expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
+    expect((await t.runsOf(t.dev, t.main)).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
   });
 
   it("a delegation whose conversation is already closed is stopped instead of waking its delegator", async () => {
@@ -979,7 +982,7 @@ describe("closing", () => {
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: grand, result: "끝" });
     await t.settle();
     expect((await getDelegation(t.db, nested.anchorMessageId))?.status).toBe("stopped");
-    expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
+    expect((await t.runsOf(t.fin)).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
   });
 
   it("closing a subsession after its delegation closed writes the result under the anchor without waking", async () => {
@@ -993,7 +996,7 @@ describe("closing", () => {
     const sub = opened.subsessions[0]?.conversationId as string;
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub, result: "첫 결과" });
     await t.settle();
-    const wake = t.latest(t.dev, t.main);
+    const wake = await t.latest(t.dev, t.main);
     expect(wake.triggerKind).toBe("gather");
     await t.reply(wake, "정리했어요");
     expect((await getDelegation(t.db, opened.anchorMessageId))?.status).toBe("done");
@@ -1012,7 +1015,7 @@ describe("closing", () => {
       result: "고친 결과",
     });
     await t.settle();
-    expect(t.runsOf(t.dev, t.main).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
+    expect((await t.runsOf(t.dev, t.main)).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
     expect(t.systemTexts(t.main)).toContain(`서브세션 「${(await t.conv(sub)).title}」 결과\n\n고친 결과`);
   });
 
@@ -1037,21 +1040,21 @@ describe("closing", () => {
     });
     await t.finish(ra);
     const sub = opened.subsessions[0]?.conversationId as string;
-    const rb = t.latest(t.fin, sub);
+    const rb = await t.latest(t.fin, sub);
     await reserveClose(t.db, sub, { runId: rb.id, resultText: "꺼지기 전 결과" });
     // 예약한 런이 끝났는데 서버가 꺼져 닫기를 못 했다 — run.state 를 내지 않고 DB 만 끝낸다
-    updateRun(t.db, rb.id, { status: "done", endedAt: new Date() });
+    await updateRun(t.db, rb.id, { status: "done", endedAt: new Date() });
 
     await t.services.subsessions.recoverOnBoot();
     await t.services.delegations.recoverOnBoot();
     await t.settle();
     expect((await t.conv(sub)).subsession).toMatchObject({ state: "closed", resultText: "꺼지기 전 결과" });
-    expect(t.runsOf(t.dev, t.main).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
+    expect((await t.runsOf(t.dev, t.main)).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
     // 한 번 더 불러도 같다
     await t.services.subsessions.recoverOnBoot();
     await t.services.delegations.recoverOnBoot();
     await t.settle();
-    expect(t.runsOf(t.dev, t.main).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
+    expect((await t.runsOf(t.dev, t.main)).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
   });
 });
 
@@ -1078,7 +1081,7 @@ describe("openByPerson", () => {
     const sub = opened.subsessions[0]?.conversationId as string;
     expect(await t.conv(sub)).toMatchObject({ createdBy: { type: "user", id: t.userId } });
     expect((await t.conv(sub)).subsession?.agentIds).toEqual([t.fin.id]);
-    const brief = await getMessage(t.db, t.latest(t.fin, sub).rootMessageId);
+    const brief = await getMessage(t.db, (await t.latest(t.fin, sub)).rootMessageId);
     expect(brief).toMatchObject({ authorType: "user", authorId: t.userId });
 
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub, result: "끝" });
@@ -1123,7 +1126,7 @@ describe("openByPerson", () => {
     expect(result.blocked).toEqual([{ agentId: qa.id, handle: "qa", reason: "open_failed" }]);
     expect(subsessionTitles(t)).not.toContain(FAILING_TITLE);
     for (const s of result.subsessions)
-      expect(t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
+      expect(await t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
     expect(t.attention).toEqual([]);
   });
 
@@ -1147,9 +1150,9 @@ describe("openByPerson", () => {
     const titles = subsessionTitles(t);
     expect(titles).toHaveLength(2);
     expect(titles).toContain(FAILING_TITLE);
-    expect(t.runsOf(t.fin)).toHaveLength(1);
-    expect(t.runsOf(qa)).toHaveLength(0);
-    expect(t.runsOf(t.ops)).toHaveLength(0);
+    expect(await t.runsOf(t.fin)).toHaveLength(1);
+    expect(await t.runsOf(qa)).toHaveLength(0);
+    expect(await t.runsOf(t.ops)).toHaveLength(0);
     // 보관 채널의 서브세션을 「확인 필요」로 알리지 않는다
     expect(t.attention).toEqual([]);
   });

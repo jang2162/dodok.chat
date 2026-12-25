@@ -2,6 +2,7 @@
  * 세션 닫기가 멈추는 런의 범위(채널 세션 태스크 3 리뷰 중간 1) — 닫은 세션의 열린 런만 멈추고 그 런의 승인은 cancelled, 같은 채널 다른
  * 세션의 열린 런·대기 런은 그대로. 세션이 병렬로 도는 뒤 태스크에서 orchestrator.abortConversation 의 거르기가 실제로 가르는 것을 지킨다
  */
+import { mapAsync } from "../src/async";
 import type { ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { dodokSessionKey } from "@dodok/shared";
@@ -74,22 +75,20 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
       await app.services.router.routeMessage(message);
     };
     // 열린 런(만든 순서) — 대기 런도 든다
-    const runIdsOf = (conversationId: string) =>
-      listOpenRuns(app.db)
-        .filter((r) => r.conversationId === conversationId)
-        .map((r) => r.id);
+    const runIdsOf = async (conversationId: string) =>
+      (await listOpenRuns(app.db)).filter((r) => r.conversationId === conversationId).map((r) => r.id);
 
     await mention(a);
     await mention(b);
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(2));
     // B 의 두 번째 멘션은 같은 세션 키의 앞 런 뒤에 대기한다 — 어댑터로 나가지 않는다
     await mention(b);
-    await vi.waitFor(() => expect(runIdsOf(b)).toHaveLength(2));
-    const [runA] = runIdsOf(a);
-    const [runB1, runB2] = runIdsOf(b);
+    await vi.waitFor(async () => expect(await runIdsOf(b)).toHaveLength(2));
+    const [runA] = await runIdsOf(a);
+    const [runB1, runB2] = await runIdsOf(b);
     if (!runA || !runB1 || !runB2) throw new Error("runs missing");
     expect(adapter.calls.send.map((s) => s.runId)).toEqual([runA, runB1]);
-    expect(getRun(app.db, runB2)?.status).toBe("queued");
+    expect((await getRun(app.db, runB2))?.status).toBe("queued");
 
     const approval = approvalFor(dodokSessionKey("dev", a), a);
     adapter.emitApproval(approval);
@@ -99,7 +98,7 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
         status: "pending",
       }),
     );
-    const statusB = [runB1, runB2].map((id) => getRun(app.db, id)?.status);
+    const statusB = await mapAsync([runB1, runB2], async (id) => (await getRun(app.db, id))?.status);
 
     const { headers } = await login(app);
     const closed = await app.fastify.inject({
@@ -110,13 +109,13 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
     });
     expect(closed.statusCode).toBe(200);
 
-    await vi.waitFor(() => expect(getRun(app.db, runA)?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await getRun(app.db, runA))?.status).toBe("aborted"));
     expect(await approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
       status: "cancelled",
       reason: "run-aborted",
     });
-    expect([runB1, runB2].map((id) => getRun(app.db, id)?.status)).toEqual(statusB);
+    expect(await mapAsync([runB1, runB2], async (id) => (await getRun(app.db, id))?.status)).toEqual(statusB);
     expect(adapter.calls.abort.map((c) => c.runId)).toEqual([runA]);
-    expect(runIdsOf(b)).toEqual([runB1, runB2]);
+    expect(await runIdsOf(b)).toEqual([runB1, runB2]);
   });
 });

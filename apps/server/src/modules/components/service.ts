@@ -125,8 +125,11 @@ async function interactInSection(
         ...(command === undefined ? {} : { command }),
       },
       run.triggerKind === "gather"
-        ? { gather: await gatherTriggerOf(deps.db, run), requestedBy: getRunRequestedBy(deps.db, run.id) }
-        : { message: target.triggerMessage, requestedBy: getRunRequestedBy(deps.db, run.id) },
+        ? {
+            gather: await gatherTriggerOf(deps.db, run),
+            requestedBy: await getRunRequestedBy(deps.db, run.id),
+          }
+        : { message: target.triggerMessage, requestedBy: await getRunRequestedBy(deps.db, run.id) },
     );
     return { interactionId };
   }
@@ -201,7 +204,7 @@ async function assertDirectRequester(
   target: Target,
   userId: string,
 ): Promise<void> {
-  const requestedBy = target.triggerKind === "retry" ? getRunRequestedBy(tx, target.run.id) : userId;
+  const requestedBy = target.triggerKind === "retry" ? await getRunRequestedBy(tx, target.run.id) : userId;
   const block = await directRunBlock(tx, { channelId, agentId: target.agentId, requestedBy });
   if (block !== null)
     throw apiError("FORBIDDEN", DIRECT_RUN_BLOCK_REASON[block], { agentId: target.agentId });
@@ -230,7 +233,7 @@ async function resolveTarget(tx: DbOrTx, message: Message, itemId: string): Prom
     }
     return { agentId: relay.toAgentId, triggerKind: "continue" };
   }
-  const run = message.runId === undefined ? undefined : getRun(tx, message.runId);
+  const run = message.runId === undefined ? undefined : await getRun(tx, message.runId);
   const agentId = run?.agentId ?? (message.authorType === "agent" ? message.authorId : undefined);
   if (!agentId) throw apiError("VALIDATION", "component message has no agent to deliver to");
   return { agentId, triggerKind: "interaction" };
@@ -239,7 +242,7 @@ async function resolveTarget(tx: DbOrTx, message: Message, itemId: string): Prom
 /** 다시 실행은 error 로 끝난, 트리거 메시지가 있는 런만 — 1회용 버튼 소비가 「한 번만」을 맡는다 */
 async function retryTarget(tx: DbOrTx, message: Message): Promise<Target> {
   const runId = message.systemMeta?.runId;
-  const run = runId === undefined ? undefined : getRun(tx, runId);
+  const run = runId === undefined ? undefined : await getRun(tx, runId);
   if (!run || run.status !== "error" || run.triggerMessageId === undefined) {
     throw apiError("VALIDATION", "run is not retryable");
   }
@@ -278,7 +281,7 @@ async function retryCommand(tx: DbOrTx, run: Run, triggerMessage: Message) {
   const channel = await getChannel(tx, run.channelId);
   const parsed = channel ? commandOfMessage(channel, triggerMessage) : null;
   if (parsed === null || parsed.agentId !== run.agentId) throw apiError("VALIDATION", "run is not retryable");
-  const agent = getAgent(tx, run.agentId);
+  const agent = await getAgent(tx, run.agentId);
   const blocked = agent ? blockedCommandReason(agent, parsed.command) : undefined;
   if (blocked !== undefined) throw apiError("VALIDATION", blocked);
   return parsed.command;
@@ -294,7 +297,7 @@ async function assertDeliverable(
   session: { channelId: string; conversationId: string },
   agentId: string,
 ): Promise<void> {
-  const agent = getAgent(tx, agentId);
+  const agent = await getAgent(tx, agentId);
   if (agent && agent.archivedAt !== null) {
     throw apiError("AGENT_ARCHIVED", "삭제된 에이전트입니다", { agentId });
   }

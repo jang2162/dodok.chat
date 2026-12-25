@@ -34,15 +34,12 @@ export type AgentCommandsRouteContext = {
 const Params = z.object({ id: Id });
 
 /** 활성 에이전트만, 받은 id 차례대로 */
-function activeAgents(db: DbOrTx, ids: string[]): Agent[] {
+async function activeAgents(db: DbOrTx, ids: string[]): Promise<Agent[]> {
   if (ids.length === 0) return [];
   const byId = new Map(
-    db
-      .select()
-      .from(agents)
-      .where(inArray(agents.id, ids))
-      .all()
-      .map((row) => [row.id, rowToAgent(row)] as const),
+    (await db.select().from(agents).where(inArray(agents.id, ids)).all()).map(
+      (row) => [row.id, rowToAgent(row)] as const,
+    ),
   );
   return ids.flatMap((id) => {
     const agent = byId.get(id);

@@ -67,7 +67,7 @@ async function setup() {
       ],
       createdAt: at(opts.s ?? 1),
     });
-  const run = (conversationId: string, agentId: string) =>
+  const run = async (conversationId: string, agentId: string) =>
     insertRun(db, {
       channelId: seed.channelId,
       conversationId,
@@ -133,14 +133,14 @@ describe("subsessions store", () => {
     const child = await s.open(s.conversationId, s.web);
     const state = async () => subsessionStateOf(s.db, (await getConversation(s.db, child.id))!);
     expect(await state()).toBe("needs_attention");
-    const r = s.run(child.id, s.web);
+    const r = await s.run(child.id, s.web);
     expect(await state()).toBe("open");
-    updateRun(s.db, r.id, { status: "streaming" });
+    await updateRun(s.db, r.id, { status: "streaming" });
     expect(await state()).toBe("open");
-    updateRun(s.db, r.id, { status: "done" });
+    await updateRun(s.db, r.id, { status: "done" });
     expect(await state()).toBe("needs_attention");
     // 다른 대화(부모)의 런은 세지 않는다
-    s.run(s.conversationId, s.agentId);
+    await s.run(s.conversationId, s.agentId);
     expect(await state()).toBe("needs_attention");
     await reserveClose(s.db, child.id, { runId: r.id, resultText: "결과" });
     expect(await state()).toBe("closing");
@@ -158,8 +158,8 @@ describe("subsessions store", () => {
     const running = await s.open(s.conversationId, s.api, { s: 2 });
     const closing = await s.open(s.conversationId, s.web, { s: 3 });
     const closed = await s.open(s.conversationId, s.api, { s: 4 });
-    s.run(running.id, s.api);
-    const r = s.run(closing.id, s.web);
+    await s.run(running.id, s.api);
+    const r = await s.run(closing.id, s.web);
     await reserveClose(s.db, closing.id, { runId: r.id, resultText: "곧" });
     await finalizeClose(s.db, closed.id, { byUserId: s.userId });
     const ids = [s.conversationId, attention.id, running.id, closing.id, closed.id];
@@ -194,7 +194,7 @@ describe("subsessions store", () => {
       agents: [{ agentId: s.web, role: "delegatee" }],
       createdAt: at(3),
     });
-    const delegatorRun = insertRun(s.db, {
+    const delegatorRun = await insertRun(s.db, {
       channelId: s.channelId,
       conversationId: s.conversationId,
       agentId: s.agentId,

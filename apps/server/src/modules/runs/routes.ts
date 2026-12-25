@@ -29,8 +29,8 @@ const RunEventsQuery = z.object({
 export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext): void {
   const auth = { preHandler: requireSession(ctx) };
 
-  const visibleRun = (runId: string, user: { id: string; workspaceId: string }) => {
-    const run = getRunInWorkspace(ctx.db, runId, user.workspaceId, user.id);
+  const visibleRun = async (runId: string, user: { id: string; workspaceId: string }) => {
+    const run = await getRunInWorkspace(ctx.db, runId, user.workspaceId, user.id);
     if (!run) throw apiError("NOT_FOUND", "run not found");
     return run;
   };
@@ -43,7 +43,7 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
       const { limit } = parseQuery(RunListQuery, request.query);
       const user = sessionUser(request);
       await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
-      return { runs: listChannelRuns(ctx.db, id, limit) };
+      return { runs: await listChannelRuns(ctx.db, id, limit) };
     }),
   );
 
@@ -52,7 +52,7 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(IdParams, request.params);
-      return { run: visibleRun(id, sessionUser(request)) };
+      return { run: await visibleRun(id, sessionUser(request)) };
     }),
   );
 
@@ -62,8 +62,8 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(IdParams, request.params);
       const { afterSeq, subagents } = parseQuery(RunEventsQuery, request.query);
-      const run = visibleRun(id, sessionUser(request));
-      return { events: listRunEvents(ctx.db, id, afterSeq, { attributed: subagents === "1" }), run };
+      const run = await visibleRun(id, sessionUser(request));
+      return { events: await listRunEvents(ctx.db, id, afterSeq, { attributed: subagents === "1" }), run };
     }),
   );
 }

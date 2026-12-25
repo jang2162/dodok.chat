@@ -358,8 +358,8 @@ export function createRunnerUpdateQueue(deps: {
       return at ? { requestedAt: at.toISOString() } : null;
     },
     /** 런 하나가 끝났다 — 종료 쓰기 뒤에 그 런의 러너를 판정한다 */
-    onRunEnded(runId: string): void {
-      const tokenId = getRunConnectionId(db, runId);
+    async onRunEnded(runId: string): Promise<void> {
+      const tokenId = await getRunConnectionId(db, runId);
       if (closed || tokenId === null) return;
       later(tokenId);
     },

@@ -83,7 +83,7 @@ export async function pendingMessageChangesFor(
         .get()
     )?.n ?? rows.length;
 
-  const authorOf = resolveAuthors(db, rows);
+  const authorOf = await resolveAuthors(db, rows);
   const deleters = [
     ...new Set(rows.flatMap((r) => (r.deletedBy && r.deletedBy !== r.authorId ? [r.deletedBy] : []))),
   ];

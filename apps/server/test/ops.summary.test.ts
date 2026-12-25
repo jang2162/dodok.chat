@@ -65,7 +65,7 @@ async function run(
   status: RunStatus = "done",
   usage?: RunUsage,
 ): Promise<void> {
-  const { id } = insertRun(db, {
+  const { id } = await insertRun(db, {
     channelId,
     conversationId: await channelConversation(db, channelId),
     agentId,

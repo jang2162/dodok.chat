@@ -384,7 +384,7 @@ describe("alsoInChannel", () => {
 
 describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(부른 글 기준 설계 덧붙임)", () => {
   /** 그 글을 트리거로 한 런 — 스레드 런 */
-  const runFor = (t: Awaited<ReturnType<typeof setup>>, agentId: string, trigger: Message) =>
+  const runFor = async (t: Awaited<ReturnType<typeof setup>>, agentId: string, trigger: Message) =>
     insertRun(t.db, {
       channelId: t.channel.id,
       conversationId: trigger.conversationId,
@@ -405,11 +405,11 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const ops = await t.agent("ops");
     const root = await t.human("루트");
     const reply = await t.agentSays(ops.id, "둘에게 넘긴다", root.id);
-    runFor(t, dev.id, reply);
-    runFor(t, dev.id, reply);
+    await runFor(t, dev.id, reply);
+    await runFor(t, dev.id, reply);
     expect(await markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect((await getMessage(t.db, reply.id))?.alsoInChannel).toBeUndefined();
-    runFor(t, fin.id, reply);
+    await runFor(t, fin.id, reply);
     t.updated.length = 0;
     expect((await markMultiCallInChannel(t.db, t.bus, reply.id))?.alsoInChannel).toBe(true);
     expect((await getMessage(t.db, reply.id))?.alsoInChannel).toBe(true);
@@ -428,8 +428,8 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const fin = await t.agent("fin");
     const root = await t.human("루트");
     const reply = await t.human("@dev 봐줘", { threadRootId: root.id, alsoInChannel: false });
-    runFor(t, dev.id, reply);
-    runFor(t, fin.id, reply);
+    await runFor(t, dev.id, reply);
+    await runFor(t, fin.id, reply);
     expect((await markMultiCallInChannel(t.db, t.bus, reply.id))?.alsoInChannel).toBe(true);
   });
 
@@ -439,8 +439,8 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const fin = await t.agent("fin");
     const root = await t.human("루트");
     const reply = await t.human("@dev @fin 봐줘", { threadRootId: root.id, alsoInChannel: false });
-    runFor(t, dev.id, reply);
-    runFor(t, fin.id, reply);
+    await runFor(t, dev.id, reply);
+    await runFor(t, fin.id, reply);
     expect(await markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect((await getMessage(t.db, reply.id))?.alsoInChannel).toBeUndefined();
   });
@@ -450,8 +450,8 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const dev = await t.agent("dev");
     const fin = await t.agent("fin");
     const top = await t.human("최상위");
-    runFor(t, dev.id, top);
-    runFor(t, fin.id, top);
+    await runFor(t, dev.id, top);
+    await runFor(t, fin.id, top);
     expect(await markMultiCallInChannel(t.db, t.bus, top.id)).toBeUndefined();
     expect((await getMessage(t.db, top.id))?.alsoInChannel).toBeUndefined();
   });
@@ -548,7 +548,7 @@ describe("listMessages 스코프·around", () => {
     const dev = await t.agent("dev");
     const also = await t.human("a4", { threadRootId: t.r1.id, alsoInChannel: true });
     const plain = await t.human("a5", { threadRootId: t.r1.id });
-    const run = (rootMessageId: string) =>
+    const run = async (rootMessageId: string) =>
       insertRun(t.db, {
         channelId: t.channel.id,
         conversationId: also.conversationId,
@@ -560,8 +560,8 @@ describe("listMessages 스코프·around", () => {
         sessionKey: dodokSessionKey("dev", also.conversationId, t.r1.id),
         createdAt: new Date(),
       });
-    const r = run(also.id);
-    const p = run(plain.id);
+    const r = await run(also.id);
+    const p = await run(plain.id);
     const page = await listMessages(t.db, t.channel.id, { limit: 50, scope: "all" });
     expect(page.messages.find((m) => m.id === also.id)?.rootRuns).toEqual([
       { runId: r.id, agentId: dev.id, status: "queued", triggerMessageId: also.id },

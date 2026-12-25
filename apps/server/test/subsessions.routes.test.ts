@@ -118,7 +118,7 @@ describe("서브세션 REST", () => {
 
   it("the person whose run opened an agent subsession may close it, another member may not", async () => {
     const { channel, a, b, conversationId } = await session();
-    const run = insertRun(app.db, {
+    const run = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: a.id,
@@ -249,7 +249,7 @@ describe("서브세션 REST", () => {
       .from(runsTable)
       .where(eq(runsTable.conversationId, sub))
       .all())
-      updateRun(app.db, r.id, { status: "done", endedAt: new Date() });
+      await updateRun(app.db, r.id, { status: "done", endedAt: new Date() });
     const want = { state: "needs_attention", agentIds: [a.id] };
 
     const listed = (

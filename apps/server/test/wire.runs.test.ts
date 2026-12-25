@@ -78,7 +78,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     });
     if (!sent.ok) throw new Error(sent.error.code);
     const { run } = await queued;
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.providerRunId).toBe(run.id));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.providerRunId).toBe(run.id));
     expect(adapter.calls.send.find((s) => s.runId === run.id)).toMatchObject({
       kind: "message",
       agentId: "dev",
@@ -90,7 +90,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
   it("run.state 는 rootMessageId·triggerMessageId 를 싣는다", async () => {
     const socket = await connect();
     const run = await mentionDev(socket);
-    const root = getRun(app.db, run.id)?.rootMessageId;
+    const root = (await getRun(app.db, run.id))?.rootMessageId;
     expect(root).toBeDefined();
     expect(run.rootMessageId).toBe(root);
     expect(run.triggerMessageId).toBe(root);
@@ -104,7 +104,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     const socket = await connect();
     const conversationId = await channelConversation(app.db, channel.id);
     const rootId = uuid();
-    const source = insertRun(app.db, {
+    const source = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: dev.id,
@@ -143,7 +143,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       sessionKey: `agent:dev:dodok:channel:${await channelConversation(app.db, channel.id)}`,
     });
     await aborted;
-    expect(getRun(app.db, run.id)?.status).toBe("aborted");
+    expect((await getRun(app.db, run.id))?.status).toBe("aborted");
 
     expect(await socket.emitWithAck("run.abort", { runId: uuid() })).toMatchObject({
       ok: false,
@@ -171,7 +171,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       expect(await socket.emitWithAck("run.events.replay", { runId: run.id } as never)).toEqual(all);
 
       adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
-      await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("streaming"));
+      await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("streaming"));
       const after = await socket.emitWithAck("run.events.replay", { runId: run.id, afterSeq: 1 });
       if (!after.ok) throw new Error(after.error.code);
       expect(after.data.events.length).toBeGreaterThan(0);
@@ -190,7 +190,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
 
   it("component.interact — ack { interactionId }, message.updated 팬아웃, interaction 런 send, 재클릭 CONSUMED", async () => {
     const socket = await connect();
-    const source = insertRun(app.db, {
+    const source = await insertRun(app.db, {
       channelId: channel.id,
       conversationId: await channelConversation(app.db, channel.id),
       agentId: dev.id,
@@ -228,7 +228,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     const delivery = adapter.calls.send.find((s) => s.kind === "interaction" && s.message.id === card.id);
     expect(delivery).toMatchObject({ agentId: "dev", message: { author: { type: "user" } } });
     expect(delivery?.message.text).toContain(`component=${componentId} item=go`);
-    const interactionRun = getRun(app.db, delivery?.runId ?? "");
+    const interactionRun = await getRun(app.db, delivery?.runId ?? "");
     expect(interactionRun).toMatchObject({
       triggerKind: "interaction",
       rootMessageId: card.id,
@@ -257,7 +257,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
 
   it("상호작용 기록은 message.updated·새 구독 ack·REST 재조회 셋 다에 실린다 — reusable 카드도 누를 때마다 방송", async () => {
     const socket = await connect();
-    const source = insertRun(app.db, {
+    const source = await insertRun(app.db, {
       channelId: channel.id,
       conversationId: await channelConversation(app.db, channel.id),
       agentId: dev.id,
@@ -320,7 +320,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       expect(messages.find((m) => m.id === card.id)?.interactions).toEqual(updated.interactions);
     } finally {
       // 상호작용 런 둘을 닫는다 — 같은 세션에 남으면 뒤 테스트의 멘션 런이 줄을 선다
-      for (const run of listOpenRuns(app.db).filter(
+      for (const run of (await listOpenRuns(app.db)).filter(
         (r) => r.channelId === channel.id && r.id !== source.id,
       )) {
         await socket.emitWithAck("run.abort", { runId: run.id });
@@ -447,7 +447,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
   it("답 메시지를 지운 런의 SUBAGENT_ERROR 는 재생과 REST 모두 문구 없이 간다", async () => {
     const socket = await connect();
     const conversationId = await channelConversation(app.db, channel.id);
-    const run = insertRun(app.db, {
+    const run = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: dev.id,
@@ -459,8 +459,13 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     });
     const head = { runId: run.id, subagentRunId: uuid() };
     const now = new Date();
-    appendRunEvent(app.db, run.id, { type: "SUBAGENT_STARTED", ...head, name: "Explore" }, now);
-    appendRunEvent(app.db, run.id, { type: "SUBAGENT_ERROR", ...head, message: "비밀", code: "failed" }, now);
+    await appendRunEvent(app.db, run.id, { type: "SUBAGENT_STARTED", ...head, name: "Explore" }, now);
+    await appendRunEvent(
+      app.db,
+      run.id,
+      { type: "SUBAGENT_ERROR", ...head, message: "비밀", code: "failed" },
+      now,
+    );
     const reply = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
@@ -532,7 +537,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       handle: "ext",
       name: "ext",
     });
-    const otherRun = insertRun(app.db, {
+    const otherRun = await insertRun(app.db, {
       channelId: otherChannel.id,
       conversationId: await channelConversation(app.db, otherChannel.id),
       agentId: otherAgent.id,
@@ -574,7 +579,7 @@ describe("app.close — 배선된 오케스트레이터", () => {
       handle: "dev",
       name: "d",
     });
-    const run = insertRun(app.db, {
+    const run = await insertRun(app.db, {
       channelId: channel.id,
       conversationId: await channelConversation(app.db, channel.id),
       agentId: agent.id,
@@ -586,7 +591,7 @@ describe("app.close — 배선된 오케스트레이터", () => {
     });
     // 닫기 전에는 배선되어 있다 — 신호가 런에 반영된다
     adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("streaming"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("streaming"));
 
     // close() 는 DB 도 닫는다 — 런 행 대신 오케스트레이터에 신호가 닿는지를 본다
     const signal = vi.spyOn(app.orchestrator, "signal");

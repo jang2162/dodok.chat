@@ -142,7 +142,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
   it("집 런의 트리거 첨부는 집 토큰만 읽는다 — 사무실 토큰은 404, 런이 닫히면 집 토큰도 404", async () => {
     const { app, tokens, bridgeGet, mentionWithImage } = await setup();
     const { image, runId } = await mentionWithImage("main-home");
-    expect(getRun(app.db, runId)?.status).not.toBe("error");
+    expect((await getRun(app.db, runId))?.status).not.toBe("error");
     expect(await bridgeGet(tokens.office, image.id)).toBe(404);
     expect(await bridgeGet(tokens.home, image.id)).toBe(200);
 

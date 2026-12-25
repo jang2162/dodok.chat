@@ -326,7 +326,7 @@ export async function createRunnerAgentForTest(
       })
       .where(eq(agents.id, agent.id))
       .run();
-    const fresh = getAgent(db, agent.id, opts.workspaceId);
+    const fresh = await getAgent(db, agent.id, opts.workspaceId);
     if (!fresh) throw new Error("createRunnerAgentForTest: agent vanished");
     return {
       agent: { ...agent, ...(fresh.sessionDefaults ? { sessionDefaults: fresh.sessionDefaults } : {}) },

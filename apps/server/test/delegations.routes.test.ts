@@ -54,7 +54,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
 
   /** 그 대화에 모으는 중 위임 하나 — 위임 글 M 과 아직 도는 구성원 런 */
   const delegationIn = async (channelId: string, conversationId: string) => {
-    const delegator = insertRun(app.db, {
+    const delegator = await insertRun(app.db, {
       channelId,
       conversationId,
       agentId,
@@ -71,7 +71,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       externalId: uuid(),
       bodyMd: "맡김",
     });
-    const member = insertRun(app.db, {
+    const member = await insertRun(app.db, {
       channelId,
       conversationId,
       agentId,

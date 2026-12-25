@@ -55,7 +55,7 @@ export type AgentCommandsService = {
    * (재리뷰 N5 — 기다리면 그 명령 글의 라우팅이 늦어 뒤에 보낸 글이 먼저 런이 된다). 러너가 끊겼거나 옛 판이거나 묻기가 실패해도
    * undefined. OpenClaw 는 undefined
    */
-  skillAliases(db: DbOrTx, agent: Agent): ReadonlySet<string> | undefined;
+  skillAliases(db: DbOrTx, agent: Agent): Promise<ReadonlySet<string> | undefined>;
 };
 
 export function createAgentCommandsService(deps: AgentCommandsDeps): AgentCommandsService {
@@ -112,8 +112,8 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
   }
 
   /** 러너 에이전트의 캐시 항목(없으면 묻기를 건다) — undefined 면 맡은 쪽이 없다(끊김·옛 판·프로젝트 없음) */
-  function runnerAgentEntry(db: DbOrTx, agent: Agent): CacheEntry | undefined {
-    const row = db
+  async function runnerAgentEntry(db: DbOrTx, agent: Agent): Promise<CacheEntry | undefined> {
+    const row = await db
       .select({
         tokenId: agents.runnerTokenId,
         providerAgentId: agents.providerAgentId,
@@ -139,7 +139,7 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
 
   /** 러너 에이전트의 목록 — undefined 면 맡은 쪽이 없다(끊김·옛 판·프로젝트 없음), null 이면 묻기가 실패했다 */
   async function runnerAgentCommands(db: DbOrTx, agent: Agent): Promise<AgentCommand[] | null | undefined> {
-    return runnerAgentEntry(db, agent)?.commands;
+    return (await runnerAgentEntry(db, agent))?.commands;
   }
 
   async function forAgent(db: DbOrTx, agent: Agent) {
@@ -168,9 +168,9 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
     async list(db, agentList) {
       return { agents: await Promise.all(agentList.map((agent) => forAgent(db, agent))) };
     },
-    skillAliases(db, agent) {
+    async skillAliases(db, agent) {
       if (agent.provider !== "runner") return undefined;
-      const commands = runnerAgentEntry(db, agent)?.settled?.commands;
+      const commands = (await runnerAgentEntry(db, agent))?.settled?.commands;
       return commands === undefined || commands === null ? undefined : skillAliasesOf(commands);
     },
   };

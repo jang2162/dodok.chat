@@ -200,18 +200,20 @@ describe("readableChannelSqlFor — 제어 도구 주체의 읽기 범위(사람
     });
     const runIn = async (channelId: string, requestedBy: string | null) => {
       const conversationId = await seedConversation(db, channelId);
-      return insertRun(db, {
-        channelId,
-        conversationId,
-        agentId: s.agentId,
-        triggerKind: "mention",
-        rootMessageId: uuid(),
-        relayDepth: 0,
-        sessionKey: `agent:dev:dodok:channel:${conversationId}`,
-        connectionId: null,
-        requestedBy,
-        createdAt: new Date(),
-      }).id;
+      return (
+        await insertRun(db, {
+          channelId,
+          conversationId,
+          agentId: s.agentId,
+          triggerKind: "mention",
+          rootMessageId: uuid(),
+          relayDepth: 0,
+          sessionKey: `agent:dev:dodok:channel:${conversationId}`,
+          connectionId: null,
+          requestedBy,
+          createdAt: new Date(),
+        })
+      ).id;
     };
     const visible = (principal: Parameters<typeof readableChannelSqlFor>[0]) =>
       db

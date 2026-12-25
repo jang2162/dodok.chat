@@ -259,7 +259,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
         error: { code: "SERVER_RESTART" },
       });
       expect(run.endedAt).toEqual(expect.any(String));
-      expect(restarted.app.orchestrator.activeRuns(channel.id)).toEqual([]);
+      expect(await restarted.app.orchestrator.activeRuns(channel.id)).toEqual([]);
       const events = await restarted.app.fastify.inject({
         method: "GET",
         url: `/api/v1/runs/${queued.id}/events`,

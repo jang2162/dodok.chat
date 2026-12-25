@@ -167,7 +167,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
   const stored = async (a: Pick<ProviderApproval, "providerApprovalId">) =>
     approvalStore.getApprovalByProviderId(app.db, a.providerApprovalId);
-  const eventTypes = (runId: string) => listRunEvents(app.db, runId, 0).map((e) => e.type);
+  const eventTypes = async (runId: string) => (await listRunEvents(app.db, runId, 0)).map((e) => e.type);
 
   it("승인 요구를 런에 붙여 저장하고 wire 로 중계한다 — 런 이벤트·awaiting_approval 까지", async () => {
     const socket = await connect();
@@ -196,8 +196,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(approval.decidedBy).toBeUndefined();
     expect(await stored(a)).toEqual(approval);
 
-    await vi.waitFor(() => expect(eventTypes(run.id)).toContain("APPROVAL_REQUESTED"));
-    const event = listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_REQUESTED");
+    await vi.waitFor(async () => expect(await eventTypes(run.id)).toContain("APPROVAL_REQUESTED"));
+    const event = (await listRunEvents(app.db, run.id, 0)).find((e) => e.type === "APPROVAL_REQUESTED");
     expect(event).toMatchObject({
       type: "APPROVAL_REQUESTED",
       runId: run.id,
@@ -209,7 +209,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       toolCallId: "toolu_run",
       expiresAt: a.expiresAt,
     });
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("awaiting_approval"));
   });
 
   it("런이 없으면 runId 없이 채널 수준 승인으로 저장한다", async () => {
@@ -283,7 +283,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(await stored(a)).toMatchObject({ toolCallId: "toolu_run", urlPath: "/approve/plugin%3Aabc" });
     // 카드도 런 신호도 한 번뿐이다 — 같은 승인을 타임라인에 또 쌓지 않는다
     await roundTrip(socket);
-    expect(eventTypes(run.id).filter((t) => t === "APPROVAL_REQUESTED")).toHaveLength(1);
+    expect((await eventTypes(run.id)).filter((t) => t === "APPROVAL_REQUESTED")).toHaveLength(1);
   });
 
   it("세션 키가 우리 모양이 아니거나 모르는 채널·에이전트면 warn 한 줄만 남기고 버린다", async () => {
@@ -459,7 +459,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     adapter.emitApproval(a);
     await app.db.idle();
     await requested;
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("awaiting_approval"));
 
     const resolvedAt = new Date(Date.now() + 1_000).toISOString();
     const resolved = waitFor(socket, "approval.resolved");
@@ -487,13 +487,15 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // 다른 디바이스(TUI·다른 탭)가 해결한 승인이다 — 우리 사용자를 적지 않는다
     expect(approval.decidedBy).toBeUndefined();
 
-    await vi.waitFor(() => expect(eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
-    expect(listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
+    await vi.waitFor(async () => expect(await eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
+    expect(
+      (await listRunEvents(app.db, run.id, 0)).find((e) => e.type === "APPROVAL_RESOLVED"),
+    ).toMatchObject({
       approvalId: approval.id,
       decision: "allow-once",
       reason: "user",
     });
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("streaming"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("streaming"));
   });
 
   it("만료는 decision deny · reason timeout 으로 런 이벤트에 실린다", async () => {
@@ -510,8 +512,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.db.idle();
 
     expect((await resolved).approval).toMatchObject({ status: "expired", reason: "timeout" });
-    await vi.waitFor(() => expect(eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
-    expect(listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
+    await vi.waitFor(async () => expect(await eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
+    expect(
+      (await listRunEvents(app.db, run.id, 0)).find((e) => e.type === "APPROVAL_RESOLVED"),
+    ).toMatchObject({
       decision: "deny",
       reason: "timeout",
     });
@@ -546,7 +550,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(await stored(a)).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
     // 결말은 이미 알렸다 — 값만 늦게 찼으므로 APPROVAL_RESOLVED 가 또 쌓이지 않는다
     await roundTrip(socket);
-    expect(eventTypes(run.id).filter((t) => t === "APPROVAL_RESOLVED")).toHaveLength(1);
+    expect((await eventTypes(run.id)).filter((t) => t === "APPROVAL_RESOLVED")).toHaveLength(1);
   });
 
   it("이미 종료된 승인에 pending 이 늦게 와도 되살리지 않는다", async () => {
@@ -674,8 +678,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // 행의 decision 은 **제공자가 보고한 결정**만 담는다 — 런이 사라져 우리가 닫는 취소는 아무도 결정하지 않았다.
     // (만료는 Gateway 가 deny 로 보고하므로 감시 경로도 deny 를 적는다 — 아래 만료 테스트)
     expect((await resolved).approval.decision).toBeUndefined();
-    await vi.waitFor(() => expect(eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
-    expect(listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
+    await vi.waitFor(async () => expect(await eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
+    expect(
+      (await listRunEvents(app.db, run.id, 0)).find((e) => e.type === "APPROVAL_RESOLVED"),
+    ).toMatchObject({
       decision: "deny",
       reason: "run-aborted",
     });
@@ -690,13 +696,13 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     if (opts.toolOpen !== false) {
       adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "tool_start" } });
       await app.db.idle();
-      await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("tool"));
+      await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("tool"));
     }
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(providerApproval(await sessionKeyOf("dev", channel.id), opts.patch));
     await app.db.idle();
     const { approval } = await requested;
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("awaiting_approval"));
     return { run, approval };
   }
 
@@ -813,8 +819,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
     expect(await stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
     // 승인 전에 툴이 열려 있었다 — streaming 으로 되돌아가지 않는다
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("tool"));
-    expect(listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("tool"));
+    expect(
+      (await listRunEvents(app.db, run.id, 0)).find((e) => e.type === "APPROVAL_RESOLVED"),
+    ).toMatchObject({
       decision: "allow-once",
       reason: "user",
       decidedBy: app.ownerUserId,
@@ -829,7 +837,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(await resolve(socket, approval.id, "deny")).toEqual({ ok: true, data: null });
 
     expect((await resolved).approval).toMatchObject({ status: "denied", decision: "deny", reason: "user" });
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("tool"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("tool"));
   });
 
   it("승인 전에 툴이 열려 있지 않았으면 streaming 으로 돌아간다", async () => {
@@ -838,7 +846,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     expect(await resolve(socket, approval.id, "allow-once")).toEqual({ ok: true, data: null });
 
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("streaming"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("streaming"));
   });
 
   it("Gateway 이벤트가 먼저 와도 결과는 먼저 온 쪽 그대로이되, 해결자는 approval.resolve 를 부른 사용자로 남는다", async () => {
@@ -1027,15 +1035,17 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       status: "cancelled",
       reason: "run-aborted",
     });
-    await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await getRun(app.db, run.id))?.status).toBe("aborted"));
     // 승인을 닫느라 런이 대기 직전 상태로 되돌아갔다가 끝나지 않는다 — 끝나는 런에는 런 신호를 보내지 않는다
     await roundTrip(socket);
     expect(states).toEqual(["aborted"]);
     // 런을 먼저 종료로 박으면 이 이벤트가 드롭된다(applyRunEvent 의 terminal 가드) — 전이 전에 닫아야 한다
-    const types = eventTypes(run.id);
+    const types = await eventTypes(run.id);
     expect(types).toContain("APPROVAL_RESOLVED");
     expect(types.indexOf("APPROVAL_RESOLVED")).toBeLessThan(types.indexOf("RUN_ABORTED"));
-    expect(listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
+    expect(
+      (await listRunEvents(app.db, run.id, 0)).find((e) => e.type === "APPROVAL_RESOLVED"),
+    ).toMatchObject({
       decision: "deny",
       reason: "run-aborted",
     });
@@ -1246,7 +1256,7 @@ describe("승인 store (메모리 DB)", () => {
 
   it("조회 셋 — 채널의 살아 있는 승인·런의 승인 전부·런의 미해결 승인", async () => {
     const { db, input, channelId, agentId } = await setup();
-    const run = insertRun(db, {
+    const run = await insertRun(db, {
       channelId,
       conversationId: await channelConversation(db, channelId),
       agentId,
@@ -1384,8 +1394,8 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       timeouts: { runMs: RUN_MS, ...timeouts },
     });
     const sessionKey = adapter.sessionKeyFor("dev", await channelConversation(db, ids.channelId));
-    const runOf = (runId: string) => {
-      const run = getRun(db, runId);
+    const runOf = async (runId: string) => {
+      const run = await getRun(db, runId);
       if (!run) throw new Error(`run ${runId} missing`);
       return run;
     };
@@ -1412,11 +1422,11 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       await vi.advanceTimersByTimeAsync(0); // adapter.send ack
       adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "tool_start" } });
       await db.idle();
-      expect(runOf(run.id).status).toBe("tool");
+      expect((await runOf(run.id)).status).toBe("tool");
       const a = providerApproval(sessionKey, patch);
       adapter.emitApproval(a);
       await db.idle();
-      expect(runOf(run.id).status).toBe("awaiting_approval");
+      expect((await runOf(run.id)).status).toBe("awaiting_approval");
       return { run, a };
     }
 
@@ -1429,7 +1439,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     await vi.advanceTimersByTimeAsync(RUN_MS + 1_000);
 
-    expect(t.runOf(run.id).status).toBe("awaiting_approval"); // error 가 아니다
+    expect((await t.runOf(run.id)).status).toBe("awaiting_approval"); // error 가 아니다
     await t.services.orchestrator.stop();
   });
 
@@ -1447,14 +1457,14 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     // ⚠ 실측(p2-t6 B) — 같은 만료를 Gateway 경로는 `deny`+`timeout` 으로 준다. 감시 경로도 같은 모양으로 적는다
     expect(expired).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
     // 승인 대기에서 나왔으니 다시 툴을 기다린다 — 그리고 런 시계가 다시 돈다
-    expect(t.runOf(run.id).status).toBe("tool");
-    expect(listRunEvents(t.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
+    expect((await t.runOf(run.id)).status).toBe("tool");
+    expect((await listRunEvents(t.db, run.id, 0)).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
       decision: "deny",
       reason: "timeout",
     });
 
     await vi.advanceTimersByTimeAsync(RUN_MS + 1_000);
-    expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
+    expect(await t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
     await t.services.orchestrator.stop();
   });
 
@@ -1470,7 +1480,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       status: "expired",
       reason: "timeout",
     });
-    expect(t.runOf(run.id).status).toBe("tool");
+    expect((await t.runOf(run.id)).status).toBe("tool");
     await t.services.orchestrator.stop();
   });
 
@@ -1492,12 +1502,12 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       decision: "allow-once",
       decidedBy: t.userId,
     });
-    expect(t.runOf(run.id).status).toBe("tool");
+    expect((await t.runOf(run.id)).status).toBe("tool");
 
     // 감시 타이머가 살아 있었다면 여기서 만료로 덮어썼을 것이다
     await vi.advanceTimersByTimeAsync(25_100);
     expect((await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId))?.status).toBe("allowed");
-    expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } }); // 런 시계는 다시 돌았다
+    expect(await t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } }); // 런 시계는 다시 돌았다
     await t.services.orchestrator.stop();
   });
 
@@ -1552,7 +1562,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     expect((await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId))?.status).toBe(
       "allowed",
     );
-    expect(t.runOf(run.id).status).toBe("tool");
+    expect((await t.runOf(run.id)).status).toBe("tool");
     await t.services.orchestrator.stop();
   });
 
@@ -1572,14 +1582,16 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       status: "expired",
       reason: "timeout",
     });
-    expect(listRunEvents(t.db, run.id, 0).filter((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject([
+    expect(
+      (await listRunEvents(t.db, run.id, 0)).filter((e) => e.type === "APPROVAL_RESOLVED"),
+    ).toMatchObject([
       { decision: "deny", reason: "timeout" },
       { decision: "deny", reason: "timeout" },
     ]);
     // 런 시계는 첫 승인이 풀릴 때 다시 켜졌고 계속 돈다
-    expect(t.runOf(run.id).status).toBe("tool");
+    expect((await t.runOf(run.id)).status).toBe("tool");
     await vi.advanceTimersByTimeAsync(300_000);
-    expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
+    expect(await t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
     await t.services.orchestrator.stop();
   });
 
@@ -1600,7 +1612,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       decision: "allow-once",
       userId: t.userId,
     });
-    expect(t.runOf(run.id).status).toBe("tool");
+    expect((await t.runOf(run.id)).status).toBe("tool");
 
     await vi.advanceTimersByTimeAsync(26_000);
 

@@ -221,7 +221,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
     const { userId: requestedBy, runId, agentId } = p;
     const wording = await handler.wording?.(ctx, input);
-    const settled = await released(() =>
+    const settled = await released(async () =>
       confirmations.request({
         runId,
         requestedBy,
@@ -229,7 +229,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         bridge: p.bridge === true,
         toolName,
         want: wording?.want ?? `${toolName} 을 부르려 합니다`,
-        summary: handler.summary?.(ctx, input),
+        summary: await handler.summary?.(ctx, input),
       }),
     );
     switch (settled.status) {
@@ -251,7 +251,7 @@ export function createControlService(deps: ControlDeps): ControlService {
    * 바꾼 호출) 그 채널에서 최근 활동한 열린 대화, 열린 대화가 없으면 undefined(남기지 않는다 — 운영 사건은 남는다)
    */
   async function changeNoticeConversation(p: Principal, channelId: string): Promise<string | undefined> {
-    const run = p.runId === undefined ? undefined : getRun(db, p.runId);
+    const run = p.runId === undefined ? undefined : await getRun(db, p.runId);
     if (run?.channelId === channelId) return run.conversationId;
     return latestOpenConversation(db, channelId);
   }
@@ -284,7 +284,8 @@ export function createControlService(deps: ControlDeps): ControlService {
       const done = (await handler.wording?.(ctx, input))?.done;
       if (handler.channelId === undefined || channelId === undefined || done === undefined) return;
       const who = userHandle(db, p.userId) ?? "알 수 없음";
-      const agent = p.agentId === undefined ? undefined : (getAgent(db, p.agentId)?.handle ?? "unknown");
+      const agent =
+        p.agentId === undefined ? undefined : ((await getAgent(db, p.agentId))?.handle ?? "unknown");
       const bodyMd =
         agent === undefined
           ? `@${who} ${josa(who, "이", "가")} MCP 로 ${done}`
@@ -337,7 +338,7 @@ export function createControlService(deps: ControlDeps): ControlService {
     onRunEnded: async (runId) => {
       await confirmations.onRunEnded(runId);
       // 업데이트 대기(T16) — 그 런의 러너에 남은 런이 없으면 종료 쓰기 뒤에 보낸다
-      deps.runner?.updateQueue.onRunEnded(runId);
+      await deps.runner?.updateQueue.onRunEnded(runId);
     },
     onApprovalSettled: (approval) => confirmations.onApprovalSettled(approval),
   };

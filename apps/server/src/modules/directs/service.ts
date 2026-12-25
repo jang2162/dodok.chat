@@ -158,7 +158,7 @@ export async function openDirect(
       throw apiError("NOT_FOUND", "user not found");
   }
   const found: Agent[] = await mapAsync(agentIds, async (id) => {
-    const agent = getAgent(db, id, input.workspaceId);
+    const agent = await getAgent(db, id, input.workspaceId);
     if (!agent || agent.archivedAt !== null) throw apiError("NOT_FOUND", "agent not found");
     return agent;
   });
@@ -234,13 +234,13 @@ export async function directRunBlock(
   // 정본의 릴레이처럼 시킨 사람이 없는 런도 주인이 부른 것이다). DM 의 원래 에이전트는 dmReadOnlyReason 이 맡는다
   if (channel?.kind === "dm") {
     if (input.agentId === channel.dmAgentId || channel.dmOwnerId === null) return null;
-    const agent = getAgent(db, input.agentId, channel.workspaceId);
+    const agent = await getAgent(db, input.agentId, channel.workspaceId);
     const role = await roleOf(db, channel.workspaceId, channel.dmOwnerId);
     return agent !== undefined && dmAccessAllows(agent.dmAccess, role) ? null : "dm_not_allowed";
   }
   if (channel?.kind !== "direct") return null;
   if (input.requestedBy === null) return "no_requester";
-  const agent = getAgent(db, input.agentId, channel.workspaceId);
+  const agent = await getAgent(db, input.agentId, channel.workspaceId);
   const role = await roleOf(db, channel.workspaceId, input.requestedBy);
   return agent !== undefined && dmAccessAllows(agent.dmAccess, role) ? null : "dm_not_allowed";
 }
@@ -343,7 +343,9 @@ export async function listDirects(
       users: userIds.filter((id) => id !== userId).flatMap((id) => people.get(id) ?? []),
       agents: await flatMapAsync(agentIds, async (id) => {
         const agentRow = await db.select().from(agents).where(eq(agents.id, id)).get();
-        return agentRow && agentRow.archivedAt === null ? [agentForRole(apiAgent(db, agentRow), role)] : [];
+        return agentRow && agentRow.archivedAt === null
+          ? [agentForRole(await apiAgent(db, agentRow), role)]
+          : [];
       }),
       sessions: await directHasAgents(db, channel.id),
       lastMessageAt: at === null ? null : new Date(at).toISOString(),

@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
@@ -451,7 +452,7 @@ describe("router service — 세션에 초대한 에이전트 [세션 에이전�
     let n = 0;
     const humanIn = async (conversationId: string, bodyMd: string) =>
       createUserMessage(t.db, t.bus, { conversationId, authorId: t.userId, bodyMd, clientMsgId: `i${++n}` });
-    const runIn = (conversationId: string, agent: Agent) =>
+    const runIn = async (conversationId: string, agent: Agent) =>
       insertRun(t.db, {
         channelId: t.channel.id,
         conversationId,
@@ -496,11 +497,11 @@ describe("router service — 세션에 초대한 에이전트 [세션 에이전�
     await updateChannel(t.db, t.channel.id, {
       relayPolicy: { maxRelayTurns: 4, allowPairs: [{ from: t.fin.id, to: t.ops.id }] },
     });
-    const devRun = t.runIn(t.sessionA, t.dev);
+    const devRun = await t.runIn(t.sessionA, t.dev);
     await t.router.routeMessage(await t.saidIn(t.sessionA, t.dev, devRun, "@guest 이어서"));
-    const guestRun = t.runIn(t.sessionA, t.guest);
+    const guestRun = await t.runIn(t.sessionA, t.guest);
     await t.router.routeMessage(await t.saidIn(t.sessionA, t.guest, guestRun, "@dev 돌려줄게"));
-    const opsRun = t.runIn(t.sessionA, t.ops);
+    const opsRun = await t.runIn(t.sessionA, t.ops);
     await t.router.routeMessage(await t.saidIn(t.sessionA, t.ops, opsRun, "@dev 이건 안 된다"));
     expect(t.enqueue.mock.calls.map(([plan]) => [plan.agentId, plan.triggerKind])).toEqual([
       [t.guest.id, "relay"],
@@ -511,7 +512,7 @@ describe("router service — 세션에 초대한 에이전트 [세션 에이전�
 
   it("세션 B 의 dev 글 @guest 는 토큰이 되지 않아 릴레이가 없다 [Review Focus 1]", async () => {
     const t = await inviteSetup();
-    const devRun = t.runIn(t.sessionB, t.dev);
+    const devRun = await t.runIn(t.sessionB, t.dev);
     const message = await t.saidIn(t.sessionB, t.dev, devRun, "@guest 이어서");
     expect(message.mentions.agents).toEqual([]);
     await t.router.routeMessage(message);
@@ -543,7 +544,7 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
       expect(t.adapter.calls.send).toHaveLength(1);
       const first = t.adapter.calls.send[0];
       expect(first).toMatchObject({ kind: "message", agentId: "dev", channelId: t.channel.id });
-      const devRun = getRun(t.db, first?.runId ?? "");
+      const devRun = await getRun(t.db, first?.runId ?? "");
       expect(devRun).toMatchObject({ triggerKind: "mention", relayDepth: 0, rootMessageId: message.id });
 
       await t.services.orchestrator.onCanonical(
@@ -563,14 +564,14 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
       await vi.waitFor(() => expect(t.adapter.calls.send).toHaveLength(2));
       const relay = t.adapter.calls.send[1];
       expect(relay).toMatchObject({ kind: "message", agentId: "fin" });
-      expect(getRun(t.db, relay?.runId ?? "")).toMatchObject({
+      expect(await getRun(t.db, relay?.runId ?? "")).toMatchObject({
         agentId: t.fin.id,
         triggerKind: "relay",
         relayDepth: 1,
         rootMessageId: message.id,
       });
       expect((await t.services.runs.activeRuns(t.channel.id)).map((r) => r.id)).toEqual(
-        listOpenRuns(t.db).map((r) => r.id),
+        (await listOpenRuns(t.db)).map((r) => r.id),
       );
     } finally {
       await t.services.orchestrator.stop();
@@ -608,15 +609,17 @@ describe("createServices — 위임 모아 받기", () => {
       workspaceId: t.workspaceId,
     });
     let n = 0;
-    const runsOf = (agent: Agent): Run[] =>
-      t.db
-        .select({ id: runsTable.id })
-        .from(runsTable)
-        .where(eq(runsTable.agentId, agent.id))
-        .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
-        .all()
-        .map((r) => getRun(t.db, r.id) as Run);
-    const latest = (agent: Agent) => runsOf(agent).at(-1) as Run;
+    const runsOf = async (agent: Agent): Promise<Run[]> =>
+      mapAsync(
+        await t.db
+          .select({ id: runsTable.id })
+          .from(runsTable)
+          .where(eq(runsTable.agentId, agent.id))
+          .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
+          .all(),
+        async (r) => (await getRun(t.db, r.id)) as Run,
+      );
+    const latest = async (agent: Agent) => (await runsOf(agent)).at(-1) as Run;
     /** 그 런이 정본 하나를 내고(final 은 고를 수 있다) 끝난다 — 라우팅·위임 재평가가 비동기로 이어진다 */
     const reply = async (run: Run, text: string, opts: { final?: boolean } = {}) => {
       const agent = [t.dev, t.fin, t.ops].find((a) => a.id === run.agentId) as Agent;
@@ -648,9 +651,9 @@ describe("createServices — 위임 모아 받기", () => {
 
   async function delegateToFinAndOps(t: Awaited<ReturnType<typeof boot>>) {
     await t.services.router.routeMessage(await t.human("@dev 시작"));
-    const ra = t.latest(t.dev);
+    const ra = await t.latest(t.dev);
     await t.reply(ra, "@fin @ops 나눠서 해 줘");
-    return { ra, rf: t.latest(t.fin), ro: t.latest(t.ops) };
+    return { ra, rf: await t.latest(t.fin), ro: await t.latest(t.ops) };
   }
 
   it("agent reply mentioning its delegator does not start a relay run while gathering", async () => {
@@ -659,7 +662,7 @@ describe("createServices — 위임 모아 받기", () => {
       const { rf } = await delegateToFinAndOps(t);
       await t.reply(rf, "@dev 끝났어요");
       // ops 가 아직 돌고 있다 — 멘션으로도 dev 런이 생기지 않는다
-      expect(t.runsOf(t.dev)).toHaveLength(1);
+      expect(await t.runsOf(t.dev)).toHaveLength(1);
       expect(t.systemMessages()).toEqual([]);
     } finally {
       t.services.delegations.stop();
@@ -673,7 +676,7 @@ describe("createServices — 위임 모아 받기", () => {
       const { ra, rf, ro } = await delegateToFinAndOps(t);
       await t.reply(rf, "@dev fin 끝");
       await t.reply(ro, "@dev ops 끝");
-      const devRuns = t.runsOf(t.dev);
+      const devRuns = await t.runsOf(t.dev);
       expect(devRuns).toHaveLength(2);
       expect(devRuns[1]).toMatchObject({
         triggerKind: "gather",
@@ -697,18 +700,18 @@ describe("createServices — 위임 모아 받기", () => {
       let i = 0;
       // dev 는 깨어날 때마다 fin 을 다시 부르고 fin 은 멘션 없이 답한다
       for (; i < 20; i++) {
-        const before = t.runsOf(t.dev).length;
-        await t.reply(t.latest(t.dev), `@fin 다시 ${i}`);
-        const fin = t.latest(t.fin);
+        const before = (await t.runsOf(t.dev)).length;
+        await t.reply(await t.latest(t.dev), `@fin 다시 ${i}`);
+        const fin = await t.latest(t.fin);
         if (fin && fin.status === "queued") await t.reply(fin, `완료 ${i}`);
-        if (t.runsOf(t.dev).length === before) break;
+        if ((await t.runsOf(t.dev)).length === before) break;
       }
       expect(i).toBeLessThan(20);
-      const finRuns = t.runsOf(t.fin);
+      const finRuns = await t.runsOf(t.fin);
       expect(finRuns.map((r) => r.relayDepth)).toEqual([1, 2, 3, 4]);
       expect(t.systemMessages().some((m) => m.systemMeta?.kind === "relay_limit")).toBe(true);
       // 한도에 막힌 위임이 한 번 깨우고, 그 정리 런이 다시 막히면 더는 깨우지 않는다
-      expect(t.runsOf(t.dev).filter((r) => r.triggerKind === "gather")).toHaveLength(5);
+      expect((await t.runsOf(t.dev)).filter((r) => r.triggerKind === "gather")).toHaveLength(5);
     } finally {
       t.services.delegations.stop();
       await t.services.orchestrator.stop();
@@ -719,10 +722,10 @@ describe("createServices — 위임 모아 받기", () => {
     const t = await boot();
     try {
       await t.services.router.routeMessage(await t.human("@dev 시작"));
-      const ra = t.latest(t.dev);
+      const ra = await t.latest(t.dev);
       await t.reply(ra, "@fin 해 줘", { final: false });
-      await t.reply(t.latest(t.fin), "끝");
-      const devRuns = t.runsOf(t.dev);
+      await t.reply(await t.latest(t.fin), "끝");
+      const devRuns = await t.runsOf(t.dev);
       expect(devRuns).toHaveLength(2);
       const wake = devRuns[1] as Run;
       expect(wake).toMatchObject({ triggerKind: "gather", status: "queued" });
@@ -730,7 +733,7 @@ describe("createServices — 위임 모아 받기", () => {
       await t.services.orchestrator.signal(ra.id, { kind: "gateway_final" });
       await t.settle();
       expect(t.sentRunIds()).toContain(wake.id);
-      expect(t.runsOf(t.dev).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
+      expect((await t.runsOf(t.dev)).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
     } finally {
       t.services.delegations.stop();
       await t.services.orchestrator.stop();
@@ -915,15 +918,17 @@ describe("subsession", () => {
       workspaceId: t.workspaceId,
     });
     let n = 0;
-    const runsOf = (agent: Agent): Run[] =>
-      t.db
-        .select({ id: runsTable.id })
-        .from(runsTable)
-        .where(eq(runsTable.agentId, agent.id))
-        .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
-        .all()
-        .map((r) => getRun(t.db, r.id) as Run);
-    const latest = (agent: Agent) => runsOf(agent).at(-1) as Run;
+    const runsOf = async (agent: Agent): Promise<Run[]> =>
+      mapAsync(
+        await t.db
+          .select({ id: runsTable.id })
+          .from(runsTable)
+          .where(eq(runsTable.agentId, agent.id))
+          .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
+          .all(),
+        async (r) => (await getRun(t.db, r.id)) as Run,
+      );
+    const latest = async (agent: Agent) => (await runsOf(agent)).at(-1) as Run;
     const settle = async () => {
       for (let i = 0; i < 30; i++) await Promise.resolve();
       await new Promise((r) => setTimeout(r, 0));
@@ -955,7 +960,7 @@ describe("subsession", () => {
   /** ops 가 본 세션에서 fin 에게 서브세션을 연다 — ops 의 RA 는 끝난다 */
   async function opsOpensForFin(t: Awaited<ReturnType<typeof bootServices>>) {
     await t.services.router.routeMessage(await t.human("@ops fin 에게 맡겨 줘"));
-    const ra = t.latest(t.ops);
+    const ra = await t.latest(t.ops);
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
       targets: [{ handle: "fin", brief: "검토해 줘" }],
@@ -969,10 +974,10 @@ describe("subsession", () => {
     const t = await bootServices();
     try {
       const { ra, sub } = await opsOpensForFin(t);
-      const brief = t.latest(t.fin);
+      const brief = await t.latest(t.fin);
       expect(brief.conversationId).toBe(sub);
       await t.reply(brief, "@ops 범위가 어디까지예요?");
-      const opsRuns = t.runsOf(t.ops);
+      const opsRuns = await t.runsOf(t.ops);
       expect(opsRuns).toHaveLength(2);
       const asked = opsRuns[1] as Run;
       expect(asked).toMatchObject({ conversationId: sub, triggerKind: "relay" });
@@ -989,8 +994,8 @@ describe("subsession", () => {
     const t = await bootServices();
     try {
       const { sub } = await opsOpensForFin(t);
-      await t.reply(t.latest(t.fin), "@dev 이 부분 봐 줘");
-      const devRun = t.latest(t.dev);
+      await t.reply(await t.latest(t.fin), "@dev 이 부분 봐 줘");
+      const devRun = await t.latest(t.dev);
       expect(devRun).toMatchObject({ conversationId: sub, triggerKind: "relay" });
       const inside = await listOpenDelegations(t.db, { conversationId: sub });
       expect(inside).toHaveLength(1);

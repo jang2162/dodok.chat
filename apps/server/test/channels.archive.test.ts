@@ -2,6 +2,7 @@
  * 채널 보관·보관 해제(채널 보관·멤버 비활성화 스펙 「채널 보관」 절, 계획 판정 PC1·PC2, Review Focus 1·4). 보관은 기록을 남기고
  * 쓰기만 막는다 — 누구나 읽고, 보관 해제하면 같은 세션으로 이어 답한다.
  */
+import { mapAsync } from "../src/async";
 import { AdapterError, type ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
@@ -80,12 +81,15 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
     await app.services.router.routeMessage(message);
     return message;
   };
-  const runs = () =>
-    app.db.$client
-      .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-      .all(channel.id)
-      .map((r) => getRun(app.db, (r as { id: string }).id));
-  const openRuns = () => runs().filter((r) => r && !["done", "error", "aborted"].includes(r.status));
+  const runs = async () =>
+    mapAsync(
+      app.db.$client
+        .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
+        .all(channel.id),
+      async (r) => getRun(app.db, (r as { id: string }).id),
+    );
+  const openRuns = async () =>
+    (await runs()).filter((r) => r && !["done", "error", "aborted"].includes(r.status));
   const archive = (id: string = channel.id, h: Record<string, string> = headers) =>
     inject("POST", `/api/v1/channels/${id}/archive`, undefined, h);
   const unarchive = (id: string = channel.id, h: Record<string, string> = headers) =>
@@ -312,11 +316,11 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
       .prepare("SELECT count(*) AS n FROM component_interactions WHERE message_id = ?")
       .get(card.id) as { n: number };
     expect(interactions.n).toBe(0);
-    expect(runs()).toHaveLength(0);
+    expect(await runs()).toHaveLength(0);
 
     await unarchive();
     await press("go");
-    await vi.waitFor(() => expect(runs()).toHaveLength(1));
+    await vi.waitFor(async () => expect(await runs()).toHaveLength(1));
   });
 
   it("run_error 「다시 실행」은 409 이고 카드는 소비되지 않는다 — 보관 해제 뒤 같은 카드로 다시 실행", async () => {
@@ -325,8 +329,8 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
       throw new AdapterError("ADAPTER_UNAVAILABLE", "plugin is not connected");
     });
     await say("@dev 안녕");
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("error"));
-    const [card] = await runErrorMessages(app.db, channel.id, runs()[0]?.id ?? "");
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("error"));
+    const [card] = await runErrorMessages(app.db, channel.id, (await runs())[0]?.id ?? "");
     expect(card?.components?.id).toBeDefined();
 
     await archive();
@@ -343,13 +347,13 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
       .prepare("SELECT count(*) AS n FROM component_interactions WHERE message_id = ?")
       .get(card?.id) as { n: number };
     expect(consumed.n).toBe(0);
-    expect(runs()).toHaveLength(1);
+    expect(await runs()).toHaveLength(1);
 
     adapter.script((input) => ({ admission: "dispatch", providerRunId: input.runId }));
     await unarchive();
     await press();
-    await vi.waitFor(() => expect(runs()).toHaveLength(2));
-    expect(runs()[1]?.parentRunId).toBe(runs()[0]?.id);
+    await vi.waitFor(async () => expect(await runs()).toHaveLength(2));
+    expect((await runs())[1]?.parentRunId).toBe((await runs())[0]?.id);
   });
 
   it("릴레이 한도 카드의 「이어가기」는 409", async () => {
@@ -377,7 +381,7 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
         userId: app.ownerUserId,
       }),
     ).rejects.toMatchObject({ status: 409, body: archivedError });
-    expect(runs()).toHaveLength(0);
+    expect(await runs()).toHaveLength(0);
   });
 
   it("채널 수정·멤버 넣기·빼기·멤버 설정은 409 — 아무것도 바뀌지 않는다", async () => {
@@ -487,12 +491,12 @@ describe("보관과 런(계획 판정 PC2)", () => {
     await say("@dev 하나");
     await say("@dev 둘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    expect(openRuns()).toHaveLength(2);
-    const [inflight] = runs();
+    expect(await openRuns()).toHaveLength(2);
+    const [inflight] = await runs();
 
     expect((await archive()).statusCode).toBe(200);
-    await vi.waitFor(() => expect(openRuns()).toHaveLength(0));
-    expect(runs().map((r) => r?.status)).toEqual(["aborted", "aborted"]);
+    await vi.waitFor(async () => expect(await openRuns()).toHaveLength(0));
+    expect((await runs()).map((r) => r?.status)).toEqual(["aborted", "aborted"]);
     expect(adapter.calls.abort.map((a) => a.runId)).toEqual([inflight?.id]);
     expect(adapter.calls.send.map((s) => s.runId)).toEqual([inflight?.id]);
   });
@@ -520,13 +524,13 @@ describe("보관과 런(계획 판정 PC2)", () => {
       expiresAt: new Date(createdAt.getTime() + 120_000).toISOString(),
     };
     adapter.emitApproval(approval);
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("awaiting_approval"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("awaiting_approval"));
 
     await archive();
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
     const rows = app.db.$client
       .prepare("SELECT status FROM approvals WHERE run_id = ?")
-      .all(runs()[0]?.id) as Array<{ status: string }>;
+      .all((await runs())[0]?.id) as Array<{ status: string }>;
     expect(rows).toEqual([{ status: "cancelled" }]);
   });
 
@@ -552,7 +556,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
       {},
     );
     expect(enqueued).toBeNull();
-    expect(runs()).toHaveLength(0);
+    expect(await runs()).toHaveLength(0);
   });
 
   it("보관 쓰기만 하고 훑기 전에 대기 런이 디스패치 차례를 받아도 보내지 않고 「중지」로 닫는다", async () => {
@@ -561,14 +565,14 @@ describe("보관과 런(계획 판정 PC2)", () => {
     await say("@dev 둘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
     app.db.$client.prepare("UPDATE channels SET archived_at = ? WHERE id = ?").run(Date.now(), channel.id);
-    const [inflight] = runs();
+    const [inflight] = await runs();
     await app.services.orchestrator.signal(inflight?.id ?? "", {
       kind: "gateway_error",
       code: "X",
       message: "x",
     });
-    await vi.waitFor(() => expect(openRuns()).toHaveLength(0));
-    expect(runs()[1]?.status).toBe("aborted");
+    await vi.waitFor(async () => expect(await openRuns()).toHaveLength(0));
+    expect((await runs())[1]?.status).toBe("aborted");
     expect(adapter.calls.send).toHaveLength(1);
   });
 
@@ -595,9 +599,9 @@ describe("보관과 런(계획 판정 PC2)", () => {
     expect(subscribed.statusCode).toBe(204);
     await say("@dev 정리해 줘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    const [run] = runs();
+    const [run] = await runs();
     await archive();
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
     const created: Array<{ message: Message; silent?: true }> = [];
     app.bus.on("message.created", (p) => created.push(p));
     const late = async (
@@ -624,7 +628,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
       expect.objectContaining({ silent: true }),
       expect.objectContaining({ silent: true }),
     ]);
-    expect(runs()).toHaveLength(1);
+    expect(await runs()).toHaveLength(1);
     expect(adapter.calls.send).toHaveLength(1);
     expect(pushes).toEqual([]);
 
@@ -762,7 +766,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
     expect(before).toHaveLength(1);
 
     await archive();
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
     expect(sessionRows()).toEqual(before);
     expect((await unarchive()).statusCode).toBe(200);
 
@@ -770,7 +774,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(2));
     expect(sessionRows()).toEqual(before);
     const { sessionKey } = (before as Array<{ sessionKey: string }>)[0] ?? { sessionKey: "" };
-    expect(runs()[1]?.sessionKey).toBe(sessionKey);
+    expect((await runs())[1]?.sessionKey).toBe(sessionKey);
   });
 });
 

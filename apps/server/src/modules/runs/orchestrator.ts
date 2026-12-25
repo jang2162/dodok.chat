@@ -1,4 +1,4 @@
-import { mapAsync } from "../../async";
+import { filterAsync, mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
   type Agent,
@@ -208,7 +208,7 @@ export interface Orchestrator {
     provider: AdapterProvider,
     connectionId: string,
   ): Promise<{ messageId?: string }>;
-  activeRuns(channelId: string): RunState[];
+  activeRuns(channelId: string): Promise<RunState[]>;
   /**
    * 그 에이전트를 맡은 쪽이 명령(능력 commands)을 받나(에이전트 명령 C7) — 라우터가 명령 런을 만들기 전에 본다. 맡은 쪽이 지금 붙어
    * 있지 않으면(러너·플러그인 없음) true — 보낼 때 ADAPTER_UNAVAILABLE 로 닫힌다(lacksThreads 와 같은 까닭)
@@ -410,8 +410,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 그 에이전트의 provider 어댑터. 행이 없으면 NOT_FOUND, 어댑터가 없으면 AdapterError(ADAPTER_UNAVAILABLE) */
-  function adapterForAgent(agentId: string): AgentAdapter {
-    const agent = getAgent(db, agentId);
+  async function adapterForAgent(agentId: string): Promise<AgentAdapter> {
+    const agent = await getAgent(db, agentId);
     if (!agent) throw apiError("NOT_FOUND", "agent not found");
     return registry.forAgent(agent);
   }
@@ -435,15 +435,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   /** 그 런을 맡은 연결 — send 가 돌려준 값, 그 전이면 에이전트 행의 연결 */
   async function connectionOfRun(run: Pick<Run, "id" | "agentId">): Promise<string | null> {
-    return store.getRunConnectionId(db, run.id) ?? (await agentConnectionId(db, run.agentId));
+    return (await store.getRunConnectionId(db, run.id)) ?? (await agentConnectionId(db, run.agentId));
   }
 
   /**
    * 어댑터 이벤트가 그 런을 맡은 연결에서 왔는가 — 런 id 는 서버가 만든 것이라 연결을 가로질러 겹치지 않지만, 다른 Gateway·러너가
    * 남의 런 id 를 실어 그 런을 움직이지 못하게 한다. 연결이 아직 없는 런(send 결과 전 — 러너는 ack 전에도 이벤트를 보낸다)은 받는다
    */
-  function fromRunConnection(runId: string, connectionId: string, kind: string): boolean {
-    const owner = store.getRunConnectionId(db, runId);
+  async function fromRunConnection(runId: string, connectionId: string, kind: string): Promise<boolean> {
+    const owner = await store.getRunConnectionId(db, runId);
     if (owner === null || owner === connectionId) return true;
     logger.warn(
       { runId, connectionId, runConnectionId: owner, kind },
@@ -453,9 +453,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 멈춤·잊기처럼 best-effort 인 자리 — 보낼 어댑터가 없으면 할 일도 없다 */
-  function adapterOfRun(run: Pick<Run, "agentId">): AgentAdapter | undefined {
+  async function adapterOfRun(run: Pick<Run, "agentId">): Promise<AgentAdapter | undefined> {
     try {
-      return adapterForAgent(run.agentId);
+      return await adapterForAgent(run.agentId);
     } catch {
       return undefined;
     }
@@ -467,36 +467,37 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     for (const event of events) await bus.emit("run.event", { event, channelId });
   }
 
-  function storeEvents(runId: string, bodies: RunEventBody[]): RunEvent[] {
+  async function storeEvents(runId: string, bodies: RunEventBody[]): Promise<RunEvent[]> {
     const ts = now();
-    return db.transaction((tx) => bodies.map((b) => store.appendRunEvent(tx, runId, b, ts)));
+    return db.tx(async (tx) => mapAsync(bodies, async (b) => store.appendRunEvent(tx, runId, b, ts)));
   }
 
   async function writeEvents(channelId: string, runId: string, bodies: RunEventBody[]): Promise<void> {
-    await emitEvents(channelId, storeEvents(runId, bodies));
+    await emitEvents(channelId, await storeEvents(runId, bodies));
   }
 
   /** appendLateSubagentEvents 의 받는 규칙 — 앞 이벤트가 연 것·닫은 것을 뒤 이벤트가 본다 */
-  function acceptLateSubagentEvents(runId: string, bodies: RunEventBody[]): RunEventBody[] {
-    const open = store.openSubagents(db, runId);
+  async function acceptLateSubagentEvents(runId: string, bodies: RunEventBody[]): Promise<RunEventBody[]> {
+    const open = await store.openSubagents(db, runId);
     const started = new Set<string>(); // 이 묶음에서 받은 시작 — 아직 저장 전이라 기록에 없다
     const counts = new Map<string, number>();
-    const countOf = (id: string) => counts.get(id) ?? store.countSubagentEvents(db, runId, id);
-    return bodies.filter((body) => {
+    const countOf = async (id: string) => counts.get(id) ?? (await store.countSubagentEvents(db, runId, id));
+    return filterAsync(bodies, async (body) => {
       if (body.type === "SUBAGENT_STARTED") {
         if (body.parentSubagentRunId === undefined || !open.has(body.parentSubagentRunId)) return false;
         // 이미 있는 id 의 시작을 받으면 끝난 서브에이전트가 다시 열린다
-        if (started.has(body.subagentRunId) || store.hasSubagent(db, runId, body.subagentRunId)) return false;
+        if (started.has(body.subagentRunId) || (await store.hasSubagent(db, runId, body.subagentRunId)))
+          return false;
         started.add(body.subagentRunId);
         open.add(body.subagentRunId);
-        counts.set(body.subagentRunId, countOf(body.subagentRunId) + 1);
+        counts.set(body.subagentRunId, (await countOf(body.subagentRunId)) + 1);
         return true;
       }
       if (body.type === "SUBAGENT_FINISHED" || body.type === "SUBAGENT_ERROR")
         return open.delete(body.subagentRunId);
       const id = subagentRunIdOf(body);
       if (id === undefined || !open.has(id)) return false;
-      const n = countOf(id);
+      const n = await countOf(id);
       counts.set(id, n + 1);
       return n < SUBAGENT_EVENTS_MAX;
     });
@@ -626,14 +627,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     );
   }
 
-  function recordUsage(run: Run, value: unknown): void {
+  async function recordUsage(run: Run, value: unknown): Promise<void> {
     const parsed = RunUsage.safeParse(value);
     if (!parsed.success) {
       logger.warn({ runId: run.id, issues: parsed.error.issues }, "usage event violates contract");
       return;
     }
     const fields = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));
-    store.updateRun(db, run.id, { usage: { ...run.usage, ...fields } });
+    await store.updateRun(db, run.id, { usage: { ...run.usage, ...fields } });
   }
 
   // ── 진단 로그(본문·토큰 없이) ────────────────────────────────
@@ -670,20 +671,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   // ── 상태 전이 ───────────────────────────────────────────────
 
-  function terminalEvents(tx: DbOrTx, run: Run, s: RunSignal): RunEventBody[] {
+  async function terminalEvents(tx: DbOrTx, run: Run, s: RunSignal): Promise<RunEventBody[]> {
     switch (run.status) {
       case "done":
         return [
           {
             type: "RUN_FINISHED",
             runId: run.id,
-            messageIds: store.listRunMessageIds(tx, run.id),
+            messageIds: await store.listRunMessageIds(tx, run.id),
             ...(run.usage ? { usage: run.usage } : {}),
           },
         ];
       case "error":
         // Gateway chat error 는 어댑터가 RUN_ERROR 를 이미 보냈다
-        if (store.hasRunEvent(tx, run.id, "RUN_ERROR")) return [];
+        if (await store.hasRunEvent(tx, run.id, "RUN_ERROR")) return [];
         return [
           {
             type: "RUN_ERROR",
@@ -693,7 +694,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           },
         ];
       case "aborted":
-        if (store.hasRunEvent(tx, run.id, "RUN_ABORTED")) return [];
+        if (await store.hasRunEvent(tx, run.id, "RUN_ABORTED")) return [];
         return [
           { type: "RUN_ABORTED", runId: run.id, by: s.kind === "gateway_aborted" ? "gateway" : "user" },
         ];
@@ -709,14 +710,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 그 런의 상한 — 에이전트의 분이 있으면 그것, 없으면 기본값(null 이면 상한 없음) */
-  function runLimitMs(runId: string): number | null {
-    const run = store.getRun(db, runId);
-    const minutes = run ? getAgent(db, run.agentId)?.runTimeoutMinutes : undefined;
+  async function runLimitMs(runId: string): Promise<number | null> {
+    const run = await store.getRun(db, runId);
+    const minutes = run ? (await getAgent(db, run.agentId))?.runTimeoutMinutes : undefined;
     return minutes == null ? timeouts.runMs : minutes * 60_000;
   }
 
-  function armRunTimer(runId: string): void {
-    const ms = runLimitMs(runId);
+  async function armRunTimer(runId: string): Promise<void> {
+    const ms = await runLimitMs(runId);
     if (ms === null) {
       timers.clear(runId, "run");
       return;
@@ -735,7 +736,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const expiresAt = await deps.approvals?.earliestPendingExpiry(runId);
     if (!expiresAt) {
       logger.warn({ runId }, "awaiting approval without a pending approval row");
-      armRunTimer(runId);
+      await armRunTimer(runId);
       return;
     }
     watchApprovalExpiry(runId, expiresAt);
@@ -761,14 +762,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       logger.error({ err, runId }, "approval expiry failed");
     }
     if (stopped) return;
-    const run = store.getRun(db, runId);
+    const run = await store.getRun(db, runId);
     if (!run || TERMINAL_STATUSES.has(run.status)) return;
     const remaining = await deps.approvals?.earliestPendingExpiry(runId);
     if (remaining && remaining.getTime() > now().getTime()) {
       watchApprovalExpiry(runId, remaining);
       return;
     }
-    if (run.status === "awaiting_approval" && !timers.has(runId, "run")) armRunTimer(runId);
+    if (run.status === "awaiting_approval" && !timers.has(runId, "run")) await armRunTimer(runId);
   }
 
   async function rearmTimers(runId: string, prev: RunStatus, next: RunStatus): Promise<void> {
@@ -791,7 +792,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
     if ((prev === "queued" || prev === "awaiting_approval") && next !== "queued") {
       timers.clear(runId, "queued");
-      armRunTimer(runId);
+      await armRunTimer(runId);
     }
   }
 
@@ -819,13 +820,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function timeOut(runId: string, s: Extract<RunSignal, { kind: "queue_timeout" | "run_timeout" }>) {
     try {
       const { before, aborting } = await db.section(async () => {
-        const before = store.getRun(db, runId);
+        const before = await store.getRun(db, runId);
         // 종료 신호는 release → pump 로 같은 세션의 다음 런을 곧바로 보낸다. 그 전에 Gateway 에 abort 를 먼저 보내고(sc-t12 리뷰 R2),
         // 결과는 신호를 적용한 뒤에 기다린다 — 타임아웃 코드가 Gateway 의 aborted 이벤트에 덮이지 않게.
         let aborting: Promise<unknown> | undefined;
         if (before && !TERMINAL_STATUSES.has(before.status) && transition(before, s).next !== null) {
           logClosedByTimeout(before, s.kind);
-          const adapter = adapterOfRun(before);
+          const adapter = await adapterOfRun(before);
           const connectionId = await connectionOfRun(before);
           aborting = outside(
             () => adapter?.abort(runId, before.sessionKey, connectionId) ?? Promise.resolve(),
@@ -841,9 +842,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const failure = await aborting;
       if (failure !== undefined) logger.warn({ err: failure, runId }, "adapter abort after timeout failed");
       await db.section(async () => {
-        const after = store.getRun(db, runId);
+        const after = await store.getRun(db, runId);
         if (!after || !TERMINAL_STATUSES.has(after.status)) return;
-        adapterOfRun(before)?.forgetRun?.(runId);
+        (await adapterOfRun(before))?.forgetRun?.(runId);
       });
     } catch (err) {
       logger.error({ err, runId, signal: s.kind }, "run timeout handling failed");
@@ -857,10 +858,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    */
   async function undelivered(runId: string): Promise<void> {
     try {
-      const run = store.getRun(db, runId);
+      const run = await store.getRun(db, runId);
       if (!awaitingAck.has(runId) || run?.status !== "queued") return;
       logClosedByTimeout(run, "undelivered");
-      const adapter = adapterOfRun(run);
+      const adapter = await adapterOfRun(run);
       const connectionId = await connectionOfRun(run);
       void outside(() => adapter?.abort(runId, run.sessionKey, connectionId))?.catch((err: unknown) =>
         logger.debug({ err, runId }, "adapter abort after undelivered failed"),
@@ -899,7 +900,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /** 채널 규칙이나 에이전트 지시가 바뀌어 러너 세션을 새로 열었다 — info 시스템 메시지로 그 자리(스레드면 스레드)에 */
   async function notifyRenewed(run: Run): Promise<void> {
     try {
-      const handle = getAgent(db, run.agentId)?.handle ?? "unknown";
+      const handle = (await getAgent(db, run.agentId))?.handle ?? "unknown";
       await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
@@ -918,8 +919,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (!NOTIFY_CODES.has(code) && !code.startsWith("DROPPED:") && !code.startsWith("ADAPTER_ERROR:")) return;
     try {
       // 답(정본·스냅샷)이 이미 채널에 있으면 다시 실행하지 않는다 — 누르면 같은 일이 두 번 돈다(정본 뒤 런 상한으로 닫힌 런 등)
-      const answered = store.listRunMessageIds(db, run.id).length > 0;
-      const agent = getAgent(db, run.agentId);
+      const answered = (await store.listRunMessageIds(db, run.id)).length > 0;
+      const agent = await getAgent(db, run.agentId);
       await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
@@ -944,7 +945,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 상태·필드가 그대로인 전이(streaming 중 text_delta 등)는 아무것도 쓰지 않는다.
    */
   async function applySignal(runId: string, s: RunSignal): Promise<Run | undefined> {
-    const run = store.getRun(db, runId);
+    const run = await store.getRun(db, runId);
     if (!run) {
       logger.warn({ runId, signal: s.kind }, "signal for unknown run");
       return undefined;
@@ -968,7 +969,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const started = prev === "queued" && STARTED.has(next);
     if (terminal) await cancelApprovals(runId); // 전이 전에 — 종료된 런의 이벤트는 드롭된다
     const { updated, events } = await db.tx(async (tx) => {
-      const updated = store.updateRun(tx, runId, {
+      const updated = await store.updateRun(tx, runId, {
         status: next,
         ...t.patch,
         ...(started ? { startedAt: ts } : {}),
@@ -991,8 +992,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         });
       }
       bodies.push({ type: "STATE_SNAPSHOT", runId, snapshot: store.toRunState(updated) });
-      if (terminal) bodies.push(...terminalEvents(tx, updated, s));
-      return { updated, events: bodies.map((b) => store.appendRunEvent(tx, runId, b, ts)) };
+      if (terminal) bodies.push(...(await terminalEvents(tx, updated, s)));
+      return { updated, events: await mapAsync(bodies, async (b) => store.appendRunEvent(tx, runId, b, ts)) };
     });
 
     if (terminal) {
@@ -1026,7 +1027,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     run: Pick<Run, "agentId" | "channelId" | "conversationId">,
   ): Promise<boolean> {
     return (
-      getAgent(db, run.agentId)?.archivedAt != null ||
+      (await getAgent(db, run.agentId))?.archivedAt != null ||
       (await isChannelArchived(db, run.channelId)) ||
       (await isConversationClosed(db, run.conversationId)) ||
       (await outsideSession(run))
@@ -1060,7 +1061,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         (await directRunBlock(db, {
           channelId: run.channelId,
           agentId: run.agentId,
-          requestedBy: store.getRunRequestedBy(db, run.id),
+          requestedBy: await store.getRunRequestedBy(db, run.id),
         })) !== null
       );
     // 에이전트 DM 의 초대 에이전트는 주인의 지금 허용도 본다(세션 에이전트 초대 I15 — directRunBlock)
@@ -1123,7 +1124,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 채널이 보관되는 일이 끼어 이미 닫힌 런을 보내지 않는다. 답(sending)은 구역 밖에서 기다린다
    */
   async function sendRun(runId: string) {
-    const run = store.getRun(db, runId);
+    const run = await store.getRun(db, runId);
     if (!run || TERMINAL_STATUSES.has(run.status)) {
       release(runId);
       await pump();
@@ -1136,14 +1137,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return undefined;
     }
     const trigger = pending.get(runId)?.trigger ?? {};
-    const adapter = adapterForAgent(run.agentId);
+    const adapter = await adapterForAgent(run.agentId);
     const connectionId = await connectionOfRun(run);
     // OpenClaw 런은 맡을 때 남긴 연결이 에이전트의 지금 Gateway 와 같을 때만 보낸다 — 다르면 maxInflight 를 기다리는 사이 owner 가
     // 에이전트를 옮겼다. 옛 Gateway 로 보내면 옮긴 뜻과 어긋나고, 빈 연결에서 묶인 런은 대기열 키(빈 연결)가 새 Gateway 의 같은 세션
     // 런과 갈려 함께 나간다. 「다시 실행」은 새 Gateway 로 간다
     if (
       adapter.provider === "openclaw" &&
-      store.getRunConnectionId(db, runId) !== (await agentConnectionId(db, run.agentId))
+      (await store.getRunConnectionId(db, runId)) !== (await agentConnectionId(db, run.agentId))
     ) {
       await applySignal(runId, {
         kind: "gateway_error",
@@ -1152,7 +1153,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       });
       return undefined;
     }
-    if (run.threadRootId !== undefined && lacksThreads(adapter, run.agentId, connectionId)) {
+    if (run.threadRootId !== undefined && (await lacksThreads(adapter, run.agentId, connectionId))) {
       await applySignal(runId, {
         kind: "gateway_error",
         code: PLUGIN_OUTDATED,
@@ -1167,8 +1168,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     });
     // 러너는 프로그램마다 능력이 다르다(러너 일반화 계획 판정 PR3) — 그 에이전트 몫으로 가른다
     const capabilities =
-      (await adapter.capabilitiesFor?.(getAgent(db, run.agentId)?.providerAgentId ?? "", connectionId)) ??
-      adapter.capabilities();
+      (await adapter.capabilitiesFor?.(
+        (await getAgent(db, run.agentId))?.providerAgentId ?? "",
+        connectionId,
+      )) ?? adapter.capabilities();
     // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
     // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)
     const builtAt = now();
@@ -1197,7 +1200,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 옛 플러그인)은 커서도 건드리지 않는다 — 플러그인을 올린 뒤 첫 턴에 그동안 쌓인 것이 상한 안에서 실린다. 커서는 반응처럼 갱신
     // 판정 뒤에 다시 읽는다
     const threadUpdatesSince =
-      run.threadRootId === undefined && supportsThreadUpdates(adapter, run.agentId, connectionId)
+      run.threadRootId === undefined && (await supportsThreadUpdates(adapter, run.agentId, connectionId))
         ? { since: (await getSessionRow(db, session.id))?.threadRepliesSeenAt ?? null }
         : undefined;
     const threadUpdates =
@@ -1214,7 +1217,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 올린다. 옛 플러그인은 커서를 건드리지 않아 올린 뒤 첫 턴에 그동안 쌓인 것이 실린다. 다만 빈 커서(세션 행이 이 열보다 먼저 생겼거나
     // 막 만들어짐)는 능력과 무관하게 받아들여지면 이번 런을 만든 시각으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
     const editsSince = (await getSessionRow(db, session.id))?.editsSeenAt ?? null;
-    const messageChanges = supportsCapability(adapter, run.agentId, connectionId, "messageChanges")
+    const messageChanges = (await supportsCapability(adapter, run.agentId, connectionId, "messageChanges"))
       ? await pendingMessageChangesFor(db, {
           conversationId: run.conversationId,
           agentId: run.agentId,
@@ -1241,7 +1244,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return undefined;
     }
     // 라우터를 거치지 않은 길(다시 띄운 서버가 이어 받은 런)도 있으므로 한 번 더 막는다(재리뷰 N7)
-    const commandAgent = command === undefined ? undefined : getAgent(db, run.agentId);
+    const commandAgent = command === undefined ? undefined : await getAgent(db, run.agentId);
     const blocked =
       command === undefined || commandAgent === undefined
         ? undefined
@@ -1304,7 +1307,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 이 런은 다음 부팅의 recoverOnBoot 가 SERVER_RESTART 로 닫는다(스펙 2장).
     if (stopped) return;
 
-    const current = store.getRun(db, runId);
+    const current = await store.getRun(db, runId);
     if (!current || TERMINAL_STATUSES.has(current.status)) return; // 기다리는 사이 abort·Gateway 오류로 끝났다
     if (result.admission === "drop") {
       const reason = result.reason ?? "unknown";
@@ -1341,17 +1344,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 실제로 맡은 연결(판정 PG4) — 묶임 없는 러너 에이전트는 여기서 처음 정해진다. 제공자 런 id 는 연결 안에서만 유일하므로 한 번에 쓴다.
     // 보낸 연결(저장값 ?? 에이전트의 지금 연결)이 아니라 저장값과 견준다 — 기다리는 사이 에이전트가 묶이면 둘이 같아도 저장값은 비어 있다
     const patch: store.RunRowPatch = {};
-    if (result.connectionId !== undefined && result.connectionId !== store.getRunConnectionId(db, runId))
+    if (
+      result.connectionId !== undefined &&
+      result.connectionId !== (await store.getRunConnectionId(db, runId))
+    )
       patch.connectionId = result.connectionId;
     if (result.providerRunId !== undefined && current.providerRunId === undefined)
       patch.providerRunId = result.providerRunId;
-    if (Object.keys(patch).length > 0) store.updateRun(db, runId, patch);
+    if (Object.keys(patch).length > 0) await store.updateRun(db, runId, patch);
     if (current.status === "queued") {
       if (result.queued === true) {
         // 제공자 쪽 대기열(러너 동시 상한)에 섰다 — 앞 런이 몇 분 도는 것이 흔하니 queuedMs 로 닫지 않고 런 상한으로 잰다.
         // 러너가 끊기거나 토큰이 폐기되면 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다(최종 리뷰 I1)
         timers.clear(runId, "queued");
-        armRunTimer(runId);
+        await armRunTimer(runId);
       } else {
         timers.set(runId, "queued", timeouts.queuedMs, () => {
           void outside(() => timeOut(runId, { kind: "queue_timeout" }));
@@ -1366,7 +1372,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       logger.debug({ err, runId }, "run dispatch settled after stop");
       return;
     }
-    const ended = store.getRun(db, runId);
+    const ended = await store.getRun(db, runId);
     if (ended && TERMINAL_STATUSES.has(ended.status)) {
       // 기다리는 사이 상한·abort 로 이미 닫혔다 — 상태는 건드리지 않는다. 어댑터 거부(forgetRun 된 전송 등)는 예상한 것이라 debug,
       // 그 밖의 예외는 버그일 수 있어 error 로 남긴다(sc-t14 리뷰 이월 B)
@@ -1394,30 +1400,34 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 빈 에이전트(연결 null)도 같다 — send 가 ADAPTER_UNAVAILABLE 로 닫는다(재설치 안내가 아니라 「옮기세요」가 맞다). 플러그인은 그 런의
    * Gateway 것을 본다 — 계약의 단수 setupDetail 은 첫 Gateway 것이라 Gateway 가 둘이면 다른 Gateway 의 플러그인을 보게 된다
    */
-  function lacksThreads(adapter: AgentAdapter, agentId: string, connectionId: string | null): boolean {
+  async function lacksThreads(
+    adapter: AgentAdapter,
+    agentId: string,
+    connectionId: string | null,
+  ): Promise<boolean> {
     if (pluginUnknown(adapter, connectionId)) return false;
     // 에이전트 행이 없으면 여기서 막지 않는다 — ensureSession 이 그 런을 닫는다
-    const providerAgentId = getAgent(db, agentId)?.providerAgentId;
+    const providerAgentId = (await getAgent(db, agentId))?.providerAgentId;
     return providerAgentId !== undefined && !adapter.supports(providerAgentId, connectionId, "threads");
   }
 
   /** 그 에이전트를 맡은 쪽이 스레드 소식을 그리는가 — 모르면(플러그인이 안 붙음·에이전트 행 없음) 싣지 않는다 */
-  function supportsThreadUpdates(
+  async function supportsThreadUpdates(
     adapter: AgentAdapter,
     agentId: string,
     connectionId: string | null,
-  ): boolean {
+  ): Promise<boolean> {
     return supportsCapability(adapter, agentId, connectionId, "threadUpdates");
   }
 
   /** 그 에이전트를 맡은 쪽이 그 능력을 아는가 — 모르면(플러그인이 안 붙음·에이전트 행 없음) false */
-  function supportsCapability(
+  async function supportsCapability(
     adapter: AgentAdapter,
     agentId: string,
     connectionId: string | null,
     capability: "threadUpdates" | "messageChanges",
-  ): boolean {
-    const providerAgentId = getAgent(db, agentId)?.providerAgentId;
+  ): Promise<boolean> {
+    const providerAgentId = (await getAgent(db, agentId))?.providerAgentId;
     return providerAgentId !== undefined && adapter.supports(providerAgentId, connectionId, capability);
   }
 
@@ -1475,25 +1485,27 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 그 연결의 에이전트 가운데 msg.agentId — 두 Gateway 의 main 은 연결로 가른다 */
-  function agentIdFor(
+  async function agentIdFor(
     msg: OutboundMessage,
     provider: AdapterProvider,
     connectionId: string,
-  ): string | undefined {
-    return db
-      .select({ id: agents.id })
-      .from(agents)
-      .innerJoin(channels, eq(channels.workspaceId, agents.workspaceId))
-      .innerJoin(conversations, eq(conversations.channelId, channels.id))
-      .where(
-        and(
-          eq(conversations.id, msg.conversationId),
-          eq(agents.provider, provider),
-          agentOnConnection(provider, connectionId),
-          providerAgentIdIs(msg.agentId),
-        ),
-      )
-      .get()?.id;
+  ): Promise<string | undefined> {
+    return (
+      await db
+        .select({ id: agents.id })
+        .from(agents)
+        .innerJoin(channels, eq(channels.workspaceId, agents.workspaceId))
+        .innerJoin(conversations, eq(conversations.channelId, channels.id))
+        .where(
+          and(
+            eq(conversations.id, msg.conversationId),
+            eq(agents.provider, provider),
+            agentOnConnection(provider, connectionId),
+            providerAgentIdIs(msg.agentId),
+          ),
+        )
+        .get()
+    )?.id;
   }
 
   /**
@@ -1502,9 +1514,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 없으면 세션 키 없는 툴 호출(플러그인이 `to` 로 키를 만든다)로 그 Gateway 의 에이전트가 멤버가 아닌 채널·보관 채널·닫힌 세션에
    * 글을 남긴다. 다른 에이전트의 세션 키도 받지 않는다. 키는 대소문자를 접어 견준다(코어가 키를 소문자로 접는다 — 옛 대문자 행)
    */
-  function isOwnSession(msg: OutboundMessage, agentId: string): boolean {
+  async function isOwnSession(msg: OutboundMessage, agentId: string): Promise<boolean> {
     return (
-      db
+      (await db
         .select({ id: agentSessions.id })
         .from(agentSessions)
         .where(
@@ -1513,7 +1525,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             eq(agentSessions.agentId, agentId),
           ),
         )
-        .get() !== undefined
+        .get()) !== undefined
     );
   }
 
@@ -1525,27 +1537,32 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * (agentIdFor)으로 보면 다른 러너로 옮긴 러너 에이전트의 런이 옛 러너에서 끝까지 가지 못한다(runners/projects.ts moveProject). 연결은 ours·
    * findOpenRunBySession 이 가른다
    */
-  function correlate(msg: OutboundMessage, provider: AdapterProvider, connectionId: string): Run | undefined {
-    const runAgentIsSender = (run: Run) => {
-      const agent = getAgent(db, run.agentId);
+  async function correlate(
+    msg: OutboundMessage,
+    provider: AdapterProvider,
+    connectionId: string,
+  ): Promise<Run | undefined> {
+    const runAgentIsSender = async (run: Run) => {
+      const agent = await getAgent(db, run.agentId);
       return (
         agent?.provider === provider && agent.providerAgentId.toLowerCase() === msg.agentId.toLowerCase()
       );
     };
-    const usable = (run: Run | undefined) =>
-      run?.conversationId === msg.conversationId && runAgentIsSender(run) ? run : undefined;
-    const ours = (run: Run | undefined) => {
-      const owner = run === undefined ? null : store.getRunConnectionId(db, run.id);
+    const usable = async (run: Run | undefined) =>
+      run?.conversationId === msg.conversationId && (await runAgentIsSender(run)) ? run : undefined;
+    const ours = async (run: Run | undefined) => {
+      const owner = run === undefined ? null : await store.getRunConnectionId(db, run.id);
       return owner === null || owner === connectionId ? run : undefined;
     };
-    const byRunId = msg.runId === undefined ? undefined : ours(usable(store.getRun(db, msg.runId)));
+    const byRunId =
+      msg.runId === undefined ? undefined : await ours(await usable(await store.getRun(db, msg.runId)));
     if (byRunId) return byRunId;
-    const bySession = usable(store.findOpenRunBySession(db, connectionId, msg.sessionKey));
+    const bySession = await usable(await store.findOpenRunBySession(db, connectionId, msg.sessionKey));
     if (bySession) return bySession;
     if (msg.replyToInboundId === undefined) return undefined;
-    const agentId = agentIdFor(msg, provider, connectionId);
+    const agentId = await agentIdFor(msg, provider, connectionId);
     if (agentId === undefined) return undefined;
-    return usable(store.findRunByTriggerMessage(db, msg.replyToInboundId, agentId));
+    return usable(await store.findRunByTriggerMessage(db, msg.replyToInboundId, agentId));
   }
 
   /** uploadedBy 는 정본을 낸 연결 — 그 Gateway·러너 토큰이 올린 첨부만 묶인다 */
@@ -1626,8 +1643,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const timer = setTimeout(() => {
       forgetTimers.delete(timer);
       void inSection(async () => {
-        const run = store.getRun(db, runId);
-        if (run) adapterOfRun(run)?.forgetRun?.(runId);
+        const run = await store.getRun(db, runId);
+        if (run) (await adapterOfRun(run))?.forgetRun?.(runId);
       });
     }, FORGET_AFTER_FINAL_TIMEOUT_MS);
     timer.unref?.();
@@ -1654,7 +1671,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   /** finalizing 상한 — 정본이 없으면 WS 스냅샷(비어 있지 않을 때)을 에이전트 메시지로 저장하고 done(gateway). */
   async function finalizeFromSnapshot(runId: string): Promise<void> {
-    const run = store.getRun(db, runId);
+    const run = await store.getRun(db, runId);
     if (run?.status === "finalizing") logClosedByTimeout(run, "final_timeout");
     let message: Message | undefined;
     // 단독 줄 MEDIA: 는 호스트 경로다 — 채널에 저장하지 않는다(스펙 4.6). 바이트가 호스트에만 있어 이 경로의 미디어는 붙지 않는다
@@ -1671,7 +1688,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (
       run?.status === "finalizing" &&
       body.trim() !== "" &&
-      store.listRunMessageIds(db, runId).length === 0
+      (await store.listRunMessageIds(db, runId)).length === 0
     ) {
       try {
         message = await createAgentMessage(db, bus, {
@@ -1701,14 +1718,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     async enqueueRun(plan, trigger) {
       return db.section(async () => {
         const ts = now();
-        const agent = getAgent(db, plan.agentId);
+        const agent = await getAgent(db, plan.agentId);
         // 규칙 밖 id 는 세션 키를 못 만들고, 어댑터가 없는 provider 는 보낼 곳이 없다 — 조용히 던지지 않고 런을 남겨 사유 있는 run_error 로 닫는다.
         // 행이 없으면 아래 adapterForAgent 가 NOT_FOUND 를 던진다(런을 남기지 않는다)
         const refusal = agent === undefined ? undefined : refusalFor(agent);
         const sessionKey =
           refusal === undefined
             ? (
-                await ensureSession(db, adapterForAgent(plan.agentId), {
+                await ensureSession(db, await adapterForAgent(plan.agentId), {
                   conversationId: plan.conversationId,
                   agentId: plan.agentId,
                   threadRootId: plan.threadRootId,
@@ -1718,8 +1735,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         const connectionId = await agentConnectionId(db, plan.agentId);
         const queueKey = queueKeyOf(connectionId, sessionKey);
         const queue = refusal === undefined ? (sessionQueues.get(queueKey) ?? []) : [];
-        const { run, event } = db.transaction((tx) => {
-          const run = store.insertRun(tx, {
+        const { run, event } = await db.tx(async (tx) => {
+          const run = await store.insertRun(tx, {
             channelId: plan.channelId,
             conversationId: plan.conversationId,
             agentId: plan.agentId,
@@ -1733,10 +1750,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             sessionKey,
             threadRootId: plan.threadRootId,
             connectionId,
-            requestedBy: requesterOf(tx, trigger),
+            requestedBy: await requesterOf(tx, trigger),
             createdAt: ts,
           });
-          const event = store.appendRunEvent(
+          const event = await store.appendRunEvent(
             tx,
             run.id,
             { type: "RUN_QUEUED", runId: run.id, position: queue.length },
@@ -1795,8 +1812,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if ((await archivedTarget(target)) || (await dmClosedTarget(target)))
           throw apiError("FORBIDDEN", "the follow-up target is archived, closed or read-only");
         const queueKey = queueKeyOf(trigger.connectionId, trigger.sessionKey);
-        const run = db.transaction((tx) => {
-          const inserted = store.insertRun(tx, {
+        const run = await db.tx(async (tx) => {
+          const inserted = await store.insertRun(tx, {
             channelId: plan.channelId,
             conversationId: plan.conversationId,
             agentId: plan.agentId,
@@ -1808,7 +1825,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             threadRootId: trigger.threadRootId,
             connectionId: trigger.connectionId,
             backgroundOriginRunId: trigger.backgroundOriginRunId,
-            requestedBy: requesterOf(tx, trigger),
+            requestedBy: await requesterOf(tx, trigger),
             createdAt: ts,
           });
           // 러너 어댑터의 제공자 런 id 는 우리 런 id 다 — abort 가 어댑터로 간다(inflight 이기도 하다)
@@ -1833,7 +1850,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             await finalizeFromSnapshot(runId);
             return;
           }
-          const before = s.kind === "gateway_final" ? store.getRun(db, runId)?.status : undefined;
+          const before = s.kind === "gateway_final" ? (await store.getRun(db, runId))?.status : undefined;
           const updated = await applySignal(runId, s);
           // 스냅샷은 실제로 finalizing 에 있을 때만 보관한다 — 종료된 런에 늦게 온 final 이 맵에 남지 않게(sc-t8 리뷰 R1).
           // finalizing 타이머는 다음 틱 이후에 울리므로 전이 뒤에 넣어도 늦지 않다.
@@ -1851,13 +1868,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     async applyRunEvent(runId, event) {
       return db.section(async () => {
         try {
-          const run = store.getRun(db, runId);
+          const run = await store.getRun(db, runId);
           if (!run) {
             logger.warn({ runId, type: event.type }, "run event for unknown run");
             return;
           }
           if (event.type === "CUSTOM" && USAGE_EVENTS.has(event.name)) {
-            recordUsage(run, event.value); // 종료 뒤에 와도 반영한다(usage 는 final 과 순서가 없다)
+            await recordUsage(run, event.value); // 종료 뒤에 와도 반영한다(usage 는 final 과 순서가 없다)
             return;
           }
           const attributed = subagentRunIdOf(event) !== undefined;
@@ -1907,23 +1924,23 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async appendLateSubagentEvents(run, bodies) {
-      const accepted = acceptLateSubagentEvents(run.id, bodies);
+      const accepted = await acceptLateSubagentEvents(run.id, bodies);
       if (accepted.length < bodies.length)
         logger.warn(
           { runId: run.id, dropped: bodies.length - accepted.length },
           "late subagent events dropped",
         );
       if (accepted.length === 0) return;
-      const events = storeEvents(run.id, accepted);
-      await emitEvents(run.channelId, store.withoutDeletedBody(db, run.id, events));
+      const events = await storeEvents(run.id, accepted);
+      await emitEvents(run.channelId, await store.withoutDeletedBody(db, run.id, events));
     },
 
     async abort(runId) {
       const target = await db.section(async () => {
-        const run = store.getRun(db, runId);
+        const run = await store.getRun(db, runId);
         if (!run) throw apiError("NOT_FOUND", "run not found");
         if (TERMINAL_STATUSES.has(run.status)) return undefined;
-        const adapter = adapterOfRun(run);
+        const adapter = await adapterOfRun(run);
         const connectionId = await connectionOfRun(run);
         const aborting =
           inflight.has(runId) || run.providerRunId !== undefined
@@ -1947,7 +1964,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     async onCanonical(msg, provider, connectionId) {
       return db.section(async () => {
-        const existing = db
+        const existing = await db
           .select({ id: messages.id })
           .from(messages)
           .where(eq(messages.externalId, msg.outboundId))
@@ -1968,28 +1985,30 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           throw err;
         }
 
-        const run = correlate(msg, provider, connectionId);
+        const run = await correlate(msg, provider, connectionId);
         const threadRootId = canonicalThread(msg, run);
         const uploadedBy: UploadedBy =
           provider === "openclaw" ? { gatewayId: connectionId } : { runnerTokenId: connectionId };
         if (!run) {
-          const agentId = agentIdFor(msg, provider, connectionId);
+          const agentId = await agentIdFor(msg, provider, connectionId);
           const where = {
             outboundId: msg.outboundId,
             conversationId: msg.conversationId,
             sessionKey: msg.sessionKey,
           };
           // agentIdFor 가 그 대화의 채널로 찾았다 — 대화가 없으면 여기서 undefined 다
-          const channelId = db
-            .select({ channelId: conversations.channelId })
-            .from(conversations)
-            .where(eq(conversations.id, msg.conversationId))
-            .get()?.channelId;
+          const channelId = (
+            await db
+              .select({ channelId: conversations.channelId })
+              .from(conversations)
+              .where(eq(conversations.id, msg.conversationId))
+              .get()
+          )?.channelId;
           if (agentId === undefined || channelId === undefined) {
             logger.warn({ ...where, providerAgentId: msg.agentId }, "canonical message from unknown agent");
             throw apiError("NOT_FOUND", "agent not found");
           }
-          if (!isOwnSession(msg, agentId)) {
+          if (!(await isOwnSession(msg, agentId))) {
             logger.warn(
               { ...where, providerAgentId: msg.agentId, agentId },
               "canonical message without run outside the agent's sessions — refused",
@@ -2040,7 +2059,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     async abortConversation(conversationId) {
       // 대기 런(뒤)부터 거꾸로 — 앞 런을 멈추는 사이 pump 가 뒤 런을 꺼내지 않게(channels/service.ts archiveChannel 과 같다)
       const open = await db.section(async () =>
-        store.listOpenRuns(db).filter((run) => run.conversationId === conversationId),
+        (await store.listOpenRuns(db)).filter((run) => run.conversationId === conversationId),
       );
       for (const run of open.reverse()) await api.abort(run.id);
     },
@@ -2048,9 +2067,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     async abortConversationAgent(conversationId, agentId) {
       // abortConversation 과 같이 대기 런(뒤)부터 거꾸로
       const open = await db.section(async () =>
-        store
-          .listOpenRuns(db)
-          .filter((run) => run.conversationId === conversationId && run.agentId === agentId),
+        (await store.listOpenRuns(db)).filter(
+          (run) => run.conversationId === conversationId && run.agentId === agentId,
+        ),
       );
       for (const run of open.reverse()) await api.abort(run.id);
     },
@@ -2067,9 +2086,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return adapter.supports(agent.providerAgentId, connectionId, "commands");
     },
 
-    activeRuns(channelId) {
-      return store
-        .listOpenRuns(db)
+    async activeRuns(channelId) {
+      return (await store.listOpenRuns(db))
         .filter((run) => run.channelId === channelId)
         .map(store.toRunState);
     },
@@ -2077,7 +2095,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     async recoverOnBoot() {
       return db.section(async () => {
         // 부팅 시 메모리 큐는 비어 있다 — 대기 중이던 런도 다시 보내지 않고 닫는다
-        const open = store.listOpenRuns(db).filter((run) => !pending.has(run.id));
+        const open = (await store.listOpenRuns(db)).filter((run) => !pending.has(run.id));
         for (const run of open) {
           try {
             await applySignal(run.id, {
@@ -2117,7 +2135,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /** 프로그램이 지은 세션 id(계획 판정 PR3) — 그 런의 세션 행에 둔다. 다음 런이 그 값으로 이어 간다 */
   async function storeRunSession(runId: string, providerSessionId: string): Promise<void> {
     try {
-      const run = store.getRun(db, runId);
+      const run = await store.getRun(db, runId);
       const session =
         run &&
         (await findSessionRow(db, {
@@ -2139,10 +2157,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function onAdapterEvent(e: AdapterEvent, from: AgentAdapter): Promise<void> {
     switch (e.kind) {
       case "run_event":
-        if (fromRunConnection(e.runId, e.connectionId, e.kind)) await api.applyRunEvent(e.runId, e.event);
+        if (await fromRunConnection(e.runId, e.connectionId, e.kind))
+          await api.applyRunEvent(e.runId, e.event);
         return;
       case "run_signal":
-        if (!fromRunConnection(e.runId, e.connectionId, e.kind)) return;
+        if (!(await fromRunConnection(e.runId, e.connectionId, e.kind))) return;
         await api.signal(
           e.runId,
           e.signal,
@@ -2157,7 +2176,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       case "canonical":
         return; // 저장은 어댑터가 onCanonical 훅으로 직접 부른다 — 이벤트는 알림용
       case "run_session":
-        if (fromRunConnection(e.runId, e.connectionId, e.kind))
+        if (await fromRunConnection(e.runId, e.connectionId, e.kind))
           await storeRunSession(e.runId, e.providerSessionId);
         return;
       case "status":

@@ -61,7 +61,7 @@ export async function assertInvitableAgent(
   },
 ): Promise<Agent> {
   const { channel, conversationId, agentId, actor } = input;
-  const agent = getAgent(db, agentId, actor.workspaceId);
+  const agent = await getAgent(db, agentId, actor.workspaceId);
   if (!agent) throw apiError("VALIDATION", "agent not found", { field: "agentId" });
   if (agent.archivedAt !== null)
     throw apiError("VALIDATION", "삭제된 에이전트입니다", { field: "agentId", agentId });

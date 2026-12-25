@@ -303,7 +303,7 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
     await t.owner.invite(t.dmA, t.guest.id);
     const human = await t.say(t.dmA, "@guest 정리해서 dev 에게 넘겨");
     const relayFrom = async (depth: number, body: string) => {
-      const source = insertRun(t.app.db, {
+      const source = await insertRun(t.app.db, {
         channelId: t.dm.id,
         conversationId: t.dmA,
         agentId: t.guest.id,
@@ -372,7 +372,7 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
       bodyMd: input.bodyMd,
       clientMsgId: `scope-${crypto.randomUUID()}`,
     });
-    const run = insertRun(t.app.db, {
+    const run = await insertRun(t.app.db, {
       channelId: input.channelId,
       conversationId: input.conversationId,
       agentId: input.agent.id,

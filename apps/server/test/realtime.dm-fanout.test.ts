@@ -327,7 +327,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       bodyMd: "채널 하나 만들어 줘",
       clientMsgId: `fan-root-${++n}`,
     });
-    const queued = insertRun(app.db, {
+    const queued = await insertRun(app.db, {
       channelId: d.channel.id,
       conversationId: d.conversationId,
       agentId: d.agent.id,
@@ -340,7 +340,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       requestedBy: ids.mia,
       createdAt: new Date(),
     });
-    const run = updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
+    const run = await updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
     const requested = waitFor(sockets.mia, "approval.requested", (p) => p.approval.runId === run.id);
     // DM 을 바꾸는 도구는 VALIDATION(계획 판정 PD9) — DM 에서 뜨는 카드는 채널을 받지 않는 쓰기(member 도 되는 create_channel)다
     const call = app.control.call(
@@ -592,7 +592,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       bodyMd: "채널 하나 만들어 줘",
       clientMsgId: `fan-direct-root-${++n}`,
     });
-    const queued = insertRun(app.db, {
+    const queued = await insertRun(app.db, {
       channelId: d.channel.id,
       conversationId: d.conversationId,
       agentId: d.agent.id,
@@ -605,7 +605,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       requestedBy: ids.mia,
       createdAt: new Date(),
     });
-    const run = updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
+    const run = await updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
     const requested = PARTICIPANTS.map((who) =>
       waitFor(sockets[who], "approval.requested", (p) => p.approval.runId === run.id),
     );

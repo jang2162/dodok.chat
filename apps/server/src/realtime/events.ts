@@ -52,7 +52,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   const resynced = new Map<string, Set<string>>();
 
   const storedState = async (runId: string): Promise<RunState | undefined> => {
-    const run = getRun(opts.db, runId);
+    const run = await getRun(opts.db, runId);
     return run && toRunState(run);
   };
 

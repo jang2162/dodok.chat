@@ -41,7 +41,7 @@ describe("agents service", () => {
       createdBy: ownerId,
     });
     expect(made.createdBy).toBe(ownerId);
-    expect(getAgent(db, made.id)?.createdBy).toBe(ownerId);
+    expect((await getAgent(db, made.id))?.createdBy).toBe(ownerId);
     const legacy = await createAgent(db, {
       workspaceId,
       providerAgentId: "fin",
@@ -80,17 +80,17 @@ describe("agents service", () => {
   it("작업 디렉터리 밖 허용은 member 에게도 runner.outsideWorkdir 로 실린다 — 켰을 때만 키가 있다(결정 3 의 예외)", async () => {
     const { db, workspaceId } = setup();
     const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
-    const shown = () =>
+    const shown = async () =>
       agentForRole(
-        listAgents(db, workspaceId).find((a) => a.id === agent.id)!,
+        (await listAgents(db, workspaceId)).find((a) => a.id === agent.id)!,
         "member",
       );
-    expect(shown().runner).toBeDefined();
-    expect(shown().runner).not.toHaveProperty("outsideWorkdir");
+    expect((await shown()).runner).toBeDefined();
+    expect((await shown()).runner).not.toHaveProperty("outsideWorkdir");
     await db.update(agents).set({ allowOutsideWorkdir: true }).where(eq(agents.id, agent.id)).run();
-    expect(shown().runner?.outsideWorkdir).toBe(true);
-    expect(shown().runnerAgent).toBeUndefined();
-    expect(Agent.parse(shown())).toEqual(shown());
+    expect((await shown()).runner?.outsideWorkdir).toBe(true);
+    expect((await shown()).runnerAgent).toBeUndefined();
+    expect(Agent.parse(await shown())).toEqual(await shown());
   });
 
   it("기본 프롬프트(basePrompt)는 admin 이상에게만 — member 에게는 OpenClaw·러너 에이전트 모두 키가 없다", async () => {
@@ -139,10 +139,10 @@ describe("agents service", () => {
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const listed = listAgents(db, workspaceId);
+      const listed = await listAgents(db, workspaceId);
       for (const id of made) {
         expect(listed.find((a) => a.id === id)).not.toHaveProperty("avatarUrl");
-        expect(getAgent(db, id)).not.toHaveProperty("avatarUrl");
+        expect(await getAgent(db, id)).not.toHaveProperty("avatarUrl");
       }
       expect(listed.find((a) => a.id === good.id)?.avatarUrl).toBe("https://example.com/good.png");
       expect(warn).toHaveBeenCalled();
@@ -166,13 +166,13 @@ describe("agents service", () => {
     // REST 응답에만 Gateway 요약이 붙는다
     expect(agent.gateway).toEqual({ id: gatewayId, name: "사무실" });
     const { gateway: _gateway, ...plain } = agent;
-    expect(getAgent(db, agent.id)).toEqual(plain);
-    expect(getAgent(db, agent.id, workspaceId)).toEqual(plain);
-    expect(listAgents(db, workspaceId)).toEqual([agent]);
+    expect(await getAgent(db, agent.id)).toEqual(plain);
+    expect(await getAgent(db, agent.id, workspaceId)).toEqual(plain);
+    expect(await listAgents(db, workspaceId)).toEqual([agent]);
 
     const other = seedWorkspace(db, { userHandle: "other" });
-    expect(listAgents(db, other.workspaceId)).toEqual([]);
-    expect(getAgent(db, agent.id, other.workspaceId)).toBeUndefined();
+    expect(await listAgents(db, other.workspaceId)).toEqual([]);
+    expect(await getAgent(db, agent.id, other.workspaceId)).toBeUndefined();
   });
 
   it("같은 워크스페이스에서 handle 이, 같은 Gateway 에서 providerAgentId 가 겹치면 CONFLICT", async () => {
@@ -215,7 +215,7 @@ describe("agents service", () => {
     expect(updated.basePrompt).toBeUndefined();
     expect(updated.gateway).toEqual({ id: gatewayId, name: "사무실" });
     const { gateway: _gateway, ...plain } = updated;
-    expect(getAgent(db, dev.id)).toEqual(plain);
+    expect(await getAgent(db, dev.id)).toEqual(plain);
 
     // 자기 handle 로 다시 저장하는 건 충돌이 아니다
     expect((await updateAgent(db, dev.id, { handle: "dev" })).handle).toBe("dev");
@@ -378,7 +378,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       ])
         expect(JSON.stringify(shown)).not.toMatch(/RAW_GH|RAW_LIN/);
       expect(agentForRole(agent, "member").runnerAgent).toBeUndefined();
-      expect(JSON.stringify(listAgents(db, workspaceId))).not.toMatch(/RAW_GH|RAW_LIN/);
+      expect(JSON.stringify(await listAgents(db, workspaceId))).not.toMatch(/RAW_GH|RAW_LIN/);
       expect(stored(db, agent.id)?.mcpServers).toEqual({ gh: GH, lin: LIN });
     });
 
@@ -491,7 +491,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
     const { db, workspaceId } = setup();
     const { agent: bot } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
     await archiveAgent(db, noop, bot.id, workspaceId);
-    expect(restoreAgent(db, bot.id, workspaceId).agent.archivedAt).toBeNull();
+    expect((await restoreAgent(db, bot.id, workspaceId)).agent.archivedAt).toBeNull();
 
     const { agent: legacy } = await createRunnerAgentForTest(db, { workspaceId, handle: "legacy" });
     await archiveAgent(db, noop, legacy.id, workspaceId);
@@ -501,6 +501,6 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       message: RUNNER_AGENT_WITHOUT_PROJECT,
     });
     // 옛 것은 봇으로 읽히지 않는다
-    expect(getAgent(db, legacy.id, workspaceId)?.runner?.bot).toBeUndefined();
+    expect((await getAgent(db, legacy.id, workspaceId))?.runner?.bot).toBeUndefined();
   });
 });

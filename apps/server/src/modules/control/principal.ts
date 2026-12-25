@@ -28,27 +28,27 @@ export type Principal = {
  * 연결의 열린 런 하나에서 주체를 만든다 — 런이 없거나 끝났거나 다른 연결의 것이면 undefined(부르는 쪽이 NOT_FOUND). 끝난 런의 이름으로
  * 부를 수 없다(Review Focus 4)
  */
-function principalForOpenRun(
+async function principalForOpenRun(
   db: DbOrTx,
   connectionId: string,
   runId: string,
   sessionKey?: string,
-): Principal | undefined {
-  const run = getRun(db, runId);
+): Promise<Principal | undefined> {
+  const run = await getRun(db, runId);
   if (!run || TERMINAL_STATUSES.has(run.status)) return undefined;
-  if (getRunConnectionId(db, runId) !== connectionId) return undefined;
+  if ((await getRunConnectionId(db, runId)) !== connectionId) return undefined;
   if (sessionKey !== undefined && run.sessionKey !== sessionKey) return undefined;
-  return { userId: getRunRequestedBy(db, runId), via: "agent", agentId: run.agentId, runId: run.id };
+  return { userId: await getRunRequestedBy(db, runId), via: "agent", agentId: run.agentId, runId: run.id };
 }
 
 /** Claude 러너 — runId 는 그 러너 토큰이 맡은 열린 런이어야 한다. outOfScope 는 그 러너의 hello 능력(Principal.outOfScope) */
-export function principalForRunner(
+export async function principalForRunner(
   db: DbOrTx,
   runnerTokenId: string,
   runId: string,
   outOfScope = false,
-): Principal | undefined {
-  const principal = principalForOpenRun(db, runnerTokenId, runId);
+): Promise<Principal | undefined> {
+  const principal = await principalForOpenRun(db, runnerTokenId, runId);
   return principal && { ...principal, runnerTokenId, ...(outOfScope ? { outOfScope: true } : {}) };
 }
 
@@ -57,13 +57,13 @@ export function principalForRunner(
  * 맞을 때만 받는다(계획 판정 PC3·Review Focus 4). 세션 키만으로 찾으면 끝난 런의 늦은 호출이 같은 세션의 다음 런을 시킨 사람의 권한을
  * 빌린다. outOfScope 는 그 플러그인의 hello 능력(Principal.outOfScope)
  */
-export function principalForBridge(
+export async function principalForBridge(
   db: DbOrTx,
   gatewayId: string,
   sessionKey: string,
   runId: string,
   outOfScope = false,
-): Principal | undefined {
-  const principal = principalForOpenRun(db, gatewayId, runId, sessionKey);
+): Promise<Principal | undefined> {
+  const principal = await principalForOpenRun(db, gatewayId, runId, sessionKey);
   return principal && { ...principal, bridge: true, ...(outOfScope ? { outOfScope: true } : {}) };
 }

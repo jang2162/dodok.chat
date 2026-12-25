@@ -135,7 +135,7 @@ export function createSubsessionService(deps: {
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle.replace(/^@/, ""))))
       .get();
-    return row ? getAgent(db, row.id) : undefined;
+    return row ? await getAgent(db, row.id) : undefined;
   };
 
   /** 브리프 앞 40자 — 공백(줄바꿈 포함)을 하나로 접는다 */
@@ -178,7 +178,7 @@ export function createSubsessionService(deps: {
     for (const target of input.targets) {
       const agent =
         target.agentId !== undefined
-          ? getAgent(db, target.agentId, channel.workspaceId)
+          ? await getAgent(db, target.agentId, channel.workspaceId)
           : await agentByHandle(channel.workspaceId, target.handle ?? "");
       if (opener.kind === "agent" && agent?.id === opener.run.agentId)
         throw apiError("VALIDATION", "자기 자신에게는 서브세션을 열 수 없습니다");
@@ -385,7 +385,7 @@ export function createSubsessionService(deps: {
   async function attentionTargets(c: Conversation): Promise<string[]> {
     const ids = new Set<string>();
     for (const d of await delegationsOfSubsession(db, c.id)) {
-      const by = getRunRequestedBy(db, d.delegatorRunId);
+      const by = await getRunRequestedBy(db, d.delegatorRunId);
       if (by) ids.add(by);
     }
     if (c.createdBy.type === "user") ids.add(c.createdBy.id);
@@ -446,7 +446,7 @@ export function createSubsessionService(deps: {
       if (openDescendants.length > 0)
         await closeOpenDescendants(closeDeps(), { conversationId, descendants: openDescendants });
       if (!(await finalizeClose(db, conversationId, {}))) return;
-      const handle = getAgent(db, getRun(db, runId)?.agentId ?? "")?.handle;
+      const handle = (await getAgent(db, (await getRun(db, runId))?.agentId ?? ""))?.handle;
       await createSystemMessage(db, bus, {
         conversationId,
         kind: "info",
@@ -480,7 +480,7 @@ export function createSubsessionService(deps: {
         if (!parent) throw apiError("NOT_FOUND", "conversation not found");
         if ((parent.subsession?.depth ?? 0) + 1 > SUBSESSION_MAX_DEPTH)
           throw apiError("VALIDATION", `서브세션은 ${SUBSESSION_MAX_DEPTH}단까지만 열 수 있습니다`);
-        const requestedBy = getRunRequestedBy(db, run.id);
+        const requestedBy = await getRunRequestedBy(db, run.id);
         if (requestedBy === null)
           throw apiError("FORBIDDEN", "사람이 시킨 런에서만 서브세션을 열 수 있습니다");
         await assertConversationWritable(db, parent.id);
@@ -539,7 +539,7 @@ export function createSubsessionService(deps: {
       await emitMessage(c.subsession.originMessageId);
       const openDescendants = (await descendantsOf(db, c.id)).filter((d) => d.closedAt === undefined).length;
       // 주체 확인과 예약 사이에 런이 이미 끝났으면 onRunState 가 지나갔다 — 기다리지 않고 곧바로 닫는다
-      const latest = getRun(db, run.id);
+      const latest = await getRun(db, run.id);
       if (latest === undefined || TERMINAL_STATUSES.has(latest.status)) {
         db.follow(() => finalizeReserved(c.id, run.id)).catch((err: unknown) => {
           logger.error({ err, conversationId: c.id }, "subsession close failed");
@@ -595,7 +595,7 @@ export function createSubsessionService(deps: {
     async recoverOnBoot() {
       return db.section(async () => {
         for (const { conversationId, runId } of await pendingCloses(db)) {
-          const run = getRun(db, runId);
+          const run = await getRun(db, runId);
           if (run && !TERMINAL_STATUSES.has(run.status)) continue;
           try {
             await finalizeReserved(conversationId, runId);

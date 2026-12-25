@@ -325,7 +325,7 @@ describe("되살리기 — 보관되지 않은 러너 에이전트는 프로젝�
   it("프로젝트가 없는(0031 이 보관한) 러너 에이전트는 VALIDATION, 프로젝트가 있으면 되살린다", async () => {
     const { agent } = await createRunnerAgentForTest(db, { workspaceId: ws, handle: "coder" });
     await archiveAgent(db, noop, agent.id, ws);
-    expect(restoreAgent(db, agent.id, ws).agent.archivedAt).toBeNull();
+    expect((await restoreAgent(db, agent.id, ws)).agent.archivedAt).toBeNull();
     await archiveAgent(db, noop, agent.id, ws);
     db.update(agents).set({ runnerProjectId: null }).where(eq(agents.id, agent.id)).run();
     const error = await errorOf(async () => restoreAgent(db, agent.id, ws));
@@ -451,7 +451,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
       .where(eq(runnerProjects.id, projectId))
       .run();
     await archiveAgent(db, noop, agent.id, s.workspaceId);
-    const run = insertRun(db, {
+    const run = await insertRun(db, {
       channelId: s.channelId,
       conversationId: await channelConversation(db, s.channelId),
       agentId: agent.id,
@@ -622,7 +622,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     });
     expect(inWt.agent.runner?.projectLabel).toBe("repo · dodok/feat");
     expect(inRepo.agent.runner?.projectLabel).toBe("repo");
-    const listed = new Map(listAgents(db, ws).map((a) => [a.id, a]));
+    const listed = new Map((await listAgents(db, ws)).map((a) => [a.id, a]));
     expect(listed.get(inWt.agent.id)?.runner).toEqual({
       tokenId: token,
       label: "laptop",

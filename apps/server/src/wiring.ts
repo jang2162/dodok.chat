@@ -157,7 +157,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
   });
 
   const visibleRun = async (runId: string, userId: string) => {
-    const run = store.getRunInWorkspace(db, runId, workspaceId, userId);
+    const run = await store.getRunInWorkspace(db, runId, workspaceId, userId);
     if (!run) throw apiError("NOT_FOUND", "run not found");
     return run;
   };
@@ -193,7 +193,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     async replay(runId, afterSeq, userId, attributed = false) {
       const run = await visibleRun(runId, userId);
       return {
-        events: store.listRunEvents(db, runId, afterSeq, { attributed }),
+        events: await store.listRunEvents(db, runId, afterSeq, { attributed }),
         run: store.toRunState(run),
       };
     },

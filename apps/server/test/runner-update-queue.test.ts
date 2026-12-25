@@ -38,8 +38,8 @@ async function setup() {
     while (deferred.length > 0) deferred.shift()?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  const openRun = (connectionId = tokenId) => {
-    const run = insertRun(db, {
+  const openRun = async (connectionId = tokenId) => {
+    const run = await insertRun(db, {
       channelId: seed.channelId,
       conversationId: seed.conversationId,
       agentId: seed.agentId,
@@ -54,9 +54,9 @@ async function setup() {
     return updateRun(db, run.id, { status: "streaming", startedAt: new Date() });
   };
   /** 오케스트레이터 순서 그대로 — onRunEnded 를 먼저 부르고 같은 틱에 종료를 쓴다 */
-  const endRun = (q: typeof queue, runId: string) => {
-    q.onRunEnded(runId);
-    updateRun(db, runId, { status: "done", endedAt: new Date() });
+  const endRun = async (q: typeof queue, runId: string) => {
+    await q.onRunEnded(runId);
+    await updateRun(db, runId, { status: "done", endedAt: new Date() });
   };
   return {
     db,
@@ -77,24 +77,24 @@ async function setup() {
 describe("업데이트 대기(T16)", () => {
   it("런이 남아 있으면 나가지 않고, 마지막 런이 끝나면 한 번 — 다른 러너의 런은 세지 않는다", async () => {
     const h = await setup();
-    const a = h.openRun();
-    const b = h.openRun();
-    const elsewhere = h.openRun(h.otherToken);
+    const a = await h.openRun();
+    const b = await h.openRun();
+    const elsewhere = await h.openRun(h.otherToken);
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     await h.flush();
     expect(h.started).toEqual([]);
     expect(h.queue.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
 
-    h.endRun(h.queue, a.id);
+    await h.endRun(h.queue, a.id);
     await h.flush();
     expect(h.started).toEqual([]);
 
-    h.endRun(h.queue, b.id);
+    await h.endRun(h.queue, b.id);
     await h.flush();
     expect(h.started).toEqual([{ tokenId: h.tokenId, userId: h.seed.userId }]);
     expect(h.queue.view(h.tokenId)).toBeNull();
     // 이미 비웠다 — 남은 판정·다른 러너의 런 끝이 다시 보내지 않는다
-    h.endRun(h.queue, elsewhere.id);
+    await h.endRun(h.queue, elsewhere.id);
     h.queue.onRunnersChanged();
     await h.flush();
     expect(h.started).toHaveLength(1);
@@ -110,11 +110,11 @@ describe("업데이트 대기(T16)", () => {
 
   it("서버 재시작(같은 DB) 뒤에도 남는다 — 새 대기열이 러너가 붙을 때 판정해 보낸다", async () => {
     const h = await setup();
-    const run = h.openRun();
+    const run = await h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     await h.flush();
     // 재시작 — 메모리는 없고 DB 행만 남는다. 끝나지 않은 런은 부팅 정리가 닫는다
-    updateRun(h.db, run.id, { status: "error", endedAt: new Date() });
+    await updateRun(h.db, run.id, { status: "error", endedAt: new Date() });
     const rebooted = h.make();
     expect(rebooted.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
     expect(h.db.select().from(runnerTokens).where(eq(runnerTokens.id, h.tokenId)).get()?.updateQueuedBy).toBe(
@@ -127,10 +127,10 @@ describe("업데이트 대기(T16)", () => {
 
   it("러너가 끊긴 사이 런이 끝났으면 나가지 않고, 다시 붙을 때 나간다", async () => {
     const h = await setup();
-    const run = h.openRun();
+    const run = await h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     h.setConnected(false);
-    h.endRun(h.queue, run.id);
+    await h.endRun(h.queue, run.id);
     await h.flush();
     expect(h.started).toEqual([]);
     expect(h.queue.view(h.tokenId)).not.toBeNull();
@@ -142,11 +142,11 @@ describe("업데이트 대기(T16)", () => {
 
   it("취소하면 나가지 않는다 — 없는 대기의 취소는 false", async () => {
     const h = await setup();
-    const run = h.openRun();
+    const run = await h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     expect(await h.queue.cancel(h.tokenId)).toBe(true);
     expect(await h.queue.cancel(h.tokenId)).toBe(false);
-    h.endRun(h.queue, run.id);
+    await h.endRun(h.queue, run.id);
     h.queue.onRunnersChanged();
     await h.flush();
     expect(h.started).toEqual([]);
@@ -178,7 +178,7 @@ describe("업데이트 대기(T16)", () => {
 
   it("두 번 둬도 시각은 처음 것, 보내기가 실패해도 다시 대기하지 않는다", async () => {
     const h = await setup();
-    h.openRun();
+    await h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     const first = h.queue.view(h.tokenId);
     await new Promise((resolve) => setTimeout(resolve, 5));

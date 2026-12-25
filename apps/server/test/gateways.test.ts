@@ -978,7 +978,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
         });
       expect((await preview()).json()).toEqual({ activeRuns: 0 });
       const seeded = await seedChannelWithAgent(t.app.db, { agentHandle: "upd" });
-      const runOf = () =>
+      const runOf = async () =>
         insertRun(t.app.db, {
           channelId: seeded.channelId,
           conversationId: seeded.conversationId,
@@ -990,9 +990,9 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
           connectionId: FAKE_GATEWAY_ID,
           createdAt: new Date(),
         });
-      runOf();
-      const done = runOf();
-      updateRun(t.app.db, done.id, { status: "done", endedAt: new Date() });
+      await runOf();
+      const done = await runOf();
+      await updateRun(t.app.db, done.id, { status: "done", endedAt: new Date() });
       expect((await preview()).json()).toEqual({ activeRuns: 1 });
     } finally {
       await t.close();

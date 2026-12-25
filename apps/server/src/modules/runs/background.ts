@@ -3,6 +3,7 @@
  * 끝나 스스로 연 턴(run.followup)을 추가 응답 런으로 받는다. 작업 목록은 DB 에 두지 않는다(러너 연결의 RunnerLive 와 같은 결) — 서버를
  * 다시 띄우면 비고, 러너가 다시 붙으며 다시 보낸다
  */
+import { filterAsync } from "../../async";
 import { released as outside } from "../../db/section";
 import {
   BACKGROUND_TASKS_MAX,
@@ -173,9 +174,9 @@ export function createBackgroundService(deps: {
    * 추가 응답이 쓸 스레드(스펙 5.5) — 스레드 런·추가 응답 런이면 그 스레드, 아니면 그 런의 첫 정본 메시지, 없으면(도구만 쓰고 답이 없던
    * 런) 트리거 메시지. 그것도 없으면 undefined
    */
-  function replyThreadOf(origin: Run): string | undefined {
+  async function replyThreadOf(origin: Run): Promise<string | undefined> {
     if (origin.threadRootId !== undefined) return origin.threadRootId;
-    return store.listRunMessageIds(db, origin.id)[0] ?? origin.triggerMessageId;
+    return (await store.listRunMessageIds(db, origin.id))[0] ?? origin.triggerMessageId;
   }
 
   /** 러너 세션을 놓아야 하는 자리 — 닫힌 세션·보관한 채널·보관한 에이전트·세션 밖(내보냄·채널에서 뺌) */
@@ -189,7 +190,7 @@ export function createBackgroundService(deps: {
       (await isChannelArchived(db, target.channelId))
     )
       return true;
-    const agent = getAgent(db, target.agentId);
+    const agent = await getAgent(db, target.agentId);
     if (!agent || agent.archivedAt != null) return true;
     if ((await getChannel(db, target.channelId))?.kind !== "channel") return false;
     return !(
@@ -248,8 +249,11 @@ export function createBackgroundService(deps: {
   }
 
   /** 작업의 원래 런이 그 세션의 대화·에이전트 런인가 — 다른 대화의 런 카드에 줄을 붙이지 못하게 */
-  function ownTask(task: BackgroundTask, target: { conversationId: string; agentId: string }): boolean {
-    const origin = store.getRun(db, task.originRunId);
+  async function ownTask(
+    task: BackgroundTask,
+    target: { conversationId: string; agentId: string },
+  ): Promise<boolean> {
+    const origin = await store.getRun(db, task.originRunId);
     return origin?.conversationId === target.conversationId && origin.agentId === target.agentId;
   }
 
@@ -268,8 +272,8 @@ export function createBackgroundService(deps: {
     const threads = new Map<string, { conversationId: string; threadRootId: string }>();
     for (const entry of lost) {
       for (const task of entry.tasks) {
-        const origin = store.getRun(db, task.originRunId);
-        const thread = origin && replyThreadOf(origin);
+        const origin = await store.getRun(db, task.originRunId);
+        const thread = origin && (await replyThreadOf(origin));
         if (thread !== undefined)
           threads.set(`${entry.conversationId}:${thread}`, {
             conversationId: entry.conversationId,
@@ -358,12 +362,12 @@ export function createBackgroundService(deps: {
     attachedAt: Date,
     listed: ReadonlySet<string>,
   ): Promise<void> {
-    const lost = store
-      .listRunsWithOpenSubagents(db, connectionId, {
+    const lost = (
+      await store.listRunsWithOpenSubagents(db, connectionId, {
         endedSince: new Date(now().getTime() - SUBAGENT_LOST_LOOKBACK_MS),
         createdBefore: attachedAt,
       })
-      .filter(({ run }) => !listed.has(run.id));
+    ).filter(({ run }) => !listed.has(run.id));
     if (lost.length === 0) return;
     logger.info({ connectionId, runs: lost.length }, "open subagents lost after runner attach");
     for (const { run, open } of lost)
@@ -437,10 +441,10 @@ export function createBackgroundService(deps: {
   }
 
   /** 그 러너가 맡은 런이고 그 런의 세션 키인가 — 다른 러너가 남의 런 id 로 남의 대화에 글이나 활동을 만들지 못하게 */
-  function ownRun(connectionId: string, runId: string, sessionKey: string): Run | undefined {
-    const run = store.getRun(db, runId);
+  async function ownRun(connectionId: string, runId: string, sessionKey: string): Promise<Run | undefined> {
+    const run = await store.getRun(db, runId);
     return run &&
-      store.getRunConnectionId(db, run.id) === connectionId &&
+      (await store.getRunConnectionId(db, run.id)) === connectionId &&
       run.sessionKey.toLowerCase() === sessionKey.toLowerCase()
       ? run
       : undefined;
@@ -449,7 +453,7 @@ export function createBackgroundService(deps: {
   function onSubagentEvents(connectionId: string, p: RunnerSubagentEvents): void {
     queue("runner subagent events failed", async () => {
       if (closed) return;
-      const run = ownRun(connectionId, p.originRunId, p.sessionKey);
+      const run = await ownRun(connectionId, p.originRunId, p.sessionKey);
       if (!run) {
         logger.warn(
           { connectionId, originRunId: p.originRunId },
@@ -463,7 +467,7 @@ export function createBackgroundService(deps: {
 
   async function onFollowup(connectionId: string, req: RunnerFollowupRequest): Promise<RunnerFollowupResult> {
     return db.section(async () => {
-      const origin = ownRun(connectionId, req.originRunId, req.sessionKey);
+      const origin = await ownRun(connectionId, req.originRunId, req.sessionKey);
       if (!origin) {
         logger.warn(
           { connectionId, originRunId: req.originRunId },
@@ -471,12 +475,12 @@ export function createBackgroundService(deps: {
         );
         return { ok: false, reason: "unknown" };
       }
-      const threadRootId = replyThreadOf(origin);
+      const threadRootId = await replyThreadOf(origin);
       if (threadRootId === undefined) return { ok: false, reason: "unknown" };
       const at = { conversationId: origin.conversationId, threadRootId };
       if (await isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
       if (await isChannelArchived(db, origin.channelId)) return refuse("archived", at);
-      const agent = getAgent(db, origin.agentId);
+      const agent = await getAgent(db, origin.agentId);
       if (!agent || !isAgentActive(agent)) return refuse("inactive", at);
       // 관문의 run_limit 알림은 남기지 않는다 — 거절 글이 「오늘 런 한도」 사유를 이미 말해 같은 스레드에 글이 둘이 된다
       if (await deps.gate.check(origin.conversationId, threadRootId, { announce: false }))
@@ -498,7 +502,7 @@ export function createBackgroundService(deps: {
           },
           {
             message,
-            requestedBy: store.getRunRequestedBy(db, origin.id),
+            requestedBy: await store.getRunRequestedBy(db, origin.id),
             backgroundOriginRunId: origin.id,
             threadRootId,
             sessionKey: origin.sessionKey,
@@ -561,8 +565,8 @@ export function createBackgroundService(deps: {
       // 끊겼던 러너가 보낸 첫 목록 — setup 이벤트보다 먼저 올 수 있다
       if (down.has(connectionId)) beginResync(connectionId);
       const key = keyOf(connectionId, update.sessionKey);
-      const tasks = update.tasks.filter((task) => {
-        if (ownTask(task, target)) return true;
+      const tasks = await filterAsync(update.tasks, async (task) => {
+        if (await ownTask(task, target)) return true;
         logger.warn({ connectionId, taskId: task.taskId }, "background task of another run dropped");
         return false;
       });

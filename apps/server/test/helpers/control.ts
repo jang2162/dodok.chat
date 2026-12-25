@@ -52,7 +52,7 @@ export async function openRun(
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   // 대화를 주지 않으면 그 채널의 열린 세션(없으면 하나 연다)
   const conversationId = opts.conversationId ?? (await channelConversation(app.db, channel.id));
-  const queued = insertRun(app.db, {
+  const queued = await insertRun(app.db, {
     channelId: channel.id,
     conversationId,
     agentId: agent.id,
@@ -65,7 +65,7 @@ export async function openRun(
     requestedBy,
     createdAt: new Date(),
   });
-  const run = updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
+  const run = await updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
   return {
     channel,
     agent,

@@ -1101,7 +1101,7 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
         conversationId: trigger.conversationId,
         agentId,
       });
-      const run = insertRun(db, {
+      const run = await insertRun(db, {
         channelId: trigger.channelId,
         conversationId: trigger.conversationId,
         agentId,

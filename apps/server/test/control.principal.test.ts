@@ -22,12 +22,12 @@ describe("principalForRunner·principalForBridge", () => {
     seed = await seedChannelWithAgent(db);
   });
 
-  const run = (
+  const run = async (
     connectionId: string,
     status: "tool" | "done" = "tool",
     requestedBy: string | null = seed.userId,
   ) => {
-    const queued = insertRun(db, {
+    const queued = await insertRun(db, {
       channelId: seed.channelId,
       conversationId: seed.conversationId,
       agentId: seed.agentId,
@@ -42,8 +42,9 @@ describe("principalForRunner·principalForBridge", () => {
     return updateRun(db, queued.id, { status, ...(status === "done" ? { endedAt: new Date() } : {}) });
   };
 
-  it("러너: 그 러너 토큰의 열린 런이면 그 런을 시킨 사람", () => {
-    db.insert(runnerTokens)
+  it("러너: 그 러너 토큰의 열린 런이면 그 런을 시킨 사람", async () => {
+    await db
+      .insert(runnerTokens)
       .values({
         id: "rt-1",
         workspaceId: seed.workspaceId,
@@ -53,8 +54,8 @@ describe("principalForRunner·principalForBridge", () => {
         createdAt: new Date(),
       })
       .run();
-    const open = run("rt-1");
-    expect(principalForRunner(db, "rt-1", open.id)).toEqual({
+    const open = await run("rt-1");
+    expect(await principalForRunner(db, "rt-1", open.id)).toEqual({
       userId: seed.userId,
       via: "agent",
       agentId: seed.agentId,
@@ -63,31 +64,33 @@ describe("principalForRunner·principalForBridge", () => {
       runnerTokenId: "rt-1",
     });
     // hello 능력 outOfScope 를 알린 러너만 표지가 붙는다 — 없으면 범위 밖도 NOT_FOUND(옛 러너의 ErrorCode 에 OUT_OF_SCOPE 가 없다)
-    expect(principalForRunner(db, "rt-1", open.id, true)?.outOfScope).toBe(true);
-    expect(principalForRunner(db, "rt-2", open.id)).toBeUndefined();
-    expect(principalForRunner(db, "rt-1", uuid())).toBeUndefined();
-    expect(principalForRunner(db, "rt-1", run("rt-1", "done").id)).toBeUndefined();
+    expect((await principalForRunner(db, "rt-1", open.id, true))?.outOfScope).toBe(true);
+    expect(await principalForRunner(db, "rt-2", open.id)).toBeUndefined();
+    expect(await principalForRunner(db, "rt-1", uuid())).toBeUndefined();
+    expect(await principalForRunner(db, "rt-1", (await run("rt-1", "done")).id)).toBeUndefined();
   });
 
-  it("시킨 사람이 없는 런은 userId null(읽기만)", () => {
-    const open = run(GATEWAY, "tool", null);
-    expect(principalForBridge(db, GATEWAY, sessionKey(), open.id)?.userId).toBeNull();
+  it("시킨 사람이 없는 런은 userId null(읽기만)", async () => {
+    const open = await run(GATEWAY, "tool", null);
+    expect((await principalForBridge(db, GATEWAY, sessionKey(), open.id))?.userId).toBeNull();
   });
 
-  it("플러그인: 열린 런 + 세션 키 + Gateway 가 모두 맞을 때만(Review Focus 4)", () => {
-    const open = run(GATEWAY);
+  it("플러그인: 열린 런 + 세션 키 + Gateway 가 모두 맞을 때만(Review Focus 4)", async () => {
+    const open = await run(GATEWAY);
     // 브리지 표지 — 확인 카드 기한이 5분이 된다(러너는 표지 없음, 위 toEqual)
-    expect(principalForBridge(db, GATEWAY, sessionKey(), open.id)?.bridge).toBe(true);
-    expect(principalForBridge(db, GATEWAY, sessionKey(), open.id)).toMatchObject({
+    expect((await principalForBridge(db, GATEWAY, sessionKey(), open.id))?.bridge).toBe(true);
+    expect(await principalForBridge(db, GATEWAY, sessionKey(), open.id)).toMatchObject({
       runId: open.id,
       via: "agent",
     });
-    expect(principalForBridge(db, GATEWAY, sessionKey(), open.id)).not.toHaveProperty("outOfScope");
-    expect(principalForBridge(db, GATEWAY, sessionKey(), open.id, true)?.outOfScope).toBe(true);
-    expect(principalForBridge(db, "gw-other", sessionKey(), open.id)).toBeUndefined();
-    expect(principalForBridge(db, GATEWAY, `${sessionKey()}:thread:${uuid()}`, open.id)).toBeUndefined();
+    expect(await principalForBridge(db, GATEWAY, sessionKey(), open.id)).not.toHaveProperty("outOfScope");
+    expect((await principalForBridge(db, GATEWAY, sessionKey(), open.id, true))?.outOfScope).toBe(true);
+    expect(await principalForBridge(db, "gw-other", sessionKey(), open.id)).toBeUndefined();
+    expect(
+      await principalForBridge(db, GATEWAY, `${sessionKey()}:thread:${uuid()}`, open.id),
+    ).toBeUndefined();
     // 끝난 런의 늦은 호출 — 같은 세션에 다음 런이 열려 있어도 옛 runId 면 받지 않는다
-    const ended = run(GATEWAY, "done");
-    expect(principalForBridge(db, GATEWAY, sessionKey(), ended.id)).toBeUndefined();
+    const ended = await run(GATEWAY, "done");
+    expect(await principalForBridge(db, GATEWAY, sessionKey(), ended.id)).toBeUndefined();
   });
 });

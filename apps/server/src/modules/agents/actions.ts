@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
   type Agent,
@@ -102,7 +103,7 @@ export async function patchAgentAndNotify(
   patch: AgentPatch,
   workspaceId: string,
 ): Promise<Agent> {
-  if (!getAgent(ctx.db, id, workspaceId)) throw apiError("NOT_FOUND", "agent not found");
+  if (!(await getAgent(ctx.db, id, workspaceId))) throw apiError("NOT_FOUND", "agent not found");
   const agent = await updateAgent(ctx.db, id, patch);
   await changed(ctx);
   return agent;
@@ -118,7 +119,7 @@ export async function setAgentAvatarAndNotify(
   avatarUrl: string | null,
   workspaceId: string,
 ): Promise<{ agent: Agent; previous: string | null }> {
-  const current = getAgent(ctx.db, id, workspaceId);
+  const current = await getAgent(ctx.db, id, workspaceId);
   if (!current) throw apiError("NOT_FOUND", "agent not found");
   const agent = await updateAgent(ctx.db, id, { avatarUrl });
   await ctx.bus.emit("agents.changed", {});
@@ -161,8 +162,8 @@ export async function discoverAgents(
     try {
       const found = await released(() => adapter.listAgents(gatewayId));
       return {
-        agents: found.map((entry) => {
-          const archivedAgentId = findArchivedAgent(ctx.db, {
+        agents: await mapAsync(found, async (entry) => {
+          const archivedAgentId = await findArchivedAgent(ctx.db, {
             workspaceId,
             provider: "openclaw",
             providerAgentId: entry.providerAgentId,

@@ -528,9 +528,9 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
       "dev 정리 런",
     );
     for (const run of [devRun, finRun, devWake]) expect((await log.terminal(run.id)).status).toBe("done");
-    expect(getRunRequestedBy(live.app.db, devRun.id)).toBe(live.app.ownerUserId);
-    expect(getRunRequestedBy(live.app.db, finRun.id)).toBe(live.app.ownerUserId);
-    expect(getRunRequestedBy(live.app.db, devWake.id)).toBe(live.app.ownerUserId);
+    expect(await getRunRequestedBy(live.app.db, devRun.id)).toBe(live.app.ownerUserId);
+    expect(await getRunRequestedBy(live.app.db, finRun.id)).toBe(live.app.ownerUserId);
+    expect(await getRunRequestedBy(live.app.db, devWake.id)).toBe(live.app.ownerUserId);
     expect(live.plugin.received.map((d) => [d.agentId, d.groupDm])).toEqual([
       ["dev", true],
       ["fin", true],

@@ -120,7 +120,7 @@ async function closedRun(s: Setup, connectionClosed: boolean): Promise<string> {
     },
   });
   await s.app.db.idle();
-  await vi.waitFor(() => expect(getRun(s.app.db, runId)?.status).toBe("error"));
+  await vi.waitFor(async () => expect((await getRun(s.app.db, runId))?.status).toBe("error"));
   return runId;
 }
 
@@ -158,7 +158,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     const { app, adapter, pushes } = await boot();
     const s = { app, adapter, pushes, ...(await seed(app)) };
     const runId = await closedRun(s, true);
-    expect(getRun(app.db, runId)?.error).toEqual({
+    expect((await getRun(app.db, runId))?.error).toEqual({
       code: "ADAPTER_UNAVAILABLE",
       message: "gateway disabled",
       connectionClosed: true,
@@ -201,7 +201,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
         userId: app.ownerUserId,
       }),
     ).rejects.toMatchObject({ body: { code: "CONSUMED" } });
-    expect(getRun(app.db, runId)?.status).toBe("error");
+    expect((await getRun(app.db, runId))?.status).toBe("error");
   });
 
   it("푸시만 건너뛰는 표지(silent)는 서버 안에만 있다 — wire 의 message.created 에는 없다", async () => {

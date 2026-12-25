@@ -89,7 +89,7 @@ describe("attachWireFanout — message.created", () => {
   it("message.created of a gather run reply carries runRoot.gather", async () => {
     const t = await setup();
     const m = await t.say("@dev 맡긴 글");
-    const wake = insertRun(t.db, {
+    const wake = await insertRun(t.db, {
       channelId: t.ids.channelId,
       conversationId: t.ids.conversationId,
       agentId: t.ids.agentId,
@@ -173,7 +173,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
       workspaceId: ids.workspaceId,
       maxPending: 1,
     });
-    const run = insertRun(db, {
+    const run = await insertRun(db, {
       channelId: ids.channelId,
       conversationId: ids.conversationId,
       agentId: ids.agentId,

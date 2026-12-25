@@ -163,7 +163,7 @@ describe("운영 API /api/v1/ops", () => {
       });
       const before = OpsStatus.parse((await call(owner, "GET", "/status")).json()).runsToday;
       for (let i = 0; i < 2; i++)
-        insertRun(app.db, {
+        await insertRun(app.db, {
           channelId: channel.id,
           conversationId: await channelConversation(app.db, channel.id),
           agentId: agent.id,
@@ -448,7 +448,7 @@ describe("운영 API /api/v1/ops", () => {
         handle: "bravo",
         name: "B",
       });
-      insertRun(app.db, {
+      await insertRun(app.db, {
         channelId: channel.id,
         conversationId: await channelConversation(app.db, channel.id),
         agentId: agent.id,

@@ -162,7 +162,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   /** 런을 끝내 세션 큐의 다음 런이 나가게 한다 */
   async function finish(runId: string): Promise<void> {
     await app.orchestrator.abort(runId);
-    await vi.waitFor(() => expect(getRun(app.db, runId)?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await getRun(app.db, runId))?.status).toBe("aborted"));
   }
 
   it("러너 에이전트 멘션은 러너 어댑터로만 — 서버가 정한 세션 UUID 를 이어 쓴다", async () => {
@@ -249,14 +249,14 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     );
     const relay = await nextSend(claude, claudeBefore);
     expect(relay.input).toMatchObject({ kind: "message", agentId: "coder" });
-    expect(getRun(app.db, relay.input.runId)).toMatchObject({
+    expect(await getRun(app.db, relay.input.runId)).toMatchObject({
       agentId: coder.id,
       triggerKind: "relay",
       relayDepth: 1,
     });
 
     // dev 의 첫 런이 세션 큐 맨 앞에 남아 있으면 되돌아온 릴레이가 그 뒤에서 기다린다
-    if (getRun(app.db, devSend.input.runId)?.status !== "done") await finish(devSend.input.runId);
+    if ((await getRun(app.db, devSend.input.runId))?.status !== "done") await finish(devSend.input.runId);
     const openclawBefore = openclaw.calls.send.length;
     await app.orchestrator.onCanonical(
       {
@@ -274,7 +274,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     );
     const back = await nextSend(openclaw, openclawBefore);
     expect(back.input).toMatchObject({ kind: "message", agentId: "dev" });
-    expect(getRun(app.db, back.input.runId)).toMatchObject({
+    expect(await getRun(app.db, back.input.runId)).toMatchObject({
       agentId: dev.id,
       triggerKind: "relay",
       relayDepth: 2,
@@ -390,8 +390,8 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         value: { inputTokens: 100, outputTokens: 20, costUsd: 0.25, costKind: "subscription_estimate" },
       },
     });
-    await vi.waitFor(() =>
-      expect(getRun(app.db, claudeRun.input.runId)?.usage).toEqual({
+    await vi.waitFor(async () =>
+      expect((await getRun(app.db, claudeRun.input.runId))?.usage).toEqual({
         inputTokens: 100,
         outputTokens: 20,
         costUsd: 0.25,
@@ -411,7 +411,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         value: { inputTokens: 1000, outputTokens: 1000, costUsd: 9 },
       },
     });
-    await vi.waitFor(() => expect(getRun(app.db, devRun.input.runId)?.usage?.costUsd).toBe(9));
+    await vi.waitFor(async () => expect((await getRun(app.db, devRun.input.runId))?.usage?.costUsd).toBe(9));
     await finish(devRun.input.runId);
 
     const res = await app.fastify.inject({ method: "GET", url: "/api/v1/ops/runs?days=1", headers });

@@ -110,7 +110,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
         throw apiError("NOT_FOUND", "agent is not invited to this conversation");
       // 행을 먼저 지운다 — 멈추는 사이 도착한 정본·릴레이 멘션은 이미 「세션 밖」으로 읽힌다
       await ctx.orchestrator.abortConversationAgent(id, agentId);
-      const handle = getAgent(ctx.db, agentId)?.handle ?? "알 수 없음";
+      const handle = (await getAgent(ctx.db, agentId))?.handle ?? "알 수 없음";
       await announce(ctx, {
         conversationId: id,
         byUserId: user.id,

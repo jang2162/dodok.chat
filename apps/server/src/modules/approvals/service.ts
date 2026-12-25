@@ -243,7 +243,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         }
         const receivedAt = now();
         // FIFO 직렬화라 그 세션의 열린 런 중 맨 앞(가장 먼저 만든 것)이 지금 Gateway 에서 도는 런이다
-        const run = findOpenRunBySession(db, connectionId, a.sessionKey);
+        const run = await findOpenRunBySession(db, connectionId, a.sessionKey);
         if (a.status === "pending") rememberResume(run);
         const { approval, changed, created, filled } = await store.upsertApproval(db, {
           providerApprovalId: a.providerApprovalId,
@@ -272,7 +272,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           // 그룹 DM 의 승인은 그 런을 시킨 사람이 결정한다(사람 간 DM 결정 7) — 새 행에만 쓰인다. 일반 채널·에이전트 DM 은 비워 둔다
           requestedBy:
             channel.kind === "direct" && run !== undefined
-              ? (getRunRequestedBy(db, run.id) ?? undefined)
+              ? ((await getRunRequestedBy(db, run.id)) ?? undefined)
               : undefined,
         });
         if (!changed) {
@@ -338,7 +338,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           return { marked };
         }
         // 연결 검사는 어댑터가 한다(판정 P6) — Gateway·러너가 없으면 resolveApproval 이 ADAPTER_UNAVAILABLE 을 던진다
-        const agent = getAgent(db, approval.agentId);
+        const agent = await getAgent(db, approval.agentId);
         if (!agent) throw apiError("NOT_FOUND", "approval agent not found");
         let adapter: ApprovalsAdapter;
         try {
@@ -402,7 +402,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
     },
 
     async openControl(input) {
-      rememberResume(getRun(db, input.runId));
+      rememberResume(await getRun(db, input.runId));
       const { approval } = await store.upsertApproval(db, {
         providerApprovalId: `control:${uuidv7()}`,
         kind: "dodok_control",

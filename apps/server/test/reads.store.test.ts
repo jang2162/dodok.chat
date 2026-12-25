@@ -118,7 +118,7 @@ async function unreadOf(db: Db, workspaceId: string, userId: string, conversatio
 
 const archiveDeps = (db: Db) => ({
   db,
-  orchestrator: { activeRuns: () => [], abort: async () => {} },
+  orchestrator: { activeRuns: async () => [], abort: async () => {} },
 });
 
 describe("markRead", () => {

@@ -116,7 +116,7 @@ export function createRouter(deps: RouterDeps): Router {
   }
 
   async function handleOf(byId: Map<string, Agent>, agentId: string): Promise<string> {
-    return byId.get(agentId)?.handle ?? getAgent(db, agentId)?.handle ?? "unknown";
+    return byId.get(agentId)?.handle ?? (await getAgent(db, agentId))?.handle ?? "unknown";
   }
 
   function bodyFor(reason: BlockedReason, channel: ChannelRecord, from: string, targets: string[]): string {
@@ -208,7 +208,7 @@ export function createRouter(deps: RouterDeps): Router {
 
         let sourceRun: Run | undefined;
         if (message.authorType === "agent") {
-          sourceRun = message.runId === undefined ? undefined : store.getRun(db, message.runId);
+          sourceRun = message.runId === undefined ? undefined : await store.getRun(db, message.runId);
           if (!sourceRun) {
             // 런 없이 저장된 에이전트 메시지는 릴레이하지 않는다(계약 5.2 규칙 2)
             logger.warn(
@@ -240,7 +240,7 @@ export function createRouter(deps: RouterDeps): Router {
           invitedAgentIds: await invitedAgentIds(db, message.conversationId),
           ...(sourceRun ? { sourceRun } : {}),
           ...(threadRoot ? { threadRoot } : {}),
-          chainHashes: sourceRun ? store.chainHashes(db, sourceRun.rootMessageId) : new Set(),
+          chainHashes: sourceRun ? await store.chainHashes(db, sourceRun.rootMessageId) : new Set(),
           now: at,
           ...(deps.supportsCommands === undefined ? {} : { supportsCommands: deps.supportsCommands }),
           ...(skillAliases === undefined ? {} : { commandSkillAliases: skillAliases }),
@@ -261,7 +261,7 @@ export function createRouter(deps: RouterDeps): Router {
         // 자리(스레드면 그 스레드)에 시스템 메시지 하나. 대화는 계속 쓴다. 시킨 사람은 오케스트레이터가 저장할 값과 같게 넘긴다
         // 에이전트 DM 도 같은 관문을 지난다 — 그 세션에 초대한 에이전트를 주인이 지금 부를 수 있는지(세션 에이전트 초대 I15, 주인의 역할로 본다)
         const requestedBy =
-          channel.kind === "direct" || channel.kind === "dm" ? requesterOf(db, { message }) : undefined;
+          channel.kind === "direct" || channel.kind === "dm" ? await requesterOf(db, { message }) : undefined;
         const byId = new Map(agentList.map((a) => [a.id, a]));
         // 열린 위임의 위임자를 부른 멘션은 런을 만들지 않는다 — 결과는 모아서 한 번에 간다(스펙 「깨우기」). 시스템 카드도 남기지 않는다
         // 한도에 막힌 멘션도 같다 — 남기면 그 글이 위임자를 막힌 구성원으로 둔 새 위임이 되어 곧바로 이 에이전트를 다시 깨운다

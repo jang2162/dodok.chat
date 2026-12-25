@@ -2,6 +2,7 @@
  * 에이전트 보관·되살리기(설정·에이전트 보관 스펙 「에이전트 보관」 절, 계획 판정 PS1~PS4, Review Focus 1·2). 보관은 행·핸들·채널 참여·
  * 세션을 남기고 런만 막는다 — 되살리면 같은 세션으로 이어 답한다.
  */
+import { mapAsync } from "../src/async";
 import { AdapterError, type ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { Agent, ChannelMember, Message, OutboundMessage } from "@dodok/shared";
@@ -70,12 +71,15 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
     await app.services.router.routeMessage(message);
     return message;
   };
-  const runs = () =>
-    app.db.$client
-      .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-      .all(channel.id)
-      .map((r) => getRun(app.db, (r as { id: string }).id));
-  const openRuns = () => runs().filter((r) => r && !["done", "error", "aborted"].includes(r.status));
+  const runs = async () =>
+    mapAsync(
+      app.db.$client
+        .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
+        .all(channel.id),
+      async (r) => getRun(app.db, (r as { id: string }).id),
+    );
+  const openRuns = async () =>
+    (await runs()).filter((r) => r && !["done", "error", "aborted"].includes(r.status));
   const archive = (id: string, h: Record<string, string> = headers) =>
     inject("DELETE", `/api/v1/agents/${id}`, undefined, h);
   const restore = (id: string, h: Record<string, string> = headers) =>
@@ -262,7 +266,7 @@ describe("보관과 런", () => {
     await archive(dev.id);
     const message = await say("@dev 안녕");
     expect(message.mentions.agents).toEqual([]);
-    expect(runs()).toHaveLength(0);
+    expect(await runs()).toHaveLength(0);
   });
 
   it("런 관문이 보관한 에이전트를 막는다 — 라우터 판정을 지난 계획이 늦게 와도 런 행이 생기지 않는다(Review Focus 1)", async () => {
@@ -287,7 +291,7 @@ describe("보관과 런", () => {
       {},
     );
     expect(enqueued).toBeNull();
-    expect(runs()).toHaveLength(0);
+    expect(await runs()).toHaveLength(0);
   });
 
   it("[Review Focus 1] 대기열에 선 런 둘(진행 하나·대기 하나)이 있는 채로 보관하면 둘 다 닫히고 열린 런 0, 대기 런은 보내지 않는다", async () => {
@@ -295,17 +299,17 @@ describe("보관과 런", () => {
     await say("@dev 하나");
     await say("@dev 둘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    expect(openRuns()).toHaveLength(2);
-    const [inflight, queued] = runs();
+    expect(await openRuns()).toHaveLength(2);
+    const [inflight, queued] = await runs();
 
     expect((await archive(dev.id)).statusCode).toBe(200);
-    await vi.waitFor(() => expect(openRuns()).toHaveLength(0));
-    expect(runs().map((r) => r?.status)).toEqual(["aborted", "aborted"]);
+    await vi.waitFor(async () => expect(await openRuns()).toHaveLength(0));
+    expect((await runs()).map((r) => r?.status)).toEqual(["aborted", "aborted"]);
     // 진행 런만 어댑터에 중단을 보냈고, 대기 런은 끝내 보내지 않았다
     expect(adapter.calls.abort.map((a) => a.runId)).toEqual([inflight?.id]);
     expect(adapter.calls.send.map((s) => s.runId)).toEqual([inflight?.id]);
     expect(queued?.id).toBeDefined();
-    expect(runs()).toHaveLength(2);
+    expect(await runs()).toHaveLength(2);
   });
 
   it("훑기 전에 대기 런이 디스패치 차례를 받아도 보관한 에이전트면 보내지 않고 「중지」로 닫는다", async () => {
@@ -315,14 +319,14 @@ describe("보관과 런", () => {
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
     // 보관 쓰기만 하고 훑기 전 — 진행 런이 끝나 pump 가 대기 런을 꺼내는 순간
     app.db.$client.prepare("UPDATE agents SET archived_at = ? WHERE id = ?").run(Date.now(), dev.id);
-    const [inflight] = runs();
+    const [inflight] = await runs();
     await app.services.orchestrator.signal(inflight?.id ?? "", {
       kind: "gateway_error",
       code: "X",
       message: "x",
     });
-    await vi.waitFor(() => expect(openRuns()).toHaveLength(0));
-    expect(runs()[1]?.status).toBe("aborted");
+    await vi.waitFor(async () => expect(await openRuns()).toHaveLength(0));
+    expect((await runs())[1]?.status).toBe("aborted");
     expect(adapter.calls.send).toHaveLength(1);
   });
 
@@ -349,13 +353,13 @@ describe("보관과 런", () => {
       expiresAt: new Date(createdAt.getTime() + 120_000).toISOString(),
     };
     adapter.emitApproval(approval);
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("awaiting_approval"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("awaiting_approval"));
 
     await archive(dev.id);
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
     const rows = app.db.$client
       .prepare("SELECT status FROM approvals WHERE run_id = ?")
-      .all(runs()[0]?.id) as Array<{
+      .all((await runs())[0]?.id) as Array<{
       status: string;
     }>;
     expect(rows).toEqual([{ status: "cancelled" }]);
@@ -367,8 +371,8 @@ describe("보관과 런", () => {
       throw new AdapterError("ADAPTER_UNAVAILABLE", "plugin is not connected");
     });
     await say("@dev 안녕");
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("error"));
-    const [card] = await runErrorMessages(app.db, channel.id, runs()[0]?.id ?? "");
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("error"));
+    const [card] = await runErrorMessages(app.db, channel.id, (await runs())[0]?.id ?? "");
     expect(card?.components?.id).toBeDefined();
 
     await archive(dev.id);
@@ -388,14 +392,14 @@ describe("보관과 런", () => {
       .prepare("SELECT count(*) AS n FROM component_interactions WHERE message_id = ?")
       .get(card?.id) as { n: number };
     expect(consumed.n).toBe(0);
-    expect(runs()).toHaveLength(1);
+    expect(await runs()).toHaveLength(1);
 
     // 되살리면 같은 카드를 다시 누를 수 있다
     adapter.script((input) => ({ admission: "dispatch", providerRunId: input.runId }));
     await restore(dev.id);
     await press();
-    await vi.waitFor(() => expect(runs()).toHaveLength(2));
-    expect(runs()[1]?.parentRunId).toBe(runs()[0]?.id);
+    await vi.waitFor(async () => expect(await runs()).toHaveLength(2));
+    expect((await runs())[1]?.parentRunId).toBe((await runs())[0]?.id);
   });
 
   it("보관한 에이전트의 늦은 정본은 저장만 한다 — 릴레이·푸시 없음, 되살린 뒤에 온 정본은 지금처럼 릴레이·푸시", async () => {
@@ -421,9 +425,9 @@ describe("보관과 런", () => {
     expect(subscribed.statusCode).toBe(204);
     await say("@dev 정리해 줘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    const [run] = runs();
+    const [run] = await runs();
     await archive(dev.id);
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
     const created: Array<{ message: Message; silent?: true }> = [];
     app.bus.on("message.created", (p) => created.push(p));
     const late = async (outboundId: string): Promise<OutboundMessage> => ({
@@ -443,7 +447,7 @@ describe("보관과 런", () => {
     expect(ack.messageId).toBeDefined();
     expect(created).toEqual([expect.objectContaining({ silent: true })]);
     expect(created[0]?.message).toMatchObject({ runId: run?.id, authorType: "agent" });
-    expect(runs()).toHaveLength(1);
+    expect(await runs()).toHaveLength(1);
     expect(adapter.calls.send).toHaveLength(1);
     expect(pushes).toEqual([]);
 
@@ -471,7 +475,7 @@ describe("보관과 런", () => {
     expect(before).toHaveLength(1);
 
     await archive(dev.id);
-    await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
     expect(sessionRows()).toEqual(before);
     expect((await restore(dev.id)).statusCode).toBe(200);
 
@@ -479,7 +483,7 @@ describe("보관과 런", () => {
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(2));
     expect(sessionRows()).toEqual(before);
     const { sessionKey } = (before as Array<{ sessionKey: string }>)[0] ?? { sessionKey: "" };
-    expect(runs()[1]?.sessionKey).toBe(sessionKey);
+    expect((await runs())[1]?.sessionKey).toBe(sessionKey);
     expect(adapter.calls.send[1]?.sessionKey).toBe(sessionKey);
   });
 });
@@ -545,7 +549,7 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
     expect(patched.statusCode).toBe(200);
     await archive(dev.id);
     await say("누구든 답해 줘");
-    expect(runs()).toHaveLength(0);
+    expect(await runs()).toHaveLength(0);
     expect(
       app.db.$client.prepare("SELECT auto_respond AS a FROM channel_members WHERE member_id = ?").get(dev.id),
     ).toEqual({
@@ -576,7 +580,7 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
 
     await say("누구든 답해 줘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    expect(runs().map((r) => r?.agentId)).toEqual([fin.id]);
+    expect((await runs()).map((r) => r?.agentId)).toEqual([fin.id]);
   });
 
   it("되살릴 때 같은 채널에 다른 자동 응답이 없으면 되살린 쪽 자동 응답이 그대로 켜진다 — channel.member.changed 없음", async () => {
@@ -594,7 +598,7 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
     expect(changed).toHaveLength(0);
     await say("누구든 답해 줘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    expect(runs().map((r) => r?.agentId)).toEqual([dev.id]);
+    expect((await runs()).map((r) => r?.agentId)).toEqual([dev.id]);
   });
 
   it("다른 에이전트의 자동 응답도 보관된 채로면 되살린 쪽을 끄지 않는다", async () => {

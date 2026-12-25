@@ -3,6 +3,7 @@
  * ADAPTER_UNAVAILABLE 로 거절하고 「다시 실행」 카드가 남는다. 스레드 런도 재설치 안내(PLUGIN_OUTDATED)가 아니라 같은 사유다.
  * 그 런은 대기열에 남지 않는다(조율자 판정 2 — 연결이 null 인 런과 묶인 뒤 런의 대기열 키가 갈리는 경계).
  */
+import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -54,19 +55,19 @@ async function setup() {
 }
 
 /** 그 채널의 런 — 만든 차례 */
-function runsIn(app: App, channelId: string) {
-  return app.db.$client
-    .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-    .all(channelId)
-    .map((r) => getRun(app.db, (r as { id: string }).id));
+async function runsIn(app: App, channelId: string) {
+  return mapAsync(
+    app.db.$client.prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id").all(channelId),
+    async (r) => getRun(app.db, (r as { id: string }).id),
+  );
 }
 
 describe("Gateway 가 빈 OpenClaw 에이전트", () => {
   it("멘션하면 런은 ADAPTER_UNAVAILABLE 로 끝나고 「다시 실행」 카드가 남는다 — 어댑터에는 null 연결로 한 번 닿아 거절된다", async () => {
     const { app, adapter, channel, say } = await setup();
     await say("@main 안녕");
-    await vi.waitFor(() => expect(runsIn(app, channel.id)[0]?.status).toBe("error"));
-    const [run] = runsIn(app, channel.id);
+    await vi.waitFor(async () => expect((await runsIn(app, channel.id))[0]?.status).toBe("error"));
+    const [run] = await runsIn(app, channel.id);
     expect(run?.error?.code).toBe("ADAPTER_UNAVAILABLE");
     expect(adapter.calls.connections.send).toEqual([null]);
     expect(adapter.calls.send).toHaveLength(1);
@@ -85,8 +86,8 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
       clientMsgId: "orphan-root",
     });
     await say("@main 스레드에서", root.id);
-    await vi.waitFor(() => expect(runsIn(app, channel.id)[0]?.status).toBe("error"));
-    expect(runsIn(app, channel.id)[0]).toMatchObject({
+    await vi.waitFor(async () => expect((await runsIn(app, channel.id))[0]?.status).toBe("error"));
+    expect((await runsIn(app, channel.id))[0]).toMatchObject({
       threadRootId: root.id,
       error: { code: "ADAPTER_UNAVAILABLE" },
     });
@@ -96,12 +97,14 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
     const { app, adapter, orphan, channel, say } = await setup();
     await say("@main 하나");
     await say("@main 둘");
-    await vi.waitFor(() => expect(runsIn(app, channel.id).map((r) => r?.status)).toEqual(["error", "error"]));
+    await vi.waitFor(async () =>
+      expect((await runsIn(app, channel.id)).map((r) => r?.status)).toEqual(["error", "error"]),
+    );
     expect(adapter.calls.connections.send).toEqual([null, null]);
 
     // 옮기기(태스크 4 의 API)와 같은 결과 — 에이전트를 Gateway 에 묶는다
     app.db.update(agents).set({ gatewayId: FAKE_GATEWAY_ID }).where(eq(agents.id, orphan.id)).run();
-    const failed = runsIn(app, channel.id)[1];
+    const failed = (await runsIn(app, channel.id))[1];
     const [card] = await runErrorMessages(app.db, channel.id, failed?.id ?? "");
     await app.services.runs.interact({
       messageId: card?.id as string,
@@ -111,7 +114,7 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
       userId: app.ownerUserId,
     });
     await vi.waitFor(() => expect(adapter.calls.connections.send).toEqual([null, null, FAKE_GATEWAY_ID]));
-    const retried = runsIn(app, channel.id)[2];
+    const retried = (await runsIn(app, channel.id))[2];
     expect(retried?.parentRunId).toBe(failed?.id);
     expect(retried?.status).not.toBe("error");
   });

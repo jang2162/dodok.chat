@@ -112,7 +112,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       await vi.waitFor(() => expect(firstAdapter.calls.send).toHaveLength(1));
       firstAdapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
       await first.db.idle();
-      expect(getRun(first.db, run.id)?.status).toBe("streaming");
+      expect((await getRun(first.db, run.id))?.status).toBe("streaming");
       await first.close(); // 런을 끝내지 않고 닫는다
 
       const secondAdapter = new FakeAdapter();
@@ -129,17 +129,16 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       try {
         expect(secondAdapter.connect).toHaveBeenCalledTimes(1);
         expect(statusAtConnect).toBe("error");
-        expect(getRun(second.db, run.id)).toMatchObject({
+        expect(await getRun(second.db, run.id)).toMatchObject({
           status: "error",
           error: { code: "SERVER_RESTART" },
           endedAt: expect.any(String),
         });
-        expect(
-          listRunEvents(second.db, run.id, 0)
-            .map((e) => e.type)
-            .slice(-2),
-        ).toEqual(["STATE_SNAPSHOT", "RUN_ERROR"]);
-        expect(second.orchestrator.activeRuns(channelId)).toEqual([]);
+        expect((await listRunEvents(second.db, run.id, 0)).map((e) => e.type).slice(-2)).toEqual([
+          "STATE_SNAPSHOT",
+          "RUN_ERROR",
+        ]);
+        expect(await second.orchestrator.activeRuns(channelId)).toEqual([]);
         // 어댑터 연결 전 정리 — Gateway abort·forgetRun 을 부르지 않는다
         expect(secondAdapter.calls.abort).toEqual([]);
         expect(secondAdapter.calls.forget).toEqual([]);
@@ -171,7 +170,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       }
       const delegation = async (at: string, memberStatus: "streaming" | "done") => {
         const conversationId = await channelConversation(first.db, at);
-        const runOf = (agentId: string, triggerKind: "mention" | "relay", relayDepth: number) =>
+        const runOf = async (agentId: string, triggerKind: "mention" | "relay", relayDepth: number) =>
           insertRun(first.db, {
             channelId: at,
             conversationId,
@@ -182,8 +181,8 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
             sessionKey: `k:${uuid()}`,
             createdAt: new Date(),
           });
-        const ra = runOf(devId, "mention", 0);
-        updateRun(first.db, ra.id, { status: "done", endedAt: new Date() });
+        const ra = await runOf(devId, "mention", 0);
+        await updateRun(first.db, ra.id, { status: "done", endedAt: new Date() });
         const m = await createAgentMessage(first.db, first.bus, {
           conversationId,
           agentId: devId,
@@ -191,8 +190,8 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
           externalId: `out-${uuid()}`,
           bodyMd: "@fin 맡김",
         });
-        const rb = runOf(fin.id, "relay", 1);
-        updateRun(first.db, rb.id, {
+        const rb = await runOf(fin.id, "relay", 1);
+        await updateRun(first.db, rb.id, {
           status: memberStatus,
           ...(memberStatus === "done" ? { endedAt: new Date() } : {}),
         });
@@ -226,7 +225,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         for (const id of [open, settled]) {
           const d = await getDelegation(second.db, id);
           expect(d?.status).toBe("summarizing");
-          expect(getRun(second.db, d?.wakeRunId ?? "")).toMatchObject({
+          expect(await getRun(second.db, d?.wakeRunId ?? "")).toMatchObject({
             agentId: devId,
             triggerKind: "gather",
             triggerMessageId: id,
@@ -289,7 +288,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         await vi.waitFor(() => expect(secondAdapter.calls.send).toHaveLength(1));
         runId = secondAdapter.calls.send[0]?.runId;
         // 부팅 틱이 recoverOnBoot 뒤라 그 런은 이 부팅이 닫지 않는다
-        expect(getRun(second.db, runId as string)).toMatchObject({
+        expect(await getRun(second.db, runId as string)).toMatchObject({
           status: "queued",
           triggerMessageId: (await posted(second))[0]?.id,
         });

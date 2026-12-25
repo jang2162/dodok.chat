@@ -80,22 +80,24 @@ export type RequesterTrigger = {
  * 릴레이가 앞 런을 물려받으므로 사슬 전체가 처음 사람(또는 null)을 지닌다 — 에이전트 글을 작성자로 보면 사슬 중간에서 사람이 사라지고, 자동화 글을 사람으로 보면 권한이 생긴다
  * 오케스트레이터(런을 만들 때)와 라우터(그룹 DM 의 시킨 사람 관문 — 런을 만들기 전에)가 같은 값을 보게 여기 한곳에 둔다
  */
-export function requesterOf(db: DbOrTx, trigger: RequesterTrigger): string | null {
+export async function requesterOf(db: DbOrTx, trigger: RequesterTrigger): Promise<string | null> {
   if (trigger.requestedBy !== undefined) return trigger.requestedBy;
   if (trigger.interactionId !== undefined) {
     return (
-      db
-        .select({ userId: componentInteractions.userId })
-        .from(componentInteractions)
-        .where(eq(componentInteractions.id, trigger.interactionId))
-        .get()?.userId ?? null
+      (
+        await db
+          .select({ userId: componentInteractions.userId })
+          .from(componentInteractions)
+          .where(eq(componentInteractions.id, trigger.interactionId))
+          .get()
+      )?.userId ?? null
     );
   }
   const message = trigger.message;
   if (message?.authorType === "user") return message.authorId ?? null;
   if (message?.authorType === "agent" && message.runId !== undefined) {
     // 늦은 정본·옛 runId 를 단 글 — 앞 런이 끝난 뒤에 저장된 글이 낳은 릴레이는 시킨 사람을 물려받지 않는다(스펙 「구현과 맞춘 것」)
-    const parent = store.getRun(db, message.runId);
+    const parent = await store.getRun(db, message.runId);
     if (parent?.endedAt !== undefined && Date.parse(parent.endedAt) < Date.parse(message.createdAt))
       return null;
     return store.getRunRequestedBy(db, message.runId);
@@ -134,7 +136,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
     .where(eq(agents.id, run.agentId))
     .get();
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
-  const dmOwner = channel.kind === "dm" ? dmOwnerOf(db, channel.dmOwnerId) : undefined;
+  const dmOwner = channel.kind === "dm" ? await dmOwnerOf(db, channel.dmOwnerId) : undefined;
   // 그 세션(대화)에 초대한 에이전트 — 일반 채널·DM·그룹 DM 모두(세션 에이전트 초대 스펙 5.2·I14). 다른 세션의 초대는 실리지 않는다
   const invited = new Set(await invitedAgentIds(db, run.conversationId));
   // 초대가 있는 DM 세션은 1:1 이 아니다(I17) — 그 세션의 런은 원래 에이전트도 `channel` 로, 릴레이 규칙도 채널과 같은 문단으로
@@ -159,7 +161,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
     const m = trigger.message;
     message = {
       id: m.id,
-      author: resolveAuthors(db, [m])(m),
+      author: (await resolveAuthors(db, [m]))(m),
       // 텍스트는 그대로 — 트리거 첨부의 알림 줄은 플러그인이 붙인다(스펙 5.1-4)
       text: renderForAgent(m.bodyMd, renderable),
       attachments: m.attachments,
@@ -177,7 +179,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
     if (!target) throw apiError("NOT_FOUND", "interaction message not found");
     message = {
       id: trigger.interactionMessageId,
-      author: interactionAuthor(db, run),
+      author: await interactionAuthor(db, run),
       text: trigger.interactionText,
       attachments: [],
       ts: (input.now ?? new Date()).toISOString(),
@@ -223,8 +225,8 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
       .limit(RECENT_MESSAGES_MAX)
       .all()
   ).reverse();
-  const root = run.threadRootId === undefined ? undefined : threadRootRow(db, run);
-  const authorOf = resolveAuthors(db, root ? [...rows, root] : rows);
+  const root = run.threadRootId === undefined ? undefined : await threadRootRow(db, run);
+  const authorOf = await resolveAuthors(db, root ? [...rows, root] : rows);
   const toContext = (r: (typeof rows)[number]) => ({
     author: authorOf(r),
     text: agentLine(r, renderable),
@@ -365,7 +367,7 @@ export async function linkedMessagesFor(
   const workspaceId = (await getChannel(db, run.channelId))?.workspaceId;
   if (workspaceId === undefined) return [];
   const reader = readableConversationSqlFor(
-    { userId: store.getRunRequestedBy(db, run.id), via: "agent", runId: run.id },
+    { userId: await store.getRunRequestedBy(db, run.id), via: "agent", runId: run.id },
     await linkedConversationIds(db, run.id, input.origin),
   );
   const out: LinkedMessage[] = [];
@@ -380,7 +382,7 @@ export async function linkedMessagesFor(
       { channelId: m.channelId, conversationId: m.conversationId },
       { includeInactive: true },
     );
-    const authorOf = resolveAuthors(db, root ? [m, root] : [m]);
+    const authorOf = await resolveAuthors(db, root ? [m, root] : [m]);
     const linkedAuthor = (r: Message) => ({ type: r.authorType, handle: authorOf(r).handle });
     out.push({
       messageId: m.id,
@@ -409,21 +411,25 @@ async function inboundSubsession(db: DbOrTx, conversation: Conversation): Promis
   const sub = conversation.subsession as NonNullable<Conversation["subsession"]>;
   const parentTitle = (await getConversation(db, sub.parentConversationId))?.title ?? "";
   const delegatorId = await delegatorOf(db, conversation.id);
-  const delegatorHandle = delegatorId === undefined ? undefined : getAgent(db, delegatorId)?.handle;
+  const delegatorHandle = delegatorId === undefined ? undefined : (await getAgent(db, delegatorId))?.handle;
   return { parentTitle, ...(delegatorHandle === undefined ? {} : { delegatorHandle }), depth: sub.depth };
 }
 
-function dmOwnerOf(db: DbOrTx, ownerId: string | null): { id: string; handle: string } {
+async function dmOwnerOf(db: DbOrTx, ownerId: string | null): Promise<{ id: string; handle: string }> {
   const owner =
     ownerId === null
       ? undefined
-      : db.select({ id: users.id, handle: users.handle }).from(users).where(eq(users.id, ownerId)).get();
+      : await db
+          .select({ id: users.id, handle: users.handle })
+          .from(users)
+          .where(eq(users.id, ownerId))
+          .get();
   if (!owner) throw apiError("INTERNAL", "dm channel without an owner");
   return owner;
 }
 
-function threadRootRow(db: DbOrTx, run: Run) {
-  const root = db
+async function threadRootRow(db: DbOrTx, run: Run) {
+  const root = await db
     .select({
       authorType: messages.authorType,
       authorId: messages.authorId,
@@ -512,7 +518,10 @@ function relayRulesFor(
  * 자동화 글은 system:automation 꼴로 보낸다 — 플러그인·러너가 이미 다루는 보낸 사람 꼴이라 그쪽을 바꾸지 않는다(자동화 스펙 결정 9).
  * 자동화를 지웠으면 이름 없이 「자동화」(메시지는 남는다)
  */
-export function resolveAuthors(db: DbOrTx, refs: AuthorRef[]): (ref: AuthorRef) => InboundAuthor {
+export async function resolveAuthors(
+  db: DbOrTx,
+  refs: AuthorRef[],
+): Promise<(ref: AuthorRef) => InboundAuthor> {
   const idsOf = (type: string) => [
     ...new Set(refs.flatMap((r) => (r.authorType === type && r.authorId ? [r.authorId] : []))),
   ];
@@ -521,7 +530,7 @@ export function resolveAuthors(db: DbOrTx, refs: AuthorRef[]): (ref: AuthorRef) 
   const automationIds = idsOf("automation");
   const byKey = new Map<string, InboundAuthor>();
   if (userIds.length > 0) {
-    for (const u of db
+    for (const u of await db
       .select({ id: users.id, handle: users.handle, displayName: users.displayName })
       .from(users)
       .where(inArray(users.id, userIds))
@@ -530,7 +539,7 @@ export function resolveAuthors(db: DbOrTx, refs: AuthorRef[]): (ref: AuthorRef) 
     }
   }
   if (agentIds.length > 0) {
-    for (const a of db
+    for (const a of await db
       .select({ id: agents.id, handle: agents.handle, name: agents.name })
       .from(agents)
       .where(inArray(agents.id, agentIds))
@@ -539,7 +548,7 @@ export function resolveAuthors(db: DbOrTx, refs: AuthorRef[]): (ref: AuthorRef) 
     }
   }
   if (automationIds.length > 0) {
-    for (const a of db
+    for (const a of await db
       .select({ id: automations.id, name: automations.name })
       .from(automations)
       .where(inArray(automations.id, automationIds))
@@ -575,11 +584,11 @@ export function resolveAuthors(db: DbOrTx, refs: AuthorRef[]): (ref: AuthorRef) 
 }
 
 /** 누른 사람 = run.triggerInteractionId 의 component_interactions.userId */
-function interactionAuthor(db: DbOrTx, run: Run): InboundAuthor {
+async function interactionAuthor(db: DbOrTx, run: Run): Promise<InboundAuthor> {
   if (run.triggerInteractionId === undefined) {
     throw apiError("INTERNAL", "interaction run has no triggerInteractionId");
   }
-  const user = db
+  const user = await db
     .select({ handle: users.handle, displayName: users.displayName })
     .from(componentInteractions)
     .innerJoin(users, eq(users.id, componentInteractions.userId))

@@ -426,7 +426,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     const dm = await openDm("bob", agent.id);
     const socket = await wire("bob");
     const { message } = await sent1(socket, dm.id);
-    const run = insertRun(app.db, {
+    const run = await insertRun(app.db, {
       channelId: dm.id,
       conversationId: message.conversationId,
       agentId: agent.id,
@@ -589,7 +589,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     await vi.waitFor(() => expect(runsOf(dm.id)).toHaveLength(2));
     // 워크스페이스 상한 — 지금까지 센 수로 막는다
     await patchOpsSettings(app.db, app.workspaceId, {
-      dailyRunLimit: countRunsTodayInWorkspace(app.db, new Date()),
+      dailyRunLimit: await countRunsTodayInWorkspace(app.db, new Date()),
     });
     await send(socket, { channelId: dm.id, conversationId: message.conversationId, bodyMd: "셋째" });
     await vi.waitFor(() =>

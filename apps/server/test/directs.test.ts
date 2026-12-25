@@ -941,7 +941,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id] });
     const { conversationId, first } = await groupSession(mia, group);
     // 시킨 사람이 비어 있는 런 — 지금은 닿는 길이 없다(그룹 DM 에는 자동화가 없다). 관문의 사유 갈래만 본다
-    const run = insertRun(app.db, {
+    const run = await insertRun(app.db, {
       channelId: group.id,
       conversationId,
       agentId: dev.id,
@@ -954,7 +954,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       requestedBy: null,
       createdAt: new Date(),
     });
-    updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
+    await updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
     const notice = await createSystemMessage(app.db, app.bus, {
       conversationId,
       kind: "run_error",

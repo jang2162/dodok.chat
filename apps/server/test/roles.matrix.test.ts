@@ -259,7 +259,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   const newDelegation = async () => {
     const { channel, conversationId } = await ownerConversation();
     const agent = await newAgent();
-    const run = (relayDepth: number, rootMessageId: string) =>
+    const run = async (relayDepth: number, rootMessageId: string) =>
       insertRun(app.db, {
         channelId: channel.id,
         conversationId,
@@ -270,7 +270,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         sessionKey: `k:${++n}`,
         createdAt: new Date(),
       });
-    const delegator = run(0, uuid());
+    const delegator = await run(0, uuid());
     const m = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
@@ -290,7 +290,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         deadlineAt: null,
         createdAt: new Date(),
       },
-      [{ position: 0, agentId: agent.id, runId: run(1, m.id).id, blockedReason: null }],
+      [{ position: 0, agentId: agent.id, runId: (await run(1, m.id)).id, blockedReason: null }],
     );
     return m.id;
   };
@@ -1911,7 +1911,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         bodyMd: "DM 루트",
         clientMsgId: `dm-root-${++n}`,
       });
-      const run = insertRun(app.db, {
+      const run = await insertRun(app.db, {
         channelId: dm.id,
         conversationId,
         agentId: agent.id,
@@ -2995,7 +2995,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           bodyMd: "direct 루트",
           clientMsgId: `direct-root-${++n}`,
         });
-        const run = insertRun(app.db, {
+        const run = await insertRun(app.db, {
           channelId: direct.id,
           conversationId,
           agentId: agent.id,

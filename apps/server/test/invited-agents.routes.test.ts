@@ -3,6 +3,7 @@
  * 만들지 않는 것(Review Focus 2), 세션 닫기·채널·에이전트 보관과의 겹침(I6·Review Focus 3), 채널 멤버로 넣으면 초대가 지워지는 것(I12·
  * Review Focus 4)
  */
+import { mapAsync } from "../src/async";
 import type { ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Agent, dodokSessionKey, type InvitedAgent, type Message } from "@dodok/shared";
@@ -256,13 +257,16 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     const res = await t.kick(t.sessionA, t.guest.id);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ invited: [] });
-    await vi.waitFor(() =>
-      expect(guestRuns.map((id) => getRun(t.app.db, id)?.status)).toEqual(["aborted", "aborted"]),
+    await vi.waitFor(async () =>
+      expect(await mapAsync(guestRuns, async (id) => (await getRun(t.app.db, id))?.status)).toEqual([
+        "aborted",
+        "aborted",
+      ]),
     );
     expect(await approvalStore.getApprovalByProviderId(t.app.db, approval.providerApprovalId)).toMatchObject({
       status: "cancelled",
     });
-    expect(getRun(t.app.db, devRun)?.status).not.toBe("aborted");
+    expect((await getRun(t.app.db, devRun))?.status).not.toBe("aborted");
     expect(t.events.at(-1)).toEqual({ channelId: t.channel.id, conversationId: t.sessionA, invited: [] });
     expect(await systemLines(t.app, t.headers, t.sessionA)).toEqual([
       "@owner 가 @guest 를 이 세션에 초대했습니다",
@@ -277,7 +281,7 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     await vi.waitFor(() => expect(t.allRunsOf("guest")).toHaveLength(1));
     const runId = t.allRunsOf("guest")[0]?.runId as string;
     expect((await t.kick(t.sessionA, t.guest.id)).statusCode).toBe(200);
-    await vi.waitFor(() => expect(getRun(t.app.db, runId)?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await getRun(t.app.db, runId))?.status).toBe("aborted"));
 
     const sent = t.adapter.calls.send.length;
     const ack = await t.app.orchestrator.onCanonical(
@@ -298,7 +302,7 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     await t.mention(t.sessionA, "@guest 아직 있어?");
     await settle();
     expect(t.adapter.calls.send).toHaveLength(sent);
-    expect(listOpenRuns(t.app.db)).toEqual([]);
+    expect(await listOpenRuns(t.app.db)).toEqual([]);
   });
 
   it("초대하지 않은 에이전트를 내보내면 404", async () => {
@@ -326,7 +330,7 @@ describe("세션 초대와 보관·채널 멤버의 겹침", () => {
     await vi.waitFor(() => expect(t.allRunsOf("guest")).toHaveLength(1));
     const runId = t.allRunsOf("guest")[0]?.runId as string;
     expect((await t.inject("POST", `/api/v1/channels/${t.channel.id}/archive`)).statusCode).toBe(200);
-    await vi.waitFor(() => expect(getRun(t.app.db, runId)?.status).toBe("aborted"));
+    await vi.waitFor(async () => expect((await getRun(t.app.db, runId))?.status).toBe("aborted"));
     expect((await listInvited(t.app.db, t.sessionA)).map((r) => r.agentId)).toEqual([t.guest.id]);
     expect((await t.invite(t.sessionA, (await t.agent("late")).id)).json()).toMatchObject({
       code: "CHANNEL_ARCHIVED",

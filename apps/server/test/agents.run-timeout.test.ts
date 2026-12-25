@@ -67,10 +67,10 @@ describe("에이전트 런 상한", () => {
     await expect(
       (async () => HANDLERS.update_agent.check?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 }))(),
     ).resolves.not.toThrow();
-    expect(HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 })).toBe(
+    expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 })).toBe(
       "런 상한: 60분",
     );
-    expect(HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: null })).toBe(
+    expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: null })).toBe(
       "런 상한: 없음",
     );
   });

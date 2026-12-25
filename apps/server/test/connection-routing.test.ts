@@ -188,7 +188,7 @@ describe("연결 단위 대조", () => {
       signal: { kind: "gateway_started" },
     });
     await t.db.idle();
-    expect(getRun(t.db, a.id)?.status).toBe("streaming");
+    expect((await getRun(t.db, a.id))?.status).toBe("streaming");
     const b = await t.mention(t.home);
     await t.flush();
     expect(t.openclaw.calls.send.map((s) => s.runId)).toEqual([a.id, b.id]);
@@ -206,7 +206,7 @@ describe("연결 단위 대조", () => {
       .get();
     expect(stored?.authorId).toBe(t.home);
     expect(stored?.runId).toBe(b.id);
-    expect(getRun(t.db, a.id)?.status).toBe("queued");
+    expect((await getRun(t.db, a.id))?.status).toBe("queued");
   });
 
   it("다른 연결의 런 id 를 실은 정본은 그 런에 붙지 않는다 — 자기 연결의 열린 런으로 간다", async () => {
@@ -237,7 +237,7 @@ describe("연결 단위 대조", () => {
       signal: { kind: "gateway_started" },
     });
     await t.flush();
-    expect(getRun(t.db, a.id)?.status).toBe("queued");
+    expect((await getRun(t.db, a.id))?.status).toBe("queued");
     t.openclaw.emit({
       kind: "run_signal",
       runId: a.id,
@@ -245,7 +245,7 @@ describe("연결 단위 대조", () => {
       signal: { kind: "gateway_started" },
     });
     await t.flush();
-    expect(getRun(t.db, a.id)?.status).toBe("streaming");
+    expect((await getRun(t.db, a.id))?.status).toBe("streaming");
   });
 
   it("두 연결이 같은 providerApprovalId 로 승인을 내도 각자 맞는 런·에이전트에 붙는다", async () => {
@@ -292,8 +292,8 @@ describe("연결 단위 대조", () => {
     const a = await t.mention(t.office);
     const b = await t.mention(t.home);
     await t.flush();
-    expect(getRun(t.db, a.id)).toMatchObject({ providerRunId: "oc-run-1", status: "queued" });
-    expect(getRun(t.db, b.id)).toMatchObject({ providerRunId: "oc-run-1", status: "queued" });
+    expect(await getRun(t.db, a.id)).toMatchObject({ providerRunId: "oc-run-1", status: "queued" });
+    expect(await getRun(t.db, b.id)).toMatchObject({ providerRunId: "oc-run-1", status: "queued" });
   });
 
   it("멈춤·리셋은 그 런·에이전트의 연결로 보낸다", async () => {
@@ -331,7 +331,7 @@ describe("연결 단위 대조", () => {
       signal: { kind: "gateway_started" },
     });
     await t.flush();
-    expect(getRun(t.db, run.id)?.status).toBe("queued");
+    expect((await getRun(t.db, run.id))?.status).toBe("queued");
     t.claude.emit({
       kind: "run_signal",
       runId: run.id,
@@ -339,7 +339,7 @@ describe("연결 단위 대조", () => {
       signal: { kind: "gateway_started" },
     });
     await t.flush();
-    expect(getRun(t.db, run.id)?.status).toBe("streaming");
+    expect((await getRun(t.db, run.id))?.status).toBe("streaming");
     const { messageId } = await t.services.orchestrator.onCanonical(
       await t.outbound({
         agentId: "coder",
@@ -427,7 +427,7 @@ describe("연결 단위 대조", () => {
     await t.flush();
     const row = t.db.select().from(approvals).where(eq(approvals.providerApprovalId, "runner:b")).get();
     expect(row).toMatchObject({ agentId: t.coder, runId: b.id, connectionId: "tok-laptop" });
-    expect(getRun(t.db, b.id)?.status).toBe("awaiting_approval");
+    expect((await getRun(t.db, b.id))?.status).toBe("awaiting_approval");
   });
 
   it("묶임 없는 러너 에이전트의 승인·런 없는 정본은 어느 러너 토큰 연결로 와도 그 에이전트에 붙는다", async () => {

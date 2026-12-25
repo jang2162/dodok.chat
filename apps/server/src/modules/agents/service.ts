@@ -260,19 +260,23 @@ function projectDisplay(project: ProjectLabelRow | null | undefined): string | u
 }
 
 /** REST 응답용 — 행 하나에 묶인 러너 토큰·Gateway 를 붙인다 */
-export function apiAgent(db: DbOrTx, row: AgentRow): Agent {
+export async function apiAgent(db: DbOrTx, row: AgentRow): Promise<Agent> {
   const token =
     row.runnerTokenId === null
       ? undefined
-      : db.select(runnerTokenColumns).from(runnerTokens).where(eq(runnerTokens.id, row.runnerTokenId)).get();
+      : await db
+          .select(runnerTokenColumns)
+          .from(runnerTokens)
+          .where(eq(runnerTokens.id, row.runnerTokenId))
+          .get();
   const gateway =
     row.gatewayId === null
       ? undefined
-      : db.select(gatewayNameColumns).from(gateways).where(eq(gateways.id, row.gatewayId)).get();
+      : await db.select(gatewayNameColumns).from(gateways).where(eq(gateways.id, row.gatewayId)).get();
   const project =
     row.runnerProjectId === null
       ? undefined
-      : db
+      : await db
           .select(projectLabelColumns)
           .from(runnerProjects)
           .leftJoin(parentProjects, eq(parentProjects.id, runnerProjects.parentProjectId))
@@ -286,11 +290,11 @@ export function apiAgent(db: DbOrTx, row: AgentRow): Agent {
  * 에이전트끼리는 겹쳐도 된다 — 어느 연결의 것도 아니라 가를 대조가 없고, Gateway 를 지우면 같은 id 둘이 함께 비는 것이 자연스럽다
  * (서버는 런·정본·승인을 「연결 id + 세션 키」로 가른다 — adapters/connection.ts)
  */
-function assertFreeOnGateway(
+async function assertFreeOnGateway(
   tx: DbOrTx,
   input: { workspaceId: string; gatewayId: string; providerAgentId: string; exceptAgentId?: string },
-): void {
-  const taken = tx
+): Promise<void> {
+  const taken = await tx
     .select({ id: agents.id })
     .from(agents)
     .where(
@@ -325,34 +329,36 @@ async function assertWorkspaceGateway(
  * 같은 자리(OpenClaw 는 같은 Gateway·id, 러너는 같은 id)의 보관한 에이전트 — 다시 가져오면 새로 만들지 않고 되살린다(스펙 「에이전트
  * 보관」 절의 API). 대소문자는 유일 규칙과 같이 무시한다
  */
-export function findArchivedAgent(
+export async function findArchivedAgent(
   db: DbOrTx,
   input: { workspaceId: string; provider: string; providerAgentId: string; gatewayId: string | null },
-): string | undefined {
-  return db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, input.workspaceId),
-        eq(agents.provider, input.provider),
-        input.provider === "openclaw"
-          ? input.gatewayId === null
-            ? isNull(agents.gatewayId)
-            : eq(agents.gatewayId, input.gatewayId)
-          : undefined,
-        providerAgentIdIs(input.providerAgentId),
-        sql`${agents.archivedAt} IS NOT NULL`,
-      ),
-    )
-    .get()?.id;
+): Promise<string | undefined> {
+  return (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.workspaceId, input.workspaceId),
+          eq(agents.provider, input.provider),
+          input.provider === "openclaw"
+            ? input.gatewayId === null
+              ? isNull(agents.gatewayId)
+              : eq(agents.gatewayId, input.gatewayId)
+            : undefined,
+          providerAgentIdIs(input.providerAgentId),
+          sql`${agents.archivedAt} IS NOT NULL`,
+        ),
+      )
+      .get()
+  )?.id;
 }
 
-function assertNotArchived(
+async function assertNotArchived(
   tx: DbOrTx,
   input: { workspaceId: string; provider: string; providerAgentId: string; gatewayId: string | null },
-): void {
-  const archived = findArchivedAgent(tx, input);
+): Promise<void> {
+  const archived = await findArchivedAgent(tx, input);
   if (archived !== undefined) {
     throw apiError("AGENT_ARCHIVED", "삭제된 에이전트입니다", { agentId: archived });
   }
@@ -364,7 +370,7 @@ export async function createAgent(db: Db, input: CreateAgentInput): Promise<Agen
     const gatewayId = input.gatewayId ?? null;
     // 보관한 에이전트는 핸들도 쥐고 있다 — 같은 자리면 핸들 409 보다 되살리기 안내가 먼저다
     if (gatewayId !== null) {
-      assertNotArchived(tx, {
+      await assertNotArchived(tx, {
         workspaceId: input.workspaceId,
         provider: "openclaw",
         providerAgentId: input.providerAgentId,
@@ -374,7 +380,7 @@ export async function createAgent(db: Db, input: CreateAgentInput): Promise<Agen
     await assertHandleFree(tx, input.workspaceId, input.handle);
     if (gatewayId !== null) {
       await assertWorkspaceGateway(tx, input.workspaceId, gatewayId);
-      assertFreeOnGateway(tx, {
+      await assertFreeOnGateway(tx, {
         workspaceId: input.workspaceId,
         gatewayId,
         providerAgentId: input.providerAgentId,
@@ -490,10 +496,10 @@ function invalidRunnerField(error: { issues: Array<{ path: PropertyKey[] }> }) {
 
 /** 러너 에이전트의 서버 쪽 id — `r-` + 소문자 hex 10. 세션 키 규칙(OpenClaw agentId) 안이고 사람이 고르지 않는다 */
 const RUNNER_AGENT_ID_TRIES = 8;
-function newRunnerAgentId(tx: DbOrTx, workspaceId: string): string {
+async function newRunnerAgentId(tx: DbOrTx, workspaceId: string): Promise<string> {
   for (let i = 0; i < RUNNER_AGENT_ID_TRIES; i += 1) {
     const id = `r-${randomBytes(5).toString("hex")}`;
-    const taken = tx
+    const taken = await tx
       .select({ id: agents.id })
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.provider, "runner"), providerAgentIdIs(id)))
@@ -529,7 +535,7 @@ async function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Promise
       .values({
         ...commonValues(input),
         provider: "runner",
-        providerAgentId: newRunnerAgentId(tx, input.workspaceId),
+        providerAgentId: await newRunnerAgentId(tx, input.workspaceId),
         program: input.program,
         runnerTokenId: project.runnerTokenId,
         runnerProjectId: input.runnerProjectId,
@@ -569,7 +575,7 @@ async function createRunnerBot(
       .values({
         ...commonValues({ ...input, basePrompt: undefined }),
         provider: "runner",
-        providerAgentId: newRunnerAgentId(tx, input.workspaceId),
+        providerAgentId: await newRunnerAgentId(tx, input.workspaceId),
         program: input.program,
         runnerTokenId: input.runnerTokenId,
         runnerProjectId: null,
@@ -604,8 +610,8 @@ export async function moveAgentGateway(
       throw apiError("VALIDATION", "only OpenClaw agents belong to a gateway", { field: "gatewayId" });
     await assertWorkspaceGateway(tx, input.workspaceId, input.gatewayId);
     if (current.gatewayId === input.gatewayId)
-      return { agent: apiAgent(tx, current), previousGatewayId: current.gatewayId };
-    assertFreeOnGateway(tx, {
+      return { agent: await apiAgent(tx, current), previousGatewayId: current.gatewayId };
+    await assertFreeOnGateway(tx, {
       workspaceId: input.workspaceId,
       gatewayId: input.gatewayId,
       providerAgentId: current.providerAgentId,
@@ -623,7 +629,7 @@ export async function moveAgentGateway(
       .set({ deliveredUpTo: null })
       .where(eq(agentSessions.agentId, current.id))
       .run();
-    return { agent: apiAgent(tx, row), previousGatewayId: current.gatewayId };
+    return { agent: await apiAgent(tx, row), previousGatewayId: current.gatewayId };
   });
 }
 
@@ -706,7 +712,7 @@ export async function archiveAgent(
   id: string,
   workspaceId: string,
 ): Promise<Agent> {
-  const row = db
+  const row = await db
     .update(agents)
     .set({ archivedAt: new Date() })
     .where(and(eq(agents.id, id), eq(agents.workspaceId, workspaceId), isNull(agents.archivedAt)))
@@ -714,13 +720,13 @@ export async function archiveAgent(
     .get();
   const current =
     row ??
-    db
+    (await db
       .select()
       .from(agents)
       .where(and(eq(agents.id, id), eq(agents.workspaceId, workspaceId)))
-      .get();
+      .get());
   if (!current) throw apiError("NOT_FOUND", "agent not found");
-  const open = listOpenRuns(db).filter((run) => run.agentId === id);
+  const open = (await listOpenRuns(db)).filter((run) => run.agentId === id);
   for (const run of open.reverse()) await deps.orchestrator.abort(run.id);
   return apiAgent(db, current);
 }
@@ -737,13 +743,13 @@ export const RUNNER_AGENT_WITHOUT_PROJECT = "프로젝트가 없어 되살릴 �
 export const RUNNER_AGENT_ARCHIVED_WORKTREE =
   "워크트리를 보관해 폴더가 없습니다 — 에이전트를 되살릴 수 없습니다";
 
-export function restoreAgent(
+export async function restoreAgent(
   db: Db,
   id: string,
   workspaceId: string,
-): { agent: Agent; autoRespondOffChannelIds: string[] } {
-  return db.transaction((tx) => {
-    const archived = tx
+): Promise<{ agent: Agent; autoRespondOffChannelIds: string[] }> {
+  return db.tx(async (tx) => {
+    const archived = await tx
       .select({
         provider: agents.provider,
         runnerProjectId: agents.runnerProjectId,
@@ -761,7 +767,7 @@ export function restoreAgent(
       throw apiError("CONFLICT", RUNNER_AGENT_ARCHIVED_WORKTREE, { field: "runnerProjectId" });
     if (archived?.runnerProjectId) assertNotArchiving(archived.runnerProjectId);
     // 되살린 에이전트는 보관 목록의 「지우기」 표시도 비운다 — 다시 보관하면 다시 보여야 한다(비활성 항목 숨김 스펙 4.2)
-    const row = tx
+    const row = await tx
       .update(agents)
       .set({ archivedAt: null, hiddenAt: null })
       .where(and(eq(agents.id, id), eq(agents.workspaceId, workspaceId), isNotNull(agents.archivedAt)))
@@ -769,14 +775,14 @@ export function restoreAgent(
       .get();
     const current =
       row ??
-      tx
+      (await tx
         .select()
         .from(agents)
         .where(and(eq(agents.id, id), eq(agents.workspaceId, workspaceId)))
-        .get();
+        .get());
     if (!current) throw apiError("NOT_FOUND", "agent not found");
-    const autoRespondOffChannelIds = row === undefined ? [] : clearContestedAutoRespond(tx, id);
-    return { agent: apiAgent(tx, current), autoRespondOffChannelIds };
+    const autoRespondOffChannelIds = row === undefined ? [] : await clearContestedAutoRespond(tx, id);
+    return { agent: await apiAgent(tx, current), autoRespondOffChannelIds };
   });
 }
 
@@ -807,32 +813,34 @@ export async function hideArchivedAgents(
 }
 
 /** 그 에이전트가 자동 응답을 켠 채널 가운데 살아 있는 다른 에이전트도 켠 채널에서 그 에이전트의 자동 응답을 끄고 채널 id 를 돌려준다 */
-function clearContestedAutoRespond(tx: DbOrTx, agentId: string): string[] {
+async function clearContestedAutoRespond(tx: DbOrTx, agentId: string): Promise<string[]> {
   const other = alias(channelMembers, "other");
-  const contested = tx
-    .selectDistinct({ channelId: channelMembers.channelId })
-    .from(channelMembers)
-    .innerJoin(
-      other,
-      and(
-        eq(other.channelId, channelMembers.channelId),
-        eq(other.memberType, "agent"),
-        ne(other.memberId, agentId),
-        eq(other.autoRespond, true),
-      ),
-    )
-    .innerJoin(agents, and(eq(agents.id, other.memberId), agentNotArchived))
-    .where(
-      and(
-        eq(channelMembers.memberType, "agent"),
-        eq(channelMembers.memberId, agentId),
-        eq(channelMembers.autoRespond, true),
-      ),
-    )
-    .all()
-    .map((r) => r.channelId);
+  const contested = (
+    await tx
+      .selectDistinct({ channelId: channelMembers.channelId })
+      .from(channelMembers)
+      .innerJoin(
+        other,
+        and(
+          eq(other.channelId, channelMembers.channelId),
+          eq(other.memberType, "agent"),
+          ne(other.memberId, agentId),
+          eq(other.autoRespond, true),
+        ),
+      )
+      .innerJoin(agents, and(eq(agents.id, other.memberId), agentNotArchived))
+      .where(
+        and(
+          eq(channelMembers.memberType, "agent"),
+          eq(channelMembers.memberId, agentId),
+          eq(channelMembers.autoRespond, true),
+        ),
+      )
+      .all()
+  ).map((r) => r.channelId);
   if (contested.length === 0) return [];
-  tx.update(channelMembers)
+  await tx
+    .update(channelMembers)
     .set({ autoRespond: false })
     .where(
       and(
@@ -846,31 +854,32 @@ function clearContestedAutoRespond(tx: DbOrTx, agentId: string): string[] {
 }
 
 /** REST 목록 — 묶인 러너 토큰(라벨·폐기 여부)과 Gateway(이름)를 붙인다. 보관한 에이전트도 싣는다(archivedAt 으로 가른다) */
-export function listAgents(db: DbOrTx, workspaceId: string): Agent[] {
-  return db
-    .select({
-      agent: agents,
-      token: runnerTokenColumns,
-      gateway: gatewayNameColumns,
-      project: projectLabelColumns,
-    })
-    .from(agents)
-    .leftJoin(runnerTokens, eq(runnerTokens.id, agents.runnerTokenId))
-    .leftJoin(gateways, eq(gateways.id, agents.gatewayId))
-    .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
-    .leftJoin(parentProjects, eq(parentProjects.id, runnerProjects.parentProjectId))
-    .where(eq(agents.workspaceId, workspaceId))
-    .orderBy(asc(agents.createdAt), asc(agents.id))
-    .all()
-    .map(({ agent, token, gateway, project }) => toApiAgent(agent, token, gateway, project));
+export async function listAgents(db: DbOrTx, workspaceId: string): Promise<Agent[]> {
+  return (
+    await db
+      .select({
+        agent: agents,
+        token: runnerTokenColumns,
+        gateway: gatewayNameColumns,
+        project: projectLabelColumns,
+      })
+      .from(agents)
+      .leftJoin(runnerTokens, eq(runnerTokens.id, agents.runnerTokenId))
+      .leftJoin(gateways, eq(gateways.id, agents.gatewayId))
+      .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
+      .leftJoin(parentProjects, eq(parentProjects.id, runnerProjects.parentProjectId))
+      .where(eq(agents.workspaceId, workspaceId))
+      .orderBy(asc(agents.createdAt), asc(agents.id))
+      .all()
+  ).map(({ agent, token, gateway, project }) => toApiAgent(agent, token, gateway, project));
 }
 
 /** 러너 에이전트가 묶인 러너·프로그램 — REST 의 천장 대조가 쓴다. 다른 워크스페이스·없는 에이전트면 undefined */
-export function runnerPlacement(
+export async function runnerPlacement(
   db: DbOrTx,
   id: string,
   workspaceId: string,
-): { provider: string; runnerTokenId: string | null; program: RunnerProgram | null } | undefined {
+): Promise<{ provider: string; runnerTokenId: string | null; program: RunnerProgram | null } | undefined> {
   return db
     .select({ provider: agents.provider, runnerTokenId: agents.runnerTokenId, program: agents.program })
     .from(agents)
@@ -879,8 +888,8 @@ export function runnerPlacement(
 }
 
 /** workspaceId 를 주면 그 워크스페이스 것만 찾는다(REST 는 항상 준다). */
-export function getAgent(db: DbOrTx, id: string, workspaceId?: string): Agent | undefined {
-  const row = db
+export async function getAgent(db: DbOrTx, id: string, workspaceId?: string): Promise<Agent | undefined> {
+  const row = await db
     .select()
     .from(agents)
     .where(

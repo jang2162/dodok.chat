@@ -274,12 +274,12 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       logger: { warn: () => {} },
     });
     // 동기 — 약속이 아니다. 비었으면 모른다, 묻기는 한 번 걸린다
-    expect(service.skillAliases(app.db, agent)).toBeUndefined();
-    expect(service.skillAliases(app.db, agent)).toBeUndefined();
+    expect(await service.skillAliases(app.db, agent)).toBeUndefined();
+    expect(await service.skillAliases(app.db, agent)).toBeUndefined();
     expect(commandsList).toHaveBeenCalledTimes(1);
     answer({ ok: true, commands: [{ name: "user:my-skill", description: "", aliases: ["my-skill"] }] });
     await new Promise((r) => setImmediate(r));
-    expect([...(service.skillAliases(app.db, agent) ?? [])]).toEqual(["my-skill"]);
+    expect([...((await service.skillAliases(app.db, agent)) ?? [])]).toEqual(["my-skill"]);
     expect(commandsList).toHaveBeenCalledTimes(1);
   });
 

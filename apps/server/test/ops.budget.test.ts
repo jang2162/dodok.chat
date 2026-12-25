@@ -78,7 +78,7 @@ async function channel(relayPolicy?: z.input<typeof RelayPolicy>) {
 /** 관문을 거치지 않고 오늘 런 n 개를 깐다 */
 async function fill(channelId: string, n: number, at = clock) {
   for (let i = 0; i < n; i++) {
-    insertRun(db, {
+    await insertRun(db, {
       channelId,
       conversationId: await channelConversation(db, channelId),
       agentId,
@@ -110,7 +110,7 @@ describe("countRunsTodayInWorkspace", () => {
     await fill(b.id, 3);
     await fill(a.id, 4, DAY(0, 0, 0));
     await fill(b.id, 5, new Date(DAY(0).getTime() - 1));
-    expect(countRunsTodayInWorkspace(db, clock)).toBe(9);
+    expect(await countRunsTodayInWorkspace(db, clock)).toBe(9);
   });
 });
 

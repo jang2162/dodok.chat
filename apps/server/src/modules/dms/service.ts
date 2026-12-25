@@ -49,7 +49,7 @@ export async function dmReadOnlyReason(
   const ownerRole =
     knownOwnerRole ??
     (channel.dmOwnerId === null ? undefined : await roleOf(db, channel.workspaceId, channel.dmOwnerId));
-  const agent = channel.dmAgentId === null ? undefined : getAgent(db, channel.dmAgentId);
+  const agent = channel.dmAgentId === null ? undefined : await getAgent(db, channel.dmAgentId);
   // 에이전트 행은 지우지 않는다(보관만) — 없으면 보관과 같게 둔다
   if (!agent || agent.archivedAt !== null) return "agent_archived";
   if (!agent.enabled) return "agent_disabled";
@@ -181,7 +181,7 @@ export async function openDm(
   db: Db,
   input: { workspaceId: string; userId: string; role: TeamRole | undefined; agentId: string },
 ): Promise<{ channel: ChannelRecord; created: boolean }> {
-  const agent = getAgent(db, input.agentId, input.workspaceId);
+  const agent = await getAgent(db, input.agentId, input.workspaceId);
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   const existing = await findDm(db, input.workspaceId, input.userId, agent.id);
   if (existing) return { channel: existing, created: false };
@@ -223,7 +223,7 @@ export async function listDms(
     const channel = rowToChannel(row);
     return {
       channel,
-      agent: agentForRole(apiAgent(db, agent), role),
+      agent: agentForRole(await apiAgent(db, agent), role),
       lastMessageAt: at === null ? null : new Date(at).toISOString(),
       readOnlyReason: await dmReadOnlyReason(db, channel, role),
     };

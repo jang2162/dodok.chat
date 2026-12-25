@@ -427,7 +427,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         bodyMd: "질문",
         clientMsgId: `cx-${++n}`,
       });
-      const row = insertRun(app.db, {
+      const row = await insertRun(app.db, {
         channelId: fx.channel.id,
         conversationId: fx.conversationId,
         agentId: fx.agent.id,
@@ -490,7 +490,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         bodyMd: "질문",
         clientMsgId: `cb-${++n}`,
       });
-      const row = insertRun(app.db, {
+      const row = await insertRun(app.db, {
         channelId: fx.channel.id,
         conversationId: fx.conversationId,
         agentId: fx.agent.id,

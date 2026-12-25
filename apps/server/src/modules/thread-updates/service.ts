@@ -115,7 +115,7 @@ export async function pendingThreadUpdatesFor(
           { channelId, conversationId: q.conversationId },
           { includeInactive: true },
         );
-  const authorOf = resolveAuthors(db, [...recentOf.values()].flat());
+  const authorOf = await resolveAuthors(db, [...recentOf.values()].flat());
   const handleOf = await mentionHandles(
     db,
     [...roots.values()].flatMap((r) => [

@@ -78,11 +78,11 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
 
   return {
     async request(req) {
-      const run = getRun(db, req.runId);
+      const run = await getRun(db, req.runId);
       // 끝난 런에 카드를 열면 닫아 줄 런 종료가 다시 오지 않는다 — 주체를 만든 뒤 런이 끝났으면 여기서 거절한다
       if (!run || TERMINAL_STATUSES.has(run.status)) throw apiError("NOT_FOUND", "run is not open");
       const ttlMs = req.bridge === true ? bridgeTtlMs : defaultTtlMs;
-      const agent = getAgent(db, req.agentId)?.handle ?? "unknown";
+      const agent = (await getAgent(db, req.agentId))?.handle ?? "unknown";
       const createdAt = deps.now();
       const approval = await deps.approvals.openControl({
         runId: run.id,
@@ -165,7 +165,7 @@ async function originText(
 ): Promise<string> {
   const handleOf = await mentionHandleOf(db, workspaceId);
   const lines = [`시킨 사람: @${userHandle(db, requestedBy) ?? "알 수 없음"}`];
-  let run = getRun(db, runId);
+  let run = await getRun(db, runId);
   const relay: string[] = [];
   for (let hop = 0; run && hop < ORIGIN_HOPS_MAX; hop++) {
     if (run.triggerInteractionId !== undefined) {
@@ -185,7 +185,7 @@ async function originText(
     if (message.authorType === "agent" && message.runId !== undefined) {
       const handle = `@${(message.authorId && handleOf("a", message.authorId)) ?? "알 수 없음"}`;
       relay.unshift(handle);
-      run = getRun(db, message.runId);
+      run = await getRun(db, message.runId);
       // 릴레이의 시킨 사람은 글에 실린 앞 런의 값이다(runs/orchestrator.ts requesterOf) — 끝난 런의 이름으로 온 글(늦은 정본, 또는
       // 연결이 옛 런 id 를 단 글)이면 시킨 사람이 그 일을 시키지 않았을 수 있다
       if (run?.endedAt !== undefined && Date.parse(message.createdAt) > Date.parse(run.endedAt)) {

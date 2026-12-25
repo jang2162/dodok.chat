@@ -132,7 +132,7 @@ describe("runs.requested_by", () => {
     const human = await say(channel, owner, `@${a.handle} 시작`);
     const first = onlyRun("triggerMessageId", human.id);
     expect(first.requestedBy).toBe(owner);
-    updateRun(app.db, first.id, {
+    await updateRun(app.db, first.id, {
       status: "error",
       error: { code: "TIMEOUT", message: "t" },
       endedAt: new Date(Date.now() - 1_000),
@@ -154,7 +154,7 @@ describe("runs.requested_by", () => {
       externalId: `out-${++n}`,
       bodyMd: `@${b.handle} 넘길게`,
     });
-    updateRun(app.db, first.id, {
+    await updateRun(app.db, first.id, {
       status: "error",
       error: { code: "TIMEOUT", message: "t" },
       endedAt: new Date(message.createdAt),
@@ -256,7 +256,7 @@ describe("runs.requested_by", () => {
       bodyMd: `@${a.handle} 해 줘`,
       clientMsgId: `c-${++n}`,
     });
-    const run = insertRun(app.db, {
+    const run = await insertRun(app.db, {
       channelId: channel.id,
       conversationId: await channelConversation(app.db, channel.id),
       agentId: a.id,
@@ -269,7 +269,7 @@ describe("runs.requested_by", () => {
       requestedBy: stored,
       createdAt: new Date(),
     });
-    updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
+    await updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
     const notice = await createSystemMessage(app.db, app.bus, {
       conversationId: await channelConversation(app.db, channel.id),
       kind: "run_error",
@@ -304,7 +304,7 @@ describe("runs.requested_by", () => {
     expect(onlyRun("parentRunId", run.id).requestedBy).toBeNull();
   });
 
-  it("getRunRequestedBy — 없는 런이면 null", () => {
-    expect(getRunRequestedBy(app.db, uuid())).toBeNull();
+  it("getRunRequestedBy — 없는 런이면 null", async () => {
+    expect(await getRunRequestedBy(app.db, uuid())).toBeNull();
   });
 });

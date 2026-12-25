@@ -476,7 +476,7 @@ describe("제어 서비스", () => {
         }),
       ) as { agent: { id: string; createdBy: string | null } };
       expect(viaTool.agent.createdBy).toBe(ada.id);
-      expect(getAgent(app.db, viaTool.agent.id)?.createdBy).toBe(ada.id);
+      expect((await getAgent(app.db, viaTool.agent.id))?.createdBy).toBe(ada.id);
       const rest = await app.fastify.inject({
         method: "POST",
         url: "/api/v1/agents",
@@ -538,16 +538,18 @@ describe("제어 서비스", () => {
     it("update_agent 확인 카드 요약 — basePrompt 는 웹과 같은 이름: OpenClaw 「메모」, 러너 「지시」(web-ui 보고 :726·:889)", async () => {
       const ctx = { db: app.db, workspaceId: app.workspaceId } as HandlerContext;
       const oc = await newAgent(app);
-      expect(HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: "새 메모" })).toBe(
+      expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: "새 메모" })).toBe(
         "메모: 새 메모",
       );
-      expect(HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: null })).toBe("메모: (지움)");
+      expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: null })).toBe(
+        "메모: (지움)",
+      );
       // 러너 에이전트의 basePrompt 는 check 가 카드 전에 VALIDATION 으로 막는다 — 요약은 그 앞을 지나도 같은 이름을 쓴다
       const { agent: coder } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `ctl-runner-sum-${clock}`,
       });
-      expect(HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, basePrompt: "새 지시" })).toBe(
+      expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, basePrompt: "새 지시" })).toBe(
         "지시: 새 지시",
       );
     });
@@ -1058,7 +1060,7 @@ describe("러너 제어 도구", () => {
     const channel = await newChannel(app);
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const conversationId = await channelConversation(app.db, channel.id);
-    const queued = insertRun(app.db, {
+    const queued = await insertRun(app.db, {
       channelId: channel.id,
       conversationId,
       agentId: agent.id,
@@ -1070,8 +1072,8 @@ describe("러너 제어 도구", () => {
       requestedBy,
       createdAt: new Date(),
     });
-    const run = updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
-    const principal = principalForRunner(app.db, tokenId, run.id);
+    const run = await updateRun(app.db, queued.id, { status: "tool", startedAt: new Date() });
+    const principal = await principalForRunner(app.db, tokenId, run.id);
     if (!principal) throw new Error("no principal");
     return { agent, run, principal, channel };
   };
@@ -1325,7 +1327,7 @@ describe("러너 제어 도구", () => {
     // 오케스트레이터 순서 그대로 — onRunEnded 뒤 같은 틱에 종료 쓰기
     const end = async (runId: string) => {
       await app.control.onRunEnded(runId);
-      updateRun(app.db, runId, { status: "done", endedAt: new Date() });
+      await updateRun(app.db, runId, { status: "done", endedAt: new Date() });
     };
     await end(on.run.id);
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -1343,7 +1345,7 @@ describe("러너 제어 도구", () => {
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(204);
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(404);
     await app.control.onRunEnded(on.run.id);
-    updateRun(app.db, on.run.id, { status: "done", endedAt: new Date() });
+    await updateRun(app.db, on.run.id, { status: "done", endedAt: new Date() });
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(a.fake.updateRequests).toEqual([]);
   });
