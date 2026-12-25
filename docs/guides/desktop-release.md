@@ -106,7 +106,22 @@ git push origin desktop-v<판>
 태그가 올라가면 Actions 의 **desktop-release** 가 돈다(30~60분, 공증 대기 포함). 성공하면:
 
 - 릴리스 `desktop-v<판>` 이 공개되고 파일 아홉이 붙는다 — `dodok_<판>_universal.dmg`, `dodok_<판>_universal.app.tar.gz`(+ `.sig`), `dodok_<판>_x64-setup.exe`(+ `.sig`), `dodok_<판>_amd64.AppImage`(+ `.sig`), `latest.json`, `SHA256SUMS`. 러너·플러그인 릴리스의 「Latest」 표시는 건드리지 않는다. 본문은 앞 `desktop-v*` 태그부터 `apps/desktop` 을 건드린 feat·fix 커밋이다(`scripts/release-notes.sh`).
-- 고정 릴리스 **`desktop-latest`** 의 `latest.json` 이 이 판을 가리키게 바뀐다. 설치된 앱은 이 자리만 본다. 첫 릴리스 때 워크플로가 이 릴리스(와 같은 이름의 태그)를 만든다. prerelease 판(`0.2.0-beta.1` 꼴만 받는다)은 「Pre-release」 로 공개되고 `desktop-latest` 는 그대로다 — 설치된 앱에 업데이트로 가지 않는다.
+- 고정 릴리스 **`desktop-latest`** 의 `latest.json` 이 이 판을 가리키게 바뀐다. 「정식」 채널의 앱은 이 자리만 본다. 첫 릴리스 때 워크플로가 이 릴리스(와 같은 이름의 태그)를 만든다. 시험 버전은 다르다(「시험 버전 내기」).
+
+## 시험 버전 내기 — `desktop-v<판>-preview.N`
+
+사람이 쓰던 앱 그대로 출시 전 버전을 확인하게 낸다. 앱 설정의 「업데이트 채널」을 「시험」으로 고른 앱만 받는다. 식별자와 서명이 정식과 같아 macOS 권한과 로그인이 그대로다.
+
+1. 판 네 곳을 **다음에 낼 정식 판**에 `-preview.N` 을 붙여 올린다(`0.2.0-preview.1`). 지금 정식(`0.1.0`)보다 높고 `0.2.0` 보다 낮아, 정식이 나오면 저절로 옮겨 간다. 그 밖의 꼴(`-beta.1`·`-rc.1`)은 워크플로가 거절한다.
+2. 「판 올리고 릴리스하기」 와 똑같이 `main` 에 병합하고, CI 가 초록이면 `desktop-v0.2.0-preview.1` 태그를 민다. 서명·공증·업데이트 서명·파일 아홉이 정식과 같다.
+3. 릴리스가 「Pre-release」 로 공개된다. `desktop-latest` 와 저장소의 「Latest」 는 그대로라 「정식」 채널의 앱에는 가지 않는다.
+4. 받을 사람은 트레이 「앱 설정…」 에서 「업데이트 채널」 을 「시험」 으로 바꿔 저장한 뒤 「업데이트 확인…」 을 누른다. 앱은 GitHub 릴리스 목록에서 `latest.json` 이 있는 가장 높은 `desktop-v*` 를 고른다(정식 포함, 러너·플러그인 릴리스는 보지 않는다).
+5. 고칠 것이 있으면 `-preview.2` 로 다시 낸다. 정식은 확인한 preview 커밋 위에 판 커밋만 더해 낸다. 그 뒤에 들어간 변경이 있으면 무엇이 더 들어갔는지 적는다. 정식의 본문에는 앞 정식부터의 변경이 모두 실린다.
+
+- **채널이 없던 판(0.1.0)은 시험 버전을 보지 못한다.** 채널이 든 첫 판을 preview 로 내면 그 릴리스의 DMG 를 「응용 프로그램」 에 한 번 덮어 설치한다. 정식으로 먼저 내면 이 단계는 없다.
+- 「정식」 으로 되돌려도 앱의 판은 내려가지 않는다. 바로 돌아가야 하면 정식 DMG 를 덮어 설치한다.
+- 앱이 가진 자료는 `settings.json` 과 `server.json` 이고, 옛 판이 모르는 칸은 무시한다. 형식을 바꾸는 단계를 넣게 되면 바꾸기 전에 복사본을 남기고, 릴리스 글 맨 앞에 적는다.
+- GitHub 는 로그인 없는 목록 요청을 IP 마다 시간당 60번 받는다. 넘으면 그 확인만 실패한다.
 
 ## 결과 확인
 
@@ -133,6 +148,10 @@ git push origin desktop-v<판>
   산출물은 `apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/dodok_<판>_universal.dmg` 다. 에이전트 샌드박스처럼 Finder 자동화가 막힌 셸에서는 DMG 창 꾸미기(AppleScript)가 실패한다 — `CI=true` 로 돌리면 건너뛴다.
 - 디버그 빌드는 업데이트를 확인하지 않는다(`DODOK_DESKTOP_UPDATE_CHECK=1` 일 때만).
 
+### 로컬에서 업데이트 돌려 보기
+
+쓰는 앱의 자료와 섞이지 않게 **다른 식별자, 임시 HOME, 일회용 키**로 한다(`docs/guideline/github-release/macos/tauri/02-app-update.md` 「첫 공개 전에 로컬 서버로 업데이트를 끝까지 돌린다」). 「시험」 채널이 보는 릴리스 목록은 빌드할 때 `DODOK_DESKTOP_RELEASES_API=http://127.0.0.1:<포트>/releases` 로 바꾼다. 실행 중에는 바꿀 수 없다.
+
 ## 실패했을 때
 
 먼저 Actions 의 실패한 실행 → 빨간 잡·단계를 연다.
@@ -141,7 +160,7 @@ git push origin desktop-v<판>
 | --- | --- |
 | version / `tag commit is not on main` | 태그를 `main` 에 병합되지 않은 커밋에 달았다. 태그를 지우고(`git push origin :refs/tags/desktop-v<판> && git tag -d desktop-v<판>`) 병합한 커밋에 다시 단다 |
 | version / `판이 네 곳에서 다르다` · `태그 … 이 desktop-v… 가 아니다` | 「판 올리고 릴리스하기」 대로 네 곳을 맞춰 커밋·병합하고 태그를 다시 단다 |
-| version / `태그 꼴이 아니다` | 판이 `X.Y.Z` 나 `X.Y.Z-beta.N` 이 아니다. 판 네 곳을 고쳐 새 태그로 낸다 |
+| version / `태그 꼴이 아니다` | 판이 `X.Y.Z` 나 `X.Y.Z-preview.N` 이 아니다. 판 네 곳을 고쳐 새 태그로 낸다 |
 | ci / `CI 가 … 이다` · `… 에 CI 실행이 없다` | 태그 커밋의 `main` CI 가 초록이 아니거나 돌지 않았다. 할 일은 `docs/guides/runner-release.md` 「실패할 때 볼 것」 의 같은 줄 |
 | version / `GitHub 비밀이 없다: …` | 적힌 이름의 비밀을 「GitHub 비밀 등록」 대로 넣고 실행 화면에서 「Re-run all jobs」 |
 | version / `pubkey 가 자리 표시 값이다` | 「업데이트 서명 키」 3(공개 키 커밋)을 한다. 코드가 바뀌었으므로 태그를 다시 단다 |
@@ -164,13 +183,13 @@ git push origin desktop-v<판>
 | 앱 / `업데이트를 설치하지 못했습니다 — … Read-only file system` | 앱을 DMG 안이나 「다운로드」 폴더에서(격리된 채) 실행했다. 앱을 「응용 프로그램」 폴더로 옮겨 실행한다 |
 | 앱 / `업데이트를 확인하지 못했습니다 — …` | `desktop-latest` 릴리스나 그 `latest.json` 이 없다(첫 릴리스 전이거나 지웠다). 「바꾸면 안 되는 것」 |
 
-공개되기 전에 실패한 실행은 사용자에게 아무 영향이 없다 — 앱은 `desktop-latest` 의 `latest.json` 만 보고, 그것은 판 릴리스가 공개된 뒤에만 바뀐다.
+공개되기 전에 실패한 실행은 사용자에게 아무 영향이 없다 — 「정식」 채널의 앱은 `desktop-latest` 의 `latest.json` 만 보고 그것은 판 릴리스가 공개된 뒤에만 바뀌며, 「시험」 채널의 앱은 드래프트를 건너뛴다.
 
 ## 바꾸면 안 되는 것
 
 - **앱 식별자 `com.develma.dodok`**(`tauri.conf.json` 의 `identifier`). 바꾸면 업데이트가 다른 앱으로 보이고, 식별자에 묶인 것 — `~/Library/WebKit`·`~/Library/Caches` 의 로그인 쿠키·저장소, 알림 허용 — 이 새 앱으로 이어지지 않아 모두 다시 로그인한다.
 - **업데이트 서명 키**(「업데이트 서명 키」).
-- **업데이트 자리** — 설치된 앱은 `https://github.com/jang2162/dodok.chat/releases/download/desktop-latest/latest.json` 을 본다(`tauri.conf.json` 의 `plugins.updater.endpoints`). **릴리스 `desktop-latest` 와 그 태그를 지우거나 옮기지 않는다.** 저장소 이름·소유자를 바꾸면 이 주소도 함께 바꿔야 하고, 옛 앱은 옛 주소를 계속 본다. `releases/latest` 로 두지 않는 까닭: 같은 저장소의 러너·플러그인 릴리스가 「Latest」 가 될 수 있다.
+- **업데이트 자리** — 「정식」 채널의 앱은 `https://github.com/jang2162/dodok.chat/releases/download/desktop-latest/latest.json` 을 본다(`tauri.conf.json` 의 `plugins.updater.endpoints`). **릴리스 `desktop-latest` 와 그 태그를 지우거나 옮기지 않는다.** 저장소 이름·소유자를 바꾸면 이 주소도 함께 바꿔야 하고, 옛 앱은 옛 주소를 계속 본다. `releases/latest` 로 두지 않는 까닭: 같은 저장소의 러너·플러그인 릴리스가 「Latest」 가 될 수 있다.
 - **실행 파일 이름 `dodok`**(`tauri.conf.json` 의 `mainBinaryName`)과 **릴리스 파일 이름 꼴**(`dodok_<판>_<플랫폼>…`) — 워크플로의 「Find artifacts」·「Collect release files」·`latest.json` 이 이 이름을 쓴다. `productName` 을 바꾸면 번들 이름이 함께 바뀌므로 그 단계들의 이름도 고친다.
 - **entitlements 를 두지 않는다**(`bundle.macOS.entitlements` 없음). hardened runtime 아래에서 앱은 entitlement 없이 뜬다 — 샌드박스 앱이 아니고, 페이지의 JavaScript 는 WebKit 의 별도 프로세스가 돌린다. 서명된 앱에서 막히는 동작이 생기면 그 거절(`log show --last 5m --predicate 'process == "dodok"'`)을 푸는 것 하나만 더한다.
 

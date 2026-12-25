@@ -25,6 +25,12 @@ for t in runner-v1.2 runner-v01.2.3 runner-v1.2.3+build runner-v1.2.3-rc.1 runne
   expect "태그 $t" fail bash "$check" tag runner-v "$t"
 done
 
+for t in desktop-v0.2.0 desktop-v0.2.0-preview.1 desktop-v0.2.0-preview.10; do expect "태그 $t" ok bash "$check" tag desktop-v "$t"; done
+for t in desktop-v0.2.0-beta.1 desktop-v0.2.0-rc.1 desktop-v0.2.0-preview desktop-v0.2.0-preview.01 desktop-v0.2.0-preview.1.2 v0.2.0-preview.1; do
+  expect "태그 $t" fail bash "$check" tag desktop-v "$t"
+done
+expect "preview 는 데스크톱만" fail bash "$check" tag runner-v runner-v0.2.0-preview.1
+
 # 앞 태그와 본문
 repo="$tmp/repo"
 git init -q -b main "$repo"
@@ -40,13 +46,16 @@ git tag desktop-v0.1.0
 commit "feat(plugin): unrelated" packages/openclaw-plugin/a
 git tag plugin-v0.1.0
 commit "fix(desktop): second fix" apps/desktop/a
-git tag desktop-v0.2.0-beta.1
+git tag desktop-v0.2.0-preview.1
+commit "fix(desktop): after preview" apps/desktop/a
+git tag desktop-v0.2.0-preview.2
 commit "feat(desktop): third" apps/desktop/a
 git tag desktop-v0.2.0
 git tag desktop-v0.10.0
 same "첫 판은 앞 태그가 없다" "$(bash "$check" prev desktop-v desktop-v0.1.0)" ""
-same "다른 접두 태그는 보지 않는다" "$(bash "$check" prev desktop-v desktop-v0.2.0-beta.1)" "desktop-v0.1.0"
-same "beta 는 같은 판보다 낮다" "$(bash "$check" prev desktop-v desktop-v0.2.0)" "desktop-v0.2.0-beta.1"
+same "다른 접두 태그는 보지 않는다" "$(bash "$check" prev desktop-v desktop-v0.2.0-preview.1)" "desktop-v0.1.0"
+same "preview 의 앞은 앞 preview 다" "$(bash "$check" prev desktop-v desktop-v0.2.0-preview.2)" "desktop-v0.2.0-preview.1"
+same "정식의 앞은 preview 가 아니라 정식이다" "$(bash "$check" prev desktop-v desktop-v0.2.0)" "desktop-v0.1.0"
 expect "없는 태그" fail bash "$check" prev desktop-v desktop-v9.9.9
 git checkout -q --orphan other
 git commit -q -m "feat(desktop): other line"
@@ -60,8 +69,12 @@ hasnt "chore 는 싣지 않는다" "tidy" "$out"
 hasnt "첫 판에는 비교 링크가 없다" "compare/" "$out"
 out="$(bash "$notes" desktop-v0.2.0)"
 has "둘째 판 본문" "- feat(desktop): third" "$out"
-hasnt "앞 판의 커밋은 싣지 않는다" "second fix" "$out"
-has "비교 링크" "compare/desktop-v0.2.0-beta.1...desktop-v0.2.0" "$out"
+has "preview 에 들어간 것도 정식 본문에 싣는다" "second fix" "$out"
+hasnt "앞 판의 커밋은 싣지 않는다" "first window" "$out"
+has "비교 링크" "compare/desktop-v0.1.0...desktop-v0.2.0" "$out"
+git tag runner-v0.1.0-beta.1 desktop-v0.1.0
+git tag runner-v0.1.0
+same "러너의 beta 는 앞 태그로 남는다" "$(bash "$check" prev runner-v runner-v0.1.0)" "runner-v0.1.0-beta.1"
 has "플러그인 본문" "- feat(plugin): unrelated" "$(bash "$notes" plugin-v0.1.0)"
 expect "모르는 접두" fail bash "$notes" desktop-latest
 cd "$here"
@@ -98,5 +111,13 @@ expect "실행이 끝내 없다" fail ci none
 same "열 번 보고 멈춘다" "$(wc -l < "$tmp/calls" | tr -d ' ')" 10
 expect "끝나지 않으면 시간 초과" fail ci in_progress/-
 expect "조회가 계속 실패하면 통과가 아니다" fail ci boom
+# 데스크톱 시험 버전은 정식 채널의 자리(desktop-latest)와 Latest 를 건드리지 않는다 — 워크플로의 조건이 남아 있는지 본다
+flow="$(cat "$here/../../.github/workflows/desktop-release.yml")"
+updater="$(sed -n '/^  updater:/,$p' <<< "$flow")"
+has "고정 릴리스는 정식만 갈아 끼운다" "needs.version.outputs.prerelease == 'false'" "$(grep '^    if:' <<< "$updater")"
+same "고정 릴리스를 올리는 곳은 그 잡뿐이다" "$(grep -c 'gh release upload desktop-latest' <<< "$flow")" "$(grep -c 'gh release upload desktop-latest' <<< "$updater")"
+has "시험 버전은 prerelease 로 만든다" '--latest=false --prerelease="$PRERELEASE"' "$flow"
+has "공개할 때도 Latest 를 가져가지 않는다" "--draft=false --latest=false" "$flow"
+
 echo "release-check: $ran 개 실행, $failed 개 실패"
 [ "$failed" -eq 0 ]
