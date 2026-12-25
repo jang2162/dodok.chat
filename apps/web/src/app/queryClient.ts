@@ -22,6 +22,8 @@ const is401 = (e: unknown) => e instanceof ApiRequestError && e.status === 401;
 const isForbidden = (e: unknown) => e instanceof ApiRequestError && e.code === "FORBIDDEN";
 /** 보관한 채널에 쓰기(채널 보관 스펙 「오류」 장) — 이 탭이 아직 보관을 모른다 */
 const isChannelArchived = (e: unknown) => e instanceof ApiRequestError && e.code === "CHANNEL_ARCHIVED";
+/** 요청 제한 — 화면 하나가 여러 요청을 보내므로 한꺼번에 여러 번 온다 */
+const isRateLimited = (e: unknown) => e instanceof ApiRequestError && e.status === 429;
 /** 폼 입력 오류는 폼 안에서 보인다(스펙 8장) — 뮤테이션 전역 토스트에서 뺀다 */
 const isFormError = (e: unknown) => e instanceof ApiRequestError && isFormErrorCode(e.code);
 
@@ -29,12 +31,16 @@ const isFormError = (e: unknown) => e instanceof ApiRequestError && isFormErrorC
 const isRetryable = (e: unknown) =>
   e instanceof NetworkError || (e instanceof ApiRequestError && e.status >= 500);
 
-/** 스펙 8장: 네트워크 실패는 한 id 로 모아 하나만, API 오류는 서버 message(`apiErrorText` 가 있으면 그 문구). 그 밖(코드 오류)은 토스트하지 않는다 */
+/** 스펙 8장: 네트워크 실패와 요청 제한은 저마다 한 id 로 모아 하나만, API 오류는 서버 message(`apiErrorText` 가 있으면 그 문구). 그 밖(코드 오류)은 토스트하지 않는다 */
 function toastError(e: unknown, meta: RequestMeta | undefined) {
   if (isForbidden(e)) toast.error("권한이 없습니다", { id: "forbidden" });
   else if (isChannelArchived(e)) toast.error(CHANNEL_ARCHIVED_TEXT, { id: "channel-archived" });
   else if (e instanceof NetworkError) toast.error("서버에 연결할 수 없습니다", { id: "network" });
-  else if (e instanceof ApiRequestError) toast.error(meta?.apiErrorText?.(e) ?? e.message);
+  else if (e instanceof ApiRequestError) {
+    const text = meta?.apiErrorText?.(e) ?? e.message;
+    if (isRateLimited(e)) toast.error(text, { id: "rate-limited" });
+    else toast.error(text);
+  }
 }
 
 /**
