@@ -188,7 +188,7 @@ export function createRouter(deps: RouterDeps): Router {
     conversationId: string,
   ): Promise<ChannelMember[]> {
     if (getConversation(db, conversationId)?.subsession === undefined) return members;
-    const participants = new Set(subsessionAgentIds(db, conversationId));
+    const participants = new Set(await subsessionAgentIds(db, conversationId));
     return members.map((m) =>
       m.memberType === "agent" && m.autoRespond && !participants.has(m.memberId)
         ? { ...m, autoRespond: false }

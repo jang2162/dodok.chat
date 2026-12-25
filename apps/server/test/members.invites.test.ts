@@ -41,7 +41,7 @@ describe("invites service", () => {
   it("발급 — DB 에는 해시만, 목록에 원문 없음, 7일 뒤 무효(가짜 시계)", async () => {
     app = await bootTestApp();
     const now = new Date("2026-09-26T00:00:00Z");
-    const { invite, token } = issueInvite(app.db, {
+    const { invite, token } = await issueInvite(app.db, {
       workspaceId: app.workspaceId,
       role: "member",
       createdBy: app.ownerUserId,
@@ -54,37 +54,37 @@ describe("invites service", () => {
     expect(row?.tokenHash).toBe(hashToken(token));
     expect(JSON.stringify(row)).not.toContain(token);
 
-    const listed = listPendingInvites(app.db, app.workspaceId, now);
+    const listed = await listPendingInvites(app.db, app.workspaceId, now);
     expect(listed).toEqual([invite]);
     expect(JSON.stringify(listed)).not.toContain(token);
 
-    expect(findValidInvite(app.db, token, new Date(now.getTime() + 7 * DAY - 1))?.id).toBe(invite.id);
-    expect(findValidInvite(app.db, token, new Date(now.getTime() + 7 * DAY))).toBeUndefined();
-    expect(listPendingInvites(app.db, app.workspaceId, new Date(now.getTime() + 7 * DAY))).toEqual([]);
-    expect(findValidInvite(app.db, `${token}x`, now)).toBeUndefined();
-    expect(findValidInvite(app.db, "", now)).toBeUndefined();
+    expect((await findValidInvite(app.db, token, new Date(now.getTime() + 7 * DAY - 1)))?.id).toBe(invite.id);
+    expect(await findValidInvite(app.db, token, new Date(now.getTime() + 7 * DAY))).toBeUndefined();
+    expect(await listPendingInvites(app.db, app.workspaceId, new Date(now.getTime() + 7 * DAY))).toEqual([]);
+    expect(await findValidInvite(app.db, `${token}x`, now)).toBeUndefined();
+    expect(await findValidInvite(app.db, "", now)).toBeUndefined();
   });
 
   it("claim 은 한 번만 — 되돌리면 다시 잡힌다. 폐기·만료된 초대는 잡히지 않는다", async () => {
     app = await bootTestApp();
     const now = new Date();
     const input = { workspaceId: app.workspaceId, role: "member" as const, createdBy: app.ownerUserId, now };
-    const { invite, token } = issueInvite(app.db, input);
-    expect(claimInvite(app.db, invite.id, now)).toBe(true);
-    expect(claimInvite(app.db, invite.id, now)).toBe(false);
-    expect(findValidInvite(app.db, token, now)).toBeUndefined();
-    unclaimInvite(app.db, invite.id);
-    expect(findValidInvite(app.db, token, now)?.id).toBe(invite.id);
-    expect(claimInvite(app.db, invite.id, now)).toBe(true);
+    const { invite, token } = await issueInvite(app.db, input);
+    expect(await claimInvite(app.db, invite.id, now)).toBe(true);
+    expect(await claimInvite(app.db, invite.id, now)).toBe(false);
+    expect(await findValidInvite(app.db, token, now)).toBeUndefined();
+    await unclaimInvite(app.db, invite.id);
+    expect((await findValidInvite(app.db, token, now))?.id).toBe(invite.id);
+    expect(await claimInvite(app.db, invite.id, now)).toBe(true);
 
-    const revoked = issueInvite(app.db, input);
-    expect(revokeInvite(app.db, app.workspaceId, revoked.invite.id, now)?.id).toBe(revoked.invite.id);
-    expect(revokeInvite(app.db, app.workspaceId, revoked.invite.id, now)).toBeUndefined();
-    expect(claimInvite(app.db, revoked.invite.id, now)).toBe(false);
-    expect(findValidInvite(app.db, revoked.token, now)).toBeUndefined();
+    const revoked = await issueInvite(app.db, input);
+    expect((await revokeInvite(app.db, app.workspaceId, revoked.invite.id, now))?.id).toBe(revoked.invite.id);
+    expect(await revokeInvite(app.db, app.workspaceId, revoked.invite.id, now)).toBeUndefined();
+    expect(await claimInvite(app.db, revoked.invite.id, now)).toBe(false);
+    expect(await findValidInvite(app.db, revoked.token, now)).toBeUndefined();
 
-    const old = issueInvite(app.db, { ...input, now: new Date(now.getTime() - 8 * DAY) });
-    expect(claimInvite(app.db, old.invite.id, now)).toBe(false);
+    const old = await issueInvite(app.db, { ...input, now: new Date(now.getTime() - 8 * DAY) });
+    expect(await claimInvite(app.db, old.invite.id, now)).toBe(false);
   });
 
   it("재설정 링크 — 새로 발급하면 대상의 앞 것은 무효, 24시간 뒤 무효, 대기 초대 목록에 없다", async () => {
@@ -92,15 +92,15 @@ describe("invites service", () => {
     const member = await userWithRole(app, "bee", "member");
     const now = new Date();
     const input = { workspaceId: app.workspaceId, targetUserId: member.id, createdBy: app.ownerUserId, now };
-    const first = issueResetLink(app.db, input);
+    const first = await issueResetLink(app.db, input);
     expect(first.token).toMatch(/^drt_/);
     expect(first.invite).toMatchObject({ kind: "reset", targetUserId: member.id });
     expect(first.invite.role).toBeUndefined();
-    const second = issueResetLink(app.db, input);
-    expect(findValidInvite(app.db, first.token, now)).toBeUndefined();
-    expect(findValidInvite(app.db, second.token, now)?.id).toBe(second.invite.id);
-    expect(findValidInvite(app.db, second.token, new Date(now.getTime() + DAY))).toBeUndefined();
-    expect(listPendingInvites(app.db, app.workspaceId, now)).toEqual([]);
+    const second = await issueResetLink(app.db, input);
+    expect(await findValidInvite(app.db, first.token, now)).toBeUndefined();
+    expect((await findValidInvite(app.db, second.token, now))?.id).toBe(second.invite.id);
+    expect(await findValidInvite(app.db, second.token, new Date(now.getTime() + DAY))).toBeUndefined();
+    expect(await listPendingInvites(app.db, app.workspaceId, now)).toEqual([]);
   });
 });
 
@@ -177,7 +177,7 @@ describe("invites REST", () => {
     expect((await revoke(bearer(admin.token), adminInvite.invite.id)).statusCode).toBe(403);
     expect((await revoke(bearer(member.token), adminInvite.invite.id)).statusCode).toBe(403);
     // 막힌 폐기는 초대를 건드리지 않는다
-    expect(findValidInvite(app.db, adminInvite.token, new Date())?.id).toBe(adminInvite.invite.id);
+    expect((await findValidInvite(app.db, adminInvite.token, new Date()))?.id).toBe(adminInvite.invite.id);
     const memberInviteId = IssuedInvite.parse(memberInvite.json()).invite.id;
     expect((await revoke(bearer(admin.token), memberInviteId)).statusCode).toBe(204);
   });

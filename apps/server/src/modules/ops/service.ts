@@ -30,15 +30,15 @@ export interface OpsService {
   /** 열린 끊김 사건을 닫는다(resolved_at·detail.downMs). 열린 줄이 없으면 null */
   resolve(kind: "gateway_down" | "plugin_down", key: string, at?: Date): Promise<OpsEvent | null>;
   ack(upTo?: Date): Promise<number>;
-  list(opts: { cursor?: string; severity?: OpsSeverity; limit?: number }): {
+  list(opts: { cursor?: string; severity?: OpsSeverity; limit?: number }): Promise<{
     events: OpsEvent[];
     nextCursor?: string;
-  };
+  }>;
   /** 읽기 전용 — 그 kind 의 last_at ≥ since 인 줄의 count 를 key 별로 더한다(확인한 줄 포함). 런 집계의 차단 수 */
-  countsSince(kind: OpsEventKind, since: Date): Map<string, number>;
+  countsSince(kind: OpsEventKind, since: Date): Promise<Map<string, number>>;
   /** 메모리 캐시 — 생성 때 한 번 세고, 새 줄·severity 상승·ack·sweep 때만 다시 센다 */
-  unacked(): OpsUnacked;
-  sweep(now?: Date): number; // last_at 이 30일 지난 줄 삭제
+  unacked(): Promise<OpsUnacked>;
+  sweep(now?: Date): Promise<number>; // last_at 이 30일 지난 줄 삭제
   /**
    * 모으던 emit·로그를 내보내고 창 타이머를 끈다(앱 종료). 그 뒤의 record 도 DB 에 쓰고 로그·emit 을 즉시 하지만
    * 창을 다시 열지 않는다 — 종료 도중(uncaughtException 등)의 기록이 타이머를 남기지 않게(o3-t1 N3)
@@ -49,40 +49,40 @@ export interface OpsService {
 /** 줄 하나의 모음 창 — 있으면 창이 열려 있다. pending 은 창 안에서 묶인 마지막 상태와 모은 기록 수 */
 type EmitWindow = { timer: NodeJS.Timeout; pending?: { event: OpsEvent; coalesced: number } };
 
-export function createOpsService(deps: {
+export async function createOpsService(deps: {
   db: Db;
   bus: ServerBus;
   logger: Logger;
   workspaceId: string;
   now?: () => Date;
-}): OpsService {
+}): Promise<OpsService> {
   const { db, bus, logger, workspaceId } = deps;
   const now = deps.now ?? (() => new Date());
 
   // unacked 는 이 서비스만 바꾼다(ops_events 를 쓰는 곳이 여기뿐) — 바뀔 수 있는 때만 다시 센다.
   // 세기가 실패하면 null 로 두고 다음에 필요할 때 다시 센다
   let unackedCache: OpsUnacked | null = null;
-  const recount = (): OpsUnacked => {
+  const recount = async (): Promise<OpsUnacked> => {
     unackedCache = null;
-    unackedCache = store.unackedCounts(db, workspaceId);
+    unackedCache = await store.unackedCounts(db, workspaceId);
     return unackedCache;
   };
-  const currentUnacked = (): OpsUnacked => unackedCache ?? recount();
+  const currentUnacked = async (): Promise<OpsUnacked> => unackedCache ?? (await recount());
   /** 쓰기가 끝난 뒤 다시 센다 — 실패해도 부른 쪽을 막지 않는다(캐시는 비워 두고 다음에 센다) */
-  const refreshUnacked = () => {
+  const refreshUnacked = async () => {
     try {
-      recount();
+      await recount();
     } catch (err) {
       logger.error({ err }, "ops unacked count failed");
     }
   };
-  refreshUnacked();
+  await refreshUnacked();
 
   // 팬아웃이 던져도(owner 조회 실패 등) 기록은 이미 끝났다 — 부른 쪽의 동작을 막지 않는다
   const emit = async (events: OpsEvent[]) => {
     if (events.length === 0) return;
     try {
-      const unacked = currentUnacked();
+      const unacked = await currentUnacked();
       for (const event of events) await bus.emit("ops.event", { event, unacked });
     } catch (err) {
       logger.error({ err }, "ops event emit failed");
@@ -125,42 +125,45 @@ export function createOpsService(deps: {
     if (window) window.pending = undefined;
   };
 
-  return {
-    async record(input) {
-      let recorded: { event: OpsEvent; change: store.OpsRecordChange };
-      try {
-        recorded = store.recordEventChange(db, workspaceId, input, now());
-      } catch (err) {
-        if (err instanceof store.OpsShapeError) {
-          // key 는 싣지 않는다 — 어긴 key 에 토큰·쿼리가 들어 있을 수 있다
-          logger.error({ kind: input.kind, issues: err.issues }, "ops record rejected");
-        } else {
-          logger.error({ err, kind: input.kind, key: input.key }, "ops record failed");
-        }
-        return null;
+  const record: OpsService["record"] = async (input) => {
+    let recorded: { event: OpsEvent; change: store.OpsRecordChange };
+    try {
+      recorded = await store.recordEventChange(db, workspaceId, input, now());
+    } catch (err) {
+      if (err instanceof store.OpsShapeError) {
+        // key 는 싣지 않는다 — 어긴 key 에 토큰·쿼리가 들어 있을 수 있다
+        logger.error({ kind: input.kind, issues: err.issues }, "ops record rejected");
+      } else {
+        logger.error({ err, kind: input.kind, key: input.key }, "ops record failed");
       }
-      const { event, change } = recorded;
-      const window = windows.get(event.id);
-      if (change === "grouped" && window) {
-        window.pending = { event, coalesced: (window.pending?.coalesced ?? 0) + 1 };
-        return event;
-      }
-      if (change !== "grouped") refreshUnacked();
-      // 새 줄·severity 상승·창 밖의 묶임은 즉시 — 그 뒤 창 안의 묶임은 모은다
-      if (window) {
-        clearTimeout(window.timer);
-        windows.delete(event.id);
-      }
-      log(event);
-      await emit([event]);
-      openWindow(event.id);
+      return null;
+    }
+    const { event, change } = recorded;
+    const window = windows.get(event.id);
+    if (change === "grouped" && window) {
+      window.pending = { event, coalesced: (window.pending?.coalesced ?? 0) + 1 };
       return event;
-    },
+    }
+    if (change !== "grouped") await refreshUnacked();
+    // 새 줄·severity 상승·창 밖의 묶임은 즉시 — 그 뒤 창 안의 묶임은 모은다
+    if (window) {
+      clearTimeout(window.timer);
+      windows.delete(event.id);
+    }
+    log(event);
+    await emit([event]);
+    openWindow(event.id);
+    return event;
+  };
+
+  return {
+    // 요청 상한·타이머·프로세스 신호처럼 구역 밖에서 부르고 기다리지 않는 자리가 많다 — 스스로 구역을 연다
+    record: (input) => db.section(() => record(input)),
 
     async resolve(kind, key, at = now()) {
       let event: OpsEvent | null;
       try {
-        event = store.resolveEvent(db, workspaceId, kind, key, at);
+        event = await store.resolveEvent(db, workspaceId, kind, key, at);
       } catch (err) {
         logger.error({ err, kind, key }, "ops resolve failed");
         return null;
@@ -178,27 +181,27 @@ export function createOpsService(deps: {
 
     async ack(upTo) {
       const at = now();
-      const acked = store.ackEvents(db, workspaceId, upTo ?? at, at);
+      const acked = await store.ackEvents(db, workspaceId, upTo ?? at, at);
       if (acked.length > 0) {
         logger.info({ event: "ops.ack", acked: acked.length }, "ops events acked");
-        refreshUnacked();
+        await refreshUnacked();
       }
       for (const event of acked) dropPending(event.id);
       await emit(acked);
       return acked.length;
     },
 
-    list: (opts) => store.listEvents(db, workspaceId, opts),
+    list: async (opts) => store.listEvents(db, workspaceId, opts),
 
-    countsSince: (kind, since) => store.sumCountsSince(db, workspaceId, kind, since),
+    countsSince: async (kind, since) => store.sumCountsSince(db, workspaceId, kind, since),
 
     unacked: currentUnacked,
 
-    sweep(at = now()) {
-      const removed = store.sweepEvents(db, workspaceId, at);
+    async sweep(at = now()) {
+      const removed = await store.sweepEvents(db, workspaceId, at);
       if (removed > 0) {
         logger.info({ event: "ops.sweep", removed }, "ops events swept");
-        refreshUnacked();
+        await refreshUnacked();
       }
       return removed;
     },

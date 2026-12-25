@@ -88,9 +88,9 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       expect(res.statusCode, res.body).toBe(204);
     }
   });
-  afterEach(() => {
+  afterEach(async () => {
     for (const socket of sockets.splice(0)) socket.close();
-    patchOpsSettings(app.db, app.workspaceId, { dailyRunLimit: null });
+    await patchOpsSettings(app.db, app.workspaceId, { dailyRunLimit: null });
   });
   afterAll(async () => {
     await app.close();
@@ -588,7 +588,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     await send(socket, { channelId: dm.id, conversationId: message.conversationId, bodyMd: "둘째" });
     await vi.waitFor(() => expect(runsOf(dm.id)).toHaveLength(2));
     // 워크스페이스 상한 — 지금까지 센 수로 막는다
-    patchOpsSettings(app.db, app.workspaceId, {
+    await patchOpsSettings(app.db, app.workspaceId, {
       dailyRunLimit: countRunsTodayInWorkspace(app.db, new Date()),
     });
     await send(socket, { channelId: dm.id, conversationId: message.conversationId, bodyMd: "셋째" });

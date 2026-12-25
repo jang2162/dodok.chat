@@ -369,7 +369,7 @@ export const HANDLERS: Handlers = {
   },
   list_people: {
     authorize: (role) => authorizeRead(role),
-    run: async (ctx) => ({ people: listPeople(ctx.db, ctx.workspaceId) }),
+    run: async (ctx) => ({ people: await listPeople(ctx.db, ctx.workspaceId) }),
   },
   search_messages: {
     authorize: (role) => authorizeRead(role),

@@ -261,7 +261,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
   it("rejects followup over the daily limit", async () => {
     const ctx = await start();
     const { run, reply } = await originRun(ctx);
-    patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 });
     const { result } = await ctx.runner.followup({
       sessionKey: run.sessionKey,
       originRunId: run.id,

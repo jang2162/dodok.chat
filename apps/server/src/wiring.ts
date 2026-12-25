@@ -96,7 +96,7 @@ export async function sessionRecoverTargets(db: DbOrTx): Promise<Map<string, Ses
  */
 export async function createServices(deps: ServicesDeps): Promise<Services> {
   const { db, bus, logger, registry, workspaceId } = deps;
-  const ops = createOpsService({ db, bus, logger, workspaceId });
+  const ops = await createOpsService({ db, bus, logger, workspaceId });
   // 라우터를 먼저 만든다 — enqueue 는 메시지가 들어올 때(이 함수가 끝난 뒤) 불리므로 그때는 orchestrator 가 있다
   let orchestrator: Orchestrator;
   const enqueue: Orchestrator["enqueueRun"] = (plan, trigger) => orchestrator.enqueueRun(plan, trigger);

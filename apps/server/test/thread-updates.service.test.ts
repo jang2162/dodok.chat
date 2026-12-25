@@ -232,7 +232,7 @@ describe("스레드 답글 커서", () => {
       .set({ threadRepliesSeenAt: at(0) })
       .where(eq(agentSessions.id, session.id))
       .run();
-    updateAgent(c.db, c.agentId, { basePrompt: "새 지시" });
+    await updateAgent(c.db, c.agentId, { basePrompt: "새 지시" });
     const before = Date.now();
     await renewSessionOnPromptChange(c.db, session.id);
     expect((await getSessionRow(c.db, session.id))?.threadRepliesSeenAt?.getTime()).toBeGreaterThanOrEqual(

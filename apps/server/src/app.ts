@@ -509,7 +509,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 운영 사건 보존: 30일 지난 줄을 지금 한 번, 그 뒤 하루 한 번 지운다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
     const sweepOps = async () => {
       try {
-        services.ops.sweep();
+        await services.ops.sweep();
       } catch (err) {
         logger.error({ err }, "ops sweep failed");
       }
@@ -959,7 +959,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       route: (message) => services.router.routeMessage(message),
     };
-    const workspaceTimeZone = async () => getOpsSettings(db, workspaceId, logger).timeZone;
+    const workspaceTimeZone = async () => (await getOpsSettings(db, workspaceId, logger)).timeZone;
     registerAutomationRoutes(fastify, {
       auth,
       db,

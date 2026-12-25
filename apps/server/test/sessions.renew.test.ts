@@ -30,8 +30,8 @@ describe("renewSessionOnPromptChange — 지시 리비전", () => {
   it("새 세션 행은 에이전트의 지금 지시 리비전으로 시작한다", async () => {
     const db = newTestDb();
     const ids = seedChannelWithAgent(db);
-    updateAgent(db, ids.agentId, { basePrompt: "하나" });
-    updateAgent(db, ids.agentId, { basePrompt: "둘" });
+    await updateAgent(db, ids.agentId, { basePrompt: "하나" });
+    await updateAgent(db, ids.agentId, { basePrompt: "둘" });
     const { session } = await ensureSession(db, new FakeAdapter(), {
       conversationId: channelConversation(db, ids.channelId),
       agentId: ids.agentId,
@@ -43,7 +43,7 @@ describe("renewSessionOnPromptChange — 지시 리비전", () => {
   it("지시가 바뀌면 세션 id 를 비우고 리비전을 맞춘다 — 한 번만 true, 다음 세션 id 는 새 값", async () => {
     const { db, agentId, sessionId } = await setup();
     const old = await ensureProviderSessionId(db, sessionId);
-    updateAgent(db, agentId, { basePrompt: "커밋 전에 테스트를 돌린다" });
+    await updateAgent(db, agentId, { basePrompt: "커밋 전에 테스트를 돌린다" });
     expect(await renewSessionOnPromptChange(db, sessionId)).toBe(true);
     expect(await getSessionRow(db, sessionId)).toMatchObject({
       providerSessionId: null,
@@ -59,7 +59,7 @@ describe("renewSessionOnPromptChange — 지시 리비전", () => {
     await advanceDeliveredCursor(db, sessionId, at);
     expect(await renewSessionOnPromptChange(db, sessionId)).toBe(false);
     expect((await getSessionRow(db, sessionId))?.deliveredUpTo).toEqual(at);
-    updateAgent(db, agentId, { basePrompt: "커밋 전에 테스트를 돌린다" });
+    await updateAgent(db, agentId, { basePrompt: "커밋 전에 테스트를 돌린다" });
     await renewSessionOnPromptChange(db, sessionId);
     expect((await getSessionRow(db, sessionId))?.deliveredUpTo).toBeNull();
   });
@@ -76,14 +76,14 @@ describe("renewSessionOnPromptChange — 지시 리비전", () => {
   it("이름만 바꾸면 세션은 그대로", async () => {
     const { db, agentId, sessionId } = await setup();
     const id = await ensureProviderSessionId(db, sessionId);
-    updateAgent(db, agentId, { name: "새 이름" });
+    await updateAgent(db, agentId, { name: "새 이름" });
     expect(await renewSessionOnPromptChange(db, sessionId)).toBe(false);
     expect(await ensureProviderSessionId(db, sessionId)).toBe(id);
   });
 
   it("세션 id 가 아직 없으면 리비전만 맞추고 false(버린 대화가 없다)", async () => {
     const { db, agentId, sessionId } = await setup();
-    updateAgent(db, agentId, { basePrompt: "x" });
+    await updateAgent(db, agentId, { basePrompt: "x" });
     expect(await renewSessionOnPromptChange(db, sessionId)).toBe(false);
     expect((await getSessionRow(db, sessionId))?.instructionsRevisionAtStart).toBe(1);
   });

@@ -2567,7 +2567,7 @@ async function ensureDevFakeAgents(app: App): Promise<void> {
           createdBy: app.ownerUserId,
         });
         // createAgent 는 dmAccess 를 받지 않는다(REST 등록과 같다 — 바꾸는 길은 PATCH 하나)
-        if (agent.dmAccess) updateAgent(db, created.id, { dmAccess: agent.dmAccess });
+        if (agent.dmAccess) await updateAgent(db, created.id, { dmAccess: agent.dmAccess });
       } catch (err) {
         // 사람 핸들과 겹치는 등 — 서버는 그대로 뜬다
         app.logger.warn({ err, handle: agent.handle }, "dev:fake agent not registered");
@@ -2827,7 +2827,7 @@ async function ensureDevFakeMember(app: App): Promise<void> {
     .get();
   if (exists) return;
   const now = new Date();
-  const { token } = issueInvite(db, { workspaceId, role: "member", createdBy: app.ownerUserId, now });
+  const { token } = await issueInvite(db, { workspaceId, role: "member", createdBy: app.ownerUserId, now });
   await acceptInvite(
     { db, auth: app.auth, workspaceId, ops: app.ops, logger: app.logger, now: () => now },
     {

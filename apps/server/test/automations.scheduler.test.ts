@@ -730,7 +730,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
   it("런 한도에 막혀도 게시한다 — last_status ok·한도 알림, 런은 없다", async () => {
     const { channelId, automation } = await due("@dev 한도 확인");
     const filler = await due("채우기용");
-    patchOpsSettings(app.db, app.workspaceId, {
+    await patchOpsSettings(app.db, app.workspaceId, {
       dailyRunLimit: countRunsTodayInWorkspace(app.db, new Date()) + 1,
     });
     try {
@@ -755,7 +755,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
       );
       expect(notices).toHaveLength(1);
     } finally {
-      patchOpsSettings(app.db, app.workspaceId, { dailyRunLimit: null });
+      await patchOpsSettings(app.db, app.workspaceId, { dailyRunLimit: null });
     }
   });
 });

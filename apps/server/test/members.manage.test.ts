@@ -160,7 +160,7 @@ describe("멤버 관리 REST", () => {
       const reset = await issueReset(admin.token, member.id);
       const keptInvite = await issueInvite(kept.token);
       const used = await issueInvite(admin.token);
-      const usedRow = findValidInvite(app.db, used, new Date());
+      const usedRow = await findValidInvite(app.db, used, new Date());
       if (!usedRow) throw new Error("invite not found");
       expect((await open("/api/v1/invites/accept", joinBody(used, `used${++n}`))).statusCode).toBe(200);
 
@@ -184,7 +184,7 @@ describe("멤버 관리 REST", () => {
       const admin = await person("admin");
       const target = await person("member");
       const reset = await issueReset(admin.token, target.id);
-      const row = findValidInvite(app.db, reset, new Date());
+      const row = await findValidInvite(app.db, reset, new Date());
       if (!row) throw new Error("reset link not found");
 
       expect(
@@ -212,7 +212,7 @@ describe("멤버 관리 REST", () => {
       const ownerReset = await issueReset(ownerToken, (await person("member")).id);
       // 같은 admin 이 다른 member 에게 낸 링크 — owner 거르기에 안 걸려 대상 범위만이 이것을 남긴다
       const otherReset = await issueReset(admin.token, (await person("member")).id);
-      const row = findValidInvite(app.db, reset, new Date());
+      const row = await findValidInvite(app.db, reset, new Date());
       if (!row) throw new Error("reset link not found");
 
       for (const role of ["admin", "member"] as const) {
@@ -249,7 +249,7 @@ describe("멤버 관리 REST", () => {
       const member = await person("member");
       let thrown: unknown;
       try {
-        changeRole(app.db, app.workspaceId, admin.id, member.id, "admin");
+        await changeRole(app.db, app.workspaceId, admin.id, member.id, "admin");
       } catch (err) {
         thrown = err;
       }

@@ -109,7 +109,9 @@ describe("expireStatuses·startStatusExpiry", () => {
     expect(await expireStatuses(db, at(HOUR - 1))).toEqual({ messageUserIds: [], modeUserIds: [] });
     expect(await expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [userId], modeUserIds: [other] });
     expect(await expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [], modeUserIds: [] });
-    expect(listPeople(db, workspaceId, at(HOUR)).find((p) => p.id === userId)?.statusMessage).toBeNull();
+    expect(
+      (await listPeople(db, workspaceId, at(HOUR))).find((p) => p.id === userId)?.statusMessage,
+    ).toBeNull();
   });
 
   it("타이머 한 번 — 메시지가 지면 people.changed 한 번, 사람마다 me.status, 모드가 지면 onModeChanged", async () => {

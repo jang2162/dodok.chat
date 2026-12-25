@@ -308,15 +308,15 @@ describe("지시 리비전(계획 판정 PR2)", () => {
       handle: "coder",
       basePrompt: "하나",
     });
-    updateAgent(db, agent.id, { name: "새 이름" });
+    await updateAgent(db, agent.id, { name: "새 이름" });
     expect(revision(agent.id)).toBe(0);
-    updateAgent(db, agent.id, { basePrompt: "하나" });
+    await updateAgent(db, agent.id, { basePrompt: "하나" });
     expect(revision(agent.id)).toBe(0);
-    updateAgent(db, agent.id, { basePrompt: "둘" });
+    await updateAgent(db, agent.id, { basePrompt: "둘" });
     expect(revision(agent.id)).toBe(1);
-    updateAgent(db, agent.id, { basePrompt: null });
+    await updateAgent(db, agent.id, { basePrompt: null });
     expect(revision(agent.id)).toBe(2);
-    updateAgent(db, agent.id, { basePrompt: null });
+    await updateAgent(db, agent.id, { basePrompt: null });
     expect(revision(agent.id)).toBe(2);
   });
 });

@@ -150,7 +150,7 @@ async function setup() {
       createdAt: new Date().toISOString(),
       ...opts.run,
     };
-    const inbound = buildInboundDeliver(db, {
+    const inbound = await buildInboundDeliver(db, {
       run,
       trigger,
       session,
@@ -380,7 +380,7 @@ describe("buildInboundDeliver", () => {
   it("context.timeZone 은 워크스페이스 시간대 — 운영 설정을 바꾸면 따라온다(헤더 시각 기준)", async () => {
     const { db, workspaceId, say, deliver } = await setup();
     expect((await deliver({ message: await say("@dev 하나") })).inbound.context.timeZone).toBe("Asia/Seoul");
-    patchOpsSettings(db, workspaceId, { timeZone: "America/New_York" });
+    await patchOpsSettings(db, workspaceId, { timeZone: "America/New_York" });
     expect((await deliver({ message: await say("@dev 둘") })).inbound.context.timeZone).toBe(
       "America/New_York",
     );
@@ -1120,7 +1120,7 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
       opts: { triggerKind?: RunTriggerKind; requestedBy?: string | null; origin?: string } = {},
     ) => {
       const { run, session } = await runFor(trigger, opts);
-      const inbound = buildInboundDeliver(db, {
+      const inbound = await buildInboundDeliver(db, {
         run,
         trigger: { message: trigger },
         session,
@@ -1174,8 +1174,14 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
     expect(await expand(trigger, { origin: "https://other.test" })).not.toHaveProperty("linkedMessages");
     const { run, session } = await runFor(trigger);
     expect(
-      buildInboundDeliver(db, { run, trigger: { message: trigger }, session, needsPromptContext: false })
-        .context,
+      (
+        await buildInboundDeliver(db, {
+          run,
+          trigger: { message: trigger },
+          session,
+          needsPromptContext: false,
+        })
+      ).context,
     ).not.toHaveProperty("linkedMessages");
   });
 
@@ -1348,7 +1354,7 @@ describe("buildInboundDeliver — 서브세션 [서브세션 계획 Task 7]", ()
     const fin = (await db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin")).get())
       ?.id as string;
     const sub = uuid();
-    insertSubsession(db, {
+    await insertSubsession(db, {
       id: sub,
       channelId,
       parentConversationId: channelConversation(db, channelId),

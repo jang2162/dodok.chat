@@ -23,8 +23,12 @@ type StoredOps = z.infer<typeof StoredOps>;
  * ops_json 을 읽는다. 망가진 값(JSON 아님·모양 다름)이면 {} 로 보고 logger 가 있으면 warn 을 남긴다. 저장된 시간대를 이 서버의 Intl 이
  * 모르면(다른 ICU 로 저장한 이름 등) 시간대만 기본값으로 읽는다 — 예약 틱이 매번 이 값으로 다음 시각을 세므로 던지면 틱이 멈춘다
  */
-export function getOpsSettings(db: DbOrTx, workspaceId: string, logger?: Pick<Logger, "warn">): OpsSettings {
-  return withKnownTimeZone(toSettings(readStored(db, workspaceId, logger)), workspaceId, logger);
+export async function getOpsSettings(
+  db: DbOrTx,
+  workspaceId: string,
+  logger?: Pick<Logger, "warn">,
+): Promise<OpsSettings> {
+  return withKnownTimeZone(toSettings(await readStored(db, workspaceId, logger)), workspaceId, logger);
 }
 
 /**
@@ -33,14 +37,19 @@ export function getOpsSettings(db: DbOrTx, workspaceId: string, logger?: Pick<Lo
  * 바꾼 경우) 저장값은 두고 기본값으로 돌려준다. 부르는 쪽(설정 PATCH)이 바꾸기 전 읽기와 비교해 다음 시각을 다시 세므로, 저장값을
  * 그대로 돌려주면 모르는 이름으로 다시 세다 던진다. 시간대를 바꿔도 다음 시각은 여기서 다시 세지 않는다(계획 판정 PA4)
  */
-export function patchOpsSettings(db: DbOrTx, workspaceId: string, patch: Partial<OpsSettings>): OpsSettings {
+export async function patchOpsSettings(
+  db: DbOrTx,
+  workspaceId: string,
+  patch: Partial<OpsSettings>,
+): Promise<OpsSettings> {
   const timeZone = patch.timeZone === undefined ? undefined : assertTimeZone(patch.timeZone);
-  const next: Record<string, unknown> = { ...readStored(db, workspaceId) };
+  const next: Record<string, unknown> = { ...(await readStored(db, workspaceId)) };
   for (const [key, value] of Object.entries({ ...patch, timeZone }))
     if (value !== undefined) next[key] = value;
   const parsed = StoredOps.safeParse(next);
   if (!parsed.success) throw apiError("VALIDATION", "invalid ops settings");
-  db.update(workspaces)
+  await db
+    .update(workspaces)
     .set({ opsJson: JSON.stringify(parsed.data) })
     .where(eq(workspaces.id, workspaceId))
     .run();
@@ -62,12 +71,18 @@ function withKnownTimeZone(
   return settings;
 }
 
-function readStored(db: DbOrTx, workspaceId: string, logger?: Pick<Logger, "warn">): StoredOps {
-  const raw = db
-    .select({ opsJson: workspaces.opsJson })
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId))
-    .get()?.opsJson;
+async function readStored(
+  db: DbOrTx,
+  workspaceId: string,
+  logger?: Pick<Logger, "warn">,
+): Promise<StoredOps> {
+  const raw = (
+    await db
+      .select({ opsJson: workspaces.opsJson })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .get()
+  )?.opsJson;
   if (raw === undefined) return {};
   let value: unknown;
   try {

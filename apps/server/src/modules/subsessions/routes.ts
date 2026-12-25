@@ -56,7 +56,7 @@ export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: Subsessi
       const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!current) throw apiError("NOT_FOUND", "conversation not found");
       if (current.subsession === undefined) throw apiError("VALIDATION", "서브세션이 아닙니다");
-      authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
+      authorizeConversationManage(user.role, await conversationActor(ctx.db, current, user.id));
       const conversation = await ctx.subsessions.closeByPerson({
         userId: user.id,
         conversationId: id,

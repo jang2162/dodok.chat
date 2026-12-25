@@ -24,7 +24,7 @@ export type OpsStatusContext = {
 };
 
 /** shared 스키마로 한 번 파싱해서 돌려준다 — 어기면 서버 버그라 500 INTERNAL */
-export function buildOpsStatus(ctx: OpsStatusContext): OpsStatus {
+export async function buildOpsStatus(ctx: OpsStatusContext): Promise<OpsStatus> {
   const at = (ctx.now ?? (() => new Date()))();
   const adapter = ctx.adapter.status();
   // Gateway 줄은 OpenClaw 어댑터의 것(멀티 Gateway 스펙 「운영」 절) — 다른 어댑터면 빈 목록. 꺼진 Gateway 는 버전을 싣지 않는다
@@ -40,7 +40,7 @@ export function buildOpsStatus(ctx: OpsStatusContext): OpsStatus {
     };
   });
   const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-  const settings = getOpsSettings(ctx.db, ctx.workspaceId);
+  const settings = await getOpsSettings(ctx.db, ctx.workspaceId);
   const status: OpsStatus = {
     workspaceId: ctx.workspaceId,
     server: {
@@ -55,8 +55,8 @@ export function buildOpsStatus(ctx: OpsStatusContext): OpsStatus {
     runsToday: countRunsTodayInWorkspace(ctx.db, at),
     dailyRunLimit: settings.dailyRunLimit,
     timeZone: settings.timeZone,
-    blockedToday: ctx.ops.countsSince("run_limit", midnight).get("workspace") ?? 0,
-    unacked: ctx.ops.unacked(),
+    blockedToday: (await ctx.ops.countsSince("run_limit", midnight)).get("workspace") ?? 0,
+    unacked: await ctx.ops.unacked(),
   };
   return parseStored(OpsStatus, status, "ops status");
 }

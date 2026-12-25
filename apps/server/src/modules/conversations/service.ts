@@ -48,11 +48,15 @@ export function autoTitle(bodyMd: string, handleOf: HandleOf): string {
  * 최상위 글일 때다 — 자동 제목은 그 대화를 만든 첫 글로 짓는다(resolveSendConversation). 사람이 지은 제목은 건드리지 않는다. 바꿨으면
  * 대화를 돌려준다(이벤트는 부르는 쪽이 커밋 뒤에). messages/service.ts deleteMessage 가 트랜잭션 안에서 부른다
  */
-export function resetAutoTitleOf(
+export async function resetAutoTitleOf(
   tx: DbOrTx,
   message: { id: string; conversationId: string },
-): Conversation | undefined {
-  const current = tx.select().from(conversations).where(eq(conversations.id, message.conversationId)).get();
+): Promise<Conversation | undefined> {
+  const current = await tx
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, message.conversationId))
+    .get();
   if (
     !current ||
     current.titleSource !== "auto" ||
@@ -60,7 +64,7 @@ export function resetAutoTitleOf(
     current.title === EMPTY_TITLE
   )
     return undefined;
-  const first = tx
+  const first = await tx
     .select({ id: messages.id })
     .from(messages)
     .where(and(eq(messages.conversationId, current.id), isNull(messages.threadRootId)))
@@ -68,13 +72,13 @@ export function resetAutoTitleOf(
     .limit(1)
     .get();
   if (first?.id !== message.id) return undefined;
-  const row = tx
+  const row = await tx
     .update(conversations)
     .set({ title: EMPTY_TITLE })
     .where(eq(conversations.id, current.id))
     .returning()
     .get();
-  return row && hydrateSubsession(tx, rowToConversation(row));
+  return row && (await hydrateSubsession(tx, rowToConversation(row)));
 }
 
 export type ResolveSendInput = {
@@ -143,18 +147,18 @@ async function assertHasSessions(db: DbOrTx, channel: { id: string; kind: string
  * PATCH 판정의 재료 — 그 사람이 이 대화를 만들었나·이 채널의 세션 관리자인가. direct 는 세션 관리자가 없고 참여자 누구나 다루므로
  * (계획 판정 PH5) 관리자로 친다 — 부르는 쪽이 이미 접근 판정으로 참여자만 들였다
  */
-export function conversationActor(
+export async function conversationActor(
   db: DbOrTx,
   conversation: Conversation,
   userId: string,
-): { isCreator: boolean; isManager: boolean } {
+): Promise<{ isCreator: boolean; isManager: boolean }> {
   return {
     isCreator:
       conversation.createdBy.type === "user"
         ? conversation.createdBy.id === userId
         : // 에이전트가 연 서브세션은 그 위임자 런을 시킨 사람을 만든 사람으로 친다(서브세션 계획 Task 7 판단) — 「확인 필요」
           // 알림을 받는 그 사람이 닫고 다시 열 수 있어야 한다. 웹은 같은 원천(`subsession.requestedBy`)으로 단추를 가른다
-          (subsessionRequesters(db, [conversation.id]).get(conversation.id) ?? []).includes(userId),
+          ((await subsessionRequesters(db, [conversation.id])).get(conversation.id) ?? []).includes(userId),
     isManager:
       getChannel(db, conversation.channelId)?.kind === "direct" ||
       isSessionManager(db, conversation.channelId, userId),
@@ -182,7 +186,9 @@ async function emitVisibleParents(db: DbOrTx, bus: ServerBus, parentIds: Iterabl
   for (const id of new Set(parentIds)) {
     const row = await db.select().from(conversations).where(eq(conversations.id, id)).get();
     if (!row || row.hiddenAt !== null) continue;
-    await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, rowToConversation(row)) });
+    await bus.emit("conversation.updated", {
+      conversation: await hydrateSubsession(db, rowToConversation(row)),
+    });
   }
 }
 
@@ -243,7 +249,7 @@ export async function renameConversation(
     .returning()
     .get();
   if (!row) throw apiError("NOT_FOUND", "conversation not found");
-  const conversation = hydrateSubsession(db, rowToConversation(row));
+  const conversation = await hydrateSubsession(db, rowToConversation(row));
   await bus.emit("conversation.updated", { conversation });
   return conversation;
 }
@@ -298,7 +304,7 @@ export async function setConversationClosed(
       throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);
     if (input.closed !== (current.closedAt !== undefined)) {
       const openDescendants = input.closed
-        ? descendantsOf(db, current.id).filter((c) => c.closedAt === undefined)
+        ? (await descendantsOf(db, current.id)).filter((c) => c.closedAt === undefined)
         : [];
       if (openDescendants.length > 0 && input.cascade !== true)
         throw apiError("CONFLICT", `열린 서브세션 ${openDescendants.length}개가 있습니다`, {
@@ -312,7 +318,7 @@ export async function setConversationClosed(
         });
     }
     const changed = input.closed
-      ? closeRow(db, current, input)
+      ? await closeRow(db, current, input)
       : db
           .update(conversations)
           // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2). 「확인 필요」 알림
@@ -336,7 +342,7 @@ export async function setConversationClosed(
     });
     const row = getConversation(db, input.conversationId);
     if (!row) throw apiError("NOT_FOUND", "conversation not found");
-    const conversation = hydrateSubsession(db, row);
+    const conversation = await hydrateSubsession(db, row);
     await bus.emit("conversation.updated", { conversation });
     if (input.closed && current.subsession !== undefined) await deps.subsessions?.afterClosed(current.id);
     return conversation;
@@ -382,10 +388,10 @@ export async function closeOpenDescendants(
       // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
       for (const child of [...batch].sort((a, b) => depthOf(b) - depthOf(a))) {
         if (
-          !finalizeClose(db, child.id, {
+          !(await finalizeClose(db, child.id, {
             ...(input.byUserId === undefined ? {} : { byUserId: input.byUserId }),
             resultText: PARENT_CLOSED_RESULT,
-          })
+          }))
         )
           continue;
         await deps.runs?.abortConversation(child.id);
@@ -397,9 +403,9 @@ export async function closeOpenDescendants(
         });
         const closedChild = getConversation(db, child.id);
         if (closedChild)
-          await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
+          await bus.emit("conversation.updated", { conversation: await hydrateSubsession(db, closedChild) });
       }
-      batch = descendantsOf(db, input.conversationId).filter((c) => c.closedAt === undefined);
+      batch = (await descendantsOf(db, input.conversationId)).filter((c) => c.closedAt === undefined);
     }
   });
 }
@@ -408,11 +414,11 @@ export async function closeOpenDescendants(
 const CASCADE_ROUNDS = 8;
 
 /** 닫기 한 행 — 서브세션은 결과와 함께(finalizeClose), 최상위는 닫힌 시각만. 이미 닫혔으면 false */
-function closeRow(
+async function closeRow(
   db: Db,
   current: Conversation,
   input: { conversationId: string; byUserId: string; resultText?: string },
-): boolean {
+): Promise<boolean> {
   if (current.subsession !== undefined) {
     // 닫기 예약 중이면 예약 때 결과를 둔다(resultText undefined) — 아니면 옛 결과(다시 연 서브세션)가 남지 않게 기본 문구로
     const resultText =
@@ -423,12 +429,12 @@ function closeRow(
     });
   }
   return (
-    db
+    (await db
       .update(conversations)
       .set({ closedAt: new Date(), closedBy: input.byUserId })
       .where(and(eq(conversations.id, input.conversationId), isNull(conversations.closedAt)))
       .returning({ id: conversations.id })
-      .get() !== undefined
+      .get()) !== undefined
   );
 }
 
@@ -439,11 +445,11 @@ const activity = sql<number>`coalesce(${conversations.lastMessageAt}, ${conversa
  * 세션 목록 — 최근 활동(last_message_at, 없으면 created_at)순 20개 한 쪽. q 는 제목 부분 일치(SQLite LIKE — ASCII 만 대소문자를 가리지
  * 않는다, 한글은 대소문자가 없다). nextCursor 는 그 쪽 마지막 행의 (활동 시각, id) — 다음 쪽은 그보다 오래된 것만이라 겹치지 않는다
  */
-export function listConversations(
+export async function listConversations(
   db: DbOrTx,
   channelId: string,
   q: { status: "open" | "closed" | "all"; q?: string; cursor?: string; limit?: number; parentId?: string },
-): ConversationList {
+): Promise<ConversationList> {
   const limit = q.limit ?? CONVERSATION_PAGE;
   let after: SQL | undefined;
   if (q.cursor !== undefined) {
@@ -464,7 +470,7 @@ export function listConversations(
     needle === undefined || needle === ""
       ? undefined
       : sql`${conversations.title} LIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`;
-  const rows = db
+  const rows = await db
     .select({ row: conversations, activity })
     .from(conversations)
     // 목록에서 지운 세션은 뺀다 — 링크(GET /conversations/:id)로는 그대로 열린다(비활성 항목 숨김 스펙 4.3)
@@ -487,7 +493,7 @@ export function listConversations(
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
-    conversations: hydrateSubsessions(
+    conversations: await hydrateSubsessions(
       db,
       page.map((r) => rowToConversation(r.row)),
     ),

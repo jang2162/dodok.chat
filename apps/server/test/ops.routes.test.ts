@@ -73,8 +73,8 @@ describe("운영 API /api/v1/ops", () => {
       expect(forbidden.json().code).toBe("FORBIDDEN");
       expect((await call(undefined, method, url, body)).statusCode, `${method} ${url}`).toBe(401);
     }
-    expect(getOpsSettings(app.db, app.workspaceId).dailyRunLimit).toBe(300);
-    expect(app.ops.unacked()).toEqual({ warn: 1, error: 0 });
+    expect((await getOpsSettings(app.db, app.workspaceId)).dailyRunLimit).toBe(300);
+    expect(await app.ops.unacked()).toEqual({ warn: 1, error: 0 });
   });
 
   it("admin 은 다섯 경로 모두 통과한다(팀 스펙 「역할과 권한」 — 운영 화면은 admin 이상)", async () => {
@@ -88,8 +88,8 @@ describe("운영 API /api/v1/ops", () => {
     ] as Array<[Method, string, object?]>) {
       expect((await call(admin, method, url, body)).statusCode, `${method} ${url}`).toBe(200);
     }
-    expect(getOpsSettings(app.db, app.workspaceId).dailyRunLimit).toBe(7);
-    expect(app.ops.unacked()).toEqual({ warn: 0, error: 0 });
+    expect((await getOpsSettings(app.db, app.workspaceId)).dailyRunLimit).toBe(7);
+    expect(await app.ops.unacked()).toEqual({ warn: 0, error: 0 });
     await call(owner, "PATCH", "/settings", { dailyRunLimit: 300 });
   });
 
@@ -282,7 +282,7 @@ describe("운영 API /api/v1/ops", () => {
         ...over,
       });
     };
-    const settings = () => getOpsSettings(app.db, app.workspaceId);
+    const settings = async () => getOpsSettings(app.db, app.workspaceId);
     afterAll(async () => {
       await call(owner, "PATCH", "/settings", { dailyRunLimit: 300, timeZone: "Asia/Seoul" });
     });
@@ -294,7 +294,7 @@ describe("운영 API /api/v1/ops", () => {
       const res = await call(owner, "PATCH", "/settings", { timeZone: "America/New_York" });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
-      expect(settings()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
+      expect(await settings()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
       // 웹은 운영 상태로 지금 시간대를 읽는다(시간대 선택기·자동화 다음 실행 표기) — 저장한 정규형 그대로
       expect(OpsStatus.parse((await call(owner, "GET", "/status")).json()).timeZone).toBe("America/New_York");
       const moved = (await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt;
@@ -308,7 +308,7 @@ describe("운영 API /api/v1/ops", () => {
       const res = await call(admin, "PATCH", "/settings", { dailyRunLimit: 8, timeZone: "asia/seoul" });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul" });
-      expect(settings()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul" });
+      expect(await settings()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul" });
     });
 
     it("모르는 이름·고정 오프셋은 400 VALIDATION — 같이 보낸 한도도, 예약 시각도 바꾸지 않는다", async () => {
@@ -324,7 +324,7 @@ describe("운영 API /api/v1/ops", () => {
         expect(res.statusCode, JSON.stringify(body)).toBe(400);
         expect(res.json().code).toBe("VALIDATION");
       }
-      expect(settings()).toEqual({ dailyRunLimit: 11, timeZone: "Asia/Seoul" });
+      expect(await settings()).toEqual({ dailyRunLimit: 11, timeZone: "Asia/Seoul" });
       expect((await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt).toEqual(on.nextRunAt);
     });
 
@@ -350,15 +350,15 @@ describe("운영 API /api/v1/ops", () => {
       const res = await call(owner, "PATCH", "/settings", { dailyRunLimit: 7 });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
-      expect(settings()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
+      expect(await settings()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
       expect((await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt).toEqual(on.nextRunAt);
     });
 
     it("member 의 시간대 PATCH 는 403 이고 바꾸지 않는다", async () => {
-      const before = settings();
+      const before = await settings();
       const res = await call(member, "PATCH", "/settings", { timeZone: "America/New_York" });
       expect(res.statusCode).toBe(403);
-      expect(settings()).toEqual(before);
+      expect(await settings()).toEqual(before);
     });
   });
 

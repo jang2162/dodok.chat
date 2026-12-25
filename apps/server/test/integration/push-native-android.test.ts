@@ -117,9 +117,9 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     expect(res?.statusCode).toBe(200);
   };
 
-  async function untilTrue(cond: () => boolean, what: string) {
+  async function untilTrue(cond: () => Promise<boolean>, what: string) {
     const deadline = Date.now() + WAIT_MS;
-    while (!cond()) {
+    while (!(await cond())) {
       if (Date.now() > deadline) throw new Error(`${what}: 시간 안에 안 됨`);
       await new Promise((r) => setTimeout(r, 10));
     }
@@ -154,7 +154,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     await registerAndroid();
     const { setup, log, scenario } = await startChannel();
     await devTurn(log, setup, 0);
-    await untilTrue(() => sends.length >= 1, "FCM 발송");
+    await untilTrue(async () => sends.length >= 1, "FCM 발송");
     expect(sends).toHaveLength(1);
     expect(tokenRequests).toBe(1);
     const [one] = sends;
@@ -196,7 +196,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     };
     const { setup, log } = await startChannel();
     await devTurn(log, setup, 0);
-    await untilTrue(() => devices().length === 0, "기기 삭제");
+    await untilTrue(async () => devices().length === 0, "기기 삭제");
     expect(sends).toHaveLength(1);
   });
 
@@ -207,10 +207,10 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     const { setup, log } = await startChannel();
     await devTurn(log, setup, 0);
     await devTurn(log, setup, 1);
-    await untilTrue(() => sends.length >= 2, "두 번째 발송");
+    await untilTrue(async () => sends.length >= 2, "두 번째 발송");
     const l = live as LiveApp;
     await untilTrue(
-      () => l.app.ops.list({}).events.some((e) => e.kind === "push_credentials_invalid"),
+      async () => (await l.app.ops.list({})).events.some((e) => e.kind === "push_credentials_invalid"),
       "운영 사건",
     );
     const events = OpsEventsPage.parse((await rest<unknown>(l, "GET", "/ops/events")).body).events.filter(
@@ -260,7 +260,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     const { setup, log } = await startChannel();
     await devTurn(log, setup, 0);
     await untilTrue(
-      () => sends.length >= 1 && apnsSent.length >= 1 && webSent.length >= 1,
+      async () => sends.length >= 1 && apnsSent.length >= 1 && webSent.length >= 1,
       `세 통로 fcm=${sends.length} apns=${apnsSent.length} web=${webSent.length}`,
     );
     expect(sends).toHaveLength(1);

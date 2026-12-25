@@ -48,7 +48,7 @@ export async function getSessionLayout(
   const rows = await placeableRows(db, channelId, stored);
   return {
     layout: keepSessions(stored, new Set(rows.map((r) => r.id))),
-    conversations: hydrateSubsessions(db, rows.map(rowToConversation)),
+    conversations: await hydrateSubsessions(db, rows.map(rowToConversation)),
   };
 }
 

@@ -61,7 +61,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const user = sessionUser(request);
       const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      return { conversation: hydrateSubsession(ctx.db, conversation) };
+      return { conversation: await hydrateSubsession(ctx.db, conversation) };
     }),
   );
 
@@ -77,7 +77,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const { id } = parseParams(ConversationParams, request.params);
       const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!current) throw apiError("NOT_FOUND", "conversation not found");
-      authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
+      authorizeConversationManage(user.role, await conversationActor(ctx.db, current, user.id));
       await hideConversation(ctx.db, ctx.bus, id);
       return { ok: true };
     }),
@@ -108,7 +108,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       // 남의 DM 의 세션은 역할 판정(403)보다 먼저 404 — auth/channel-access.ts
       const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!current) throw apiError("NOT_FOUND", "conversation not found");
-      authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
+      authorizeConversationManage(user.role, await conversationActor(ctx.db, current, user.id));
       let conversation = current;
       if (patch.title !== undefined)
         conversation = await renameConversation(ctx.db, ctx.bus, id, patch.title);
@@ -128,7 +128,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
           },
         );
       }
-      return { conversation: hydrateSubsession(ctx.db, conversation) };
+      return { conversation: await hydrateSubsession(ctx.db, conversation) };
     }),
   );
 }

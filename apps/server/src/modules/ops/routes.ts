@@ -49,7 +49,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
     admin,
     inSection(ctx.db, async (request) => {
       const { days } = parseQuery(RunsQuery, request.query);
-      const summary = runsSummary(ctx.db, {
+      const summary = await runsSummary(ctx.db, {
         days,
         now: now(),
         ops: ctx.ops,
@@ -65,7 +65,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
     admin,
     inSection(ctx.db, async (request) => {
       const { cursor, severity } = parseQuery(EventsQuery, request.query);
-      const page = ctx.ops.list({
+      const page = await ctx.ops.list({
         ...(cursor === undefined ? {} : { cursor }),
         ...(severity === undefined ? {} : { severity }),
       });
@@ -91,8 +91,8 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
     inSection(ctx.db, async (request) => {
       const patch = parseBody(OpsSettingsPatch, request.body);
       const saved = await ctx.db.tx(async (tx) => {
-        const before = getOpsSettings(tx, ctx.workspaceId).timeZone;
-        const settings = patchOpsSettings(tx, ctx.workspaceId, patch);
+        const before = (await getOpsSettings(tx, ctx.workspaceId)).timeZone;
+        const settings = await patchOpsSettings(tx, ctx.workspaceId, patch);
         if (settings.timeZone !== before)
           await rescheduleAll(tx, ctx.workspaceId, settings.timeZone, now(), request.log);
         return settings;

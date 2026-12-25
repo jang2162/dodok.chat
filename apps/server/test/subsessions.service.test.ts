@@ -2,6 +2,7 @@
  * 서브세션 서비스(서브세션 스펙 「열기」·「닫기와 결과」·「부모 세션이 닫히거나」·「확인 필요와 알림」) — 실제 라우터·관문·오케스트레이터·위임
  * 서비스를 묶은 createServices 위에서 FakeAdapter 로 런을 돌린다
  */
+import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Agent, type Conversation, parseDodokSessionKey, type Run } from "@dodok/shared";
 import { and, asc, eq } from "drizzle-orm";
@@ -154,7 +155,7 @@ async function boot() {
     await human(main, "@dev 지침을 프로젝트마다 검토시켜 줘");
     return latest(dev, main);
   };
-  const conv = (id: string) => hydrateSubsession(db, getConversation(db, id) as Conversation);
+  const conv = async (id: string) => hydrateSubsession(db, getConversation(db, id) as Conversation);
   const systemTexts = (conversationId: string) =>
     db
       .select({ bodyMd: messages.bodyMd })
@@ -246,7 +247,7 @@ describe("openByAgent", () => {
 
     expect(result.subsessions.map((s) => s.handle)).toEqual(["fin", "ops"]);
     expect(result.blocked).toEqual([{ agentId: archived.id, handle: "old", reason: "disabled" }]);
-    const [finSub, opsSub] = result.subsessions.map((s) => t.conv(s.conversationId));
+    const [finSub, opsSub] = await mapAsync(result.subsessions, async (s) => t.conv(s.conversationId));
     expect(finSub?.title).toBe("oxc 검토");
     expect(opsSub?.title).toBe("@ops · orca 바꿈 충돌을 확인해 줘");
     expect(finSub?.subsession).toMatchObject({
@@ -338,7 +339,7 @@ describe("openByAgent", () => {
       targets: [{ handle: "ops", brief: "더 나눠서" }],
     });
     const grand = level2.subsessions[0]?.conversationId as string;
-    expect(t.conv(grand).subsession?.depth).toBe(2);
+    expect((await t.conv(grand)).subsession?.depth).toBe(2);
     await t.settle();
     expect(
       await codeOf(
@@ -409,7 +410,7 @@ describe("openByAgent", () => {
     const ra = await t.delegatorRun();
     // 오늘 런 수 = 지금 런 수 — 다음 런부터 막힌다
     const count = t.db.select({ id: runsTable.id }).from(runsTable).all().length;
-    patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: count });
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: count });
     const result = await t.services.subsessions.openByAgent({
       run: ra,
       targets: [{ handle: "fin", brief: "봐 줘" }],
@@ -419,7 +420,7 @@ describe("openByAgent", () => {
       { agentId: t.fin.id, handle: "fin", reason: "run_limit", conversationId: sub },
     ]);
     expect(t.runsOf(t.fin)).toHaveLength(0);
-    expect(t.conv(sub).subsession?.state).toBe("needs_attention");
+    expect((await t.conv(sub)).subsession?.state).toBe("needs_attention");
     expect(t.attention).toEqual([{ conversationId: sub, userIds: [t.userId] }]);
     // 그 서브세션은 위임의 구성원이다 — 사람이 닫거나 정리할 때까지 기다린다
     expect(listMembers(t.db, result.anchorMessageId).map((m) => m.subsessionId)).toEqual([sub]);
@@ -430,10 +431,10 @@ describe("openByAgent", () => {
     const { qa, targets } = await threeTargets(t);
     const ra = await t.delegatorRun();
     // 서브세션 행을 넣는 트랜잭션이 qa 칸에서만 던진다 — 트랜잭션이 되돌려져 그 행은 남지 않는다
-    const realTransaction = t.db.transaction.bind(t.db);
-    vi.spyOn(t.db, "transaction").mockImplementation(((fn: (tx: unknown) => unknown) =>
-      realTransaction((tx) => {
-        const out = fn(tx);
+    const realTx = t.db.tx.bind(t.db);
+    vi.spyOn(t.db, "tx").mockImplementation(((fn: (tx: unknown) => Promise<unknown>) =>
+      realTx(async (tx) => {
+        const out = await fn(tx);
         if ((out as Conversation | undefined)?.title === FAILING_TITLE) throw new Error("boom");
         return out;
       })) as never);
@@ -496,7 +497,7 @@ describe("openByAgent", () => {
     ]);
     expect(getDelegation(t.db, result.anchorMessageId)?.status).toBe("gathering");
     // 그 서브세션은 곧바로 「확인 필요」
-    expect(t.conv(qaSub as string).subsession?.state).toBe("needs_attention");
+    expect((await t.conv(qaSub as string)).subsession?.state).toBe("needs_attention");
     expect(t.attention).toEqual([{ conversationId: qaSub, userIds: [t.userId] }]);
   });
 });
@@ -522,8 +523,8 @@ describe("closing", () => {
         openDescendants: 0,
       },
     );
-    expect(t.conv(sub).subsession?.state).toBe("closing");
-    expect(t.conv(sub).closedAt).toBeUndefined();
+    expect((await t.conv(sub)).subsession?.state).toBe("closing");
+    expect((await t.conv(sub)).closedAt).toBeUndefined();
 
     // 그 사이 사람 글은 받되 새 런은 서지 않는다
     await t.human(sub, "@fin 하나 더 봐 줘");
@@ -538,7 +539,7 @@ describe("closing", () => {
       .where(and(eq(messages.runId, rb.id), eq(messages.kind, "normal")))
       .all();
     expect(last.map((m) => m.bodyMd)).toEqual(["검토 끝 — 바꿀 것 없음"]);
-    const closed = t.conv(sub);
+    const closed = await t.conv(sub);
     expect(closed.closedAt).toBeDefined();
     expect(closed.subsession).toMatchObject({ state: "closed", resultText: "oxc 는 그대로 둔다" });
     // 위임의 유일한 구성원이 닫혔다 — 위임자가 본 세션에서 한 번 깨어난다
@@ -577,17 +578,17 @@ describe("closing", () => {
       targets: [{ handle: "fin", brief: "봐 줘" }],
     });
     const sub = opened.subsessions[0]?.conversationId as string;
-    expect(t.conv(sub).subsession?.state).toBe("open");
+    expect((await t.conv(sub)).subsession?.state).toBe("open");
     const rb = t.latest(t.fin, sub);
     await t.reply(rb, "질문이 있어요 — 이 절은 바꿈으로 둘까요?");
-    expect(t.conv(sub).subsession?.state).toBe("needs_attention");
+    expect((await t.conv(sub)).subsession?.state).toBe("needs_attention");
     expect(t.attention).toEqual([{ conversationId: sub, userIds: [t.userId] }]);
     // 같은 종료가 다시 와도 다시 알리지 않는다
     await t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
     expect(t.attention).toHaveLength(1);
     // 사람이 답해 새 런이 서면 벗어나고, 그 런이 또 닫지 않고 끝나면 다시 알린다
     await t.human(sub, "@fin 바꿈으로 둬");
-    expect(t.conv(sub).subsession?.state).toBe("open");
+    expect((await t.conv(sub)).subsession?.state).toBe("open");
     await t.reply(t.latest(t.fin, sub), "알겠어요");
     expect(t.attention).toHaveLength(2);
     expect(t.attention[1]).toEqual({ conversationId: sub, userIds: [t.userId] });
@@ -669,14 +670,14 @@ describe("closing", () => {
       message: "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요",
     });
     expect(await codeOf(reopen(sub))).toBe("CONFLICT");
-    expect(t.conv(sub).closedAt).toBeDefined();
-    expect(t.conv(grand).closedAt).toBeDefined();
+    expect((await t.conv(sub)).closedAt).toBeDefined();
+    expect((await t.conv(grand)).closedAt).toBeDefined();
     // 위에서부터 다시 열면 된다
     await reopen(t.main);
     expect(await codeOf(reopen(grand))).toBe("CONFLICT");
     await reopen(sub);
     await reopen(grand);
-    expect(t.conv(grand).closedAt).toBeUndefined();
+    expect((await t.conv(grand)).closedAt).toBeUndefined();
   });
 
   it("hiding a closed subsession re-emits its parent with the new subsessionCount", async () => {
@@ -690,7 +691,7 @@ describe("closing", () => {
       ],
     });
     const [finSub, opsSub] = opened.subsessions.map((s) => s.conversationId) as [string, string];
-    expect(t.conv(t.main).subsessionCount).toBe(2);
+    expect((await t.conv(t.main)).subsessionCount).toBe(2);
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: finSub });
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: opsSub });
     const updated: Conversation[] = [];
@@ -737,7 +738,7 @@ describe("closing", () => {
       conflict = err as HttpError;
     }
     expect(conflict?.body).toMatchObject({ code: "CONFLICT", details: { openSubsessions: 3 } });
-    expect(t.conv(t.main).closedAt).toBeUndefined();
+    expect((await t.conv(t.main)).closedAt).toBeUndefined();
 
     await setConversationClosed(deps, {
       conversationId: t.main,
@@ -747,9 +748,12 @@ describe("closing", () => {
     });
     await t.settle();
     for (const id of [finSub, opsSub, grand]) {
-      expect(t.conv(id).subsession).toMatchObject({ state: "closed", resultText: PARENT_CLOSED_RESULT });
+      expect((await t.conv(id)).subsession).toMatchObject({
+        state: "closed",
+        resultText: PARENT_CLOSED_RESULT,
+      });
     }
-    expect(t.conv(t.main).closedAt).toBeDefined();
+    expect((await t.conv(t.main)).closedAt).toBeDefined();
     // 위임은 깨우지 않고 닫는다 — 위임자 정리 런이 없다
     expect(getDelegation(t.db, opened.anchorMessageId)?.status).toBe("stopped");
     expect(getDelegation(t.db, nested.anchorMessageId)?.status).toBe("stopped");
@@ -757,7 +761,7 @@ describe("closing", () => {
     expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
     // 부모를 다시 열어도 자식은 닫힌 채다
     await setConversationClosed(deps, { conversationId: t.main, byUserId: t.userId, closed: false });
-    expect(t.conv(finSub).closedAt).toBeDefined();
+    expect((await t.conv(finSub)).closedAt).toBeDefined();
   });
 
   /** 본 세션 dev → fin 서브세션 S, fin 이 S 안에서 ops 손자 G 를 연다(위임 D2, 위임자 fin, 대화 S). fin 의 런 rb 는 돌던 채 */
@@ -791,8 +795,11 @@ describe("closing", () => {
     await t.reply(rb, "정리 끝");
     await t.settle();
 
-    expect(t.conv(sub).subsession).toMatchObject({ state: "closed", resultText: "다 봤어요" });
-    expect(t.conv(grand).subsession).toMatchObject({ state: "closed", resultText: PARENT_CLOSED_RESULT });
+    expect((await t.conv(sub)).subsession).toMatchObject({ state: "closed", resultText: "다 봤어요" });
+    expect((await t.conv(grand)).subsession).toMatchObject({
+      state: "closed",
+      resultText: PARENT_CLOSED_RESULT,
+    });
     // 닫힌 S 안의 위임은 깨우지 않고 닫는다 — fin 의 정리 런이 없다
     expect(getDelegation(t.db, nested.anchorMessageId)?.status).toBe("stopped");
     expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
@@ -834,11 +841,11 @@ describe("closing", () => {
     );
     await t.settle();
     expect(late).toBeDefined();
-    expect(t.conv(late as string).subsession).toMatchObject({
+    expect((await t.conv(late as string)).subsession).toMatchObject({
       state: "closed",
       resultText: PARENT_CLOSED_RESULT,
     });
-    expect(descendantsOf(t.db, t.main).filter((c) => c.closedAt === undefined)).toEqual([]);
+    expect((await descendantsOf(t.db, t.main)).filter((c) => c.closedAt === undefined)).toEqual([]);
   });
 
   it("a person's cascade stops a delegation an agent opens in a child while it waits for runs to stop", async () => {
@@ -886,7 +893,7 @@ describe("closing", () => {
     const late = uuid();
     // 손자 런을 멈추는 사이 예약 전에 시작한 열기가 S 아래에 서브세션 하나를 더 넣는다
     vi.spyOn(orchestrator, "abortConversation").mockImplementationOnce(async (id) => {
-      insertSubsession(t.db, {
+      await insertSubsession(t.db, {
         id: late,
         channelId: t.channel.id,
         parentConversationId: sub,
@@ -903,9 +910,12 @@ describe("closing", () => {
     await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
     await t.reply(rb, "정리 끝");
     await t.settle();
-    expect(t.conv(sub).subsession?.state).toBe("closed");
-    expect(t.conv(late).subsession).toMatchObject({ state: "closed", resultText: PARENT_CLOSED_RESULT });
-    expect(descendantsOf(t.db, sub).filter((c) => c.closedAt === undefined)).toEqual([]);
+    expect((await t.conv(sub)).subsession?.state).toBe("closed");
+    expect((await t.conv(late)).subsession).toMatchObject({
+      state: "closed",
+      resultText: PARENT_CLOSED_RESULT,
+    });
+    expect((await descendantsOf(t.db, sub)).filter((c) => c.closedAt === undefined)).toEqual([]);
   });
 
   it("an agent cannot open a subsession inside one that is closing", async () => {
@@ -918,7 +928,7 @@ describe("closing", () => {
       ),
     ).toBe("CONFLICT");
     expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
-    expect(t.conv(sub).subsession?.state).toBe("closing");
+    expect((await t.conv(sub)).subsession?.state).toBe("closing");
   });
 
   it("a person cannot open a subsession inside one that is closing", async () => {
@@ -935,7 +945,7 @@ describe("closing", () => {
       ),
     ).toBe("CONFLICT");
     expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
-    expect(t.conv(sub).subsession?.state).toBe("closing");
+    expect((await t.conv(sub)).subsession?.state).toBe("closing");
   });
 
   it("reserving a close for a run that has already ended closes right away", async () => {
@@ -953,7 +963,7 @@ describe("closing", () => {
     expect(getRun(t.db, rb.id)?.status).toBe("done");
     await t.services.subsessions.reserveCloseByRun({ run: rb, result: "끝난 뒤 보고" });
     await t.settle();
-    expect(t.conv(sub).subsession).toMatchObject({ state: "closed", resultText: "끝난 뒤 보고" });
+    expect((await t.conv(sub)).subsession).toMatchObject({ state: "closed", resultText: "끝난 뒤 보고" });
     expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
   });
 
@@ -961,7 +971,7 @@ describe("closing", () => {
     const t = await boot();
     const { sub, nested, grand } = await nestedOpen(t);
     // 연쇄 없이 S 만 닫힌 옛 상태 — G 를 사람이 닫아 D2 가 모두 끝나도 닫힌 S 에 fin 을 깨우지 않는다
-    finalizeClose(t.db, sub, { resultText: "옛 길" });
+    await finalizeClose(t.db, sub, { resultText: "옛 길" });
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: grand, result: "끝" });
     await t.settle();
     expect(getDelegation(t.db, nested.anchorMessageId)?.status).toBe("stopped");
@@ -999,7 +1009,7 @@ describe("closing", () => {
     });
     await t.settle();
     expect(t.runsOf(t.dev, t.main).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
-    expect(t.systemTexts(t.main)).toContain(`서브세션 「${t.conv(sub).title}」 결과\n\n고친 결과`);
+    expect(t.systemTexts(t.main)).toContain(`서브세션 「${(await t.conv(sub)).title}」 결과\n\n고친 결과`);
   });
 
   it("a person closing without a result leaves the default result", async () => {
@@ -1024,14 +1034,14 @@ describe("closing", () => {
     await t.finish(ra);
     const sub = opened.subsessions[0]?.conversationId as string;
     const rb = t.latest(t.fin, sub);
-    reserveClose(t.db, sub, { runId: rb.id, resultText: "꺼지기 전 결과" });
+    await reserveClose(t.db, sub, { runId: rb.id, resultText: "꺼지기 전 결과" });
     // 예약한 런이 끝났는데 서버가 꺼져 닫기를 못 했다 — run.state 를 내지 않고 DB 만 끝낸다
     updateRun(t.db, rb.id, { status: "done", endedAt: new Date() });
 
     await t.services.subsessions.recoverOnBoot();
     await t.services.delegations.recoverOnBoot();
     await t.settle();
-    expect(t.conv(sub).subsession).toMatchObject({ state: "closed", resultText: "꺼지기 전 결과" });
+    expect((await t.conv(sub)).subsession).toMatchObject({ state: "closed", resultText: "꺼지기 전 결과" });
     expect(t.runsOf(t.dev, t.main).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
     // 한 번 더 불러도 같다
     await t.services.subsessions.recoverOnBoot();
@@ -1062,8 +1072,8 @@ describe("openByPerson", () => {
     expect(anchor).toMatchObject({ kind: "system", conversationId: t.main, threadRootId: root.id });
     expect(getDelegation(t.db, opened.anchorMessageId)).toBeUndefined();
     const sub = opened.subsessions[0]?.conversationId as string;
-    expect(t.conv(sub)).toMatchObject({ createdBy: { type: "user", id: t.userId } });
-    expect(t.conv(sub).subsession?.agentIds).toEqual([t.fin.id]);
+    expect(await t.conv(sub)).toMatchObject({ createdBy: { type: "user", id: t.userId } });
+    expect((await t.conv(sub)).subsession?.agentIds).toEqual([t.fin.id]);
     const brief = getMessage(t.db, t.latest(t.fin, sub).rootMessageId);
     expect(brief).toMatchObject({ authorType: "user", authorId: t.userId });
 
@@ -1075,7 +1085,7 @@ describe("openByPerson", () => {
       .all()
       .filter((m) => m.bodyMd.startsWith("서브세션 「"));
     expect(results).toEqual([
-      { bodyMd: `서브세션 「${t.conv(sub).title}」 결과\n\n끝`, threadRootId: root.id },
+      { bodyMd: `서브세션 「${(await t.conv(sub)).title}」 결과\n\n끝`, threadRootId: root.id },
     ]);
   });
 
@@ -1090,10 +1100,10 @@ describe("openByPerson", () => {
   it("a target whose subsession insert fails is blocked open_failed and the others still open", async () => {
     const t = await boot();
     const { qa, targets } = await threeTargets(t);
-    const realTransaction = t.db.transaction.bind(t.db);
-    vi.spyOn(t.db, "transaction").mockImplementation(((fn: (tx: unknown) => unknown) =>
-      realTransaction((tx) => {
-        const out = fn(tx);
+    const realTx = t.db.tx.bind(t.db);
+    vi.spyOn(t.db, "tx").mockImplementation(((fn: (tx: unknown) => Promise<unknown>) =>
+      realTx(async (tx) => {
+        const out = await fn(tx);
         if ((out as Conversation | undefined)?.title === FAILING_TITLE) throw new Error("boom");
         return out;
       })) as never);

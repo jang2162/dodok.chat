@@ -1167,7 +1167,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
     // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)
     const builtAt = now();
-    const built = buildInboundDeliver(db, {
+    const built = await buildInboundDeliver(db, {
       run,
       trigger,
       session,

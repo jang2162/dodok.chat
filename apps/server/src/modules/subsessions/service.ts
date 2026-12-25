@@ -121,7 +121,7 @@ export function createSubsessionService(deps: {
 
   const emitConversation = async (id: string) => {
     const c = getConversation(db, id);
-    if (c) await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, c) });
+    if (c) await bus.emit("conversation.updated", { conversation: await hydrateSubsession(db, c) });
   };
   const emitMessage = async (id: string) => {
     const m = getMessage(db, id);
@@ -129,8 +129,8 @@ export function createSubsessionService(deps: {
     if (message) await bus.emit("message.updated", { message });
   };
 
-  const agentByHandle = (workspaceId: string, handle: string): Agent | undefined => {
-    const row = db
+  const agentByHandle = async (workspaceId: string, handle: string): Promise<Agent | undefined> => {
+    const row = await db
       .select({ id: agents.id })
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle.replace(/^@/, ""))))
@@ -145,7 +145,7 @@ export function createSubsessionService(deps: {
   type Opener = { kind: "agent"; run: Run; requestedBy: string } | { kind: "user"; userId: string };
 
   /** 세션을 만들 수 있는 사람인가(세션 정책 create) — direct 는 참여자 누구나(conversations/service.ts resolveSendConversation 과 같다) */
-  const authorizeOpen = (channelId: string, userId: string) => {
+  const authorizeOpen = async (channelId: string, userId: string) => {
     const channel = getChannel(db, channelId);
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     authorizeConversationCreate(
@@ -179,7 +179,7 @@ export function createSubsessionService(deps: {
       const agent =
         target.agentId !== undefined
           ? getAgent(db, target.agentId, channel.workspaceId)
-          : agentByHandle(channel.workspaceId, target.handle ?? "");
+          : await agentByHandle(channel.workspaceId, target.handle ?? "");
       if (opener.kind === "agent" && agent?.id === opener.run.agentId)
         throw apiError("VALIDATION", "자기 자신에게는 서브세션을 열 수 없습니다");
       if (!agent) {
@@ -247,8 +247,8 @@ export function createSubsessionService(deps: {
       // 대상 하나가 실패해도 앞서 연 서브세션은 되돌리지 않고 다음 대상으로 넘어간다 — 못 연 대상만 open_failed 로 알린다
       let child: Conversation;
       try {
-        child = db.transaction((tx) => {
-          const c = insertSubsession(tx, {
+        child = await db.tx(async (tx) => {
+          const c = await insertSubsession(tx, {
             id,
             channelId: channel.id,
             parentConversationId: parent.id,
@@ -283,7 +283,7 @@ export function createSubsessionService(deps: {
       opened.push({ agentId: agent.id, handle: agent.handle, conversationId: id, title });
       let brief: Message;
       try {
-        await bus.emit("conversation.created", { conversation: hydrateSubsession(db, child) });
+        await bus.emit("conversation.created", { conversation: await hydrateSubsession(db, child) });
         // 브리프 — 서브세션의 첫 글. 라우터를 거치지 않는다(보통 멘션 위임을 만들지 않게 — 스펙 「서브세션 안」) — 그 글로 대상의 런을 직접 세운다
         const briefBody = `@${agent.handle} ${target.brief}`;
         brief =
@@ -348,7 +348,8 @@ export function createSubsessionService(deps: {
     }
     // 부모의 직계 서브세션 수(subsessionCount)가 바뀌었다 — 웹 세션 목록이 접기 단추를 그 자리에서 단다
     const refreshed = getConversation(db, parent.id);
-    if (refreshed) await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, refreshed) });
+    if (refreshed)
+      await bus.emit("conversation.updated", { conversation: await hydrateSubsession(db, refreshed) });
     // 브리프 런이 관문에 막힌 서브세션은 곧바로 「확인 필요」 — 멈췄으면(보관·닫힘) 알릴 자리가 아니다
     if (stop) throw stop;
     for (const id of briefBlocked) await checkAttention(id);
@@ -359,7 +360,7 @@ export function createSubsessionService(deps: {
   async function checkAttention(conversationId: string) {
     const c = getConversation(db, conversationId);
     if (c?.subsession === undefined || c.closedAt !== undefined) return;
-    if (subsessionStateOf(db, c) !== "needs_attention") return;
+    if ((await subsessionStateOf(db, c)) !== "needs_attention") return;
     // 정리 런을 관문에 넣는 중(비동기)이면 곧 런이 선다 — 그 사이를 「확인 필요」로 읽지 않는다
     if (listOpenDelegations(db, { conversationId }).some((d) => d.status === "summarizing" && !d.wakeRunId))
       return;
@@ -370,21 +371,21 @@ export function createSubsessionService(deps: {
       .returning({ id: conversations.id })
       .get();
     if (!marked) return;
-    const conversation = hydrateSubsession(db, c);
-    await bus.emit("subsession.attention", { conversation, userIds: attentionTargets(c) });
+    const conversation = await hydrateSubsession(db, c);
+    await bus.emit("subsession.attention", { conversation, userIds: await attentionTargets(c) });
     await bus.emit("conversation.updated", { conversation });
     await emitMessage(c.subsession.originMessageId);
   }
 
   /** 「확인 필요」 알림을 받을 사람 — 맡긴 위임자 런을 시킨 사람·사람이 연 서브세션이면 연 사람, 그리고 그 서브세션에 글을 쓴 사람 */
-  function attentionTargets(c: Conversation): string[] {
+  async function attentionTargets(c: Conversation): Promise<string[]> {
     const ids = new Set<string>();
     for (const d of delegationsOfSubsession(db, c.id)) {
       const by = getRunRequestedBy(db, d.delegatorRunId);
       if (by) ids.add(by);
     }
     if (c.createdBy.type === "user") ids.add(c.createdBy.id);
-    for (const row of db
+    for (const row of await db
       .selectDistinct({ authorId: messages.authorId })
       .from(messages)
       .where(and(eq(messages.conversationId, c.id), eq(messages.authorType, "user")))
@@ -434,11 +435,13 @@ export function createSubsessionService(deps: {
    */
   async function finalizeReserved(conversationId: string, runId: string): Promise<void> {
     return db.section(async () => {
-      if (closePendingRunOf(db, conversationId) !== runId) return;
-      const openDescendants = descendantsOf(db, conversationId).filter((c) => c.closedAt === undefined);
+      if ((await closePendingRunOf(db, conversationId)) !== runId) return;
+      const openDescendants = (await descendantsOf(db, conversationId)).filter(
+        (c) => c.closedAt === undefined,
+      );
       if (openDescendants.length > 0)
         await closeOpenDescendants(closeDeps(), { conversationId, descendants: openDescendants });
-      if (!finalizeClose(db, conversationId, {})) return;
+      if (!(await finalizeClose(db, conversationId, {}))) return;
       const handle = getAgent(db, getRun(db, runId)?.agentId ?? "")?.handle;
       await createSystemMessage(db, bus, {
         conversationId,
@@ -478,9 +481,9 @@ export function createSubsessionService(deps: {
           throw apiError("FORBIDDEN", "사람이 시킨 런에서만 서브세션을 열 수 있습니다");
         assertConversationWritable(db, parent.id);
         // 닫는 중인 서브세션 안에서 열면 예약한 런이 끝날 때 곧바로 연쇄로 닫힌다 — 열지 않는다
-        if (closePendingRunOf(db, parent.id) !== undefined)
+        if ((await closePendingRunOf(db, parent.id)) !== undefined)
           throw apiError("CONFLICT", "닫는 중인 서브세션에서는 서브세션을 열 수 없습니다");
-        const channel = authorizeOpen(parent.channelId, requestedBy);
+        const channel = await authorizeOpen(parent.channelId, requestedBy);
         // 서브세션 열기도 릴레이 한 턴이다 — 멘션 릴레이(router/decide.ts)와 같은 한도로, 「열기 → 닫기 → 깨우기 → 다시 열기」 고리를 막는다.
         // 서브세션 안 브리프 런은 깊이 0 부터 다시 센다(open)
         if (run.relayDepth >= channel.relayPolicy.maxRelayTurns)
@@ -500,9 +503,9 @@ export function createSubsessionService(deps: {
         if ((parent.subsession?.depth ?? 0) + 1 > SUBSESSION_MAX_DEPTH)
           throw apiError("VALIDATION", `서브세션은 ${SUBSESSION_MAX_DEPTH}단까지만 열 수 있습니다`);
         // 에이전트 길과 같다 — 닫는 중인 서브세션 안에서 열면 예약한 런이 끝날 때 곧바로 연쇄로 닫힌다
-        if (closePendingRunOf(db, parent.id) !== undefined)
+        if ((await closePendingRunOf(db, parent.id)) !== undefined)
           throw apiError("CONFLICT", "닫는 중인 서브세션에서는 서브세션을 열 수 없습니다");
-        authorizeOpen(parent.channelId, userId);
+        await authorizeOpen(parent.channelId, userId);
         let threadRootId: string | undefined;
         if (originMessageId !== undefined) {
           const origin = getMessage(db, originMessageId);
@@ -526,11 +529,11 @@ export function createSubsessionService(deps: {
         throw apiError("VALIDATION", "close_subsession 은 서브세션 안의 런에서만 부를 수 있습니다");
       if (c.closedAt !== undefined) throw apiError("CONFLICT", "이미 닫힌 서브세션입니다");
       if (c.subsession.state === "closing") throw apiError("CONFLICT", "이미 닫는 중인 서브세션입니다");
-      if (!reserveClose(db, c.id, { runId: run.id, resultText: result }))
+      if (!(await reserveClose(db, c.id, { runId: run.id, resultText: result })))
         throw apiError("CONFLICT", "이미 닫힌 서브세션입니다");
       await emitConversation(c.id);
       await emitMessage(c.subsession.originMessageId);
-      const openDescendants = descendantsOf(db, c.id).filter((d) => d.closedAt === undefined).length;
+      const openDescendants = (await descendantsOf(db, c.id)).filter((d) => d.closedAt === undefined).length;
       // 주체 확인과 예약 사이에 런이 이미 끝났으면 onRunState 가 지나갔다 — 기다리지 않고 곧바로 닫는다
       const latest = getRun(db, run.id);
       if (latest === undefined || TERMINAL_STATUSES.has(latest.status)) {
@@ -587,7 +590,7 @@ export function createSubsessionService(deps: {
 
     async recoverOnBoot() {
       return db.section(async () => {
-        for (const { conversationId, runId } of pendingCloses(db)) {
+        for (const { conversationId, runId } of await pendingCloses(db)) {
           const run = getRun(db, runId);
           if (run && !TERMINAL_STATUSES.has(run.status)) continue;
           try {

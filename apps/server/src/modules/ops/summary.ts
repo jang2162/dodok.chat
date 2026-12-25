@@ -25,20 +25,26 @@ export function usageTrustedAmong(inUse: Iterable<RunnerProgram>): ReadonlySet<R
  * 붙은 어댑터의 제공자에 등록된 에이전트가 쓰는 프로그램 — 러너 어댑터는 모든 배포에 붙어 있으므로 「붙음」만으로는 러너를 쓰는지
  * 가를 수 없다. 에이전트는 지우지 않으므로 옛 런의 프로그램도 남는다
  */
-export function programsWithAgents(db: Db, workspaceId: string, attached: Iterable<string>): RunnerProgram[] {
+export async function programsWithAgents(
+  db: Db,
+  workspaceId: string,
+  attached: Iterable<string>,
+): Promise<RunnerProgram[]> {
   const providers = [...new Set(attached)];
   if (providers.length === 0) return [];
-  return db
-    .selectDistinct({ program: agents.program })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        inArray(agents.provider, providers),
-        isNotNull(agents.program),
-      ),
-    )
-    .all()
+  return (
+    await db
+      .selectDistinct({ program: agents.program })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.workspaceId, workspaceId),
+          inArray(agents.provider, providers),
+          isNotNull(agents.program),
+        ),
+      )
+      .all()
+  )
     .flatMap((r) => (r.program === null ? [] : [r.program]))
     .sort();
 }
@@ -50,7 +56,7 @@ const CHANNEL_KEY_PREFIX = "channel:";
  * blocked 는 채널 한도 run_limit 사건(key channel:<id>)의 count 합이다. 워크스페이스 차단(key workspace)은 채널로 나눌 수
  * 없어 어느 행에도 넣지 않는다(ops/status 의 blockedToday). 런 없이 막히기만 한 채널도 행이 있다
  */
-export function runsSummary(
+export async function runsSummary(
   db: Db,
   opts: {
     days: 1 | 7;
@@ -59,7 +65,7 @@ export function runsSummary(
     workspaceId: string;
     usageTrustedPrograms?: ReadonlySet<RunnerProgram>;
   },
-): OpsRunsSummary {
+): Promise<OpsRunsSummary> {
   const { days, now, workspaceId } = opts;
   const trustedPrograms = [...(opts.usageTrustedPrograms ?? USAGE_TRUSTED_PROGRAMS)].sort();
   const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
@@ -79,7 +85,7 @@ export function runsSummary(
   };
   type Tally = { id: string; name: string; kind?: string } & { [K in keyof typeof tally]: number };
 
-  const channelRows: Tally[] = db
+  const channelRows: Tally[] = await db
     .select({ id: channels.id, name: channels.name, kind: channels.kind, ...tally })
     .from(runs)
     .innerJoin(channels, eq(runs.channelId, channels.id))
@@ -87,7 +93,7 @@ export function runsSummary(
     .where(and(eq(channels.workspaceId, workspaceId), gte(runs.createdAt, since)))
     .groupBy(channels.id)
     .all();
-  const agentRows: Tally[] = db
+  const agentRows: Tally[] = await db
     .select({ id: agents.id, name: agents.name, ...tally })
     .from(runs)
     .innerJoin(agents, eq(runs.agentId, agents.id))
@@ -96,14 +102,14 @@ export function runsSummary(
     .all();
 
   const blocked = new Map<string, number>();
-  for (const [key, n] of opts.ops.countsSince("run_limit", since))
+  for (const [key, n] of await opts.ops.countsSince("run_limit", since))
     if (key.startsWith(CHANNEL_KEY_PREFIX)) blocked.set(key.slice(CHANNEL_KEY_PREFIX.length), n);
   // 런 없이 막히기만 한 채널 — 이름을 따로 읽는다(지워졌거나 다른 워크스페이스면 싣지 않는다)
   const seen = new Set(channelRows.map((r) => r.id));
   const blockedOnly = [...blocked.keys()].filter((id) => !seen.has(id));
   if (blockedOnly.length > 0) {
     const zero = { runs: 0, failed: 0, aborted: 0, trustedRuns: 0, tokens: 0, costUsd: 0, estimatedRuns: 0 };
-    for (const ch of db
+    for (const ch of await db
       .select({ id: channels.id, name: channels.name, kind: channels.kind })
       .from(channels)
       .where(and(eq(channels.workspaceId, workspaceId), inArray(channels.id, blockedOnly)))

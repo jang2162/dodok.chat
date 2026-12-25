@@ -151,7 +151,7 @@ describe("presence hub", () => {
     const last = emitted.at(-1);
     expect(last).toEqual([{ kind: "agent", id: agent.id, state: "working" }]);
     expect(Object.keys(last?.[0] ?? {}).sort()).toEqual(["id", "kind", "state"]);
-    updateAgent(db, agent.id, { enabled: false });
+    await updateAgent(db, agent.id, { enabled: false });
     await hub.recomputeAgents();
     expect(emitted.at(-1)).toEqual([{ kind: "agent", id: agent.id, state: "off" }]);
   });

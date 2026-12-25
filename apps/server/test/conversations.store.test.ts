@@ -97,9 +97,9 @@ describe("conversations store", () => {
     expect(latestOpenConversation(db, uuid())).toBeUndefined();
   });
 
-  it("latestOpenConversation 은 서브세션을 고르지 않는다 — 더 늦게 열렸어도 최상위 세션", () => {
+  it("latestOpenConversation 은 서브세션을 고르지 않는다 — 더 늦게 열렸어도 최상위 세션", async () => {
     const { db, channel, first } = setup();
-    insertSubsession(db, {
+    await insertSubsession(db, {
       id: uuid(),
       channelId: channel.id,
       parentConversationId: first,

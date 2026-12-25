@@ -215,7 +215,7 @@ describe("components service — interact", () => {
     const system = created.find((m) => m.systemMeta?.kind === "relay_limit");
     if (!system?.components?.id) throw new Error("relay_limit 시스템 메시지가 없다");
 
-    updateAgent(t.db, t.fin.id, { enabled: false });
+    await updateAgent(t.db, t.fin.id, { enabled: false });
     await expect(interact(t.deps, t.click(system, "continue_relay"))).rejects.toMatchObject({
       body: { code: "VALIDATION" },
     });
@@ -224,7 +224,7 @@ describe("components service — interact", () => {
     expect(t.updated).toHaveLength(0);
     expect(getMessage(t.db, system.id)?.componentState?.consumed ?? []).toEqual([]);
 
-    updateAgent(t.db, t.fin.id, { enabled: true });
+    await updateAgent(t.db, t.fin.id, { enabled: true });
     await interact(t.deps, t.click(system, "continue_relay"));
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -454,7 +454,7 @@ describe("components service — interact", () => {
     await interact(t.deps, t.click(consumed, "go"));
     t.enqueue.mockClear();
     t.updated.length = 0;
-    patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 2 }); // 오늘 런 2개 — 찼다
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 2 }); // 오늘 런 2개 — 찼다
 
     await expect(interact(t.deps, t.click(message, "go"))).rejects.toMatchObject({
       body: { code: "RUN_LIMIT" },
@@ -470,7 +470,7 @@ describe("components service — interact", () => {
       expect.objectContaining({ kind: "run_limit", key: "workspace" }),
     );
 
-    patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 3 });
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 3 });
     await interact(t.deps, t.click(message, "go"));
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -633,7 +633,7 @@ describe("components service — interact", () => {
   it("retry_run 대상 에이전트가 비활성이면 VALIDATION — 저장·소비·런 없음(되살리면 다시 누를 수 있다)", async () => {
     const t = await setup();
     const { notice } = await failedRun(t, { agent: t.dev, triggerKind: "mention" });
-    updateAgent(t.db, t.dev.id, { enabled: false });
+    await updateAgent(t.db, t.dev.id, { enabled: false });
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
       body: { code: "VALIDATION" },
     });
@@ -641,7 +641,7 @@ describe("components service — interact", () => {
     expect(t.interactionRows()).toEqual([]);
     expect(getMessage(t.db, notice.id)?.componentState?.consumed).toEqual([]);
 
-    updateAgent(t.db, t.dev.id, { enabled: true });
+    await updateAgent(t.db, t.dev.id, { enabled: true });
     await interact(t.deps, t.click(notice, "retry_run"));
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -886,7 +886,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
 
   it("스레드 안 카드가 한도에 막히면 run_limit 알림도 그 스레드에", async () => {
     const t = await threadSetup();
-    patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
     const card = await createAgentMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
@@ -943,7 +943,7 @@ describe("components service — 채널의 둘째 대화에 있는 카드", () =
       bodyMd: "골라 주세요",
       components: PICKER,
     });
-    patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
     return { ...t, conversationId, card };
   }
 

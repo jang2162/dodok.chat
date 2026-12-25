@@ -1852,7 +1852,8 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
     headers: Record<string, string> = { cookie, "content-type": "application/json" },
   ) => fetch(`${dev.url}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 
-  const events = (kind: string) => dev.app.ops.list({ limit: 100 }).events.filter((e) => e.kind === kind);
+  const events = async (kind: string) =>
+    (await dev.app.ops.list({ limit: 100 })).events.filter((e) => e.kind === kind);
   const HOME = DEV_FAKE_HOME_GATEWAY_ID;
 
   describe.each([
@@ -1923,7 +1924,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   });
 
   it("ops/event — app.ops.record 로 남긴다: 사건 목록·unacked 에 곧바로 보이고, 같은 kind·key 는 묶인다", async () => {
-    const before = dev.app.ops.unacked();
+    const before = await dev.app.ops.unacked();
     const res = await post(DEV_FAKE_OPS_EVENT_PATH, {
       kind: "bridge_auth_blocked",
       key: "ip:127.0.0",
@@ -1936,7 +1937,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
       ok: true,
       event: { kind: "bridge_auth_blocked", key: "ip:127.0.0", severity: "error", count: 1 },
     });
-    expect(dev.app.ops.unacked().error).toBe(before.error + 1);
+    expect((await dev.app.ops.unacked()).error).toBe(before.error + 1);
     const again = await post(DEV_FAKE_OPS_EVENT_PATH, {
       kind: "bridge_auth_blocked",
       key: "ip:127.0.0",
@@ -1949,8 +1950,8 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   });
 
   it("ops/event — 모르는 kind·severity·빈 key·중첩 detail 은 400(VALIDATION), 사건을 남기지 않는다", async () => {
-    const count = () => dev.app.ops.list({ limit: 100 }).events.length;
-    const before = count();
+    const count = async () => (await dev.app.ops.list({ limit: 100 })).events.length;
+    const before = await count();
     for (const bad of [
       { kind: "nope", key: "k", severity: "warn" },
       { kind: "ratelimit", key: "k", severity: "fatal" },
@@ -1962,7 +1963,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
       expect(res.status).toBe(400);
       await expect(res.json()).resolves.toMatchObject({ code: "VALIDATION" });
     }
-    expect(count()).toBe(before);
+    expect(await count()).toBe(before);
   });
 
   it("disk — 값을 주면 곧바로 다시 재 error 면 disk_low(error)·업로드 507, reset 이면 실제 statfs 로 돌아간다", async () => {
@@ -1974,7 +1975,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
       disk: { level: "error", freeBytes: 100 * MIB, totalBytes: 10_000 * MIB },
     });
     expect(dev.app.disk().level).toBe("error");
-    expect(events("disk_low")).toEqual([
+    expect(await events("disk_low")).toEqual([
       expect.objectContaining({ key: "data", severity: "error", detail: { freeBytes: 100 * MIB } }),
     ]);
     const upload = await fetch(`${dev.url}/api/v1/attachments`, {
@@ -2019,9 +2020,11 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
     expect(downBody.status.id).toBe(HOME);
     expect(downBody.status.gateway).not.toBe("connected");
     expect(downBody.status.bridge).toBe("connected"); // 플러그인은 그대로
-    await vi.waitFor(() => expect(events("gateway_down")).toHaveLength(1), { timeout: DISCONNECT_MS * 10 });
-    expect(events("gateway_down")[0]).toMatchObject({ key: `gateway:${HOME}` });
-    expect(events("gateway_down")[0]?.resolvedAt).toBeUndefined();
+    await vi.waitFor(async () => expect(await events("gateway_down")).toHaveLength(1), {
+      timeout: DISCONNECT_MS * 10,
+    });
+    expect((await events("gateway_down"))[0]).toMatchObject({ key: `gateway:${HOME}` });
+    expect((await events("gateway_down"))[0]?.resolvedAt).toBeUndefined();
     // 다른 Gateway(사무실)는 그대로 붙어 있다
     const status = openclawOf(dev.app).status();
     expect(
@@ -2033,7 +2036,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
     const up = await post(DEV_FAKE_GATEWAY_PATH, { gatewayId: HOME, state: "connected" });
     expect(up.status).toBe(200);
     await expect(up.json()).resolves.toMatchObject({ ok: true, status: { gateway: "connected" } });
-    expect(events("gateway_down")[0]?.resolvedAt).toBeDefined();
+    expect((await events("gateway_down"))[0]?.resolvedAt).toBeDefined();
   }, 20_000);
 
   it("gateway — dev:fake 는 재접속 백오프 상한을 줄여 createApp 에 넘긴다(운영 기본 30초면 오래 끊긴 뒤 connected 가 늦는다)", () => {

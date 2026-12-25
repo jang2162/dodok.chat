@@ -10,8 +10,8 @@ import type { Db } from "../../db/client";
 import { users } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 
-export function updateDisplayName(db: Db, userId: string, displayName: string): void {
-  db.update(users).set({ displayName }).where(eq(users.id, userId)).run();
+export async function updateDisplayName(db: Db, userId: string, displayName: string): Promise<void> {
+  await db.update(users).set({ displayName }).where(eq(users.id, userId)).run();
 }
 
 /**

@@ -165,7 +165,7 @@ describe("런 관문·다시 실행", () => {
       dev: ({ index }) => (index === 0 ? { reply: "안 보냄", drop: TEST_DROP } : { reply: "했어요" }),
     });
     const { runId, notice } = await failedMention(setup, log);
-    patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 }); // 오늘 런 1개 — 이미 찼다
+    await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 }); // 오늘 런 1개 — 이미 찼다
 
     expect(await pressRetry(log.socket, notice)).toMatchObject({ ok: false, error: { code: "RUN_LIMIT" } });
     expect(interactionsOf(notice.id)).toEqual([]);
@@ -177,7 +177,7 @@ describe("런 관문·다시 실행", () => {
     );
     expect(limitNotice.bodyMd).toBe(WORKSPACE_LIMIT_BODY(1));
 
-    patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 2 });
+    await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 2 });
     expectOk(await pressRetry(log.socket, notice));
     await log.until(
       () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "했어요"),
@@ -248,7 +248,7 @@ describe("런 관문·다시 실행", () => {
 
   it("워크스페이스 한도에 닿은 뒤 사람 멘션 → 런 0 · 메시지 저장 · 시스템 메시지 1 · 사건 1줄", async () => {
     const { setup, log, scenario } = await start({ dev: () => ({ reply: "안 옴" }) });
-    patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 });
     // 한도를 채울 런 하나 — 관문을 지난 첫 멘션
     await sendMessage(log.socket, setup.channel.id, "@dev 첫 번째");
     const first = await log.until(() => log.states.find((s) => s.agentId === setup.dev.id), "첫 런");

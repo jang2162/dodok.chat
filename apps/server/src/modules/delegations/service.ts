@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import { type Message, RelayPolicy, type Run, type RunState } from "@dodok/shared";
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
@@ -183,18 +184,18 @@ export function createDelegationService(deps: {
   };
 
   /** 서브세션 칸 — 닫혔으면 그 결과, 아니면(「지금까지로 정리」·마감) 확인 필요 또는 진행 중 */
-  const subsessionResultOf = (handle: string, conversationId: string): ResultMember => {
+  const subsessionResultOf = async (handle: string, conversationId: string): Promise<ResultMember> => {
     const c = getConversation(db, conversationId);
     if (!c) return { handle, state: "error", reason: "서브세션을 찾을 수 없음" };
     if (c.closedAt !== undefined) {
       const body = c.subsession?.resultText;
       return { handle, state: "closed", subsessionTitle: c.title, ...(body ? { body } : {}) };
     }
-    const reason = subsessionStateOf(db, c) === "needs_attention" ? "확인 필요" : "진행 중";
+    const reason = (await subsessionStateOf(db, c)) === "needs_attention" ? "확인 필요" : "진행 중";
     return { handle, state: "timed_out", subsessionTitle: c.title, reason };
   };
 
-  const resultOf = (m: DelegationMember, maxRelayTurns: number): ResultMember => {
+  const resultOf = async (m: DelegationMember, maxRelayTurns: number): Promise<ResultMember> => {
     const handle = getAgent(db, m.agentId)?.handle ?? m.agentId;
     if (m.subsessionId !== null) return subsessionResultOf(handle, m.subsessionId);
     if (m.runId === null) {
@@ -365,7 +366,7 @@ export function createDelegationService(deps: {
     }
     const text = buildResultText({
       delegationMessage: { bodyMd: getMessage(db, d.id)?.bodyMd ?? "" },
-      members: listMembers(db, d.id).map((m) => resultOf(m, policy.maxRelayTurns)),
+      members: await mapAsync(listMembers(db, d.id), async (m) => resultOf(m, policy.maxRelayTurns)),
     });
     disarm(d.id);
     const claimed = updateDelegation(db, d.id, {

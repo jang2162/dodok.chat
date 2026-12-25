@@ -333,7 +333,7 @@ export async function listDirects(
     .orderBy(desc(sql`coalesce(${lastAt}, ${channels.createdAt})`), desc(channels.id))
     .all();
   if (rows.length === 0) return [];
-  const people = new Map(listPeople(db, workspaceId).map((p) => [p.id, p]));
+  const people = new Map((await listPeople(db, workspaceId)).map((p) => [p.id, p]));
   return mapAsync(rows, async ({ channel: row, lastAt: at }) => {
     const channel = rowToChannel(row);
     const { userIds, agentIds } = await participantRows(db, channel.id);

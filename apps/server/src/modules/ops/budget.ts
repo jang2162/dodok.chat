@@ -60,8 +60,8 @@ export function createRunGate(deps: {
   const now = deps.now ?? (() => new Date());
 
   // 워크스페이스 상한을 먼저 본다 — 둘 다 넘었으면 사람에게는 더 넓은 쪽이 원인이다
-  function hitOf(channelId: string, at: Date): LimitHit | null {
-    const workspaceLimit = getOpsSettings(db, workspaceId).dailyRunLimit;
+  async function hitOf(channelId: string, at: Date): Promise<LimitHit | null> {
+    const workspaceLimit = (await getOpsSettings(db, workspaceId)).dailyRunLimit;
     if (workspaceLimit !== null && countRunsTodayInWorkspace(db, at) >= workspaceLimit) {
       return { scope: "workspace", limit: workspaceLimit };
     }
@@ -80,14 +80,14 @@ export function createRunGate(deps: {
    * 말없이 막힌다. 스레드는 그 스레드대로 센다 — 스레드에 먼저 남은 알림만으로 최상위를 조용히 두면 최상위만 보는 사람은
    * 멘션이 왜 조용한지 모른다
    */
-  function announcedToday(
+  async function announcedToday(
     conversationId: string,
     threadRootId: string | undefined,
     scope: LimitHit["scope"],
     at: Date,
-  ): boolean {
+  ): Promise<boolean> {
     const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-    const row = db
+    const row = await db
       .select({ id: messages.id })
       .from(messages)
       .where(
@@ -121,9 +121,9 @@ export function createRunGate(deps: {
     )?.channelId;
     // 통과로 두면 채널 id 처럼 잘못 넘긴 id 가 조용히 「한도 안」이 된다 — check 만 부르는 자리(상호작용)는 FK 로도 못 막는다
     if (channelId === undefined) throw apiError("NOT_FOUND", "conversation not found");
-    const hit = hitOf(channelId, at);
+    const hit = await hitOf(channelId, at);
     if (!hit) return null;
-    if (opts?.announce !== false && !announcedToday(conversationId, threadRootId, hit.scope, at)) {
+    if (opts?.announce !== false && !(await announcedToday(conversationId, threadRootId, hit.scope, at))) {
       const prefix = hit.scope === "channel" ? "이 채널의 " : "";
       await createSystemMessage(db, bus, {
         conversationId,
@@ -171,7 +171,7 @@ export function createRunGate(deps: {
         const agent = getAgent(db, plan.agentId);
         if (agent && !isAgentActive(agent)) return null;
         if (isChannelArchived(db, plan.channelId)) return null;
-        if (closePendingRunOf(db, plan.conversationId) !== undefined) {
+        if ((await closePendingRunOf(db, plan.conversationId)) !== undefined) {
           await announceClosing(plan, trigger);
           return null;
         }

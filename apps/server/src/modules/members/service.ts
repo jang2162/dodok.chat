@@ -1,3 +1,4 @@
+import { filterAsync } from "../../async";
 import { MemberRow, roleAtLeast, TeamRole } from "@dodok/shared";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Auth } from "../../auth";
@@ -23,50 +24,51 @@ import { revokeAllPersonalTokens } from "../tokens/service";
 // 멤버 관리(팀 스펙 「멤버 관리」 절). 권한은 여기서도 membership 을 다시 읽어 본다 — 라우트 가드는 최소 역할만 거른다
 
 /** 워크스페이스 멤버 표 — membership 이 있는 사람만, 비활성 멤버도 deactivatedAt 과 함께. 모르는 역할(guest 등)은 roleOf 처럼 멤버로 치지 않는다. 가입 순 */
-export function listMembers(
+export async function listMembers(
   db: DbOrTx,
   workspaceId: string,
   opts: { visibleOnly?: boolean } = {},
-): MemberRow[] {
-  return db
-    .select({
-      id: users.id,
-      handle: users.handle,
-      displayName: users.displayName,
-      avatarUrl: users.avatarUrl,
-      email: users.email,
-      createdAt: users.createdAt,
-      role: memberships.role,
-      deactivatedAt: memberships.deactivatedAt,
-    })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, workspaceId),
-        inArray(memberships.role, TeamRole.options),
-        // 멤버 표(GET /members)는 목록에서 지운 비활성 멤버를 뺀다 — 사람 목록(people.ts)·작성자 풀이는 그대로(비활성 항목 숨김 스펙 4.3)
-        opts.visibleOnly ? isNull(memberships.hiddenAt) : undefined,
-      ),
-    )
-    .orderBy(asc(users.createdAt), asc(users.id))
-    .all()
-    .map((row) =>
-      parseStored(
-        MemberRow,
-        {
-          id: row.id,
-          handle: row.handle,
-          displayName: row.displayName,
-          role: row.role,
-          deactivatedAt: row.deactivatedAt?.toISOString() ?? null,
-          email: row.email ?? undefined,
-          avatarUrl: row.avatarUrl ?? undefined,
-          createdAt: row.createdAt.toISOString(),
-        },
-        "member",
-      ),
-    );
+): Promise<MemberRow[]> {
+  return (
+    await db
+      .select({
+        id: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
+        email: users.email,
+        createdAt: users.createdAt,
+        role: memberships.role,
+        deactivatedAt: memberships.deactivatedAt,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(memberships.workspaceId, workspaceId),
+          inArray(memberships.role, TeamRole.options),
+          // 멤버 표(GET /members)는 목록에서 지운 비활성 멤버를 뺀다 — 사람 목록(people.ts)·작성자 풀이는 그대로(비활성 항목 숨김 스펙 4.3)
+          opts.visibleOnly ? isNull(memberships.hiddenAt) : undefined,
+        ),
+      )
+      .orderBy(asc(users.createdAt), asc(users.id))
+      .all()
+  ).map((row) =>
+    parseStored(
+      MemberRow,
+      {
+        id: row.id,
+        handle: row.handle,
+        displayName: row.displayName,
+        role: row.role,
+        deactivatedAt: row.deactivatedAt?.toISOString() ?? null,
+        email: row.email ?? undefined,
+        avatarUrl: row.avatarUrl ?? undefined,
+        createdAt: row.createdAt.toISOString(),
+      },
+      "member",
+    ),
+  );
 }
 
 /**
@@ -75,48 +77,53 @@ export function listMembers(
  * member → admin 이면 그 사람을 겨눈 owner 아닌 사람이 발급한 쓰이지 않은 재설정 링크를 폐기한다 — 조회·수락이 지금 역할로
  * 막아도(resetLinkUsable) 다시 member 로 내려가면 되살아나지 않게. owner 가 낸 링크는 admin 에게도 유효라 남긴다
  */
-export function changeRole(
+export async function changeRole(
   db: Db,
   workspaceId: string,
   actorId: string,
   userId: string,
   role: "admin" | "member",
-): MemberRow {
-  return db.transaction((tx) => {
+): Promise<MemberRow> {
+  return db.tx(async (tx) => {
     assertRole(tx, workspaceId, actorId, "owner");
     const current = roleOf(tx, workspaceId, userId);
     if (!current) throw apiError("NOT_FOUND", "member not found");
     if (current === "owner") throw apiError("FORBIDDEN", "owner 의 역할은 바꿀 수 없다");
-    tx.update(memberships)
+    await tx
+      .update(memberships)
       .set({ role })
       .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
       .run();
     if (current === "admin" && role === "member") {
-      tx.update(invites)
+      await tx
+        .update(invites)
         .set({ revokedAt: new Date() })
         .where(and(eq(invites.createdBy, userId), isNull(invites.usedBy), isNull(invites.revokedAt)))
         .run();
     }
     if (current === "member" && role === "admin") {
-      const ids = tx
-        .select({ id: invites.id, createdBy: invites.createdBy })
-        .from(invites)
-        .where(
-          and(
-            eq(invites.workspaceId, workspaceId),
-            eq(invites.kind, "reset"),
-            eq(invites.targetUserId, userId),
-            isNull(invites.usedBy),
-            isNull(invites.revokedAt),
-          ),
+      const ids = (
+        await filterAsync(
+          await tx
+            .select({ id: invites.id, createdBy: invites.createdBy })
+            .from(invites)
+            .where(
+              and(
+                eq(invites.workspaceId, workspaceId),
+                eq(invites.kind, "reset"),
+                eq(invites.targetUserId, userId),
+                isNull(invites.usedBy),
+                isNull(invites.revokedAt),
+              ),
+            )
+            .all(),
+          async (r) => roleOf(tx, workspaceId, r.createdBy) !== "owner",
         )
-        .all()
-        .filter((r) => roleOf(tx, workspaceId, r.createdBy) !== "owner")
-        .map((r) => r.id);
+      ).map((r) => r.id);
       if (ids.length > 0)
-        tx.update(invites).set({ revokedAt: new Date() }).where(inArray(invites.id, ids)).run();
+        await tx.update(invites).set({ revokedAt: new Date() }).where(inArray(invites.id, ids)).run();
     }
-    const row = listMembers(tx, workspaceId).find((m) => m.id === userId);
+    const row = (await listMembers(tx, workspaceId)).find((m) => m.id === userId);
     if (!row) throw apiError("NOT_FOUND", "member not found");
     return row;
   });
@@ -220,13 +227,14 @@ export async function reactivateMember(
     assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
     if (!target || target.deactivatedAt === null) return;
     await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
-    const changed = db.transaction((tx) => {
+    const changed = await db.tx(async (tx) => {
       // await 사이 역할이 바뀌었거나 같은 요청이 먼저 끝났을 수 있다 — 다시 본다
       const current = membershipOf(tx, workspaceId, userId);
       assertCanManage(roleOf(tx, workspaceId, actorId), current?.role);
       if (!current || current.deactivatedAt === null) return false;
       // 다시 활성이 된 사람은 멤버 표에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
-      tx.update(memberships)
+      await tx
+        .update(memberships)
         .set({ deactivatedAt: null, hiddenAt: null })
         .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
         .run();

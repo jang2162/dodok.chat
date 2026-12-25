@@ -835,7 +835,7 @@ export type DeleteMessageDeps = {
    * 지운 글이 그 세션 자동 제목의 출처면 제목을 기본값으로 되돌리고 바뀐 대화를 돌려준다(conversations/service.ts resetAutoTitleOf).
    * 지우기 트랜잭션 안에서 부른다. conversations/service 가 이 모듈을 가져오므로 끼워 넣는다(보내기의 PickConversation 과 같은 까닭)
    */
-  resetAutoTitle(tx: DbOrTx, message: Message): Conversation | undefined;
+  resetAutoTitle(tx: DbOrTx, message: Message): Promise<Conversation | undefined>;
 };
 
 /**
@@ -913,7 +913,7 @@ export async function deleteMessage(
         deleted,
         root: updatedRoot(tx, deleted),
         queued,
-        conversation: deps.resetAutoTitle(tx, message),
+        conversation: await deps.resetAutoTitle(tx, message),
       };
     });
     await bus.emit("message.updated", { message: result.deleted });

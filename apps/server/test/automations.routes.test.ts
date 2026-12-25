@@ -400,7 +400,7 @@ describe("자동화 관리 API", () => {
 
   describe("시간대 바꾸기(PATCH /ops/settings)", () => {
     it("다음 시각을 셀 수 없는 예약이 있어도 200 — 설정은 저장되고, 그 예약만 null, 다른 예약은 새 시간대로", async () => {
-      const before = getOpsSettings(app.db, app.workspaceId);
+      const before = await getOpsSettings(app.db, app.workspaceId);
       const { automation: broken } = await schedule(newChannel().id);
       const { automation: fine } = await schedule(newChannel().id);
       // DB 를 직접 고친 예약 — weekday 가 빠진 weekly 는 맞는 날이 없어 다음 시각을 셀 수 없다
@@ -414,7 +414,7 @@ describe("자동화 관리 API", () => {
       try {
         const res = await call({ method: "PATCH", url: "/ops/settings", payload: { timeZone: zone } });
         expect(res.statusCode, res.body).toBe(200);
-        expect(getOpsSettings(app.db, app.workspaceId).timeZone).toBe(zone);
+        expect((await getOpsSettings(app.db, app.workspaceId)).timeZone).toBe(zone);
         expect((await getAutomation(app.db, app.workspaceId, broken.id))?.nextRunAt).toBeNull();
         const fineAfter = (await getAutomation(app.db, app.workspaceId, fine.id))?.nextRunAt;
         expect(fineAfter).toBeInstanceOf(Date);

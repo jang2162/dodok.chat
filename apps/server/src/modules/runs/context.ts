@@ -121,13 +121,13 @@ type AuthorRef = { authorType: string; authorId?: string | null | undefined };
  * 달린 메시지까지의 그 대화의 normal 메시지를 싣는다 — 대화 런은 그 대화 최상위만 recentMessages 로, 스레드 런은 그 스레드 답글만
  * context.thread 로(루트 따로, recentMessages 는 빈 배열 — 스펙 2.3). 계약을 어기면 InboundDeliver.parse 가 던진다.
  */
-export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): InboundDeliver {
+export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Promise<InboundDeliver> {
   const { run, trigger, session } = input;
   const channel = getChannel(db, run.channelId);
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   const conversation = getConversation(db, run.conversationId);
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-  const agent = db
+  const agent = await db
     .select({ providerAgentId: agents.providerAgentId, gatewayOwnerId: gateways.ownerUserId })
     .from(agents)
     .leftJoin(gateways, eq(gateways.id, agents.gatewayId))
@@ -167,7 +167,7 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
     };
     recentUpTo = { seq: m.seq, inclusive: false };
   } else if (trigger.interactionText !== undefined && trigger.interactionMessageId !== undefined) {
-    const target = db
+    const target = await db
       .select({ seq: messages.seq })
       .from(messages)
       .where(
@@ -197,31 +197,32 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
     throw apiError("INTERNAL", "inbound trigger needs message or interactionText + interactionMessageId");
   }
 
-  const rows = db
-    .select({
-      authorType: messages.authorType,
-      authorId: messages.authorId,
-      bodyMd: messages.bodyMd,
-      attachments: messages.attachments,
-      createdAt: messages.createdAt,
-      deletedAt: messages.deletedAt,
-    })
-    .from(messages)
-    .where(
-      and(
-        // 그 세션(대화)의 글만 — 같은 채널의 다른 세션은 에이전트 맥락에 섞이지 않는다(채널 세션 스펙 「에이전트가 받는 것」 절)
-        eq(messages.conversationId, run.conversationId),
-        eq(messages.kind, "normal"),
-        run.threadRootId === undefined
-          ? isNull(messages.threadRootId)
-          : eq(messages.threadRootId, run.threadRootId),
-        recentUpTo.inclusive ? lte(messages.seq, recentUpTo.seq) : lt(messages.seq, recentUpTo.seq),
-      ),
-    )
-    .orderBy(desc(messages.seq))
-    .limit(RECENT_MESSAGES_MAX)
-    .all()
-    .reverse();
+  const rows = (
+    await db
+      .select({
+        authorType: messages.authorType,
+        authorId: messages.authorId,
+        bodyMd: messages.bodyMd,
+        attachments: messages.attachments,
+        createdAt: messages.createdAt,
+        deletedAt: messages.deletedAt,
+      })
+      .from(messages)
+      .where(
+        and(
+          // 그 세션(대화)의 글만 — 같은 채널의 다른 세션은 에이전트 맥락에 섞이지 않는다(채널 세션 스펙 「에이전트가 받는 것」 절)
+          eq(messages.conversationId, run.conversationId),
+          eq(messages.kind, "normal"),
+          run.threadRootId === undefined
+            ? isNull(messages.threadRootId)
+            : eq(messages.threadRootId, run.threadRootId),
+          recentUpTo.inclusive ? lte(messages.seq, recentUpTo.seq) : lt(messages.seq, recentUpTo.seq),
+        ),
+      )
+      .orderBy(desc(messages.seq))
+      .limit(RECENT_MESSAGES_MAX)
+      .all()
+  ).reverse();
   const root = run.threadRootId === undefined ? undefined : threadRootRow(db, run);
   const authorOf = resolveAuthors(db, root ? [...rows, root] : rows);
   const toContext = (r: (typeof rows)[number]) => ({
@@ -231,17 +232,19 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
   });
   const rootLine = root ? toContext(root) : undefined;
 
-  const override = db
-    .select({ promptOverride: channelMembers.promptOverride })
-    .from(channelMembers)
-    .where(
-      and(
-        eq(channelMembers.channelId, run.channelId),
-        eq(channelMembers.memberType, "agent"),
-        eq(channelMembers.memberId, run.agentId),
-      ),
-    )
-    .get()?.promptOverride;
+  const override = (
+    await db
+      .select({ promptOverride: channelMembers.promptOverride })
+      .from(channelMembers)
+      .where(
+        and(
+          eq(channelMembers.channelId, run.channelId),
+          eq(channelMembers.memberType, "agent"),
+          eq(channelMembers.memberId, run.agentId),
+        ),
+      )
+      .get()
+  )?.promptOverride;
 
   return InboundDeliver.parse({
     deliveryId: uuidv7(),
@@ -250,7 +253,9 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
     conversationId: run.conversationId,
     conversationTitle: conversation.title,
     // 서브세션 대화의 런만 — 헤더 `서브세션:` 줄(본 세션 제목·맡긴 에이전트·깊이). 옛 플러그인·러너는 버리고 받는다
-    ...(conversation.subsession === undefined ? {} : { subsession: inboundSubsession(db, conversation) }),
+    ...(conversation.subsession === undefined
+      ? {}
+      : { subsession: await inboundSubsession(db, conversation) }),
     ...(dmOwner ? { dm: { ownerHandle: dmOwner.handle, ...(dmDirect ? { direct: true } : {}) } } : {}),
     // 그룹 DM 은 헤더에 그 표시를 싣는다 — 채널처럼 보이는 자리가 참여자만 보는 대화임을 에이전트가 알게(사람 간 DM 계획 PH12). 참여자는
     // sessionParticipants(비활성·보관 제외 — 그 세션에 초대한 에이전트도 「초대됨」으로) 그대로, 채널 프롬프트는 늘 없다(direct 의 prompt 는 null)
@@ -293,7 +298,7 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
       ...(override ? { promptOverride: override } : {}),
       ...linkedField(db, run, trigger.message, input.origin),
       // 헤더 시각의 시간대 — 플러그인·러너가 `HH:MM` 을 이 시간대로 찍고 `시각 기준:` 줄로 밝힌다(옛 받는 쪽은 버리고 UTC)
-      timeZone: getOpsSettings(db, channel.workspaceId).timeZone,
+      timeZone: (await getOpsSettings(db, channel.workspaceId)).timeZone,
     },
     options: {},
   });
@@ -400,10 +405,10 @@ export function linkedMessagesFor(
 }
 
 /** 서브세션 헤더 칸 — 본 세션(부모) 제목, 맡긴 에이전트 핸들(사람이 연 것이면 없다), 깊이 */
-function inboundSubsession(db: DbOrTx, conversation: Conversation): InboundSubsession {
+async function inboundSubsession(db: DbOrTx, conversation: Conversation): Promise<InboundSubsession> {
   const sub = conversation.subsession as NonNullable<Conversation["subsession"]>;
   const parentTitle = getConversation(db, sub.parentConversationId)?.title ?? "";
-  const delegatorId = delegatorOf(db, conversation.id);
+  const delegatorId = await delegatorOf(db, conversation.id);
   const delegatorHandle = delegatorId === undefined ? undefined : getAgent(db, delegatorId)?.handle;
   return { parentTitle, ...(delegatorHandle === undefined ? {} : { delegatorHandle }), depth: sub.depth };
 }

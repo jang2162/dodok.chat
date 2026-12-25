@@ -43,7 +43,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     "/api/v1/people",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => ({
-      people: listPeople(ctx.db, sessionUser(request).workspaceId),
+      people: await listPeople(ctx.db, sessionUser(request).workspaceId),
     })),
   );
 
@@ -51,7 +51,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     "/api/v1/members",
     admin,
     inSection(ctx.db, async (request) => ({
-      members: listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
+      members: await listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
     })),
   );
 
@@ -83,7 +83,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
       const { userId } = parseParams(MemberParams, request.params);
       const { role } = parseBody(UpdateMemberRoleBody, request.body);
       const actor = sessionUser(request);
-      const member = changeRole(ctx.db, actor.workspaceId, actor.id, userId, role);
+      const member = await changeRole(ctx.db, actor.workspaceId, actor.id, userId, role);
       await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
       return { member };
     }),
@@ -105,7 +105,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
         const actor = sessionUser(request);
         await change({ ...ctx, workspaceId: actor.workspaceId }, actor.id, userId);
         await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
-        const member = listMembers(ctx.db, actor.workspaceId).find((m) => m.id === userId);
+        const member = (await listMembers(ctx.db, actor.workspaceId)).find((m) => m.id === userId);
         if (!member) throw apiError("NOT_FOUND", "member not found");
         return { member };
       }),

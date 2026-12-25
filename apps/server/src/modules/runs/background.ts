@@ -507,7 +507,7 @@ export function createBackgroundService(deps: {
           threadRootId: parseDodokSessionKey(origin.sessionKey)?.threadRootId,
         });
         if (!session) throw apiError("NOT_FOUND", "session of the origin run not found");
-        const built = buildInboundDeliver(db, {
+        const built = await buildInboundDeliver(db, {
           run,
           trigger: { message },
           session,

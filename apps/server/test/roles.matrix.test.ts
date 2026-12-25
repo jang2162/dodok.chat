@@ -827,7 +827,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       request: async () => {
         const { channel, agent } = await channelWithAgent();
         const sub = uuid();
-        insertSubsession(app.db, {
+        await insertSubsession(app.db, {
           id: sub,
           channelId: channel.id,
           parentConversationId: seedConversation(app.db, channel.id),

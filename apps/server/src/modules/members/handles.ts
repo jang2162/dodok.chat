@@ -8,13 +8,13 @@ import { apiError } from "../../http/errors";
  * 멘션이 같은 이름공간이라 사람(users)·에이전트(agents)를 통틀어 워크스페이스 안에서 겹치면 409 CONFLICT field "handle".
  * 비활성 멤버의 핸들도 그 사람 몫이라 겹침이다
  */
-export function assertHandleFree(db: DbOrTx, workspaceId: string, handle: string): void {
-  const person = db
+export async function assertHandleFree(db: DbOrTx, workspaceId: string, handle: string): Promise<void> {
+  const person = await db
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.workspaceId, workspaceId), eq(users.handle, handle)))
     .get();
-  const agent = db
+  const agent = await db
     .select({ id: agents.id })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle)))

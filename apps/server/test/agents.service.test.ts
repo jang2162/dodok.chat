@@ -107,7 +107,7 @@ describe("agents service", () => {
     expect(agentForRole(oc, undefined)).not.toHaveProperty("basePrompt");
     expect(agentForRole(oc, "admin").basePrompt).toBe("SECRET-PROMPT");
     const runner = (await createRunnerAgentForTest(db, { workspaceId, handle: "coder" })).agent;
-    const withPrompt = updateAgent(db, runner.id, { basePrompt: "지시" });
+    const withPrompt = await updateAgent(db, runner.id, { basePrompt: "지시" });
     expect(agentForRole(withPrompt, "member")).not.toHaveProperty("basePrompt");
     expect(agentForRole(withPrompt, "owner").basePrompt).toBe("지시");
   });
@@ -210,7 +210,7 @@ describe("agents service", () => {
     });
     await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin", gatewayId });
 
-    const updated = updateAgent(db, dev.id, { name: "Developer", enabled: false, basePrompt: null });
+    const updated = await updateAgent(db, dev.id, { name: "Developer", enabled: false, basePrompt: null });
     expect(updated).toMatchObject({ id: dev.id, name: "Developer", enabled: false, handle: "dev" });
     expect(updated.basePrompt).toBeUndefined();
     expect(updated.gateway).toEqual({ id: gatewayId, name: "사무실" });
@@ -218,11 +218,13 @@ describe("agents service", () => {
     expect(getAgent(db, dev.id)).toEqual(plain);
 
     // 자기 handle 로 다시 저장하는 건 충돌이 아니다
-    expect(updateAgent(db, dev.id, { handle: "dev" }).handle).toBe("dev");
-    expect(() => updateAgent(db, dev.id, { handle: "fin" })).toThrow(
+    expect((await updateAgent(db, dev.id, { handle: "dev" })).handle).toBe("dev");
+    await expect(async () => updateAgent(db, dev.id, { handle: "fin" })).rejects.toThrow(
       expect.objectContaining({ status: 409 }),
     );
-    expect(() => updateAgent(db, uuid(), { name: "x" })).toThrow(expect.objectContaining({ status: 404 }));
+    await expect(async () => updateAgent(db, uuid(), { name: "x" })).rejects.toThrow(
+      expect.objectContaining({ status: 404 }),
+    );
   });
 });
 
@@ -305,12 +307,12 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
   it("정의를 고치면 지시 리비전 +1 — 같은 정의·이름만은 그대로, 봇에 기본 지시·봇 아닌 에이전트에 정의는 VALIDATION [Review Focus 3]", async () => {
     const { db, workspaceId } = setup();
     const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
-    updateAgent(db, agent.id, { bot: { ...DEF } });
-    updateAgent(db, agent.id, { name: "새 이름" });
+    await updateAgent(db, agent.id, { bot: { ...DEF } });
+    await updateAgent(db, agent.id, { name: "새 이름" });
     expect(revision(db, agent.id)).toBe(0);
     for (const key of ["purpose", "watches", "does", "reports"] as const) {
       const before = revision(db, agent.id)!;
-      const changed = updateAgent(db, agent.id, { bot: { ...DEF, [key]: `${key} 바뀜` } });
+      const changed = await updateAgent(db, agent.id, { bot: { ...DEF, [key]: `${key} 바뀜` } });
       expect(changed.runnerAgent?.bot?.[key]).toBe(`${key} 바뀜`);
       expect(revision(db, agent.id)).toBe(before + 1);
     }
@@ -384,12 +386,12 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       const { db, workspaceId } = setup();
       const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
       const echoed = agent.runnerAgent!.bot!;
-      updateAgent(db, agent.id, { bot: echoed });
+      await updateAgent(db, agent.id, { bot: echoed });
       // 네 칸만 보낸 옛 클라이언트 저장 — MCP·자동 허용·내장 도구는 저장된 것 그대로
-      updateAgent(db, agent.id, { bot: { ...DEF } });
+      await updateAgent(db, agent.id, { bot: { ...DEF } });
       expect(stored(db, agent.id)).toEqual({ ...DEF, ...TOOLS });
       expect(revision(db, agent.id)).toBe(0);
-      updateAgent(db, agent.id, {
+      await updateAgent(db, agent.id, {
         bot: {
           ...echoed,
           mcpServers: { ...echoed.mcpServers, gh: { ...GH, headers: { Authorization: "Bearer NEW" } } },
@@ -407,12 +409,12 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       const { db, workspaceId } = setup();
       const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
       const echoed = agent.runnerAgent!.bot!;
-      updateAgent(db, agent.id, { bot: { ...echoed, mcpAutoAllow: { gh: { mode: "all" } } } });
+      await updateAgent(db, agent.id, { bot: { ...echoed, mcpAutoAllow: { gh: { mode: "all" } } } });
       expect(revision(db, agent.id)).toBe(1);
-      updateAgent(db, agent.id, { bot: { ...echoed, builtinTools: [] } });
+      await updateAgent(db, agent.id, { bot: { ...echoed, builtinTools: [] } });
       expect(revision(db, agent.id)).toBe(2);
       const { gh, lin } = echoed.mcpServers!;
-      updateAgent(db, agent.id, {
+      await updateAgent(db, agent.id, {
         bot: { ...echoed, mcpServers: { github: gh!, lin: lin! }, mcpAutoAllow: {} },
       });
       expect(revision(db, agent.id)).toBe(3);

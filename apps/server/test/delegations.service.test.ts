@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import type { Message, Run, RunStatus } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
@@ -138,7 +139,7 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
     return { m, runs };
   };
   /** 본 세션 아래 서브세션 하나 — 맡은 에이전트 target, 위임자 A */
-  const subsession = (target: string, title: string) =>
+  const subsession = async (target: string, title: string) =>
     insertSubsession(db, {
       id: uuid(),
       channelId: seed.channelId,
@@ -162,7 +163,7 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
     blocked: { agentId: string; reason: string }[] = [],
   ) => {
     const anchor = await say(from.agentId, from, `서브세션 ${targets.length}개로 맡김`);
-    const subs = targets.map((x) => subsession(x.agentId, x.title));
+    const subs = await mapAsync(targets, async (x) => subsession(x.agentId, x.title));
     await s.openSubsessionDelegation({
       anchor,
       sourceRun: from,
@@ -173,7 +174,7 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
   };
   /** 서브세션을 결과와 함께 닫고 위임에 알린다 */
   const closeSub = async (s: DelegationService, conversationId: string, resultText: string) => {
-    finalizeClose(db, conversationId, { resultText });
+    await finalizeClose(db, conversationId, { resultText });
     return s.onSubsessionClosed(conversationId);
   };
   return {

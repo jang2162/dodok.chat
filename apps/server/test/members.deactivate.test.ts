@@ -323,12 +323,12 @@ describe("멤버 비활성화·다시 활성화", () => {
         IssuedInvite.parse((await call(admin.token, "POST", "/api/v1/invites", { role: "member" })).json())
           .token;
       const claiming = await issue();
-      const claimingRow = findValidInvite(app.db, claiming, new Date());
+      const claimingRow = await findValidInvite(app.db, claiming, new Date());
       if (!claimingRow) throw new Error("invite not found");
       // acceptInvite 가 claimInvite 로 used_at 만 찍고 아직 사용자 생성을 못 끝낸 틈을 흉내 낸다
-      expect(claimInvite(app.db, claimingRow.id, new Date())).toBe(true);
+      expect(await claimInvite(app.db, claimingRow.id, new Date())).toBe(true);
       const done = await issue();
-      const doneRow = findValidInvite(app.db, done, new Date());
+      const doneRow = await findValidInvite(app.db, done, new Date());
       if (!doneRow) throw new Error("invite not found");
       const accepted = await open("/api/v1/invites/accept", {
         token: done,
@@ -345,7 +345,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         app.db.select().from(invites).where(eq(invites.id, claimingRow.id)).get()?.revokedAt,
       ).toBeInstanceOf(Date);
       expect(app.db.select().from(invites).where(eq(invites.id, doneRow.id)).get()?.revokedAt).toBeNull();
-      unclaimInvite(app.db, claimingRow.id);
+      await unclaimInvite(app.db, claimingRow.id);
       expect((await open("/api/v1/invites/lookup", { token: claiming })).statusCode).toBe(404);
     });
 
@@ -655,7 +655,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         clientMsgId: `c${++n}`,
       });
       const reset = await issueReset(ownerToken, member.id);
-      const resetRow = findValidInvite(app.db, reset, new Date());
+      const resetRow = await findValidInvite(app.db, reset, new Date());
       if (!resetRow) throw new Error("reset link not found");
 
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);

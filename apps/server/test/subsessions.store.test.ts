@@ -46,7 +46,11 @@ function setup() {
   const web = addAgent("web");
   const api = addAgent("api");
   /** 부모 대화 아래 서브세션 하나 — 맡은 에이전트 target, 위임자는 seed 의 guideline */
-  const open = (parentConversationId: string, target: string, opts: { depth?: number; s?: number } = {}) =>
+  const open = async (
+    parentConversationId: string,
+    target: string,
+    opts: { depth?: number; s?: number } = {},
+  ) =>
     insertSubsession(db, {
       id: uuid(),
       channelId: seed.channelId,
@@ -77,9 +81,9 @@ function setup() {
 }
 
 describe("subsessions store", () => {
-  it("insertSubsession — 대화 행과 참여 에이전트, 대화는 subsession 칸을 싣는다", () => {
+  it("insertSubsession — 대화 행과 참여 에이전트, 대화는 subsession 칸을 싣는다", async () => {
     const s = setup();
-    const child = s.open(s.conversationId, s.web);
+    const child = await s.open(s.conversationId, s.web);
     expect(child.createdBy).toEqual({ type: "agent", id: s.agentId });
     expect(child.channelId).toBe(s.channelId);
     expect(child.subsession).toMatchObject({
@@ -89,72 +93,76 @@ describe("subsessions store", () => {
       state: "open",
     });
     expect(child.subsession?.agentIds.sort()).toEqual([s.web, s.agentId].sort());
-    expect(subsessionAgentIds(s.db, child.id).sort()).toEqual([s.web, s.agentId].sort());
-    expect(delegatorOf(s.db, child.id)).toBe(s.agentId);
+    expect((await subsessionAgentIds(s.db, child.id)).sort()).toEqual([s.web, s.agentId].sort());
+    expect(await delegatorOf(s.db, child.id)).toBe(s.agentId);
     // 최상위 세션에는 subsession 이 없다
     expect(getConversation(s.db, s.conversationId)?.subsession).toBeUndefined();
   });
 
-  it("rowToConversation 은 행만으로 상태를 낸다 — 참여자·확인 필요는 hydrateSubsessions 가 채운다", () => {
+  it("rowToConversation 은 행만으로 상태를 낸다 — 참여자·확인 필요는 hydrateSubsessions 가 채운다", async () => {
     const s = setup();
-    const child = s.open(s.conversationId, s.web);
+    const child = await s.open(s.conversationId, s.web);
     const plain = getConversation(s.db, child.id);
     expect(plain?.subsession?.state).toBe("open");
     expect(plain?.subsession?.agentIds).toEqual([]);
-    const [hydrated] = hydrateSubsessions(s.db, [plain!]);
+    const [hydrated] = await hydrateSubsessions(s.db, [plain!]);
     expect(hydrated?.subsession?.state).toBe("needs_attention");
     expect(hydrated?.subsession?.agentIds.sort()).toEqual([s.web, s.agentId].sort());
   });
 
-  it("childrenOf·descendantsOf — 자식 둘, 손자까지 깊이 우선. openOnly 는 닫힌 것을 뺀다", () => {
+  it("childrenOf·descendantsOf — 자식 둘, 손자까지 깊이 우선. openOnly 는 닫힌 것을 뺀다", async () => {
     const s = setup();
-    const a = s.open(s.conversationId, s.web, { s: 1 });
-    const b = s.open(s.conversationId, s.api, { s: 2 });
-    const grandchild = s.open(a.id, s.api, { depth: 2, s: 3 });
-    expect(childrenOf(s.db, s.conversationId).map((c) => c.id)).toEqual([a.id, b.id]);
-    expect(descendantsOf(s.db, s.conversationId).map((c) => c.id)).toEqual([a.id, grandchild.id, b.id]);
-    expect(descendantsOf(s.db, grandchild.id)).toEqual([]);
-    expect(finalizeClose(s.db, b.id, { resultText: "끝" })).toBe(true);
-    expect(childrenOf(s.db, s.conversationId, { openOnly: true }).map((c) => c.id)).toEqual([a.id]);
-    expect(childrenOf(s.db, s.conversationId).map((c) => c.id)).toEqual([a.id, b.id]);
+    const a = await s.open(s.conversationId, s.web, { s: 1 });
+    const b = await s.open(s.conversationId, s.api, { s: 2 });
+    const grandchild = await s.open(a.id, s.api, { depth: 2, s: 3 });
+    expect((await childrenOf(s.db, s.conversationId)).map((c) => c.id)).toEqual([a.id, b.id]);
+    expect((await descendantsOf(s.db, s.conversationId)).map((c) => c.id)).toEqual([
+      a.id,
+      grandchild.id,
+      b.id,
+    ]);
+    expect(await descendantsOf(s.db, grandchild.id)).toEqual([]);
+    expect(await finalizeClose(s.db, b.id, { resultText: "끝" })).toBe(true);
+    expect((await childrenOf(s.db, s.conversationId, { openOnly: true })).map((c) => c.id)).toEqual([a.id]);
+    expect((await childrenOf(s.db, s.conversationId)).map((c) => c.id)).toEqual([a.id, b.id]);
   });
 
-  it("subsessionStateOf — 런 없음 needs_attention · queued 런 open · 예약 closing · 닫힘 closed", () => {
+  it("subsessionStateOf — 런 없음 needs_attention · queued 런 open · 예약 closing · 닫힘 closed", async () => {
     const s = setup();
-    const child = s.open(s.conversationId, s.web);
-    const state = () => subsessionStateOf(s.db, getConversation(s.db, child.id)!);
-    expect(state()).toBe("needs_attention");
+    const child = await s.open(s.conversationId, s.web);
+    const state = async () => subsessionStateOf(s.db, getConversation(s.db, child.id)!);
+    expect(await state()).toBe("needs_attention");
     const r = s.run(child.id, s.web);
-    expect(state()).toBe("open");
+    expect(await state()).toBe("open");
     updateRun(s.db, r.id, { status: "streaming" });
-    expect(state()).toBe("open");
+    expect(await state()).toBe("open");
     updateRun(s.db, r.id, { status: "done" });
-    expect(state()).toBe("needs_attention");
+    expect(await state()).toBe("needs_attention");
     // 다른 대화(부모)의 런은 세지 않는다
     s.run(s.conversationId, s.agentId);
-    expect(state()).toBe("needs_attention");
-    reserveClose(s.db, child.id, { runId: r.id, resultText: "결과" });
-    expect(state()).toBe("closing");
+    expect(await state()).toBe("needs_attention");
+    await reserveClose(s.db, child.id, { runId: r.id, resultText: "결과" });
+    expect(await state()).toBe("closing");
     expect(getConversation(s.db, child.id)?.subsession?.state).toBe("closing");
-    expect(finalizeClose(s.db, child.id, {})).toBe(true);
-    expect(state()).toBe("closed");
+    expect(await finalizeClose(s.db, child.id, {})).toBe(true);
+    expect(await state()).toBe("closed");
     const closed = getConversation(s.db, child.id)!;
     expect(closed.subsession).toMatchObject({ state: "closed", resultText: "결과" });
     expect(closed.closedAt).toBeDefined();
   });
 
-  it("hydrateSubsessions 는 상태 넷을 한 번에 채우고 최상위 대화는 그대로 둔다", () => {
+  it("hydrateSubsessions 는 상태 넷을 한 번에 채우고 최상위 대화는 그대로 둔다", async () => {
     const s = setup();
-    const attention = s.open(s.conversationId, s.web, { s: 1 });
-    const running = s.open(s.conversationId, s.api, { s: 2 });
-    const closing = s.open(s.conversationId, s.web, { s: 3 });
-    const closed = s.open(s.conversationId, s.api, { s: 4 });
+    const attention = await s.open(s.conversationId, s.web, { s: 1 });
+    const running = await s.open(s.conversationId, s.api, { s: 2 });
+    const closing = await s.open(s.conversationId, s.web, { s: 3 });
+    const closed = await s.open(s.conversationId, s.api, { s: 4 });
     s.run(running.id, s.api);
     const r = s.run(closing.id, s.web);
-    reserveClose(s.db, closing.id, { runId: r.id, resultText: "곧" });
-    finalizeClose(s.db, closed.id, { byUserId: s.userId });
+    await reserveClose(s.db, closing.id, { runId: r.id, resultText: "곧" });
+    await finalizeClose(s.db, closed.id, { byUserId: s.userId });
     const ids = [s.conversationId, attention.id, running.id, closing.id, closed.id];
-    const out = hydrateSubsessions(
+    const out = await hydrateSubsessions(
       s.db,
       ids.map((id) => getConversation(s.db, id)!),
     );
@@ -166,14 +174,14 @@ describe("subsessions store", () => {
       "closed",
     ]);
     expect(out[4]?.closedBy).toBe(s.userId);
-    expect(hydrateSubsessions(s.db, [])).toEqual([]);
+    expect(await hydrateSubsessions(s.db, [])).toEqual([]);
   });
 
-  it("hydrateSubsessions — 에이전트가 연 서브세션에 위임자 런을 시킨 사람(requestedBy), 사람이 연 것·위임 없는 것엔 없다", () => {
+  it("hydrateSubsessions — 에이전트가 연 서브세션에 위임자 런을 시킨 사람(requestedBy), 사람이 연 것·위임 없는 것엔 없다", async () => {
     const s = setup();
-    const byAgent = s.open(s.conversationId, s.web, { s: 1 });
-    const noDelegation = s.open(s.conversationId, s.api, { s: 2 });
-    const byPerson = insertSubsession(s.db, {
+    const byAgent = await s.open(s.conversationId, s.web, { s: 1 });
+    const noDelegation = await s.open(s.conversationId, s.api, { s: 2 });
+    const byPerson = await insertSubsession(s.db, {
       id: uuid(),
       channelId: s.channelId,
       parentConversationId: s.conversationId,
@@ -210,29 +218,29 @@ describe("subsessions store", () => {
       },
       [{ position: 0, agentId: s.web, runId: null, subsessionId: byAgent.id, blockedReason: null }],
     );
-    const out = hydrateSubsessions(
+    const out = await hydrateSubsessions(
       s.db,
       [s.conversationId, byAgent.id, noDelegation.id, byPerson.id].map((id) => getConversation(s.db, id)!),
     );
     expect(out.map((c) => c.subsession?.requestedBy)).toEqual([undefined, [s.userId], undefined, undefined]);
   });
 
-  it("finalizeClose 두 번째는 false — 결과를 주면 예약 때 결과를 갈아 끼운다", () => {
+  it("finalizeClose 두 번째는 false — 결과를 주면 예약 때 결과를 갈아 끼운다", async () => {
     const s = setup();
-    const child = s.open(s.conversationId, s.web);
-    reserveClose(s.db, child.id, { runId: uuid(), resultText: "예약 결과" });
-    expect(pendingCloses(s.db)).toEqual([{ conversationId: child.id, runId: expect.any(String) }]);
-    expect(finalizeClose(s.db, child.id, { resultText: "사람 결과", byUserId: s.userId })).toBe(true);
-    expect(finalizeClose(s.db, child.id, { resultText: "또" })).toBe(false);
+    const child = await s.open(s.conversationId, s.web);
+    await reserveClose(s.db, child.id, { runId: uuid(), resultText: "예약 결과" });
+    expect(await pendingCloses(s.db)).toEqual([{ conversationId: child.id, runId: expect.any(String) }]);
+    expect(await finalizeClose(s.db, child.id, { resultText: "사람 결과", byUserId: s.userId })).toBe(true);
+    expect(await finalizeClose(s.db, child.id, { resultText: "또" })).toBe(false);
     expect(getConversation(s.db, child.id)?.subsession?.resultText).toBe("사람 결과");
-    expect(pendingCloses(s.db)).toEqual([]);
-    const row = s.db.select().from(conversations).where(eq(conversations.id, child.id)).get();
+    expect(await pendingCloses(s.db)).toEqual([]);
+    const row = await s.db.select().from(conversations).where(eq(conversations.id, child.id)).get();
     expect(row?.closePendingRunId).toBeNull();
   });
 
-  it("delegation_members — runId·subsessionId·blockedReason 가운데 정확히 하나", () => {
+  it("delegation_members — runId·subsessionId·blockedReason 가운데 정확히 하나", async () => {
     const s = setup();
-    const child = s.open(s.conversationId, s.web);
+    const child = await s.open(s.conversationId, s.web);
     const base = {
       channelId: s.channelId,
       conversationId: s.conversationId,

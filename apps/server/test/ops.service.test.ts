@@ -28,7 +28,7 @@ let emitted: Array<BusEvents["ops.event"]>;
 let lines: Array<Record<string, unknown>>;
 let ops: OpsService;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = newTestDb();
   ws = seedWorkspace(db).workspaceId;
   clock = T0;
@@ -37,7 +37,7 @@ beforeEach(() => {
   bus.on("ops.event", (p) => void emitted.push(p));
   const captured = captureLogger();
   lines = captured.lines;
-  ops = createOpsService({ db, bus, logger: captured.logger, workspaceId: ws, now: () => clock });
+  ops = await createOpsService({ db, bus, logger: captured.logger, workspaceId: ws, now: () => clock });
 });
 
 const opsLines = () => lines.filter((l) => l.msg === "ops event");
@@ -92,7 +92,13 @@ describe("OpsService.record", () => {
       throw new Error("fanout boom");
     });
     const captured = captureLogger();
-    const svc = createOpsService({ db, bus, logger: captured.logger, workspaceId: ws, now: () => clock });
+    const svc = await createOpsService({
+      db,
+      bus,
+      logger: captured.logger,
+      workspaceId: ws,
+      now: () => clock,
+    });
     expect(await svc.record({ kind: "run_failed", key: "agent:a", severity: "warn" })).not.toBeNull();
     expect(captured.lines).toContainEqual(
       expect.objectContaining({ level: 50, msg: "ops event emit failed" }),
@@ -313,32 +319,32 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
   });
 
   it("unacked 캐시는 부팅(서비스 생성) 때 한 번 센 값에서 시작하고, 새 줄·ack·sweep 뒤 DB 와 같다", async () => {
-    recordEvent(db, ws, { kind: "run_failed", key: "old", severity: "warn" }, T0); // 서비스 밖에서 먼저 있던 줄
+    await recordEvent(db, ws, { kind: "run_failed", key: "old", severity: "warn" }, T0); // 서비스 밖에서 먼저 있던 줄
     const bus = new ServerBus();
-    const svc = createOpsService({
+    const svc = await createOpsService({
       db,
       bus,
       logger: captureLogger().logger,
       workspaceId: ws,
       now: () => clock,
     });
-    const same = () => expect(svc.unacked()).toEqual(unackedCounts(db, ws));
-    expect(svc.unacked()).toEqual({ warn: 1, error: 0 });
+    const same = async () => expect(await svc.unacked()).toEqual(await unackedCounts(db, ws));
+    expect(await svc.unacked()).toEqual({ warn: 1, error: 0 });
 
     await svc.record({ kind: "crash_exception", key: "process", severity: "error" });
-    same();
+    await same();
     await svc.record({ kind: "crash_exception", key: "process", severity: "error" }); // 묶임 — 수는 그대로
-    same();
+    await same();
     clock = new Date(T0.getTime() + MIN);
     await svc.ack(new Date(T0.getTime()));
-    expect(svc.unacked()).toEqual({ warn: 0, error: 0 });
-    same();
+    expect(await svc.unacked()).toEqual({ warn: 0, error: 0 });
+    await same();
     clock = new Date(T0.getTime() + 2 * MIN);
     await svc.record({ kind: "run_failed", key: "new", severity: "warn" });
-    same();
-    svc.sweep(new Date(T0.getTime() + 2 * MIN + 30 * 24 * 60 * MIN + 1));
-    expect(svc.unacked()).toEqual({ warn: 0, error: 0 });
-    same();
+    await same();
+    await svc.sweep(new Date(T0.getTime() + 2 * MIN + 30 * 24 * 60 * MIN + 1));
+    expect(await svc.unacked()).toEqual({ warn: 0, error: 0 });
+    await same();
     await svc.close();
   });
 });
@@ -380,7 +386,7 @@ describe("OpsService.ack·list·unacked·sweep", () => {
     expect(emitted).toHaveLength(2);
     expect(emitted.every((p) => p.event.ackedAt === clock.toISOString())).toBe(true);
     expect(emitted.at(-1)?.unacked).toEqual({ warn: 0, error: 0 });
-    expect(ops.unacked()).toEqual({ warn: 0, error: 0 });
+    expect(await ops.unacked()).toEqual({ warn: 0, error: 0 });
   });
 
   it("ack(upTo) 는 그 시각 뒤에 마지막으로 난 줄을 남긴다", async () => {
@@ -388,20 +394,20 @@ describe("OpsService.ack·list·unacked·sweep", () => {
     clock = new Date(T0.getTime() + 2 * MIN);
     await ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" });
     expect(await ops.ack(new Date(T0.getTime() + MIN))).toBe(1);
-    expect(ops.unacked()).toEqual({ warn: 1, error: 0 });
+    expect(await ops.unacked()).toEqual({ warn: 1, error: 0 });
   });
 
   it("list 는 store 규칙 그대로(기본 50, 커서)", async () => {
     for (let i = 0; i < 51; i++) await ops.record({ kind: "ratelimit", key: `k${i}`, severity: "info" });
-    const first = ops.list({});
+    const first = await ops.list({});
     expect(first.events).toHaveLength(50);
-    expect(ops.list({ cursor: first.nextCursor as string }).events).toHaveLength(1);
+    expect((await ops.list({ cursor: first.nextCursor as string })).events).toHaveLength(1);
   });
 
   it("sweep 는 30일 지난 줄을 지운 수를 돌려준다", async () => {
     await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
-    expect(ops.sweep(new Date(T0.getTime() + 30 * 24 * 60 * MIN))).toBe(0);
-    expect(ops.sweep(new Date(T0.getTime() + 30 * 24 * 60 * MIN + 1))).toBe(1);
+    expect(await ops.sweep(new Date(T0.getTime() + 30 * 24 * 60 * MIN))).toBe(0);
+    expect(await ops.sweep(new Date(T0.getTime() + 30 * 24 * 60 * MIN + 1))).toBe(1);
   });
 });
 
@@ -412,20 +418,20 @@ describe("운영 설정(ops_json)", () => {
   const storedRaw = () =>
     JSON.parse(db.select({ opsJson: workspaces.opsJson }).from(workspaces).get()?.opsJson ?? "");
 
-  it("키가 없으면 dailyRunLimit 300·timeZone Asia/Seoul", () => {
+  it("키가 없으면 dailyRunLimit 300·timeZone Asia/Seoul", async () => {
     expect(OPS_DEFAULT_DAILY_RUN_LIMIT).toBe(300);
     expect(OPS_DEFAULT_TIME_ZONE).toBe("Asia/Seoul");
-    expect(getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
   });
 
-  it("null 은 무제한, 숫자는 그대로 — 모르는 키는 설정에 싣지 않는다", () => {
+  it("null 은 무제한, 숫자는 그대로 — 모르는 키는 설정에 싣지 않는다", async () => {
     setRaw(JSON.stringify({ dailyRunLimit: null, future: "x" }));
-    expect(getOpsSettings(db, ws)).toEqual({ dailyRunLimit: null, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: null, timeZone: SEOUL });
     setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "America/New_York" }));
-    expect(getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 20, timeZone: "America/New_York" });
+    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 20, timeZone: "America/New_York" });
   });
 
-  it("망가진 값(JSON 아님·범위 밖·배열·문자열 아닌 시간대)이면 {} 로 보고 warn", () => {
+  it("망가진 값(JSON 아님·범위 밖·배열·문자열 아닌 시간대)이면 {} 로 보고 warn", async () => {
     const { logger, lines: warnLines } = captureLogger();
     for (const raw of [
       "{nope",
@@ -434,71 +440,79 @@ describe("운영 설정(ops_json)", () => {
       JSON.stringify({ timeZone: 9 }),
     ]) {
       setRaw(raw);
-      expect(getOpsSettings(db, ws, logger)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+      expect(await getOpsSettings(db, ws, logger)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
     }
     expect(warnLines.filter((l) => l.level === 40 && l.msg === "ops settings unreadable")).toHaveLength(4);
   });
 
-  it("patch 는 준 키만 바꾸고 다른 키(모르는 키 포함)는 남긴다", () => {
+  it("patch 는 준 키만 바꾸고 다른 키(모르는 키 포함)는 남긴다", async () => {
     setRaw(JSON.stringify({ future: 1 }));
-    expect(patchOpsSettings(db, ws, { dailyRunLimit: null })).toEqual({
+    expect(await patchOpsSettings(db, ws, { dailyRunLimit: null })).toEqual({
       dailyRunLimit: null,
       timeZone: SEOUL,
     });
-    expect(patchOpsSettings(db, ws, { dailyRunLimit: 50 }).dailyRunLimit).toBe(50);
+    expect((await patchOpsSettings(db, ws, { dailyRunLimit: 50 })).dailyRunLimit).toBe(50);
     expect(storedRaw()).toEqual({ dailyRunLimit: 50, future: 1 });
-    expect(patchOpsSettings(db, ws, { timeZone: "America/New_York" })).toEqual({
+    expect(await patchOpsSettings(db, ws, { timeZone: "America/New_York" })).toEqual({
       dailyRunLimit: 50,
       timeZone: "America/New_York",
     });
     expect(storedRaw()).toEqual({ dailyRunLimit: 50, future: 1, timeZone: "America/New_York" });
   });
 
-  it("patch 가 범위 밖이면 VALIDATION 으로 던지고 저장하지 않는다", () => {
-    expect(() => patchOpsSettings(db, ws, { dailyRunLimit: 0 })).toThrow(
+  it("patch 가 범위 밖이면 VALIDATION 으로 던지고 저장하지 않는다", async () => {
+    await expect(async () => patchOpsSettings(db, ws, { dailyRunLimit: 0 })).rejects.toThrow(
       expect.objectContaining({ status: 400 }),
     );
-    expect(() => patchOpsSettings(db, ws, { dailyRunLimit: 10_001 })).toThrow(
+    await expect(async () => patchOpsSettings(db, ws, { dailyRunLimit: 10_001 })).rejects.toThrow(
       expect.objectContaining({ status: 400 }),
     );
-    expect(getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
   });
 
-  it("없는 시간대 이름이면 VALIDATION 으로 던지고 같이 준 한도도 저장하지 않는다", () => {
-    expect(() => patchOpsSettings(db, ws, { dailyRunLimit: 9, timeZone: "Mars/Base" })).toThrow(
+  it("없는 시간대 이름이면 VALIDATION 으로 던지고 같이 준 한도도 저장하지 않는다", async () => {
+    await expect(async () =>
+      patchOpsSettings(db, ws, { dailyRunLimit: 9, timeZone: "Mars/Base" }),
+    ).rejects.toThrow(
       expect.objectContaining({ status: 400, body: expect.objectContaining({ code: "VALIDATION" }) }),
     );
-    expect(getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
   });
 
-  it("저장된 시간대가 Intl 이 모르는 이름이면 시간대만 기본값으로 읽고 warn — 한도는 그대로", () => {
+  it("저장된 시간대가 Intl 이 모르는 이름이면 시간대만 기본값으로 읽고 warn — 한도는 그대로", async () => {
     const { logger, lines } = captureLogger();
     setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "Mars/Base" }));
-    expect(getOpsSettings(db, ws, logger)).toEqual({ dailyRunLimit: 20, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws, logger)).toEqual({ dailyRunLimit: 20, timeZone: SEOUL });
     expect(lines.filter((l) => l.level === 40 && l.msg === "ops settings time zone unknown")).toHaveLength(1);
     // logger 없이 읽어도 던지지 않는다 — 스케줄러가 매 틱 읽는다
-    expect(getOpsSettings(db, ws).timeZone).toBe(SEOUL);
+    expect((await getOpsSettings(db, ws)).timeZone).toBe(SEOUL);
     // 고정 오프셋도 모르는 이름과 같다(IANA 이름만)
     setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "+09:00" }));
-    expect(getOpsSettings(db, ws).timeZone).toBe(SEOUL);
+    expect((await getOpsSettings(db, ws)).timeZone).toBe(SEOUL);
   });
 
-  it("저장된 시간대를 모를 때 한도만 patch 하면 읽기와 같은 폴백으로 돌려주고, 저장된 이름은 그대로 둔다", () => {
+  it("저장된 시간대를 모를 때 한도만 patch 하면 읽기와 같은 폴백으로 돌려주고, 저장된 이름은 그대로 둔다", async () => {
     setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "Mars/Base" }));
-    expect(patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({ dailyRunLimit: 7, timeZone: SEOUL });
+    expect(await patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({
+      dailyRunLimit: 7,
+      timeZone: SEOUL,
+    });
     expect(storedRaw()).toEqual({ dailyRunLimit: 7, timeZone: "Mars/Base" });
   });
 
-  it("patch 는 시간대를 Intl 의 정규형으로 저장한다 — 대소문자·옛 이름", () => {
-    expect(patchOpsSettings(db, ws, { timeZone: "asia/seoul" }).timeZone).toBe("Asia/Seoul");
+  it("patch 는 시간대를 Intl 의 정규형으로 저장한다 — 대소문자·옛 이름", async () => {
+    expect((await patchOpsSettings(db, ws, { timeZone: "asia/seoul" })).timeZone).toBe("Asia/Seoul");
     expect(storedRaw().timeZone).toBe("Asia/Seoul");
-    expect(patchOpsSettings(db, ws, { timeZone: "US/Eastern" }).timeZone).toBe("America/New_York");
-    expect(getOpsSettings(db, ws).timeZone).toBe("America/New_York");
+    expect((await patchOpsSettings(db, ws, { timeZone: "US/Eastern" })).timeZone).toBe("America/New_York");
+    expect((await getOpsSettings(db, ws)).timeZone).toBe("America/New_York");
   });
 
-  it("망가진 값 위에 patch 하면 {} 에서 시작한다", () => {
+  it("망가진 값 위에 patch 하면 {} 에서 시작한다", async () => {
     setRaw("{nope");
-    expect(patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({ dailyRunLimit: 7, timeZone: SEOUL });
+    expect(await patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({
+      dailyRunLimit: 7,
+      timeZone: SEOUL,
+    });
   });
 });
 

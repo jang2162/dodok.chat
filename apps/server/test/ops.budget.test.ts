@@ -48,7 +48,7 @@ beforeEach(async () => {
   created = [];
   bus.on("message.created", (p) => void created.push(p.message));
   const logger = pino({ level: "silent" });
-  const ops = createOpsService({ db, bus, logger, workspaceId, now: () => clock });
+  const ops = await createOpsService({ db, bus, logger, workspaceId, now: () => clock });
   // 오케스트레이터 대역 — 관문의 now 로 런 행만 남긴다
   const enqueue: Orchestrator["enqueueRun"] = async (plan) =>
     insertRun(db, { ...plan, sessionKey: `k:${plan.agentId}`, createdAt: clock });
@@ -127,7 +127,7 @@ describe("RunGate", () => {
   });
 
   it("워크스페이스 설정이 null 이면 1000개여도 통과", async () => {
-    patchOpsSettings(db, workspaceId, { dailyRunLimit: null });
+    await patchOpsSettings(db, workspaceId, { dailyRunLimit: null });
     const c = channel();
     fill(c.id, 1000);
     expect(await gate.check(channelConversation(db, c.id))).toBeNull();
@@ -135,14 +135,14 @@ describe("RunGate", () => {
   });
 
   it("워크스페이스·채널 둘 다 넘으면 workspace 로 막는다", async () => {
-    patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
+    await patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
     const c = channel({ dailyRunLimit: 2 });
     fill(c.id, 3);
     expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
   });
 
   it("같은 날 두 번 막히면 시스템 메시지는 scope 마다 1개, 사건은 1줄 count 2", async () => {
-    patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
+    await patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
     const c = channel({ dailyRunLimit: 2 });
     fill(c.id, 2);
     expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
@@ -171,7 +171,7 @@ describe("RunGate", () => {
   });
 
   it("23:59:59 에 막히면 다음 날 00:00:00 에 통과하고, 그날 첫 막힘에 메시지가 다시 생긴다", async () => {
-    patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
     const c = channel();
     clock = DAY(23, 59, 59);
     fill(c.id, 1);
@@ -210,7 +210,7 @@ describe("RunGate", () => {
   });
 
   it("채널마다 오늘 메시지를 따로 남긴다(워크스페이스 한도)", async () => {
-    patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
     const a = channel();
     const b = channel();
     fill(a.id, 1);
@@ -286,7 +286,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
   it("새 런을 세우지 않고 트리거 글마다 한 번 알린다 — 다른 대화는 그대로", async () => {
     const c = channel();
     const parent = channelConversation(db, c.id);
-    const sub = insertSubsession(db, {
+    const sub = await insertSubsession(db, {
       id: uuid(),
       channelId: c.id,
       parentConversationId: parent,
@@ -300,7 +300,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     });
     const inSub = { ...plan(c.id), conversationId: sub.id };
     expect(await gate.enqueue(inSub, {})).not.toBeNull();
-    reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
+    await reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
     const message = await createUserMessage(db, new ServerBus(), {
       conversationId: sub.id,
       authorId: userId,
@@ -318,7 +318,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
   it("닫히면 그 서브세션의 「한 번 알림」 표를 비운다 — 다시 열어 다시 예약하면 같은 트리거에도 다시 알린다", async () => {
     const c = channel();
     const parent = channelConversation(db, c.id);
-    const sub = insertSubsession(db, {
+    const sub = await insertSubsession(db, {
       id: uuid(),
       channelId: c.id,
       parentConversationId: parent,
@@ -338,15 +338,15 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
       clientMsgId: "closing-2",
     });
     const notices = () => created.filter((m) => m.bodyMd === CLOSING_NOTICE).length;
-    reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
+    await reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
     await gate.enqueue(inSub, { message });
     await gate.enqueue(inSub, { message });
     expect(notices()).toBe(1);
     // 닫혔다 — 닫는 쪽이 conversation.updated 를 낸다
-    finalizeClose(db, sub.id, {});
+    await finalizeClose(db, sub.id, {});
     await bus.emit("conversation.updated", { conversation: getConversation(db, sub.id) as Conversation });
     db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, sub.id)).run();
-    reserveClose(db, sub.id, { runId: uuid(), resultText: "다시" });
+    await reserveClose(db, sub.id, { runId: uuid(), resultText: "다시" });
     await gate.enqueue(inSub, { message });
     expect(notices()).toBe(2);
   });

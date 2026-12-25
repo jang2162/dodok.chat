@@ -103,7 +103,7 @@ export async function patchAgentAndNotify(
   workspaceId: string,
 ): Promise<Agent> {
   if (!getAgent(ctx.db, id, workspaceId)) throw apiError("NOT_FOUND", "agent not found");
-  const agent = updateAgent(ctx.db, id, patch);
+  const agent = await updateAgent(ctx.db, id, patch);
   await changed(ctx);
   return agent;
 }
@@ -120,7 +120,7 @@ export async function setAgentAvatarAndNotify(
 ): Promise<{ agent: Agent; previous: string | null }> {
   const current = getAgent(ctx.db, id, workspaceId);
   if (!current) throw apiError("NOT_FOUND", "agent not found");
-  const agent = updateAgent(ctx.db, id, { avatarUrl });
+  const agent = await updateAgent(ctx.db, id, { avatarUrl });
   await ctx.bus.emit("agents.changed", {});
   return { agent, previous: current.avatarUrl ?? null };
 }

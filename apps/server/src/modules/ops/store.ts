@@ -1,7 +1,7 @@
 import { OpsEvent, type OpsEventKind, type OpsSeverity, type OpsUnacked } from "@dodok/shared";
 import { and, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { opsEvents } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import type { OpsRecordInput } from "./service";
@@ -61,8 +61,13 @@ function assertStorable(key: string, detail: unknown): void {
 /** 기록이 줄을 어떻게 바꿨나 — created·raised 는 unacked 수가 바뀔 수 있고, grouped 는 count·last_at·detail 만 바뀐다 */
 export type OpsRecordChange = "created" | "raised" | "grouped";
 
-export function recordEvent(db: DbOrTx, workspaceId: string, input: OpsRecordInput, now: Date): OpsEvent {
-  return recordEventChange(db, workspaceId, input, now).event;
+export async function recordEvent(
+  db: Db,
+  workspaceId: string,
+  input: OpsRecordInput,
+  now: Date,
+): Promise<OpsEvent> {
+  return (await recordEventChange(db, workspaceId, input, now)).event;
 }
 
 /**
@@ -70,15 +75,15 @@ export function recordEvent(db: DbOrTx, workspaceId: string, input: OpsRecordInp
  * severity 는 더 높은 쪽을 남긴다. 없으면 새 줄. 끊김 사건은 확인 여부와 상관없이 닫히기 전까지 같은 줄이다.
  * 병합한 key·detail 이 모양을 어기면 아무것도 쓰지 않고 OpsShapeError 를 던진다
  */
-export function recordEventChange(
-  db: DbOrTx,
+export async function recordEventChange(
+  db: Db,
   workspaceId: string,
   input: OpsRecordInput,
   now: Date,
-): { event: OpsEvent; change: OpsRecordChange } {
+): Promise<{ event: OpsEvent; change: OpsRecordChange }> {
   const detail = input.detail ?? {};
   assertStorable(input.key, detail);
-  return db.transaction((tx) => {
+  return db.tx(async (tx) => {
     const same = and(
       eq(opsEvents.workspaceId, workspaceId),
       eq(opsEvents.kind, input.kind),
@@ -91,12 +96,18 @@ export function recordEventChange(
           isNull(opsEvents.ackedAt),
           gte(opsEvents.lastAt, new Date(now.getTime() - OPS_GROUP_WINDOW_MS)),
         );
-    const found = tx.select().from(opsEvents).where(open).orderBy(desc(opsEvents.lastAt)).limit(1).get();
+    const found = await tx
+      .select()
+      .from(opsEvents)
+      .where(open)
+      .orderBy(desc(opsEvents.lastAt))
+      .limit(1)
+      .get();
     if (found) {
       const raised = SEVERITY_RANK[input.severity] > SEVERITY_RANK[found.severity];
       const merged = { ...found.detail, ...detail };
       assertStorable(input.key, merged);
-      const updated = tx
+      const updated = await tx
         .update(opsEvents)
         .set({
           count: sql`${opsEvents.count} + 1`,
@@ -109,7 +120,7 @@ export function recordEventChange(
         .get();
       return { event: toOpsEvent(updated), change: raised ? "raised" : "grouped" };
     }
-    const inserted = tx
+    const inserted = await tx
       .insert(opsEvents)
       .values({
         id: uuidv7(),
@@ -133,15 +144,15 @@ export function recordEventChange(
  * 줄은 끊긴 지 임계만큼 지나서 열리므로 임계를 더해야 실제로 끊긴 시간이다. 열린 줄이 없으면 null.
  * 병합한 detail 이 모양을 어기면 닫지 않고 OpsShapeError
  */
-export function resolveEvent(
-  db: DbOrTx,
+export async function resolveEvent(
+  db: Db,
   workspaceId: string,
   kind: "gateway_down" | "plugin_down",
   key: string,
   at: Date,
-): OpsEvent | null {
-  return db.transaction((tx) => {
-    const found = tx
+): Promise<OpsEvent | null> {
+  return db.tx(async (tx) => {
+    const found = await tx
       .select()
       .from(opsEvents)
       .where(
@@ -159,7 +170,7 @@ export function resolveEvent(
     const threshold = typeof found.detail.thresholdMs === "number" ? found.detail.thresholdMs : 0;
     const detail = { ...found.detail, downMs: at.getTime() - found.firstAt.getTime() + threshold };
     assertStorable(found.key, detail);
-    const updated = tx
+    const updated = await tx
       .update(opsEvents)
       .set({ resolvedAt: at, lastAt: at, detail })
       .where(eq(opsEvents.id, found.id))
@@ -170,21 +181,22 @@ export function resolveEvent(
 }
 
 /** last_at 이 upTo 이하인 확인 안 한 줄을 at 에 확인 처리하고 그 줄들을 돌려준다 */
-export function ackEvents(db: DbOrTx, workspaceId: string, upTo: Date, at: Date): OpsEvent[] {
-  return db
-    .update(opsEvents)
-    .set({ ackedAt: at })
-    .where(
-      and(eq(opsEvents.workspaceId, workspaceId), isNull(opsEvents.ackedAt), lte(opsEvents.lastAt, upTo)),
-    )
-    .returning()
-    .all()
-    .map(toOpsEvent);
+export async function ackEvents(db: DbOrTx, workspaceId: string, upTo: Date, at: Date): Promise<OpsEvent[]> {
+  return (
+    await db
+      .update(opsEvents)
+      .set({ ackedAt: at })
+      .where(
+        and(eq(opsEvents.workspaceId, workspaceId), isNull(opsEvents.ackedAt), lte(opsEvents.lastAt, upTo)),
+      )
+      .returning()
+      .all()
+  ).map(toOpsEvent);
 }
 
 /** 확인 안 한 warn·error 줄 수(count 합이 아니라 줄 수). info 는 세지 않는다 */
-export function unackedCounts(db: DbOrTx, workspaceId: string): OpsUnacked {
-  const counts = db
+export async function unackedCounts(db: DbOrTx, workspaceId: string): Promise<OpsUnacked> {
+  const counts = await db
     .select({ severity: opsEvents.severity, n: sql<number>`count(*)` })
     .from(opsEvents)
     .where(and(eq(opsEvents.workspaceId, workspaceId), isNull(opsEvents.ackedAt)))
@@ -198,13 +210,13 @@ export function unackedCounts(db: DbOrTx, workspaceId: string): OpsUnacked {
  * 그 kind 의 줄 가운데 last_at 이 since 이후(같음 포함)인 줄의 count 를 key 별로 더한다 — 확인한 줄도 센다.
  * 줄은 1시간 창으로 묶이므로 since 직전에 시작해 since 뒤까지 이어진 줄의 count 는 통째로 들어온다
  */
-export function sumCountsSince(
+export async function sumCountsSince(
   db: DbOrTx,
   workspaceId: string,
   kind: OpsEventKind,
   since: Date,
-): Map<string, number> {
-  const rows = db
+): Promise<Map<string, number>> {
+  const rows = await db
     .select({ key: opsEvents.key, n: sql<number>`sum(${opsEvents.count})` })
     .from(opsEvents)
     .where(
@@ -219,14 +231,14 @@ export function sumCountsSince(
  * last_at 내림차순(같으면 id 내림차순) 페이지. 커서는 마지막 줄의 「last_at 밀리초:id」 —
  * 페이지 사이에 줄이 묶여 last_at 이 올라가면 그 줄은 앞 페이지로 옮겨 가 이번 순회에서 빠질 수 있다
  */
-export function listEvents(
+export async function listEvents(
   db: DbOrTx,
   workspaceId: string,
   opts: { cursor?: string; severity?: OpsSeverity; limit?: number },
-): { events: OpsEvent[]; nextCursor?: string } {
+): Promise<{ events: OpsEvent[]; nextCursor?: string }> {
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? OPS_PAGE_SIZE), 1), OPS_PAGE_MAX);
   const after = opts.cursor === undefined ? undefined : parseCursor(opts.cursor);
-  const rows = db
+  const rows = await db
     .select()
     .from(opsEvents)
     .where(
@@ -253,16 +265,18 @@ export function listEvents(
 }
 
 /** last_at 이 now - 30일 보다 앞인 줄을 지우고 그 수를 돌려준다 */
-export function sweepEvents(db: DbOrTx, workspaceId: string, now: Date): number {
-  return db
-    .delete(opsEvents)
-    .where(
-      and(
-        eq(opsEvents.workspaceId, workspaceId),
-        lt(opsEvents.lastAt, new Date(now.getTime() - OPS_RETENTION_MS)),
-      ),
-    )
-    .run().changes;
+export async function sweepEvents(db: DbOrTx, workspaceId: string, now: Date): Promise<number> {
+  return (
+    await db
+      .delete(opsEvents)
+      .where(
+        and(
+          eq(opsEvents.workspaceId, workspaceId),
+          lt(opsEvents.lastAt, new Date(now.getTime() - OPS_RETENTION_MS)),
+        ),
+      )
+      .run()
+  ).changes;
 }
 
 function parseCursor(cursor: string): { lastAt: Date; id: string } {

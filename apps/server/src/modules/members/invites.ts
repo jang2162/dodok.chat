@@ -31,10 +31,10 @@ export function toInvite(row: InviteRow): Invite {
   };
 }
 
-export function issueInvite(
+export async function issueInvite(
   db: Db,
   input: { workspaceId: string; role: "admin" | "member"; createdBy: string; now: Date },
-): { invite: Invite; token: string } {
+): Promise<{ invite: Invite; token: string }> {
   const { token, hash, prefix } = newToken("invite");
   const row: InviteRow = {
     id: uuidv7(),
@@ -51,7 +51,7 @@ export function issueInvite(
     usedBy: null,
     revokedAt: null,
   };
-  db.insert(invites).values(row).run();
+  await db.insert(invites).values(row).run();
   return { invite: toInvite(row), token };
 }
 
@@ -66,16 +66,16 @@ export function canIssueResetLink(issuer: TeamRole | undefined, target: TeamRole
 }
 
 /** 조회·수락 때 — 발급자와 대상의 **지금** 역할로 canIssueResetLink 를 다시 본다. 발급자·대상이 비활성이면 false(roleOf) */
-export function resetLinkUsable(db: DbOrTx, workspaceId: string, row: InviteRow): boolean {
+export async function resetLinkUsable(db: DbOrTx, workspaceId: string, row: InviteRow): Promise<boolean> {
   if (row.kind !== "reset" || !row.targetUserId) return false;
   return canIssueResetLink(roleOf(db, workspaceId, row.createdBy), roleOf(db, workspaceId, row.targetUserId));
 }
 
 /** 대상의 앞선(아직 유효한) 재설정 링크는 같은 트랜잭션에서 폐기한다 — 한 사용자에게 살아 있는 링크는 하나 */
-export function issueResetLink(
+export async function issueResetLink(
   db: Db,
   input: { workspaceId: string; targetUserId: string; createdBy: string; now: Date },
-): { invite: Invite; token: string } {
+): Promise<{ invite: Invite; token: string }> {
   const { token, hash, prefix } = newToken("reset");
   const row: InviteRow = {
     id: uuidv7(),
@@ -92,9 +92,9 @@ export function issueResetLink(
     usedBy: null,
     revokedAt: null,
   };
-  db.transaction((tx) => {
-    revokePendingResetLinks(tx, input);
-    tx.insert(invites).values(row).run();
+  await db.tx(async (tx) => {
+    await revokePendingResetLinks(tx, input);
+    await tx.insert(invites).values(row).run();
   });
   return { invite: toInvite(row), token };
 }
@@ -103,11 +103,12 @@ export function issueResetLink(
  * 대상의 쓰이지 않은(폐기도 안 된) 재설정 링크를 모두 폐기한다 — 새 링크 발급과 본인 비밀번호 변경(POST /me/password)이 부른다.
  * 본인이 비밀번호를 바꾼 뒤에도 관리자가 앞서 낸 링크가 살아 있으면 그 링크로 다시 바꿀 수 있다
  */
-export function revokePendingResetLinks(
+export async function revokePendingResetLinks(
   db: DbOrTx,
   input: { workspaceId: string; targetUserId: string; now: Date },
-): void {
-  db.update(invites)
+): Promise<void> {
+  await db
+    .update(invites)
     .set({ revokedAt: input.now })
     .where(
       and(
@@ -122,19 +123,25 @@ export function revokePendingResetLinks(
 }
 
 /** 대기 중인 초대(kind invite)만 — 재설정 링크는 멤버 줄의 일이라 싣지 않는다 */
-export function listPendingInvites(db: DbOrTx, workspaceId: string, now: Date): Invite[] {
-  return db
-    .select()
-    .from(invites)
-    .where(and(eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)))
-    .orderBy(desc(invites.createdAt), desc(invites.id))
-    .all()
-    .map(toInvite);
+export async function listPendingInvites(db: DbOrTx, workspaceId: string, now: Date): Promise<Invite[]> {
+  return (
+    await db
+      .select()
+      .from(invites)
+      .where(and(eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)))
+      .orderBy(desc(invites.createdAt), desc(invites.id))
+      .all()
+  ).map(toInvite);
 }
 
 /** 대기 중인 초대 하나(폐기 전 역할 검사용) */
-export function getPendingInvite(db: DbOrTx, workspaceId: string, id: string, now: Date): Invite | undefined {
-  const row = db
+export async function getPendingInvite(
+  db: DbOrTx,
+  workspaceId: string,
+  id: string,
+  now: Date,
+): Promise<Invite | undefined> {
+  const row = await db
     .select()
     .from(invites)
     .where(
@@ -145,8 +152,13 @@ export function getPendingInvite(db: DbOrTx, workspaceId: string, id: string, no
 }
 
 /** 유효한 초대를 폐기한다. 이미 쓰였거나 만료·폐기됐으면 undefined */
-export function revokeInvite(db: Db, workspaceId: string, id: string, now: Date): Invite | undefined {
-  const row = db
+export async function revokeInvite(
+  db: Db,
+  workspaceId: string,
+  id: string,
+  now: Date,
+): Promise<Invite | undefined> {
+  const row = await db
     .update(invites)
     .set({ revokedAt: now })
     .where(
@@ -158,10 +170,10 @@ export function revokeInvite(db: Db, workspaceId: string, id: string, now: Date)
 }
 
 /** 유효하면 행, 아니면 undefined(까닭 구분 없음) */
-export function findValidInvite(db: DbOrTx, token: string, now: Date): InviteRow | undefined {
+export async function findValidInvite(db: DbOrTx, token: string, now: Date): Promise<InviteRow | undefined> {
   if (typeof token !== "string" || token === "") return undefined;
   const hash = hashToken(token);
-  const row = db
+  const row = await db
     .select()
     .from(invites)
     .where(and(eq(invites.tokenHash, hash), valid(now)))
@@ -173,16 +185,18 @@ export function findValidInvite(db: DbOrTx, token: string, now: Date): InviteRow
  * used_at IS NULL·revoked_at IS NULL·expires_at > now 인 행만 used_at 을 채운다 — 바뀐 행 수 1 이면 true.
  * 같은 링크의 동시 제출은 이 UPDATE 하나가 가른다(Review Focus 1)
  */
-export function claimInvite(db: DbOrTx, id: string, now: Date): boolean {
+export async function claimInvite(db: DbOrTx, id: string, now: Date): Promise<boolean> {
   return (
-    db
-      .update(invites)
-      .set({ usedAt: now })
-      .where(and(eq(invites.id, id), valid(now)))
-      .run().changes === 1
+    (
+      await db
+        .update(invites)
+        .set({ usedAt: now })
+        .where(and(eq(invites.id, id), valid(now)))
+        .run()
+    ).changes === 1
   );
 }
 
-export function unclaimInvite(db: DbOrTx, id: string): void {
-  db.update(invites).set({ usedAt: null, usedBy: null }).where(eq(invites.id, id)).run();
+export async function unclaimInvite(db: DbOrTx, id: string): Promise<void> {
+  await db.update(invites).set({ usedAt: null, usedBy: null }).where(eq(invites.id, id)).run();
 }

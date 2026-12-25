@@ -137,7 +137,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
     const off = await t.agent("sleepy", { dmAccess: "everyone" });
-    updateAgent(t.app.db, off.id, { enabled: false });
+    await updateAgent(t.app.db, off.id, { enabled: false });
     expect((await t.owner.invite(t.dmA, off.id)).statusCode).toBe(403);
     expect(listInvited(t.app.db, t.dmA)).toEqual([]);
   });
@@ -145,7 +145,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
   it("읽기 전용 DM(원래 에이전트 꺼짐)에는 초대·내보내기 모두 409 DM_READ_ONLY — 글 보내기와 같다", async () => {
     const t = await setup();
     expect((await t.owner.invite(t.dmA, t.guest.id)).statusCode).toBe(200);
-    updateAgent(t.app.db, t.dev.id, { enabled: false });
+    await updateAgent(t.app.db, t.dev.id, { enabled: false });
     const other = await t.agent("other", { dmAccess: "everyone" });
     const add = await t.owner.invite(t.dmA, other.id);
     expect(add.statusCode).toBe(409);
@@ -348,7 +348,7 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
   it("런마다 주인의 지금 허용을 다시 본다 — 초대 뒤 dmAccess 를 끄면 멘션해도 런 없이 안내 한 줄", async () => {
     const t = await setup();
     await t.owner.invite(t.dmA, t.guest.id);
-    updateAgent(t.app.db, t.guest.id, { dmAccess: "off" });
+    await updateAgent(t.app.db, t.guest.id, { dmAccess: "off" });
     await t.say(t.dmA, "@guest 아직 돼?");
     await vi.waitFor(() => expect(t.runsOf(t.dev.id, t.dmA)).toHaveLength(1));
     expect(t.runsOf(t.guest.id)).toEqual([]);

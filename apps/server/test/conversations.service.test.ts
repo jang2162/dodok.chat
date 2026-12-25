@@ -328,7 +328,7 @@ describe("세션 서비스", () => {
     expect(made.created?.channelId).toBe(group.id);
     const mine = (await pick(group.id, t.mia, { newConversation: {} })).created;
     if (!mine) throw new Error("세션이 없다");
-    const actor = conversationActor(t.db, mine, t.noah);
+    const actor = await conversationActor(t.db, mine, t.noah);
     expect(actor).toEqual({ isCreator: false, isManager: true });
     expect(() => authorizeConversationManage("member", actor)).not.toThrow();
     expect((await renameConversation(t.db, t.bus, mine.id, "noah 가 바꿈")).title).toBe("noah 가 바꿈");
@@ -336,7 +336,7 @@ describe("세션 서비스", () => {
     // 일반 채널의 member 는 지금 규칙 그대로 — 남이 만든 세션은 관리자가 아니다
     const plain = (await t.send({ newConversation: {}, userId: t.owner })).conversation;
     if (!plain) throw new Error("세션이 없다");
-    expect(conversationActor(t.db, plain, t.noah)).toEqual({ isCreator: false, isManager: false });
+    expect(await conversationActor(t.db, plain, t.noah)).toEqual({ isCreator: false, isManager: false });
   });
 
   it("다른 채널의 세션으로 보내면 VALIDATION, 다른 워크스페이스·없는 세션이면 NOT_FOUND", async () => {
@@ -525,7 +525,7 @@ describe("세션 서비스", () => {
       code(async () =>
         authorizeConversationManage(
           roleOf(t.db, t.workspaceId, userId),
-          conversationActor(t.db, mine, userId),
+          await conversationActor(t.db, mine, userId),
         ),
       );
     expect(await decide(t.mia)).toBeUndefined();
@@ -541,7 +541,7 @@ describe("세션 서비스", () => {
       .set({ deactivatedAt: new Date() })
       .where(eq(memberships.userId, t.noah))
       .run();
-    expect(conversationActor(t.db, mine, t.noah).isManager).toBe(true);
+    expect((await conversationActor(t.db, mine, t.noah)).isManager).toBe(true);
     expect(await decide(t.noah)).toBe("FORBIDDEN");
   });
 
@@ -574,23 +574,25 @@ describe("세션 서비스", () => {
       .run();
     const newestFirst = [...ids].reverse();
 
-    const all1 = listConversations(t.db, t.channel.id, { status: "all" });
+    const all1 = await listConversations(t.db, t.channel.id, { status: "all" });
     expect(all1.conversations.map((c) => c.id)).toEqual(newestFirst.slice(0, 20));
     expect(all1.nextCursor).toBeDefined();
-    const all2 = listConversations(t.db, t.channel.id, { status: "all", cursor: all1.nextCursor });
+    const all2 = await listConversations(t.db, t.channel.id, { status: "all", cursor: all1.nextCursor });
     expect(all2.conversations.map((c) => c.id)).toEqual(newestFirst.slice(20));
     expect(all2.nextCursor).toBeUndefined();
 
-    const open = listConversations(t.db, t.channel.id, { status: "open" });
+    const open = await listConversations(t.db, t.channel.id, { status: "open" });
     expect(open.conversations.map((c) => c.id)).toEqual(newestFirst.slice(1, 21));
     expect(
-      listConversations(t.db, t.channel.id, { status: "closed" }).conversations.map((c) => c.id),
+      (await listConversations(t.db, t.channel.id, { status: "closed" })).conversations.map((c) => c.id),
     ).toEqual([ids[22]]);
     expect(
-      listConversations(t.db, t.channel.id, { status: "all", q: "deploy" }).conversations.map((c) => c.id),
+      (await listConversations(t.db, t.channel.id, { status: "all", q: "deploy" })).conversations.map(
+        (c) => c.id,
+      ),
     ).toEqual([ids[3]]);
     expect(
-      listConversations(t.db, t.channel.id, { status: "all", q: "%" }).conversations.map((c) => c.id),
+      (await listConversations(t.db, t.channel.id, { status: "all", q: "%" })).conversations.map((c) => c.id),
     ).toEqual([ids[5]]);
     expect(
       await code(async () => listConversations(t.db, t.channel.id, { status: "all", cursor: "nope" })),
@@ -613,10 +615,10 @@ describe("세션 서비스", () => {
       return { t, ids };
     };
     const { t, ids } = await sameMs(25);
-    const first = listConversations(t.db, t.channel.id, { status: "all" });
+    const first = await listConversations(t.db, t.channel.id, { status: "all" });
     expect(first.conversations).toHaveLength(20);
     expect(first.nextCursor).toBeDefined();
-    const second = listConversations(t.db, t.channel.id, { status: "all", cursor: first.nextCursor });
+    const second = await listConversations(t.db, t.channel.id, { status: "all", cursor: first.nextCursor });
     expect(second.conversations).toHaveLength(5);
     expect(second.nextCursor).toBeUndefined();
     const a = first.conversations.map((c) => c.id);
@@ -625,7 +627,7 @@ describe("세션 서비스", () => {
     expect([...a, ...b].sort()).toEqual([...ids].sort());
 
     const exact = await sameMs(20);
-    const only = listConversations(exact.t.db, exact.t.channel.id, { status: "all" });
+    const only = await listConversations(exact.t.db, exact.t.channel.id, { status: "all" });
     expect(only.conversations).toHaveLength(20);
     expect(only.nextCursor).toBeUndefined();
   });
@@ -664,9 +666,8 @@ describe("세션 서비스", () => {
     expect(after.lastSeq).toBe(notice.seq);
     expect(after.lastMessageAt).toBe(before.lastMessageAt);
     expect(latestOpenConversation(t.db, t.channel.id)).toBe(newer);
-    expect(listConversations(t.db, t.channel.id, { status: "all" }).conversations.map((c) => c.id)).toEqual([
-      newer,
-      older,
-    ]);
+    expect(
+      (await listConversations(t.db, t.channel.id, { status: "all" })).conversations.map((c) => c.id),
+    ).toEqual([newer, older]);
   });
 });

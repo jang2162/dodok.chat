@@ -156,7 +156,7 @@ describe("router service", () => {
 
   it("사람 메시지의 대상은 순서대로 enqueue 하고, enabled=false 에이전트는 빠진다(시스템 메시지 없음)", async () => {
     const t = await setup();
-    updateAgent(t.db, t.fin.id, { enabled: false });
+    await updateAgent(t.db, t.fin.id, { enabled: false });
     const message = await t.human("@fin @ops @dev 같이 봐줘");
     await t.router.routeMessage(message);
     expect(t.enqueue.mock.calls.map(([plan]) => plan.agentId)).toEqual([t.ops.id, t.dev.id]);
@@ -255,7 +255,7 @@ describe("router service", () => {
 
   it("에이전트 메시지의 비활성 대상 → relay_denied(disabled), 사유가 다르면 메시지도 따로, 통과한 대상은 enqueue", async () => {
     const t = await setup();
-    updateAgent(t.db, t.fin.id, { enabled: false });
+    await updateAgent(t.db, t.fin.id, { enabled: false });
     const run = t.runOf(t.dev);
     await t.router.routeMessage(await t.said(t.dev, run, "@fin @ops 부탁"));
     expect(t.enqueue.mock.calls.map(([plan]) => plan.agentId)).toEqual([t.ops.id]);
@@ -272,7 +272,7 @@ describe("router service", () => {
 
   it("사유가 다른 차단은 사유마다 시스템 메시지 하나씩(차단 순서대로)", async () => {
     const t = await setup({ maxRelayTurns: 1 });
-    updateAgent(t.db, t.fin.id, { enabled: false });
+    await updateAgent(t.db, t.fin.id, { enabled: false });
     const run = t.runOf(t.dev, { relayDepth: 1 });
     await t.router.routeMessage(await t.said(t.dev, run, "@fin @ops 부탁"));
     expect(t.enqueue).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe("router service", () => {
 
   it("사람 멘션·자동 응답이 워크스페이스 한도에 막히면 런 0 · 메시지는 저장 · 시스템 메시지 1", async () => {
     const t = await setup();
-    patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
     updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
     const router = gatedRouter(t);
     t.runOf(t.dev); // 오늘 런 1개
@@ -833,9 +833,9 @@ describe("router service — 에이전트 명령", () => {
 
 describe("subsession", () => {
   /** 본 세션 아래 서브세션 하나 — 참여자 fin(맡은 쪽)·ops(맡긴 쪽) */
-  function withSubsession(t: Awaited<ReturnType<typeof setup>>) {
+  async function withSubsession(t: Awaited<ReturnType<typeof setup>>) {
     const sub = uuid();
-    insertSubsession(t.db, {
+    await insertSubsession(t.db, {
       id: sub,
       channelId: t.channel.id,
       parentConversationId: channelConversation(t.db, t.channel.id),
@@ -865,7 +865,7 @@ describe("subsession", () => {
     const t = await setup();
     // dev 가 먼저 들어온 채널 자동 응답자 — 본 세션이면 dev 가 답한다
     updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
-    const { sub, human } = withSubsession(t);
+    const { sub, human } = await withSubsession(t);
     await t.router.routeMessage(await human("어떻게 돼 가요?"));
     expect(t.enqueue).not.toHaveBeenCalled();
 
@@ -885,7 +885,7 @@ describe("subsession", () => {
 
   it("a non-participant mentioned inside a subsession still runs there", async () => {
     const t = await setup();
-    const { sub, human } = withSubsession(t);
+    const { sub, human } = await withSubsession(t);
     await t.router.routeMessage(await human("@dev 잠깐 봐 줄래요"));
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({

@@ -40,11 +40,16 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
   let db: Db;
   let ws: string;
   let ops: OpsService;
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.useFakeTimers({ now: new Date("2026-10-05T00:00:00.000Z") });
     db = newTestDb();
     ws = seedWorkspace(db).workspaceId;
-    ops = createOpsService({ db, bus: new ServerBus(), logger: pino({ level: "silent" }), workspaceId: ws });
+    ops = await createOpsService({
+      db,
+      bus: new ServerBus(),
+      logger: pino({ level: "silent" }),
+      workspaceId: ws,
+    });
   });
   afterEach(async () => {
     await ops.close();

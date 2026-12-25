@@ -164,7 +164,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     expect(clash.statusCode).toBe(409);
     expect(clash.json()).toMatchObject({ code: "CONFLICT", details: { field: "handle" } });
     expect(counts(app)).toEqual(before);
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     // 사람 핸들(owner)과 겹쳐도 409
     const human = await accept(app, joinBody(issued.token, { handle: "owner" }));
     expect(human.json()).toMatchObject({ code: "CONFLICT", details: { field: "handle" } });
@@ -224,7 +224,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
       joinBody(issued.token, { handle: "bee2", email: "Owner@dodok.local" }),
     );
     expect(ownerEmail.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
 
     const login2 = await app.fastify.inject({
       method: "POST",
@@ -248,7 +248,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
       const res = await accept(app, joinBody(issued.token, over));
       expect(res.statusCode, JSON.stringify(over)).toBe(400);
     }
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
   });
 
   it("우리 행 쓰기가 실패하면 Better Auth 사용자를 지우고 초대를 되돌린다 → 500, 고친 뒤 다시 성공", async () => {
@@ -262,7 +262,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const res = await accept(app, joinBody(issued.token));
     expect(res.statusCode).toBe(500);
     expect(counts(app)).toEqual(before);
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     expect(app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed")).all()).toEqual(
       [],
     );
@@ -284,7 +284,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const res = await accept(app, joinBody(issued.token, { handle: "secret-handle" }));
     expect(res.statusCode).toBe(500);
     expect(counts(app)).toEqual(before);
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     const logText = lines.join("\n");
     expect(logText).toContain("invite accept failed");
     for (const secret of [issued.token, "bee@example.com", PASSWORD, "secret-handle"]) {
@@ -349,7 +349,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const res = await accept(app, joinBody(issued.token));
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "handle" } });
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     // Better Auth 사용자는 만들어졌다가 되돌리기로 지워진다 — rival 의 users 행 하나만 늘어난다
     expect(counts(app)).toEqual({
       users: before.users + 1,
@@ -431,7 +431,7 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
     expect(authRows(app, member.id)).toEqual(before);
     expect(before).toEqual({ user: 1, accounts: 1, sessions: 1 });
     expect((await me(app, member.token)).statusCode).toBe(200);
-    expect(findValidInvite(app.db, issued.token, new Date())?.id).toBe(issued.invite.id);
+    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
   });
 
   it("owner 이메일의 Better Auth 사용자는 users 행이 없어도 지우지 않는다 — 409", async () => {
@@ -473,7 +473,7 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
     const rival = await accept(app, joinBody(second.token, { handle: "wasp" }));
     expect(rival.statusCode).toBe(409);
     expect(rival.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect(findValidInvite(app.db, second.token, new Date())?.id).toBe(second.invite.id);
+    expect((await findValidInvite(app.db, second.token, new Date()))?.id).toBe(second.invite.id);
 
     release();
     const res = await pending;
@@ -608,7 +608,7 @@ describe("POST /api/v1/invites/reset", () => {
       payload: { token, password: "brand-new-password-42" },
     });
     expect(res.statusCode).toBe(404);
-    expect(findValidInvite(app.db, token, new Date())).toBeDefined();
+    expect(await findValidInvite(app.db, token, new Date())).toBeDefined();
   });
 
   it("검사 뒤 claim 전(비밀번호 해시 중)에 대상이 멤버에서 빠지면 404, 링크는 소비되지 않고 비밀번호도 그대로", async () => {
@@ -642,7 +642,7 @@ describe("POST /api/v1/invites/reset", () => {
     } finally {
       ctx.password.hash = hash;
     }
-    expect(findValidInvite(app.db, token, new Date())).toBeDefined();
+    expect(await findValidInvite(app.db, token, new Date())).toBeDefined();
     const account = await ctx.internalAdapter.findCredentialAccount(userId);
     expect(await ctx.password.verify({ hash: account!.password!, password: PASSWORD })).toBe(true);
   });
@@ -667,7 +667,7 @@ describe("POST /api/v1/invites/reset", () => {
       payload: { token },
     });
     expect(lookup.statusCode).toBe(404);
-    expect(findValidInvite(app.db, token, new Date())).toBeDefined();
+    expect(await findValidInvite(app.db, token, new Date())).toBeDefined();
   });
 
   it("동시 두 번 제출 — 한 쪽만 성공한다(claim 결과를 본다)", async () => {

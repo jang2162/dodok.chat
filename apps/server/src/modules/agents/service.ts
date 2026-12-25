@@ -371,7 +371,7 @@ export async function createAgent(db: Db, input: CreateAgentInput): Promise<Agen
         gatewayId,
       });
     }
-    assertHandleFree(tx, input.workspaceId, input.handle);
+    await assertHandleFree(tx, input.workspaceId, input.handle);
     if (gatewayId !== null) {
       await assertWorkspaceGateway(tx, input.workspaceId, gatewayId);
       assertFreeOnGateway(tx, {
@@ -503,14 +503,14 @@ function newRunnerAgentId(tx: DbOrTx, workspaceId: string): string {
   throw apiError("INTERNAL", "could not pick a runner agent id");
 }
 
-function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Agent {
+async function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Promise<Agent> {
   if (input.bot !== undefined) return createRunnerBot(db, { ...input, bot: input.bot });
   const fields = RunnerAgentFields.pick({ disallowedTools: true }).safeParse({
     disallowedTools: input.disallowedTools ?? [],
   });
   if (!fields.success) throw invalidRunnerField(fields.error);
-  return db.transaction((tx) => {
-    const project = tx
+  return db.tx(async (tx) => {
+    const project = await tx
       .select({ runnerTokenId: runnerProjects.runnerTokenId, archivedAt: runnerProjects.archivedAt })
       .from(runnerProjects)
       .where(
@@ -523,8 +523,8 @@ function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Agent {
       throw apiError("VALIDATION", "runner project is archived", { field: "runnerProjectId" });
     // 워크트리를 보관(폴더 정리)하는 중이면 409 — 러너가 폴더를 지운 뒤 그 에이전트의 런이 깨진다
     assertNotArchiving(input.runnerProjectId);
-    assertHandleFree(tx, input.workspaceId, input.handle);
-    const row = tx
+    await assertHandleFree(tx, input.workspaceId, input.handle);
+    const row = await tx
       .insert(agents)
       .values({
         ...commonValues(input),
@@ -545,17 +545,17 @@ function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Agent {
  * 봇 만들기(러너 봇 스펙 B2) — 같은 워크스페이스의 폐기하지 않은 러너 토큰에 묶는다. 봇 폴더는 러너가 providerAgentId 로 만든다 —
  * 서버는 경로를 모른다
  */
-function createRunnerBot(
+async function createRunnerBot(
   db: Db,
   input: CreateRunnerAgentInput & { runnerTokenId: string; bot: RunnerBotDefinition },
-): Agent {
+): Promise<Agent> {
   const fields = RunnerAgentFields.pick({ disallowedTools: true, bot: true }).safeParse({
     disallowedTools: input.disallowedTools ?? [],
     bot: input.bot,
   });
   if (!fields.success) throw invalidRunnerField(fields.error);
-  return db.transaction((tx) => {
-    const token = tx
+  return db.tx(async (tx) => {
+    const token = await tx
       .select({ revokedAt: runnerTokens.revokedAt })
       .from(runnerTokens)
       .where(and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)))
@@ -563,8 +563,8 @@ function createRunnerBot(
     if (!token) throw apiError("VALIDATION", "runner not found", { field: "runnerTokenId" });
     if (token.revokedAt !== null)
       throw apiError("VALIDATION", "runner is revoked", { field: "runnerTokenId" });
-    assertHandleFree(tx, input.workspaceId, input.handle);
-    const row = tx
+    await assertHandleFree(tx, input.workspaceId, input.handle);
+    const row = await tx
       .insert(agents)
       .values({
         ...commonValues({ ...input, basePrompt: undefined }),
@@ -627,12 +627,12 @@ export async function moveAgentGateway(
   });
 }
 
-export function updateAgent(db: Db, id: string, patch: AgentPatch): Agent {
-  return db.transaction((tx) => {
-    const current = tx.select().from(agents).where(eq(agents.id, id)).get();
+export async function updateAgent(db: Db, id: string, patch: AgentPatch): Promise<Agent> {
+  return db.tx(async (tx) => {
+    const current = await tx.select().from(agents).where(eq(agents.id, id)).get();
     if (!current) throw apiError("NOT_FOUND", "agent not found");
     if (patch.handle !== undefined && patch.handle !== current.handle) {
-      assertHandleFree(tx, current.workspaceId, patch.handle);
+      await assertHandleFree(tx, current.workspaceId, patch.handle);
     }
     const set: Partial<AgentRow> = {};
     if (patch.handle !== undefined) set.handle = patch.handle;
@@ -683,7 +683,7 @@ export function updateAgent(db: Db, id: string, patch: AgentPatch): Agent {
       }
     }
     if (Object.keys(set).length === 0) return apiAgent(tx, current);
-    const row = tx.update(agents).set(set).where(eq(agents.id, id)).returning().get();
+    const row = await tx.update(agents).set(set).where(eq(agents.id, id)).returning().get();
     if (!row) throw apiError("NOT_FOUND", "agent not found");
     return apiAgent(tx, row);
   });

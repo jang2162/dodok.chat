@@ -44,8 +44,8 @@ const emailConflict = () => apiError("CONFLICT", "이미 가입된 이메일입�
  * 우리 users 에 같은 이메일이 있으면 409 — 그 사람이 비활성 멤버면 MEMBER_DEACTIVATED(details.userId, 관리자가 다시 활성화할 대상),
  * 아니면 CONFLICT. 초대 링크에는 이메일이 없어 이 검사는 수락 때 한다
  */
-function assertEmailUnused(db: DbOrTx, workspaceId: string, email: string): void {
-  const taken = db
+async function assertEmailUnused(db: DbOrTx, workspaceId: string, email: string): Promise<void> {
+  const taken = await db
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.workspaceId, workspaceId), eq(users.email, email)))
@@ -58,7 +58,7 @@ function assertEmailUnused(db: DbOrTx, workspaceId: string, email: string): void
 
 /** Better Auth 의 이메일은 워크스페이스와 무관하게 유일하다 — 우리 users 에 없는 행(owner 부트스트랩 중간 등)도 본다 */
 async function assertEmailFree(deps: AcceptDeps, email: string): Promise<void> {
-  assertEmailUnused(deps.db, deps.workspaceId, email);
+  await assertEmailUnused(deps.db, deps.workspaceId, email);
   const ctx = await deps.auth.$context;
   if (await ctx.internalAdapter.findUserByEmail(email)) throw emailConflict();
 }
@@ -82,12 +82,12 @@ function acceptingSet(db: DbOrTx): Set<string> {
  * acceptingSet 으로 먼저 막는다. owner 이메일은 다음 부팅의 bootstrapOwner 가 그 사용자로 users 행을 채우므로 지우지 않는다
  */
 async function clearOrphanAndAssertEmailFree(deps: AcceptDeps, email: string): Promise<void> {
-  assertEmailUnused(deps.db, deps.workspaceId, email);
+  await assertEmailUnused(deps.db, deps.workspaceId, email);
   const adapter = (await deps.auth.$context).internalAdapter;
   const found = await released(() => adapter.findUserByEmail(email));
   if (!found) return;
   const orphanId = found.user.id;
-  const ours = deps.db.select({ id: users.id }).from(users).where(eq(users.id, orphanId)).get();
+  const ours = await deps.db.select({ id: users.id }).from(users).where(eq(users.id, orphanId)).get();
   if (ours || email === OWNER_EMAIL) throw emailConflict();
   await released(() => adapter.deleteUserSessions(orphanId));
   await released(() => adapter.deleteAccounts(orphanId));
@@ -95,8 +95,13 @@ async function clearOrphanAndAssertEmailFree(deps: AcceptDeps, email: string): P
   deps.logger.warn({ userId: orphanId }, "orphan auth user removed before invite accept");
 }
 
-function validInvite(deps: AcceptDeps, token: string, kind: InviteRow["kind"], now: Date): InviteRow {
-  const invite = findValidInvite(deps.db, token, now);
+async function validInvite(
+  deps: AcceptDeps,
+  token: string,
+  kind: InviteRow["kind"],
+  now: Date,
+): Promise<InviteRow> {
+  const invite = await findValidInvite(deps.db, token, now);
   if (!invite || invite.kind !== kind || invite.workspaceId !== deps.workspaceId) throw inviteNotFound();
   return invite;
 }
@@ -125,7 +130,7 @@ export async function acceptInvite(
 ): Promise<{ userId: string; sessionToken: string }> {
   return deps.db.section(async () => {
     const email = normalizeEmail(body.email);
-    const invite = validInvite(deps, body.token, "invite", deps.now());
+    const invite = await validInvite(deps, body.token, "invite", deps.now());
     // 같은 이메일의 다른 수락이 이 프로세스에서 진행 중이면 409 — 그쪽이 만든 Better Auth 사용자를 고아로 지우지 않게.
     // 표시는 첫 await 전에 건다(검사와 표시 사이에 다른 수락이 끼지 않는다). 이 요청의 초대는 잡기 전이라 소비되지 않는다
     const accepting = acceptingSet(deps.db);
@@ -153,9 +158,9 @@ async function acceptHoldingEmail(
 
   // 여기서 claim 까지는 await 가 없다 — 검사와 잡기 사이에 다른 가입이 끼지 않는다. 그 전의 await 사이에 낀 경합은
   // 아래 유일 인덱스가 막고 catch 의 재검사(assertHandleFree·assertEmailFree)가 409 로 바꾼다
-  assertHandleFree(db, workspaceId, body.handle);
-  assertEmailUnused(db, workspaceId, email);
-  if (!claimInvite(db, invite.id, deps.now())) throw inviteNotFound();
+  await assertHandleFree(db, workspaceId, body.handle);
+  await assertEmailUnused(db, workspaceId, email);
+  if (!(await claimInvite(db, invite.id, deps.now()))) throw inviteNotFound();
 
   const userId = uuidv7();
   let created = false;
@@ -176,8 +181,9 @@ async function acceptHoldingEmail(
       }),
     );
     const now = deps.now();
-    db.transaction((tx) => {
-      tx.insert(users)
+    await db.tx(async (tx) => {
+      await tx
+        .insert(users)
         .values({
           id: userId,
           workspaceId,
@@ -188,15 +194,16 @@ async function acceptHoldingEmail(
           createdAt: now,
         })
         .run();
-      tx.insert(memberships)
+      await tx
+        .insert(memberships)
         .values({ id: uuidv7(), workspaceId, userId, role: invite.role ?? "member" })
         .run();
-      tx.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
+      await tx.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
     });
   } catch (err) {
     await undoAccept(deps, invite.id, created ? userId : undefined);
     // 검사 뒤 await 사이에 같은 핸들·이메일을 다른 가입이 먼저 넣었으면 유일 인덱스가 막은 것이다
-    assertHandleFree(db, workspaceId, body.handle);
+    await assertHandleFree(db, workspaceId, body.handle);
     await assertEmailFree(deps, email);
     throw internal(deps, err, "invite accept failed", { inviteId: invite.id });
   }
@@ -220,7 +227,7 @@ async function undoAccept(
     }
   }
   try {
-    unclaimInvite(deps.db, inviteId);
+    await unclaimInvite(deps.db, inviteId);
   } catch (err) {
     failed ??= err;
   }
@@ -249,18 +256,18 @@ export async function resetPassword(
   body: ResetPasswordBody,
 ): Promise<{ userId: string; sessionToken: string }> {
   return deps.db.section(async () => {
-    const invite = validInvite(deps, body.token, "reset", deps.now());
+    const invite = await validInvite(deps, body.token, "reset", deps.now());
     const userId = invite.targetUserId;
     // 발급 뒤 발급자·대상의 역할이 바뀌었으면(대상이 owner·admin 으로 오름, 비활성화) 발급 규칙으로 다시 본다 — 링크는 소비하지 않는다
-    if (!userId || !resetLinkUsable(deps.db, deps.workspaceId, invite)) throw inviteNotFound();
+    if (!userId || !(await resetLinkUsable(deps.db, deps.workspaceId, invite))) throw inviteNotFound();
     const ctx = await deps.auth.$context;
     const adapter = ctx.internalAdapter;
     const passwordHash = await released(() => ctx.password.hash(body.password));
-    if (!claimInvite(deps.db, invite.id, deps.now())) throw inviteNotFound();
+    if (!(await claimInvite(deps.db, invite.id, deps.now()))) throw inviteNotFound();
     // 위 검사와 claim 사이의 await(hash) 동안 발급자·대상의 역할이 바뀌었을 수 있다 — claim 과 같은 동기 구간에서 다시 보고,
     // 이제 못 쓰는 링크면 잡은 것을 되돌린다(링크는 소비하지 않는다)
-    if (!resetLinkUsable(deps.db, deps.workspaceId, invite)) {
-      unclaimInvite(deps.db, invite.id);
+    if (!(await resetLinkUsable(deps.db, deps.workspaceId, invite))) {
+      await unclaimInvite(deps.db, invite.id);
       throw inviteNotFound();
     }
     try {
@@ -276,10 +283,10 @@ export async function resetPassword(
       await released(() => adapter.deleteUserSessions(userId));
       // 지운 바로 뒤 같은 동기 구간에서 — 아래가 실패해도 세션은 이미 없다. 핸드셰이크를 지나던 소켓은 connection 에서 세션을 다시 본다
       deps.disconnectUser(userId);
-      deps.db.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
+      await deps.db.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
     } catch (err) {
       try {
-        unclaimInvite(deps.db, invite.id);
+        await unclaimInvite(deps.db, invite.id);
       } catch {
         // 링크가 잡힌 채 남으면 발급자가 새 링크를 내면 된다 — 원래 오류를 낸다
       }

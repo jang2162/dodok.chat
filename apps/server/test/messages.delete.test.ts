@@ -286,7 +286,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const agent = await newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const anchorMsg = await answer(conversationId, agent.id, "맡길게요");
-    insertSubsession(app.db, {
+    await insertSubsession(app.db, {
       id: uuid(),
       channelId: channel.id,
       parentConversationId: conversationId,
@@ -342,7 +342,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       expect(getConversation(app.db, userTitled)?.title).toBe("사람이 지은 제목");
       expect(convUpdated).toEqual([]);
 
-      const sub = insertSubsession(app.db, {
+      const sub = await insertSubsession(app.db, {
         id: uuid(),
         channelId: channel.id,
         parentConversationId: auto,
@@ -355,7 +355,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         createdAt: new Date(),
       });
       const subFirst = await post(sub.id, mia.id, "서브세션 첫 글");
-      expect(resetAutoTitleOf(app.db, subFirst)).toBeUndefined();
+      expect(await resetAutoTitleOf(app.db, subFirst)).toBeUndefined();
       expect(getConversation(app.db, sub.id)?.title).toBe("브리프 제목");
     });
   });
@@ -389,7 +389,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
           if (tried.length === 1) throw new Error("abort 실패");
         },
         logger: { error: (obj) => errors.push(obj) },
-        resetAutoTitle: () => undefined,
+        resetAutoTitle: async () => undefined,
       },
       { messageId: m.id, userId: mia.id },
     );

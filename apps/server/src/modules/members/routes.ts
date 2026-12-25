@@ -103,7 +103,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const me = sessionUser(request);
       if (role === "admin" && me.role !== "owner")
         throw apiError("FORBIDDEN", "admin 초대는 owner 만 할 수 있다");
-      const { invite, token } = issueInvite(ctx.db, {
+      const { invite, token } = await issueInvite(ctx.db, {
         workspaceId: ctx.workspaceId,
         role,
         createdBy: me.id,
@@ -118,7 +118,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     "/api/v1/invites",
     { preHandler: admin },
     inSection(ctx.db, async () => ({
-      invites: listPendingInvites(ctx.db, ctx.workspaceId, now()),
+      invites: await listPendingInvites(ctx.db, ctx.workspaceId, now()),
     })),
   );
 
@@ -129,11 +129,11 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const { id } = parseParams(IdParams, request.params);
       const me = sessionUser(request);
       const at = now();
-      const pending = getPendingInvite(ctx.db, ctx.workspaceId, id, at);
+      const pending = await getPendingInvite(ctx.db, ctx.workspaceId, id, at);
       if (!pending) throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
       if (pending.role === "admin" && me.role !== "owner")
         throw apiError("FORBIDDEN", "admin 초대는 owner 만 폐기할 수 있다");
-      if (!revokeInvite(ctx.db, ctx.workspaceId, id, at))
+      if (!(await revokeInvite(ctx.db, ctx.workspaceId, id, at)))
         throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
       ctx.logger.info({ inviteId: id, by: me.id }, "invite revoked");
       return reply.status(204).send();
@@ -155,7 +155,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
             ? "owner 는 재설정 링크를 받을 수 없다"
             : "admin 은 member 의 재설정 링크만 만들 수 있다",
         );
-      const { invite, token } = issueResetLink(ctx.db, {
+      const { invite, token } = await issueResetLink(ctx.db, {
         workspaceId: ctx.workspaceId,
         targetUserId: userId,
         createdBy: me.id,
@@ -171,10 +171,10 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     { onRequest: ctx.invitePublicLimit },
     inSection(ctx.db, async (request) => {
       const { token } = parseBody(TokenBody, request.body);
-      const invite = findValidInvite(ctx.db, token, now());
+      const invite = await findValidInvite(ctx.db, token, now());
       if (!invite || invite.workspaceId !== ctx.workspaceId) throw inviteNotFound();
       // 재설정 링크가 지금 역할로 발급 규칙을 못 지나면(대상이 비활성·오름) 수락이 404 다 — 조회도 같게
-      if (invite.kind === "reset" && !resetLinkUsable(ctx.db, ctx.workspaceId, invite))
+      if (invite.kind === "reset" && !(await resetLinkUsable(ctx.db, ctx.workspaceId, invite)))
         throw inviteNotFound();
       const result: InviteLookup = {
         workspaceName: loadWorkspace(ctx.db, ctx.workspaceId).name,
@@ -217,7 +217,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     inSection(ctx.db, async (request) => {
       const { displayName } = parseBody(UpdateMeBody, request.body);
       const me = sessionUser(request);
-      updateDisplayName(ctx.db, me.id, displayName);
+      await updateDisplayName(ctx.db, me.id, displayName);
       await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
       return { user: loadUser(ctx.db, me.id) };
     }),
@@ -235,7 +235,11 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       if (!keep) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
       await changePassword(ctx.auth, me.id, keep, body, ctx.disconnectSessions);
       // 본인이 바꿨으면 관리자가 앞서 낸 재설정 링크로 다시 바꾸지 못하게 한다
-      revokePendingResetLinks(ctx.db, { workspaceId: ctx.workspaceId, targetUserId: me.id, now: now() });
+      await revokePendingResetLinks(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        targetUserId: me.id,
+        now: now(),
+      });
       ctx.logger.info({ userId: me.id }, "password changed");
       return reply.status(204).send();
     }),

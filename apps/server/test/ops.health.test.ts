@@ -52,11 +52,16 @@ let db: Db;
 let ws: string;
 let ops: OpsService;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-09-25T00:00:00.000Z") });
   db = newTestDb();
   ws = seedWorkspace(db).workspaceId;
-  ops = createOpsService({ db, bus: new ServerBus(), logger: pino({ level: "silent" }), workspaceId: ws });
+  ops = await createOpsService({
+    db,
+    bus: new ServerBus(),
+    logger: pino({ level: "silent" }),
+    workspaceId: ws,
+  });
 });
 afterEach(async () => {
   await ops.close();
@@ -511,10 +516,11 @@ describe("startRunState — 종료 표지", () => {
     });
   });
 
-  it("직전 표지가 clean:false 면 unclean_shutdown(process, warn) 1줄", () => {
+  it("직전 표지가 clean:false 면 unclean_shutdown(process, warn) 1줄", async () => {
     writeFileSync(file(), JSON.stringify({ clean: false, startedAt: "2026-09-24T00:00:00.000Z" }));
     const state = startRunState(dir, ops, silent);
     expect(state.previousClean).toBe(false);
+    await db.idle();
     expect(rows()).toEqual([
       expect.objectContaining({ kind: "unclean_shutdown", key: "process", severity: "warn" }),
     ]);

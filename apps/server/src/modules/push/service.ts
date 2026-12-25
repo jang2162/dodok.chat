@@ -195,7 +195,7 @@ export function createPushDispatcher(deps: {
       case "credentials":
         // 키가 폐기·만료된 것 — 기기 탓이 아니라 행은 둔다. 같은 통로의 사건은 운영 사건 묶기 규칙으로 한 줄이 된다
         logger.error({ ...at, result }, "push credentials rejected");
-        void ops.record({
+        await ops.record({
           kind: "push_credentials_invalid",
           key: `push:${transport.kind}`,
           severity: "error",
