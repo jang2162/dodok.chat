@@ -72,6 +72,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # 서버 시험이 쓰는 PostgreSQL — 로컬과 같은 스크립트라 판과 설정이 갈라지지 않는다
+      - run: bash scripts/test-db.sh
+
       # --concurrency=1: 러너 코어가 적어 패키지를 함께 돌리면 실제 시간 시험이 흔들린다.
       # --continue: 한 패키지가 실패해도 나머지 패키지 시험을 끝까지 돌려 실패를 한 번에 본다
       - run: pnpm exec turbo run test --continue --concurrency=1

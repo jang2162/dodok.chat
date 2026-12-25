@@ -41,6 +41,7 @@
 | `DODOK_APNS_TEAM_ID` | 아니오 | - | 아니오 | 아니오 | Apple 팀 ID. |
 | `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 아니오 | - | 아니오 | 아니오 | Android 앱 푸시 서비스 계정 JSON 의 경로. 비우면 데이터 폴더의 `fcm/service-account.json`. |
 | `DODOK_MIGRATIONS_DIR` | 아니오 | - | 아니오 | 아니오 | 마이그레이션 폴더. 이미지가 `/app/drizzle` 로 고정한다. |
+| `DODOK_PG_MIGRATIONS_DIR` | 아니오 | - | 아니오 | 아니오 | PostgreSQL 마이그레이션 폴더. 이미지가 `/app/drizzle-pg` 로 고정한다. |
 | `DODOK_PLUGIN_DIR` | 아니오 | - | 아니오 | 아니오 | 내려 줄 플러그인 파일의 폴더. 이미지가 `/app/plugin` 으로 고정한다. |
 | `DODOK_RUNNER_DIR` | 아니오 | - | 아니오 | 아니오 | 내려 줄 러너 파일의 폴더. 이미지가 `/app/runner` 로 고정한다. |
 | `DODOK_WEB_DIR` | 아니오 | - | 아니오 | 아니오 | 빌드된 웹의 폴더. 이미지가 `/app/web` 으로 고정한다. 없으면 웹을 내지 않는다. |

@@ -1,0 +1,127 @@
+import { ConfigError } from "@sillplate/config";
+import { getDbMode, MigrationError, MigrationPendingError } from "@sillplate/db";
+import { existsSync } from "node:fs";
+import { type DatabaseSettings, loadConfig, loadDatabaseConfig } from "./config";
+import { openPg, type Pg } from "./db/pg";
+import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
+import { SqliteImportError } from "./sqlite-import/error";
+import { assertImportable, formatDigests, type ImportState, importState } from "./sqlite-import/import";
+import { SqliteSource } from "./sqlite-import/source";
+
+type Env = Record<string, string | undefined>;
+export type CliIo = { out(line: string): void; err(line: string): void };
+
+export const DB_USAGE = `  migrate       PostgreSQL을 최신 스키마로 올리고, 이전 버전의 SQLite 데이터가 있으면 가져옵니다
+  migrate status
+                DB 모드와 남은 마이그레이션을 표시합니다
+  sqlite check  이전 버전의 SQLite 데이터를 가져올 수 있는지 검사합니다. 아무것도 저장하지 않습니다
+  grant-app-login <로그인>
+                서버 전용 DB 로그인에 필요한 권한을 줍니다. migrate와 같은 DB 계정으로 실행하세요.
+                DATABASE_URL에 비밀번호가 없으면 로그인을 만들고 비밀번호를 PGPASSWORD로 맞춥니다`;
+
+const IMPORT_STATE: Record<ImportState, string> = {
+  none: "가져올 데이터 없음",
+  pending: "가져오기 전",
+  done: "가져옴",
+  stale: "가져온 뒤 SQLite가 변경됨. migrate를 다시 실행하세요",
+  conflict: "새 서버를 시작한 뒤 SQLite가 변경됨. 한쪽을 골라야 합니다",
+  lost: "가져온 적이 있지만 이 DB에 기록 없음",
+};
+
+async function withPg<T>(
+  config: DatabaseSettings,
+  opts: { limits?: boolean },
+  work: (pg: Pg) => Promise<T>,
+): Promise<T> {
+  const pg = openPg(config, opts);
+  try {
+    return await work(pg);
+  } finally {
+    await pg.close();
+  }
+}
+
+/** DB 를 다루는 명령이면 종료 코드를, 아니면 undefined */
+export async function runDbCommand(
+  argv: readonly string[],
+  env: Env,
+  io: CliIo,
+): Promise<number | undefined> {
+  const command = argv.join(" ");
+  const [name, login] = argv;
+  try {
+    if (command === "migrate") {
+      const config = loadDatabaseConfig(env);
+      await withPg(config, { limits: false }, (pg) => migratePg(pg, { sqliteFile: config.dbPath }, io.out));
+      return 0;
+    }
+    if (command === "migrate status") return await status(loadDatabaseConfig(env), io);
+    if (command === "sqlite check") return await sqliteCheck(loadConfig(env, () => {}).dbPath, io);
+    if (name === "grant-app-login" && login !== undefined && argv.length === 2) {
+      const config = loadDatabaseConfig(env);
+      // 주소에 비밀번호가 있으면 서버의 주소도 따로 있는 설치라 로그인을 건드리지 않는다
+      const password = new URL(config.url).password === "" ? env.PGPASSWORD : undefined;
+      await withPg(config, { limits: false }, (pg) => grantAppLogin(pg, login, password || undefined));
+      io.out(`권한을 주었습니다: ${login}`);
+      return 0;
+    }
+  } catch (err) {
+    // 앞의 넷은 고치는 법을 담고 비밀은 담지 않는다. 그 밖의 DB 오류에는 넣던 값이 들어 있을 수 있어 코드와 이름만 낸다
+    const known = [ConfigError, MigrationError, MigrationPendingError, SqliteImportError];
+    io.err(
+      known.some((type) => err instanceof type) ? (err as Error).message : `실패했습니다: ${brief(err)}`,
+    );
+    return 1;
+  }
+  return undefined;
+}
+
+function brief(err: unknown): string {
+  const e = (err instanceof Error && err.cause instanceof Error ? err.cause : err) as {
+    code?: string;
+    table?: string;
+    constraint?: string;
+    message?: string;
+  };
+  // SQLSTATE 다섯 글자면 DB 가 낸 오류다
+  if (typeof e.code === "string" && /^[0-9A-Z]{5}$/.test(e.code))
+    return [`DB 오류 ${e.code}`, e.table, e.constraint].filter(Boolean).join(" · ");
+  return e.message ?? String(err);
+}
+
+function status(config: DatabaseSettings, io: CliIo): Promise<number> {
+  return withPg(config, {}, async (pg) => {
+    const result = await pgMigrationStatus(pg, { sqliteFile: config.dbPath });
+    const names = (list: { name: string }[]) => list.map((e) => e.name).join(", ") || "없음";
+    io.out(`DB 모드: ${(await getDbMode(pg.pool)) ?? "미정(마이그레이션 전)"}`);
+    io.out(`core 적용: ${names(result.applied)}`);
+    io.out(`core 남음: ${names(result.pending)}`);
+    if (result.ahead.length > 0)
+      io.out(
+        `더 새로운 버전이 적용한 core: ${names(result.ahead)}. 이 버전으로는 migrate를 실행할 수 없습니다`,
+      );
+    io.out(`dodok 남음: ${result.servicePending}건`);
+    io.out(`SQLite: ${IMPORT_STATE[await importState(pg, config.dbPath)]}`);
+    return 0;
+  });
+}
+
+/** PostgreSQL 에 연결하지 않는다 — 옮기기 전에 서버를 멈추지 않고 미리 볼 수 있다 */
+async function sqliteCheck(file: string, io: CliIo): Promise<number> {
+  if (!existsSync(file)) {
+    io.out(`${file}이 없습니다. 가져올 데이터가 없습니다.`);
+    return 0;
+  }
+  const source = await SqliteSource.open(file);
+  try {
+    const check = source.check();
+    assertImportable(check);
+    for (const line of formatDigests(check.digests)) io.out(line);
+    for (const { column, count } of check.replaced)
+      io.out(`${column}: 저장할 수 없는 글자(NUL 등)를 바꿔 넣을 값 ${count}개`);
+    io.out("가져올 수 있습니다.");
+    return 0;
+  } finally {
+    source.close();
+  }
+}

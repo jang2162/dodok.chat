@@ -12,6 +12,7 @@ import {
   publicConfig,
 } from "@sillplate/config";
 import { Handle } from "@dodok/shared";
+import { dbConfig } from "@sillplate/db";
 import { join } from "node:path";
 import { z } from "zod";
 import { renamedEnvIssues } from "./config-names";
@@ -143,6 +144,9 @@ const service = z.object({
   DODOK_MIGRATIONS_DIR: env(z.string().optional(), {
     description: "마이그레이션 폴더. 이미지가 `/app/drizzle` 로 고정한다.",
   }),
+  DODOK_PG_MIGRATIONS_DIR: env(z.string().optional(), {
+    description: "PostgreSQL 마이그레이션 폴더. 이미지가 `/app/drizzle-pg` 로 고정한다.",
+  }),
   DODOK_PLUGIN_DIR: env(z.string().optional(), {
     description: "내려 줄 플러그인 파일의 폴더. 이미지가 `/app/plugin` 으로 고정한다.",
   }),
@@ -273,6 +277,21 @@ export function loadConfig(
     },
     publicValues: publicConfig(result.values, configSchema),
   };
+}
+
+/** DB 를 다루는 명령(`migrate` 등)의 설정 — 0.3.0 에서 서버가 PostgreSQL 로 옮기면 configSchema 에 합친다 */
+export type DatabaseSettings = { url: string; poolMax: number; dbPath: string };
+
+export function loadDatabaseConfig(source: Env = process.env): DatabaseSettings {
+  const base = check(source);
+  const db = checkConfig({ core: [dbConfig], service: z.object({}), env: source });
+  const issues = [...(base.ok ? [] : base.issues), ...(db.ok ? [] : db.issues)];
+  if (!base.ok || !db.ok) throw new ConfigError(issues);
+  const { DATABASE_URL, DATABASE_POOL_MAX } = db.values as unknown as {
+    DATABASE_URL: string;
+    DATABASE_POOL_MAX: number;
+  };
+  return { url: DATABASE_URL, poolMax: DATABASE_POOL_MAX, dbPath: loadConfig(source, () => {}).dbPath };
 }
 
 /** `dodok-server config check` — 결과와 비밀을 가린 최종 값 */

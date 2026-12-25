@@ -16,6 +16,13 @@ export function migrationsFolder(env: NodeJS.ProcessEnv = process.env): string {
   return fileURLToPath(new URL("../drizzle", import.meta.url));
 }
 
+/** PostgreSQL 의 마이그레이션 폴더(drizzle-pg) — 위와 같은 까닭으로 이미지가 DODOK_PG_MIGRATIONS_DIR 를 준다 */
+export function pgMigrationsFolder(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.DODOK_PG_MIGRATIONS_DIR) return env.DODOK_PG_MIGRATIONS_DIR;
+  if (isBundled()) throw new Error("설정 오류: 운영 번들에는 DODOK_PG_MIGRATIONS_DIR 가 필요하다");
+  return fileURLToPath(new URL("../drizzle-pg", import.meta.url));
+}
+
 export type UnwritablePath = { path: string; code: string };
 
 /**

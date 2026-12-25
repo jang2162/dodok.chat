@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createApp } from "./app";
 import { configCheck, loadConfig } from "./config";
+import { DB_USAGE, runDbCommand } from "./db-cli";
 import { BlobStoreCheckError } from "./modules/attachments/blob-store";
 import { startRunState } from "./modules/ops/health";
 import { installProcessHandlers } from "./process-handlers";
@@ -26,7 +27,8 @@ export function enterSourceRoot(
 
 const USAGE = `사용법: dodok-server [명령]
   serve         서버를 시작합니다(기본)
-  config check  설정을 검사하고, 비밀을 가린 최종 값을 보여 줍니다. 서버를 띄우거나 자료를 열지 않습니다`;
+  config check  설정을 검사하고, 비밀을 가린 최종 값을 보여 줍니다. 서버를 띄우거나 자료를 열지 않습니다
+${DB_USAGE}`;
 
 /** 컨테이너의 `dodok-server` 이고 `node dist/main.js` 와 같다. 모르는 명령은 서버를 띄우지 않고 2 로 끝난다 */
 async function run(argv: readonly string[]): Promise<void> {
@@ -36,6 +38,14 @@ async function run(argv: readonly string[]): Promise<void> {
     const { text, exitCode } = configCheck();
     (exitCode === 0 ? process.stdout : process.stderr).write(text);
     process.exitCode = exitCode;
+    return;
+  }
+  const code = await runDbCommand(argv, process.env, {
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+  });
+  if (code !== undefined) {
+    process.exitCode = code;
     return;
   }
   console.error(command === "--help" ? USAGE : `알 수 없는 명령입니다: ${command}\n${USAGE}`);
