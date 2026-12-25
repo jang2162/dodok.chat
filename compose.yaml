@@ -2,7 +2,8 @@
 # 리버스 프록시 몫이고 이 파일에 넣지 않는다. 저장소 루트에서:
 #   cp .env.example .env   (값을 채운다 — docs/guides/docker-deploy.md 「준비」)
 #   docker compose up -d
-# postgres → backup → migrate → grant → app 의 순서로 뜬다. 가운데 셋은 할 일을 하고 끝난다. 하나라도 실패하면 app 을 바꾸지 않는다.
+# postgres → backup → migrate → grant → app 의 순서로 뜬다. 가운데 셋은 할 일을 하고 끝난다. 하나라도 실패하면 app 이 뜨지 않는다
+# (compose 가 옛 app 을 먼저 내리므로 서버는 멈춘 채다. 고쳐서 다시 up 하거나 옛 커밋으로 되돌린다).
 # 프록시·서버마다 다른 값(외부 네트워크·TRUST_PROXY·포트)은 서버에서만 쓰는 compose.override.yaml(git 무시)로 덮는다. -f 없이 부르면
 # Docker Compose 가 그 파일을 자동으로 읽는다. 두 꼴(컨테이너 프록시·호스트 프록시)과 Komodo Stack 설정은 docs/guides/docker-deploy.md
 #

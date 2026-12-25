@@ -9,7 +9,7 @@ dodok 은 **앱 컨테이너 하나와 PostgreSQL** 이다 — 서버가 웹 화
 
 ## 무엇이 뜨나
 
-- **떠 있는 서비스는 둘** — `app`(서버)과 `postgres`(PostgreSQL 17, 바깥에 열지 않는다). `docker compose up -d` 한 번이 `postgres` → `backup` → `migrate` → `grant` → `app` 의 순서로 띄우고, 가운데 셋은 할 일을 하고 끝난다(`Exited (0)` 이 정상이다). 하나라도 실패하면 `app` 을 새로 띄우지 않는다.
+- **떠 있는 서비스는 둘** — `app`(서버)과 `postgres`(PostgreSQL 17, 바깥에 열지 않는다). `docker compose up -d` 한 번이 `postgres` → `backup` → `migrate` → `grant` → `app` 의 순서로 띄우고, 가운데 셋은 할 일을 하고 끝난다(`Exited (0)` 이 정상이다). 하나라도 실패하면 `app` 이 뜨지 않는다. **옛 `app` 은 이미 내려간 뒤라 서버는 멈춘 채다**(Docker Compose 5.8.1 에서 확인). 까닭은 `docker compose logs backup migrate grant` 에 있다. 고쳐서 다시 `up -d` 하거나 옛 커밋으로 되돌린다.
   - `backup` — 이미 자료가 있으면 마이그레이션 앞에서 백업을 남긴다. `migrate` — DB 를 최신 스키마로 올린다. `grant` — 서버의 DB 로그인(`dodok_app`)을 맞춘다.
 - **이미지** — 저장소 루트 `Dockerfile` 로 [A] 에서 빌드한다(레지스트리 없음). 빌드하는 서비스는 `migrate` 하나이고 `grant`·`app` 이 그 이미지를 쓴다. 이미지가 서버 번들·마이그레이션·플러그인 tgz·러너 tgz·빌드된 웹을 함께 품는다.
 - **포트** — 컨테이너 3000. 호스트에는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 프록시가 컨테이너면 서버 덮어쓰기 파일로 이 포트도 닫는다(「프록시 붙이기」).
@@ -969,7 +969,7 @@ docker compose run --rm --no-deps migrate dodok-server config check     # 비밀
 docker compose exec app node dist/backup.js                             # 0.2.x 의 마지막 백업
 ```
 
-`sqlite check` 가 문제를 말하면 여기서 멈춘다. 옛 서버는 그대로 돈다. `SECRET_ENCRYPTION_KEYS` 를 다른 곳에도 보관한다.
+**이 걸음을 건너뛰지 않는다.** 여기서 문제가 나오면 옛 서버는 그대로 돌고 있다. 2 에서 나오면 서버가 멈춘 뒤다. `SECRET_ENCRYPTION_KEYS` 를 다른 곳에도 보관한다.
 
 **자리** — 옮기는 동안 컨테이너의 `/tmp`(Docker 의 디스크)에 SQLite 크기의 두 배와 100 MB, DB 볼륨에 SQLite 만큼이 필요하다. 첨부는 하드 링크라 자리를 더 쓰지 않는다. `/tmp` 가 모자라면 시작하기 전에 얼마가 필요한지 말하고 멈춘다. 그때는 `.env` 에 `TMPDIR=/data` 를 잠시 두면 볼륨을 쓴다. S3 모드면 버킷 안에서 새 키로 복사하므로 첨부만큼이 더 든다.
 
@@ -982,7 +982,7 @@ docker compose logs migrate      # 테이블마다 「일치」, 「SQLite 데�
 docker compose ps                # app, postgres (healthy)
 ```
 
-자료 270 MB 에 1분쯤 걸린다. 멈추지 않고 올려도 자료를 잃지는 않는다. 다만 옮기는 동안 글이 오면 `migrate` 나 `app` 이 까닭을 말하고 멈추므로, 옛 서버를 멈춘 뒤 `up -d` 를 다시 해야 한다.
+자료 270 MB 에 1분쯤 걸리고 그동안 서버는 멈춰 있다. `stop` 을 빼먹어도 자료를 잃지는 않는다 — compose 가 옛 서버를 먼저 내리고, 그래도 옮기는 사이에 원본이 바뀌면 `migrate` 나 `app` 이 까닭을 말하고 멈춘다. `migrate` 가 실패하면 PostgreSQL 에는 아무것도 저장되지 않고 옛 자료도 그대로다. 아래 「되돌리기」로 바로 돌아갈 수 있다.
 
 **3. 그날 확인한다.** 로그인이 그대로인지, 지난 대화와 첨부와 사진, 검색, Gateway 와 러너가 「연결됨」인지(다시 페어링하지 않는다), 멘션에 답이 오는지. 로그에 `주의: DB에는 있는데 파일이 없는 것` 이 있으면 전부터 열리지 않던 첨부다.
 
