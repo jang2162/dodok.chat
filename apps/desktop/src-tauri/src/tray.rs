@@ -409,7 +409,7 @@ pub fn update_failure_hint(error: &UpdateError) -> &'static str {
         | UpdateError::SignatureUtf8(_)
         | UpdateError::SignedVersionMismatch { .. }
         | UpdateError::MissingSignedVersion => {
-            "받은 파일의 서명이 맞지 않아 설치하지 않았습니다. 지금 판은 그대로 쓸 수 있습니다."
+            "받은 파일의 서명이 맞지 않아 설치하지 않았습니다. 현재 버전은 그대로 사용할 수 있습니다."
         }
         UpdateError::TargetNotFound(_)
         | UpdateError::TargetsNotFound(_)
@@ -419,15 +419,15 @@ pub fn update_failure_hint(error: &UpdateError) -> &'static str {
         UpdateError::TempDirNotOnSameMountPoint => MOVE_APP_HINT,
         UpdateError::Io(e) if e.kind() == ErrorKind::ReadOnlyFilesystem => MOVE_APP_HINT,
         UpdateError::Io(e) if e.kind() == ErrorKind::PermissionDenied => {
-            "앱 파일을 바꿀 권한이 없습니다. 앱을 설치한 계정으로 다시 시도하세요."
+            "앱 파일을 변경할 권한이 없습니다. 앱을 설치한 계정으로 다시 시도하세요."
         }
         UpdateError::Io(e) if e.kind() == ErrorKind::StorageFull => {
-            "디스크 공간이 모자랍니다. 공간을 비우고 다시 시도하세요."
+            "디스크 공간이 부족합니다. 공간을 비우고 다시 시도하세요."
         }
         UpdateError::PreviousAppNotRestored(_) => {
             "앱 파일을 되돌리지 못했습니다. 릴리스 페이지(github.com/jang2162/dodok.chat/releases)에서 받아 다시 설치하세요."
         }
-        UpdateError::AuthenticationFailed => "관리자 확인이 취소됐습니다. 다시 시도하세요.",
+        UpdateError::AuthenticationFailed => "관리자 확인이 취소되었습니다. 다시 시도하세요.",
         UpdateError::Reqwest(_) | UpdateError::Network(_) => NETWORK_HINT,
         _ => LATER_HINT,
     }
@@ -436,7 +436,7 @@ pub fn update_failure_hint(error: &UpdateError) -> &'static str {
 const NETWORK_HINT: &str = "네트워크를 확인하고 다시 시도하세요.";
 const LATER_HINT: &str = "잠시 뒤 다시 시도하세요.";
 
-const MOVE_APP_HINT: &str = "앱을 「응용 프로그램」 폴더로 옮겨 다시 연 뒤 시도하세요.";
+const MOVE_APP_HINT: &str = "앱을 「응용 프로그램」 폴더로 이동해 다시 연 뒤 시도하세요.";
 
 /// The error as it goes to the log. Paths can carry the person's account name, so file errors
 /// are named by kind only.
@@ -576,11 +576,11 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
                 let update = &found.item;
                 set_update_text(&app, update_label(Some(&update.version)));
                 let message = format!(
-                    "새 판 {} 이 있습니다(지금 {}). 받을까요? 다 받으면 설치하기 전에 다시 묻습니다.",
+                    "새 버전 {}이 있습니다(현재 {}). 다운로드할까요? 설치하기 전에 다시 묻습니다.",
                     update.version, update.current_version
                 );
                 let answer = app.clone();
-                ask(&app, message, "받기", move |yes| {
+                ask(&app, message, "다운로드", move |yes| {
                     if yes {
                         tauri::async_runtime::spawn(download(answer, found));
                     } else if still_wanted(&answer, found).is_some() {
@@ -592,7 +592,7 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
                 tell(
                     &app,
                     MessageDialogKind::Info,
-                    format!("최신 판입니다({}).", app.package_info().version),
+                    format!("최신 버전입니다({}).", app.package_info().version),
                 );
                 app.state::<UpdateBusy>().end();
             }
@@ -627,7 +627,7 @@ async fn download<R: Runtime>(app: AppHandle<R>, found: Found<Update>) {
         Err(e) => fail(
             &app,
             "download",
-            "업데이트를 받지 못했습니다",
+            "업데이트를 다운로드하지 못했습니다",
             &CheckError::Update(e),
         ),
     }
@@ -640,7 +640,7 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
         return;
     };
     let message = format!(
-        "새 판 {} 을 설치하고 다시 시작할까요? 쓰던 글처럼 저장하지 않은 것은 사라집니다.",
+        "새 버전 {}을 설치하고 다시 시작할까요? 작성 중인 글처럼 저장하지 않은 것은 사라집니다.",
         found.item.0.version
     );
     let answer = app.clone();

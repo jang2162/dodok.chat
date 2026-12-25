@@ -82,7 +82,7 @@ pub fn parse(text: Option<&str>) -> Settings {
 /// modifier (a bare key would be taken from every app), and media keys are not taken (they need
 /// the input monitoring permission on macOS).
 pub fn parse_shortcut(keys: &str) -> Result<Shortcut, String> {
-    let unreadable = || format!("단축키를 읽을 수 없어요 — 예: {DEFAULT_SHORTCUT}");
+    let unreadable = || format!("단축키가 올바르지 않습니다. 예: {DEFAULT_SHORTCUT}");
     let shortcut = Shortcut::from_str(keys).map_err(|_| unreadable())?;
     let media = matches!(
         shortcut.key,
@@ -196,7 +196,7 @@ fn current_program() -> Option<PathBuf> {
 }
 
 const NOT_SETTLED: &str =
-    "앱을 「응용 프로그램」 폴더로 옮긴 뒤에 켤 수 있어요 — 지금 자리는 다시 로그인하면 사라져요";
+    "앱을 「응용 프로그램」 폴더로 이동한 뒤에 켤 수 있습니다. 현재 위치는 다시 로그인하면 사라집니다";
 
 /// Whether the app was started by the login item.
 pub fn started_hidden(args: impl IntoIterator<Item = String>) -> bool {
@@ -250,7 +250,7 @@ fn register<R: Runtime>(app: &AppHandle<R>, keys: Option<&str>) -> Result<(), St
     let shortcut = parse_shortcut(keys)?;
     shortcuts
         .register(shortcut)
-        .map_err(|_| "이 단축키는 다른 앱이 쓰고 있어요 — 다른 키를 골라 주세요".to_string())
+        .map_err(|_| "이 단축키는 다른 앱에서 사용 중입니다. 다른 키를 선택하세요".to_string())
 }
 
 fn autostart_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -264,7 +264,7 @@ fn set_autostart<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String>
     } else {
         launcher.disable()
     };
-    result.map_err(|e| format!("자동 실행을 바꾸지 못했어요 — {e}"))
+    result.map_err(|e| format!("자동 실행을 변경하지 못했습니다: {e}"))
 }
 
 /// At start: the saved shortcut, and in a release build the login item (`login_item`).
@@ -340,7 +340,7 @@ pub fn update<R: Runtime>(
     settings.autostart = Some(autostart);
     settings.update_check = update_check;
     settings.update_channel = update_channel;
-    save(app, &settings).map_err(|e| format!("설정을 저장하지 못했어요 — {e}"))?;
+    save(app, &settings).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
     Ok(view(app))
 }
 

@@ -224,7 +224,7 @@ async fn blocking<T: Send + 'static>(
 
 #[cfg(not(unix))]
 fn windows_unsupported() -> CommandError {
-    CommandError::unsupported("Windows 에서 러너 연결은 지원 예정입니다")
+    CommandError::unsupported("Windows에서 러너 연결은 지원 예정입니다")
 }
 
 /// The checks before connecting (spec 6.4.1): node, npm, Claude Code and the runner config at

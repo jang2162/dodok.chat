@@ -61,7 +61,7 @@ pub fn validate(args: &RunnerConnectArgs) -> Result<(), CommandError> {
     if let Some(version) = &args.version {
         if !valid_version(version) {
             return Err(CommandError::invalid_input(format!(
-                "러너 판은 정확한 판(예: 1.2.3)이어야 합니다 — {version}"
+                "러너 버전은 정확한 버전(예: 1.2.3)이어야 합니다: {version}"
             )));
         }
     }
@@ -96,18 +96,18 @@ fn step(name: ConnectStepName, ok: bool, output: impl Into<String>) -> ConnectSt
 fn install(tools: &Tools, version: Option<&str>) -> ConnectStep {
     let name = ConnectStepName::Install;
     let spec = install_spec(version);
-    let terminal = format!("터미널에서 npm i -g {spec} 를 실행한 뒤 「다시 점검」을 누르세요");
+    let terminal = format!("터미널에서 npm i -g {spec}를 실행한 뒤 「다시 점검」을 누르세요");
     if !tools.node.usable() {
         return step(name, false, "Node 22 이상이 필요합니다");
     }
     let Some(npm) = tools.npm.path.as_ref() else {
-        return step(name, false, format!("npm 을 찾지 못했습니다 — {terminal}"));
+        return step(name, false, format!("npm을 찾지 못했습니다. {terminal}"));
     };
     if tools.npm.line().status == NpmStatus::NeedsAdmin || !tools.npm.writable {
         return step(
             name,
             false,
-            format!("관리자 권한이 필요한 자리입니다 — {terminal}"),
+            format!("관리자 권한이 필요한 위치입니다. {terminal}"),
         );
     }
     let mut command = Command::new(npm);
@@ -135,7 +135,7 @@ pub fn preflight(
     if std::fs::symlink_metadata(config_path).is_ok() {
         if !replace {
             return Err(CommandError::failed(
-                "설정 파일이 이미 있습니다 — 바꾸려면 replace 로 다시 부르세요",
+                "설정 파일이 이미 있습니다. 교체하려면 replace로 다시 호출하세요",
             ));
         }
         let state = config::classify(config_path, saved_origin).state;
@@ -189,7 +189,7 @@ pub fn run(
             ConnectStepName::Install,
             true,
             format!(
-                "이미 설치돼 있습니다 — {}",
+                "이미 설치되어 있습니다: {}",
                 tools.npm.runner_version.as_deref().unwrap_or("")
             ),
         ));

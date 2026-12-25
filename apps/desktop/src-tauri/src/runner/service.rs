@@ -108,7 +108,7 @@ pub fn act(
                 output: String::new(),
             }),
             _ => Err(CommandError::failed(
-                "러너가 설치돼 있지 않습니다 — 먼저 「연결」로 설치하세요",
+                "러너가 설치되어 있지 않습니다. 먼저 「연결」로 설치하세요",
             )),
         };
     };

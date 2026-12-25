@@ -23,9 +23,9 @@ pub enum ServerUrlError {
 impl fmt::Display for ServerUrlError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Invalid => "서버 주소를 읽을 수 없어요 — 예: https://dodok.example.com",
-            Self::Insecure => "https 주소만 쓸 수 있어요(http 는 localhost·127.0.0.1 만)",
-            Self::Credentials => "주소에 아이디·비밀번호를 넣을 수 없어요",
+            Self::Invalid => "서버 주소가 올바르지 않습니다. 예: https://dodok.example.com",
+            Self::Insecure => "https 주소만 사용할 수 있습니다(http는 localhost와 127.0.0.1만)",
+            Self::Credentials => "주소에 아이디나 비밀번호를 넣을 수 없습니다",
         })
     }
 }
@@ -146,7 +146,7 @@ pub enum CheckError {
 impl fmt::Display for CheckError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Unreachable => "서버에 연결할 수 없어요 — 주소와 네트워크를 확인해 주세요",
+            Self::Unreachable => "서버에 연결할 수 없습니다. 주소와 네트워크를 확인하세요",
             Self::NotDodok => "dodok 서버가 아닙니다",
         })
     }

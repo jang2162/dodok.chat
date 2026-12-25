@@ -192,20 +192,20 @@
             <button id="address-cancel" type="button" hidden>취소</button>
           </div>
         </form>
-        <p class="muted" id="address-restart" hidden>주소를 바꾸면 앱이 다시 시작돼요.</p>
+        <p class="muted" id="address-restart" hidden>주소를 변경하면 앱이 다시 시작됩니다.</p>
         <details>
           <summary>?</summary>
-          팀이 쓰는 dodok 서버의 주소예요(관리자에게 물어보세요). https 주소만 쓸 수 있어요.
+          팀이 사용하는 dodok 서버의 주소입니다. 관리자에게 문의하세요. https 주소만 사용할 수 있습니다.
         </details>
       </section>
       <section id="failed" hidden>
-        <h1>서버에 연결할 수 없어요</h1>
+        <h1>서버에 연결할 수 없습니다</h1>
         <p class="muted" id="failed-origin"></p>
-        <p class="muted">30초마다 다시 시도해요.</p>
+        <p class="muted">30초마다 다시 시도합니다.</p>
         <div class="error" id="failed-error" role="alert"></div>
         <div class="row">
           <button class="primary" id="failed-retry" type="button">다시 시도</button>
-          <button id="failed-change" type="button">주소 바꾸기</button>
+          <button id="failed-change" type="button">주소 변경</button>
         </div>
       </section>
       <section id="settings" hidden>
@@ -213,7 +213,7 @@
         <form id="settings-form" novalidate>
           <label class="check">
             <input id="shortcut-on" type="checkbox" />
-            전역 단축키로 창 띄우기
+            전역 단축키로 창 열기
           </label>
           <input
             id="shortcut-keys"
@@ -231,7 +231,7 @@
           </label>
           <label class="check">
             <input id="update-check-on" type="checkbox" />
-            앱을 켤 때 업데이트 확인(받지는 않고 트레이 메뉴에 알려요)
+            앱을 켤 때 업데이트 확인(다운로드하지 않고 트레이 메뉴에 표시합니다)
           </label>
           <div class="choice">
             <label for="update-channel">업데이트 채널</label>
@@ -241,20 +241,20 @@
             </select>
           </div>
           <p class="muted" id="update-channel-note">
-            시험을 선택하면 출시 전 버전도 받습니다. 정식으로 바꾸면 더 높은 정식 버전이 나올 때까지 지금 버전을
-            사용합니다.
+            시험을 선택하면 출시 전 버전도 받습니다. 정식으로 바꾸면 더 높은 정식 버전이 나올 때까지 지금
+            버전을 사용합니다.
           </p>
           <div class="error" id="settings-error" role="alert"></div>
           <div class="ok" id="settings-ok" role="status"></div>
           <div class="row">
             <button class="primary" id="settings-save" type="submit">저장</button>
-            <button id="settings-address" type="button">서버 주소 바꾸기</button>
+            <button id="settings-address" type="button">서버 주소 변경</button>
           </div>
         </form>
         <details>
           <summary>?</summary>
-          단축키는 다른 앱을 쓰는 중에도 dodok 창을 앞으로 가져와요. 예: Cmd+Shift+D, Ctrl+Alt+K. 다른 앱이
-          쓰는 키는 고를 수 없어요.
+          단축키는 다른 앱을 사용하는 중에도 dodok 창을 앞으로 가져옵니다. 예: Cmd+Shift+D, Ctrl+Alt+K. 다른
+          앱이 사용하는 키는 선택할 수 없습니다.
         </details>
       </section>
     </main>

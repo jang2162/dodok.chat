@@ -61,7 +61,7 @@ async function save(url, button, errorBox) {
   button.disabled = true;
   errorBox.textContent = "";
   const label = button.textContent;
-  button.textContent = "확인하는 중…";
+  button.textContent = "확인 중…";
   try {
     await invoke("set_server", { url });
     // The window is on its way to the server (or the app restarts).
@@ -108,7 +108,7 @@ async function saveSettings() {
       updateChannel: $("update-channel").value,
     });
     fillSettings(view);
-    $("settings-ok").textContent = "저장했어요.";
+    $("settings-ok").textContent = "저장했습니다";
   } catch (err) {
     $("settings-error").textContent = errorText(err);
   } finally {
