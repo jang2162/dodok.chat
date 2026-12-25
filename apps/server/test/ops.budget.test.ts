@@ -76,11 +76,11 @@ function channel(relayPolicy?: z.input<typeof RelayPolicy>) {
 }
 
 /** 관문을 거치지 않고 오늘 런 n 개를 깐다 */
-function fill(channelId: string, n: number, at = clock) {
+async function fill(channelId: string, n: number, at = clock) {
   for (let i = 0; i < n; i++) {
     insertRun(db, {
       channelId,
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       triggerKind: "mention",
       rootMessageId: ROOT,
@@ -91,10 +91,10 @@ function fill(channelId: string, n: number, at = clock) {
   }
 }
 
-const plan = (channelId: string) => ({
+const plan = async (channelId: string) => ({
   agentId,
   channelId,
-  conversationId: channelConversation(db, channelId),
+  conversationId: await channelConversation(db, channelId),
   triggerKind: "mention" as const,
   rootMessageId: ROOT,
   relayDepth: 0,
@@ -103,13 +103,13 @@ const limitMessages = () => created.filter((m) => m.systemMeta?.kind === "run_li
 const events = () => db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit")).all();
 
 describe("countRunsTodayInWorkspace", () => {
-  it("현지 자정 이후 모든 채널의 런을 센다", () => {
+  it("현지 자정 이후 모든 채널의 런을 센다", async () => {
     const a = channel();
     const b = channel();
-    fill(a.id, 2);
-    fill(b.id, 3);
-    fill(a.id, 4, DAY(0, 0, 0));
-    fill(b.id, 5, new Date(DAY(0).getTime() - 1));
+    await fill(a.id, 2);
+    await fill(b.id, 3);
+    await fill(a.id, 4, DAY(0, 0, 0));
+    await fill(b.id, 5, new Date(DAY(0).getTime() - 1));
     expect(countRunsTodayInWorkspace(db, clock)).toBe(9);
   });
 });
@@ -117,40 +117,40 @@ describe("countRunsTodayInWorkspace", () => {
 describe("RunGate", () => {
   it("키 없는 설정이면 300 — 오늘 299개면 통과, 300개면 막힌다", async () => {
     const c = channel();
-    fill(c.id, 299);
-    expect(await gate.check(channelConversation(db, c.id))).toBeNull();
-    const run = await gate.enqueue(plan(c.id), {});
+    await fill(c.id, 299);
+    expect(await gate.check(await channelConversation(db, c.id))).toBeNull();
+    const run = await gate.enqueue(await plan(c.id), {});
     expect(run).not.toBeNull();
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 300 });
-    expect(await gate.enqueue(plan(c.id), {})).toBeNull();
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 300 });
+    expect(await gate.enqueue(await plan(c.id), {})).toBeNull();
     expect(db.select().from(runs).all()).toHaveLength(300);
   });
 
   it("워크스페이스 설정이 null 이면 1000개여도 통과", async () => {
     await patchOpsSettings(db, workspaceId, { dailyRunLimit: null });
     const c = channel();
-    fill(c.id, 1000);
-    expect(await gate.check(channelConversation(db, c.id))).toBeNull();
+    await fill(c.id, 1000);
+    expect(await gate.check(await channelConversation(db, c.id))).toBeNull();
     expect(limitMessages()).toEqual([]);
   });
 
   it("워크스페이스·채널 둘 다 넘으면 workspace 로 막는다", async () => {
     await patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
     const c = channel({ dailyRunLimit: 2 });
-    fill(c.id, 3);
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
+    await fill(c.id, 3);
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
   });
 
   it("같은 날 두 번 막히면 시스템 메시지는 scope 마다 1개, 사건은 1줄 count 2", async () => {
     await patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
     const c = channel({ dailyRunLimit: 2 });
-    fill(c.id, 2);
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
+    await fill(c.id, 2);
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
     clock = DAY(13);
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
-    fill(c.id, 1);
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
+    await fill(c.id, 1);
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
 
     expect(limitMessages().map((m) => [m.channelId, m.bodyMd, m.systemMeta?.limit])).toEqual([
       [
@@ -174,14 +174,14 @@ describe("RunGate", () => {
     await patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
     const c = channel();
     clock = DAY(23, 59, 59);
-    fill(c.id, 1);
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
+    await fill(c.id, 1);
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
     expect(limitMessages()).toHaveLength(1);
 
     clock = NEXT_DAY(0, 0, 0);
-    expect(await gate.check(channelConversation(db, c.id))).toBeNull();
-    expect(await gate.enqueue(plan(c.id), {})).not.toBeNull();
-    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
+    expect(await gate.check(await channelConversation(db, c.id))).toBeNull();
+    expect(await gate.enqueue(await plan(c.id), {})).not.toBeNull();
+    expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
     expect(limitMessages()).toHaveLength(2);
     expect(limitMessages()[1]?.createdAt).toBe(NEXT_DAY(0, 0, 0).toISOString());
   });
@@ -189,10 +189,10 @@ describe("RunGate", () => {
   it("채널 한도는 그 채널만 막는다 — 한도가 없는 채널 B 는 통과", async () => {
     const a = channel({ dailyRunLimit: 1 });
     const b = channel();
-    fill(a.id, 1);
-    fill(b.id, 5);
-    expect(await gate.check(channelConversation(db, a.id))).toEqual({ scope: "channel", limit: 1 });
-    expect(await gate.check(channelConversation(db, b.id))).toBeNull();
+    await fill(a.id, 1);
+    await fill(b.id, 5);
+    expect(await gate.check(await channelConversation(db, a.id))).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(await channelConversation(db, b.id))).toBeNull();
     expect(limitMessages().map((m) => m.channelId)).toEqual([a.id]);
   });
 
@@ -205,26 +205,26 @@ describe("RunGate", () => {
       .set({ relayPolicy: { maxRelayTurns: 4, allowPairs: "all", dailyRunLimit: 1 } })
       .where(eq(channels.id, direct.id))
       .run();
-    fill(direct.id, 3);
-    expect(await gate.check(channelConversation(db, direct.id))).toBeNull();
+    await fill(direct.id, 3);
+    expect(await gate.check(await channelConversation(db, direct.id))).toBeNull();
   });
 
   it("채널마다 오늘 메시지를 따로 남긴다(워크스페이스 한도)", async () => {
     await patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
     const a = channel();
     const b = channel();
-    fill(a.id, 1);
-    await gate.check(channelConversation(db, a.id));
-    await gate.check(channelConversation(db, b.id));
-    await gate.check(channelConversation(db, a.id));
+    await fill(a.id, 1);
+    await gate.check(await channelConversation(db, a.id));
+    await gate.check(await channelConversation(db, b.id));
+    await gate.check(await channelConversation(db, a.id));
     expect(limitMessages().map((m) => m.channelId)).toEqual([a.id, b.id]);
   });
 
   it("같은 채널의 두 세션 — 세션 A 에서 막힌 뒤 세션 B 에서 막히면 알림이 A·B 에 하나씩, 같은 세션에서 다시 막히면 더 없다", async () => {
     const c = channel({ dailyRunLimit: 1 });
-    const a = seedConversation(db, c.id, { title: "A" });
-    const b = seedConversation(db, c.id, { title: "B" });
-    fill(c.id, 1);
+    const a = await seedConversation(db, c.id, { title: "A" });
+    const b = await seedConversation(db, c.id, { title: "B" });
+    await fill(c.id, 1);
     expect(await gate.check(a)).toEqual({ scope: "channel", limit: 1 });
     clock = DAY(13);
     expect(await gate.check(b)).toEqual({ scope: "channel", limit: 1 });
@@ -240,14 +240,14 @@ describe("RunGate", () => {
 
   it("하루 한 번은 (세션, 스레드) 단위 — 스레드에 먼저 남아도 최상위에 한 번 더, 같은 스레드에는 두 번 남지 않는다", async () => {
     const c = channel({ dailyRunLimit: 1 });
-    const conversationId = channelConversation(db, c.id);
+    const conversationId = await channelConversation(db, c.id);
     const root = await createUserMessage(db, new ServerBus(), {
       conversationId,
       authorId: userId,
       bodyMd: "루트",
       clientMsgId: uuid(),
     });
-    fill(c.id, 1);
+    await fill(c.id, 1);
     expect(await gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
     expect(await gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
     expect(await gate.check(conversationId)).toEqual({ scope: "channel", limit: 1 });
@@ -257,14 +257,14 @@ describe("RunGate", () => {
 
   it("announce: false 면 판정·사건만 — 알림을 남기지 않고 하루 한 번도 쓰지 않아 다음 평소 판정이 알림을 남긴다", async () => {
     const c = channel({ dailyRunLimit: 1 });
-    const conversationId = channelConversation(db, c.id);
+    const conversationId = await channelConversation(db, c.id);
     const root = await createUserMessage(db, new ServerBus(), {
       conversationId,
       authorId: userId,
       bodyMd: "루트",
       clientMsgId: uuid(),
     });
-    fill(c.id, 1);
+    await fill(c.id, 1);
     expect(await gate.check(conversationId, root.id, { announce: false })).toEqual({
       scope: "channel",
       limit: 1,
@@ -285,7 +285,7 @@ describe("RunGate", () => {
 describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「닫기와 결과」)", () => {
   it("새 런을 세우지 않고 트리거 글마다 한 번 알린다 — 다른 대화는 그대로", async () => {
     const c = channel();
-    const parent = channelConversation(db, c.id);
+    const parent = await channelConversation(db, c.id);
     const sub = await insertSubsession(db, {
       id: uuid(),
       channelId: c.id,
@@ -298,7 +298,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
       agents: [{ agentId, role: "delegatee" }],
       createdAt: clock,
     });
-    const inSub = { ...plan(c.id), conversationId: sub.id };
+    const inSub = { ...(await plan(c.id)), conversationId: sub.id };
     expect(await gate.enqueue(inSub, {})).not.toBeNull();
     await reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
     const message = await createUserMessage(db, new ServerBus(), {
@@ -312,12 +312,12 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     const notices = created.filter((m) => m.bodyMd === CLOSING_NOTICE);
     expect(notices.map((m) => m.conversationId)).toEqual([sub.id]);
     // 본 세션은 막지 않는다
-    expect(await gate.enqueue({ ...plan(c.id), conversationId: parent }, {})).not.toBeNull();
+    expect(await gate.enqueue({ ...(await plan(c.id)), conversationId: parent }, {})).not.toBeNull();
   });
 
   it("닫히면 그 서브세션의 「한 번 알림」 표를 비운다 — 다시 열어 다시 예약하면 같은 트리거에도 다시 알린다", async () => {
     const c = channel();
-    const parent = channelConversation(db, c.id);
+    const parent = await channelConversation(db, c.id);
     const sub = await insertSubsession(db, {
       id: uuid(),
       channelId: c.id,
@@ -330,7 +330,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
       agents: [{ agentId, role: "delegatee" }],
       createdAt: clock,
     });
-    const inSub = { ...plan(c.id), conversationId: sub.id };
+    const inSub = { ...(await plan(c.id)), conversationId: sub.id };
     const message = await createUserMessage(db, new ServerBus(), {
       conversationId: sub.id,
       authorId: userId,
@@ -344,7 +344,9 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     expect(notices()).toBe(1);
     // 닫혔다 — 닫는 쪽이 conversation.updated 를 낸다
     await finalizeClose(db, sub.id, {});
-    await bus.emit("conversation.updated", { conversation: getConversation(db, sub.id) as Conversation });
+    await bus.emit("conversation.updated", {
+      conversation: (await getConversation(db, sub.id)) as Conversation,
+    });
     db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, sub.id)).run();
     await reserveClose(db, sub.id, { runId: uuid(), resultText: "다시" });
     await gate.enqueue(inSub, { message });

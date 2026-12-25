@@ -161,7 +161,7 @@ export type ControlHandler<N extends ControlToolName> = {
    * 읽는데 채널 안 에이전트 런의 범위 밖이면 OUT_OF_SCOPE — unreadableError). 서비스가
    * 역할 판정(authorize)보다 먼저 부른다 — 남의 DM 에 역할 정책이 403 을 내면 있다는 것이 드러난다. 채널·대화·런을 받는 도구는 모두 둔다
    */
-  access?(ctx: HandlerContext, input: InputOf<N>, principal: Principal): void;
+  access?(ctx: HandlerContext, input: InputOf<N>, principal: Principal): Promise<void>;
   /**
    * 역할 검사 — 같은 REST 경로의 정책 함수. 본문을 보는 정책에는 REST 본문 꼴로 바꾼 **원래 인자**(raw)를 넘긴다 — 파싱이 채운 기본값
    * (autoRespond:false 등)을 세면 member 가 별칭만 바꿔도 admin 이 필요해진다(REST 도 원래 본문을 넘긴다)
@@ -230,7 +230,11 @@ function loadForPrincipal(ctx: HandlerContext, channelId: string, p: Principal) 
 }
 
 /** 채널을 받는 도구의 접근 판정 */
-function readableChannel(ctx: HandlerContext, input: { channelId: string }, p: Principal): void {
+async function readableChannel(
+  ctx: HandlerContext,
+  input: { channelId: string },
+  p: Principal,
+): Promise<void> {
   loadForPrincipal(ctx, input.channelId, p);
 }
 
@@ -238,7 +242,11 @@ function readableChannel(ctx: HandlerContext, input: { channelId: string }, p: P
  * 채널을 바꾸는 도구의 접근 판정 — 읽을 수 있어야 하고(남은 NOT_FOUND), DM 이면 VALIDATION(에이전트 DM 계획 판정 PD9 — 제어 쓰기 도구는
  * DM 을 바꾸지 않는다). 역할 판정보다 먼저라 member 주인도 FORBIDDEN 이 아니라 VALIDATION 을 받는다
  */
-function manageableChannel(ctx: HandlerContext, input: { channelId: string }, p: Principal): void {
+async function manageableChannel(
+  ctx: HandlerContext,
+  input: { channelId: string },
+  p: Principal,
+): Promise<void> {
   assertNotDm(loadForPrincipal(ctx, input.channelId, p));
 }
 
@@ -390,20 +398,20 @@ export const HANDLERS: Handlers = {
       }),
   },
   read_messages: {
-    access: (ctx, input, principal) => {
+    access: async (ctx, input, principal) => {
       if (
-        !getReadableConversation(
+        !(await getReadableConversation(
           ctx.db,
           input.conversationId,
           ctx.workspaceId,
           conversationReaderOf(ctx, principal),
-        )
+        ))
       )
         throw unreadableError(
           ctx.db,
           principal,
           ctx.workspaceId,
-          getConversation(ctx.db, input.conversationId, ctx.workspaceId)?.channelId,
+          (await getConversation(ctx.db, input.conversationId, ctx.workspaceId))?.channelId,
           apiError("NOT_FOUND", "conversation not found"),
         );
     },
@@ -412,17 +420,17 @@ export const HANDLERS: Handlers = {
     // 읽기 범위는 채널 단위 그대로다: 채널 안 에이전트도 같은 채널의 다른 세션을 읽을 수 있다(채널 세션 스펙 「wire·REST」 장 —
     // 막는 것은 세션 밖으로 보내기뿐이다)
     run: async (ctx, input, principal) => {
-      const conversation = getConversation(ctx.db, input.conversationId, ctx.workspaceId);
+      const conversation = await getConversation(ctx.db, input.conversationId, ctx.workspaceId);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       // access 는 링크로 넓힌 범위로 통과했다 — 넓히지 않은 범위로 못 읽으면 그 링크 덕이라 결과에 DM 이라고 적는다
       const linked =
         principal.via === "agent" &&
-        !getReadableConversation(ctx.db, conversation.id, ctx.workspaceId, readerOf(principal));
+        !(await getReadableConversation(ctx.db, conversation.id, ctx.workspaceId, readerOf(principal)));
       const scopeFields: ReadMessagesScopeFields = linked
         ? { scope: "linked", notice: READ_MESSAGES_LINKED_NOTICE }
         : {};
       if (input.threadRootId !== undefined) {
-        const root = getThreadRoot(ctx.db, conversation.channelId, input.threadRootId);
+        const root = await getThreadRoot(ctx.db, conversation.channelId, input.threadRootId);
         if (!root || root.conversationId !== conversation.id) throw apiError("NOT_FOUND", "thread not found");
       }
       const page = await listMessages(ctx.db, conversation.channelId, {
@@ -435,7 +443,7 @@ export const HANDLERS: Handlers = {
       });
       const handleOf = await mentionHandleOf(ctx.db, ctx.workspaceId);
       const messages =
-        input.threadRootId === undefined ? withThreadSummaries(ctx.db, page.messages) : page.messages;
+        input.threadRootId === undefined ? await withThreadSummaries(ctx.db, page.messages) : page.messages;
       return {
         messages: messages.map((m) => readable(handleOf, m)),
         hasMore: page.hasMore,
@@ -828,10 +836,15 @@ function runOf(ctx: HandlerContext, p: Principal): Run {
  * 서브세션 도구의 접근 판정 — 부른 런의 대화를 주체가 읽을 수 있어야 한다. 대화 한 행 범위(readableConversationSqlFor)라 그 세션에만
  * 초대된 에이전트(I21)도 자기 세션에서 열고 닫는다. 링크로 넓히지 않는다
  */
-function runConversationReadable(ctx: HandlerContext, _input: unknown, p: Principal): void {
+async function runConversationReadable(ctx: HandlerContext, _input: unknown, p: Principal): Promise<void> {
   const run = runOf(ctx, p);
   if (
-    !getReadableConversation(ctx.db, run.conversationId, ctx.workspaceId, readableConversationSqlFor(p, []))
+    !(await getReadableConversation(
+      ctx.db,
+      run.conversationId,
+      ctx.workspaceId,
+      readableConversationSqlFor(p, []),
+    ))
   )
     throw unreadableError(
       ctx.db,
@@ -844,7 +857,7 @@ function runConversationReadable(ctx: HandlerContext, _input: unknown, p: Princi
 
 /** 입력 타입을 지운 처리기 — 서비스는 그 도구의 Zod 스키마로 파싱한 값만 넘긴다 */
 export type AnyHandler = {
-  access?(ctx: HandlerContext, input: unknown, principal: Principal): void;
+  access?(ctx: HandlerContext, input: unknown, principal: Principal): Promise<void>;
   authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): void;
   check?(ctx: HandlerContext, input: unknown): void;
   channelId?(input: unknown): string;
@@ -871,7 +884,7 @@ export type RunnerControlHandler<N extends RunnerControlToolName> = Omit<
   ControlHandler<ControlToolName>,
   "access" | "check" | "channelId" | "targetAgentId" | "wording" | "summary" | "run"
 > & {
-  access?(ctx: HandlerContext, input: RunnerInputOf<N>, principal: Principal): void;
+  access?(ctx: HandlerContext, input: RunnerInputOf<N>, principal: Principal): Promise<void>;
   targetAgentId?(input: RunnerInputOf<N>): string;
   wording?(ctx: HandlerContext, input: RunnerInputOf<N>): Wording;
   summary?(ctx: HandlerContext, input: RunnerInputOf<N>): string | undefined;
@@ -948,7 +961,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
   },
   update_runner_project: {
-    access: (ctx, input, p) => void projectOfRunner(ctx, input.projectId, p),
+    access: async (ctx, input, p) => {
+      await projectOfRunner(ctx, input.projectId, p);
+    },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
     wording: (ctx, input) => {
       const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
@@ -964,7 +979,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
   },
   archive_runner_project: {
-    access: (ctx, input, p) => void projectOfRunner(ctx, input.projectId, p),
+    access: async (ctx, input, p) => {
+      await projectOfRunner(ctx, input.projectId, p);
+    },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
     wording: (ctx, input) => {
       const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
@@ -986,7 +1003,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
   },
   add_runner_worktree: {
-    access: (ctx, input, p) => void projectOfRunner(ctx, input.projectId, p),
+    access: async (ctx, input, p) => {
+      await projectOfRunner(ctx, input.projectId, p);
+    },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
     wording: (ctx, input) => {
       const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
@@ -1018,7 +1037,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
   },
   create_runner_agent: {
-    access: (ctx, input, p) => {
+    access: async (ctx, input, p) => {
       if (input.runnerProjectId !== undefined) projectOfRunner(ctx, input.runnerProjectId, p);
     },
     authorize: (role, _raw, owns) => authorizeAgentRegister({ role, ownsConnection: owns.runner() }),
@@ -1058,7 +1077,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
   },
   set_agent_session_defaults: {
-    access: (ctx, input, p) => otherAgentOfRunner(ctx, input.agentId, p),
+    access: async (ctx, input, p) => otherAgentOfRunner(ctx, input.agentId, p),
     authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
     targetAgentId: (input) => input.agentId,
     wording: (ctx, input) => {
@@ -1093,7 +1112,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   },
   request_runner_update: {
     // 카드 전에 곧바로 알 수 있는 거절(붙지 않음·옛 판·꺼짐) — 최신 판 비교는 실행 때(레지스트리를 묻는다)
-    access: (ctx, _input, p) => {
+    access: async (ctx, _input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
       if (!ops.runners?.runnerInfo(tokenId)) throw apiError("ADAPTER_UNAVAILABLE", "runner is not connected");
       const support = runnerSupport((c) => ops.runners?.hasCapability(tokenId, c) ?? false);

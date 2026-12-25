@@ -90,14 +90,14 @@ describe("제어 서비스", () => {
       const { channel, agent } = await openRun(app, owner);
       addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
       const root = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         authorId: mia.id,
         bodyMd: `@${agent.handle} 안녕 **굵게**`,
         clientMsgId: `c-${channel.id}`,
       });
       await createAgentMessage(app.db, app.bus, {
         externalId: `o-${channel.id}`,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: agent.id,
         bodyMd: "답글",
         threadRootId: root.id,
@@ -120,7 +120,7 @@ describe("제어 서비스", () => {
 
     it("read_messages — 지운 글은 본문 자리에 「(삭제된 메시지)」 한 줄", async () => {
       const { channel } = await openRun(app, owner);
-      const conversationId = channelConversation(app.db, channel.id);
+      const conversationId = await channelConversation(app.db, channel.id);
       const gone = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: owner,
@@ -138,7 +138,7 @@ describe("제어 서비스", () => {
 
     it("read_messages — 채널에도 보낸 스레드 답글은 루트 목록에 섞지 않는다(에이전트 문맥 불변)", async () => {
       const { channel } = await openRun(app, owner);
-      const conversationId = channelConversation(app.db, channel.id);
+      const conversationId = await channelConversation(app.db, channel.id);
       const root = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: owner,
@@ -162,8 +162,8 @@ describe("제어 서비스", () => {
 
     it("read_messages — 그 세션의 글만, 같은 채널의 다른 세션 글·그 세션 밖 스레드는 섞지 않는다", async () => {
       const { channel } = await openRun(app, owner);
-      const here = channelConversation(app.db, channel.id);
-      const side = seedConversation(app.db, channel.id, { title: "곁 세션" });
+      const here = await channelConversation(app.db, channel.id);
+      const side = await seedConversation(app.db, channel.id, { title: "곁 세션" });
       const say = async (conversationId: string, bodyMd: string) =>
         createUserMessage(app.db, app.bus, {
           conversationId,
@@ -198,10 +198,10 @@ describe("제어 서비스", () => {
       const channel = newChannel(app);
       const other = newChannel(app);
       const at = (ms: number) => new Date(Date.UTC(2026, 9, 1) + ms);
-      const old = seedConversation(app.db, channel.id, { title: "옛 기획", createdAt: at(1_000) });
-      const recent = seedConversation(app.db, channel.id, { title: "새 기획", createdAt: at(2_000) });
-      const closed = seedConversation(app.db, channel.id, { title: "닫은 회의", createdAt: at(3_000) });
-      seedConversation(app.db, other.id, { title: "다른 채널", createdAt: at(4_000) });
+      const old = await seedConversation(app.db, channel.id, { title: "옛 기획", createdAt: at(1_000) });
+      const recent = await seedConversation(app.db, channel.id, { title: "새 기획", createdAt: at(2_000) });
+      const closed = await seedConversation(app.db, channel.id, { title: "닫은 회의", createdAt: at(3_000) });
+      await seedConversation(app.db, other.id, { title: "다른 채널", createdAt: at(4_000) });
       app.db.$client
         .prepare("UPDATE conversations SET closed_at = ?, closed_by = ? WHERE id = ?")
         .run(Date.now(), owner, closed);
@@ -247,7 +247,7 @@ describe("제어 서비스", () => {
     });
 
     it("list_conversations — 다른 워크스페이스·없는 채널은 NOT_FOUND, 비활성 멤버는 FORBIDDEN, 시킨 사람 없는 런은 읽는다", async () => {
-      const foreign = seedChannelWithAgent(app.db, { agentHandle: "ext", channelName: "밖" });
+      const foreign = await seedChannelWithAgent(app.db, { agentHandle: "ext", channelName: "밖" });
       expect(
         errorOf(await call(pat(owner), "list_conversations", { channelId: foreign.channelId })).code,
       ).toBe("NOT_FOUND");
@@ -269,13 +269,15 @@ describe("제어 서비스", () => {
       const listed = expectOk(await call(principal, "list_conversations", { channelId: runChannel.id })) as {
         conversations: Array<{ id: string }>;
       };
-      expect(listed.conversations.map((c) => c.id)).toEqual([channelConversation(app.db, runChannel.id)]);
+      expect(listed.conversations.map((c) => c.id)).toEqual([
+        await channelConversation(app.db, runChannel.id),
+      ]);
     });
 
     it("search_messages·get_run·ops_status·discover_agents", async () => {
       const { channel, run } = await openRun(app, owner);
       await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         authorId: owner,
         bodyMd: "제어검색어 하나",
         clientMsgId: `s-${channel.id}`,
@@ -710,7 +712,7 @@ describe("제어 서비스", () => {
     it("개인 토큰: 「@owner 가 MCP 로 …」, 사건 detail 에 바꾼 값(프롬프트 원문)이 없다", async () => {
       const channel = newChannel(app);
       // 대화가 정해지지 않은 제어 메시지는 그 채널의 열린 세션에 남는다(채널 세션 계획 판정 PS3) — 세션 하나를 연다
-      channelConversation(app.db, channel.id);
+      await channelConversation(app.db, channel.id);
       const secret = "아주-비밀스러운-프롬프트-원문";
       expectOk(await call(pat(owner), "set_channel_prompt", { channelId: channel.id, prompt: secret }));
       const notice = app.db
@@ -748,8 +750,8 @@ describe("제어 서비스", () => {
           .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
           .all();
       const channel = newChannel(app);
-      const older = seedConversation(app.db, channel.id, { createdAt: new Date(Date.now() - 60_000) });
-      const recent = seedConversation(app.db, channel.id);
+      const older = await seedConversation(app.db, channel.id, { createdAt: new Date(Date.now() - 60_000) });
+      const recent = await seedConversation(app.db, channel.id);
       expectOk(await call(pat(owner), "update_channel", { channelId: channel.id, name: "mcp-새" }));
       expect(notices(recent)).toHaveLength(1);
       expect(notices(older)).toHaveLength(0);
@@ -1048,14 +1050,14 @@ describe("러너 제어 도구", () => {
     });
     return runOn(tokenId, agent, opts.requestedBy === undefined ? owner : opts.requestedBy);
   };
-  const runOn = (
+  const runOn = async (
     tokenId: string,
     agent: { id: string; providerAgentId: string },
     requestedBy: string | null,
   ) => {
     const channel = newChannel(app);
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const conversationId = channelConversation(app.db, channel.id);
+    const conversationId = await channelConversation(app.db, channel.id);
     const queued = insertRun(app.db, {
       channelId: channel.id,
       conversationId,
@@ -1137,7 +1139,7 @@ describe("러너 제어 도구", () => {
       runnerTokenId: a.id,
     });
     expect(
-      errorOf(await app.control.call(runOn(a.id, plain, owner).principal, "runner_status", {})),
+      errorOf(await app.control.call((await runOn(a.id, plain, owner)).principal, "runner_status", {})),
     ).toMatchObject({
       code: "NOT_FOUND",
     });

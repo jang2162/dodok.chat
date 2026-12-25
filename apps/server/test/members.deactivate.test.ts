@@ -2,6 +2,7 @@
  * 멤버 비활성화·다시 활성화(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절, 계획 판정 PC3·PC4, Review Focus 2·3).
  * 비활성화는 계정·핸들·이메일·역할·비밀번호·채널 참여를 남기고 로그인과 요청만 막는다.
  */
+import { filterAsync, someAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   type ChannelMember,
@@ -195,7 +196,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const member = await person("member");
       const ch = channel("deact");
       const said = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: target.id,
         bodyMd: "남는 말",
         clientMsgId: `c${++n}`,
@@ -287,7 +288,12 @@ describe("멤버 비활성화·다시 활성화", () => {
       // 끊긴 소켓의 emit 은 버퍼에 남는다 — 다시 붙으려 해도 핸드셰이크가 막아 버퍼가 나가지 않는다
       victim.emit(
         "message.send",
-        { channelId: ch.id, ...sendTarget(app.db, ch.id), clientMsgId: `late-${++n}`, bodyMd: "늦은 말" },
+        {
+          channelId: ch.id,
+          ...(await sendTarget(app.db, ch.id)),
+          clientMsgId: `late-${++n}`,
+          bodyMd: "늦은 말",
+        },
         () => {},
       );
       const refused = new Promise<Error & { data?: { code?: string } }>((resolve) =>
@@ -481,7 +487,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       });
       addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
       const said = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: member.id,
         bodyMd: "들어왔다",
         clientMsgId: `c${++n}`,
@@ -501,7 +507,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
       // 사람이 @그 사람 을 부르면 멘션이 되지 않는다 — 푸시 대상도 없다
       const mention = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} @${dev.handle} 확인`,
         clientMsgId: `c${++n}`,
@@ -509,14 +515,18 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(mention.mentions.users).not.toContain(member.id);
       expect(targetsForMessage(mention, lookups).map((t) => t.userId)).not.toContain(member.id);
       await app.services.router.routeMessage(mention);
-      await vi.waitFor(() =>
+      await vi.waitFor(async () =>
         expect(
-          adapter.calls.send.some((s) => s.sessionKey.includes(channelConversation(app.db, ch.id))),
+          await someAsync(adapter.calls.send, async (s) =>
+            s.sessionKey.includes(await channelConversation(app.db, ch.id)),
+          ),
         ).toBe(true),
       );
-      const sent = adapter.calls.send
-        .filter((s) => s.sessionKey.includes(channelConversation(app.db, ch.id)))
-        .at(-1);
+      const sent = (
+        await filterAsync(adapter.calls.send, async (s) =>
+          s.sessionKey.includes(await channelConversation(app.db, ch.id)),
+        )
+      ).at(-1);
       expect(sent?.context.participants.map((p) => p.handle)).not.toContain(member.handle);
       // 옛 메시지는 에이전트에게도 그 사람 이름으로 남는다(작성자)
       expect(sent?.context.recentMessages.find((m) => m.text === said.bodyMd)?.author).toMatchObject({
@@ -543,7 +553,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await members()).some((m) => m.memberId === member.id)).toBe(true);
       expect(createTriggerLookups(app.db, app.workspaceId).humanMembers(ch.id)).toContain(member.id);
       const again = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} 돌아왔네`,
         clientMsgId: `c${++n}`,
@@ -565,7 +575,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       });
       addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
       const before = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} 이거 맡아 줘`,
         clientMsgId: `c${++n}`,
@@ -574,20 +584,24 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
 
       const ask = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${dev.handle} 누가 맡았지?`,
         clientMsgId: `c${++n}`,
       });
       await app.services.router.routeMessage(ask);
-      await vi.waitFor(() =>
+      await vi.waitFor(async () =>
         expect(
-          adapter.calls.send.some((s) => s.sessionKey.includes(channelConversation(app.db, ch.id))),
+          await someAsync(adapter.calls.send, async (s) =>
+            s.sessionKey.includes(await channelConversation(app.db, ch.id)),
+          ),
         ).toBe(true),
       );
-      const sent = adapter.calls.send
-        .filter((s) => s.sessionKey.includes(channelConversation(app.db, ch.id)))
-        .at(-1);
+      const sent = (
+        await filterAsync(adapter.calls.send, async (s) =>
+          s.sessionKey.includes(await channelConversation(app.db, ch.id)),
+        )
+      ).at(-1);
       expect(sent?.context.recentMessages.map((m) => m.text)).toContain(`@${member.handle} 이거 맡아 줘`);
       expect(sent?.context.participants.map((p) => p.handle)).not.toContain(member.handle);
     });
@@ -597,7 +611,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const ch = channel("outside");
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       const msg = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} 와 봐`,
         clientMsgId: `c${++n}`,
@@ -649,7 +663,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const member = await joined();
       const ch = channel("back");
       await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: member.id,
         bodyMd: "참여",
         clientMsgId: `c${++n}`,
@@ -732,7 +746,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("읽음 행은 비활성화에도 남고 다시 활성화한 뒤 /me/unread 가 비활성화 전과 같다(읽지 않음 스펙 「오류 처리」 장)", async () => {
       const target = await joined();
       const ch = channel("reads-keep");
-      const conversationId = channelConversation(app.db, ch.id);
+      const conversationId = await channelConversation(app.db, ch.id);
       for (const clientMsgId of ["k1", "k2", "k3"])
         await createUserMessage(app.db, app.bus, {
           conversationId,
@@ -883,7 +897,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const member = await person("member");
       const ch = channel("hidden-author");
       const said = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         authorId: member.id,
         bodyMd: "지워진 사람의 글",
         clientMsgId: `c${++n}`,

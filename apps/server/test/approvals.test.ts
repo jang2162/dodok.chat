@@ -109,8 +109,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.close();
   });
 
-  const sessionKeyOf = (providerAgentId: string, channelId: string) =>
-    adapter.sessionKeyFor(providerAgentId, channelConversation(app.db, channelId));
+  const sessionKeyOf = async (providerAgentId: string, channelId: string) =>
+    adapter.sessionKeyFor(providerAgentId, await channelConversation(app.db, channelId));
 
   function newChannel(): ChannelRecord {
     const created = createChannel(app.db, {
@@ -141,7 +141,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const leaked = recordEvents(socket, ["message.created"]);
     const sent = await socket.emitWithAck("message.send", {
       channelId,
-      ...sendTarget(app.db, channelId),
+      ...(await sendTarget(app.db, channelId)),
       clientMsgId: `outside-${++n}`,
       bodyMd: "구독 밖 확인 — 멘션 없음",
     });
@@ -155,7 +155,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const queued = waitFor(socket, "run.state", (p) => p.run.status === "queued" && p.run.agentId === dev.id);
     const sent = await socket.emitWithAck("message.send", {
       channelId,
-      ...sendTarget(app.db, channelId),
+      ...(await sendTarget(app.db, channelId)),
       clientMsgId: `m-${++n}`,
       bodyMd: "@dev 파일 써줘",
     });
@@ -173,7 +173,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const socket = await connect();
     const run = await mentionDev(socket);
     const requested = waitFor(socket, "approval.requested");
-    const a = providerApproval(sessionKeyOf("dev", channel.id), { toolCallId: "toolu_run" });
+    const a = providerApproval(await sessionKeyOf("dev", channel.id), { toolCallId: "toolu_run" });
 
     adapter.emitApproval(a);
     await app.db.idle();
@@ -216,7 +216,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const socket = await connect();
     const requested = waitFor(socket, "approval.requested");
 
-    adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id)));
+    adapter.emitApproval(providerApproval(await sessionKeyOf("dev", channel.id)));
     await app.db.idle();
 
     const { approval } = await requested;
@@ -237,7 +237,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const socket = await connect();
     const requested = waitFor(socket, "approval.requested");
 
-    adapter.emitApproval(providerApproval(sessionKeyOf("upperdev", channel.id)));
+    adapter.emitApproval(providerApproval(await sessionKeyOf("upperdev", channel.id)));
     await app.db.idle();
 
     const { approval } = await requested;
@@ -248,7 +248,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const socket = await connect();
     const seen: string[] = [];
     socket.on("approval.requested", (p) => seen.push(p.approval.id));
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
 
     adapter.emitApproval(a);
     adapter.emitApproval(a);
@@ -265,7 +265,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const run = await mentionDev(socket);
     const seen: Approval[] = [];
     socket.on("approval.requested", (p) => seen.push(p.approval));
-    const a = providerApproval(sessionKeyOf("dev", channel.id), { toolCallId: "toolu_run" });
+    const a = providerApproval(await sessionKeyOf("dev", channel.id), { toolCallId: "toolu_run" });
 
     adapter.emitApproval(a);
     await app.db.idle(); // 정본 — toolCallId 만
@@ -298,7 +298,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const unknownChannel = providerApproval(adapter.sessionKeyFor("dev", uuid()));
     adapter.emitApproval(unknownChannel);
     await app.db.idle();
-    const unknownAgent = providerApproval(sessionKeyOf("nobody", channel.id));
+    const unknownAgent = providerApproval(await sessionKeyOf("nobody", channel.id));
     adapter.emitApproval(unknownAgent);
     await app.db.idle();
 
@@ -320,7 +320,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const requested = waitFor(socket, "approval.requested");
 
     adapter.emitApproval(
-      providerApproval(sessionKeyOf("dev", channel.id), {
+      providerApproval(await sessionKeyOf("dev", channel.id), {
         conversationId: newChannel().id,
         providerAgentId: "nobody",
       }),
@@ -339,7 +339,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     sockets.push(idle);
     const scope = recordBroadcastScope(app.io, ["approval.requested", "approval.resolved"]);
     // detail 에는 파일 내용이 실린다 — 워크스페이스 밖으로 새면 안 되는 값이라 이 자리에서 같이 잠근다
-    const a = providerApproval(sessionKeyOf("dev", channel.id), { detail: "secret-file-body" });
+    const a = providerApproval(await sessionKeyOf("dev", channel.id), { detail: "secret-file-body" });
 
     const requested = waitFor(idle, "approval.requested");
     adapter.emitApproval(a);
@@ -366,7 +366,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     const atMine = waitFor(mine, "approval.requested");
     const atTheirs = waitFor(theirs, "approval.requested");
-    adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id), { title: "Write 실행" }));
+    adapter.emitApproval(providerApproval(await sessionKeyOf("dev", channel.id), { title: "Write 실행" }));
     await app.db.idle();
 
     const { approval } = await atTheirs;
@@ -383,7 +383,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const other = newChannel();
     const theirs = await connect(other.id);
     await expectOutside(theirs, channel.id); // 확정을 받는 소켓도 승인 채널 밖이어야 의미가 있다
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
 
     const requested = waitFor(theirs, "approval.requested");
     adapter.emitApproval(a);
@@ -404,13 +404,13 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
   it("구독 응답이 그 채널의 미해결 승인을 준다 — 만료된 것·해결된 것·다른 채널 것은 뺀다", async () => {
     const socket = await connect();
-    const alive = providerApproval(sessionKeyOf("dev", channel.id));
-    const expiring = providerApproval(sessionKeyOf("dev", channel.id), {
+    const alive = providerApproval(await sessionKeyOf("dev", channel.id));
+    const expiring = providerApproval(await sessionKeyOf("dev", channel.id), {
       expiresAt: new Date(Date.now() - MINUTE).toISOString(),
     });
-    const elsewhere = providerApproval(sessionKeyOf("dev", newChannel().id));
+    const elsewhere = providerApproval(await sessionKeyOf("dev", newChannel().id));
     // 만료 시각은 아직 남았는데 이미 해결된 것 — 재접속·채널 전환마다 죽은 카드가 되살아나면 안 된다
-    const decided = providerApproval(sessionKeyOf("dev", channel.id));
+    const decided = providerApproval(await sessionKeyOf("dev", channel.id));
     for (const a of [alive, expiring, elsewhere, decided]) adapter.emitApproval(a);
     await app.db.idle();
     await vi.waitFor(async () => expect((await stored(decided))?.status).toBe("pending"));
@@ -432,7 +432,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("Gateway 승인의 결정은 그대로 admin 이상 — member 는 FORBIDDEN 이고 어댑터로 가지 않는다(확인 카드만 시킨 사람 본인, 제어 MCP PC4)", async () => {
     const socket = await connect();
     await mentionDev(socket);
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -454,7 +454,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("해결 이벤트는 저장된 createdAt·expiresAt 을 지키고, decidedBy 없이 decidedAt 만 채운다", async () => {
     const socket = await connect();
     const run = await mentionDev(socket);
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -499,7 +499,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("만료는 decision deny · reason timeout 으로 런 이벤트에 실린다", async () => {
     const socket = await connect();
     const run = await mentionDev(socket);
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -521,7 +521,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // ⚠ 실측(5.2) — 만료는 짝으로 온다. 먼저 오는 세션 스냅샷에는 `decision` 이 없고 정본에만 `deny` 가 있다
     const socket = await connect();
     const run = await mentionDev(socket);
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -551,7 +551,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
   it("이미 종료된 승인에 pending 이 늦게 와도 되살리지 않는다", async () => {
     const socket = await connect();
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     adapter.emitApproval(a);
     await app.db.idle();
     await vi.waitFor(async () => expect((await stored(a))?.status).toBe("pending"));
@@ -572,7 +572,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
   it("뒤에 온 프레임이 앞 프레임의 값을 지우지 않는다 — session.approval 되감기에는 toolCallId 가 없다", async () => {
     const socket = await connect();
-    const a = providerApproval(sessionKeyOf("dev", channel.id), { toolCallId: "toolu_keep" });
+    const a = providerApproval(await sessionKeyOf("dev", channel.id), { toolCallId: "toolu_keep" });
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -594,7 +594,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const detail = "긴".repeat(16_384);
     const requested = waitFor(socket, "approval.requested");
 
-    adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id), { detail }));
+    adapter.emitApproval(providerApproval(await sessionKeyOf("dev", channel.id), { detail }));
     await app.db.idle();
 
     const { approval } = await requested;
@@ -609,12 +609,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     // 계약을 어긴 값(severity) — 저장 경계에서 터진다
     adapter.emitApproval(
-      providerApproval(sessionKeyOf("dev", channel.id), {
+      providerApproval(await sessionKeyOf("dev", channel.id), {
         severity: "boom" as never,
       }),
     );
     await app.db.idle();
-    const good = providerApproval(sessionKeyOf("dev", channel.id));
+    const good = providerApproval(await sessionKeyOf("dev", channel.id));
     adapter.emitApproval(good);
     await app.db.idle();
 
@@ -635,7 +635,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     );
     const sent = await socket.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: `m-${++n}`,
       bodyMd: "@dev 하나 더",
     });
@@ -644,7 +644,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(adapter.calls.send.some((s) => s.runId === second.id)).toBe(false);
     const requested = waitFor(socket, "approval.requested");
 
-    adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id)));
+    adapter.emitApproval(providerApproval(await sessionKeyOf("dev", channel.id)));
     await app.db.idle();
 
     expect((await requested).approval.runId).toBe(first.id);
@@ -653,7 +653,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("cancelForRun — 그 런의 남은 승인을 cancelled 로 닫고 중계한다", async () => {
     const socket = await connect();
     const run = await mentionDev(socket);
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -693,7 +693,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("tool"));
     }
     const requested = waitFor(socket, "approval.requested");
-    adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id), opts.patch));
+    adapter.emitApproval(providerApproval(await sessionKeyOf("dev", channel.id), opts.patch));
     await app.db.idle();
     const { approval } = await requested;
     await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
@@ -708,7 +708,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const sent = adapter.calls.resolveApproval.length;
 
     // 다른 워크스페이스의 승인 — 존재는 알리지 않는다
-    const other = seedChannelWithAgent(app.db, { channelName: "other-ws" });
+    const other = await seedChannelWithAgent(app.db, { channelName: "other-ws" });
     const foreign = (
       await approvalStore.upsertApproval(app.db, {
         providerApprovalId: `plugin:${uuid()}`,
@@ -735,7 +735,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
 
     // 이미 확정된 승인
-    const done = providerApproval(sessionKeyOf("dev", channel.id));
+    const done = providerApproval(await sessionKeyOf("dev", channel.id));
     adapter.emitApproval(done);
     await app.db.idle();
     await vi.waitFor(async () => expect((await stored(done))?.status).toBe("pending"));
@@ -748,7 +748,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
 
     // 만료 시각이 지난 승인 — 행은 아직 pending 이다
-    const stale = providerApproval(sessionKeyOf("dev", channel.id), {
+    const stale = providerApproval(await sessionKeyOf("dev", channel.id), {
       expiresAt: new Date(Date.now() - MINUTE).toISOString(),
     });
     adapter.emitApproval(stale);
@@ -760,7 +760,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
 
     // allowedDecisions 밖 결정 — 보내면 Gateway 가 조용히 거절로 확정한다(스파이크 4.4)
-    const narrow = providerApproval(sessionKeyOf("dev", channel.id), {
+    const narrow = providerApproval(await sessionKeyOf("dev", channel.id), {
       allowedDecisions: ["allow-once", "deny"],
     });
     adapter.emitApproval(narrow);
@@ -772,7 +772,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
 
     // Gateway 가 끊겼다
-    const live = providerApproval(sessionKeyOf("dev", channel.id));
+    const live = providerApproval(await sessionKeyOf("dev", channel.id));
     adapter.emitApproval(live);
     await app.db.idle();
     await vi.waitFor(async () => expect((await stored(live))?.status).toBe("pending"));
@@ -851,7 +851,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       .spyOn(adapter, "resolveApproval")
       .mockImplementationOnce(async (providerApprovalId, kind, decision) => {
         const terminal: ProviderApproval = {
-          ...providerApproval(sessionKeyOf("dev", channel.id)),
+          ...providerApproval(await sessionKeyOf("dev", channel.id)),
           providerApprovalId,
           kind,
           status: "allowed",
@@ -881,7 +881,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("반대 순서 — RPC 응답이 먼저 decided_by 를 적고 나면, 뒤늦게 온 같은 결말의 이벤트가 지우지 않는다", async () => {
     const socket = await connect();
     const { approval } = await pendingApproval(socket);
-    const a = providerApproval(sessionKeyOf("dev", channel.id), {
+    const a = providerApproval(await sessionKeyOf("dev", channel.id), {
       providerApprovalId: approval.providerApprovalId,
     });
 
@@ -904,7 +904,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       .spyOn(adapter, "resolveApproval")
       .mockImplementationOnce(async (providerApprovalId, kind, _decision) => {
         const terminal: ProviderApproval = {
-          ...providerApproval(sessionKeyOf("dev", channel.id)),
+          ...providerApproval(await sessionKeyOf("dev", channel.id)),
           providerApprovalId,
           kind,
           status: "allowed",
@@ -931,7 +931,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const otherUserId = uuid();
     // Gateway 이벤트가 먼저 결말을 적어 decided_by 가 아직 빈 채로 닫혔다고 가정한다(두 사람 다 이 상태에서 출발)
     adapter.emitApproval({
-      ...providerApproval(sessionKeyOf("dev", channel.id), {
+      ...providerApproval(await sessionKeyOf("dev", channel.id), {
         providerApprovalId: approval.providerApprovalId,
       }),
       status: "allowed",
@@ -952,10 +952,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("earliestPendingExpiry — 그 런의 미해결 승인 중 가장 이른 만료 시각(해결된 것은 세지 않는다)", async () => {
     const socket = await connect();
     const run = await mentionDev(socket);
-    const late = providerApproval(sessionKeyOf("dev", channel.id), {
+    const late = providerApproval(await sessionKeyOf("dev", channel.id), {
       expiresAt: new Date(Date.now() + 5 * MINUTE).toISOString(),
     });
-    const soon = providerApproval(sessionKeyOf("dev", channel.id), {
+    const soon = providerApproval(await sessionKeyOf("dev", channel.id), {
       expiresAt: new Date(Date.now() + MINUTE).toISOString(),
     });
     // 먼저 온 것이 늦게 만료된다 — 도착 순서가 아니라 만료 시각으로 골라야 한다
@@ -976,7 +976,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const { approval } = await pendingApproval(socket);
     // 목록 안의 결정이라도 Gateway 가 거절로 확정할 수 있다(malformed-verdict) — 정본은 Gateway 스냅샷이다
     vi.spyOn(adapter, "resolveApproval").mockImplementationOnce(async (providerApprovalId, kind) => ({
-      ...providerApproval(sessionKeyOf("dev", channel.id)),
+      ...providerApproval(await sessionKeyOf("dev", channel.id)),
       providerApprovalId,
       kind,
       status: "denied",
@@ -1043,7 +1043,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
   it("해결 시각이 없는 해결 이벤트는 받은 시각을 decidedAt 으로 적는다", async () => {
     const socket = await connect();
-    const a = providerApproval(sessionKeyOf("dev", channel.id));
+    const a = providerApproval(await sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
     await app.db.idle();
@@ -1060,8 +1060,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   it("다른 워크스페이스 채널의 승인은 받아 적지 않는다", async () => {
     const socket = await connect();
     const warn = vi.spyOn(app.logger, "warn");
-    const other = seedChannelWithAgent(app.db, { channelName: "other-ws-ingest" });
-    const foreign = providerApproval(sessionKeyOf("dev", other.channelId));
+    const other = await seedChannelWithAgent(app.db, { channelName: "other-ws-ingest" });
+    const foreign = providerApproval(await sessionKeyOf("dev", other.channelId));
 
     adapter.emitApproval(foreign);
     await app.db.idle();
@@ -1094,17 +1094,17 @@ describe("승인 store (메모리 DB)", () => {
     ...patch,
   });
 
-  function setup() {
+  async function setup() {
     const db = newTestDb();
-    const { channelId, agentId, userId } = seedChannelWithAgent(db);
-    const input = (patch: Partial<approvalStore.ApprovalRowInput> = {}) =>
-      base({ channelId, conversationId: channelConversation(db, channelId), agentId, ...patch });
+    const { channelId, agentId, userId } = await seedChannelWithAgent(db);
+    const input = async (patch: Partial<approvalStore.ApprovalRowInput> = {}) =>
+      base({ channelId, conversationId: await channelConversation(db, channelId), agentId, ...patch });
     return { db, channelId, agentId, userId, input };
   }
 
   it("새 행은 changed, 같은 값이 다시 오면 changed:false, 값이 바뀌면 다시 changed", async () => {
-    const { db, input } = setup();
-    const a = input({ toolCallId: "toolu_1" });
+    const { db, input } = await setup();
+    const a = await input({ toolCallId: "toolu_1" });
 
     const first = await approvalStore.upsertApproval(db, a);
     expect(first.changed).toBe(true);
@@ -1124,8 +1124,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("값이 오지 않은 열은 지우지 않는다 — createdAt·expiresAt 도 새 행일 때만 쓴다", async () => {
-    const { db, input } = setup();
-    const a = input({ toolCallId: "toolu_1", toolName: "Write" });
+    const { db, input } = await setup();
+    const a = await input({ toolCallId: "toolu_1", toolName: "Write" });
     const { approval } = await approvalStore.upsertApproval(db, a);
 
     // 해결 프레임: createdAtMs·expiresAtMs 가 없고 session.approval 에는 toolCallId 도 없다
@@ -1154,8 +1154,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("종료된 행은 더 바뀌지 않는다 — 늦게 온 pending 도, 다른 결말도", async () => {
-    const { db, input } = setup();
-    const a = input();
+    const { db, input } = await setup();
+    const a = await input();
     await approvalStore.upsertApproval(db, a);
     const denied = await approvalStore.upsertApproval(db, {
       ...a,
@@ -1180,8 +1180,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("종료된 행의 빈 decision·reason 은 같은 결말을 말하는 짝이 채운다 — 다른 결말은 못 채운다", async () => {
-    const { db, input } = setup();
-    const a = input();
+    const { db, input } = await setup();
+    const a = await input();
     await approvalStore.upsertApproval(db, a);
     // 확정 짝의 앞엣것 — 실물 만료 세션 스냅샷에는 `decision` 이 없다(스파이크 5.2)
     const expired = await approvalStore.upsertApproval(db, {
@@ -1223,8 +1223,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("expiresAt 이 아예 없는 새 행은 createdAt 으로 채운다(만료로 본다)", async () => {
-    const { db, input, channelId } = setup();
-    const { approval } = await approvalStore.upsertApproval(db, input({ expiresAt: undefined }));
+    const { db, input, channelId } = await setup();
+    const { approval } = await approvalStore.upsertApproval(db, await input({ expiresAt: undefined }));
 
     expect(approval.expiresAt).toBe(approval.createdAt);
     expect(
@@ -1233,8 +1233,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("계약을 어긴 값은 행을 남기지 않는다 — 다음 조회를 막지 않게", async () => {
-    const { db, input, channelId } = setup();
-    const broken = input({ severity: "boom" as never });
+    const { db, input, channelId } = await setup();
+    const broken = await input({ severity: "boom" as never });
 
     await expect(async () => approvalStore.upsertApproval(db, broken)).rejects.toThrow();
 
@@ -1245,29 +1245,29 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("조회 셋 — 채널의 살아 있는 승인·런의 승인 전부·런의 미해결 승인", async () => {
-    const { db, input, channelId, agentId } = setup();
+    const { db, input, channelId, agentId } = await setup();
     const run = insertRun(db, {
       channelId,
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       triggerKind: "mention",
       rootMessageId: uuid(),
       relayDepth: 0,
-      sessionKey: `agent:dev:dodok:channel:${channelConversation(db, channelId)}`,
+      sessionKey: `agent:dev:dodok:channel:${await channelConversation(db, channelId)}`,
       createdAt: new Date("2026-09-20T00:00:00.000Z"),
     });
-    const live = (await approvalStore.upsertApproval(db, input({ runId: run.id }))).approval;
+    const live = (await approvalStore.upsertApproval(db, await input({ runId: run.id }))).approval;
     const dead = (
       await approvalStore.upsertApproval(db, {
-        ...input({ runId: run.id }),
+        ...(await input({ runId: run.id })),
         expiresAt: new Date("2026-09-20T00:00:30.000Z"),
       })
     ).approval;
-    const channelOnly = (await approvalStore.upsertApproval(db, input())).approval;
+    const channelOnly = (await approvalStore.upsertApproval(db, await input())).approval;
     // 만료 시각은 아직 남았는데 이미 해결된 것 — 미해결 조회 둘에서 빠지는 것은 오직 status 조건 덕이다
     const decided = (
       await approvalStore.upsertApproval(db, {
-        ...input({ runId: run.id }),
+        ...(await input({ runId: run.id })),
         status: "denied",
         decision: "deny",
         reason: "user",
@@ -1293,8 +1293,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("markApproval 은 해결자를 그대로 적고, 주지 않으면 비운다", async () => {
-    const { db, input, userId } = setup();
-    const { approval } = await approvalStore.upsertApproval(db, input());
+    const { db, input, userId } = await setup();
+    const { approval } = await approvalStore.upsertApproval(db, await input());
     const at = new Date("2026-09-20T00:01:00.000Z");
 
     const mine = await approvalStore.markApproval(db, approval.id, {
@@ -1325,8 +1325,8 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("claimDecidedBy — 비어 있을 때만 채운다, 먼저 채운 사람을 나중 사람이 덮지 못한다", async () => {
-    const { db, input } = setup();
-    const { approval } = await approvalStore.upsertApproval(db, input());
+    const { db, input } = await setup();
+    const { approval } = await approvalStore.upsertApproval(db, await input());
     const first = uuid();
     const second = uuid();
 
@@ -1339,7 +1339,7 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   it("claimDecidedBy — 없는 승인이면 undefined", async () => {
-    const { db } = setup();
+    const { db } = await setup();
     expect(await approvalStore.claimDecidedBy(db, uuid(), uuid())).toBeUndefined();
   });
 
@@ -1374,7 +1374,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     const bus = new ServerBus();
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-    const ids = seedChannelWithAgent(db);
+    const ids = await seedChannelWithAgent(db);
     const services = await createServices({
       db,
       bus,
@@ -1383,7 +1383,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       workspaceId: ids.workspaceId,
       timeouts: { runMs: RUN_MS, ...timeouts },
     });
-    const sessionKey = adapter.sessionKeyFor("dev", channelConversation(db, ids.channelId));
+    const sessionKey = adapter.sessionKeyFor("dev", await channelConversation(db, ids.channelId));
     const runOf = (runId: string) => {
       const run = getRun(db, runId);
       if (!run) throw new Error(`run ${runId} missing`);

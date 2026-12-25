@@ -95,7 +95,7 @@ describe("스니펫 최악 입력 — 표시마다 100 KB 되풀이", async () =
   const { workspaceId, userId } = seedWorkspace(db);
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const m = await createUserMessage(db, bus, {
-    conversationId: channelConversation(db, channel.id),
+    conversationId: await channelConversation(db, channel.id),
     authorId: userId,
     bodyMd: "임시",
     clientMsgId: "c0",

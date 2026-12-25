@@ -61,8 +61,8 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
       name: "sessions",
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
-    const a = seedConversation(app.db, channel.id, { title: "A" });
-    const b = seedConversation(app.db, channel.id, { title: "B" });
+    const a = await seedConversation(app.db, channel.id, { title: "A" });
+    const b = await seedConversation(app.db, channel.id, { title: "B" });
     let n = 0;
     const mention = async (conversationId: string) => {
       const message = await createUserMessage(app.db, app.bus, {

@@ -50,10 +50,16 @@ export function seedWorkspace(
  * workspace·owner user·agent·channel·channel_members(user+agent) 최소 삽입. 에이전트(OpenClaw)는 FakeAdapter 기본 연결의 Gateway
  * (FAKE_GATEWAY_ID — 없으면 넣는다)에 묶인다. opts.gatewayId 가 null 이면 연결이 빈 에이전트
  */
-export function seedChannelWithAgent(
+export async function seedChannelWithAgent(
   db: DbOrTx,
   opts: { agentHandle?: string; channelName?: string; gatewayId?: string | null } = {},
-): { workspaceId: string; userId: string; agentId: string; channelId: string; conversationId: string } {
+): Promise<{
+  workspaceId: string;
+  userId: string;
+  agentId: string;
+  channelId: string;
+  conversationId: string;
+}> {
   const agentHandle = opts.agentHandle ?? "dev";
   const now = new Date();
   const workspaceId = uuid();
@@ -61,8 +67,9 @@ export function seedChannelWithAgent(
   const agentId = uuid();
   const channelId = uuid();
 
-  db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: now }).run();
-  db.insert(users)
+  await db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: now }).run();
+  await db
+    .insert(users)
     .values({
       id: userId,
       workspaceId,
@@ -74,7 +81,8 @@ export function seedChannelWithAgent(
     .run();
   const gatewayId = opts.gatewayId === undefined ? ownGateway(db, workspaceId) : opts.gatewayId;
   if (gatewayId !== null) insertGateway(db, workspaceId, { id: gatewayId });
-  db.insert(agents)
+  await db
+    .insert(agents)
     .values({
       id: agentId,
       workspaceId,
@@ -86,7 +94,8 @@ export function seedChannelWithAgent(
       gatewayId,
     })
     .run();
-  db.insert(channels)
+  await db
+    .insert(channels)
     .values({
       id: channelId,
       workspaceId,
@@ -97,8 +106,9 @@ export function seedChannelWithAgent(
       createdAt: now,
     })
     .run();
-  const conversationId = seedConversation(db, channelId, { createdBy: userId, createdAt: now });
-  db.insert(channelMembers)
+  const conversationId = await seedConversation(db, channelId, { createdBy: userId, createdAt: now });
+  await db
+    .insert(channelMembers)
     .values([
       { id: uuid(), channelId, memberType: "user", memberId: userId, joinedAt: now },
       { id: uuid(), channelId, memberType: "agent", memberId: agentId, joinedAt: now },
@@ -112,23 +122,30 @@ export function seedChannelWithAgent(
  * 채널에 열린 대화(세션) 하나를 넣고 그 id 를 돌려준다. id 는 채널 id 와 다르다 — 채널 id 를 대화 id 로 잘못 넘기는 코드가 테스트에서
  * 드러나게(0025 의 「이전 대화」만 id 가 채널 id 와 같다). createdBy 를 안 주면 채널을 만든 사람
  */
-export function seedConversation(
+export async function seedConversation(
   db: DbOrTx,
   channelId: string,
   opts: { createdBy?: string; createdAt?: Date; title?: string } = {},
-): string {
+): Promise<string> {
   const createdBy =
     opts.createdBy ??
-    db.select({ createdBy: channels.createdBy }).from(channels).where(eq(channels.id, channelId)).get()
-      ?.createdBy;
+    (
+      await db
+        .select({ createdBy: channels.createdBy })
+        .from(channels)
+        .where(eq(channels.id, channelId))
+        .get()
+    )?.createdBy;
   if (createdBy === undefined) throw new Error(`seedConversation: no channel ${channelId}`);
-  return createConversation(db, {
-    channelId,
-    title: opts.title ?? "테스트 세션",
-    titleSource: "user",
-    createdBy: { type: "user", id: createdBy },
-    createdAt: opts.createdAt ?? new Date(),
-  }).id;
+  return (
+    await createConversation(db, {
+      channelId,
+      title: opts.title ?? "테스트 세션",
+      titleSource: "user",
+      createdBy: { type: "user", id: createdBy },
+      createdAt: opts.createdAt ?? new Date(),
+    })
+  ).id;
 }
 
 /**
@@ -199,8 +216,8 @@ export function seedSession(
  * 그 채널의 열린 세션 id — 없으면 seedConversation 으로 하나 만든다. 채널 하나에 세션 하나만 쓰는 테스트가 「이 채널의 세션」을 얻는
  * 길이다(채널을 만들어도 세션은 생기지 않는다 — 채널 세션 스펙 결정 7). 세션을 둘 이상 쓰는 테스트는 seedConversation 을 직접 쓴다
  */
-export function channelConversation(db: DbOrTx, channelId: string): string {
-  return latestOpenConversation(db, channelId) ?? seedConversation(db, channelId);
+export async function channelConversation(db: DbOrTx, channelId: string): Promise<string> {
+  return (await latestOpenConversation(db, channelId)) ?? (await seedConversation(db, channelId));
 }
 
 /**
@@ -208,9 +225,13 @@ export function channelConversation(db: DbOrTx, channelId: string): string {
  * (conversationId·newConversation)를 꼭 받는다(채널 세션 계획 판정 PS4 — 서버가 고르던 다리를 걷었다). 세션 하나만 쓰는 테스트의
  * 보내기가 걷기 전 다리와 같은 세션으로 가게 한다
  */
-export function sendTarget(db: DbOrTx, channelId: string, threadRootId?: string): { conversationId: string } {
+export async function sendTarget(
+  db: DbOrTx,
+  channelId: string,
+  threadRootId?: string,
+): Promise<{ conversationId: string }> {
   if (threadRootId !== undefined) {
-    const root = db
+    const root = await db
       .select({ conversationId: messages.conversationId })
       .from(messages)
       .where(eq(messages.id, threadRootId))
@@ -218,7 +239,7 @@ export function sendTarget(db: DbOrTx, channelId: string, threadRootId?: string)
     // 없는 루트 — 서버가 답할 오류(VALIDATION)를 보게 그 채널의 세션을 싣는다
     if (root) return { conversationId: root.conversationId };
   }
-  return { conversationId: channelConversation(db, channelId) };
+  return { conversationId: await channelConversation(db, channelId) };
 }
 
 /**

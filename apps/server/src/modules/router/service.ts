@@ -187,7 +187,7 @@ export function createRouter(deps: RouterDeps): Router {
     members: ChannelMember[],
     conversationId: string,
   ): Promise<ChannelMember[]> {
-    if (getConversation(db, conversationId)?.subsession === undefined) return members;
+    if ((await getConversation(db, conversationId))?.subsession === undefined) return members;
     const participants = new Set(await subsessionAgentIds(db, conversationId));
     return members.map((m) =>
       m.memberType === "agent" && m.autoRespond && !participants.has(m.memberId)
@@ -223,12 +223,12 @@ export function createRouter(deps: RouterDeps): Router {
         const threadRoot =
           message.threadRootId === undefined
             ? undefined
-            : getThreadRoot(db, channel.id, message.threadRootId);
+            : await getThreadRoot(db, channel.id, message.threadRootId);
 
         // 이 세션에서 부를 수 있는 에이전트 = 채널 멤버 + 그 대화의 초대(세션 에이전트 초대 스펙 5.2). 자동 응답은 members 만 본다(I5)
         const members = await isolateAutoRespond(listMembers(db, channel.id), message.conversationId);
         const sessionKey = { channelId: channel.id, conversationId: message.conversationId };
-        const agentList = await channelAgents(sessionAgentIds(db, sessionKey));
+        const agentList = await channelAgents(await sessionAgentIds(db, sessionKey));
         const aliasAgent = aliasCheckAgent(message, channel, agentList);
         const skillAliases = aliasAgent === undefined ? undefined : await skillAliasesOf(aliasAgent);
         const at = now();
@@ -237,7 +237,7 @@ export function createRouter(deps: RouterDeps): Router {
           channel,
           members,
           agents: agentList,
-          invitedAgentIds: invitedAgentIds(db, message.conversationId),
+          invitedAgentIds: await invitedAgentIds(db, message.conversationId),
           ...(sourceRun ? { sourceRun } : {}),
           ...(threadRoot ? { threadRoot } : {}),
           chainHashes: sourceRun ? store.chainHashes(db, sourceRun.rootMessageId) : new Set(),

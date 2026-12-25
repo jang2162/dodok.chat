@@ -43,7 +43,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
       createdBy: app.ownerUserId,
       name: "dodok-dev",
     });
-    const conversationId = channelConversation(app.db, channel.id);
+    const conversationId = await channelConversation(app.db, channel.id);
     const root = await post(conversationId, "루트");
     const reply = await post(conversationId, "답글", app.ownerUserId, root.id);
     const res = await get(reply.id);
@@ -70,7 +70,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
       ownerId: mia.id,
       agentId: agent.id,
     });
-    const conversationId = seedConversation(app.db, dm.id, { createdBy: mia.id });
+    const conversationId = await seedConversation(app.db, dm.id, { createdBy: mia.id });
     const secret = await post(conversationId, "비밀", mia.id);
 
     const miaHeaders = { authorization: `Bearer ${mia.token}` };

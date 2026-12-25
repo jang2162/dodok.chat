@@ -81,7 +81,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     chB = createChannel(db, { workspaceId: ws, createdBy: alice, name: "b" }).id;
     msgInA = (
       await createUserMessage(db, new ServerBus(), {
-        conversationId: channelConversation(db, chA),
+        conversationId: await channelConversation(db, chA),
         authorId: alice,
         bodyMd: "hi",
         clientMsgId: "c1",

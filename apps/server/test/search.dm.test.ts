@@ -40,8 +40,8 @@ async function setup() {
   const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
   const dm = await createDmChannelForTest(db, { workspaceId, ownerId: mia, agentId: agent.id });
   const channel = createChannel(db, { workspaceId, createdBy: other, name: "general" });
-  const dmConversation = seedConversation(db, dm.id, { createdBy: mia });
-  const channelConversation = seedConversation(db, channel.id);
+  const dmConversation = await seedConversation(db, dm.id, { createdBy: mia });
+  const channelConversation = await seedConversation(db, channel.id);
   let n = 0;
   const say = async (conversationId: string, authorId: string, count: number) => {
     for (let i = 0; i < count; i++)
@@ -155,8 +155,8 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
       agentIds: [agent.id],
     });
     const channel = createChannel(db, { workspaceId, createdBy: other, name: "general" });
-    const directConversation = seedConversation(db, direct.id, { createdBy: mia });
-    const channelConversation = seedConversation(db, channel.id);
+    const directConversation = await seedConversation(db, direct.id, { createdBy: mia });
+    const channelConversation = await seedConversation(db, channel.id);
     let n = 0;
     const say = async (conversationId: string, authorId: string, count: number) => {
       for (let i = 0; i < count; i++)

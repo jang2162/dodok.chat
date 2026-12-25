@@ -27,7 +27,7 @@ async function seedNfd(db: Db) {
   const { workspaceId, userId } = seedWorkspace(db);
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const message = await createUserMessage(db, new ServerBus(), {
-    conversationId: channelConversation(db, channel.id),
+    conversationId: await channelConversation(db, channel.id),
     authorId: userId,
     bodyMd: "파일 올림",
     clientMsgId: uuid(),

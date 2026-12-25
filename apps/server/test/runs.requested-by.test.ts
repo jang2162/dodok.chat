@@ -68,7 +68,7 @@ describe("runs.requested_by", () => {
   const route = (message: Message) => app.services.router.routeMessage(message);
   const say = async (channel: ChannelRecord, authorId: string, bodyMd: string) => {
     const message = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId,
       bodyMd,
       clientMsgId: `c-${++n}`,
@@ -205,7 +205,7 @@ describe("runs.requested_by", () => {
     const { channel, a } = await room();
     const human = await say(channel, mia, `@${a.handle} 골라 줘`);
     const card = await createAgentMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: a.id,
       runId: onlyRun("triggerMessageId", human.id).id,
       externalId: `out-${++n}`,
@@ -251,27 +251,27 @@ describe("runs.requested_by", () => {
   const failed = async (stored: string | null) => {
     const { channel, a } = await room();
     const trigger = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: mia,
       bodyMd: `@${a.handle} 해 줘`,
       clientMsgId: `c-${++n}`,
     });
     const run = insertRun(app.db, {
       channelId: channel.id,
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: a.id,
       triggerKind: "mention",
       triggerMessageId: trigger.id,
       rootMessageId: trigger.id,
       relayDepth: 0,
-      sessionKey: `agent:${a.providerAgentId}:dodok:channel:${channelConversation(app.db, channel.id)}`,
+      sessionKey: `agent:${a.providerAgentId}:dodok:channel:${await channelConversation(app.db, channel.id)}`,
       connectionId: FAKE_GATEWAY_ID,
       requestedBy: stored,
       createdAt: new Date(),
     });
     updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
     const notice = await createSystemMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       kind: "run_error",
       bodyMd: `@${a.handle} 실행이 실패했습니다: TIMEOUT`,
       systemMeta: { kind: "run_error", runId: run.id },

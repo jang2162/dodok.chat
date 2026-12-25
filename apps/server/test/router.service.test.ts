@@ -79,29 +79,29 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
   let n = 0;
   const human = async (bodyMd: string) =>
     createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channel.id),
+      conversationId: await channelConversation(db, channel.id),
       authorId: userId,
       bodyMd,
       clientMsgId: `c${++n}`,
     });
-  const runOf = (
+  const runOf = async (
     agent: Agent,
     over: { relayDepth?: number; rootMessageId?: string; relayHash?: string } = {},
   ) =>
     insertRun(db, {
       channelId: channel.id,
-      conversationId: channelConversation(db, channel.id),
+      conversationId: await channelConversation(db, channel.id),
       agentId: agent.id,
       triggerKind: "mention",
       rootMessageId: over.rootMessageId ?? uuid(),
       relayDepth: over.relayDepth ?? 0,
       relayHash: over.relayHash,
-      sessionKey: `agent:${agent.providerAgentId}:dodok:channel:${channelConversation(db, channel.id)}`,
+      sessionKey: `agent:${agent.providerAgentId}:dodok:channel:${await channelConversation(db, channel.id)}`,
       createdAt: new Date(),
     });
   const said = async (agent: Agent, run: Run | undefined, bodyMd: string) =>
     createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channel.id),
+      conversationId: await channelConversation(db, channel.id),
       agentId: agent.id,
       runId: run?.id,
       externalId: `out-${++n}`,
@@ -144,7 +144,7 @@ describe("router service", () => {
       {
         agentId: t.dev.id,
         channelId: t.channel.id,
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         triggerKind: "mention",
         rootMessageId: message.id,
         relayDepth: 0,
@@ -166,7 +166,7 @@ describe("router service", () => {
   it("에이전트(dev) 메시지 @fin → enqueue(relay, depth 1, rootMessageId 유지, relayHash)", async () => {
     const t = await setup();
     const root = uuid();
-    const run = t.runOf(t.dev, { relayDepth: 0, rootMessageId: root });
+    const run = await t.runOf(t.dev, { relayDepth: 0, rootMessageId: root });
     const message = await t.said(t.dev, run, "@fin 이거 계산해줘");
     await t.router.routeMessage(message);
     expect(t.enqueue).toHaveBeenCalledTimes(1);
@@ -174,7 +174,7 @@ describe("router service", () => {
       {
         agentId: t.fin.id,
         channelId: t.channel.id,
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         triggerKind: "relay",
         rootMessageId: root,
         relayDepth: 1,
@@ -187,7 +187,7 @@ describe("router service", () => {
   it("depth 초과 → relay_limit 시스템 메시지 + continue_relay 버튼 + systemMeta.relay", async () => {
     const t = await setup({ maxRelayTurns: 2 });
     const root = uuid();
-    const run = t.runOf(t.dev, { relayDepth: 2, rootMessageId: root });
+    const run = await t.runOf(t.dev, { relayDepth: 2, rootMessageId: root });
     await t.router.routeMessage(await t.said(t.dev, run, "@fin 계속"));
 
     expect(t.enqueue).not.toHaveBeenCalled();
@@ -213,11 +213,14 @@ describe("router service", () => {
     const t = await setup();
     const root = uuid();
     const body = "@fin 다시 확인";
-    const first = t.runOf(t.dev, { rootMessageId: root });
+    const first = await t.runOf(t.dev, { rootMessageId: root });
     const probe = await t.said(t.dev, first, body);
-    t.runOf(t.fin, { rootMessageId: root, relayHash: computeRelayHash(t.dev.id, t.fin.id, probe.bodyMd) });
+    await t.runOf(t.fin, {
+      rootMessageId: root,
+      relayHash: computeRelayHash(t.dev.id, t.fin.id, probe.bodyMd),
+    });
 
-    const again = t.runOf(t.dev, { rootMessageId: root, relayDepth: 1 });
+    const again = await t.runOf(t.dev, { rootMessageId: root, relayDepth: 1 });
     await t.router.routeMessage(await t.said(t.dev, again, body));
 
     expect(t.enqueue).not.toHaveBeenCalled();
@@ -236,7 +239,7 @@ describe("router service", () => {
   it("allowPairs 제한 → relay_denied(버튼 없음), 같은 사유의 여러 대상은 한 메시지에 핸들을 나열", async () => {
     const t = await setup({ allowPairs: [{ from: uuid(), to: uuid() }] });
     const root = uuid();
-    const run = t.runOf(t.dev, { rootMessageId: root });
+    const run = await t.runOf(t.dev, { rootMessageId: root });
     await t.router.routeMessage(await t.said(t.dev, run, "@fin @ops 둘 다 봐줘"));
 
     expect(t.enqueue).not.toHaveBeenCalled();
@@ -256,7 +259,7 @@ describe("router service", () => {
   it("에이전트 메시지의 비활성 대상 → relay_denied(disabled), 사유가 다르면 메시지도 따로, 통과한 대상은 enqueue", async () => {
     const t = await setup();
     await updateAgent(t.db, t.fin.id, { enabled: false });
-    const run = t.runOf(t.dev);
+    const run = await t.runOf(t.dev);
     await t.router.routeMessage(await t.said(t.dev, run, "@fin @ops 부탁"));
     expect(t.enqueue.mock.calls.map(([plan]) => plan.agentId)).toEqual([t.ops.id]);
     expect(t.systemMessages()).toEqual([
@@ -273,7 +276,7 @@ describe("router service", () => {
   it("사유가 다른 차단은 사유마다 시스템 메시지 하나씩(차단 순서대로)", async () => {
     const t = await setup({ maxRelayTurns: 1 });
     await updateAgent(t.db, t.fin.id, { enabled: false });
-    const run = t.runOf(t.dev, { relayDepth: 1 });
+    const run = await t.runOf(t.dev, { relayDepth: 1 });
     await t.router.routeMessage(await t.said(t.dev, run, "@fin @ops 부탁"));
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages().map((m) => [m.systemMeta?.kind, m.systemMeta?.relay?.toAgentId])).toEqual([
@@ -285,7 +288,7 @@ describe("router service", () => {
   it("릴레이가 채널 한도에 막히면 관문의 run_limit 한 줄 — relay_denied 는 없다", async () => {
     const t = await setup({ dailyRunLimit: 1 });
     const router = gatedRouter(t);
-    const run = t.runOf(t.dev); // 오늘 런 1개
+    const run = await t.runOf(t.dev); // 오늘 런 1개
     await router.routeMessage(await t.said(t.dev, run, "@fin 하나 더"));
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages().map((m) => [m.bodyMd, m.systemMeta])).toEqual([
@@ -301,7 +304,7 @@ describe("router service", () => {
     await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
     updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
     const router = gatedRouter(t);
-    t.runOf(t.dev); // 오늘 런 1개
+    await t.runOf(t.dev); // 오늘 런 1개
 
     const mention = await t.human("@dev 안녕");
     await router.routeMessage(mention);
@@ -359,7 +362,7 @@ describe("router service — 스레드", () => {
     let n = 0;
     const reply = async (rootId: string, bodyMd: string) =>
       createUserMessage(t.db, t.bus, {
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         authorId: t.userId,
         bodyMd,
         clientMsgId: `t${++n}`,
@@ -367,7 +370,7 @@ describe("router service — 스레드", () => {
       });
     const agentReply = async (agent: Agent, run: Run, rootId: string, bodyMd: string) =>
       createAgentMessage(t.db, t.bus, {
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         agentId: agent.id,
         runId: run.id,
         externalId: `tr-${++n}`,
@@ -386,7 +389,7 @@ describe("router service — 스레드", () => {
       {
         agentId: t.dev.id,
         channelId: t.channel.id,
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         triggerKind: "mention",
         rootMessageId: message.id,
         relayDepth: 0,
@@ -400,7 +403,7 @@ describe("router service — 스레드", () => {
   it("멘션 없는 스레드 답글 — 루트가 에이전트 메시지면 그 에이전트", async () => {
     const t = await threadSetup();
     updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
-    const root = await t.said(t.fin, t.runOf(t.fin), "에이전트 루트");
+    const root = await t.said(t.fin, await t.runOf(t.fin), "에이전트 루트");
     await t.router.routeMessage(await t.reply(root.id, "이어서 질문"));
     expect(t.enqueue.mock.calls.map(([plan]) => [plan.agentId, plan.triggerKind, plan.threadRootId])).toEqual(
       [[t.fin.id, "auto_respond", root.id]],
@@ -410,7 +413,7 @@ describe("router service — 스레드", () => {
   it("스레드 안 릴레이 차단(한도) 알림은 그 스레드에 남는다", async () => {
     const t = await threadSetup({ maxRelayTurns: 1 });
     const root = await t.human("루트");
-    const run = { ...t.runOf(t.dev, { relayDepth: 1 }), threadRootId: root.id };
+    const run = { ...(await t.runOf(t.dev, { relayDepth: 1 })), threadRootId: root.id };
     await t.router.routeMessage(await t.agentReply(t.dev, run, root.id, "@fin 부탁"));
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages().map((m) => [m.systemMeta?.kind, m.threadRootId])).toEqual([
@@ -421,7 +424,7 @@ describe("router service — 스레드", () => {
   it("스레드 런이 한도에 막히면 run_limit 알림도 그 스레드에", async () => {
     const t = await threadSetup({ dailyRunLimit: 1 });
     const router = gatedRouter(t);
-    t.runOf(t.dev);
+    await t.runOf(t.dev);
     const root = await t.human("루트");
     await router.routeMessage(await t.reply(root.id, "@dev 하나 더"));
     expect(t.enqueue).not.toHaveBeenCalled();
@@ -442,9 +445,9 @@ describe("router service — 세션에 초대한 에이전트 [세션 에이전�
       handle: "guest",
       name: "GUEST",
     });
-    const sessionA = channelConversation(t.db, t.channel.id);
-    const sessionB = seedConversation(t.db, t.channel.id);
-    insertInvite(t.db, { conversationId: sessionA, agentId: guest.id, invitedBy: t.userId });
+    const sessionA = await channelConversation(t.db, t.channel.id);
+    const sessionB = await seedConversation(t.db, t.channel.id);
+    await insertInvite(t.db, { conversationId: sessionA, agentId: guest.id, invitedBy: t.userId });
     let n = 0;
     const humanIn = async (conversationId: string, bodyMd: string) =>
       createUserMessage(t.db, t.bus, { conversationId, authorId: t.userId, bodyMd, clientMsgId: `i${++n}` });
@@ -546,7 +549,7 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
       await t.services.orchestrator.onCanonical(
         {
           outboundId: "out-dev-1",
-          conversationId: channelConversation(t.db, t.channel.id),
+          conversationId: await channelConversation(t.db, t.channel.id),
           agentId: "dev",
           sessionKey: devRun?.sessionKey ?? "",
           runId: devRun?.id,
@@ -621,7 +624,7 @@ describe("createServices — 위임 모아 받기", () => {
       await services.orchestrator.onCanonical(
         {
           outboundId: `out-g-${++n}`,
-          conversationId: channelConversation(t.db, t.channel.id),
+          conversationId: await channelConversation(t.db, t.channel.id),
           agentId: agent.providerAgentId,
           sessionKey: run.sessionKey,
           runId: run.id,
@@ -838,7 +841,7 @@ describe("subsession", () => {
     await insertSubsession(t.db, {
       id: sub,
       channelId: t.channel.id,
-      parentConversationId: channelConversation(t.db, t.channel.id),
+      parentConversationId: await channelConversation(t.db, t.channel.id),
       originMessageId: uuid(),
       depth: 1,
       brief: "봐 줘",

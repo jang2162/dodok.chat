@@ -977,11 +977,12 @@ describe("webPushSender — 실제 web-push 로 넘기는 모양(네트워크 �
 });
 
 describe("createTriggerLookups — DB 로 이름 풀기", () => {
-  it("채널 이름·사용자 핸들·에이전트 핸들·사람 멤버(에이전트 멤버는 빼고), 없는 id 는 undefined·빈 목록", () => {
+  it("채널 이름·사용자 핸들·에이전트 핸들·사람 멤버(에이전트 멤버는 빼고), 없는 id 는 undefined·빈 목록", async () => {
     const db = newTestDb();
-    const s = seedChannelWithAgent(db, { agentHandle: "dev", channelName: "프로젝트" });
+    const s = await seedChannelWithAgent(db, { agentHandle: "dev", channelName: "프로젝트" });
     const other = uuid();
-    db.insert(users)
+    await db
+      .insert(users)
       .values({
         id: other,
         workspaceId: s.workspaceId,
@@ -991,7 +992,8 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
         createdAt: new Date(),
       })
       .run();
-    db.insert(channelMembers)
+    await db
+      .insert(channelMembers)
       .values({
         id: uuid(),
         channelId: s.channelId,
@@ -1015,7 +1017,7 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
 
   it("automationName — 그 워크스페이스의 자동화 이름, 지웠거나 다른 워크스페이스면 undefined", async () => {
     const db = newTestDb();
-    const s = seedChannelWithAgent(db);
+    const s = await seedChannelWithAgent(db);
     const now = new Date();
     const automation = await insertAutomation(db, {
       id: uuid(),
@@ -1035,9 +1037,9 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
     expect(createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBeUndefined();
   });
 
-  it("admins — 그 워크스페이스 membership 의 owner·admin 만(member·다른 워크스페이스·membership 없음은 빼고)", () => {
+  it("admins — 그 워크스페이스 membership 의 owner·admin 만(member·다른 워크스페이스·membership 없음은 빼고)", async () => {
     const db = newTestDb();
-    const s = seedChannelWithAgent(db);
+    const s = await seedChannelWithAgent(db);
     const other = seedWorkspace(db, { userHandle: "far" });
     const person = (workspaceId: string, handle: string, role: string | null) => {
       const id = uuid();
@@ -1054,7 +1056,8 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
       if (role !== null) db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role }).run();
       return id;
     };
-    db.insert(memberships)
+    await db
+      .insert(memberships)
       .values({ id: uuid(), workspaceId: s.workspaceId, userId: s.userId, role: "owner" })
       .run();
     const admin = person(s.workspaceId, "adm", "admin");

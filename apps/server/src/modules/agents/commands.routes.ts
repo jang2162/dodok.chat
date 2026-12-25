@@ -71,9 +71,9 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
       const { id } = parseParams(Params, request.params);
       const user = sessionUser(request);
       const list = await ctx.db.section(async () => {
-        const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+        const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
         if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-        const ids = sessionAgentIds(ctx.db, { channelId: conversation.channelId, conversationId: id });
+        const ids = await sessionAgentIds(ctx.db, { channelId: conversation.channelId, conversationId: id });
         return activeAgents(ctx.db, ids);
       });
       return service.list(ctx.db, list);

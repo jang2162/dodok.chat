@@ -51,8 +51,8 @@ async function setup() {
     ownerId: app.ownerUserId,
     agentId: dev.id,
   });
-  const dmA = seedConversation(app.db, dm.id, { title: "A" });
-  const dmB = seedConversation(app.db, dm.id, { title: "B" });
+  const dmA = await seedConversation(app.db, dm.id, { title: "A" });
+  const dmB = await seedConversation(app.db, dm.id, { title: "B" });
   const { headers, token } = await login(app);
   const as = (auth: { authorization: string }) => ({
     invite: (conversationId: string, agentId: string) =>
@@ -122,11 +122,11 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     const t = await setup();
     const res = await t.owner.invite(t.dmA, t.guest.id);
     expect(res.statusCode).toBe(200);
-    expect(listInvited(t.app.db, t.dmA).map((r) => r.agentId)).toEqual([t.guest.id]);
-    expect(listInvited(t.app.db, t.dmB)).toEqual([]);
+    expect((await listInvited(t.app.db, t.dmA)).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect(await listInvited(t.app.db, t.dmB)).toEqual([]);
     expect(t.systemLines(t.dmA)).toEqual(["@owner 가 @guest 를 이 세션에 초대했습니다"]);
     expect((await t.owner.kick(t.dmA, t.guest.id)).statusCode).toBe(200);
-    expect(listInvited(t.app.db, t.dmA)).toEqual([]);
+    expect(await listInvited(t.app.db, t.dmA)).toEqual([]);
   });
 
   it("이미 그 DM 의 에이전트는 400, 주인이 DM 을 열 수 없는 에이전트(dmAccess off·꺼짐)는 403", async () => {
@@ -139,7 +139,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     const off = await t.agent("sleepy", { dmAccess: "everyone" });
     await updateAgent(t.app.db, off.id, { enabled: false });
     expect((await t.owner.invite(t.dmA, off.id)).statusCode).toBe(403);
-    expect(listInvited(t.app.db, t.dmA)).toEqual([]);
+    expect(await listInvited(t.app.db, t.dmA)).toEqual([]);
   });
 
   it("읽기 전용 DM(원래 에이전트 꺼짐)에는 초대·내보내기 모두 409 DM_READ_ONLY — 글 보내기와 같다", async () => {
@@ -153,7 +153,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     const kick = await t.owner.kick(t.dmA, t.guest.id);
     expect(kick.statusCode).toBe(409);
     expect(kick.json()).toMatchObject({ code: "DM_READ_ONLY" });
-    expect(listInvited(t.app.db, t.dmA).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, t.dmA)).map((r) => r.agentId)).toEqual([t.guest.id]);
   });
 
   it("member 의 자기 DM — admins 에이전트는 403, everyone 에이전트는 200. 남의 DM 은 404", async () => {
@@ -165,7 +165,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
       ownerId: mia.id,
       agentId: t.dev.id,
     });
-    const session = seedConversation(t.app.db, miaDm.id, { createdBy: mia.id });
+    const session = await seedConversation(t.app.db, miaDm.id, { createdBy: mia.id });
     const admins = await t.agent("admins-only", { dmAccess: "admins" });
     expect((await asMia.invite(session, admins.id)).statusCode).toBe(403);
     expect((await asMia.invite(session, t.guest.id)).statusCode).toBe(200);
@@ -189,7 +189,7 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
       userIds: [mia.id],
       agentIds: [t.dev.id],
     });
-    const session = seedConversation(t.app.db, group.id);
+    const session = await seedConversation(t.app.db, group.id);
     expect((await asKai.invite(session, t.guest.id)).statusCode).toBe(404);
     const admins = await t.agent("admins-only", { dmAccess: "admins" });
     expect((await asMia.invite(session, admins.id)).statusCode).toBe(403);
@@ -197,7 +197,7 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
     const byOwner = await t.owner.invite(session, admins.id);
     expect(byOwner.statusCode).toBe(403);
     expect(byOwner.json()).toMatchObject({ code: "FORBIDDEN" });
-    expect(listInvited(t.app.db, session)).toEqual([]);
+    expect(await listInvited(t.app.db, session)).toEqual([]);
     expect((await asMia.invite(session, t.guest.id)).statusCode).toBe(200);
     expect((await t.owner.kick(session, t.guest.id)).statusCode).toBe(200);
   });
@@ -229,8 +229,8 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
       userIds: [mia.id],
       agentIds: [t.dev.id],
     });
-    const a = seedConversation(t.app.db, group.id, { title: "A" });
-    const b = seedConversation(t.app.db, group.id, { title: "B" });
+    const a = await seedConversation(t.app.db, group.id, { title: "A" });
+    const b = await seedConversation(t.app.db, group.id, { title: "B" });
     expect((await t.owner.invite(a, t.guest.id)).statusCode).toBe(200);
     await t.say(a, "멘션 없는 글");
     const other = await t.say(b, "@guest 여기는?");
@@ -252,7 +252,7 @@ describe("그룹 DM 세션 안 릴레이 [I18]", () => {
       userIds: [mia.id],
       agentIds: [t.dev.id],
     });
-    const session = seedConversation(t.app.db, group.id);
+    const session = await seedConversation(t.app.db, group.id);
     await t.owner.invite(session, t.guest.id);
     const human = await t.say(session, "@guest 보고 dev 에게 넘겨", mia.id);
     await vi.waitFor(() => expect(t.runsOf(t.guest.id, session)).toHaveLength(1));
@@ -401,7 +401,11 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
 
   it("DM — 초대 에이전트는 자기 세션만 읽고, 같은 DM 의 다른 세션·DM 전체는 OUT_OF_SCOPE·목록·검색 밖", async () => {
     const t = await setup();
-    insertInvite(t.app.db, { conversationId: t.dmA, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    await insertInvite(t.app.db, {
+      conversationId: t.dmA,
+      agentId: t.guest.id,
+      invitedBy: t.app.ownerUserId,
+    });
     const word = `secretb${Date.now()}`;
     await createUserMessage(t.app.db, t.app.bus, {
       conversationId: t.dmB,
@@ -450,7 +454,11 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
 
   it("DM — 그 세션에 초대된 에이전트도 자기 세션에서 서브세션을 열고, 그 안의 런에서 닫는다(서브세션 도구의 접근은 그 런의 대화)", async () => {
     const t = await setup();
-    insertInvite(t.app.db, { conversationId: t.dmA, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    await insertInvite(t.app.db, {
+      conversationId: t.dmA,
+      agentId: t.guest.id,
+      invitedBy: t.app.ownerUserId,
+    });
     const { principal } = await runIn(t, {
       channelId: t.dm.id,
       conversationId: t.dmA,
@@ -482,7 +490,11 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
 
   it("DM — 링크 펼치기: 주인이 같은 DM 다른 세션 글의 링크를 붙여도 초대 에이전트에게는 펼치지 않는다, 자기 세션 글은 펼친다", async () => {
     const t = await setup();
-    insertInvite(t.app.db, { conversationId: t.dmA, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    await insertInvite(t.app.db, {
+      conversationId: t.dmA,
+      agentId: t.guest.id,
+      invitedBy: t.app.ownerUserId,
+    });
     const inB = await createUserMessage(t.app.db, t.app.bus, {
       conversationId: t.dmB,
       authorId: t.app.ownerUserId,
@@ -506,7 +518,9 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
       bodyMd,
     });
     expect(
-      linkedMessagesFor(t.app.db, { run: guest.run, text: bodyMd, origin: ORIGIN }).map((m) => m.messageId),
+      (await linkedMessagesFor(t.app.db, { run: guest.run, text: bodyMd, origin: ORIGIN })).map(
+        (m) => m.messageId,
+      ),
     ).toEqual([inA.id]);
     const dev = await runIn(t, {
       channelId: t.dm.id,
@@ -516,7 +530,9 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
       bodyMd,
     });
     expect(
-      linkedMessagesFor(t.app.db, { run: dev.run, text: bodyMd, origin: ORIGIN }).map((m) => m.messageId),
+      (await linkedMessagesFor(t.app.db, { run: dev.run, text: bodyMd, origin: ORIGIN })).map(
+        (m) => m.messageId,
+      ),
     ).toEqual([inB.id, inA.id]);
   });
 
@@ -529,9 +545,9 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
       userIds: [mia.id],
       agentIds: [t.dev.id],
     });
-    const a = seedConversation(t.app.db, group.id, { title: "A" });
-    const b = seedConversation(t.app.db, group.id, { title: "B" });
-    insertInvite(t.app.db, { conversationId: a, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    const a = await seedConversation(t.app.db, group.id, { title: "A" });
+    const b = await seedConversation(t.app.db, group.id, { title: "B" });
+    await insertInvite(t.app.db, { conversationId: a, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
     const guest = (
       await runIn(t, {
         channelId: group.id,
@@ -573,9 +589,9 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
       name: "open",
     });
     addMember(t.app.db, channel.id, { memberType: "agent", memberId: t.dev.id }, t.app.logger);
-    const a = seedConversation(t.app.db, channel.id, { title: "A" });
-    const b = seedConversation(t.app.db, channel.id, { title: "B" });
-    insertInvite(t.app.db, { conversationId: a, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    const a = await seedConversation(t.app.db, channel.id, { title: "A" });
+    const b = await seedConversation(t.app.db, channel.id, { title: "B" });
+    await insertInvite(t.app.db, { conversationId: a, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
     const guest = (
       await runIn(t, {
         channelId: channel.id,
@@ -638,7 +654,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     if (!res.ok) throw new Error(`${res.error.code} ${res.error.message}`);
     const conversation = res.data.conversation as Conversation;
     const message = res.data.message as Message;
-    expect(listInvited(t.app.db, conversation.id).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, conversation.id)).map((r) => r.agentId)).toEqual([t.guest.id]);
     const rows = t.app.db
       .select({ kind: messages.kind, bodyMd: messages.bodyMd, seq: messages.seq })
       .from(messages)
@@ -662,7 +678,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     const res = await firstSend(socket, fresh.id, [t.guest.id], "@guest 같이 봐 줘");
     if (!res.ok) throw new Error(`${res.error.code} ${res.error.message}`);
     const conversation = res.data.conversation as Conversation;
-    expect(listInvited(t.app.db, conversation.id).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, conversation.id)).map((r) => r.agentId)).toEqual([t.guest.id]);
     await vi.waitFor(() => expect(t.runsOf(t.guest.id, conversation.id)).toHaveLength(1));
     await vi.waitFor(() => expect(t.runsOf(fresh.dmAgentId as string, conversation.id)).toHaveLength(1));
   });
@@ -684,7 +700,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     expect(
       t.app.db.select().from(conversations).where(eq(conversations.channelId, fresh.id)).all(),
     ).toHaveLength(1);
-    expect(listInvited(t.app.db, conversation.id).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, conversation.id)).map((r) => r.agentId)).toEqual([t.guest.id]);
     expect(t.systemLines(conversation.id)).toEqual(["@owner 가 @guest 를 이 세션에 초대했습니다"]);
   });
 
@@ -706,7 +722,11 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
 
   it("이미 있는 세션의 글에는 invitedAgentIds 를 받지 않는다", async () => {
     const t = await setup();
-    insertInvite(t.app.db, { conversationId: t.dmA, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    await insertInvite(t.app.db, {
+      conversationId: t.dmA,
+      agentId: t.guest.id,
+      invitedBy: t.app.ownerUserId,
+    });
     const socket = await wire(t.app, t.token, t.dm.id);
     const res = await socket.emitWithAck("message.send", {
       channelId: t.dm.id,

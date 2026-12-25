@@ -301,7 +301,7 @@ describe("세션 서비스", () => {
       userIds: [t.noah],
       agentIds: [t.dev.id],
     });
-    const lineConversation = latestOpenConversation(t.db, line.id);
+    const lineConversation = await latestOpenConversation(t.db, line.id);
     if (!lineConversation) throw new Error("한 줄기의 대화가 없다");
     const pick = async (
       channelId: string,
@@ -517,10 +517,10 @@ describe("세션 서비스", () => {
 
   it("관리 권한 — 만든 member 는 자기 세션만, 세션 관리자·admin 은 남의 것도. 비활성 멤버의 세션 관리자 행은 판정에서 빠진다", async () => {
     const t = await setup();
-    const mine = getConversation(
+    const mine = (await getConversation(
       t.db,
       (await t.send({ newConversation: {} })).message.conversationId,
-    ) as Conversation;
+    )) as Conversation;
     const decide = async (userId: string) =>
       code(async () =>
         authorizeConversationManage(
@@ -647,25 +647,25 @@ describe("세션 서비스", () => {
       .set({ lastMessageAt: new Date("2026-10-25T00:00:01.000Z") })
       .where(eq(conversations.id, newer))
       .run();
-    const before = getConversation(t.db, older) as Conversation;
-    expect(latestOpenConversation(t.db, t.channel.id)).toBe(newer);
+    const before = (await getConversation(t.db, older)) as Conversation;
+    expect(await latestOpenConversation(t.db, t.channel.id)).toBe(newer);
 
     const closed = await t.close(older, true);
     expect(closed.lastMessageAt).toBe(before.lastMessageAt);
     expect(closed.lastSeq).toBeGreaterThan(before.lastSeq);
     const reopened = await t.close(older, false);
     expect(reopened.lastMessageAt).toBe(before.lastMessageAt);
-    expect(latestOpenConversation(t.db, t.channel.id)).toBe(newer);
+    expect(await latestOpenConversation(t.db, t.channel.id)).toBe(newer);
 
     const notice = await createSystemMessage(t.db, t.bus, {
       conversationId: older,
       kind: "info",
       bodyMd: "알림",
     });
-    const after = getConversation(t.db, older) as Conversation;
+    const after = (await getConversation(t.db, older)) as Conversation;
     expect(after.lastSeq).toBe(notice.seq);
     expect(after.lastMessageAt).toBe(before.lastMessageAt);
-    expect(latestOpenConversation(t.db, t.channel.id)).toBe(newer);
+    expect(await latestOpenConversation(t.db, t.channel.id)).toBe(newer);
     expect(
       (await listConversations(t.db, t.channel.id, { status: "all" })).conversations.map((c) => c.id),
     ).toEqual([newer, older]);

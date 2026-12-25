@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import { type AgentCeiling, AgentSettingsPatch, Id } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -50,10 +51,10 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
       const { id } = parseParams(ConversationParams, request.params);
       const { threadRootId } = parseQuery(SettingsQuery, request.query);
       const user = sessionUser(request);
-      const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+      const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       return {
-        settings: settingsAgentsOf(ctx.db, conversation.channelId, id).map((agent) =>
+        settings: await mapAsync(await settingsAgentsOf(ctx.db, conversation.channelId, id), async (agent) =>
           toConversationAgentSettings(
             ctx.db,
             {
@@ -78,7 +79,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
       const { id } = parseParams(ConversationParams, request.params);
       const user = sessionUser(request);
       loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
-      const ceilings: AgentCeiling[] = settingsAgentsOf(ctx.db, id).map((agent) => ({
+      const ceilings: AgentCeiling[] = (await settingsAgentsOf(ctx.db, id)).map((agent) => ({
         agentId: agent.id,
         ceiling: runnerPermissionCeiling(ctx.runners, agent),
         models: runnerModels(ctx.runners, agent),
@@ -94,11 +95,11 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
     inSection(ctx.db, async (request) => {
       const { id, agentId } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
-      const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+      const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       const patch = parseBody(AgentSettingsPatch, request.body);
-      const saved = ctx.db.transaction((tx) => {
-        assertSettingsWritable(
+      const saved = await ctx.db.tx(async (tx) => {
+        await assertSettingsWritable(
           tx,
           {
             workspaceId: user.workspaceId,
@@ -111,7 +112,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
           },
           notFound,
         );
-        upsertSettings(tx, { conversationId: id, agentId, patch, userId: user.id });
+        await upsertSettings(tx, { conversationId: id, agentId, patch, userId: user.id });
         return toConversationAgentSettings(tx, { conversationId: id, agentId }, ctx.runners);
       });
       await ctx.bus.emit("conversation.agent_settings", {

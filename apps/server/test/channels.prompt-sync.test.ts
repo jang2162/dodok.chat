@@ -96,11 +96,8 @@ async function setup() {
       ).statusCode,
     ).toBe(201);
   /** 그 채널의 새 세션에 에이전트를 초대한다(세션 에이전트 초대 스펙 5.3) — 세션 id 를 돌려준다 */
-  const inviteTo = async (
-    channelId: string,
-    agentId: string,
-    conversationId = seedConversation(app.db, channelId),
-  ) => {
+  const inviteTo = async (channelId: string, agentId: string, session?: string) => {
+    const conversationId = session ?? (await seedConversation(app.db, channelId));
     const res = await inject("POST", `/api/v1/conversations/${conversationId}/agents`, { agentId });
     expect(res.statusCode).toBe(200);
     return conversationId;

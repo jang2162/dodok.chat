@@ -846,7 +846,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
       name: `ceil-${agentId.slice(0, 6)}`,
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: agentId }, app.logger);
-    const conversationId = seedConversation(app.db, channel.id);
+    const conversationId = await seedConversation(app.db, channel.id);
     const chipCeiling = async () => {
       const res = await app.fastify.inject({
         method: "GET",

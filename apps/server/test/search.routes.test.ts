@@ -28,7 +28,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
     let n = 0;
     const say = async (bodyMd: string) =>
       createUserMessage((app as App).db, (app as App).bus, {
-        conversationId: channelConversation((app as App).db, channelId),
+        conversationId: await channelConversation((app as App).db, channelId),
         authorId: (app as App).ownerUserId,
         bodyMd,
         clientMsgId: `s${n++}`,
@@ -61,7 +61,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
     const t = await boot();
     const mine = await t.say("점검 알림 사람");
     const auto = await createAutomationMessage(t.app.db, t.app.bus, {
-      conversationId: channelConversation(t.app.db, t.channelId),
+      conversationId: await channelConversation(t.app.db, t.channelId),
       automationId: "01a09fc9-d204-7551-89d6-38544d07a1f1",
       bodyMd: "점검 알림 자동화",
     });

@@ -44,7 +44,7 @@ describe("서브세션 REST", () => {
     const b = await newAgent(app);
     for (const agent of [a, b])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const conversationId = seedConversation(app.db, channel.id);
+    const conversationId = await seedConversation(app.db, channel.id);
     return { channel, a, b, conversationId };
   };
   const open = async (token: string, conversationId: string, targets: object[]) =>
@@ -91,7 +91,7 @@ describe("서브세션 REST", () => {
       userIds: [],
       agentIds: [a.id],
     });
-    const groupSession = seedConversation(app.db, group.id);
+    const groupSession = await seedConversation(app.db, group.id);
     expect((await open(mia.token, groupSession, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(404);
   });
 

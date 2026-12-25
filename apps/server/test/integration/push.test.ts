@@ -113,7 +113,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     p: { visible: boolean; channelId?: string; conversationId?: string },
   ) => socket.emit("presence.update", p);
   /** 보내기가 고르는 그 채널의 세션(seed sendTarget) — 링크·거르기가 이 세션을 가리킨다 */
-  const sessionOf = (channelId: string) => channelConversation(live.app.db, channelId);
+  const sessionOf = async (channelId: string) => channelConversation(live.app.db, channelId);
 
   it("12a — 구독한 사람을 에이전트가 멘션하면 가짜 발송기가 표 5.2 첫 줄 페이로드를 받는다(josa(dev) = 「가」)", async () => {
     await boot();
@@ -126,7 +126,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     expect(sent).toHaveLength(1); // 사람의 `@dev` 메시지는 사람 멘션이 없어 보내지 않는다
     expect(one?.endpoint).toBe(EP);
     const conv = reply.conversationId;
-    expect(conv).toBe(sessionOf(setup.channel.id));
+    expect(conv).toBe(await sessionOf(setup.channel.id));
     expect(one?.payload).toEqual({
       kind: "mention",
       channelId: setup.channel.id,
@@ -143,7 +143,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     await boot();
     await subscribePush();
     const { setup, log } = await startChannel();
-    const conv = sessionOf(setup.channel.id);
+    const conv = await sessionOf(setup.channel.id);
 
     // 같은 소켓의 presence.update → message.send 는 순서대로 처리된다 — 답이 오기 전에 서버가 안다
     presence(log.socket, { visible: true, channelId: setup.channel.id, conversationId: conv });
@@ -151,7 +151,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     expect(sent).toEqual([]);
 
     // 판정 PS7 — 같은 채널의 다른 세션을 보고 있으면 이 세션의 멘션은 간다
-    const sideSession = seedConversation(live.app.db, setup.channel.id, { title: "곁 세션" });
+    const sideSession = await seedConversation(live.app.db, setup.channel.id, { title: "곁 세션" });
     presence(log.socket, { visible: true, channelId: setup.channel.id, conversationId: sideSession });
     await devTurn(log, setup, 1, undefined, conv);
     await untilSent(1, "같은 채널의 다른 세션을 보는 중");
@@ -192,7 +192,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
       channelId: setup.channel.id,
       title: "dodok",
       body: "#relay에 승인 요청이 있습니다",
-      url: `/c/${setup.channel.id}/s/${sessionOf(setup.channel.id)}/activity`,
+      url: `/c/${setup.channel.id}/s/${await sessionOf(setup.channel.id)}/activity`,
       tag: `approval:${card.id}`,
     });
     expect(approvals[0]?.opts).toMatchObject({ urgency: "high", TTL: 3600 });
@@ -224,8 +224,8 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
         channelId: setup.channel.id,
         title: "dodok",
         body: "#relay의 에이전트 대화가 한도에 닿았습니다",
-        url: `/c/${setup.channel.id}/s/${sessionOf(setup.channel.id)}`,
-        tag: `relay:${sessionOf(setup.channel.id)}`,
+        url: `/c/${setup.channel.id}/s/${await sessionOf(setup.channel.id)}`,
+        tag: `relay:${await sessionOf(setup.channel.id)}`,
       },
     ]);
     // 이 흐름에는 사람 멘션이 없다 — 한도 카드 말고는 보내지 않았다
@@ -295,7 +295,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     const { setup, log } = await startChannel();
     const watcher = await connectWire(live.app, live.auth.token);
     sockets.push(watcher);
-    const conv = sessionOf(setup.channel.id);
+    const conv = await sessionOf(setup.channel.id);
     presence(watcher, { visible: true, channelId: setup.channel.id, conversationId: conv });
     presence(log.socket, { visible: false, channelId: setup.channel.id, conversationId: conv }); // 보내는 쪽은 백그라운드
     // watcher 의 presence 가 서버에 닿았는지 ack 왕복으로 확인한다(같은 소켓 순서 보장)

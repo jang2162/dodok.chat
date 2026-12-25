@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
   type Agent,
@@ -1021,12 +1022,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 보관한 에이전트의 런이거나 보관한 채널의 런이거나 닫힌 세션의 런 — 보내지 않고, 늦은 정본은 저장만 한다(채널 보관 계획 판정 PC2,
    * 채널 세션 스펙 「오류 처리」 장)
    */
-  function archivedTarget(run: Pick<Run, "agentId" | "channelId" | "conversationId">): boolean {
+  async function archivedTarget(
+    run: Pick<Run, "agentId" | "channelId" | "conversationId">,
+  ): Promise<boolean> {
     return (
       getAgent(db, run.agentId)?.archivedAt != null ||
       isChannelArchived(db, run.channelId) ||
-      isConversationClosed(db, run.conversationId) ||
-      outsideSession(run)
+      (await isConversationClosed(db, run.conversationId)) ||
+      (await outsideSession(run))
     );
   }
 
@@ -1035,11 +1038,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 세션 에이전트 초대 스펙 5.3). 그 뒤에 온 정본이 다른 에이전트를 깨우거나 사람을 부르지 않게 보관과 같이 다룬다. DM·그룹 DM 의
    * 참여는 따로 정해져 있어 보지 않는다
    */
-  function outsideSession(run: Pick<Run, "agentId" | "channelId" | "conversationId">): boolean {
+  async function outsideSession(
+    run: Pick<Run, "agentId" | "channelId" | "conversationId">,
+  ): Promise<boolean> {
     if (getChannel(db, run.channelId)?.kind !== "channel") return false;
-    return !sessionAgentIds(db, { channelId: run.channelId, conversationId: run.conversationId }).includes(
-      run.agentId,
-    );
+    return !(
+      await sessionAgentIds(db, { channelId: run.channelId, conversationId: run.conversationId })
+    ).includes(run.agentId);
   }
 
   /**
@@ -1126,7 +1131,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
     // 대기하는 사이 에이전트나 채널을 보관했다 — 보관의 훑기(agents/service.ts archiveAgent·channels/service.ts archiveChannel)와
     // 같은 「중지」로 닫고 보내지 않는다. DM 이 읽기 전용이 됐어도 같다(dmClosedTarget)
-    if (archivedTarget(run) || (await dmClosedTarget(run))) {
+    if ((await archivedTarget(run)) || (await dmClosedTarget(run))) {
       await applySignal(runId, { kind: "abort_requested" });
       return undefined;
     }
@@ -1210,7 +1215,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 막 만들어짐)는 능력과 무관하게 받아들여지면 이번 런을 만든 시각으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
     const editsSince = (await getSessionRow(db, session.id))?.editsSeenAt ?? null;
     const messageChanges = supportsCapability(adapter, run.agentId, connectionId, "messageChanges")
-      ? pendingMessageChangesFor(db, {
+      ? await pendingMessageChangesFor(db, {
           conversationId: run.conversationId,
           agentId: run.agentId,
           threadRootId: run.threadRootId ?? null,
@@ -1226,7 +1231,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       reactions,
     );
     // 명령 런은 명령을 싣는다 — 받는 쪽이 머리말 없이 `/<name>[ <args>]` 만 넘긴다(에이전트 명령 스펙 5.3·5.4)
-    const command = run.triggerKind === "command" ? commandOf(run) : undefined;
+    const command = run.triggerKind === "command" ? await commandOf(run) : undefined;
     if (run.triggerKind === "command" && command === undefined) {
       await applySignal(runId, {
         kind: "gateway_error",
@@ -1332,7 +1337,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         : editsSince === null
           ? builtAt
           : undefined;
-    if (editsCursor !== undefined) advanceMessageChangesCursor(db, session.id, editsCursor);
+    if (editsCursor !== undefined) await advanceMessageChangesCursor(db, session.id, editsCursor);
     // 실제로 맡은 연결(판정 PG4) — 묶임 없는 러너 에이전트는 여기서 처음 정해진다. 제공자 런 id 는 연결 안에서만 유일하므로 한 번에 쓴다.
     // 보낸 연결(저장값 ?? 에이전트의 지금 연결)이 아니라 저장값과 견준다 — 기다리는 사이 에이전트가 묶이면 둘이 같아도 저장값은 비어 있다
     const patch: store.RunRowPatch = {};
@@ -1431,11 +1436,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 명령 런의 명령 — 맡을 때 받은 것(pending), 없으면(다시 띄운 서버가 이어 받은 런) 트리거 글을 다시 푼다. 풀리지 않으면 undefined —
    * 평범한 글로 보내지 않게 부르는 쪽이 본다
    */
-  function commandOf(run: Run): DeliverCommand | undefined {
+  async function commandOf(run: Run): Promise<DeliverCommand | undefined> {
     const held = pending.get(run.id)?.command;
     if (held !== undefined) return held;
     const channel = getChannel(db, run.channelId);
-    const trigger = run.triggerMessageId === undefined ? undefined : getMessage(db, run.triggerMessageId);
+    const trigger =
+      run.triggerMessageId === undefined ? undefined : await getMessage(db, run.triggerMessageId);
     const parsed = channel && trigger ? commandOfMessage(channel, trigger) : null;
     return parsed?.agentId === run.agentId ? parsed.command : undefined;
   }
@@ -1590,9 +1596,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function closeRetryCards(run: Run): Promise<void> {
     try {
       const updated = await db.tx(async (tx) =>
-        runErrorMessages(tx, run.channelId, run.id)
-          .filter((card) => card.componentState?.consumed.includes(RETRY_RUN_ITEM) === false)
-          .map((card) => consumeComponentItem(tx, card, RETRY_RUN_ITEM)),
+        mapAsync(
+          (await runErrorMessages(tx, run.channelId, run.id)).filter(
+            (card) => card.componentState?.consumed.includes(RETRY_RUN_ITEM) === false,
+          ),
+          async (card) => consumeComponentItem(tx, card, RETRY_RUN_ITEM),
+        ),
       );
       for (const message of updated) await bus.emit("message.updated", { message });
     } catch (err) {
@@ -1654,7 +1663,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       logger.warn({ runId, mediaLinesDropped: dropped }, "gateway snapshot media lines dropped");
     // 답 글 없이 끝난 명령 런(C13) — Claude `/compact` 처럼 결과 글이 비거나 Gateway 가 런 없이 처리했다. 그 에이전트 이름으로 한 줄
     const commandName =
-      run?.status === "finalizing" && run.triggerKind === "command" ? commandOf(run)?.name : undefined;
+      run?.status === "finalizing" && run.triggerKind === "command"
+        ? (await commandOf(run))?.name
+        : undefined;
     const body = text.trim() === "" && commandName !== undefined ? commandDoneText(commandName) : text;
     // 라우팅을 기다리는 사이 정본이 이미 저장됐으면 스냅샷으로 겹쳐 쓰지 않는다
     if (
@@ -1781,7 +1792,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           conversationId: plan.conversationId,
         };
         // 원래 런의 시킨 사람으로 dmClosedTarget 이 그룹 DM 관문을 본다 — 새 런은 아직 없다
-        if (archivedTarget(target) || (await dmClosedTarget(target)))
+        if ((await archivedTarget(target)) || (await dmClosedTarget(target)))
           throw apiError("FORBIDDEN", "the follow-up target is archived, closed or read-only");
         const queueKey = queueKeyOf(trigger.connectionId, trigger.sessionKey);
         const run = db.transaction((tx) => {
@@ -1988,7 +1999,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           // 런 없는 정본은 라우팅하지 않지만 푸시는 간다 — 보관한 에이전트·보관한 채널·닫힌 세션이면 그것도 하지 않는다(런 있는
           // 정본의 archivedTarget 과 같은 셋). 여기 오는 것은 그 에이전트 세션 대화의 글뿐이다(assertCanonicalConversation·isOwnSession)
           // — 다른 세션·다른 대화로 쓰는 새 글은 위에서 이미 거절했다
-          const silent = archivedTarget({ agentId, channelId, conversationId: msg.conversationId });
+          const silent = await archivedTarget({ agentId, channelId, conversationId: msg.conversationId });
           const message = await storeAgentMessage(msg, uploadedBy, agentId, undefined, threadRootId, silent);
           logger.warn({ ...where, runId: msg.runId, messageId: message.id }, "canonical message without run");
           return { messageId: message.id };
@@ -2004,7 +2015,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           );
           return { messageId: message.id };
         }
-        if (archivedTarget(run)) {
+        if (await archivedTarget(run)) {
           // 보관한 에이전트·보관한 채널·닫힌 세션의 답 — 채널에는 남기되(웹은 「삭제됨」·「보관됨」으로 그린다) 릴레이·푸시는 하지 않는다.
           // 보관·닫기 뒤 그 에이전트가 다른 에이전트를 깨우거나 사람을 부르지 않게
           const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);

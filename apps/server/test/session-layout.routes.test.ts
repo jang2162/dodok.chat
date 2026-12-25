@@ -61,11 +61,11 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   it("처음 GET 은 빈 배치, PUT 뒤 GET 은 같은 배치와 그 세션들", async () => {
     const ch = newChannel(app).id;
     const [a, b, c] = [
-      seedConversation(app.db, ch, { title: "가" }),
-      seedConversation(app.db, ch),
-      seedConversation(app.db, ch),
+      await seedConversation(app.db, ch, { title: "가" }),
+      await seedConversation(app.db, ch),
+      await seedConversation(app.db, ch),
     ];
-    seedConversation(app.db, ch, { title: "배치에 없는 것" });
+    await seedConversation(app.db, ch, { title: "배치에 없는 것" });
     const first = await get(ch);
     expect(first.statusCode).toBe(200);
     expect(first.json()).toEqual({ layout: { pinned: [], groups: [] }, conversations: [] });
@@ -82,12 +82,12 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
 
   it("PUT 은 없는 id·다른 채널의 세션·서브세션·목록에서 지운 세션을 말없이 걷는다", async () => {
     const ch = newChannel(app).id;
-    const keep = seedConversation(app.db, ch);
-    const sub = seedConversation(app.db, ch);
+    const keep = await seedConversation(app.db, ch);
+    const sub = await seedConversation(app.db, ch);
     set(sub, { parentConversationId: keep, depth: 1 });
-    const hidden = seedConversation(app.db, ch);
+    const hidden = await seedConversation(app.db, ch);
     set(hidden, { closedAt: new Date(), hiddenAt: new Date() });
-    const elsewhere = seedConversation(app.db, newChannel(app).id);
+    const elsewhere = await seedConversation(app.db, newChannel(app).id);
     const bad = [uuid(), elsewhere, sub, hidden];
     for (const layout of [layoutOf([...bad, keep]), layoutOf([], [[...bad, keep]])]) {
       const res = await put(ch, layout);
@@ -105,7 +105,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
 
   it("닫힌 세션 id 는 남고 conversations 에 closedAt 과 함께 온다(G6)", async () => {
     const ch = newChannel(app).id;
-    const closed = seedConversation(app.db, ch);
+    const closed = await seedConversation(app.db, ch);
     set(closed, { closedAt: new Date("2026-12-01T00:00:00.000Z") });
     const layout = layoutOf([], [[closed]]);
     expect((await put(ch, layout)).json()).toEqual(layout);
@@ -117,9 +117,9 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   it("저장한 뒤 목록에서 지운 세션은 GET 의 배치와 conversations 양쪽에 없다 — 앞뒤 순서는 그대로", async () => {
     const ch = newChannel(app).id;
     const [a, gone, b] = [
-      seedConversation(app.db, ch),
-      seedConversation(app.db, ch),
-      seedConversation(app.db, ch),
+      await seedConversation(app.db, ch),
+      await seedConversation(app.db, ch),
+      await seedConversation(app.db, ch),
     ];
     await put(ch, layoutOf([a, gone, b], [[gone, a]]));
     set(gone, { closedAt: new Date(), hiddenAt: new Date() });
@@ -132,7 +132,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   it("채널마다·사람마다 따로다", async () => {
     const one = newChannel(app, { members: [mia.id] }).id;
     const two = newChannel(app).id;
-    const [a, b] = [seedConversation(app.db, one), seedConversation(app.db, two)];
+    const [a, b] = [await seedConversation(app.db, one), await seedConversation(app.db, two)];
     const mine = layoutOf([a]);
     await put(one, mine);
     expect((await view(two)).layout).toEqual({ pinned: [], groups: [] });
@@ -155,7 +155,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
         agentId: agent.id,
       })
     ).id;
-    const session = seedConversation(app.db, dm, { createdBy: mia.id });
+    const session = await seedConversation(app.db, dm, { createdBy: mia.id });
     expect((await get(dm)).statusCode).toBe(404);
     expect((await put(dm, layoutOf([session]))).statusCode).toBe(404);
     expect(rowsOf(dm)).toHaveLength(0);
@@ -166,7 +166,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
 
   it("보관한 채널에서도 자기 배치는 읽고 바꾼다", async () => {
     const ch = newChannel(app).id;
-    const a = seedConversation(app.db, ch);
+    const a = await seedConversation(app.db, ch);
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, ch)).run();
     expect((await put(ch, layoutOf([a]))).statusCode).toBe(200);
     const res = await get(ch);
@@ -176,7 +176,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
 
   it("PUT 뒤 본인의 두 소켓이 걷은 배치를 me.sessionLayout 으로 받고, 다른 사람은 받지 않는다", async () => {
     const ch = newChannel(app, { members: [mia.id] }).id;
-    const a = seedConversation(app.db, ch);
+    const a = await seedConversation(app.db, ch);
     const [one, two, theirs] = [
       await connectWire(app, token),
       await connectWire(app, token),
@@ -200,15 +200,15 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     const channel = newChannel(app);
     const agent = await newAgent(app);
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const a = seedConversation(app.db, channel.id);
-    set(seedConversation(app.db, channel.id), { parentConversationId: a, depth: 1 });
+    const a = await seedConversation(app.db, channel.id);
+    set(await seedConversation(app.db, channel.id), { parentConversationId: a, depth: 1 });
     await put(channel.id, layoutOf([a]));
     expect((await view(channel.id)).conversations[0]).toMatchObject({ id: a, subsessionCount: 1 });
   });
 
   it("상한·겹침 위반은 400 VALIDATION, 로그인 없으면 401", async () => {
     const ch = newChannel(app).id;
-    const a = seedConversation(app.db, ch);
+    const a = await seedConversation(app.db, ch);
     for (const bad of [
       layoutOf(
         [],

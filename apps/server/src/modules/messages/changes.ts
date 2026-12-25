@@ -38,7 +38,10 @@ const changedAt = sql<number>`coalesce(${messages.deletedAt}, ${messages.editedA
  * 싣지 않는다(이미 비어 있다). by 는 지운 사람이 작성자가 아닐 때만. latestAt 은 고려한 것 전체(밀린 것까지)의 가장 늦은 시각 — send 가
  * 받아들여지면 커서를 이 시각으로 올린다
  */
-export function pendingMessageChangesFor(db: DbOrTx, q: PendingMessageChangesQuery): PendingMessageChanges {
+export async function pendingMessageChangesFor(
+  db: DbOrTx,
+  q: PendingMessageChangesQuery,
+): Promise<PendingMessageChanges> {
   if (q.since === null || q.deliveredUpTo === null) return { changes: [] };
   const scope = q.threadRootId
     ? or(eq(messages.id, q.threadRootId), eq(messages.threadRootId, q.threadRootId))
@@ -54,7 +57,7 @@ export function pendingMessageChangesFor(db: DbOrTx, q: PendingMessageChangesQue
     ),
     sql`${changedAt} > ${q.since.getTime()}`,
   );
-  const rows = db
+  const rows = await db
     .select({
       id: messages.id,
       channelId: messages.channelId,
@@ -72,11 +75,13 @@ export function pendingMessageChangesFor(db: DbOrTx, q: PendingMessageChangesQue
     .all();
   if (rows.length === 0) return { changes: [] };
   const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(messages)
-      .where(where)
-      .get()?.n ?? rows.length;
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(messages)
+        .where(where)
+        .get()
+    )?.n ?? rows.length;
 
   const authorOf = resolveAuthors(db, rows);
   const deleters = [
@@ -85,18 +90,23 @@ export function pendingMessageChangesFor(db: DbOrTx, q: PendingMessageChangesQue
   const deleterHandle = new Map(
     deleters.length === 0
       ? []
-      : db
-          .select({ id: users.id, handle: users.handle })
-          .from(users)
-          .where(inArray(users.id, deleters))
-          .all()
-          .map((u) => [u.id, u.handle]),
+      : (
+          await db
+            .select({ id: users.id, handle: users.handle })
+            .from(users)
+            .where(inArray(users.id, deleters))
+            .all()
+        ).map((u) => [u.id, u.handle]),
   );
   const channelId = rows[0]?.channelId;
   const renderable =
     channelId === undefined || rows.every((r) => r.deletedAt !== null)
       ? []
-      : sessionParticipants(db, { channelId, conversationId: q.conversationId }, { includeInactive: true });
+      : await sessionParticipants(
+          db,
+          { channelId, conversationId: q.conversationId },
+          { includeInactive: true },
+        );
 
   const changes = rows
     .map((r): InboundMessageChange => {
@@ -131,8 +141,9 @@ export function pendingMessageChangesFor(db: DbOrTx, q: PendingMessageChangesQue
 }
 
 /** 세션의 고침·지움 커서를 올린다 — 뒤로 가지 않는다. null 이던 행은 to 로 채운다 */
-export function advanceMessageChangesCursor(db: DbOrTx, sessionRowId: string, to: Date): void {
-  db.update(agentSessions)
+export async function advanceMessageChangesCursor(db: DbOrTx, sessionRowId: string, to: Date): Promise<void> {
+  await db
+    .update(agentSessions)
     .set({ editsSeenAt: to })
     .where(
       and(

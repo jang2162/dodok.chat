@@ -87,7 +87,7 @@ async function boot() {
     services.delegations.stop();
     await services.orchestrator.stop();
   });
-  const main = seedConversation(db, channel.id, { createdBy: userId, title: "지침 갱신" });
+  const main = await seedConversation(db, channel.id, { createdBy: userId, title: "지침 갱신" });
   const attention: { conversationId: string; userIds: string[] }[] = [];
   bus.on("subsession.attention", ({ conversation, userIds }) =>
     attention.push({ conversationId: conversation.id, userIds }),
@@ -155,7 +155,7 @@ async function boot() {
     await human(main, "@dev 지침을 프로젝트마다 검토시켜 줘");
     return latest(dev, main);
   };
-  const conv = async (id: string) => hydrateSubsession(db, getConversation(db, id) as Conversation);
+  const conv = async (id: string) => hydrateSubsession(db, (await getConversation(db, id)) as Conversation);
   const systemTexts = (conversationId: string) =>
     db
       .select({ bodyMd: messages.bodyMd })
@@ -260,7 +260,7 @@ describe("openByAgent", () => {
     expect(new Set(finSub?.subsession?.agentIds)).toEqual(new Set([t.fin.id, t.dev.id]));
 
     // 앵커 글 — 위임자 이름, 그 런의 글, 멘션 토큰 없음
-    const anchor = getMessage(t.db, result.anchorMessageId);
+    const anchor = await getMessage(t.db, result.anchorMessageId);
     expect(anchor).toMatchObject({
       authorType: "agent",
       authorId: t.dev.id,
@@ -277,7 +277,7 @@ describe("openByAgent", () => {
     ] as const) {
       const runs = t.runsOf(agent, sub?.id);
       expect(runs).toHaveLength(1);
-      const brief = getMessage(t.db, runs[0]?.rootMessageId ?? "");
+      const brief = await getMessage(t.db, runs[0]?.rootMessageId ?? "");
       expect(brief).toMatchObject({ conversationId: sub?.id, authorType: "agent", authorId: t.dev.id });
       expect(brief?.runId).toBeUndefined();
       expect(brief?.mentions.agents).toEqual([agent.id]);
@@ -307,14 +307,14 @@ describe("openByAgent", () => {
       handle: "guest",
       name: "GUEST",
     });
-    insertInvite(t.db, { conversationId: t.main, agentId: guest.id, invitedBy: t.userId });
+    await insertInvite(t.db, { conversationId: t.main, agentId: guest.id, invitedBy: t.userId });
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
       targets: [{ handle: "guest", brief: "봐 줘" }],
     });
     const sub = opened.subsessions[0]?.conversationId as string;
-    expect(invitedAgentIds(t.db, sub)).toEqual([guest.id]);
+    expect(await invitedAgentIds(t.db, sub)).toEqual([guest.id]);
     // 그 서브세션 안에서 멘션으로 다시 부를 수 있다
     await t.human(sub, "@guest 하나 더");
     expect(
@@ -1072,13 +1072,13 @@ describe("openByPerson", () => {
       originMessageId: reply.id,
       targets: [{ handle: "fin", brief: "봐 줘" }],
     });
-    const anchor = getMessage(t.db, opened.anchorMessageId);
+    const anchor = await getMessage(t.db, opened.anchorMessageId);
     expect(anchor).toMatchObject({ kind: "system", conversationId: t.main, threadRootId: root.id });
     expect(await getDelegation(t.db, opened.anchorMessageId)).toBeUndefined();
     const sub = opened.subsessions[0]?.conversationId as string;
     expect(await t.conv(sub)).toMatchObject({ createdBy: { type: "user", id: t.userId } });
     expect((await t.conv(sub)).subsession?.agentIds).toEqual([t.fin.id]);
-    const brief = getMessage(t.db, t.latest(t.fin, sub).rootMessageId);
+    const brief = await getMessage(t.db, t.latest(t.fin, sub).rootMessageId);
     expect(brief).toMatchObject({ authorType: "user", authorId: t.userId });
 
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub, result: "끝" });

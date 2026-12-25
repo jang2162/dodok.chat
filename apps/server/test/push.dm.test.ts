@@ -22,7 +22,7 @@ import {
 
 async function setup() {
   const db = newTestDb();
-  const s = seedChannelWithAgent(db, { agentHandle: "dev", channelName: "프로젝트" });
+  const s = await seedChannelWithAgent(db, { agentHandle: "dev", channelName: "프로젝트" });
   const person = (handle: string, role: string) => {
     const id = uuid();
     db.insert(users)
@@ -49,7 +49,7 @@ async function setup() {
     ownerId: mia,
     agentId: s.agentId,
   });
-  const dmConversation = seedConversation(db, dm.id, { createdBy: mia });
+  const dmConversation = await seedConversation(db, dm.id, { createdBy: mia });
   const lookups = createTriggerLookups(db, s.workspaceId);
   const bus = new ServerBus();
   const got: PushTarget[][] = [];
@@ -192,7 +192,7 @@ describe("DM 푸시 — 주인에게만", () => {
       userIds: [db.admin],
       agentIds: [db.agentId],
     });
-    const conversationId = seedConversation(db.db, direct.id, { createdBy: db.mia });
+    const conversationId = await seedConversation(db.db, direct.id, { createdBy: db.mia });
     // 멘션에 owner 를 넣는다 — 트리거가 direct 를 일반 채널의 멘션 갈래로 읽으면 owner 를 고른다
     await db.bus.emit("message.created", {
       message: agentMessage({
@@ -222,7 +222,7 @@ describe("DM 푸시 — 주인에게만", () => {
       userIds: [t.admin],
       agentIds: [t.agentId],
     });
-    const conversationId = seedConversation(t.db, direct.id, { createdBy: t.mia });
+    const conversationId = await seedConversation(t.db, direct.id, { createdBy: t.mia });
     const human = targetsForMessage(
       agentMessage({ channelId: direct.id, conversationId, authorType: "user", authorId: t.mia }),
       t.lookups,
@@ -260,7 +260,7 @@ describe("DM 푸시 — 주인에게만", () => {
       userIds: [db.admin],
       agentIds: [db.agentId],
     });
-    const conversationId = seedConversation(db.db, direct.id, { createdBy: db.mia });
+    const conversationId = await seedConversation(db.db, direct.id, { createdBy: db.mia });
     await db.db
       .update(memberships)
       .set({ deactivatedAt: new Date() })

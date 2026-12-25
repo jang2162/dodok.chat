@@ -160,7 +160,7 @@ describe("presence hub", () => {
 describe("openRunAgentIds", () => {
   it("끝나지 않은 런의 에이전트만", async () => {
     const db = newTestDb();
-    const seed = seedChannelWithAgent(db);
+    const seed = await seedChannelWithAgent(db);
     const run = insertRun(db, {
       channelId: seed.channelId,
       conversationId: seed.conversationId,

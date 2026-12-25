@@ -212,7 +212,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const created = waitFor(b, "message.created");
     const res = await a.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "c-1",
       bodyMd: "hi",
     });
@@ -223,7 +223,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
     const again = await a.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "c-1",
       bodyMd: "hi",
     });
@@ -264,7 +264,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const channel = newChannel("wire-d");
     for (const n of [1, 2]) {
       await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         authorId: app.ownerUserId,
         bodyMd: `m${n}`,
         clientMsgId: `d-${n}`,
@@ -283,7 +283,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const channel = newChannel("wire-d-many");
     for (let n = 1; n <= 201; n++) {
       await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         authorId: app.ownerUserId,
         bodyMd: `m${n}`,
         clientMsgId: `dm-${n}`,
@@ -308,7 +308,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const seenB = recordEvents(b, ["typing"]);
 
     // 구독하지 않은 소켓의 typing — 서버가 처리한 뒤(왕복)에 a 가 보낸다
-    const conversationId = channelConversation(app.db, channel.id);
+    const conversationId = await channelConversation(app.db, channel.id);
     outsider.emit("typing", { channelId: channel.id, conversationId });
     await roundTrip(outsider);
     const relayed = waitFor(b, "typing");
@@ -339,7 +339,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const created = waitFor(b, "message.created");
     await b.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "u-1",
       bodyMd: "after",
     });
@@ -368,7 +368,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const run = runState(channel.id);
     const event = textDelta(run.id, 1);
     const message = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "fan",
       clientMsgId: "f-1",
@@ -376,7 +376,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     // 기록이 이미 있는 카드 — 지금 서버의 message.created 는 모두 새 메시지라 이런 페이로드를 내지 않지만,
     // 팬아웃이 하이드레이션하므로 앞으로 생길 emit 자리도 결과 줄이 실린다(Ruling 1). 저장은 앱 bus 밖에서.
     const card = await createSystemMessage(app.db, new ServerBus(), {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       kind: "info",
       bodyMd: "card",
       components: { blocks: [{ type: "actions", items: [{ type: "button", id: "ok", label: "OK" }] }] },
@@ -469,7 +469,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     await subscribe(member, channel.id);
     // 지금 서버의 message.created 는 새 메시지라 리액션이 없다 — 표에 미리 넣어 팬아웃이 표를 읽는지 본다. 저장은 앱 bus 밖에서
     const message = await createUserMessage(app.db, new ServerBus(), {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "반응",
       clientMsgId: "r-1",
@@ -545,7 +545,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
         providerApprovalId: `plugin:${uuid()}`,
         kind: "plugin",
         channelId,
-        conversationId: channelConversation(app.db, channelId),
+        conversationId: await channelConversation(app.db, channelId),
         agentId: (
           await createAgent(app.db, {
             workspaceId: app.workspaceId,
@@ -601,7 +601,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
 
     const res = await socket.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "r-1",
       bodyMd: "go",
     });
@@ -611,7 +611,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
 
     const again = await socket.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "r-1",
       bodyMd: "go",
     });
@@ -630,7 +630,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
 
     const res = await socket.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "a-1",
       bodyMd: "hello",
     });
@@ -654,7 +654,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     ] as const) {
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,
-        ...sendTarget(app.db, channel.id),
+        ...(await sendTarget(app.db, channel.id)),
         clientMsgId,
         bodyMd,
         attachments: [uuid()],
@@ -667,7 +667,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     // 거절된 두 번이 seq 를 먹지 않았다 — 다음 메시지가 seq 1
     const next = await socket.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "a-next",
       bodyMd: "plain",
     });
@@ -699,7 +699,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
       .get();
     const payload = {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "a-img",
       bodyMd: "",
       attachments: [row.id],

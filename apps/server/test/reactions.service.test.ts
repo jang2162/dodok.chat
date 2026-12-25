@@ -34,9 +34,9 @@ import { channelConversation, seedChannelWithAgent, seedConversation } from "./h
 const T0 = new Date("2026-10-07T00:00:00.000Z");
 const at = (sec: number) => new Date(T0.getTime() + sec * 1000);
 
-function setup() {
+async function setup() {
   const db = newTestDb();
-  const seeded = seedChannelWithAgent(db);
+  const seeded = await seedChannelWithAgent(db);
   const bus = new ServerBus();
   const updated: Message[] = [];
   bus.on("message.updated", (p) => updated.push(p.message));
@@ -57,7 +57,7 @@ function setup() {
   const mia = addUser("mia");
   return { db, bus, updated, addUser, mia, ...seeded };
 }
-type Ctx = ReturnType<typeof setup>;
+type Ctx = Awaited<ReturnType<typeof setup>>;
 
 type Post = {
   channelId: string;
@@ -70,15 +70,16 @@ type Post = {
   mentionUsers?: string[];
   mentionAgents?: string[];
 };
-function post(db: Db, p: Post): string {
-  return db.transaction((tx) => {
+async function post(db: Db, p: Post): Promise<string> {
+  return db.tx(async (tx) => {
     const id = uuid();
-    tx.insert(messages)
+    await tx
+      .insert(messages)
       .values({
         id,
         channelId: p.channelId,
-        conversationId: p.conversationId ?? channelConversation(tx, p.channelId),
-        seq: allocateSeq(tx, p.channelId),
+        conversationId: p.conversationId ?? (await channelConversation(tx, p.channelId)),
+        seq: await allocateSeq(tx, p.channelId),
         kind: p.authorType === "system" ? "system" : "normal",
         authorType: p.authorType ?? "agent",
         authorId: p.authorType === "system" ? null : p.authorId,
@@ -99,8 +100,8 @@ const set = async (c: Ctx, userId: string, messageId: string, emoji: string, on:
 
 describe("setReaction", () => {
   it("켜기 → 행 1·이벤트 1, 같은 켜기 다시 → 이벤트 없음, 끄기 → 행 0·이벤트 1, 같은 끄기 다시 → 이벤트 없음", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const rows = () => c.db.select().from(messageReactions).all();
 
     await set(c, c.mia, m, "👍", true);
@@ -120,9 +121,9 @@ describe("setReaction", () => {
   });
 
   it("끄기는 그 (메시지, 사람, 이모지) 한 행만 지운다 — 남의 같은 이모지·자기 다른 이모지·다른 메시지의 것은 남는다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const other = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const other = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await set(c, c.mia, m, "👍", true);
     await set(c, c.mia, m, "👎", true);
     await set(c, c.userId, m, "👍", true);
@@ -137,16 +138,16 @@ describe("setReaction", () => {
   });
 
   it("같은 켜기를 다시 해도 처음 단 시각이 남는다(커서 비교가 되살아나지 않게)", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await set(c, c.mia, m, "👍", true, at(1));
     await set(c, c.mia, m, "👍", true, at(50));
     expect((await c.db.select().from(messageReactions).get())?.createdAt).toEqual(at(1));
   });
 
   it("시스템 메시지는 VALIDATION, 없는 메시지·다른 워크스페이스는 NOT_FOUND", async () => {
-    const c = setup();
-    const sys = post(c.db, { channelId: c.channelId, authorType: "system", authorId: "" });
+    const c = await setup();
+    const sys = await post(c.db, { channelId: c.channelId, authorType: "system", authorId: "" });
     await expect(async () => set(c, c.mia, sys, "👍", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "VALIDATION" }) }),
     );
@@ -154,7 +155,7 @@ describe("setReaction", () => {
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
 
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await expect(async () =>
       setReaction(c.db, c.bus, uuid(), c.mia, { messageId: m, emoji: "👍", on: true }, at(1)),
     ).rejects.toThrow(expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }));
@@ -162,17 +163,17 @@ describe("setReaction", () => {
   });
 
   it("다른 워크스페이스의 시스템 메시지는 VALIDATION 이 아니라 NOT_FOUND — 존재를 알리지 않는다", async () => {
-    const c = setup();
-    const foreign = seedChannelWithAgent(c.db, { agentHandle: "dev2" });
-    const sys = post(c.db, { channelId: foreign.channelId, authorType: "system", authorId: "" });
+    const c = await setup();
+    const foreign = await seedChannelWithAgent(c.db, { agentHandle: "dev2" });
+    const sys = await post(c.db, { channelId: foreign.channelId, authorType: "system", authorId: "" });
     await expect(async () => set(c, c.mia, sys, "👍", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
   });
 
   it("보관한 채널의 메시지는 켜기·끄기 모두 CHANNEL_ARCHIVED 이고 이미 달린 것은 그대로다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await set(c, c.mia, m, "👍", true);
     c.updated.length = 0;
     await c.db
@@ -194,9 +195,9 @@ describe("setReaction", () => {
 
 describe("withReactions", () => {
   it("이모지는 REACTION_EMOJIS 순, userIds 는 단 순서, 리액션 없는 메시지는 []", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const bare = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const bare = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     // ❓ 를 먼저 달아도 👍 뒤에 온다. 👍 은 owner 가 먼저, mia 가 나중
     react(c.db, m, c.mia, "❓", at(1));
     react(c.db, m, c.userId, "👍", at(2));
@@ -215,8 +216,8 @@ describe("withReactions", () => {
   });
 
   it("같은 시각에 단 것은 넣은 순서다(rowid) — 사람 id 순도, 거꾸로도 아니다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     // mia 의 id 가 owner 보다 크다(uuid v7, 나중에 만듦) — mia 를 먼저 넣어 id 순과 넣은 순서를 가른다
     react(c.db, m, c.mia, "👍", at(1));
     react(c.db, m, c.userId, "👍", at(1));
@@ -227,8 +228,8 @@ describe("withReactions", () => {
   });
 
   it("hydrateForClient 가 리액션을 붙인다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, m, c.mia, "🎉", at(1));
     const row = (await c.db.select().from(messages).where(eq(messages.id, m)).get())!;
     expect((await hydrateForClient(c.db, [rowToMessage(row)]))[0]?.reactions).toEqual([
@@ -237,7 +238,7 @@ describe("withReactions", () => {
   });
 
   it("자동화 글(kind normal)에도 사람이 반응을 단다 — 켜기·집계가 되고 에이전트 몫(pendingReactionsFor)에는 들지 않는다", async () => {
-    const c = setup();
+    const c = await setup();
     const automationId = uuid();
     const m = await createAutomationMessage(c.db, c.bus, {
       conversationId: c.conversationId,
@@ -255,7 +256,7 @@ describe("withReactions", () => {
   });
 
   it("메시지가 없으면 질의 없이 그대로 돌려준다", async () => {
-    const c = setup();
+    const c = await setup();
     expect(await withReactions(c.db, [])).toEqual([]);
   });
 });
@@ -269,14 +270,14 @@ describe("pendingReactionsFor", () => {
   });
 
   it("since 가 null 이면 빈 결과(실을 것이 없다)", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, m, c.mia, "👍", at(5));
     expect(await pendingReactionsFor(c.db, channelScope(c, null))).toEqual({ reactions: [] });
   });
 
   it("채널 범위는 그 에이전트의 최상위 메시지만 — 스레드 루트 포함, 스레드 답글·사람·다른 에이전트 메시지·시스템 제외", async () => {
-    const c = setup();
+    const c = await setup();
     const otherAgent = uuid();
     await c.db
       .insert(agents)
@@ -290,13 +291,13 @@ describe("pendingReactionsFor", () => {
         createdAt: T0,
       })
       .run();
-    const top = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const root = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const reply = post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: root });
-    const human = post(c.db, { channelId: c.channelId, authorType: "user", authorId: c.userId });
-    const other = post(c.db, { channelId: c.channelId, authorId: otherAgent });
-    const elsewhere = seedChannelOf(c);
-    const foreignChannel = post(c.db, { channelId: elsewhere, authorId: c.agentId });
+    const top = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const root = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const reply = await post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: root });
+    const human = await post(c.db, { channelId: c.channelId, authorType: "user", authorId: c.userId });
+    const other = await post(c.db, { channelId: c.channelId, authorId: otherAgent });
+    const elsewhere = await seedChannelOf(c);
+    const foreignChannel = await post(c.db, { channelId: elsewhere, authorId: c.agentId });
     for (const [i, id] of [top, root, reply, human, other, foreignChannel].entries())
       react(c.db, id, c.mia, "👍", at(10 + i));
 
@@ -306,10 +307,14 @@ describe("pendingReactionsFor", () => {
   });
 
   it("같은 채널의 다른 세션(대화)에 단 리액션은 이 세션 몫이 아니다 — 세션마다 커서가 따로라 좁히지 않으면 두 세션에 다 실린다", async () => {
-    const c = setup();
-    const mine = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const otherSession = seedConversation(c.db, c.channelId, { createdBy: c.userId, createdAt: T0 });
-    const theirs = post(c.db, { channelId: c.channelId, conversationId: otherSession, authorId: c.agentId });
+    const c = await setup();
+    const mine = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const otherSession = await seedConversation(c.db, c.channelId, { createdBy: c.userId, createdAt: T0 });
+    const theirs = await post(c.db, {
+      channelId: c.channelId,
+      conversationId: otherSession,
+      authorId: c.agentId,
+    });
     react(c.db, mine, c.mia, "👍", at(10));
     react(c.db, theirs, c.mia, "👀", at(11));
 
@@ -324,11 +329,15 @@ describe("pendingReactionsFor", () => {
   });
 
   it("스레드 범위는 루트 + 그 스레드 답글 — 다른 스레드·최상위 글 제외", async () => {
-    const c = setup();
-    const root = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const reply = post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: root });
-    const otherRoot = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const otherReply = post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: otherRoot });
+    const c = await setup();
+    const root = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const reply = await post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: root });
+    const otherRoot = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const otherReply = await post(c.db, {
+      channelId: c.channelId,
+      authorId: c.agentId,
+      threadRootId: otherRoot,
+    });
     for (const [i, id] of [root, reply, otherRoot, otherReply].entries())
       react(c.db, id, c.mia, "👀", at(10 + i));
 
@@ -342,7 +351,7 @@ describe("pendingReactionsFor", () => {
   });
 
   it("스레드를 열기 전 루트에 단 반응 — 그 루트에서 스레드를 처음 부르면 스레드 런에 실린다(새 스레드 커서 = 채널 세션 커서)", async () => {
-    const c = setup();
+    const c = await setup();
     const adapter = new FakeAdapter();
     const channelSession = (
       await ensureSession(c.db, adapter, {
@@ -356,7 +365,7 @@ describe("pendingReactionsFor", () => {
       .set({ reactionsSeenAt: at(0) })
       .where(eq(agentSessions.id, channelSession.id))
       .run();
-    const root = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const root = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, root, c.mia, "👍", at(5));
 
     const thread = (
@@ -376,8 +385,8 @@ describe("pendingReactionsFor", () => {
   });
 
   it("since 와 같거나 이른 리액션은 뺀다 — 이후만", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, m, c.mia, "👍", at(5));
     react(c.db, m, c.userId, "👍", at(6));
     const out = await pendingReactionsFor(c.db, channelScope(c, at(5)));
@@ -386,16 +395,16 @@ describe("pendingReactionsFor", () => {
   });
 
   it("알리기 전에 지운 리액션은 없다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await set(c, c.mia, m, "👍", true, at(5));
     await set(c, c.mia, m, "👍", false, at(6));
     expect((await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions).toEqual([]);
   });
 
   it("25개면 최근 20개를 at 오름차순으로, omitted 5, latestAt 은 가장 늦은 것", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const emojis = [...REACTION_EMOJIS];
     // 사용자 25명 × 이모지 하나 — 시각은 1..25초
     const users25 = Array.from({ length: 25 }, (_, i) => c.addUser(`u${String(i).padStart(2, "0")}`));
@@ -412,11 +421,11 @@ describe("pendingReactionsFor", () => {
   });
 
   it("omitted 는 고른 것과 같은 조건으로 센다 — since 이전·범위 밖 리액션이 섞여도 범위 안 22개면 2", async () => {
-    const c = setup();
-    const top = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const reply = post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: top });
-    const human = post(c.db, { channelId: c.channelId, authorType: "user", authorId: c.userId });
-    const foreignChannel = post(c.db, { channelId: seedChannelOf(c), authorId: c.agentId });
+    const c = await setup();
+    const top = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const reply = await post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: top });
+    const human = await post(c.db, { channelId: c.channelId, authorType: "user", authorId: c.userId });
+    const foreignChannel = await post(c.db, { channelId: await seedChannelOf(c), authorId: c.agentId });
     // 범위 안 22개 — 사람 셋 × 이모지 8종에서 앞 22개, 시각 10..31초
     const reactors = [c.mia, c.userId, c.addUser("kai")];
     const combos = reactors.flatMap((u) => REACTION_EMOJIS.map((e) => [u, e] as const)).slice(0, 22);
@@ -437,8 +446,8 @@ describe("pendingReactionsFor", () => {
   });
 
   it("비활성 멤버의 리액션도 by 가 그 핸들이다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
+    const c = await setup();
+    const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const gone = c.addUser("gone");
     // 멤버 비활성화는 membership 에 시각만 적고 users 행(계정·핸들)은 남긴다 — 질의는 u.handle 을 읽는다
     await c.db
@@ -450,8 +459,8 @@ describe("pendingReactionsFor", () => {
   });
 
   it("excerpt 는 멘션 토큰이 @핸들로 풀리고 마크다운 표시가 걷힌 앞 60자다", async () => {
-    const c = setup();
-    const m = post(c.db, {
+    const c = await setup();
+    const m = await post(c.db, {
       channelId: c.channelId,
       authorId: c.agentId,
       bodyMd: `**<@u:${c.mia}>** 님, ${"가".repeat(80)}`,
@@ -464,8 +473,8 @@ describe("pendingReactionsFor", () => {
   });
 
   it("excerpt 는 에이전트 멘션 토큰도 @핸들로 푼다", async () => {
-    const c = setup();
-    const m = post(c.db, {
+    const c = await setup();
+    const m = await post(c.db, {
       channelId: c.channelId,
       authorId: c.agentId,
       bodyMd: `<@a:${c.agentId}> 에게 넘깁니다`,
@@ -478,8 +487,12 @@ describe("pendingReactionsFor", () => {
   });
 
   it("excerpt 는 UTF-16 60 안에서 글자 단위로 자른다 — 서로게이트 쌍을 가르지 않고 계약 스키마를 지난다", async () => {
-    const c = setup();
-    const m = post(c.db, { channelId: c.channelId, authorId: c.agentId, bodyMd: `가${"😀".repeat(40)}` });
+    const c = await setup();
+    const m = await post(c.db, {
+      channelId: c.channelId,
+      authorId: c.agentId,
+      bodyMd: `가${"😀".repeat(40)}`,
+    });
     react(c.db, m, c.userId, "👍", at(5));
     const reaction = (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0];
     // 가(1) + 😀 29개(58) = 59 — 30번째 😀 를 넣으면 61 이라 멈춘다
@@ -490,7 +503,7 @@ describe("pendingReactionsFor", () => {
 
 describe("advanceReactionCursor", () => {
   it("올리기만 하고 뒤로 가지 않는다", async () => {
-    const c = setup();
+    const c = await setup();
     const sessionId = uuid();
     await c.db
       .insert(agentSessions)
@@ -514,7 +527,7 @@ describe("advanceReactionCursor", () => {
   });
 
   it("커서가 null 인 행은 주어진 시각으로 채운다", async () => {
-    const c = setup();
+    const c = await setup();
     const sessionId = uuid();
     await c.db
       .insert(agentSessions)
@@ -533,9 +546,9 @@ describe("advanceReactionCursor", () => {
 });
 
 /** 같은 워크스페이스의 다른 채널 — 범위 질의가 채널 밖을 안 보는지 */
-function seedChannelOf(c: Ctx): string {
+async function seedChannelOf(c: Ctx): Promise<string> {
   const id = uuid();
-  c.db
+  await c.db
     .insert(channels)
     .values({
       id,
@@ -547,6 +560,6 @@ function seedChannelOf(c: Ctx): string {
       createdAt: T0,
     })
     .run();
-  seedConversation(c.db, id, { createdBy: c.userId, createdAt: T0 });
+  await seedConversation(c.db, id, { createdBy: c.userId, createdAt: T0 });
   return id;
 }

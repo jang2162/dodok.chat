@@ -303,7 +303,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           return {
             messages: page.messages,
             hasMore: page.hasMore,
-            latestSeq: channelLastSeq(ctx.db, channel.id),
+            latestSeq: await channelLastSeq(ctx.db, channel.id),
             activeRuns: (await ctx.runs?.activeRuns(channel.id)) ?? [],
             pendingApprovals: (await ctx.runs?.pendingApprovals(channel.id)) ?? [],
             tasks: ctx.runs?.backgroundTasks(channel.id) ?? [],
@@ -389,7 +389,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
             seq,
             new Date(),
           );
-          const channelId = getConversation(ctx.db, conversationId, ctx.workspaceId)?.channelId;
+          const channelId = (await getConversation(ctx.db, conversationId, ctx.workspaceId))?.channelId;
           if (channelId)
             await ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
           return { lastReadSeq };
@@ -527,11 +527,13 @@ async function sendMessage(
   const input = parsePayload(MessageSend, raw);
   // 남의 DM 은 재전송 갈래·보관 검사보다 먼저 없는 채널과 같은 404(auth/channel-access.ts)
   loadReadableChannel(ctx.db, input.channelId, ctx.workspaceId, userId);
-  const existing = findUserMessage(ctx.db, userId, input.clientMsgId);
+  const existing = await findUserMessage(ctx.db, userId, input.clientMsgId);
   // 보관 전에 이미 저장된 메시지의 재전송(ack 를 잃은 탭)은 그 메시지로 답한다 — 새로 쓰는 것만 막는다(계획 판정 PC1)
   if (existing) {
     const conversation =
-      input.newConversation === undefined ? undefined : getConversation(ctx.db, existing.conversationId);
+      input.newConversation === undefined
+        ? undefined
+        : await getConversation(ctx.db, existing.conversationId);
     return { message: existing, created: false, ...(conversation ? { conversation } : {}) };
   }
   const channel = assertChannelWritable(ctx.db, input.channelId, ctx.workspaceId);
@@ -571,12 +573,12 @@ async function sendMessage(
             agentId,
             actor,
           });
-          insertInvite(tx, { conversationId: picked.conversationId, agentId, invitedBy: userId });
+          await insertInvite(tx, { conversationId: picked.conversationId, agentId, invitedBy: userId });
           systemMessages.push(
-            storeSystemMessage(tx, {
+            await storeSystemMessage(tx, {
               conversationId: picked.conversationId,
               kind: "info",
-              bodyMd: inviteNoticeBody(tx, {
+              bodyMd: await inviteNoticeBody(tx, {
                 byUserId: userId,
                 agentHandle: agent.handle,
                 verb: INVITED_VERB,
@@ -587,7 +589,7 @@ async function sendMessage(
       }
       if (picked.created) {
         for (const { agentId, ...patch } of input.agentSettings ?? []) {
-          assertSettingsWritable(
+          await assertSettingsWritable(
             tx,
             {
               workspaceId: ctx.workspaceId,
@@ -603,7 +605,7 @@ async function sendMessage(
                 field: "agentSettings",
               }),
           );
-          upsertSettings(tx, { conversationId: picked.conversationId, agentId, patch, userId });
+          await upsertSettings(tx, { conversationId: picked.conversationId, agentId, patch, userId });
         }
       }
       return { ...picked, systemMessages };
@@ -618,7 +620,9 @@ async function sendMessage(
   });
   const conversation =
     sent.conversation ??
-    (input.newConversation === undefined ? undefined : getConversation(ctx.db, sent.message.conversationId));
+    (input.newConversation === undefined
+      ? undefined
+      : await getConversation(ctx.db, sent.message.conversationId));
   // 첫 글과 함께 초대했으면 채널 룸에 conversation.agents, 새로 들어온 Gateway 에 채널 프롬프트 — REST 초대와 같은 뒤처리
   if (sent.conversation && (input.invitedAgentIds?.length ?? 0) > 0) {
     const session = { channelId: input.channelId, conversationId: sent.conversation.id };

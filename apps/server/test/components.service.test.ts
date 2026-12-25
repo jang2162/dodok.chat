@@ -95,26 +95,28 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
   bus.on("message.updated", (p) => updated.push(p.message));
 
   let n = 0;
-  const runOf = (agent: Agent, relayDepth = 0) =>
+  const runOf = async (agent: Agent, relayDepth = 0) =>
     insertRun(db, {
       channelId: channel.id,
-      conversationId: channelConversation(db, channel.id),
+      conversationId: await channelConversation(db, channel.id),
       agentId: agent.id,
       triggerKind: "mention",
       rootMessageId: uuid(),
       relayDepth,
-      sessionKey: `agent:${agent.providerAgentId}:dodok:channel:${channelConversation(db, channel.id)}`,
+      sessionKey: `agent:${agent.providerAgentId}:dodok:channel:${await channelConversation(db, channel.id)}`,
       createdAt: new Date(),
     });
-  const card = async (agent: Agent, components: CardComponents = PICKER, run: Run | null = runOf(agent)) =>
-    createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channel.id),
+  const card = async (agent: Agent, components: CardComponents = PICKER, given?: Run | null) => {
+    const run = given === undefined ? await runOf(agent) : given;
+    return createAgentMessage(db, bus, {
+      conversationId: await channelConversation(db, channel.id),
       agentId: agent.id,
       runId: run?.id,
       externalId: `out-${++n}`,
       bodyMd: "골라 주세요",
       components,
     });
+  };
   const click = (message: Message, itemId: string, values: Record<string, unknown> = {}): InteractInput => ({
     userId,
     messageId: message.id,
@@ -147,7 +149,7 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
 /** 오케스트레이터가 남기는 run_error 카드와 같은 모양 */
 async function retryNotice(t: Awaited<ReturnType<typeof setup>>, runId: string): Promise<Message> {
   return createSystemMessage(t.db, t.bus, {
-    conversationId: channelConversation(t.db, t.channel.id),
+    conversationId: await channelConversation(t.db, t.channel.id),
     kind: "run_error",
     bodyMd: "@dev 실행이 실패했습니다: TIMEOUT",
     systemMeta: { kind: "run_error", runId },
@@ -170,20 +172,20 @@ async function failedRun(
 ): Promise<{ run: Run; notice: Message }> {
   const trigger = opts.fromAgent
     ? await createAgentMessage(t.db, t.bus, {
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         agentId: opts.fromAgent.id,
         externalId: `out-trigger-${uuid()}`,
         bodyMd: `@${opts.agent.handle} 넘길게`,
       })
     : await createUserMessage(t.db, t.bus, {
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         authorId: t.userId,
         bodyMd: opts.body ?? `@${opts.agent.handle} 해줘`,
         clientMsgId: `c-${uuid()}`,
       });
   const run = insertRun(t.db, {
     channelId: t.channel.id,
-    conversationId: channelConversation(t.db, t.channel.id),
+    conversationId: await channelConversation(t.db, t.channel.id),
     agentId: opts.agent.id,
     triggerKind: opts.triggerKind,
     triggerMessageId: trigger.id,
@@ -202,10 +204,10 @@ describe("components service — interact", () => {
     const created: Message[] = [];
     t.bus.on("message.created", (p) => created.push(p.message));
     const router = createRouter({ db: t.db, bus: t.bus, logger: t.logger, enqueue: t.enqueue });
-    const source = t.runOf(t.dev, 1);
+    const source = await t.runOf(t.dev, 1);
     await router.routeMessage(
       await createAgentMessage(t.db, t.bus, {
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         agentId: t.dev.id,
         runId: source.id,
         externalId: "out-relay",
@@ -222,7 +224,7 @@ describe("components service — interact", () => {
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.interactionRows()).toHaveLength(0);
     expect(t.updated).toHaveLength(0);
-    expect(getMessage(t.db, system.id)?.componentState?.consumed ?? []).toEqual([]);
+    expect((await getMessage(t.db, system.id))?.componentState?.consumed ?? []).toEqual([]);
 
     await updateAgent(t.db, t.fin.id, { enabled: true });
     await interact(t.deps, t.click(system, "continue_relay"));
@@ -248,12 +250,12 @@ describe("components service — interact", () => {
       handle: "guest",
       name: "guest",
     });
-    const conversationId = channelConversation(t.db, t.channel.id);
-    insertInvite(t.db, { conversationId, agentId: guest.id, invitedBy: t.userId });
+    const conversationId = await channelConversation(t.db, t.channel.id);
+    await insertInvite(t.db, { conversationId, agentId: guest.id, invitedBy: t.userId });
     await interact(t.deps, t.click(await t.card(guest), "go"));
     expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({ agentId: guest.id, triggerKind: "interaction" });
     const later = await t.card(guest);
-    deleteInvite(t.db, { conversationId, agentId: guest.id });
+    await deleteInvite(t.db, { conversationId, agentId: guest.id });
     await expect(interact(t.deps, t.click(later, "go"))).rejects.toMatchObject({
       body: { code: "VALIDATION" },
     });
@@ -268,8 +270,8 @@ describe("components service — interact", () => {
       handle: "guest",
       name: "guest",
     });
-    const conversationId = channelConversation(t.db, t.channel.id);
-    insertInvite(t.db, { conversationId, agentId: guest.id, invitedBy: t.userId });
+    const conversationId = await channelConversation(t.db, t.channel.id);
+    await insertInvite(t.db, { conversationId, agentId: guest.id, invitedBy: t.userId });
     const { run, notice } = await failedRun(t, { agent: guest, triggerKind: "relay", fromAgent: t.dev });
     await interact(t.deps, t.click(notice, "retry_run"));
     expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({ agentId: guest.id, parentRunId: run.id });
@@ -280,10 +282,10 @@ describe("components service — interact", () => {
     const created: Message[] = [];
     t.bus.on("message.created", (p) => created.push(p.message));
     const router = createRouter({ db: t.db, bus: t.bus, logger: t.logger, enqueue: t.enqueue });
-    const source = t.runOf(t.dev, 1);
+    const source = await t.runOf(t.dev, 1);
     await router.routeMessage(
       await createAgentMessage(t.db, t.bus, {
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         agentId: t.dev.id,
         runId: source.id,
         externalId: "out-relay",
@@ -302,7 +304,7 @@ describe("components service — interact", () => {
       {
         agentId: t.fin.id,
         channelId: t.channel.id,
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         triggerKind: "continue",
         rootMessageId: system.id,
         relayDepth: 0,
@@ -322,7 +324,7 @@ describe("components service — interact", () => {
     ]);
     expect(t.updated).toHaveLength(1);
     expect(t.updated[0]).toMatchObject({ id: system.id, componentState: { consumed: ["continue_relay"] } });
-    expect(getMessage(t.db, system.id)?.componentState?.consumed).toEqual(["continue_relay"]);
+    expect((await getMessage(t.db, system.id))?.componentState?.consumed).toEqual(["continue_relay"]);
 
     // 1회용 — 두 번째 클릭은 CONSUMED, 저장·런·이벤트 없음
     await expect(interact(t.deps, t.click(system, "continue_relay"))).rejects.toMatchObject({
@@ -342,7 +344,7 @@ describe("components service — interact", () => {
       {
         agentId: t.fin.id,
         channelId: t.channel.id,
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         triggerKind: "interaction",
         rootMessageId: message.id,
         relayDepth: 0,
@@ -397,9 +399,9 @@ describe("components service — interact", () => {
     expect(t.updated.map((m) => m.id)).toEqual([message.id, message.id]);
     // 소비 규칙은 그대로 — reusable 은 consumed 가 비어 있다
     expect(t.updated[1]?.componentState?.consumed).toEqual([]);
-    expect(getMessage(t.db, message.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual([]);
     // 결과 줄은 wire 경계(팬아웃)가 붙인다 — 그 메시지를 하이드레이션하면 2건(팬아웃 쪽은 wire.runs.test)
-    const [hydrated] = withInteractions(t.db, t.updated.slice(1));
+    const [hydrated] = await withInteractions(t.db, t.updated.slice(1));
     expect(hydrated?.interactions.map((i) => i.itemId)).toEqual(["go", "go"]);
   });
 
@@ -412,7 +414,7 @@ describe("components service — interact", () => {
       await interact(t.deps, t.click(message, "go"));
       expect(reads.count()).toBe(0);
       // 대조 — 하이드레이션을 부르면 세어진다(세는 방법이 헛돌지 않는다)
-      withInteractions(t.db, [message]);
+      await withInteractions(t.db, [message]);
       expect(reads.count()).toBe(1);
     } finally {
       reads.restore();
@@ -425,13 +427,13 @@ describe("components service — interact", () => {
   it("components 없는 메시지는 질의 0회, interactions 는 []", async () => {
     const t = await setup();
     await createUserMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       authorId: t.userId,
       bodyMd: "안녕",
       clientMsgId: "c1",
     });
     await createAgentMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
       externalId: "p",
       bodyMd: "네",
@@ -465,7 +467,7 @@ describe("components service — interact", () => {
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.interactionRows()).toHaveLength(1); // 앞서 소비한 것뿐
     expect(t.updated).toEqual([]);
-    expect(getMessage(t.db, message.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual([]);
     expect(t.ops.record).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "run_limit", key: "workspace" }),
     );
@@ -490,7 +492,7 @@ describe("components service — interact", () => {
       {
         agentId: t.dev.id,
         channelId: t.channel.id,
-        conversationId: channelConversation(t.db, t.channel.id),
+        conversationId: await channelConversation(t.db, t.channel.id),
         triggerKind: "relay",
         rootMessageId: failed.rootMessageId,
         relayDepth: 2,
@@ -499,7 +501,7 @@ describe("components service — interact", () => {
       // 시킨 사람은 원래 런의 값 — 이 런은 requested_by 없이 넣었다
       { message: expect.objectContaining({ id: failed.triggerMessageId }), requestedBy: null },
     );
-    expect(getMessage(t.db, notice.id)?.componentState?.consumed).toEqual(["retry_run"]);
+    expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual(["retry_run"]);
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
       body: { code: "CONSUMED" },
     });
@@ -507,8 +509,8 @@ describe("components service — interact", () => {
 
   it("retry of a gather run resends the stored delegation result", async () => {
     const t = await setup();
-    const conversationId = channelConversation(t.db, t.channel.id);
-    const delegator = t.runOf(t.dev);
+    const conversationId = await channelConversation(t.db, t.channel.id);
+    const delegator = await t.runOf(t.dev);
     const m = await createAgentMessage(t.db, t.bus, {
       conversationId,
       agentId: t.dev.id,
@@ -609,7 +611,7 @@ describe("components service — interact", () => {
     const t = await setup();
     const base = {
       channelId: t.channel.id,
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
       rootMessageId: uuid(),
       relayDepth: 0,
@@ -624,7 +626,7 @@ describe("components service — interact", () => {
       await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
         body: { code: "VALIDATION" },
       });
-      expect(getMessage(t.db, notice.id)?.componentState?.consumed).toEqual([]);
+      expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
     }
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.interactionRows()).toEqual([]);
@@ -639,7 +641,7 @@ describe("components service — interact", () => {
     });
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.interactionRows()).toEqual([]);
-    expect(getMessage(t.db, notice.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
 
     await updateAgent(t.db, t.dev.id, { enabled: true });
     await interact(t.deps, t.click(notice, "retry_run"));
@@ -655,7 +657,7 @@ describe("components service — interact", () => {
     });
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.interactionRows()).toEqual([]);
-    expect(getMessage(t.db, notice.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
   });
 
   it("relay 런 retry 는 턴 상한을 다시 보지 않는다 — 이어가기처럼 사람이 누른 것(판정 R2)", async () => {
@@ -695,7 +697,7 @@ describe("components service — interact", () => {
     });
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.interactionRows()).toEqual([]);
-    expect(getMessage(t.db, notice.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
 
     updateChannel(t.db, t.channel.id, {
       relayPolicy: { maxRelayTurns: 4, allowPairs: [{ from: t.dev.id, to: t.fin.id }] },
@@ -724,7 +726,7 @@ describe("components service — interact", () => {
     expect(t.interactionRows()).toHaveLength(1);
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.updated).toHaveLength(1);
-    expect(getMessage(t.db, message.id)?.componentState?.consumed).toEqual(["go"]);
+    expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual(["go"]);
   });
 
   it("오류 코드와 순서는 계약 9.3 — NOT_FOUND → EXPIRED → FORBIDDEN → CONSUMED → VALIDATION", async () => {
@@ -752,7 +754,7 @@ describe("components service — interact", () => {
 
     // 컴포넌트가 없는 메시지
     const plain = await createAgentMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
       externalId: "plain",
       bodyMd: "그냥 글",
@@ -777,7 +779,7 @@ describe("components service — interact", () => {
       name: "ext",
     });
     const message = await createAgentMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, channel.id),
+      conversationId: await channelConversation(t.db, channel.id),
       agentId: agent.id,
       externalId: "other-ws",
       bodyMd: "남의 카드",
@@ -794,7 +796,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
   async function threadSetup() {
     const t = await setup();
     const root = await createUserMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       authorId: t.userId,
       bodyMd: "루트",
       clientMsgId: "root",
@@ -805,9 +807,9 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
   it("스레드 안 에이전트 카드 → 그 스레드의 interaction 런", async () => {
     const t = await threadSetup();
     const card = await createAgentMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
-      runId: t.runOf(t.dev).id,
+      runId: (await t.runOf(t.dev)).id,
       externalId: "thread-card",
       bodyMd: "골라 주세요",
       components: PICKER,
@@ -824,7 +826,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
   it("스레드 안 relay_limit 의 이어가기 → 그 스레드의 continue 런", async () => {
     const t = await threadSetup();
     const limit = await createSystemMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       threadRootId: t.root.id,
       kind: "relay_limit",
       bodyMd: "한도",
@@ -847,7 +849,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
   it("스레드 런의 다시 실행 → 원래 런의 스레드", async () => {
     const t = await threadSetup();
     const trigger = await createUserMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       authorId: t.userId,
       bodyMd: "@dev 해줘",
       clientMsgId: "t1",
@@ -855,7 +857,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
     });
     const run = insertRun(t.db, {
       channelId: t.channel.id,
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
       triggerKind: "mention",
       triggerMessageId: trigger.id,
@@ -867,7 +869,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
     });
     updateRun(t.db, run.id, { status: "error", error: { code: "PLUGIN_OUTDATED", message: "p" } });
     const notice = await createSystemMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       threadRootId: t.root.id,
       kind: "run_error",
       bodyMd: "실패",
@@ -888,9 +890,9 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
     const t = await threadSetup();
     await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
     const card = await createAgentMessage(t.db, t.bus, {
-      conversationId: channelConversation(t.db, t.channel.id),
+      conversationId: await channelConversation(t.db, t.channel.id),
       agentId: t.dev.id,
-      runId: t.runOf(t.dev).id, // 오늘 런 1개
+      runId: (await t.runOf(t.dev)).id, // 오늘 런 1개
       externalId: "thread-card-2",
       bodyMd: "골라 주세요",
       components: PICKER,
@@ -955,7 +957,7 @@ describe("components service — 채널의 둘째 대화에 있는 카드", () =
       body: { code: "RUN_LIMIT" },
     });
     expect(t.interactionRows()).toEqual([]);
-    expect(getMessage(t.db, t.card.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(t.db, t.card.id))?.componentState?.consumed).toEqual([]);
     expect(t.enqueue).not.toHaveBeenCalled();
   });
 

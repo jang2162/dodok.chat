@@ -41,7 +41,7 @@ async function setup() {
   let n = 0;
   const say = async (bodyMd: string, threadRootId?: string) => {
     const message = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd,
       clientMsgId: `orphan-${++n}`,
@@ -70,7 +70,7 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
     expect(run?.error?.code).toBe("ADAPTER_UNAVAILABLE");
     expect(adapter.calls.connections.send).toEqual([null]);
     expect(adapter.calls.send).toHaveLength(1);
-    const [card] = runErrorMessages(app.db, channel.id, run?.id ?? "");
+    const [card] = await runErrorMessages(app.db, channel.id, run?.id ?? "");
     expect(card?.components?.blocks).toEqual([
       expect.objectContaining({ items: [expect.objectContaining({ id: RETRY_RUN_ITEM })] }),
     ]);
@@ -79,7 +79,7 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
   it("스레드 멘션도 같은 사유다 — 붙은 플러그인이 스레드를 알아도 재설치 안내(PLUGIN_OUTDATED)가 아니다", async () => {
     const { app, channel, say } = await setup();
     const root = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "루트",
       clientMsgId: "orphan-root",
@@ -102,7 +102,7 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
     // 옮기기(태스크 4 의 API)와 같은 결과 — 에이전트를 Gateway 에 묶는다
     app.db.update(agents).set({ gatewayId: FAKE_GATEWAY_ID }).where(eq(agents.id, orphan.id)).run();
     const failed = runsIn(app, channel.id)[1];
-    const [card] = runErrorMessages(app.db, channel.id, failed?.id ?? "");
+    const [card] = await runErrorMessages(app.db, channel.id, failed?.id ?? "");
     await app.services.runs.interact({
       messageId: card?.id as string,
       componentId: card?.components?.id as string,

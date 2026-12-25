@@ -51,7 +51,7 @@ describe("me.notify — 멘션된 사람의 소켓만 받는다", () => {
       createdBy: ids.owner,
       name: "wire-mirror",
     });
-    const conversationId = seedConversation(app.db, channel.id);
+    const conversationId = await seedConversation(app.db, channel.id);
 
     const toMia = waitFor(sockets.mia, "me.notify", (p) => p.notification.channelId === channel.id);
     await createUserMessage(app.db, app.bus, {

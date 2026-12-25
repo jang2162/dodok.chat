@@ -42,7 +42,7 @@ describe("부팅이 실패해 되돌릴 때", () => {
         endpoint: "https://push.example.test/owner",
         keys: KEYS,
       });
-      const conversationId = channelConversation(first.db, channel.id);
+      const conversationId = await channelConversation(first.db, channel.id);
       await first.close();
 
       // 둘째 부팅: 어댑터 connect 가 승인을 흘려(→ owner 에게 푸시) 발송이 떠 있는 동안 부팅이 실패한다

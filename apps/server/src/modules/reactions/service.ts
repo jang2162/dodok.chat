@@ -60,7 +60,7 @@ export async function setReaction(
   if (!row || row.workspaceId !== workspaceId || !canReadChannel(db, { userId }, row))
     throw apiError("NOT_FOUND", "message not found");
   if (row.message.kind !== "normal") throw apiError("VALIDATION", "system messages cannot be reacted to");
-  assertConversationWritable(db, row.message.conversationId, workspaceId);
+  await assertConversationWritable(db, row.message.conversationId, workspaceId);
   await assertDmWritable(db, row);
 
   const changed = on

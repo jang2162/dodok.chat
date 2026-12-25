@@ -17,14 +17,14 @@ import { seedChannelWithAgent, seedConversation } from "./helpers/seed";
 const T0 = new Date("2026-12-02T01:00:00.000Z");
 const DEADLINE = new Date("2026-12-02T02:00:00.000Z");
 
-function setup() {
+async function setup() {
   const db = newTestDb();
-  const seed = seedChannelWithAgent(db, { agentHandle: "guideline" });
+  const seed = await seedChannelWithAgent(db, { agentHandle: "guideline" });
   return { db, ...seed };
 }
 
 async function newDelegation(
-  s: ReturnType<typeof setup>,
+  s: Awaited<ReturnType<typeof setup>>,
   opts: {
     conversationId?: string;
     delegatorRunId?: string;
@@ -54,7 +54,7 @@ async function newDelegation(
 
 describe("delegations store", () => {
   it("넣고 읽기 — 새 위임은 gathering, 구성원은 position 순", async () => {
-    const s = setup();
+    const s = await setup();
     const runB = uuid();
     const d = await newDelegation(s, {
       members: [
@@ -79,7 +79,7 @@ describe("delegations store", () => {
   });
 
   it("마감 없는 위임 — deadlineAt null 왕복, 사람 정리(gatheredBy)도 왕복", async () => {
-    const s = setup();
+    const s = await setup();
     const d = await insertDelegation(
       s.db,
       {
@@ -101,8 +101,8 @@ describe("delegations store", () => {
   });
 
   it("구성원 칸의 서브세션 — subsessionId 왕복, 런 칸은 null", async () => {
-    const s = setup();
-    const child = seedConversation(s.db, s.channelId);
+    const s = await setup();
+    const child = await seedConversation(s.db, s.channelId);
     const runB = uuid();
     const d = await newDelegation(s, { members: [{ agentId: uuid(), runId: runB }] });
     expect((await listMembers(s.db, d.id))[0]?.subsessionId).toBeNull();
@@ -126,8 +126,8 @@ describe("delegations store", () => {
   });
 
   it("listOpenDelegations 는 gathering·summarizing 만, 대화로 거른다", async () => {
-    const s = setup();
-    const other = seedConversation(s.db, s.channelId);
+    const s = await setup();
+    const other = await seedConversation(s.db, s.channelId);
     const a = await newDelegation(s);
     const b = await newDelegation(s);
     const c = await newDelegation(s);
@@ -139,7 +139,7 @@ describe("delegations store", () => {
   });
 
   it("구성원 런·위임자 런·깨우기 런으로 찾는다", async () => {
-    const s = setup();
+    const s = await setup();
     const runB = uuid();
     const runA = uuid();
     const d1 = await newDelegation(s, { delegatorRunId: runA, members: [{ agentId: uuid(), runId: runB }] });
@@ -161,7 +161,7 @@ describe("delegations store", () => {
   });
 
   it("replaceMemberRun 뒤 그 칸의 runId 가 바뀌고 막힘 사유는 지워진다", async () => {
-    const s = setup();
+    const s = await setup();
     const d = await newDelegation(s, {
       members: [
         { agentId: uuid(), runId: uuid() },

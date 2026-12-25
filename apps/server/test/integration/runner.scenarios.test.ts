@@ -168,7 +168,7 @@ describe("러너 통합 시나리오", () => {
       runId: run.id,
       channelId: channel.id,
       agentId: coder.providerAgentId,
-      sessionKey: dodokSessionKey(coder.providerAgentId, channelConversation(live.app.db, channel.id)),
+      sessionKey: dodokSessionKey(coder.providerAgentId, await channelConversation(live.app.db, channel.id)),
       message: { id: human.id },
     });
     expect(startFrame?.providerSessionId).toMatch(/^[0-9a-f-]{36}$/);
@@ -192,7 +192,7 @@ describe("러너 통합 시나리오", () => {
     expect(runner.runStarts[0]?.deliver).toMatchObject({
       sessionKey: dodokSessionKey(
         coder.providerAgentId,
-        channelConversation(live.app.db, channel.id),
+        await channelConversation(live.app.db, channel.id),
         root.id,
       ),
       threadId: root.id,
@@ -465,7 +465,7 @@ describe("러너 통합 시나리오", () => {
 
     const [chan1, thread1, thread2, chan2] = runner.runStarts;
     expect(thread2?.deliver.sessionKey).toBe(
-      dodokSessionKey(coder.providerAgentId, channelConversation(live.app.db, channel.id), root.id),
+      dodokSessionKey(coder.providerAgentId, await channelConversation(live.app.db, channel.id), root.id),
     );
     expect(thread2?.providerSessionId).not.toBe(thread1?.providerSessionId);
     expect(chan2?.providerSessionId).not.toBe(chan1?.providerSessionId);

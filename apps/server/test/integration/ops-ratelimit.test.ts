@@ -54,10 +54,10 @@ describe("레이트리밋 통합", () => {
     const { channel } = await setupRelayChannel(l, RELAY_POLICY);
     const { socket } = await openChannelWire(l, channel.id, sockets);
     const ids = Array.from({ length: 11 }, () => randomUUID());
-    const send = (clientMsgId: string) =>
+    const send = async (clientMsgId: string) =>
       socket.emitWithAck("message.send", {
         channelId: channel.id,
-        ...sendTarget(l.app.db, channel.id),
+        ...(await sendTarget(l.app.db, channel.id)),
         clientMsgId,
         bodyMd: "@dev 안녕",
       });

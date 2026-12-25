@@ -43,13 +43,13 @@ describe("에이전트↔러너 토큰 묶임 저장소", () => {
       runnerTokenId: a,
       relPath: "proj-a",
     });
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, a)?.agent.project).toEqual({
+    expect((await runnerAgentDefinition(db, ws, agent.providerAgentId, a))?.agent.project).toEqual({
       rootId: "src",
       relPath: "proj-a",
     });
     // 옛 「이 러너로 묶기」가 하던 것 — 에이전트 토큰만 바꾼다. b 로 가면 b 머신의 같은 이름 루트에서 돌았다
     await db.update(agents).set({ runnerTokenId: b }).where(eq(agents.id, agent.id)).run();
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, b)).toBeNull();
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, a)).toBeNull();
+    expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, b)).toBeNull();
+    expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, a)).toBeNull();
   });
 });

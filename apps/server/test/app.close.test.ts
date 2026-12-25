@@ -60,7 +60,7 @@ describe("app.close() 와 keep-alive", () => {
       payload: { name: "close" },
     });
     const channelId = created.json().channel.id as string;
-    const conversationId = channelConversation(a.db, channelId);
+    const conversationId = await channelConversation(a.db, channelId);
     // 소켓 버퍼(루프백 자동 조정 포함 수 MB)보다 훨씬 큰 본문 — 받는 쪽이 멈추면 서버의 응답은 끝나지 못한 채 남는다
     const bytes = Buffer.alloc(ATTACHMENT_LIMITS.agentFileMaxBytes, 7);
     const up = await a.fastify.inject({

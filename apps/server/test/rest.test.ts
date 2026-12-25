@@ -374,7 +374,7 @@ describe("REST /api/v1 (FakeAdapter)", () => {
 
   it("GET /conversations/:id/messages?limit=50 은 { messages, hasMore } — 채널 경로 목록은 걷었다(판정 PS5)", async () => {
     const channel = await newChannel("rest-messages");
-    const conversationId = channelConversation(app.db, channel.id);
+    const conversationId = await channelConversation(app.db, channel.id);
     for (let i = 1; i <= 3; i++) {
       await createUserMessage(app.db, app.bus, {
         conversationId,

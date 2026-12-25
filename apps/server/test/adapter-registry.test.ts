@@ -132,7 +132,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   async function say(socket: WireClient, channelId: string, bodyMd: string): Promise<void> {
     const sent = await socket.emitWithAck("message.send", {
       channelId,
-      ...sendTarget(app.db, channelId),
+      ...(await sendTarget(app.db, channelId)),
       clientMsgId: `m-${++n}`,
       bodyMd,
     });
@@ -236,7 +236,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     await app.orchestrator.onCanonical(
       {
         outboundId: `out-${uuid()}`,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: "dev",
         sessionKey: devSend.input.sessionKey,
         runId: devSend.input.runId,
@@ -261,7 +261,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     await app.orchestrator.onCanonical(
       {
         outboundId: `out-${uuid()}`,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: "coder",
         sessionKey: relay.input.sessionKey,
         runId: relay.input.runId,
@@ -291,7 +291,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     const late = await app.orchestrator.onCanonical(
       {
         outboundId: `out-${uuid()}`,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: "coder",
         sessionKey: sent.input.sessionKey,
         replyToInboundId: sent.input.message.id,
@@ -305,7 +305,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     const orphan = await app.orchestrator.onCanonical(
       {
         outboundId: `out-${uuid()}`,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: "coder",
         sessionKey: sent.input.sessionKey,
         text: "혼잣말",
@@ -336,7 +336,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
       kind: "tool",
       sessionKey: sent.input.sessionKey,
       providerAgentId: "coder",
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       toolCallId: "toolu_registry",
       toolName: "Write",
       title: "Write 실행",
@@ -452,7 +452,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         if (!sub.ok) throw new Error(sub.error.code);
         const sent = await socket.emitWithAck("message.send", {
           channelId: channel.id,
-          ...sendTarget(bare.db, channel.id),
+          ...(await sendTarget(bare.db, channel.id)),
           clientMsgId: "m-loner",
           bodyMd: "@loner 부탁",
         });

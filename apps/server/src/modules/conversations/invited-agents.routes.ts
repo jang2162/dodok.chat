@@ -49,9 +49,9 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const user = sessionUser(request);
-      const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+      const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      return { invited: listInvited(ctx.db, id) };
+      return { invited: await listInvited(ctx.db, id) };
     }),
   );
 
@@ -62,11 +62,11 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const user = sessionUser(request);
-      const session = loadInvitable(ctx, id, user);
+      const session = await loadInvitable(ctx, id, user);
       const { agentId } = parseBody(InviteAgentBody, request.body);
       const actor = { id: user.id, role: user.role, workspaceId: user.workspaceId };
       await assertInviteSeat(ctx.db, session.channel, actor, "add");
-      assertConversationWritable(ctx.db, id, user.workspaceId);
+      await assertConversationWritable(ctx.db, id, user.workspaceId);
       await assertInviteWritable(ctx, session.channel, user.role);
       const gatewaysBefore = channelGatewayIds(ctx.db, session.channelId);
       const handle = await ctx.db.tx(async (tx) => {
@@ -76,7 +76,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
           agentId,
           actor,
         });
-        insertInvite(tx, { conversationId: id, agentId, invitedBy: user.id });
+        await insertInvite(tx, { conversationId: id, agentId, invitedBy: user.id });
         return agent.handle;
       });
       await announce(ctx, { conversationId: id, byUserId: user.id, agentHandle: handle, verb: INVITED_VERB });
@@ -97,16 +97,16 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
     inSection(ctx.db, async (request) => {
       const { id, agentId } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
-      const session = loadInvitable(ctx, id, user);
+      const session = await loadInvitable(ctx, id, user);
       await assertInviteSeat(
         ctx.db,
         session.channel,
         { id: user.id, role: user.role, workspaceId: user.workspaceId },
         "remove",
       );
-      assertConversationWritable(ctx.db, id, user.workspaceId);
+      await assertConversationWritable(ctx.db, id, user.workspaceId);
       await assertInviteWritable(ctx, session.channel, user.role);
-      if (!deleteInvite(ctx.db, { conversationId: id, agentId }))
+      if (!(await deleteInvite(ctx.db, { conversationId: id, agentId })))
         throw apiError("NOT_FOUND", "agent is not invited to this conversation");
       // 행을 먼저 지운다 — 멈추는 사이 도착한 정본·릴레이 멘션은 이미 「세션 밖」으로 읽힌다
       await ctx.orchestrator.abortConversationAgent(id, agentId);
@@ -136,12 +136,12 @@ async function assertInviteWritable(
 }
 
 /** 읽을 수 있는 그 대화와 채널 — 없거나 못 읽으면 404. 자리(일반 채널·DM·그룹 DM)의 판정은 assertInviteSeat */
-function loadInvitable(
+async function loadInvitable(
   ctx: InvitedAgentsRouteContext,
   conversationId: string,
   user: { id: string; workspaceId: string },
-): { channelId: string; conversationId: string; channel: ChannelRecord } {
-  const conversation = getReadableConversation(ctx.db, conversationId, user.workspaceId, user.id);
+): Promise<{ channelId: string; conversationId: string; channel: ChannelRecord }> {
+  const conversation = await getReadableConversation(ctx.db, conversationId, user.workspaceId, user.id);
   const channel = conversation && getChannel(ctx.db, conversation.channelId);
   if (!conversation || !channel) throw apiError("NOT_FOUND", "conversation not found");
   return { channelId: conversation.channelId, conversationId, channel };
@@ -155,7 +155,7 @@ async function announce(
   await createSystemMessage(ctx.db, ctx.bus, {
     conversationId: input.conversationId,
     kind: "info",
-    bodyMd: inviteNoticeBody(ctx.db, input),
+    bodyMd: await inviteNoticeBody(ctx.db, input),
   });
 }
 
@@ -164,7 +164,7 @@ export async function emitInvited(
   ctx: { db: Db; bus: ServerBus },
   session: { channelId: string; conversationId: string },
 ): Promise<InvitedAgent[]> {
-  const invited = listInvited(ctx.db, session.conversationId);
+  const invited = await listInvited(ctx.db, session.conversationId);
   const { channelId, conversationId } = session;
   await ctx.bus.emit("conversation.agents", { channelId, conversationId, invited });
   return invited;

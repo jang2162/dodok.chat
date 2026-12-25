@@ -282,36 +282,36 @@ describe("확인 카드", () => {
     for (const agent of [a, ops])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const origin = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: mia.id,
       bodyMd: `@${a.handle} 채널 주제 좀 정리해 줘`,
       clientMsgId: `l2-${channel.id}`,
     });
-    const runOf = (agentId: string, triggerMessageId: string, requestedBy: string) =>
+    const runOf = async (agentId: string, triggerMessageId: string, requestedBy: string) =>
       insertRun(app.db, {
         channelId: channel.id,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId,
         triggerKind: "mention",
         triggerMessageId,
         rootMessageId: origin.id,
         relayDepth: 0,
-        sessionKey: `agent:${agentId}:dodok:channel:${channelConversation(app.db, channel.id)}`,
+        sessionKey: `agent:${agentId}:dodok:channel:${await channelConversation(app.db, channel.id)}`,
         connectionId: FAKE_GATEWAY_ID,
         requestedBy,
         createdAt: new Date(),
       });
     // a 의 런은 끝났고, a 의 글은 그 뒤에 왔다
-    const first = runOf(a.id, origin.id, mia.id);
+    const first = await runOf(a.id, origin.id, mia.id);
     updateRun(app.db, first.id, { status: "done", endedAt: new Date(Date.now() - 60_000) });
     const relayed = await createAgentMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: a.id,
       runId: first.id,
       externalId: `o-${first.id}`,
       bodyMd: `@${ops.handle} 주제 바꿔`,
     });
-    const second = updateRun(app.db, runOf(ops.id, relayed.id, mia.id).id, { status: "tool" });
+    const second = updateRun(app.db, (await runOf(ops.id, relayed.id, mia.id)).id, { status: "tool" });
     const call = track(
       app.control.call(
         { userId: mia.id, via: "agent", agentId: ops.id, runId: second.id },
@@ -337,29 +337,29 @@ describe("확인 카드", () => {
     for (const agent of [a, ops])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const origin = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: mia.id,
       bodyMd: `@${a.handle} 주제 정리 부탁`,
       clientMsgId: `relay-ok-${channel.id}`,
     });
-    const runOf = (agentId: string, triggerMessageId: string) =>
+    const runOf = async (agentId: string, triggerMessageId: string) =>
       insertRun(app.db, {
         channelId: channel.id,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId,
         triggerKind: "mention",
         triggerMessageId,
         rootMessageId: origin.id,
         relayDepth: 0,
-        sessionKey: `agent:${agentId}:dodok:channel:${channelConversation(app.db, channel.id)}`,
+        sessionKey: `agent:${agentId}:dodok:channel:${await channelConversation(app.db, channel.id)}`,
         connectionId: FAKE_GATEWAY_ID,
         requestedBy: mia.id,
         createdAt: new Date(),
       });
     // a 의 런이 열려 있을 때 글을 쓰고, 그 뒤에 끝났다
-    const first = updateRun(app.db, runOf(a.id, origin.id).id, { status: "tool" });
+    const first = updateRun(app.db, (await runOf(a.id, origin.id)).id, { status: "tool" });
     const relayed = await createAgentMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: a.id,
       runId: first.id,
       externalId: `o-${first.id}`,
@@ -369,7 +369,7 @@ describe("확인 카드", () => {
       status: "done",
       endedAt: new Date(Date.parse(relayed.createdAt) + 1_000),
     });
-    const second = updateRun(app.db, runOf(ops.id, relayed.id).id, { status: "tool" });
+    const second = updateRun(app.db, (await runOf(ops.id, relayed.id)).id, { status: "tool" });
     const call = track(
       app.control.call(
         { userId: mia.id, via: "agent", agentId: ops.id, runId: second.id },
@@ -503,8 +503,8 @@ describe("확인 카드", () => {
 
     it("채널 X 의 런(세션 A)이 X 를 바꾸면 메시지는 A — 더 최근에 활동한 세션 B 가 아니라", async () => {
       const channel = newChannel(app);
-      const a = seedConversation(app.db, channel.id, { title: "A", createdAt: ago(60_000) });
-      const b = seedConversation(app.db, channel.id, { title: "B" });
+      const a = await seedConversation(app.db, channel.id, { title: "A", createdAt: ago(60_000) });
+      const b = await seedConversation(app.db, channel.id, { title: "B" });
       const { run, principal } = await openRun(app, owner, { channel, conversationId: a });
       await allowed(
         run,
@@ -517,12 +517,12 @@ describe("확인 카드", () => {
     it("다른 채널 Y 를 바꾸면 Y 의 최근 열린 세션, Y 에 열린 세션이 없으면 메시지 없이 운영 사건만", async () => {
       const { run, principal, channel: x } = await openRun(app, owner);
       const y = newChannel(app);
-      const older = seedConversation(app.db, y.id, { title: "옛", createdAt: ago(60_000) });
-      const recent = seedConversation(app.db, y.id, { title: "새" });
+      const older = await seedConversation(app.db, y.id, { title: "옛", createdAt: ago(60_000) });
+      const recent = await seedConversation(app.db, y.id, { title: "새" });
       await allowed(run, app.control.call(principal, "update_channel", { channelId: y.id, name: "y-새" }));
       expect(noticesIn(recent)).toEqual([expect.stringContaining("채널 이름·주제를 바꿨습니다")]);
       expect(noticesIn(older)).toEqual([]);
-      expect(noticesIn(channelConversation(app.db, x.id))).toEqual([]);
+      expect(noticesIn(await channelConversation(app.db, x.id))).toEqual([]);
 
       // cardOf 는 그 런의 첫 카드를 찾는다 — 둘째 변경은 다른 런으로
       const second = await openRun(app, owner);
@@ -586,7 +586,7 @@ describe("확인 카드 — 재시작", () => {
     const card = await app.services.approvals.openControl({
       runId: run.id,
       channelId: channel.id,
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: agent.id,
       requestedBy: app.ownerUserId,
       toolName: "update_channel",

@@ -110,13 +110,13 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
       headers: { ...session, "content-type": "image/png", ...headers },
       payload,
     });
-  const bridgeUpload = (payload: Buffer, headers: Record<string, string> = {}) =>
+  const bridgeUpload = async (payload: Buffer, headers: Record<string, string> = {}) =>
     app.fastify.inject({
       method: "POST",
       url: "/bridge/attachments",
       headers: {
         authorization: `Bearer ${BRIDGE_TOKEN}`,
-        "x-dodok-conversation-id": channelConversation(app.db, ch),
+        "x-dodok-conversation-id": await channelConversation(app.db, ch),
         "content-type": "application/octet-stream",
         ...headers,
       },
@@ -125,7 +125,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
   /** 메시지 하나를 만들어 ids 를 묶는다 */
   const bind = async (ids: string[], channelId = ch) => {
     const m = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channelId),
+      conversationId: await channelConversation(app.db, channelId),
       authorId: app.ownerUserId,
       bodyMd: "첨부",
       clientMsgId: `att-${++seq}`,
@@ -290,7 +290,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
         createdAt: new Date(),
       })
       .run();
-    seedConversation(app.db, other, { createdBy: app.ownerUserId, createdAt: new Date() });
+    await seedConversation(app.db, other, { createdBy: app.ownerUserId, createdAt: new Date() });
     expect((await upload(makePng(1, 1), {}, other)).statusCode).toBe(404);
     // 다른 워크스페이스 채널 메시지에 묶인 첨부도 이 워크스페이스 사람에게는 없는 것이다
     const foreign = await uploadAttachment(
@@ -306,7 +306,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     expect(foreignGet.statusCode).toBe(404);
     expect(foreignGet.json()).toMatchObject({ code: "NOT_FOUND" });
     const viaBridge = await bridgeUpload(PDF_BYTES, {
-      "x-dodok-conversation-id": channelConversation(app.db, other),
+      "x-dodok-conversation-id": await channelConversation(app.db, other),
     });
     expect(viaBridge.statusCode).toBe(404);
 
@@ -422,7 +422,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     const noToken = await app.fastify.inject({
       method: "POST",
       url: "/bridge/attachments",
-      headers: { "x-dodok-conversation-id": channelConversation(app.db, ch) },
+      headers: { "x-dodok-conversation-id": await channelConversation(app.db, ch) },
       payload: PDF_BYTES,
     });
     expect(noToken.statusCode).toBe(401);
@@ -668,7 +668,7 @@ describe("S3 내려받기 — 끊김(S3 스펙 S5)", () => {
     expect(r.statusCode).toBe(200);
     const a = r.json() as Attachment;
     const msg = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, ch),
+      conversationId: await channelConversation(app.db, ch),
       authorId: app.ownerUserId,
       bodyMd: "f",
       clientMsgId: uuid(),

@@ -53,7 +53,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     fakes.push(fake);
     return { tokenId: issued.record.id, fake };
   };
-  const channelWith = (agentIds: string[]) => {
+  const channelWith = async (agentIds: string[]) => {
     const channel = createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -61,7 +61,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     });
     for (const id of agentIds)
       addMember(app.db, channel.id, { memberType: "agent", memberId: id }, app.logger);
-    return { channel, conversationId: seedConversation(app.db, channel.id) };
+    return { channel, conversationId: await seedConversation(app.db, channel.id) };
   };
   const openclawAgent = async () =>
     createAgent(app.db, {
@@ -74,7 +74,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
 
   it("OpenClaw 에이전트는 허용 목록을 받는다", async () => {
     const agent = await openclawAgent();
-    const { conversationId } = channelWith([agent.id]);
+    const { conversationId } = await channelWith([agent.id]);
     const agents = await listOf(owner, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(agents).toEqual([
       { agentId: agent.id, supported: true, commands: OPENCLAW_COMMANDS.map((c) => ({ ...c })) },
@@ -83,7 +83,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
 
   it("옛 플러그인(commands 없음)이면 supported false·빈 목록", async () => {
     const agent = await openclawAgent();
-    const { conversationId } = channelWith([agent.id]);
+    const { conversationId } = await channelWith([agent.id]);
     adapter.setPluginCapabilities(["threads"]);
     try {
       expect(await listOf(owner, `/api/v1/conversations/${conversationId}/agent-commands`)).toEqual([
@@ -101,7 +101,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       handle: `rn${++n}`,
       runnerTokenId: tokenId,
     });
-    const { channel, conversationId } = channelWith([agent.id]);
+    const { channel, conversationId } = await channelWith([agent.id]);
     const first = await listOf(mia.token, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(first).toEqual([
       { agentId: agent.id, supported: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) },
@@ -119,7 +119,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       runnerTokenId: tokenId,
       bot: def,
     });
-    const { channel, conversationId } = channelWith([agent.id]);
+    const { channel, conversationId } = await channelWith([agent.id]);
     const first = await listOf(mia.token, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(first).toEqual([
       { agentId: agent.id, supported: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) },
@@ -134,7 +134,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       runnerTokenId: old.tokenId,
       bot: def,
     });
-    const other = channelWith([oldBot.id]);
+    const other = await channelWith([oldBot.id]);
     expect(await listOf(mia.token, `/api/v1/conversations/${other.conversationId}/agent-commands`)).toEqual([
       { agentId: oldBot.id, supported: false, commands: [] },
     ]);
@@ -151,7 +151,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       handle: `rn${++n}`,
       runnerTokenId: issued.record.id,
     });
-    const { conversationId } = channelWith([agent.id]);
+    const { conversationId } = await channelWith([agent.id]);
     const url = `/api/v1/conversations/${conversationId}/agent-commands`;
     expect((await listOf(owner, url))[0]?.supported).toBe(true);
     expect(first.commandsRequests).toHaveLength(1);
@@ -183,7 +183,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       handle: `rn${++n}`,
       runnerTokenId: tokenId,
     });
-    const { conversationId } = channelWith([agent.id]);
+    const { conversationId } = await channelWith([agent.id]);
     const [row] = await listOf(owner, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(row?.commands.map((c) => c.name)).toEqual(["compact", "user:a"]);
   });
@@ -205,7 +205,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
         runnerTokenId: gone.tokenId,
       })
     ).agent;
-    const { conversationId } = channelWith([oldAgent.id, goneAgent.id]);
+    const { conversationId } = await channelWith([oldAgent.id, goneAgent.id]);
     const url = `/api/v1/conversations/${conversationId}/agent-commands`;
     expect((await listOf(owner, url))[1]?.supported).toBe(true);
     gone.fake.close();
@@ -225,7 +225,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       ownerId: mia.id,
       agentId: agent.id,
     });
-    const conversationId = seedConversation(app.db, dm.id);
+    const conversationId = await seedConversation(app.db, dm.id);
     expect((await get(noah.token, `/api/v1/conversations/${conversationId}/agent-commands`)).statusCode).toBe(
       404,
     );
@@ -241,7 +241,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       handle: `rn${++n}`,
       runnerTokenId: tokenId,
     });
-    const { conversationId } = channelWith([agent.id]);
+    const { conversationId } = await channelWith([agent.id]);
     expect(await listOf(owner, `/api/v1/conversations/${conversationId}/agent-commands`)).toEqual([
       { agentId: agent.id, supported: true, listFailed: true, commands: [] },
     ]);

@@ -53,9 +53,9 @@ const NOW = new Date("2026-10-07T00:05:00.000Z");
 const kst = (iso: string) => new Date(`${iso}+09:00`);
 const daily = (time: string): AutomationSchedule => ({ repeat: "daily", time });
 
-function setup() {
+async function setup() {
   const db = newTestDb();
-  const seed = seedChannelWithAgent(db);
+  const seed = await seedChannelWithAgent(db);
   const bus = new ServerBus();
   const created: Message[] = [];
   bus.on("message.created", ({ message }) => created.push(message));
@@ -121,7 +121,7 @@ const archive = (db: Db, channelId: string) =>
 
 describe("tick", () => {
   it("[Review Focus 1] 09:05 에 켜짐 — 09:00(5분 놓침)은 한 번 게시, 08:30(35분 놓침)은 skipped·사건 하나, 둘 다 다음 날로", async () => {
-    const t = setup();
+    const t = await setup();
     const nine = await t.add({ scheduleJson: daily("09:00"), nextRunAt: kst("2026-10-07T09:00") });
     const early = await t.add({ scheduleJson: daily("08:30"), nextRunAt: kst("2026-10-07T08:30") });
 
@@ -158,7 +158,7 @@ describe("tick", () => {
   });
 
   it("[PA3] 틱이 겹쳐도 한 회차는 한 번 — 앞 틱이 게시를 기다리는 사이 뒤 틱이 같은 행을 가져가면 앞 틱은 그 행을 건너뛴다", async () => {
-    const t = setup();
+    const t = await setup();
     const first = await t.add({ nextRunAt: kst("2026-10-07T09:00") });
     const second = await t.add({ nextRunAt: kst("2026-10-07T09:01") });
     let release: () => void = () => undefined;
@@ -181,7 +181,7 @@ describe("tick", () => {
   });
 
   it("10분 경계 — 정확히 10분 늦으면 게시, 1ms 더 늦으면 skipped", async () => {
-    const t = setup();
+    const t = await setup();
     const onEdge = await t.add({ nextRunAt: new Date(NOW.getTime() - MISSED_GRACE_MS) });
     const past = await t.add({ nextRunAt: new Date(NOW.getTime() - MISSED_GRACE_MS - 1) });
     expect(MISSED_GRACE_MS).toBe(10 * 60_000);
@@ -195,7 +195,7 @@ describe("tick", () => {
   });
 
   it("기한 전인 예약은 건드리지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const later = await t.add({ nextRunAt: new Date(NOW.getTime() + 1) });
     await tick(t.deps, NOW);
     expect(t.posted(later.id)).toHaveLength(0);
@@ -207,7 +207,7 @@ describe("tick", () => {
   });
 
   it("게시 중 예외(메시지는 저장된 뒤 route 가 던짐) → error·사건 automation_failed, next_run_at 은 다음 회차", async () => {
-    const t = setup();
+    const t = await setup();
     const a = await t.add();
     t.route.mockRejectedValueOnce(new Error("route boom"));
 
@@ -229,7 +229,7 @@ describe("tick", () => {
   });
 
   it("꺼진 자동화·웹훅 종류는 건드리지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const off = await t.add({ enabled: false });
     const hook = await t.add({
       kind: "webhook",
@@ -245,8 +245,8 @@ describe("tick", () => {
   });
 
   it("[Review Focus 5] 보관한 채널의 예약 — 게시 0·error·사건 automation_failed(code CHANNEL_ARCHIVED)·다음 시각으로, 같은 틱의 다른 예약은 게시", async () => {
-    const t = setup();
-    const other = seedChannelWithAgent(t.db, { channelName: "other" });
+    const t = await setup();
+    const other = await seedChannelWithAgent(t.db, { channelName: "other" });
     const archived = await t.add({
       channelId: other.channelId,
       workspaceId: other.workspaceId,
@@ -273,7 +273,7 @@ describe("tick", () => {
   });
 
   it("다음 시각을 셀 수 없는 자동화(망가진 예약)는 그 자동화만 error·사건·멈춤 — 틱은 이어 가고 매분 되풀이하지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     // weekday 가 빠진 weekly — 맞는 날이 없어 nextRunAt 이 던진다(저장 경계가 막지만 DB 를 직접 고친 경우)
     const broken = await t.add({
       scheduleJson: { repeat: "weekly", time: "09:00" } as unknown as AutomationSchedule,
@@ -294,8 +294,8 @@ describe("tick", () => {
   });
 
   it("한 자동화의 결과를 적다 던져도(사건 기록 실패) 틱은 던지지 않고 다음 자동화를 게시한다", async () => {
-    const t = setup();
-    const other = seedChannelWithAgent(t.db, { channelName: "other" });
+    const t = await setup();
+    const other = await seedChannelWithAgent(t.db, { channelName: "other" });
     await t.add({ channelId: other.channelId, workspaceId: other.workspaceId, createdBy: other.userId });
     const fine = await t.add({ nextRunAt: kst("2026-10-07T09:01") });
     archive(t.db, other.channelId);
@@ -310,7 +310,7 @@ describe("tick", () => {
   });
 
   it("시간대가 Intl 이 모르는 이름이어도 틱은 던지지 않는다 — 자동화마다 error·사건", async () => {
-    const t = setup();
+    const t = await setup();
     const a = await t.add();
     const b = await t.add({ nextRunAt: kst("2026-10-07T09:01") });
     t.setTimeZone("Mars/Base");
@@ -330,7 +330,7 @@ describe("tick", () => {
 
 describe("rescheduleOne", () => {
   it("[Review Focus 4] 끈 상태에서 예약을 과거 시각으로 바꾸고 켜면 다음 시각은 켜는 순간 뒤의 첫 회차 — 바로 게시되지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const a = await t.add({ enabled: false, nextRunAt: null });
     const tenAm = kst("2026-10-07T10:00");
     // 태스크 3 의 PATCH 가 하는 꼴 — 칸을 바꾸고 rescheduleOne
@@ -343,7 +343,7 @@ describe("rescheduleOne", () => {
   });
 
   it("꺼졌거나 웹훅이면 null, 켜진 예약이면 now 뒤 첫 회차", async () => {
-    const t = setup();
+    const t = await setup();
     const off = await t.add({ enabled: false });
     const hook = await t.add({ kind: "webhook", scheduleJson: null, nextRunAt: NOW });
     const on = await t.add({ nextRunAt: null, scheduleJson: { repeat: "hourly", minute: 15 } });
@@ -354,8 +354,8 @@ describe("rescheduleOne", () => {
   });
 
   it("다른 워크스페이스의 id 면 NOT_FOUND 이고 아무 행도 바꾸지 않는다", async () => {
-    const t = setup();
-    const other = seedChannelWithAgent(t.db, { channelName: "other" });
+    const t = await setup();
+    const other = await seedChannelWithAgent(t.db, { channelName: "other" });
     const a = await t.add({ nextRunAt: null });
     await expect(async () => rescheduleOne(t.db, other.workspaceId, a.id, SEOUL, NOW)).rejects.toThrow(
       expect.objectContaining({ status: 404 }),
@@ -366,8 +366,8 @@ describe("rescheduleOne", () => {
 
 describe("rescheduleAll", () => {
   it("시간대를 바꾸면 그 워크스페이스의 켜진 예약만 새 시간대로 다시 센다 — 꺼진 것·웹훅·다른 워크스페이스는 그대로", async () => {
-    const t = setup();
-    const other = seedChannelWithAgent(t.db, { channelName: "other" });
+    const t = await setup();
+    const other = await seedChannelWithAgent(t.db, { channelName: "other" });
     const on = await t.add();
     const off = await t.add({ enabled: false, nextRunAt: null });
     const hook = await t.add({ kind: "webhook", scheduleJson: null, nextRunAt: null });
@@ -389,14 +389,14 @@ describe("rescheduleAll", () => {
   });
 
   it("다음 시각이 비어 있던 켜진 예약(셀 수 없어 멈춘 것)도 다시 센다", async () => {
-    const t = setup();
+    const t = await setup();
     const stalled = await t.add({ nextRunAt: null });
     await rescheduleAll(t.db, t.seed.workspaceId, SEOUL, NOW, { warn: vi.fn() });
     expect((await t.row(stalled.id))?.nextRunAt).toEqual(kst("2026-10-08T09:00"));
   });
 
   it("다음 시각을 셀 수 없는 예약(DB 를 직접 고친 것)은 null + warn — 던지지 않고 같은 워크스페이스의 다른 예약은 다시 센다", async () => {
-    const t = setup();
+    const t = await setup();
     // weekday 가 빠진 weekly — 맞는 날이 없어 nextRunAt 이 던진다
     const broken = await t.add({
       scheduleJson: { repeat: "weekly", time: "09:00" } as unknown as AutomationSchedule,
@@ -417,7 +417,7 @@ describe("rescheduleAll", () => {
 
 describe("postAutomationMessage", () => {
   it("문구(+ 웹훅 블록)를 채널 최상위에 자동화 작성자로 게시하고 라우터에 넘긴다", async () => {
-    const t = setup();
+    const t = await setup();
     const a = await t.add({ bodyMd: "@dev 배포 알림" });
     const message = await postAutomationMessage(t.deps, a, "```json\n{}\n```");
     expect(message).toMatchObject({
@@ -436,7 +436,7 @@ describe("postAutomationMessage", () => {
   });
 
   it("웹훅 원문은 멘션이 아니다 — 블록 안의 리터럴 토큰은 멘션으로 읽히지 않고, 늘린 펜스 안의 @핸들은 토큰화하지 않는다(참여·푸시 0)", async () => {
-    const t = setup();
+    const t = await setup();
     const mia = uuid();
     t.db
       .insert(users)
@@ -484,7 +484,7 @@ describe("postAutomationMessage", () => {
   });
 
   it("문구의 멘션은 원문 블록과 함께여도 그대로 — 멘션은 문구에서만 나온다", async () => {
-    const t = setup();
+    const t = await setup();
     const hook = await t.add({
       kind: "webhook",
       scheduleJson: null,
@@ -503,7 +503,7 @@ describe("postAutomationMessage", () => {
   });
 
   it("보관한 채널이면 CHANNEL_ARCHIVED 로 던지고 저장·라우팅이 없다 — 자기 세션도 만들지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const a = await t.add();
     const before = channelConversations(t.db, t.seed.channelId);
     archive(t.db, t.seed.channelId);
@@ -526,7 +526,7 @@ describe("postAutomationMessage", () => {
     };
 
     it("첫 게시가 「⚙ <이름>」 세션을 만들어 달고 conversation.created 를 메시지 앞에 낸다 — 채널의 최근 세션이 아니라 그 세션에 이어 쓴다", async () => {
-      const t = setup();
+      const t = await setup();
       const seen = events(t.bus);
       const a = await t.add({ name: "아침 점검" });
       const first = await postAutomationMessage(t.deps, a);
@@ -566,19 +566,19 @@ describe("postAutomationMessage", () => {
     });
 
     it("세션 제목은 UTF-16 80 단위 안 — 이모지가 든 40자 이름(「⚙ 」를 붙이면 81)은 서로게이트 쌍을 가르지 않고 자른다", async () => {
-      const t = setup();
+      const t = await setup();
       // 「⚙ a」 3 단위 + 이모지 39개 78 단위 = 81 — 80 에서 자르면 마지막 이모지의 쌍이 갈린다
       const name = `a${"😀".repeat(39)}`;
       expect(AutomationName.safeParse(name).success).toBe(true);
       const a = await t.add({ name });
       const first = await postAutomationMessage(t.deps, a);
-      const title = getConversation(t.db, first.conversationId)?.title ?? "";
+      const title = (await getConversation(t.db, first.conversationId))?.title ?? "";
       expect(title).toBe(`⚙ a${"😀".repeat(38)}`);
       expect(title.length).toBe(79);
     });
 
     it("자기 세션이 닫혀 있으면 새 세션을 만들어 바꿔 단다", async () => {
-      const t = setup();
+      const t = await setup();
       const a = await t.add({ name: "주간" });
       const first = await postAutomationMessage(t.deps, a);
       t.db
@@ -594,7 +594,7 @@ describe("postAutomationMessage", () => {
     });
 
     it("채널을 바꾼 자동화는 새 채널에 자기 세션을 새로 만든다 — 옛 채널의 세션에 쓰지 않는다", async () => {
-      const t = setup();
+      const t = await setup();
       const a = await t.add();
       const first = await postAutomationMessage(t.deps, a);
       const other = createChannel(t.db, {
@@ -610,7 +610,7 @@ describe("postAutomationMessage", () => {
     });
 
     it("세션 정책이 「세션 관리자만」인 채널에도 게시한다 — 정책은 자동화에 걸지 않는다", async () => {
-      const t = setup();
+      const t = await setup();
       t.db
         .update(channels)
         .set({ sessionPolicy: { create: "managers" } })
@@ -738,7 +738,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     try {
       // 다른 채널의 사람 멘션 하나로 한도를 채운다 — 이 채널의 한도 알림은 자동화 글의 멘션이 막혀서만 생긴다
       const human = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, filler.channelId),
+        conversationId: await channelConversation(app.db, filler.channelId),
         authorId: app.ownerUserId,
         bodyMd: "@dev 먼저",
         clientMsgId: uuid(),

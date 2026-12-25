@@ -339,9 +339,9 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       .set({ sessionDefaultModel: "sonnet", sessionDefaultEffort: null, sessionDefaultPermissionMode: null })
       .where(eq(agents.id, coder.id))
       .run();
-    const a = seedConversation(live.app.db, channel.id, { title: "A" });
-    const b = seedConversation(live.app.db, channel.id, { title: "B" });
-    upsertSettings(live.app.db, {
+    const a = await seedConversation(live.app.db, channel.id, { title: "A" });
+    const b = await seedConversation(live.app.db, channel.id, { title: "B" });
+    await upsertSettings(live.app.db, {
       conversationId: a,
       agentId: coder.id,
       patch: { model: "opus", effort: "high", permissionMode: "plan" },
@@ -380,9 +380,9 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       .set({ sessionDefaultPermissionMode: null })
       .where(eq(agents.id, coder.id))
       .run();
-    const chosen = seedConversation(live.app.db, channel.id, { title: "고른 값" });
-    const basic = seedConversation(live.app.db, channel.id, { title: "기본" });
-    upsertSettings(live.app.db, {
+    const chosen = await seedConversation(live.app.db, channel.id, { title: "고른 값" });
+    const basic = await seedConversation(live.app.db, channel.id, { title: "기본" });
+    await upsertSettings(live.app.db, {
       conversationId: chosen,
       agentId: coder.id,
       patch: { permissionMode: "acceptEdits" },

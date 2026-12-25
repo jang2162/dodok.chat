@@ -165,7 +165,7 @@ describe("운영 API /api/v1/ops", () => {
       for (let i = 0; i < 2; i++)
         insertRun(app.db, {
           channelId: channel.id,
-          conversationId: channelConversation(app.db, channel.id),
+          conversationId: await channelConversation(app.db, channel.id),
           agentId: agent.id,
           triggerKind: "mention",
           rootMessageId: uuid(),
@@ -177,7 +177,7 @@ describe("운영 API /api/v1/ops", () => {
       await app.ops.record({ kind: "run_limit", key: "workspace", severity: "warn", detail: { limit: 1 } });
       await app.ops.record({
         kind: "run_limit",
-        key: `channel:${channelConversation(app.db, channel.id)}`,
+        key: `channel:${await channelConversation(app.db, channel.id)}`,
         severity: "warn",
         detail: { limit: 1 },
       });
@@ -450,7 +450,7 @@ describe("운영 API /api/v1/ops", () => {
       });
       insertRun(app.db, {
         channelId: channel.id,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: agent.id,
         triggerKind: "mention",
         rootMessageId: uuid(),

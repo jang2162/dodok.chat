@@ -360,7 +360,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       "A 런 streaming",
     );
     const other = await rest<{ channel: { id: string } }>(live, "POST", "/channels", { name: "other" });
-    const otherConversation = channelConversation(live.app.db, other.body.channel.id);
+    const otherConversation = await channelConversation(live.app.db, other.body.channel.id);
     const keyA = dodokSessionKey("dev", a.id);
     const storedFor = (outboundId: string) =>
       live.app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all();
@@ -450,7 +450,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
 
     // 막힘 — 리뷰 실측 꼴: dev 가 멤버가 아닌 채널의 대화로, 그 대화로 만든 키(세션 키 없는 툴 호출을 플러그인이 `to` 로 채운 꼴)
     const otherX = await rest<{ channel: { id: string } }>(live, "POST", "/channels", { name: "other-x" });
-    const otherConversation = channelConversation(live.app.db, otherX.body.channel.id);
+    const otherConversation = await channelConversation(live.app.db, otherX.body.channel.id);
     // 사례마다 결과를 모아 한 번에 견준다 — 하나가 새면 어느 것인지 diff 에 다 보이게
     const refusals: Array<[string, string, number]> = [];
     for (const [outboundId, fields] of [

@@ -56,7 +56,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     const created = await createAgentMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: agent.id,
       externalId: `legacy-out-${n}`,
       bodyMd: "옛 카드",
@@ -101,7 +101,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   it("채널·스레드 목록은 200 이고 그 카드를 그대로 싣는다", async () => {
     const { channel, message } = await legacyCard(buttons, { old: bad }, [bad]);
     await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "스레드 답글",
       clientMsgId: `legacy-reply-${n}`,
@@ -170,7 +170,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
     });
     await expect(async () =>
       createAgentMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         agentId: agent.id,
         externalId: `fresh-out-${n}`,
         bodyMd: "새 카드",

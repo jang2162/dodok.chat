@@ -58,16 +58,16 @@ beforeEach(async () => {
   random = createChannel(db, { workspaceId, createdBy: userId, name: "random" }).id;
 });
 
-function run(
+async function run(
   channelId: string,
   agentId: string,
   createdAt: Date,
   status: RunStatus = "done",
   usage?: RunUsage,
-): void {
+): Promise<void> {
   const { id } = insertRun(db, {
     channelId,
-    conversationId: channelConversation(db, channelId),
+    conversationId: await channelConversation(db, channelId),
     agentId,
     triggerKind: "mention",
     rootMessageId: ROOT,
@@ -75,7 +75,8 @@ function run(
     sessionKey: `k:${agentId}`,
     createdAt,
   });
-  db.update(runs)
+  await db
+    .update(runs)
     .set({ status, ...(usage ? { usage } : {}) })
     .where(eq(runs.id, id))
     .run();
@@ -99,11 +100,11 @@ const summary = async (days: 1 | 7, usageTrustedPrograms?: ReadonlySet<RunnerPro
 const row = (rows: OpsRunsSummary["byChannel"], id: string) => rows.find((r) => r.id === id);
 
 describe("runsSummary 기간", () => {
-  beforeEach(() => {
-    run(general, dev, DAY(25, 0, 0, 0, 0)); // 오늘 0시 정각 — 오늘
-    run(general, dev, DAY(24, 23, 59, 59, 999)); // 어제 끝 — 7일에만
-    run(general, dev, DAY(19, 0, 0, 0, 0)); // 6일 전 0시 정각 — 7일에만
-    run(general, dev, DAY(18, 23, 59, 59, 999)); // 7일 전 끝 — 어디에도 없다
+  beforeEach(async () => {
+    await run(general, dev, DAY(25, 0, 0, 0, 0)); // 오늘 0시 정각 — 오늘
+    await run(general, dev, DAY(24, 23, 59, 59, 999)); // 어제 끝 — 7일에만
+    await run(general, dev, DAY(19, 0, 0, 0, 0)); // 6일 전 0시 정각 — 7일에만
+    await run(general, dev, DAY(18, 23, 59, 59, 999)); // 7일 전 끝 — 어디에도 없다
   });
 
   it("days=1 은 오늘 0시부터, days=7 은 6일 전 0시부터 [주입한 now]", async () => {
@@ -123,12 +124,12 @@ describe("runsSummary 기간", () => {
 });
 
 describe("runsSummary 합계", () => {
-  beforeEach(() => {
-    run(general, dev, DAY(25, 9), "done");
-    run(general, dev, DAY(25, 9), "error");
-    run(general, fin, DAY(25, 9), "aborted");
-    run(general, fin, DAY(25, 9), "error");
-    run(random, dev, DAY(25, 10), "streaming");
+  beforeEach(async () => {
+    await run(general, dev, DAY(25, 9), "done");
+    await run(general, dev, DAY(25, 9), "error");
+    await run(general, fin, DAY(25, 9), "aborted");
+    await run(general, fin, DAY(25, 9), "error");
+    await run(random, dev, DAY(25, 10), "streaming");
   });
 
   it("채널별·에이전트별 런·실패(error)·중지(aborted) — 이름을 싣는다", async () => {
@@ -176,7 +177,7 @@ describe("runsSummary 합계", () => {
       name: "X",
     });
     const ch = createChannel(db, { workspaceId: other.workspaceId, createdBy: other.userId, name: "theirs" });
-    run(ch.id, agent.id, DAY(25, 9));
+    await run(ch.id, agent.id, DAY(25, 9));
     const s = await summary(1);
     expect(row(s.byChannel, ch.id)).toBeUndefined();
     expect(row(s.byAgent, agent.id)).toBeUndefined();
@@ -205,9 +206,9 @@ describe("runsSummary DM", () => {
     const mine = await createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId: dev });
     const theirs = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
     const quiet = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: dev });
-    run(general, dev, DAY(25, 9));
-    run(mine.id, dev, DAY(25, 9), "done");
-    run(theirs.id, fin, DAY(25, 10), "error");
+    await run(general, dev, DAY(25, 9));
+    await run(mine.id, dev, DAY(25, 9), "done");
+    await run(theirs.id, fin, DAY(25, 10), "error");
     await blocked(`channel:${theirs.id}`, DAY(25, 11));
     await blocked(`channel:${quiet.id}`, DAY(25, 11)); // 런 없이 막히기만 한 DM 도 같은 줄로
     const s = await summary(1);
@@ -233,7 +234,7 @@ describe("runsSummary DM", () => {
   });
 
   it("DM 런이 없으면 「DM」 줄도 없다", async () => {
-    run(general, dev, DAY(25, 9));
+    await run(general, dev, DAY(25, 9));
     expect((await summary(1)).byChannel.some((r) => r.kind === "dm")).toBe(false);
   });
 
@@ -255,9 +256,9 @@ describe("runsSummary DM", () => {
       agentIds: [dev],
     });
     const dm = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
-    run(general, dev, DAY(25, 9));
-    run(group.id, dev, DAY(25, 9), "error");
-    run(dm.id, fin, DAY(25, 10));
+    await run(general, dev, DAY(25, 9));
+    await run(group.id, dev, DAY(25, 9), "error");
+    await run(dm.id, fin, DAY(25, 10));
     const s = await summary(1);
     expect(OpsRunsSummary.parse(s)).toEqual(s);
     expect(s.byChannel.filter((r) => r.id !== general)).toEqual([
@@ -270,7 +271,7 @@ describe("runsSummary DM", () => {
 
   it("direct 런만 있어도 그 줄은 kind 가 dm 인 「DM」 줄이다", async () => {
     const group = await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [mia()] });
-    run(group.id, dev, DAY(25, 9));
+    await run(group.id, dev, DAY(25, 9));
     expect((await summary(1)).byChannel).toEqual([
       { id: OPS_DM_ROW_ID, name: "DM", kind: "dm", runs: 1, failed: 0, aborted: 0, blocked: 0 },
     ]);
@@ -279,8 +280,8 @@ describe("runsSummary DM", () => {
   it("모르는 kind 채널의 런은 채널별 줄에 이름으로 실리지 않는다", async () => {
     const strange = createChannel(db, { workspaceId, createdBy: userId, name: "secret-zzz" }).id;
     await db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${strange}`);
-    run(general, dev, DAY(25, 9));
-    run(strange, dev, DAY(25, 9));
+    await run(general, dev, DAY(25, 9));
+    await run(strange, dev, DAY(25, 9));
     const s = await summary(1);
     expect(s.byChannel.map((r) => r.id)).toEqual([general]);
     expect(JSON.stringify(s)).not.toContain("secret-zzz");
@@ -295,9 +296,9 @@ describe("runsSummary usage", () => {
     coder = (await createAgent(db, { workspaceId, providerAgentId: "coder", handle: "coder", name: "Coder" }))
       .id;
     await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, coder)).run();
-    run(general, dev, DAY(25, 9), "done", { inputTokens: 100, outputTokens: 20, costUsd: 0.25 });
-    run(general, dev, DAY(25, 9), "done", { inputTokens: 5, costUsd: 0.5 });
-    run(general, fin, DAY(25, 9), "done"); // usage 없음 — 0 으로 더한다
+    await run(general, dev, DAY(25, 9), "done", { inputTokens: 100, outputTokens: 20, costUsd: 0.25 });
+    await run(general, dev, DAY(25, 9), "done", { inputTokens: 5, costUsd: 0.5 });
+    await run(general, fin, DAY(25, 9), "done"); // usage 없음 — 0 으로 더한다
   });
 
   it("믿는 프로그램은 claude 뿐 — OpenClaw 런만 있으면 tokens·costUsd 키가 없다", async () => {
@@ -311,8 +312,8 @@ describe("runsSummary usage", () => {
   });
 
   it("믿는 프로그램의 런만 입력+출력 토큰과 costUsd 를 더한다 — 채널 행도 그 런만", async () => {
-    run(general, coder, DAY(25, 10), "done", { inputTokens: 7, outputTokens: 3, costUsd: 0.125 });
-    run(general, coder, DAY(25, 10), "error"); // usage 없음 — 0 으로 더한다
+    await run(general, coder, DAY(25, 10), "done", { inputTokens: 7, outputTokens: 3, costUsd: 0.125 });
+    await run(general, coder, DAY(25, 10), "error"); // usage 없음 — 0 으로 더한다
     const s = await summary(1);
     expect(OpsRunsSummary.parse(s)).toEqual(s);
     // 채널 행은 믿는 런만 더한 부분합 — 더한 런 수(measuredRuns)를 함께 실어 웹이 「일부」를 가른다
@@ -328,8 +329,8 @@ describe("runsSummary usage", () => {
   it("USAGE_TRUSTED 는 program claude 런만 — 같은 러너 제공자라도 다른 프로그램의 런은 더하지 않는다", async () => {
     const other = (await createRunnerAgentForTest(db, { workspaceId, handle: "other", program: "codex" }))
       .agent.id;
-    run(general, other, DAY(25, 10), "done", { inputTokens: 40, outputTokens: 2, costUsd: 4 });
-    run(general, coder, DAY(25, 10), "done", { inputTokens: 7, outputTokens: 3, costUsd: 0.125 });
+    await run(general, other, DAY(25, 10), "done", { inputTokens: 40, outputTokens: 2, costUsd: 4 });
+    await run(general, coder, DAY(25, 10), "done", { inputTokens: 7, outputTokens: 3, costUsd: 0.125 });
     const s = await summary(1);
     expect(row(s.byAgent, other)).not.toHaveProperty("tokens");
     expect(row(s.byAgent, other)).not.toHaveProperty("measuredRuns");
@@ -364,16 +365,20 @@ describe("runsSummary usage", () => {
       })
     ).id;
     await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, writer)).run();
-    run(general, coder, DAY(25, 10), "done", { inputTokens: 1, costUsd: 0.1, costKind: "api" });
-    run(general, coder, DAY(25, 10), "done", {
+    await run(general, coder, DAY(25, 10), "done", { inputTokens: 1, costUsd: 0.1, costKind: "api" });
+    await run(general, coder, DAY(25, 10), "done", {
       inputTokens: 1,
       costUsd: 0.2,
       costKind: "subscription_estimate",
     });
-    run(random, writer, DAY(25, 10), "done", { inputTokens: 1, costUsd: 0.3, costKind: "api" });
-    run(random, writer, DAY(25, 10), "done"); // usage 없음 — 환산 아님
+    await run(random, writer, DAY(25, 10), "done", { inputTokens: 1, costUsd: 0.3, costKind: "api" });
+    await run(random, writer, DAY(25, 10), "done"); // usage 없음 — 환산 아님
     // 믿지 않는 에이전트(openclaw — 프로그램 없음)의 환산 런은 세지 않는다
-    run(random, dev, DAY(25, 10), "done", { inputTokens: 1, costUsd: 9, costKind: "subscription_estimate" });
+    await run(random, dev, DAY(25, 10), "done", {
+      inputTokens: 1,
+      costUsd: 9,
+      costKind: "subscription_estimate",
+    });
     const s = await summary(1);
     expect(OpsRunsSummary.parse(s)).toEqual(s);
     expect(row(s.byAgent, coder)).toMatchObject({ costEstimated: true });

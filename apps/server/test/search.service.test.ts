@@ -45,8 +45,8 @@ async function setup() {
   addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
   // 채널마다 세션 하나
   const conversationOf: Record<string, string> = {
-    [channel.id]: seedConversation(db, channel.id),
-    [other.id]: seedConversation(db, other.id),
+    [channel.id]: await seedConversation(db, channel.id),
+    [other.id]: await seedConversation(db, other.id),
   };
   let n = 0;
   const say = async (bodyMd: string, opts: { channelId?: string; at?: Date } = {}) => {
@@ -292,7 +292,7 @@ describe("3글자 이상 — MATCH", () => {
 
   it("세션 필터 — 같은 채널의 다른 세션 글은 빼고, 결과는 그 세션 id·지금 제목을 싣는다", async () => {
     const t = await setup();
-    const side = seedConversation(t.db, t.channelId, { title: "곁 세션" });
+    const side = await seedConversation(t.db, t.channelId, { title: "곁 세션" });
     const here = await t.say("세션필터 여기");
     const there = await createUserMessage(t.db, t.bus, {
       conversationId: side,
@@ -319,7 +319,7 @@ describe("3글자 이상 — MATCH", () => {
     const w2 = seedWorkspace(t.db, { userHandle: "other" });
     const ch2 = createChannel(t.db, { workspaceId: w2.workspaceId, createdBy: w2.userId, name: "x" });
     await createUserMessage(t.db, t.bus, {
-      conversationId: seedConversation(t.db, ch2.id),
+      conversationId: await seedConversation(t.db, ch2.id),
       authorId: w2.userId,
       bodyMd: "워크스페이스경계",
       clientMsgId: "z",

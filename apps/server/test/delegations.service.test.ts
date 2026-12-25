@@ -31,19 +31,20 @@ const flush = async () => {
 
 type EnqueueCall = { plan: RunPlan & { channelId: string; conversationId: string }; trigger: GatherTrigger };
 
-function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinutes?: number } = {}) {
+async function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinutes?: number } = {}) {
   const db = newTestDb();
   const bus = new ServerBus();
-  const seed = seedChannelWithAgent(db, { agentHandle: "guideline" });
+  const seed = await seedChannelWithAgent(db, { agentHandle: "guideline" });
   if (opts.gatherTimeoutMinutes !== undefined) {
-    db.update(channels)
+    await db
+      .update(channels)
       .set({
         relayPolicy: { maxRelayTurns: 4, allowPairs: "all", gatherTimeoutMinutes: opts.gatherTimeoutMinutes },
       })
       .where(eq(channels.id, seed.channelId))
       .run();
   }
-  const a = db.select().from(agents).where(eq(agents.id, seed.agentId)).get();
+  const a = await db.select().from(agents).where(eq(agents.id, seed.agentId)).get();
   if (!a) throw new Error("no agent");
   const addAgent = (handle: string) => {
     const id = uuid();
@@ -209,7 +210,7 @@ afterEach(() => {
 
 describe("delegation service", () => {
   it("wakes the delegator once when all members finish", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
     await t.end(t.svc, ra);
@@ -251,7 +252,7 @@ describe("delegation service", () => {
   });
 
   it("구성원의 마지막 답이 지워졌으면 결과 본문은 「(삭제된 메시지)」", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { runs } = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -270,7 +271,7 @@ describe("delegation service", () => {
   });
 
   it("does not wake while a member is still running", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
     await t.end(t.svc, ra);
@@ -281,7 +282,7 @@ describe("delegation service", () => {
   });
 
   it("nested: waits for the member's own gather run", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -309,7 +310,7 @@ describe("delegation service", () => {
   });
 
   it("nested: waits when the member's gather run delegates again", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -338,7 +339,7 @@ describe("delegation service", () => {
 
   it("times out at the deadline with partial results", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-02T01:00:00.000Z") });
-    const t = setup({ gatherTimeoutMinutes: 60 });
+    const t = await setup({ gatherTimeoutMinutes: 60 });
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
     await t.end(t.svc, ra);
@@ -360,7 +361,7 @@ describe("delegation service", () => {
   });
 
   it("stops without waking when the delegator run is aborted", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra, "aborted");
@@ -374,7 +375,7 @@ describe("delegation service", () => {
   });
 
   it("aborting the delegator stops a wake run still queued behind it", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     // 구성원이 RA 보다 먼저 끝났다 — 깨우기 런은 세션 큐에서 RA 뒤에 선다
@@ -391,7 +392,7 @@ describe("delegation service", () => {
   });
 
   it("aborting the delegator leaves a wake run that already started", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, runs[0]!);
@@ -404,7 +405,7 @@ describe("delegation service", () => {
   });
 
   it("all blocked closes immediately", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A, { depth: 2 });
     const { m } = await t.delegate(t.svc, ra, [], [{ agentId: t.B, reason: "max_turns" }]);
     await flush();
@@ -415,7 +416,7 @@ describe("delegation service", () => {
   });
 
   it("wake blocked by the gate", async () => {
-    const t = setup({ gateBlocks: true });
+    const t = await setup({ gateBlocks: true });
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -426,7 +427,7 @@ describe("delegation service", () => {
   });
 
   /** 러너 끊김처럼 관문이 런을 만들고 돌려주기 전에 종료 run.state 를 흘리는 enqueue */
-  const endInsideEnqueue = (t: ReturnType<typeof setup>) =>
+  const endInsideEnqueue = (t: Awaited<ReturnType<typeof setup>>) =>
     t.enqueue.mockImplementationOnce(async (plan, trigger) => {
       t.calls.push({ plan, trigger });
       const r = insertRun(t.db, {
@@ -445,7 +446,7 @@ describe("delegation service", () => {
     });
 
   it("wake run that ends inside enqueue still closes the delegation", async () => {
-    const t = setup();
+    const t = await setup();
     endInsideEnqueue(t);
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
@@ -460,7 +461,7 @@ describe("delegation service", () => {
   });
 
   it("nested: wake run that ends inside enqueue frees the outer delegation before the deadline", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -479,7 +480,7 @@ describe("delegation service", () => {
   });
 
   it("closes as no_delegator when the delegator is archived", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -492,7 +493,7 @@ describe("delegation service", () => {
 
   it("recoverOnBoot re-arms deadlines and evaluates", async () => {
     let nowMs = Date.parse("2026-12-02T01:00:00.000Z");
-    const t = setup({ now: () => new Date(nowMs), gatherTimeoutMinutes: 60 });
+    const t = await setup({ now: () => new Date(nowMs), gatherTimeoutMinutes: 60 });
     // 끝난 구성원 — 재시작 중에 SERVER_RESTART 로 닫혔다(구독 없이)
     const ra = t.run(t.A);
     const one = await t.delegate(t.svc, ra, [t.B]);
@@ -524,7 +525,7 @@ describe("delegation service", () => {
 
   it("recoverOnBoot re-arms a deadline that has not passed yet", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-02T01:00:00.000Z") });
-    const t = setup({ gatherTimeoutMinutes: 60 });
+    const t = await setup({ gatherTimeoutMinutes: 60 });
     const ra = t.run(t.A);
     const { m } = await t.delegate(t.svc, ra, [t.B]);
     t.svc.stop();
@@ -537,7 +538,7 @@ describe("delegation service", () => {
   });
 
   it("suppressesRelay", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
     const rb = outer.runs[0]!;
@@ -557,7 +558,7 @@ describe("delegation service", () => {
   });
 
   it("retry replaces the member slot", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     await t.end(t.svc, ra);
@@ -581,7 +582,7 @@ describe("delegation service", () => {
 
 describe("delegation service — 전부 막힘 반복", () => {
   it("an all-blocked delegation from an all-blocked wake run does not wake again", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const first = await t.delegate(t.svc, ra, [], [{ agentId: t.B, reason: "pair_not_allowed" }]);
     await flush();
@@ -606,7 +607,7 @@ describe("delegation service — 전부 막힘 반복", () => {
 
 describe("delegation service — 이어 가기", () => {
   /** relay_limit 카드(라우터 announceBlocked 와 같은 모양)의 이어가기를 누른 continue 런 */
-  const continueRun = async (t: ReturnType<typeof setup>, from: Run, to: string) => {
+  const continueRun = async (t: Awaited<ReturnType<typeof setup>>, from: Run, to: string) => {
     const card = await createSystemMessage(t.db, t.bus, {
       conversationId: t.seed.conversationId,
       kind: "relay_limit",
@@ -647,7 +648,7 @@ describe("delegation service — 이어 가기", () => {
   };
 
   it("continue replaces a blocked slot while gathering", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B], [{ agentId: t.C, reason: "max_turns" }]);
     await t.end(t.svc, ra);
@@ -670,7 +671,7 @@ describe("delegation service — 이어 가기", () => {
   });
 
   it("continue leaves a closed delegation and other delegators alone", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     // 전부 막힘 — 곧바로 닫힌다
     const { m } = await t.delegate(t.svc, ra, [], [{ agentId: t.C, reason: "max_turns" }]);
@@ -732,7 +733,7 @@ describe("buildResultText", () => {
 
 describe("subsession members", () => {
   it("wakes the delegator once all subsessions close, with each result", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { anchor, subs } = await t.openSubs(t.svc, ra, [
       { agentId: t.B, title: "oxc 검토" },
@@ -780,7 +781,7 @@ describe("subsession members", () => {
   });
 
   it("blocked targets count as finished members", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { anchor, subs } = await t.openSubs(
       t.svc,
@@ -798,7 +799,7 @@ describe("subsession members", () => {
 
   it("no gather deadline by default — 25 hours pass without a wake", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-10T01:00:00.000Z") });
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m } = await t.delegate(t.svc, ra, [t.B, t.C]);
     await t.end(t.svc, ra);
@@ -818,7 +819,7 @@ describe("subsession members", () => {
 
   it("a channel gather timeout still applies to subsession delegations", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-10T01:00:00.000Z") });
-    const t = setup({ gatherTimeoutMinutes: 30 });
+    const t = await setup({ gatherTimeoutMinutes: 30 });
     const ra = t.run(t.A);
     const { anchor } = await t.openSubs(t.svc, ra, [{ agentId: t.B, title: "x" }]);
     await t.end(t.svc, ra);
@@ -832,7 +833,7 @@ describe("subsession members", () => {
   });
 
   it("gather now wakes once", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { anchor, subs } = await t.openSubs(t.svc, ra, [
       { agentId: t.B, title: "닫힐 것" },
@@ -877,7 +878,7 @@ describe("subsession members", () => {
   });
 
   it("gather now also gathers a mention delegation, and does nothing once closed", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
     await t.end(t.svc, ra);
@@ -894,7 +895,7 @@ describe("subsession members", () => {
   });
 
   it("closeWithoutWake stops an open delegation and its queued wake run without waking", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     const { anchor } = await t.openSubs(t.svc, ra, [{ agentId: t.B, title: "x" }]);
     await t.end(t.svc, ra);
@@ -919,7 +920,7 @@ describe("subsession members", () => {
   });
 
   it("closeWithoutWake while the wake run is still being enqueued aborts that run and keeps stopped", async () => {
-    const t = setup();
+    const t = await setup();
     // 관문이 늦게 답한다 — 그 사이 부모 세션 연쇄 닫기가 위임을 닫는다
     const gates: Array<(run: Run | null) => void> = [];
     t.enqueue.mockImplementation(
@@ -967,7 +968,7 @@ describe("subsession members", () => {
   });
 
   it("subsession members are not blocked members — a wake run of an all-blocked delegation still gets woken", async () => {
-    const t = setup();
+    const t = await setup();
     const ra = t.run(t.A);
     // 전부 막힌 위임은 A 를 한 번 깨운다
     const blocked = await t.delegate(t.svc, ra, [], [{ agentId: t.B, reason: "disabled" }]);
@@ -985,7 +986,7 @@ describe("subsession members", () => {
   });
 
   it("outer member waits for the subsession delegation its run opened", async () => {
-    const t = setup();
+    const t = await setup();
     // C 의 런이 A 에게 맡긴다(바깥 위임) — A 의 런은 서브세션을 열고 끝난다
     const rc = t.run(t.C);
     const outer = await t.delegate(t.svc, rc, [t.A]);

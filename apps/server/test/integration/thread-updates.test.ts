@@ -46,7 +46,7 @@ describe("통합 — 스레드 소식", () => {
       plugin: live.plugin,
       agents: { dev: ({ index }) => dev(index) },
     });
-    return { channel, owner, scenario, conversationId: channelConversation(live.app.db, channel.id) };
+    return { channel, owner, scenario, conversationId: await channelConversation(live.app.db, channel.id) };
   }
 
   /** owner 가 보낸 글 하나로 생긴 런 하나를 끝까지 — 플러그인이 받은 인바운드(못 받았으면 undefined) */
@@ -134,7 +134,7 @@ describe("통합 — 스레드 소식", () => {
   it("다른 대화(같은 채널의 다른 세션)의 스레드 답글은 싣지 않는다", async () => {
     const t = await start();
     await turn(t, "@dev 시작");
-    const other = seedConversation(live.app.db, t.channel.id, { createdAt: new Date() });
+    const other = await seedConversation(live.app.db, t.channel.id, { createdAt: new Date() });
     await thread(t, "다른 세션 루트", ["다른 세션 답글"], other);
     const mine = await thread(t, "이 세션 루트", ["이 세션 답글"]);
 

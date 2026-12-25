@@ -76,7 +76,7 @@ async function seedAgentChannel(app: App, name: string, agentId?: string, gatewa
 /** threadRootId 를 주면 그 스레드의 답글로 스레드 런 */
 async function startRun(app: App, channelId: string, agentId: string, threadRootId?: string) {
   const message = await createUserMessage(app.db, app.bus, {
-    conversationId: channelConversation(app.db, channelId),
+    conversationId: await channelConversation(app.db, channelId),
     authorId: app.ownerUserId,
     bodyMd: "@dev 안녕",
     clientMsgId: uuid(),
@@ -86,7 +86,7 @@ async function startRun(app: App, channelId: string, agentId: string, threadRoot
     {
       agentId,
       channelId,
-      conversationId: channelConversation(app.db, channelId),
+      conversationId: await channelConversation(app.db, channelId),
       triggerKind: "mention",
       rootMessageId: message.id,
       relayDepth: 0,
@@ -166,7 +166,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         addMember(first.db, c, { memberType: "agent", memberId: fin.id }, first.logger);
       }
       const delegation = async (at: string, memberStatus: "streaming" | "done") => {
-        const conversationId = channelConversation(first.db, at);
+        const conversationId = await channelConversation(first.db, at);
         const runOf = (agentId: string, triggerKind: "mention" | "relay", relayDepth: number) =>
           insertRun(first.db, {
             channelId: at,
@@ -366,11 +366,11 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       expect((await sessionRecoverTargets(app.db)).size).toBe(0);
 
       await ensureSession(app.db, openclawOf(app), {
-        conversationId: channelConversation(app.db, channelId),
+        conversationId: await channelConversation(app.db, channelId),
         agentId,
       });
       await ensureSession(app.db, openclawOf(app), {
-        conversationId: channelConversation(app.db, channelId),
+        conversationId: await channelConversation(app.db, channelId),
         agentId: other.id,
       });
       app.db
@@ -384,9 +384,12 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       expect([...targets.keys()]).toEqual([FAKE_GATEWAY_ID]);
       expect(targets.get(FAKE_GATEWAY_ID)).toEqual(
         expect.arrayContaining([
-          { sessionKey: `agent:dev:dodok:channel:${channelConversation(app.db, channelId)}`, agentId: "dev" },
           {
-            sessionKey: `agent:fin-provider:dodok:channel:${channelConversation(app.db, channelId)}`,
+            sessionKey: `agent:dev:dodok:channel:${await channelConversation(app.db, channelId)}`,
+            agentId: "dev",
+          },
+          {
+            sessionKey: `agent:fin-provider:dodok:channel:${await channelConversation(app.db, channelId)}`,
             agentId: "fin-provider",
             cursor: "cursor-1",
           },
@@ -406,7 +409,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
             FAKE_GATEWAY_ID,
             [
               {
-                sessionKey: `agent:dev:dodok:channel:${channelConversation(app.db, channelId)}`,
+                sessionKey: `agent:dev:dodok:channel:${await channelConversation(app.db, channelId)}`,
                 agentId: "dev",
               },
             ],
@@ -764,7 +767,10 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
 
       const { agentId, channelId } = await seedAgentChannel(app, "real", undefined, gatewayId);
       // 런 없는 정본은 서버가 만든 세션의 키로만 받는다 — dev 가 이 채널 세션에서 불린 적이 있다
-      await seedAgentSession(app.db, { conversationId: channelConversation(app.db, channelId), agentId });
+      await seedAgentSession(app.db, {
+        conversationId: await channelConversation(app.db, channelId),
+        agentId,
+      });
       const plugin = connectSocket(`${app.url}/bridge`, {
         transports: ["websocket"],
         auth: { token: bridgeToken },
@@ -791,9 +797,9 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
       // 브리지 정본 → orchestrator.onCanonical → 에이전트 메시지 저장, 그 id 로 ack
       const ack = (await plugin.emitWithAck("outbound.message", {
         outboundId: "out-real-1",
-        conversationId: channelConversation(app.db, channelId),
+        conversationId: await channelConversation(app.db, channelId),
         agentId: "dev",
-        sessionKey: `agent:dev:dodok:channel:${channelConversation(app.db, channelId)}`,
+        sessionKey: `agent:dev:dodok:channel:${await channelConversation(app.db, channelId)}`,
         text: "정본",
         attachmentIds: [],
         ts: new Date().toISOString(),
@@ -813,9 +819,9 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
       expect(archivedRes.statusCode).toBe(200);
       const refused = await plugin.emitWithAck("outbound.message", {
         outboundId: "out-real-archived",
-        conversationId: channelConversation(app.db, archived),
+        conversationId: await channelConversation(app.db, archived),
         agentId: "dev",
-        sessionKey: `agent:dev:dodok:channel:${channelConversation(app.db, channelId)}`,
+        sessionKey: `agent:dev:dodok:channel:${await channelConversation(app.db, channelId)}`,
         text: "보관한 채널에",
         attachmentIds: [],
         ts: new Date().toISOString(),

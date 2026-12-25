@@ -19,14 +19,14 @@ import { getEffectiveSettings, sessionDefaultsOf } from "../conversations/agent-
  * conversationId 가 없으면(능력 묻기처럼 대화가 없는 자리) 에이전트 시작값이다. 봇(runner_bot — 러너 봇 스펙 B2)은 프로젝트 대신
  * bot(그 러너의 봇 폴더 id = providerAgentId·SOUL.md 본문)을 싣고 지시 자리에 기본 지시 대신 봇 정의가 간다(B9)
  */
-export function runnerAgentDefinition(
+export async function runnerAgentDefinition(
   db: DbOrTx,
   workspaceId: string,
   providerAgentId: string,
   runnerTokenId: string,
   conversationId?: string,
-): RunnerAgentDefinition | null {
-  const row = db
+): Promise<RunnerAgentDefinition | null> {
+  const row = await db
     .select({ agent: agents, project: runnerProjects })
     .from(agents)
     .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
@@ -62,8 +62,8 @@ export function runnerAgentDefinition(
   }
   const settings =
     conversationId === undefined
-      ? sessionDefaultsOf(db, row.agent.id)
-      : getEffectiveSettings(db, { conversationId, agentId: row.agent.id });
+      ? await sessionDefaultsOf(db, row.agent.id)
+      : await getEffectiveSettings(db, { conversationId, agentId: row.agent.id });
   return {
     name: row.agent.name,
     instructions: bot === null ? row.agent.basePrompt : null,

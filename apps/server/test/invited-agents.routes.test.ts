@@ -53,8 +53,8 @@ async function setup() {
     name: "invite",
   });
   addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
-  const sessionA = seedConversation(app.db, channel.id, { title: "A" });
-  const sessionB = seedConversation(app.db, channel.id, { title: "B" });
+  const sessionA = await seedConversation(app.db, channel.id, { title: "A" });
+  const sessionB = await seedConversation(app.db, channel.id, { title: "B" });
   const { headers } = await login(app);
   const inject = (method: "GET" | "POST" | "DELETE" | "PATCH", url: string, payload?: object) =>
     app.fastify.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
@@ -152,12 +152,12 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
     });
-    const lineConversation = channelConversation(t.app.db, line.id);
+    const lineConversation = await channelConversation(t.app.db, line.id);
     expect((await t.invite(lineConversation, t.guest.id)).statusCode).toBe(400);
     expect((await t.invite(t.sessionA, t.guest.id)).statusCode).toBe(200);
     const again = await t.invite(t.sessionA, t.guest.id);
     expect(again.statusCode).toBe(409);
-    expect(listInvited(t.app.db, t.sessionA)).toHaveLength(1);
+    expect(await listInvited(t.app.db, t.sessionA)).toHaveLength(1);
   });
 
   it("닫힌 세션에는 초대·내보내기를 받지 않는다(CONVERSATION_CLOSED) — 다시 열면 초대가 그대로다(I6)", async () => {
@@ -174,7 +174,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
     expect(
       (await t.inject("PATCH", `/api/v1/conversations/${t.sessionA}`, { closed: false })).statusCode,
     ).toBe(200);
-    expect(listInvited(t.app.db, t.sessionA).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, t.sessionA)).map((r) => r.agentId)).toEqual([t.guest.id]);
     await t.mention(t.sessionA, "@guest 다시 열었어");
     await vi.waitFor(() => expect(t.allRunsOf("guest")).toHaveLength(1));
   });
@@ -187,7 +187,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
       ownerId: t.app.ownerUserId,
       agentId: t.dev.id,
     });
-    const dmConversation = seedConversation(t.app.db, dm.id);
+    const dmConversation = await seedConversation(t.app.db, dm.id);
     const asMia = { authorization: `Bearer ${mia.token}` };
     for (const [method, url, payload] of [
       ["GET", `/api/v1/conversations/${dmConversation}/agents`, undefined],
@@ -327,7 +327,7 @@ describe("세션 초대와 보관·채널 멤버의 겹침", () => {
     const runId = t.allRunsOf("guest")[0]?.runId as string;
     expect((await t.inject("POST", `/api/v1/channels/${t.channel.id}/archive`)).statusCode).toBe(200);
     await vi.waitFor(() => expect(getRun(t.app.db, runId)?.status).toBe("aborted"));
-    expect(listInvited(t.app.db, t.sessionA).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, t.sessionA)).map((r) => r.agentId)).toEqual([t.guest.id]);
     expect((await t.invite(t.sessionA, (await t.agent("late")).id)).json()).toMatchObject({
       code: "CHANNEL_ARCHIVED",
     });
@@ -344,7 +344,7 @@ describe("세션 초대와 보관·채널 멤버의 겹침", () => {
     await settle();
     expect(t.allRunsOf("guest")).toEqual([]);
     expect((await t.inject("POST", `/api/v1/agents/${t.guest.id}/restore`)).statusCode).toBe(200);
-    expect(listInvited(t.app.db, t.sessionA).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect((await listInvited(t.app.db, t.sessionA)).map((r) => r.agentId)).toEqual([t.guest.id]);
     await t.mention(t.sessionA, "@guest 돌아왔어");
     await vi.waitFor(() => expect(t.allRunsOf("guest")).toHaveLength(1));
   });
@@ -358,17 +358,17 @@ describe("세션 초대와 보관·채널 멤버의 겹침", () => {
       createdBy: t.app.ownerUserId,
       name: "elsewhere",
     });
-    const far = seedConversation(t.app.db, elsewhere.id);
-    insertInvite(t.app.db, { conversationId: far, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    const far = await seedConversation(t.app.db, elsewhere.id);
+    await insertInvite(t.app.db, { conversationId: far, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
     t.events.length = 0;
     const added = await t.inject("POST", `/api/v1/channels/${t.channel.id}/members`, {
       memberType: "agent",
       memberId: t.guest.id,
     });
     expect(added.statusCode).toBe(201);
-    expect(listInvited(t.app.db, t.sessionA)).toEqual([]);
-    expect(listInvited(t.app.db, t.sessionB)).toEqual([]);
-    expect(listInvited(t.app.db, far).map((r) => r.agentId)).toEqual([t.guest.id]);
+    expect(await listInvited(t.app.db, t.sessionA)).toEqual([]);
+    expect(await listInvited(t.app.db, t.sessionB)).toEqual([]);
+    expect((await listInvited(t.app.db, far)).map((r) => r.agentId)).toEqual([t.guest.id]);
     expect(t.events.map((e) => [e.conversationId, e.invited]).sort()).toEqual(
       [
         [t.sessionA, []],

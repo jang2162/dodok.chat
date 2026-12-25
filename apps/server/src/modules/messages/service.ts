@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import {
   ComponentsV1,
   type Conversation,
@@ -77,7 +78,7 @@ function agentMentions(
 }
 
 /** 채널 행의 kind — 채널 id 만 가진 자리(메시지 저장). 없는 채널은 undefined(어느 갈래에도 열리지 않는다) */
-function channelKind(tx: DbOrTx, channelId: string): string | undefined {
+async function channelKind(tx: DbOrTx, channelId: string): Promise<string | undefined> {
   return getChannel(tx, channelId)?.kind;
 }
 
@@ -96,13 +97,13 @@ function plainInDm(text: string): { bodyMd: string; mentions: { users: string[];
  * 에이전트(DM 에이전트 + 초대)만 토큰이 되고 나머지 토큰 꼴은 중화한다 — 사람은 토큰이 되지 않아(주인 포함) 자동 참여·멘션 푸시가 없다.
  * 모르는 kind 도 이 길이라 초대가 없으면 닫힌 채다
  */
-function dmMentions(
+async function dmMentions(
   tx: DbOrTx,
   key: { channelId: string; conversationId: string },
   text: string,
-): { bodyMd: string; mentions: { users: string[]; agents: string[] } } {
-  if (invitedAgentIds(tx, key.conversationId).length === 0) return plainInDm(text);
-  const agentsOnly = sessionParticipants(tx, key).filter((p) => p.type === "agent");
+): Promise<{ bodyMd: string; mentions: { users: string[]; agents: string[] } }> {
+  if ((await invitedAgentIds(tx, key.conversationId)).length === 0) return plainInDm(text);
+  const agentsOnly = (await sessionParticipants(tx, key)).filter((p) => p.type === "agent");
   return directMentions(text, agentsOnly, workspaceHandles(tx, { channelId: key.channelId }));
 }
 
@@ -110,22 +111,22 @@ function dmMentions(
  * 사람 글의 본문·멘션 — 대화 종류마다 토큰화한다(일반 채널은 세션 참여자 + 채널 밖 워크스페이스 사람, direct 는 그 대화 참여자, 에이전트 DM
  * 은 dmMentions). 보내기와 고치기가 같이 쓴다 — 고친 글의 멘션도 보낸 글과 같은 규칙으로 센다
  */
-function userMentions(
+async function userMentions(
   tx: DbOrTx,
   key: { channelId: string; conversationId: string },
   text: string,
-): { bodyMd: string; mentions: { users: string[]; agents: string[] } } {
-  const kind = channelKind(tx, key.channelId);
+): Promise<{ bodyMd: string; mentions: { users: string[]; agents: string[] } }> {
+  const kind = await channelKind(tx, key.channelId);
   if (kind === "channel")
     return tokenize(
       text,
-      userSessionParticipants(tx, key),
+      await userSessionParticipants(tx, key),
       workspaceHandles(tx, { channelId: key.channelId }),
     );
   if (kind === "direct")
     return directMentions(
       text,
-      sessionParticipants(tx, key),
+      await sessionParticipants(tx, key),
       workspaceHandles(tx, { channelId: key.channelId }),
     );
   return dmMentions(tx, key, text);
@@ -322,10 +323,10 @@ export function rowToMessage(row: MessageRow): Message {
  * components 가 있는 메시지만 고른다 — 보통 한 페이지에 0~2건이고, 하나도 없으면 질의하지 않는다.
  * 서버 내부에서만 쓸 Message 에는 붙이지 않는다(트랜잭션마다 질의가 늘어난다).
  */
-export function withInteractions(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withInteractions(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const ids = msgs.filter((m) => m.components !== undefined).map((m) => m.id);
   if (ids.length === 0) return msgs;
-  const rows = db
+  const rows = await db
     .select()
     .from(componentInteractions)
     .where(inArray(componentInteractions.messageId, ids))
@@ -356,7 +357,7 @@ export function withInteractions(db: DbOrTx, msgs: Message[]): Message[] {
  * 루트 메시지에 threadSummary 를 붙인다 — 채널마다 집계 질의 한 번(N+1 없음). 이미 요약을 실은 루트는 건너뛴다
  * (답글 저장이 방금 계산해 보낸 message.updated). 답글이 없는 루트는 그대로다.
  */
-export function withThreadSummaries(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withThreadSummaries(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const byChannel = new Map<string, Message[]>();
   for (const m of msgs) {
     if (m.threadRootId !== undefined || m.threadSummary !== undefined) continue;
@@ -367,7 +368,8 @@ export function withThreadSummaries(db: DbOrTx, msgs: Message[]): Message[] {
   if (byChannel.size === 0) return msgs;
   const summaries = new Map<string, ThreadSummary>();
   for (const [channelId, roots] of byChannel) {
-    for (const [rootId, summary] of summarizeThreads(db, channelId, roots)) summaries.set(rootId, summary);
+    for (const [rootId, summary] of await summarizeThreads(db, channelId, roots))
+      summaries.set(rootId, summary);
   }
   return msgs.map((m) => {
     const summary = summaries.get(m.id);
@@ -379,18 +381,19 @@ export function withThreadSummaries(db: DbOrTx, msgs: Message[]): Message[] {
  * 자동화 글에 그 자동화의 이름(automationName)을 붙인다 — 이름을 풀 목록 API 가 admin 전용이라 member 는 이것으로 본다(이름은
  * 비밀이 아니다 — 푸시에도 간다). 지운 자동화면 붙이지 않는다. 자동화 글이 없으면 질의하지 않고, 있으면 작성자 id 로 한 번
  */
-export function withAutomationNames(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withAutomationNames(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const ids = [
     ...new Set(msgs.flatMap((m) => (m.authorType === "automation" && m.authorId ? [m.authorId] : []))),
   ];
   if (ids.length === 0) return msgs;
   const names = new Map(
-    db
-      .select({ id: automations.id, name: automations.name })
-      .from(automations)
-      .where(inArray(automations.id, ids))
-      .all()
-      .map((r) => [r.id, r.name]),
+    (
+      await db
+        .select({ id: automations.id, name: automations.name })
+        .from(automations)
+        .where(inArray(automations.id, ids))
+        .all()
+    ).map((r) => [r.id, r.name]),
   );
   return msgs.map((m) => {
     const name = m.authorType === "automation" && m.authorId ? names.get(m.authorId) : undefined;
@@ -409,22 +412,23 @@ function runIdForRoot(m: Message): string | undefined {
  * 에이전트 메시지와 run_error 시스템 메시지에 그 런의 루트(runRoot)를 붙인다 — 웹이 여러 에이전트 답을 루트 글 아래 묶는다(답 묶음
  * 설계). 대상이 없으면 질의하지 않고, 있으면 런 id 로 한 번(N+1 없음). 런 행이 없으면(지운 채널 등) 붙이지 않는다
  */
-export function withRunRoots(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withRunRoots(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const ids = [...new Set(msgs.flatMap((m) => runIdForRoot(m) ?? []))];
   if (ids.length === 0) return msgs;
   const byRun = new Map(
-    db
-      .select({
-        id: runs.id,
-        agentId: runs.agentId,
-        rootMessageId: runs.rootMessageId,
-        triggerMessageId: runs.triggerMessageId,
-        triggerKind: runs.triggerKind,
-      })
-      .from(runs)
-      .where(inArray(runs.id, ids))
-      .all()
-      .map((r) => [r.id, r]),
+    (
+      await db
+        .select({
+          id: runs.id,
+          agentId: runs.agentId,
+          rootMessageId: runs.rootMessageId,
+          triggerMessageId: runs.triggerMessageId,
+          triggerKind: runs.triggerKind,
+        })
+        .from(runs)
+        .where(inArray(runs.id, ids))
+        .all()
+    ).map((r) => [r.id, r]),
   );
   return msgs.map((m) => {
     const id = runIdForRoot(m);
@@ -456,11 +460,11 @@ const canRootRuns = (m: Message): boolean =>
  * 설계). 대상이 없으면 질의하지 않고, 있으면 runs_trigger·runs_root 인덱스로 한 번. 글마다 최근 ROOT_RUNS_MAX 개를 런 id 순으로
  * 싣고, 런이 없는 글에는 붙이지 않는다
  */
-export function withRootRuns(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withRootRuns(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const ids = [...new Set(msgs.flatMap((m) => (canRootRuns(m) ? [m.id] : [])))];
   if (ids.length === 0) return msgs;
   const byAnchor = new Map<string, MessageRootRun[]>();
-  const rows = db
+  const rows = await db
     .select({
       id: runs.id,
       agentId: runs.agentId,
@@ -518,11 +522,14 @@ export async function withDelegations(db: DbOrTx, msgs: Message[]): Promise<Mess
 export async function hydrateForClient(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   return withDelegations(
     db,
-    withRootRuns(
+    await withRootRuns(
       db,
-      withRunRoots(
+      await withRunRoots(
         db,
-        withAutomationNames(db, withThreadSummaries(db, await withReactions(db, withInteractions(db, msgs)))),
+        await withAutomationNames(
+          db,
+          await withThreadSummaries(db, await withReactions(db, await withInteractions(db, msgs))),
+        ),
       ),
     ),
   );
@@ -550,16 +557,18 @@ export async function threadRootsOf(db: DbOrTx, channelId: string, page: Message
 }
 
 /** 루트의 스레드 요약. 답글이 없거나 루트가 없으면 undefined */
-export function threadSummaryOf(db: DbOrTx, rootId: string): ThreadSummary | undefined {
-  const root = db
+export async function threadSummaryOf(db: DbOrTx, rootId: string): Promise<ThreadSummary | undefined> {
+  const root = await db
     .select({ channelId: messages.channelId, authorType: messages.authorType, authorId: messages.authorId })
     .from(messages)
     .where(eq(messages.id, rootId))
     .get();
   if (!root) return undefined;
-  return summarizeThreads(db, root.channelId, [
-    { id: rootId, authorType: root.authorType, authorId: root.authorId ?? undefined },
-  ]).get(rootId);
+  return (
+    await summarizeThreads(db, root.channelId, [
+      { id: rootId, authorType: root.authorType, authorId: root.authorId ?? undefined },
+    ])
+  ).get(rootId);
 }
 
 type ThreadRootAuthor = { id: string; authorType: string; authorId?: string | undefined };
@@ -570,13 +579,13 @@ type ThreadRootAuthor = { id: string; authorType: string; authorId?: string | un
  * participants 는 사람·에이전트 답글 작성자를 최근 순으로, 답글을 안 쓴 루트 작성자는 맨 뒤 — 루트 작성자는 호출자가 이미 가진
  * 루트에서 받는다(질의를 늘리지 않게).
  */
-function summarizeThreads(
+async function summarizeThreads(
   db: DbOrTx,
   channelId: string,
   roots: ThreadRootAuthor[],
-): Map<string, ThreadSummary> {
+): Promise<Map<string, ThreadSummary>> {
   const rootIds = roots.map((r) => r.id);
-  const rows = db
+  const rows = await db
     .select({
       rootId: messages.threadRootId,
       authorType: messages.authorType,
@@ -676,16 +685,16 @@ export async function sendUserMessage(
       typeof input.conversationId === "string"
         ? { conversationId: input.conversationId }
         : await input.conversationId(tx);
-    const conversation = assertConversationWritable(tx, picked.conversationId);
+    const conversation = await assertConversationWritable(tx, picked.conversationId);
     const { channelId } = conversation;
     const claimed = await claimUserAttachments(tx, {
       ids: input.attachments ?? [],
       channelId,
       userId: input.authorId,
     });
-    const kind = channelKind(tx, channelId);
-    const message = storeMessage(tx, conversation, input.threadRootId, () => {
-      const { bodyMd, mentions } = userMentions(
+    const kind = await channelKind(tx, channelId);
+    const message = await storeMessage(tx, conversation, input.threadRootId, async () => {
+      const { bodyMd, mentions } = await userMentions(
         tx,
         { channelId, conversationId: conversation.id },
         input.bodyMd,
@@ -718,15 +727,17 @@ export async function sendUserMessage(
     // (보낸 사람도 이미 참여자) DM 은 주인 하나다
     const joined =
       kind === "channel" &&
-      [input.authorId, ...message.mentions.users]
-        .map((userId) => joinChannelIfAbsent(tx, channelId, userId, now))
-        .includes(true);
+      (
+        await mapAsync([input.authorId, ...message.mentions.users], async (userId) =>
+          joinChannelIfAbsent(tx, channelId, userId, now),
+        )
+      ).includes(true);
     // 새 대화는 첫 메시지를 담은 뒤의 행(last_seq·last_message_at)으로 알린다
-    const newConversation = picked.created && getConversation(tx, picked.created.id);
+    const newConversation = picked.created && (await getConversation(tx, picked.created.id));
     return {
       message,
       created: true,
-      root: updatedRoot(tx, message),
+      root: await updatedRoot(tx, message),
       joined,
       newConversation,
       systemMessages: picked.systemMessages ?? [],
@@ -767,25 +778,25 @@ function assertChangeable(message: Message): void {
 async function assertMessageWritable(tx: DbOrTx, message: Message): Promise<void> {
   const channel = assertChannelWritable(tx, message.channelId);
   await assertDmWritable(tx, channel);
-  assertConversationWritable(tx, message.conversationId);
+  await assertConversationWritable(tx, message.conversationId);
 }
 
 /**
  * 읽을 수 있는 메시지 한 행과 그 채널 — 없거나 못 읽으면 NOT_FOUND(남의 DM 의 글도 없는 글과 같다). 고치기·지우기가 권한보다 먼저 부른다
  */
-function readableForChange(
+async function readableForChange(
   tx: DbOrTx,
   messageId: string,
   userId: string,
-): { message: Message; channel: { id: string; kind: string; dmOwnerId: string | null } } {
-  const row = tx.select().from(messages).where(eq(messages.id, messageId)).get();
+): Promise<{ message: Message; channel: { id: string; kind: string; dmOwnerId: string | null } }> {
+  const row = await tx.select().from(messages).where(eq(messages.id, messageId)).get();
   const channel =
     row &&
-    tx
+    (await tx
       .select({ id: channels.id, kind: channels.kind, dmOwnerId: channels.dmOwnerId })
       .from(channels)
       .where(eq(channels.id, row.channelId))
-      .get();
+      .get());
   if (!row || !channel) throw apiError("NOT_FOUND", "message not found");
   assertChannelReadable(tx, channel, userId);
   return { message: rowToMessage(row), channel };
@@ -799,7 +810,7 @@ function readableForChange(
  */
 export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Promise<Message> {
   const updated = await db.tx(async (tx) => {
-    const { message } = readableForChange(tx, input.messageId, input.userId);
+    const { message } = await readableForChange(tx, input.messageId, input.userId);
     assertChangeable(message);
     if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 글만 고칠 수 있다");
     if (message.deletedAt !== undefined) throw apiError("CONFLICT", "지운 글은 고칠 수 없다");
@@ -807,7 +818,7 @@ export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInpu
     await assertMessageWritable(tx, message);
     if (input.bodyMd.trim() === "" && message.attachments.length === 0)
       throw apiError("VALIDATION", "본문이나 첨부 중 하나는 있어야 한다", { field: "bodyMd" });
-    const { bodyMd, mentions } = userMentions(
+    const { bodyMd, mentions } = await userMentions(
       tx,
       { channelId: message.channelId, conversationId: message.conversationId },
       input.bodyMd,
@@ -855,7 +866,7 @@ export async function deleteMessage(
 ): Promise<Message> {
   return db.section(async () => {
     const result = await db.tx(async (tx) => {
-      const { message, channel } = readableForChange(tx, input.messageId, input.userId);
+      const { message, channel } = await readableForChange(tx, input.messageId, input.userId);
       assertChangeable(message);
       if (message.authorType !== "user" && message.authorType !== "agent")
         throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
@@ -911,7 +922,7 @@ export async function deleteMessage(
       ).map((r) => r.id);
       return {
         deleted,
-        root: updatedRoot(tx, deleted),
+        root: await updatedRoot(tx, deleted),
         queued,
         conversation: await deps.resetAutoTitle(tx, message),
       };
@@ -946,30 +957,30 @@ export async function createAgentMessage(
   const result = await db.tx(async (tx) => {
     const existing = await tx.select().from(messages).where(eq(messages.externalId, input.externalId)).get();
     if (existing) return { message: rowToMessage(existing), created: false, dropped: [], root: undefined };
-    const conversation = requireConversation(tx, input.conversationId);
+    const conversation = await requireConversation(tx, input.conversationId);
     const { channelId } = conversation;
     const { accepted, dropped } = await claimBridgeAttachments(tx, {
       ids: input.attachmentIds ?? [],
       channelId,
       by: input.uploadedBy,
     });
-    const message = storeMessage(tx, conversation, input.threadRootId, () => {
+    const message = await storeMessage(tx, conversation, input.threadRootId, async () => {
       const now = new Date();
-      const kind = channelKind(tx, channelId);
+      const kind = await channelKind(tx, channelId);
       const { bodyMd, mentions } =
         kind === "channel"
           ? agentMentions(
               input.bodyMd,
-              sessionParticipants(tx, { channelId, conversationId: conversation.id }),
+              await sessionParticipants(tx, { channelId, conversationId: conversation.id }),
               workspaceHandles(tx, { channelId }),
             )
           : kind === "direct"
             ? directMentions(
                 input.bodyMd,
-                sessionParticipants(tx, { channelId, conversationId: conversation.id }),
+                await sessionParticipants(tx, { channelId, conversationId: conversation.id }),
                 workspaceHandles(tx, { channelId }),
               )
-            : dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
+            : await dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
       return {
         kind: "normal",
         authorType: "agent",
@@ -989,7 +1000,7 @@ export async function createAgentMessage(
       accepted.map((a) => a.id),
       message.id,
     );
-    return { message, created: true, dropped, root: updatedRoot(tx, message) };
+    return { message, created: true, dropped, root: await updatedRoot(tx, message) };
   });
   // 트랜잭션 밖에서 — 호출자의 로그가 커밋을 붙잡지 않게
   if (result.dropped.length > 0) opts.onDroppedAttachments?.(result.dropped);
@@ -1013,9 +1024,9 @@ export async function createAutomationMessage(
       typeof input.conversationId === "string"
         ? { conversationId: input.conversationId }
         : await input.conversationId(tx);
-    const conversation = assertConversationWritable(tx, picked.conversationId);
+    const conversation = await assertConversationWritable(tx, picked.conversationId);
     const { channelId } = conversation;
-    const message = storeMessage(tx, conversation, undefined, () => {
+    const message = await storeMessage(tx, conversation, undefined, async () => {
       const text = tokenize(
         input.bodyMd,
         userMessageParticipants(tx, channelId),
@@ -1034,11 +1045,13 @@ export async function createAutomationMessage(
       };
     });
     const now = new Date();
-    const joined = message.mentions.users
-      .map((userId) => joinChannelIfAbsent(tx, channelId, userId, now))
-      .includes(true);
+    const joined = (
+      await mapAsync(message.mentions.users, async (userId) =>
+        joinChannelIfAbsent(tx, channelId, userId, now),
+      )
+    ).includes(true);
     // 새 대화는 첫 메시지를 담은 뒤의 행으로 알린다(sendUserMessage 와 같다)
-    const newConversation = picked.created && getConversation(tx, picked.created.id);
+    const newConversation = picked.created && (await getConversation(tx, picked.created.id));
     return { message, joined, newConversation };
   });
   if (result.newConversation)
@@ -1060,8 +1073,8 @@ export async function createSystemMessage(
   input: CreateSystemMessageInput,
 ): Promise<Message> {
   const result = await db.tx(async (tx) => {
-    const message = storeSystemMessage(tx, input);
-    return { message, root: updatedRoot(tx, message) };
+    const message = await storeSystemMessage(tx, input);
+    return { message, root: await updatedRoot(tx, message) };
   });
   await emitCreated(bus, result.message, result.root);
   return result.message;
@@ -1071,20 +1084,25 @@ export async function createSystemMessage(
  * 시스템 메시지를 그 트랜잭션에 저장만 한다 — 이벤트는 커밋 뒤 부르는 쪽이 낸다. 새 세션 첫 글과 함께 넣는 초대 알림(세션 에이전트 초대
  * I20)이 첫 글보다 먼저 같은 트랜잭션에 남는다(PickConversation 의 systemMessages)
  */
-export function storeSystemMessage(tx: DbOrTx, input: CreateSystemMessageInput): Message {
-  return storeMessage(tx, requireConversation(tx, input.conversationId), input.threadRootId, () => {
-    const now = input.createdAt ?? new Date();
-    return {
-      kind: "system",
-      authorType: "system",
-      authorId: null,
-      bodyMd: input.bodyMd,
-      mentions: { agents: [], users: [] },
-      ...componentFields(input.components, now),
-      systemMeta: { ...input.systemMeta, kind: input.kind },
-      createdAt: now,
-    };
-  });
+export async function storeSystemMessage(tx: DbOrTx, input: CreateSystemMessageInput): Promise<Message> {
+  return storeMessage(
+    tx,
+    await requireConversation(tx, input.conversationId),
+    input.threadRootId,
+    async () => {
+      const now = input.createdAt ?? new Date();
+      return {
+        kind: "system",
+        authorType: "system",
+        authorId: null,
+        bodyMd: input.bodyMd,
+        mentions: { agents: [], users: [] },
+        ...componentFields(input.components, now),
+        systemMeta: { ...input.systemMeta, kind: input.kind },
+        createdAt: now,
+      };
+    },
+  );
 }
 
 /**
@@ -1103,7 +1121,7 @@ export async function listMessages(
     ? Math.min(Math.max(Math.trunc(opts.limit), 1), MESSAGE_PAGE_MAX)
     : MESSAGE_PAGE_MAX;
   const scope = opts.scope ?? "roots";
-  const page = (cond: SQL | undefined, oldestFirst: boolean, n: number) =>
+  const page = async (cond: SQL | undefined, oldestFirst: boolean, n: number) =>
     db
       .select()
       .from(messages)
@@ -1122,12 +1140,12 @@ export async function listMessages(
   if (opts.aroundSeq !== undefined) {
     const center =
       scope === "roots" || scope === "channel"
-        ? rootSeqAt(db, channelId, opts.aroundSeq, scope)
+        ? await rootSeqAt(db, channelId, opts.aroundSeq, scope)
         : opts.aroundSeq;
     const olderN = Math.ceil(limit / 2);
     const newerN = limit - olderN;
-    const older = page(lte(messages.seq, center), false, olderN);
-    const newer = page(gt(messages.seq, center), true, newerN);
+    const older = await page(lte(messages.seq, center), false, olderN);
+    const newer = await page(gt(messages.seq, center), true, newerN);
     const rows = [...older.slice(0, olderN).reverse(), ...newer.slice(0, newerN)];
     return {
       messages: await hydrateForClient(db, rows.map(rowToMessage)),
@@ -1137,7 +1155,7 @@ export async function listMessages(
   }
 
   const oldestFirst = opts.afterSeq !== undefined;
-  const rows = page(
+  const rows = await page(
     and(
       opts.beforeSeq === undefined ? undefined : lt(messages.seq, opts.beforeSeq),
       opts.afterSeq === undefined ? undefined : gt(messages.seq, opts.afterSeq),
@@ -1161,15 +1179,24 @@ function scopeFilter(scope: MessageScope): SQL | undefined {
 /**
  * 그 seq 가 답글이면 루트의 seq, 아니면(루트거나 없는 seq) 그대로. channel 범위에서는 채널에도 보낸 답글이 타임라인에 있으니 그 자리 그대로
  */
-function rootSeqAt(db: DbOrTx, channelId: string, seq: number, scope: "roots" | "channel"): number {
-  const row = db
+async function rootSeqAt(
+  db: DbOrTx,
+  channelId: string,
+  seq: number,
+  scope: "roots" | "channel",
+): Promise<number> {
+  const row = await db
     .select({ threadRootId: messages.threadRootId, alsoInChannel: messages.alsoInChannel })
     .from(messages)
     .where(and(eq(messages.channelId, channelId), eq(messages.seq, seq)))
     .get();
   if (!row?.threadRootId) return seq;
   if (scope === "channel" && row.alsoInChannel === 1) return seq;
-  const root = db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, row.threadRootId)).get();
+  const root = await db
+    .select({ seq: messages.seq })
+    .from(messages)
+    .where(eq(messages.id, row.threadRootId))
+    .get();
   return root?.seq ?? seq;
 }
 
@@ -1177,10 +1204,10 @@ function rootSeqAt(db: DbOrTx, channelId: string, seq: number, scope: "roots" | 
  * 1회용 컴포넌트 아이템을 쓴 것으로 남긴다(설계 4.3) — 사람의 상호작용(components/service.ts interact)과 서버가 닫는 카드가 같은
  * 길을 쓴다. 상태가 없거나 이미 쓴 아이템이면 그대로 돌려준다
  */
-export function consumeComponentItem(tx: DbOrTx, message: Message, itemId: string): Message {
+export async function consumeComponentItem(tx: DbOrTx, message: Message, itemId: string): Promise<Message> {
   const state = message.componentState;
   if (!state || state.consumed.includes(itemId)) return message;
-  const row = tx
+  const row = await tx
     .update(messages)
     .set({ componentState: { ...state, consumed: [...state.consumed, itemId] } })
     .where(eq(messages.id, message.id))
@@ -1190,24 +1217,25 @@ export function consumeComponentItem(tx: DbOrTx, message: Message, itemId: strin
 }
 
 /** 그 런의 run_error 시스템 메시지(「다시 실행」 카드) — 런마다 하나지만 목록으로 돌려준다 */
-export function runErrorMessages(db: DbOrTx, channelId: string, runId: string): Message[] {
-  return db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.channelId, channelId),
-        eq(messages.kind, "system"),
-        sql`json_extract(${messages.systemMeta}, '$.kind') = 'run_error'`,
-        sql`json_extract(${messages.systemMeta}, '$.runId') = ${runId}`,
-      ),
-    )
-    .all()
-    .map(rowToMessage);
+export async function runErrorMessages(db: DbOrTx, channelId: string, runId: string): Promise<Message[]> {
+  return (
+    await db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.channelId, channelId),
+          eq(messages.kind, "system"),
+          sql`json_extract(${messages.systemMeta}, '$.kind') = 'run_error'`,
+          sql`json_extract(${messages.systemMeta}, '$.runId') = ${runId}`,
+        ),
+      )
+      .all()
+  ).map(rowToMessage);
 }
 
-export function getMessage(db: DbOrTx, id: string): Message | undefined {
-  const row = db.select().from(messages).where(eq(messages.id, id)).get();
+export async function getMessage(db: DbOrTx, id: string): Promise<Message | undefined> {
+  const row = await db.select().from(messages).where(eq(messages.id, id)).get();
   return row ? rowToMessage(row) : undefined;
 }
 
@@ -1223,13 +1251,13 @@ export type ReadableMessage = {
  * id 로 메시지를 읽기 판정과 함께 — 그 워크스페이스이고 reader 가 그 채널을 읽을 수 있을 때만(getReadableConversation 과 같은 판정).
  * 못 읽거나 없으면 undefined. `GET /messages/:id` 와 런의 링크 펼치기(runs/context.ts linkedMessagesFor)가 같이 쓴다
  */
-export function getReadableMessage(
+export async function getReadableMessage(
   db: DbOrTx,
   id: string,
   workspaceId: string,
   reader: ChannelReader,
-): ReadableMessage | undefined {
-  const row = db
+): Promise<ReadableMessage | undefined> {
+  const row = await db
     .select({
       message: messages,
       channelKind: channels.kind,
@@ -1252,8 +1280,12 @@ export function getReadableMessage(
 }
 
 /** 이 채널의 루트(thread_root_id 가 null) 메시지 — 스레드 REST 가 루트를 확인할 때. 답글·다른 채널이면 undefined */
-export function getThreadRoot(db: DbOrTx, channelId: string, rootId: string): Message | undefined {
-  const row = db
+export async function getThreadRoot(
+  db: DbOrTx,
+  channelId: string,
+  rootId: string,
+): Promise<Message | undefined> {
+  const row = await db
     .select()
     .from(messages)
     .where(and(eq(messages.id, rootId), eq(messages.channelId, channelId), isNull(messages.threadRootId)))
@@ -1262,8 +1294,12 @@ export function getThreadRoot(db: DbOrTx, channelId: string, rootId: string): Me
 }
 
 /** (authorId, clientMsgId) 멱등 키로 이미 저장된 사람 메시지 — wire 가 재전송을 다시 라우팅하지 않으려고 본다 */
-export function findUserMessage(db: DbOrTx, authorId: string, clientMsgId: string): Message | undefined {
-  const row = db
+export async function findUserMessage(
+  db: DbOrTx,
+  authorId: string,
+  clientMsgId: string,
+): Promise<Message | undefined> {
+  const row = await db
     .select()
     .from(messages)
     .where(and(eq(messages.authorId, authorId), eq(messages.clientMsgId, clientMsgId)))
@@ -1272,8 +1308,11 @@ export function findUserMessage(db: DbOrTx, authorId: string, clientMsgId: strin
 }
 
 /** 그 대화와 채널. 대화나 채널이 없으면 NOT_FOUND */
-function requireConversation(tx: DbOrTx, conversationId: string): { id: string; channelId: string } {
-  const row = tx
+async function requireConversation(
+  tx: DbOrTx,
+  conversationId: string,
+): Promise<{ id: string; channelId: string }> {
+  const row = await tx
     .select({ id: conversations.id, channelId: conversations.channelId })
     .from(conversations)
     .innerJoin(channels, eq(channels.id, conversations.channelId))
@@ -1289,42 +1328,51 @@ function requireConversation(tx: DbOrTx, conversationId: string): { id: string; 
  * 답글의 대화는 루트의 대화와 같아야 한다(채널 세션 스펙 2.2) — seq 는 채널을 같이 쓰므로 루트를 채널로만 찾으면 다른 대화의 루트에
  * 답글이 붙는다
  */
-function storeMessage(
+async function storeMessage(
   tx: DbOrTx,
   conversation: { id: string; channelId: string },
   threadRootId: string | undefined,
-  build: () => MessageFields,
-): Message {
+  build: () => Promise<MessageFields>,
+): Promise<Message> {
   const { id: conversationId, channelId } = conversation;
   // 스레드는 일반 채널과 direct 에만 — 에이전트 DM 에는 없다(에이전트 DM 스펙 결정 7, 세션이 이미 주제를 가른다). 모르는 kind 도 막는다
   if (threadRootId !== undefined) {
-    const kind = channelKind(tx, channelId);
+    const kind = await channelKind(tx, channelId);
     if (kind !== "channel" && kind !== "direct") throw apiError("VALIDATION", "DM 에는 스레드가 없다");
   }
   if (
     threadRootId !== undefined &&
-    getThreadRoot(tx, channelId, threadRootId)?.conversationId !== conversationId
+    (await getThreadRoot(tx, channelId, threadRootId))?.conversationId !== conversationId
   ) {
     throw apiError("VALIDATION", "threadRootId 는 이 대화의 루트 메시지여야 한다");
   }
-  const seq = allocateSeq(tx, channelId);
-  const row = tx
+  const seq = await allocateSeq(tx, channelId);
+  const row = await tx
     .insert(messages)
-    .values({ id: uuidv7(), channelId, conversationId, seq, ...build(), threadRootId: threadRootId ?? null })
+    .values({
+      id: uuidv7(),
+      channelId,
+      conversationId,
+      seq,
+      ...(await build()),
+      threadRootId: threadRootId ?? null,
+    })
     .returning()
     .get();
-  touchConversation(tx, conversationId, row);
+  await touchConversation(tx, conversationId, row);
   return rowToMessage(row);
 }
 
 /** 답글이면 새 요약을 실은 루트 — 커밋 뒤 message.updated 로 보낸다. 트랜잭션 안에서 불러 저장과 같은 시점의 수를 센다 */
-function updatedRoot(tx: DbOrTx, message: Message): Message | undefined {
+async function updatedRoot(tx: DbOrTx, message: Message): Promise<Message | undefined> {
   if (message.threadRootId === undefined) return undefined;
-  const row = tx.select().from(messages).where(eq(messages.id, message.threadRootId)).get();
+  const row = await tx.select().from(messages).where(eq(messages.id, message.threadRootId)).get();
   if (!row) return undefined;
-  const summary = summarizeThreads(tx, row.channelId, [
-    { id: row.id, authorType: row.authorType, authorId: row.authorId ?? undefined },
-  ]).get(row.id);
+  const summary = (
+    await summarizeThreads(tx, row.channelId, [
+      { id: row.id, authorType: row.authorType, authorId: row.authorId ?? undefined },
+    ])
+  ).get(row.id);
   return summary ? { ...rowToMessage(row), threadSummary: summary } : rowToMessage(row);
 }
 

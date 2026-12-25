@@ -154,9 +154,14 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   // 웹이 run.state 를 못 받은 탭(오프라인 사본 복원 직후 등)에서도 실시간 답을 루트 아래 묶는다(답 묶음 설계). 대상이 아니면 질의 없음.
   // 루트 글의 rootRuns 는 싣지 않는다 — 새 글에는 아직 런이 없고 뒤 상태는 run.state 가 맡는다
   const hydrate = async (message: Message): Promise<Message> =>
-    withRunRoots(
-      opts.db,
-      withAutomationNames(opts.db, await withReactions(opts.db, withInteractions(opts.db, [message]))),
+    (
+      await withRunRoots(
+        opts.db,
+        await withAutomationNames(
+          opts.db,
+          await withReactions(opts.db, await withInteractions(opts.db, [message])),
+        ),
+      )
     )[0] ?? message;
   // 갱신은 루트일 수 있다(카드 상호작용 등) — 요약을 빼고 보내면 웹 칩이 사라진다. 새 메시지는 답글이 있을 수 없어 요약을 보지 않는다
   const hydrateUpdated = async (message: Message): Promise<Message> =>

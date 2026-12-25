@@ -80,7 +80,7 @@ async function setup() {
       url: "/bridge/attachments",
       headers: {
         authorization: `Bearer ${token}`,
-        "x-dodok-conversation-id": channelConversation(app.db, channel.id),
+        "x-dodok-conversation-id": await channelConversation(app.db, channel.id),
         "content-type": "application/octet-stream",
       },
       payload: PDF_BYTES,
@@ -100,7 +100,7 @@ async function setup() {
   const mentionWithImage = async (handle: string) => {
     const image = await userUpload();
     const message = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: `@${handle} 이 그림`,
       clientMsgId: `img-${handle}-${image.id}`,
@@ -120,20 +120,20 @@ async function setup() {
       .prepare("SELECT id FROM agents WHERE gateway_id = ? AND provider_agent_id = 'main'")
       .get(connectionId) as { id: string };
     await seedAgentSession(app.db, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: main.id,
     });
     const message: OutboundMessage = {
       outboundId: `out-${connectionId}-${attachmentIds.join(",")}`,
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: "main",
-      sessionKey: `agent:main:dodok:channel:${channelConversation(app.db, channel.id)}`,
+      sessionKey: `agent:main:dodok:channel:${await channelConversation(app.db, channel.id)}`,
       text: "파일입니다",
       attachmentIds,
       ts: new Date().toISOString(),
     };
     const { messageId } = await app.orchestrator.onCanonical(message, "openclaw", connectionId);
-    return getMessage(app.db, messageId ?? "")?.attachments.map((a) => a.id);
+    return (await getMessage(app.db, messageId ?? ""))?.attachments.map((a) => a.id);
   };
   return { app, headers, tokens, channel, bridgeUpload, bridgeGet, mentionWithImage, canonical };
 }
@@ -212,20 +212,20 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
       );
     const [own, others] = [await upload(runner), await upload(other)];
     await seedAgentSession(app.db, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: coder.id,
     });
     const message: OutboundMessage = {
       outboundId: "out-runner",
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: coder.providerAgentId,
-      sessionKey: dodokSessionKey(coder.providerAgentId, channelConversation(app.db, channel.id)),
+      sessionKey: dodokSessionKey(coder.providerAgentId, await channelConversation(app.db, channel.id)),
       text: "파일입니다",
       attachmentIds: [orphan.id, others.id, own.id],
       ts: new Date().toISOString(),
     };
     const { messageId } = await app.orchestrator.onCanonical(message, "runner", runner);
-    expect(getMessage(app.db, messageId ?? "")?.attachments.map((a) => a.id)).toEqual([own.id]);
+    expect((await getMessage(app.db, messageId ?? ""))?.attachments.map((a) => a.id)).toEqual([own.id]);
   });
 
   it("꺼진 Gateway 의 브리지 토큰은 첨부 HTTP 에서도 거절된다 — 핸드셰이크와 같은 401, 실패로 세지 않는다", async () => {
@@ -240,13 +240,13 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
       });
     expect((await patch(false)).statusCode).toBe(200);
 
-    const post = (token: string) =>
+    const post = async (token: string) =>
       app.fastify.inject({
         method: "POST",
         url: "/bridge/attachments",
         headers: {
           authorization: `Bearer ${token}`,
-          "x-dodok-conversation-id": channelConversation(app.db, channel.id),
+          "x-dodok-conversation-id": await channelConversation(app.db, channel.id),
           "content-type": "application/octet-stream",
         },
         payload: PDF_BYTES,
@@ -286,7 +286,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
       url: "/bridge/attachments",
       headers: {
         authorization: `Bearer ${tokens.home}`,
-        "x-dodok-conversation-id": channelConversation(app.db, channel.id),
+        "x-dodok-conversation-id": await channelConversation(app.db, channel.id),
         "content-type": "application/octet-stream",
       },
       payload: PDF_BYTES,

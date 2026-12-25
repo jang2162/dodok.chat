@@ -23,10 +23,10 @@ vi.mock("../src/modules/reactions/service", async (importOriginal) => {
 
 type Emitted = { room: string | string[]; event: string; payload: unknown };
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
-  const ids = seedChannelWithAgent(db);
+  const ids = await seedChannelWithAgent(db);
   const emitted: Emitted[] = [];
   const io = {
     to: (room: string | string[]) => ({
@@ -57,7 +57,7 @@ describe("attachWireFanout — message.created", () => {
   });
 
   it("채널 룸의 message.created 가 사이드바 channel.activity 보다 먼저 나간다(처리기 등록 순서)", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.say();
     expect(t.emitted.map((e) => [e.event, e.room])).toEqual([
       ["message.created", channelRoom(t.ids.channelId)],
@@ -69,7 +69,7 @@ describe("attachWireFanout — message.created", () => {
   });
 
   it("channel.activity 는 채널에도 보낸 답글에만 alsoInChannel 을 싣는다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.say("루트");
     const also = await t.say("채널에도", { threadRootId: root.id, alsoInChannel: true });
     const plain = await t.say("스레드만", { threadRootId: root.id, alsoInChannel: false });
@@ -87,7 +87,7 @@ describe("attachWireFanout — message.created", () => {
   });
 
   it("message.created of a gather run reply carries runRoot.gather", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("@dev 맡긴 글");
     const wake = insertRun(t.db, {
       channelId: t.ids.channelId,
@@ -118,7 +118,7 @@ describe("attachWireFanout — message.created", () => {
   });
 
   it("하이드레이션이 던지면 원본 메시지로 낸다(+warn) — 채널 룸 구독자가 그 글을 잃지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     vi.mocked(withReactions).mockImplementationOnce(() => {
       throw new Error("db down");
     });
@@ -140,10 +140,10 @@ describe("attachWireFanout — message.created", () => {
 describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", () => {
   type Sent = { id: string; event: string; payload: unknown };
   /** 채널 룸의 소켓 — 이름이 aware 로 시작하면 소속 칸을 안다. queued 는 미전송 큐의 길이 */
-  function setupRoom(members: Record<string, { queued?: number }>) {
+  async function setupRoom(members: Record<string, { queued?: number }>) {
     const db = newTestDb();
     const bus = new ServerBus();
-    const ids = seedChannelWithAgent(db);
+    const ids = await seedChannelWithAgent(db);
     const sent: Sent[] = [];
     const room = channelRoom(ids.channelId);
     const socketOf = (id: string) => ({
@@ -190,7 +190,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
   }
 
   it("소속 붙은 이벤트는 아는 소켓에만, SUBAGENT_STARTED 는 모르는 소켓에 label 을 채워 보낸다", async () => {
-    const t = setupRoom({ aware: {}, old: {} });
+    const t = await setupRoom({ aware: {}, old: {} });
     const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
     await t.emit(inner);
     expect(t.sent).toEqual([{ id: "aware", event: "run.event", payload: { event: inner } }]);
@@ -207,7 +207,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
   });
 
   it("막힌 소켓 — 모르는 소켓은 소속 붙은 이벤트로 resync 하지 않고, 끝난 런의 늦은 활동은 저장된 상태로 resync 한다", async () => {
-    const t = setupRoom({ aware: { queued: 1 }, awareIdle: {}, old: { queued: 1 } });
+    const t = await setupRoom({ aware: { queued: 1 }, awareIdle: {}, old: { queued: 1 } });
     // run.state 를 본 적 없는(이미 끝나 잊은) 런
     const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
     await t.emit(inner);
@@ -222,7 +222,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
   });
 
   it("끝난 런의 resync 기록은 서브에이전트가 끝나면 지운다 — 다른 서브에이전트의 다음 활동은 다시 resync 한다", async () => {
-    const t = setupRoom({ aware: { queued: 1 } });
+    const t = await setupRoom({ aware: { queued: 1 } });
     const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
     await t.emit(inner);
     await t.emit({ ...t.base, seq: 2, type: "SUBAGENT_FINISHED" });
@@ -234,7 +234,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
 
 describe("attachWireFanout — me.notify", () => {
   it("me.notify reaches only that user's sockets", async () => {
-    const t = setup();
+    const t = await setup();
     const notification: PushPayload = {
       kind: "mention",
       channelId: t.ids.channelId,

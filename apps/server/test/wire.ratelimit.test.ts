@@ -172,7 +172,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
       for (let run = 0; run < 3; run++) expect(await replay()).not.toEqual(RATE_LIMITED);
     const sent = await socket.emitWithAck("message.send", {
       channelId: channel.id,
-      ...sendTarget(app.db, channel.id),
+      ...(await sendTarget(app.db, channel.id)),
       clientMsgId: "after-replay",
       bodyMd: "지나간다",
     });

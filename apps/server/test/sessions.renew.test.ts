@@ -18,9 +18,9 @@ import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
 async function setup() {
   const db = newTestDb();
-  const ids = seedChannelWithAgent(db);
+  const ids = await seedChannelWithAgent(db);
   const { session } = await ensureSession(db, new FakeAdapter(), {
-    conversationId: channelConversation(db, ids.channelId),
+    conversationId: await channelConversation(db, ids.channelId),
     agentId: ids.agentId,
   });
   return { db, ...ids, sessionId: session.id };
@@ -29,11 +29,11 @@ async function setup() {
 describe("renewSessionOnPromptChange — 지시 리비전", () => {
   it("새 세션 행은 에이전트의 지금 지시 리비전으로 시작한다", async () => {
     const db = newTestDb();
-    const ids = seedChannelWithAgent(db);
+    const ids = await seedChannelWithAgent(db);
     await updateAgent(db, ids.agentId, { basePrompt: "하나" });
     await updateAgent(db, ids.agentId, { basePrompt: "둘" });
     const { session } = await ensureSession(db, new FakeAdapter(), {
-      conversationId: channelConversation(db, ids.channelId),
+      conversationId: await channelConversation(db, ids.channelId),
       agentId: ids.agentId,
     });
     expect(session.instructionsRevisionAtStart).toBe(2);

@@ -83,7 +83,10 @@ export async function addChannelMemberAndNotify(
   await emitMembers(ctx, channelId);
   if (body.memberType === "agent") {
     // 그 채널의 세션에 초대했던 에이전트면 이제 채널 멤버다 — 초대 행을 지우고 그 대화마다 알린다(세션 에이전트 초대 스펙 I12)
-    for (const conversationId of deleteInvitesForChannelAgent(ctx.db, { channelId, agentId: body.memberId }))
+    for (const conversationId of await deleteInvitesForChannelAgent(ctx.db, {
+      channelId,
+      agentId: body.memberId,
+    }))
       await emitInvited(ctx, { channelId, conversationId });
     for (const gatewayId of channelGatewayIds(ctx.db, channelId))
       if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);

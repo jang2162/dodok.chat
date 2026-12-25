@@ -46,8 +46,12 @@ export function rowToConversation(row: ConversationRow): Conversation {
 }
 
 /** 다른 워크스페이스·없는 대화면 undefined */
-export function getConversation(db: DbOrTx, id: string, workspaceId?: string): Conversation | undefined {
-  const row = db
+export async function getConversation(
+  db: DbOrTx,
+  id: string,
+  workspaceId?: string,
+): Promise<Conversation | undefined> {
+  const row = await db
     .select({ conversation: conversations })
     .from(conversations)
     .innerJoin(channels, eq(channels.id, conversations.channelId))
@@ -62,13 +66,13 @@ export function getConversation(db: DbOrTx, id: string, workspaceId?: string): C
 }
 
 /** getConversation + 접근 판정 — 그 사람이 읽을 수 없는 채널(남의 DM)의 대화도 없는 대화와 같다(auth/channel-access.ts) */
-export function getReadableConversation(
+export async function getReadableConversation(
   db: DbOrTx,
   id: string,
   workspaceId: string,
   reader: ChannelReader,
-): Conversation | undefined {
-  const row = db
+): Promise<Conversation | undefined> {
+  const row = await db
     .select({ conversation: conversations })
     .from(conversations)
     .innerJoin(channels, eq(channels.id, conversations.channelId))
@@ -82,23 +86,25 @@ export function getReadableConversation(
  * 판정 PS3, 스펙 4.2). 최상위 세션만 — 서브세션은 맡은 일만 다루는 자리라 채널 알림이 들어가지 않는다(서브세션 스펙 「목표」). 열린
  * 대화가 없으면 undefined — 부르는 쪽은 남기지 않는다
  */
-export function latestOpenConversation(db: DbOrTx, channelId: string): string | undefined {
-  return db
-    .select({ id: conversations.id })
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.channelId, channelId),
-        isNull(conversations.closedAt),
-        isNull(conversations.parentConversationId),
-      ),
-    )
-    .orderBy(
-      desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`),
-      desc(conversations.id),
-    )
-    .limit(1)
-    .get()?.id;
+export async function latestOpenConversation(db: DbOrTx, channelId: string): Promise<string | undefined> {
+  return (
+    await db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.channelId, channelId),
+          isNull(conversations.closedAt),
+          isNull(conversations.parentConversationId),
+        ),
+      )
+      .orderBy(
+        desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`),
+        desc(conversations.id),
+      )
+      .limit(1)
+      .get()
+  )?.id;
 }
 
 /**
@@ -106,12 +112,13 @@ export function latestOpenConversation(db: DbOrTx, channelId: string): string | 
  * 닫기·다시 열기·런 한도 같은 서버 알림이 활동 시각을 올리면 닫은 세션이 목록 맨 위로 오고 다시 연 옛 세션이 latestOpenConversation
  * 1순위가 된다. 목록 순서와 다리는 사람·에이전트의 대화를 따른다
  */
-export function touchConversation(
+export async function touchConversation(
   tx: DbOrTx,
   conversationId: string,
   message: { seq: number; createdAt: Date; kind: string },
-): void {
-  tx.update(conversations)
+): Promise<void> {
+  await tx
+    .update(conversations)
     .set(
       message.kind === "system"
         ? { lastSeq: message.seq }
@@ -130,8 +137,8 @@ export type NewConversationRow = {
 };
 
 /** 대화 한 행을 만든다 — 권한은 부르는 쪽이 본다(conversations/service.ts resolveSendConversation) */
-export function createConversation(tx: DbOrTx, input: NewConversationRow): Conversation {
-  const row = tx
+export async function createConversation(tx: DbOrTx, input: NewConversationRow): Promise<Conversation> {
+  const row = await tx
     .insert(conversations)
     .values({
       id: uuidv7(),
@@ -148,8 +155,8 @@ export function createConversation(tx: DbOrTx, input: NewConversationRow): Conve
 }
 
 /** 닫힌 대화인가 — 늦은 정본·디스패치처럼 던지지 않고 가르는 자리가 쓴다. 없는 대화는 false */
-export function isConversationClosed(db: DbOrTx, conversationId: string): boolean {
-  const row = db
+export async function isConversationClosed(db: DbOrTx, conversationId: string): Promise<boolean> {
+  const row = await db
     .select({ closedAt: conversations.closedAt })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
@@ -162,12 +169,12 @@ export function isConversationClosed(db: DbOrTx, conversationId: string): boolea
  * CONVERSATION_CLOSED(이 순서 — 채널 세션 계획 Global Constraints). 사람 보내기·카드 상호작용·리액션·첨부 묶기가 이 한 함수를 지난다.
  * 에이전트 정본·시스템 메시지는 닫힌 대화에도 저장되므로 부르지 않는다
  */
-export function assertConversationWritable(
+export async function assertConversationWritable(
   db: DbOrTx,
   conversationId: string,
   workspaceId?: string,
-): Conversation {
-  const conversation = getConversation(db, conversationId, workspaceId);
+): Promise<Conversation> {
+  const conversation = await getConversation(db, conversationId, workspaceId);
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
   assertChannelWritable(db, conversation.channelId, workspaceId);
   if (conversation.closedAt !== undefined) throw apiError("CONVERSATION_CLOSED", "닫힌 세션입니다");

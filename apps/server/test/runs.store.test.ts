@@ -25,10 +25,10 @@ import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
 import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
-  const ids = seedChannelWithAgent(db);
+  const ids = await seedChannelWithAgent(db);
   const sessionKey = `agent:dev:dodok:channel:${ids.conversationId}`;
   const newRun = (over: Partial<Parameters<typeof insertRun>[1]> = {}) =>
     insertRun(db, {
@@ -46,8 +46,8 @@ function setup() {
 }
 
 describe("runs store", () => {
-  it("openSubagents 는 시작했고 끝나지 않은 것만, countSubagentEvents 는 그 서브에이전트의 이벤트를 모두 센다", () => {
-    const { db, newRun } = setup();
+  it("openSubagents 는 시작했고 끝나지 않은 것만, countSubagentEvents 는 그 서브에이전트의 이벤트를 모두 센다", async () => {
+    const { db, newRun } = await setup();
     const run = newRun();
     const other = newRun();
     const [a, b, c] = [uuid(), uuid(), uuid()];
@@ -69,7 +69,7 @@ describe("runs store", () => {
   });
 
   it("listRunEvents 는 attributed 를 줄 때만 소속 붙은 이벤트를 싣고, 아니면 SUBAGENT_STARTED 에 label 을 채운다", async () => {
-    const { db, bus, newRun, conversationId, agentId } = setup();
+    const { db, bus, newRun, conversationId, agentId } = await setup();
     const run = newRun();
     const runId = run.id;
     const sub = uuid();
@@ -115,8 +115,8 @@ describe("runs store", () => {
     }
   });
 
-  it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", () => {
-    const { db, newRun } = setup();
+  it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", async () => {
+    const { db, newRun } = await setup();
     const at = (min: number) => new Date(Date.UTC(2026, 8, 15, 1, min));
     const make = (over: {
       connectionId?: string;
@@ -155,8 +155,8 @@ describe("runs store", () => {
     expect(found.map((r) => [r.run.id, r.open.size])).toEqual([[hit, 1]]);
   });
 
-  it("스레드 런은 thread_root_id 를 저장하고 Run·RunState 가 싣는다", () => {
-    const { newRun, db } = setup();
+  it("스레드 런은 thread_root_id 를 저장하고 Run·RunState 가 싣는다", async () => {
+    const { newRun, db } = await setup();
     const threadRootId = uuid();
     const run = newRun({ threadRootId });
     expect(run.threadRootId).toBe(threadRootId);
@@ -165,22 +165,22 @@ describe("runs store", () => {
     expect(newRun()).not.toHaveProperty("threadRootId", expect.anything());
   });
 
-  it("toRunState 는 추가 응답 런의 backgroundOriginRunId 를 싣는다(백그라운드 작업 스펙 5.7)", () => {
-    const { newRun } = setup();
+  it("toRunState 는 추가 응답 런의 backgroundOriginRunId 를 싣는다(백그라운드 작업 스펙 5.7)", async () => {
+    const { newRun } = await setup();
     const origin = newRun();
     const followup = newRun({ triggerKind: "background", backgroundOriginRunId: origin.id });
     expect(toRunState(followup).backgroundOriginRunId).toBe(origin.id);
     expect(toRunState(origin)).not.toHaveProperty("backgroundOriginRunId");
   });
 
-  it("insertRun 은 queued 행을 만들고 getRun·updateRun 이 Run 도메인으로 돌려준다", () => {
-    const { db, newRun, channelId, agentId, sessionKey } = setup();
+  it("insertRun 은 queued 행을 만들고 getRun·updateRun 이 Run 도메인으로 돌려준다", async () => {
+    const { db, newRun, channelId, agentId, sessionKey } = await setup();
     const triggerInteractionId = uuid();
     const run = newRun({ triggerKind: "interaction", triggerInteractionId, relayHash: "h1" });
     expect(run).toEqual({
       id: run.id,
       channelId,
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       triggerKind: "interaction",
       triggerInteractionId,
@@ -213,8 +213,8 @@ describe("runs store", () => {
     expect(() => updateRun(db, uuid(), { status: "done" })).toThrow();
   });
 
-  it("appendRunEvent 는 런별로 seq 를 1부터 매기고 listRunEvents 는 afterSeq 초과를 순서대로 준다", () => {
-    const { db, newRun } = setup();
+  it("appendRunEvent 는 런별로 seq 를 1부터 매기고 listRunEvents 는 afterSeq 초과를 순서대로 준다", async () => {
+    const { db, newRun } = await setup();
     const a = newRun();
     const b = newRun();
     const ts = new Date("2026-09-15T01:00:00.000Z");
@@ -238,11 +238,11 @@ describe("runs store", () => {
     expect(() =>
       appendRunEvent(db, a.id, { type: "TEXT_MESSAGE_CONTENT", runId: a.id, messageId: "m", delta: "" }, ts),
     ).toThrow();
-    expect(db.select().from(runEvents).all()).toHaveLength(4);
+    expect(await db.select().from(runEvents).all()).toHaveLength(4);
   });
 
-  it("findOpenRunBySession 은 그 연결·세션의 가장 오래된 미종료 런, listOpenRuns 는 미종료 전부", () => {
-    const { db, newRun, sessionKey } = setup();
+  it("findOpenRunBySession 은 그 연결·세션의 가장 오래된 미종료 런, listOpenRuns 는 미종료 전부", async () => {
+    const { db, newRun, sessionKey } = await setup();
     const t = (s: number) => new Date(Date.UTC(2026, 8, 15, 0, 0, s));
     const done = newRun({ createdAt: t(1), connectionId: "g1" });
     updateRun(db, done.id, { status: "done" });
@@ -261,9 +261,9 @@ describe("runs store", () => {
   });
 
   it("findRunByTriggerMessage 는 트리거 메시지(와 에이전트)로 가장 최근 런을 찾는다", async () => {
-    const { db, bus, newRun, channelId, userId, agentId } = setup();
+    const { db, bus, newRun, channelId, userId, agentId } = await setup();
     const m = await createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "@dev hi",
       clientMsgId: "c1",
@@ -277,15 +277,15 @@ describe("runs store", () => {
     expect(findRunByTriggerMessage(db, uuid())).toBeUndefined();
   });
 
-  it("countRunsToday 는 서버 로컬 자정 이후 그 채널 런 수, chainHashes 는 루트 체인의 relayHash 집합", () => {
-    const { db, newRun, channelId } = setup();
+  it("countRunsToday 는 서버 로컬 자정 이후 그 채널 런 수, chainHashes 는 루트 체인의 relayHash 집합", async () => {
+    const { db, newRun, channelId } = await setup();
     const now = new Date(2026, 8, 15, 12, 0, 0);
     const midnight = new Date(2026, 8, 15, 0, 0, 0);
     newRun({ createdAt: new Date(midnight.getTime() - 1) });
     newRun({ createdAt: midnight });
     newRun({ createdAt: now });
     expect(countRunsToday(db, channelId, now)).toBe(2);
-    const other = seedChannelWithAgent(db);
+    const other = await seedChannelWithAgent(db);
     expect(countRunsToday(db, other.channelId, now)).toBe(0);
 
     const root = uuid();
@@ -298,23 +298,23 @@ describe("runs store", () => {
   });
 
   it("listRunMessageIds 는 그 런이 만든 메시지 id 를 seq 순으로", async () => {
-    const { db, bus, newRun, channelId, agentId } = setup();
+    const { db, bus, newRun, channelId, agentId } = await setup();
     const run = newRun();
     const m1 = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       runId: run.id,
       externalId: "o1",
       bodyMd: "a",
     });
     await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       externalId: "o2",
       bodyMd: "b",
     });
     const m3 = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       runId: run.id,
       externalId: "o3",

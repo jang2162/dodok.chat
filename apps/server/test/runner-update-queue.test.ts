@@ -11,9 +11,9 @@ import { insertRun, updateRun } from "../src/modules/runs/store";
 import { newTestDb } from "./helpers/db";
 import { insertRunnerToken, seedChannelWithAgent } from "./helpers/seed";
 
-function setup() {
+async function setup() {
   const db = newTestDb();
-  const seed = seedChannelWithAgent(db, { gatewayId: null });
+  const seed = await seedChannelWithAgent(db, { gatewayId: null });
   const tokenId = insertRunnerToken(db, seed.workspaceId);
   const otherToken = insertRunnerToken(db, seed.workspaceId, "other");
   const started: Array<{ tokenId: string; userId: string | null }> = [];
@@ -76,7 +76,7 @@ function setup() {
 
 describe("업데이트 대기(T16)", () => {
   it("런이 남아 있으면 나가지 않고, 마지막 런이 끝나면 한 번 — 다른 러너의 런은 세지 않는다", async () => {
-    const h = setup();
+    const h = await setup();
     const a = h.openRun();
     const b = h.openRun();
     const elsewhere = h.openRun(h.otherToken);
@@ -102,14 +102,14 @@ describe("업데이트 대기(T16)", () => {
   });
 
   it("열린 런이 없으면 둔 곧바로 나간다", async () => {
-    const h = setup();
+    const h = await setup();
     await h.queue.enqueue(h.tokenId, null);
     await h.flush();
     expect(h.started).toEqual([{ tokenId: h.tokenId, userId: null }]);
   });
 
   it("서버 재시작(같은 DB) 뒤에도 남는다 — 새 대기열이 러너가 붙을 때 판정해 보낸다", async () => {
-    const h = setup();
+    const h = await setup();
     const run = h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     await h.flush();
@@ -126,7 +126,7 @@ describe("업데이트 대기(T16)", () => {
   });
 
   it("러너가 끊긴 사이 런이 끝났으면 나가지 않고, 다시 붙을 때 나간다", async () => {
-    const h = setup();
+    const h = await setup();
     const run = h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     h.setConnected(false);
@@ -141,7 +141,7 @@ describe("업데이트 대기(T16)", () => {
   });
 
   it("취소하면 나가지 않는다 — 없는 대기의 취소는 false", async () => {
-    const h = setup();
+    const h = await setup();
     const run = h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     expect(await h.queue.cancel(h.tokenId)).toBe(true);
@@ -154,7 +154,7 @@ describe("업데이트 대기(T16)", () => {
   });
 
   it("닫은 뒤(앱 종료)에는 미룬 판정을 돌리지 않는다 — DB 를 닫은 뒤 쿼리가 나가지 않게", async () => {
-    const h = setup();
+    const h = await setup();
     const warned: string[] = [];
     const deferred: Array<() => void> = [];
     const queue = createRunnerUpdateQueue({
@@ -177,7 +177,7 @@ describe("업데이트 대기(T16)", () => {
   });
 
   it("두 번 둬도 시각은 처음 것, 보내기가 실패해도 다시 대기하지 않는다", async () => {
-    const h = setup();
+    const h = await setup();
     h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     const first = h.queue.view(h.tokenId);

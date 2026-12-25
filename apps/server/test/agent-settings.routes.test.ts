@@ -114,7 +114,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       runnerTokenId,
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const conversationId = seedConversation(app.db, channel.id);
+    const conversationId = await seedConversation(app.db, channel.id);
     return { channel, agent, conversationId };
   };
   const patch = (token: string, conversationId: string, agentId: string, body: object) =>
@@ -244,7 +244,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         ownerId: mia.id,
         agentId: agent.id,
       });
-      const conversationId = seedConversation(app.db, dm.id, { createdBy: mia.id });
+      const conversationId = await seedConversation(app.db, dm.id, { createdBy: mia.id });
       for (const token of [noah.token, owner]) {
         expect(
           (await call(token, "GET", `/api/v1/conversations/${conversationId}/agent-settings`)).statusCode,
@@ -318,7 +318,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     const invitedSetup = async () => {
       const base = await setup();
       const guest = (await setup()).agent;
-      const sessionB = seedConversation(app.db, base.channel.id);
+      const sessionB = await seedConversation(app.db, base.channel.id);
       const invited = await app.fastify.inject({
         method: "POST",
         url: `/api/v1/conversations/${base.conversationId}/agents`,

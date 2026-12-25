@@ -73,7 +73,7 @@ describe("canReadChannel", () => {
 
   it("direct 는 사람 참여자만 — 참여하지 않은 owner·참여 에이전트의 id·빈 id 는 못 읽고, 모르는 kind 는 누구도 못 읽는다", async () => {
     const tdb = newTestDb();
-    const s = seedChannelWithAgent(tdb);
+    const s = await seedChannelWithAgent(tdb);
     const mia = addUser(tdb, s.workspaceId, "mia");
     const jun = addUser(tdb, s.workspaceId, "jun");
     const group = await createDirectChannelForTest(tdb, {
@@ -106,7 +106,7 @@ describe("canReadChannel", () => {
 describe("readableChannelSql", () => {
   it("주인 A·B 의 DM 과 일반 채널 하나 중 A 에게는 채널과 A 의 DM 만", async () => {
     const db = newTestDb();
-    const s = seedChannelWithAgent(db);
+    const s = await seedChannelWithAgent(db);
     const other = addUser(db, s.workspaceId, "mia");
     const dmA = await createDmChannelForTest(db, {
       workspaceId: s.workspaceId,
@@ -133,7 +133,7 @@ describe("readableChannelSql", () => {
 
   it("채널·mia 의 DM·(mia, jun) direct·(jun, kai) direct·모르는 kind 가운데 mia 에게는 채널 + DM + 첫 direct 만", async () => {
     const db = newTestDb();
-    const s = seedChannelWithAgent(db);
+    const s = await seedChannelWithAgent(db);
     const mia = addUser(db, s.workspaceId, "mia");
     const jun = addUser(db, s.workspaceId, "jun");
     const kai = addUser(db, s.workspaceId, "kai");
@@ -174,7 +174,7 @@ describe("readableChannelSql", () => {
 describe("readableChannelSqlFor — 제어 도구 주체의 읽기 범위(사람 간 DM 스펙 4.4)", () => {
   it("direct 런의 에이전트는 일반 채널 + 그 direct 하나(시킨 사람이 참여자일 때), 바깥 MCP 는 참여한 direct 전부", async () => {
     const db = newTestDb();
-    const s = seedChannelWithAgent(db);
+    const s = await seedChannelWithAgent(db);
     const mia = addUser(db, s.workspaceId, "mia");
     const jun = addUser(db, s.workspaceId, "jun");
     const kai = addUser(db, s.workspaceId, "kai");
@@ -194,8 +194,8 @@ describe("readableChannelSqlFor — 제어 도구 주체의 읽기 범위(사람
       createdBy: mia,
       userIds: [kai],
     });
-    const runIn = (channelId: string, requestedBy: string | null) => {
-      const conversationId = seedConversation(db, channelId);
+    const runIn = async (channelId: string, requestedBy: string | null) => {
+      const conversationId = await seedConversation(db, channelId);
       return insertRun(db, {
         channelId,
         conversationId,
@@ -217,13 +217,15 @@ describe("readableChannelSqlFor — 제어 도구 주체의 읽기 범위(사람
         .all()
         .map((r) => r.id)
         .sort();
-    const groupRun = runIn(group.id, mia);
+    const groupRun = await runIn(group.id, mia);
     expect(visible({ userId: mia, via: "agent", runId: groupRun })).toEqual([s.channelId, group.id].sort());
     // 시킨 사람이 그 direct 의 참여자가 아니거나 없으면 일반 채널만
     expect(visible({ userId: kai, via: "agent", runId: groupRun })).toEqual([s.channelId]);
     expect(visible({ userId: null, via: "agent", runId: groupRun })).toEqual([s.channelId]);
     // 일반 채널 런의 에이전트 — direct 없음(시킨 사람이 참여한 direct·DM 도)
-    expect(visible({ userId: mia, via: "agent", runId: runIn(s.channelId, mia) })).toEqual([s.channelId]);
+    expect(visible({ userId: mia, via: "agent", runId: await runIn(s.channelId, mia) })).toEqual([
+      s.channelId,
+    ]);
     // 런 없는 에이전트 주체 — 일반 채널만
     expect(visible({ userId: mia, via: "agent" })).toEqual([s.channelId]);
     // 바깥 MCP(개인 토큰) — 사람과 같다: 일반 채널 + 내 DM + 내가 참여한 direct 전부

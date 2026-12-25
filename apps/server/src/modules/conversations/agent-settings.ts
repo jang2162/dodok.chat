@@ -33,8 +33,8 @@ export type EffectiveSettings = {
 const NO_SETTINGS: EffectiveSettings = { model: null, effort: null, permissionMode: null };
 
 /** 그 에이전트의 「새 세션 시작값」 — 에이전트가 없으면 모두 기본 */
-export function sessionDefaultsOf(db: DbOrTx, agentId: string): EffectiveSettings {
-  const row = db
+export async function sessionDefaultsOf(db: DbOrTx, agentId: string): Promise<EffectiveSettings> {
+  const row = await db
     .select({
       model: agents.sessionDefaultModel,
       effort: agents.sessionDefaultEffort,
@@ -46,10 +46,10 @@ export function sessionDefaultsOf(db: DbOrTx, agentId: string): EffectiveSetting
   return row ?? { ...NO_SETTINGS };
 }
 
-export function getSettingsRow(
+export async function getSettingsRow(
   db: DbOrTx,
   key: { conversationId: string; agentId: string },
-): ConversationAgentSettingsRow | undefined {
+): Promise<ConversationAgentSettingsRow | undefined> {
   return db
     .select()
     .from(conversationAgentSettings)
@@ -63,11 +63,11 @@ export function getSettingsRow(
 }
 
 /** 그 대화에서 그 에이전트가 도는 값 — 행이 있으면 그 값, 없으면 에이전트 시작값 */
-export function getEffectiveSettings(
+export async function getEffectiveSettings(
   db: DbOrTx,
   key: { conversationId: string; agentId: string },
-): EffectiveSettings {
-  const row = getSettingsRow(db, key);
+): Promise<EffectiveSettings> {
+  const row = await getSettingsRow(db, key);
   if (!row) return sessionDefaultsOf(db, key.agentId);
   return { model: row.model, effort: row.effort, permissionMode: row.permissionMode };
 }
@@ -75,11 +75,11 @@ export function getEffectiveSettings(
 /**
  * 보낸 필드만 바꾼다. 행이 없으면 시작값에서 출발한 행을 만든다 — 한 필드만 바꿔도 나머지가 「기본」으로 떨어지지 않게
  */
-export function upsertSettings(
+export async function upsertSettings(
   db: DbOrTx,
   input: { conversationId: string; agentId: string; patch: AgentSettingsPatch; userId: string | null },
-): ConversationAgentSettingsRow {
-  const base = getEffectiveSettings(db, input);
+): Promise<ConversationAgentSettingsRow> {
+  const base = await getEffectiveSettings(db, input);
   const next: EffectiveSettings = {
     model: input.patch.model === undefined ? base.model : input.patch.model,
     effort: input.patch.effort === undefined ? base.effort : input.patch.effort,
@@ -102,19 +102,19 @@ export function upsertSettings(
  * 상태 줄에 오르는 에이전트(S13) — 그 채널의 러너 에이전트 멤버(DM 이면 그 DM 의 에이전트도 멤버다). 보관한 에이전트는 빠진다.
  * conversationId 를 주면 그 대화에 초대한 러너 에이전트도 뒤에 든다(세션 에이전트 초대 스펙 5.2) — 새 세션 창(대화 없음)은 주지 않는다
  */
-export function settingsAgentsOf(
+export async function settingsAgentsOf(
   db: DbOrTx,
   channelId: string,
   conversationId?: string,
-): Array<{ id: string; runnerTokenId: string | null; program: RunnerProgram | null }> {
+): Promise<Array<{ id: string; runnerTokenId: string | null; program: RunnerProgram | null }>> {
   const ids =
     conversationId === undefined
       ? listMembers(db, channelId)
           .filter((m) => m.memberType === "agent")
           .map((m) => m.memberId)
-      : sessionAgentIds(db, { channelId, conversationId });
+      : await sessionAgentIds(db, { channelId, conversationId });
   if (ids.length === 0) return [];
-  const rows = db
+  const rows = await db
     .select({ id: agents.id, runnerTokenId: agents.runnerTokenId, program: agents.program })
     .from(agents)
     .where(and(inArray(agents.id, ids), eq(agents.provider, "runner")))
@@ -162,8 +162,8 @@ type SessionKey = { conversationId: string; agentId: string; threadRootId?: stri
  * 안에서. 「실렸다」는 contextTokens·contextWindow 가 둘 다 있거나 세부(contextBreakdown)가 있는 것. 퍼센트와 세부는 이 한 런에서
  * 나온다 — 게이지와 팝오버가 같은 런을 말하게(작성기 칩 스펙 2장)
  */
-function lastContextRun(db: DbOrTx, key: SessionKey): RunUsage | null {
-  const rows = db
+async function lastContextRun(db: DbOrTx, key: SessionKey): Promise<RunUsage | null> {
+  const rows = await db
     .select({ usage: runs.usage })
     .from(runs)
     .where(
@@ -189,16 +189,16 @@ function lastContextRun(db: DbOrTx, key: SessionKey): RunUsage | null {
  * 마지막 실행 컨텍스트 사용률 — 그 런에 세부가 있으면 세부의 percentage(창 초과는 100 으로 자른다 — C8), 없으면(옛 러너·세부 받기
  * 실패) round(contextTokens / contextWindow × 100). 없으면 null
  */
-export function contextPercentOf(db: DbOrTx, key: SessionKey): number | null {
-  return percentOf(lastContextRun(db, key));
+export async function contextPercentOf(db: DbOrTx, key: SessionKey): Promise<number | null> {
+  return percentOf(await lastContextRun(db, key));
 }
 
 /**
  * 마지막 실행의 컨텍스트 세부 — contextPercentOf 와 같은 런. 그 런이 세부를 싣지 않았으면(옛 러너) 그 런의 contextTokens·contextWindow
  * 로 항목 없는 세부를 채운다 — 팝오버가 `사용/창` 한 줄을 보인다(작성기 칩 스펙 C4). 둘 다 없으면 null
  */
-export function contextOf(db: DbOrTx, key: SessionKey): RunnerContextBreakdown | null {
-  return contextOfUsage(lastContextRun(db, key));
+export async function contextOf(db: DbOrTx, key: SessionKey): Promise<RunnerContextBreakdown | null> {
+  return contextOfUsage(await lastContextRun(db, key));
 }
 
 function contextOfUsage(usage: RunUsage | null): RunnerContextBreakdown | null {
@@ -228,20 +228,20 @@ function percentOf(usage: RunUsage | null): number | null {
   return clampPercent((tokens / window) * 100);
 }
 
-export function toConversationAgentSettings(
+export async function toConversationAgentSettings(
   db: DbOrTx,
   key: { conversationId: string; agentId: string; threadRootId?: string },
   runners: SessionSettingsRunners | null,
-): ConversationAgentSettings {
-  const last = lastContextRun(db, key);
-  const agent = db
+): Promise<ConversationAgentSettings> {
+  const last = await lastContextRun(db, key);
+  const agent = await db
     .select({ runnerTokenId: agents.runnerTokenId, program: agents.program })
     .from(agents)
     .where(eq(agents.id, key.agentId))
     .get();
   return {
     agentId: key.agentId,
-    ...getEffectiveSettings(db, key),
+    ...(await getEffectiveSettings(db, key)),
     contextPercent: percentOf(last),
     ceiling: agent ? runnerPermissionCeiling(runners, agent) : null,
     context: contextOfUsage(last),
@@ -253,7 +253,7 @@ export function toConversationAgentSettings(
  * 그 대화의 그 에이전트 설정을 바꿀 수 있는가(S2·5.3) — 상태 줄에 오르는 에이전트가 아니면(OpenClaw·채널 밖) 404, 그 밖은
  * authorizeSessionSettings. 채널을 읽을 수 있는지는 호출자가 먼저 본다
  */
-export function assertSettingsWritable(
+export async function assertSettingsWritable(
   db: DbOrTx,
   input: {
     workspaceId: string;
@@ -266,8 +266,8 @@ export function assertSettingsWritable(
     runners: SessionSettingsRunners | null;
   },
   notFound: () => Error,
-): void {
-  const agent = settingsAgentsOf(db, input.channelId, input.conversationId).find(
+): Promise<void> {
+  const agent = (await settingsAgentsOf(db, input.channelId, input.conversationId)).find(
     (a) => a.id === input.agentId,
   );
   if (!agent) throw notFound();

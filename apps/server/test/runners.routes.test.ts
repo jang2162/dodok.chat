@@ -361,14 +361,14 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
       });
       channelId = res.json().channel.id;
     });
-    const upload = (token: string, path = RUNNER_ATTACHMENTS_PATH) =>
+    const upload = async (token: string, path = RUNNER_ATTACHMENTS_PATH) =>
       app.fastify.inject({
         method: "POST",
         url: path,
         headers: {
           authorization: `Bearer ${token}`,
           "content-type": "image/png",
-          [BRIDGE_ATTACHMENT_HEADERS.conversationId]: channelConversation(app.db, channelId),
+          [BRIDGE_ATTACHMENT_HEADERS.conversationId]: await channelConversation(app.db, channelId),
           [BRIDGE_ATTACHMENT_HEADERS.fileName]: encodeURIComponent("shot.png"),
         },
         payload: Buffer.from(makePng(4, 4)),
@@ -416,7 +416,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
       });
       const attachment = Attachment.parse(human.json());
       const message = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, secretId),
+        conversationId: await channelConversation(app.db, secretId),
         authorId: app.ownerUserId,
         bodyMd: "비밀",
         clientMsgId: "runner-scope-human",
@@ -443,7 +443,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
       expect((await download(other.token, own.id)).statusCode).toBe(404);
 
       const message = await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channelId),
+        conversationId: await channelConversation(app.db, channelId),
         authorId: app.ownerUserId,
         bodyMd: "묶음",
         clientMsgId: "runner-scope-mine",
@@ -458,7 +458,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
         headers: {
           authorization: `Bearer ${await bridgeTokenOf(app)}`,
           "content-type": "image/png",
-          [BRIDGE_ATTACHMENT_HEADERS.conversationId]: channelConversation(app.db, channelId),
+          [BRIDGE_ATTACHMENT_HEADERS.conversationId]: await channelConversation(app.db, channelId),
         },
         payload: Buffer.from(makePng(5, 5)),
       });

@@ -61,7 +61,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       const { id } = parseParams(ConversationParams, request.params);
       const { around, ...query } = parseQuery(HistoryQuery, request.query);
       const user = sessionUser(request);
-      const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+      const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       return listMessages(ctx.db, conversation.channelId, {
         ...query,
@@ -80,9 +80,9 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       const { id, rootId } = parseParams(ThreadParams, request.params);
       const { around, ...query } = parseQuery(HistoryQuery, request.query);
       const user = sessionUser(request);
-      const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+      const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      const root = getThreadRoot(ctx.db, conversation.channelId, rootId);
+      const root = await getThreadRoot(ctx.db, conversation.channelId, rootId);
       if (!root || root.conversationId !== conversation.id) throw apiError("NOT_FOUND", "thread not found");
       const page = await listMessages(ctx.db, conversation.channelId, {
         ...query,
@@ -103,7 +103,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);
       const user = sessionUser(request);
-      const found = getReadableMessage(ctx.db, id, user.workspaceId, user.id);
+      const found = await getReadableMessage(ctx.db, id, user.workspaceId, user.id);
       if (!found) throw apiError("NOT_FOUND", "message not found");
       return { ...found, message: (await hydrateForClient(ctx.db, [found.message]))[0] };
     }),
@@ -120,7 +120,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       const { id } = parseParams(MessageParams, request.params);
       const { bodyMd } = parseBody(EditMessageBody, request.body);
       const user = sessionUser(request);
-      if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
+      if (!(await getReadableMessage(ctx.db, id, user.workspaceId, user.id)))
         throw apiError("NOT_FOUND", "message not found");
       return { message: await editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
     }),
@@ -136,7 +136,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);
       const user = sessionUser(request);
-      if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
+      if (!(await getReadableMessage(ctx.db, id, user.workspaceId, user.id)))
         throw apiError("NOT_FOUND", "message not found");
       const message = await deleteMessage(
         ctx.db,

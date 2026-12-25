@@ -174,7 +174,7 @@ describe("세션 REST·wire", () => {
       createdBy: stranger.userId,
       name: "f",
     });
-    const foreignConversation = seedConversation(app.db, foreign.id);
+    const foreignConversation = await seedConversation(app.db, foreign.id);
     expect(
       (await call(owner, "PATCH", `/api/v1/conversations/${foreignConversation}`, { closed: true }))
         .statusCode,

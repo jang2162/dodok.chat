@@ -169,7 +169,7 @@ describe("런 관문·다시 실행", () => {
 
     expect(await pressRetry(log.socket, notice)).toMatchObject({ ok: false, error: { code: "RUN_LIMIT" } });
     expect(interactionsOf(notice.id)).toEqual([]);
-    expect(getMessage(live.app.db, notice.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(live.app.db, notice.id))?.componentState?.consumed).toEqual([]);
     expect(childrenOf(runId)).toEqual([]);
     const limitNotice = await log.until(
       () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
@@ -194,7 +194,7 @@ describe("런 관문·다시 실행", () => {
     live.app.db.update(runs).set({ status: "done" }).where(eq(runs.id, runId)).run();
 
     expect(await pressRetry(log.socket, notice)).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
-    expect(getMessage(live.app.db, notice.id)?.componentState?.consumed).toEqual([]);
+    expect((await getMessage(live.app.db, notice.id))?.componentState?.consumed).toEqual([]);
     expect(childrenOf(runId)).toEqual([]);
   });
 

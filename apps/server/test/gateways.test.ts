@@ -977,7 +977,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
           headers: t.owner,
         });
       expect((await preview()).json()).toEqual({ activeRuns: 0 });
-      const seeded = seedChannelWithAgent(t.app.db, { agentHandle: "upd" });
+      const seeded = await seedChannelWithAgent(t.app.db, { agentHandle: "upd" });
       const runOf = () =>
         insertRun(t.app.db, {
           channelId: seeded.channelId,

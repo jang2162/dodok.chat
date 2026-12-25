@@ -182,7 +182,7 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     let n = 0;
     const say = async (bodyMd: string) => {
       const message = await createUserMessage(s.app.db, s.app.bus, {
-        conversationId: channelConversation(s.app.db, channel.id),
+        conversationId: await channelConversation(s.app.db, channel.id),
         authorId: s.app.ownerUserId,
         bodyMd,
         clientMsgId: `move-${++n}`,
@@ -210,7 +210,7 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     await vi.waitFor(() => expect(runs()[0]?.status).toBe("error"));
     const failed = runs()[0];
     expect(failed?.error?.code).toBe("ADAPTER_UNAVAILABLE");
-    const [card] = runErrorMessages(app.db, channel.id, failed?.id ?? "");
+    const [card] = await runErrorMessages(app.db, channel.id, failed?.id ?? "");
     expect(card).toBeDefined();
 
     const moved = await move(HOME_ID);

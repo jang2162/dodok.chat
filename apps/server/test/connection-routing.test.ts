@@ -74,7 +74,7 @@ async function setup() {
   let n = 0;
   const say = async (): Promise<Message> =>
     createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channel.id),
+      conversationId: await channelConversation(db, channel.id),
       authorId: userId,
       bodyMd: "안녕",
       clientMsgId: `c${++n}`,
@@ -85,7 +85,7 @@ async function setup() {
       {
         agentId,
         channelId: channel.id,
-        conversationId: channelConversation(db, channel.id),
+        conversationId: await channelConversation(db, channel.id),
         triggerKind: "mention",
         rootMessageId: message.id,
         relayDepth: 0,
@@ -95,10 +95,10 @@ async function setup() {
   };
   const connectionOf = (runId: string) =>
     db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, runId)).get()?.c;
-  const sessionKey = `agent:main:dodok:channel:${channelConversation(db, channel.id)}`;
-  const outbound = (over: Partial<OutboundMessage> = {}): OutboundMessage => ({
+  const sessionKey = `agent:main:dodok:channel:${await channelConversation(db, channel.id)}`;
+  const outbound = async (over: Partial<OutboundMessage> = {}): Promise<OutboundMessage> => ({
     outboundId: `out-${++n}`,
-    conversationId: channelConversation(db, channel.id),
+    conversationId: await channelConversation(db, channel.id),
     agentId: "main",
     sessionKey,
     text: "답입니다",
@@ -106,12 +106,12 @@ async function setup() {
     ts: new Date().toISOString(),
     ...over,
   });
-  const approval = (over: Partial<ProviderApproval> = {}): ProviderApproval => ({
+  const approval = async (over: Partial<ProviderApproval> = {}): Promise<ProviderApproval> => ({
     providerApprovalId: "plugin:same",
     kind: "plugin",
     sessionKey,
     providerAgentId: "main",
-    conversationId: channelConversation(db, channel.id),
+    conversationId: await channelConversation(db, channel.id),
     title: "Write 실행",
     severity: "warning",
     allowedDecisions: ["allow-once", "deny"],
@@ -141,7 +141,7 @@ async function setup() {
     claude,
     services,
     channelId: channel.id,
-    conversationId: channelConversation(db, channel.id),
+    conversationId: await channelConversation(db, channel.id),
     userId,
     office,
     home,
@@ -198,7 +198,7 @@ describe("연결 단위 대조", () => {
     const a = await t.mention(t.office);
     const b = await t.mention(t.home);
     await t.flush();
-    const { messageId } = await t.services.orchestrator.onCanonical(t.outbound(), "openclaw", "g2");
+    const { messageId } = await t.services.orchestrator.onCanonical(await t.outbound(), "openclaw", "g2");
     const stored = t.db
       .select()
       .from(messages)
@@ -214,7 +214,7 @@ describe("연결 단위 대조", () => {
     const b = await t.mention(t.home);
     await t.flush();
     const { messageId } = await t.services.orchestrator.onCanonical(
-      t.outbound({ runId: a.id }),
+      await t.outbound({ runId: a.id }),
       "openclaw",
       "g2",
     );
@@ -252,8 +252,8 @@ describe("연결 단위 대조", () => {
     const a = await t.mention(t.office);
     const b = await t.mention(t.home);
     await t.flush();
-    t.openclaw.emitApproval(t.approval(), "g1");
-    t.openclaw.emitApproval(t.approval(), "g2");
+    t.openclaw.emitApproval(await t.approval(), "g1");
+    t.openclaw.emitApproval(await t.approval(), "g2");
     await t.flush();
     const rows = t.db
       .select({ connectionId: approvals.connectionId, agentId: approvals.agentId, runId: approvals.runId })
@@ -273,7 +273,7 @@ describe("연결 단위 대조", () => {
     await t.mention(t.office);
     await t.mention(t.home);
     await t.flush();
-    t.openclaw.emitApproval(t.approval(), "g2");
+    t.openclaw.emitApproval(await t.approval(), "g2");
     await t.flush();
     const row = t.db.select().from(approvals).where(eq(approvals.connectionId, "g2")).get();
     expect(row?.agentId).toBe(t.home);
@@ -341,7 +341,7 @@ describe("연결 단위 대조", () => {
     await t.flush();
     expect(getRun(t.db, run.id)?.status).toBe("streaming");
     const { messageId } = await t.services.orchestrator.onCanonical(
-      t.outbound({
+      await t.outbound({
         agentId: "coder",
         sessionKey: `agent:coder:dodok:channel:${t.conversationId}`,
         runId: run.id,
@@ -417,7 +417,7 @@ describe("연결 단위 대조", () => {
     expect(t.claude.calls.connections.send).toEqual([null, "tok-laptop"]);
     expect(t.connectionOf(b.id)).toBe("tok-laptop");
     t.claude.emitApproval(
-      t.approval({
+      await t.approval({
         providerApprovalId: "runner:b",
         sessionKey: `agent:coder:dodok:channel:${t.conversationId}`,
         providerAgentId: "coder",
@@ -433,7 +433,7 @@ describe("연결 단위 대조", () => {
   it("묶임 없는 러너 에이전트의 승인·런 없는 정본은 어느 러너 토큰 연결로 와도 그 에이전트에 붙는다", async () => {
     const coderKey = `agent:coder:dodok:channel:${t.conversationId}`;
     t.claude.emitApproval(
-      t.approval({ providerApprovalId: "runner:x", sessionKey: coderKey, providerAgentId: "coder" }),
+      await t.approval({ providerApprovalId: "runner:x", sessionKey: coderKey, providerAgentId: "coder" }),
       "tok-other",
     );
     await t.flush();
@@ -441,7 +441,7 @@ describe("연결 단위 대조", () => {
     expect(row).toMatchObject({ agentId: t.coder, connectionId: "tok-other" });
     await seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.coder });
     const { messageId } = await t.services.orchestrator.onCanonical(
-      t.outbound({ agentId: "coder", sessionKey: coderKey }),
+      await t.outbound({ agentId: "coder", sessionKey: coderKey }),
       "runner",
       "tok-other",
     );

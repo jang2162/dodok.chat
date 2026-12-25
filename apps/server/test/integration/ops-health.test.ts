@@ -198,7 +198,7 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
 
     await expect(
       l.plugin.uploadAttachment({
-        conversationId: channelConversation(l.app.db, setup.channel.id),
+        conversationId: await channelConversation(l.app.db, setup.channel.id),
         bytes: makePng(2, 2),
         mime: "image/png",
       }),

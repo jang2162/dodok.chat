@@ -261,7 +261,7 @@ describe("runnerAgentDefinition — run.start.agent 는 에이전트 행·프로
       disallowedTools: ["WebFetch"],
       basePrompt: "짧게 답한다",
     });
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, token)).toEqual({
+    expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, token)).toEqual({
       name: "코더",
       instructions: "짧게 답한다",
       agent: {
@@ -274,12 +274,12 @@ describe("runnerAgentDefinition — run.start.agent 는 에이전트 행·프로
         disallowedTools: ["WebFetch"],
       },
     });
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId.toUpperCase(), token)).not.toBeNull();
+    expect(await runnerAgentDefinition(db, ws, agent.providerAgentId.toUpperCase(), token)).not.toBeNull();
     const other = issueRunnerToken(db, ws, "desktop", null).record.id;
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, other)).toBeNull();
+    expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, other)).toBeNull();
     await createAgent(db, { workspaceId: ws, providerAgentId: "dev", handle: "dev", name: "Dev" });
-    expect(runnerAgentDefinition(db, ws, "dev", token)).toBeNull();
-    expect(runnerAgentDefinition(db, ws, "r-0000000000", token)).toBeNull();
+    expect(await runnerAgentDefinition(db, ws, "dev", token)).toBeNull();
+    expect(await runnerAgentDefinition(db, ws, "r-0000000000", token)).toBeNull();
   });
 
   it("보관한 프로젝트의 에이전트도 정의가 있다(런은 돈다 — 스펙 8장), 프로젝트가 없는 행은 null", async () => {
@@ -289,12 +289,12 @@ describe("runnerAgentDefinition — run.start.agent 는 에이전트 행·프로
       runnerTokenId: token,
     });
     archiveProject(db, { workspaceId: ws, id: projectId });
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, token)?.agent.project).toEqual({
+    expect((await runnerAgentDefinition(db, ws, agent.providerAgentId, token))?.agent.project).toEqual({
       rootId: "src",
       relPath: "coder",
     });
     await db.update(agents).set({ runnerProjectId: null }).where(eq(agents.id, agent.id)).run();
-    expect(runnerAgentDefinition(db, ws, agent.providerAgentId, token)).toBeNull();
+    expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, token)).toBeNull();
   });
 });
 
@@ -432,7 +432,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
   };
 
   it("W11 — 에이전트는 보관했어도 그 에이전트의 런이 아직 돌면 보관 409 active_agents", async () => {
-    const s = seedChannelWithAgent(db);
+    const s = await seedChannelWithAgent(db);
     const t = issueRunnerToken(db, s.workspaceId, "desk", null).record.id;
     const parent = createProject(db, {
       workspaceId: s.workspaceId,
@@ -453,7 +453,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     await archiveAgent(db, noop, agent.id, s.workspaceId);
     const run = insertRun(db, {
       channelId: s.channelId,
-      conversationId: channelConversation(db, s.channelId),
+      conversationId: await channelConversation(db, s.channelId),
       agentId: agent.id,
       triggerKind: "mention",
       rootMessageId: "00000000-0000-4000-8000-0000000000aa",

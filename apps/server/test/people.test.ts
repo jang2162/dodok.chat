@@ -125,10 +125,10 @@ function isChannelMember(db: DbOrTx, channelId: string, userId: string): boolean
   );
 }
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
-  const seed = seedChannelWithAgent(db);
+  const seed = await seedChannelWithAgent(db);
   const alice = addPerson(db, seed.workspaceId, "alice");
   const bob = addPerson(db, seed.workspaceId, "bob");
   const changes: BusEvents["channel.member.changed"][] = [];
@@ -147,7 +147,7 @@ function setup() {
 
 describe("listPeople·broadcastPeople", () => {
   it("broadcastPeople 은 people.changed 를 한 번, 지금 목록으로", async () => {
-    const { db, bus, workspaceId, alice } = setup();
+    const { db, bus, workspaceId, alice } = await setup();
     const seen: BusEvents["people.changed"][] = [];
     bus.on("people.changed", (p) => seen.push(p));
     await broadcastPeople(bus, db, workspaceId);
@@ -157,7 +157,7 @@ describe("listPeople·broadcastPeople", () => {
   });
 
   it("avatarUrl 은 저장값 그대로, 모르는 역할은 싣지 않는다", async () => {
-    const { db, workspaceId, alice, bob } = setup();
+    const { db, workspaceId, alice, bob } = await setup();
     await db.update(users).set({ avatarUrl: "https://example.com/a.png" }).where(eq(users.id, alice)).run();
     await db.update(memberships).set({ role: "guest" }).where(eq(memberships.userId, bob)).run();
     const people = await listPeople(db, workspaceId);
@@ -168,7 +168,7 @@ describe("listPeople·broadcastPeople", () => {
 
 describe("listPeople — 상태", () => {
   it("상태 메시지는 싣고, 수동 모드·만료(invisible 포함)는 어느 키로도 싣지 않는다", async () => {
-    const { db, workspaceId, alice } = setup();
+    const { db, workspaceId, alice } = await setup();
     await db
       .update(users)
       .set({
@@ -189,7 +189,7 @@ describe("listPeople — 상태", () => {
   });
 
   it("만료가 지난 상태 메시지는 싣지 않는다", async () => {
-    const { db, workspaceId, alice } = setup();
+    const { db, workspaceId, alice } = await setup();
     await db
       .update(users)
       .set({ statusText: "지난 것", statusTextUntil: new Date(Date.now() - 1000) })
@@ -200,15 +200,15 @@ describe("listPeople — 상태", () => {
 });
 
 describe("채널 자동 참여", () => {
-  it("joinChannelIfAbsent — 없으면 넣고 true, 있으면 false", () => {
-    const { db, channelId, alice } = setup();
+  it("joinChannelIfAbsent — 없으면 넣고 true, 있으면 false", async () => {
+    const { db, channelId, alice } = await setup();
     expect(joinChannelIfAbsent(db, channelId, alice, new Date())).toBe(true);
     expect(joinChannelIfAbsent(db, channelId, alice, new Date())).toBe(false);
     expect(isChannelMember(db, channelId, alice)).toBe(true);
   });
 
   it("첫 메시지면 참여하고 channel.member.changed 한 번, 두 번째는 변화 없음", async () => {
-    const { db, channelId, alice, changes, say } = setup();
+    const { db, channelId, alice, changes, say } = await setup();
     expect(isChannelMember(db, channelId, alice)).toBe(false);
     await say(alice, "안녕");
     expect(isChannelMember(db, channelId, alice)).toBe(true);
@@ -220,13 +220,13 @@ describe("채널 자동 참여", () => {
   });
 
   it("이미 멤버인 사람(채널을 만든 사람)의 메시지는 아무것도 바꾸지 않는다", async () => {
-    const { userId, changes, say } = setup();
+    const { userId, changes, say } = await setup();
     await say(userId, "나는 이미 있다");
     expect(changes).toHaveLength(0);
   });
 
   it("스레드 답글도 참여다", async () => {
-    const { db, channelId, userId, alice, changes, say } = setup();
+    const { db, channelId, userId, alice, changes, say } = await setup();
     const root = await say(userId, "루트");
     await say(alice, "답글", root.id);
     expect(isChannelMember(db, channelId, alice)).toBe(true);
@@ -234,7 +234,7 @@ describe("채널 자동 참여", () => {
   });
 
   it("멘션된 사람도 참여한다 — 채널에 없던 사람도 멘션으로 풀린다", async () => {
-    const { db, channelId, userId, bob, changes, say } = setup();
+    const { db, channelId, userId, bob, changes, say } = await setup();
     const message = await say(userId, "@bob 이것 좀 봐");
     expect(message.mentions.users).toEqual([bob]);
     expect(isChannelMember(db, channelId, bob)).toBe(true);
@@ -242,7 +242,7 @@ describe("채널 자동 참여", () => {
   });
 
   it("쓴 사람과 멘션된 사람이 함께 들어오면 channel.member.changed 는 한 번", async () => {
-    const { db, channelId, alice, bob, changes, say } = setup();
+    const { db, channelId, alice, bob, changes, say } = await setup();
     await say(alice, "@bob 같이 하자");
     expect(isChannelMember(db, channelId, alice)).toBe(true);
     expect(isChannelMember(db, channelId, bob)).toBe(true);
@@ -250,7 +250,7 @@ describe("채널 자동 참여", () => {
   });
 
   it("membership 이 없는 사람은 멘션으로 풀리지도 참여하지도 않는다", async () => {
-    const { db, channelId, userId, workspaceId, changes, say } = setup();
+    const { db, channelId, userId, workspaceId, changes, say } = await setup();
     const gone = addPerson(db, workspaceId, "gone");
     await db.delete(memberships).where(eq(memberships.userId, gone)).run();
     const message = await say(userId, "@gone 어디 갔어");
@@ -260,7 +260,7 @@ describe("채널 자동 참여", () => {
   });
 
   it("비활성 멤버는 멘션으로 풀리지도 참여하지도 않는다", async () => {
-    const { db, channelId, userId, workspaceId, changes, say } = setup();
+    const { db, channelId, userId, workspaceId, changes, say } = await setup();
     const resting = addPerson(db, workspaceId, "resting");
     await db
       .update(memberships)
@@ -274,7 +274,7 @@ describe("채널 자동 참여", () => {
   });
 
   it("다른 워크스페이스의 사람·membership 은 멘션으로 풀리지도 참여하지도 않는다", async () => {
-    const { db, channelId, userId, workspaceId, changes, say } = setup();
+    const { db, channelId, userId, workspaceId, changes, say } = await setup();
     const other = uuid();
     await db.insert(workspaces).values({ id: other, name: "other", createdAt: new Date() }).run();
     // 사람도 membership 도 다른 워크스페이스
@@ -307,7 +307,7 @@ describe("채널 자동 참여", () => {
   });
 
   it("모르는 역할(guest 등)의 membership 은 멤버로 치지 않는다 — 멘션으로 풀리지 않는다", async () => {
-    const { db, channelId, userId, workspaceId, changes, say } = setup();
+    const { db, channelId, userId, workspaceId, changes, say } = await setup();
     const guest = addPerson(db, workspaceId, "guesty", "guest");
     const message = await say(userId, "@guesty 들려?");
     expect(message.mentions.users).toEqual([]);
@@ -316,16 +316,16 @@ describe("채널 자동 참여", () => {
   });
 
   it("사람과 에이전트 핸들이 겹친 옛 데이터면 에이전트로 풀린다", async () => {
-    const { db, workspaceId, agentId, userId, say } = setup();
+    const { db, workspaceId, agentId, userId, say } = await setup();
     addPerson(db, workspaceId, "dev");
     const message = await say(userId, "@dev 해 줘");
     expect(message.mentions).toEqual({ agents: [agentId], users: [] });
   });
 
   it("에이전트의 사람 멘션은 채널 참여자로만 풀고 참여시키지 않는다", async () => {
-    const { db, bus, channelId, agentId, bob, changes } = setup();
+    const { db, bus, channelId, agentId, bob, changes } = await setup();
     const message = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       externalId: "o1",
       bodyMd: "@bob 확인해 주세요",
@@ -336,16 +336,16 @@ describe("채널 자동 참여", () => {
   });
 
   it("에이전트 헤더 「참여자:」에는 실제로 온 사람만", async () => {
-    const { db, channelId, agentId, alice, say } = setup();
+    const { db, channelId, agentId, alice, say } = await setup();
     const trigger = await say(alice, "@dev 안녕");
     const { session } = await ensureSession(db, new FakeAdapter(), {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
     });
     const run: Run = {
       id: uuid(),
       channelId,
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId,
       triggerKind: "mention",
       triggerMessageId: trigger.id,

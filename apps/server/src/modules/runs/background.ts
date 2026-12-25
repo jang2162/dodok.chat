@@ -179,16 +179,22 @@ export function createBackgroundService(deps: {
   }
 
   /** 러너 세션을 놓아야 하는 자리 — 닫힌 세션·보관한 채널·보관한 에이전트·세션 밖(내보냄·채널에서 뺌) */
-  function released(target: { conversationId: string; channelId: string; agentId: string }): boolean {
-    if (isConversationClosed(db, target.conversationId) || isChannelArchived(db, target.channelId))
+  async function released(target: {
+    conversationId: string;
+    channelId: string;
+    agentId: string;
+  }): Promise<boolean> {
+    if ((await isConversationClosed(db, target.conversationId)) || isChannelArchived(db, target.channelId))
       return true;
     const agent = getAgent(db, target.agentId);
     if (!agent || agent.archivedAt != null) return true;
     if (getChannel(db, target.channelId)?.kind !== "channel") return false;
-    return !sessionAgentIds(db, {
-      channelId: target.channelId,
-      conversationId: target.conversationId,
-    }).includes(target.agentId);
+    return !(
+      await sessionAgentIds(db, {
+        channelId: target.channelId,
+        conversationId: target.conversationId,
+      })
+    ).includes(target.agentId);
   }
 
   /**
@@ -402,7 +408,7 @@ export function createBackgroundService(deps: {
     // 순회 중 현재 항목 삭제(release)는 안전하다
     for (const [key, entry] of entries) {
       try {
-        if (released(entry)) await release(key);
+        if (await released(entry)) await release(key);
       } catch (err) {
         logger.error({ err, conversationId: entry.conversationId }, "background sweep failed");
       }
@@ -465,7 +471,7 @@ export function createBackgroundService(deps: {
       const threadRootId = replyThreadOf(origin);
       if (threadRootId === undefined) return { ok: false, reason: "unknown" };
       const at = { conversationId: origin.conversationId, threadRootId };
-      if (isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
+      if (await isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
       if (isChannelArchived(db, origin.channelId)) return refuse("archived", at);
       const agent = getAgent(db, origin.agentId);
       if (!agent || !isAgentActive(agent)) return refuse("inactive", at);
@@ -473,8 +479,8 @@ export function createBackgroundService(deps: {
       if (await deps.gate.check(origin.conversationId, threadRootId, { announce: false }))
         return refuse("limit", at);
       const message: Message | undefined =
-        (origin.triggerMessageId === undefined ? undefined : getMessage(db, origin.triggerMessageId)) ??
-        getMessage(db, threadRootId);
+        (origin.triggerMessageId === undefined ? undefined : await getMessage(db, origin.triggerMessageId)) ??
+        (await getMessage(db, threadRootId));
       if (!message) return { ok: false, reason: "unknown" };
       let run: Run;
       try {
@@ -559,7 +565,7 @@ export function createBackgroundService(deps: {
       });
       // 놓을 세션의 것도 센다 — 살아 있는 러너가 스스로 끝을 보낸다
       for (const task of tasks) attached.get(connectionId)?.listed?.add(task.originRunId);
-      if (released(target)) {
+      if (await released(target)) {
         // 닫힌·보관한 자리의 작업 — 러너에 그 세션을 놓으라고 한다(끊긴 사이 닫았다)
         if (update.tasks.length > 0) runner()?.releaseSession(connectionId, update.sessionKey);
         await remove(key);

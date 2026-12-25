@@ -94,7 +94,7 @@ describe("통합 시나리오 11 — 첨부", () => {
       await rest<{ messages: Message[] }>(
         l,
         "GET",
-        `/conversations/${channelConversation(l.app.db, channelId)}/messages`,
+        `/conversations/${await channelConversation(l.app.db, channelId)}/messages`,
       )
     ).body.messages;
 
@@ -163,7 +163,7 @@ describe("통합 시나리오 11 — 첨부", () => {
     for (const id of [theirs.id, elsewhere.id, uuid()]) {
       const res = await log.socket.emitWithAck("message.send", {
         channelId: setup.channel.id,
-        ...sendTarget(l.app.db, setup.channel.id),
+        ...(await sendTarget(l.app.db, setup.channel.id)),
         clientMsgId: uuid(),
         bodyMd: "x",
         attachments: [id],
@@ -188,14 +188,14 @@ describe("통합 시나리오 11 — 첨부", () => {
         createdAt: new Date(),
       })
       .run();
-    seedConversation(l.app.db, foreignChannel, { createdBy: l.app.ownerUserId, createdAt: new Date() });
+    await seedConversation(l.app.db, foreignChannel, { createdBy: l.app.ownerUserId, createdAt: new Date() });
     const foreign = await uploadAttachment(depsOf(l), {
       channelId: foreignChannel,
       uploader: { type: "bridge", runnerTokenId: "runner-token-1" },
       bytes: makePng(4, 4),
     });
     const bound = await createAgentMessage(l.app.db, l.app.bus, {
-      conversationId: channelConversation(l.app.db, foreignChannel),
+      conversationId: await channelConversation(l.app.db, foreignChannel),
       agentId: setup.dev.id,
       externalId: uuid(),
       bodyMd: "",
@@ -221,7 +221,7 @@ describe("통합 시나리오 11 — 첨부", () => {
     const setup = await setupRelayChannel(l, RELAY_POLICY);
     for (const bytes of [HTML_BYTES, SVG_BYTES]) {
       const viaBridge = await l.plugin.uploadAttachment({
-        conversationId: channelConversation(l.app.db, setup.channel.id),
+        conversationId: await channelConversation(l.app.db, setup.channel.id),
         bytes,
         name: "x.png",
         mime: "image/png",
@@ -248,17 +248,17 @@ describe("통합 시나리오 11 — 첨부", () => {
       .channel;
     const log = await openChannelWire(l, setup.channel.id, sockets);
     const second = await l.plugin.uploadAttachment({
-      conversationId: channelConversation(l.app.db, setup.channel.id),
+      conversationId: await channelConversation(l.app.db, setup.channel.id),
       bytes: PDF_BYTES,
       name: "2.pdf",
     });
     const stray = await l.plugin.uploadAttachment({
-      conversationId: channelConversation(l.app.db, otherChannel.id),
+      conversationId: await channelConversation(l.app.db, otherChannel.id),
       bytes: PDF_BYTES,
       name: "x.pdf",
     });
     const first = await l.plugin.uploadAttachment({
-      conversationId: channelConversation(l.app.db, setup.channel.id),
+      conversationId: await channelConversation(l.app.db, setup.channel.id),
       bytes: makePng(5, 5),
       name: "1.png",
     });

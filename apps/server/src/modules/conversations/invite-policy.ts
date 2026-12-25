@@ -74,7 +74,7 @@ export async function assertInvitableAgent(
       channel.kind === "channel" ? "이미 이 채널의 에이전트다" : "이미 이 DM 의 에이전트다",
       { field: "agentId", agentId },
     );
-  const invited = listInvited(db, conversationId);
+  const invited = await listInvited(db, conversationId);
   if (invited.some((row) => row.agentId === agentId))
     throw apiError("CONFLICT", "이미 이 세션에 초대한 에이전트다", { agentId });
   if (invited.length >= MAX_INVITED_AGENTS)
@@ -95,13 +95,13 @@ export async function assertInvitableAgent(
 export const INVITED_VERB = "이 세션에 초대했습니다";
 
 /** 「@<사람> 이(가) @<에이전트> 를 이 세션에 초대했습니다」·「…내보냈습니다」(I7) 의 본문 */
-export function inviteNoticeBody(
+export async function inviteNoticeBody(
   db: DbOrTx,
   input: { byUserId: string; agentHandle: string; verb: string },
-): string {
+): Promise<string> {
   const who =
-    db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId)).get()?.handle ??
-    "알 수 없음";
+    (await db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId)).get())
+      ?.handle ?? "알 수 없음";
   const agent = input.agentHandle;
   return `@${who} ${josa(who, "이", "가")} @${agent} ${josa(agent, "을", "를")} ${input.verb}`;
 }

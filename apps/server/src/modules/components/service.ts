@@ -95,7 +95,7 @@ async function interactInSection(
       .run();
 
     // 재사용 카드도 결과 줄이 실시간으로 늘어야 하므로 상호작용마다 방송한다 — 소비는 1회용만(설계 4.3)
-    const updated = components.reusable ? message : consumeComponentItem(tx, message, input.itemId);
+    const updated = components.reusable ? message : await consumeComponentItem(tx, message, input.itemId);
     const interactionText = formatInteractionText({
       userHandle: user.handle,
       components,
@@ -168,13 +168,13 @@ async function checkInteraction(
   input: InteractInput,
   now: Date,
 ): Promise<Checked> {
-  const message = getMessage(tx, input.messageId);
+  const message = await getMessage(tx, input.messageId);
   const channel = message && getChannel(tx, message.channelId, workspaceId);
   // 남의 DM 의 카드는 없는 메시지와 같다(auth/channel-access.ts)
   if (!message || !channel || !canReadChannel(tx, { userId: input.userId }, channel)) {
     throw apiError("NOT_FOUND", "message not found");
   }
-  assertConversationWritable(tx, message.conversationId, workspaceId);
+  await assertConversationWritable(tx, message.conversationId, workspaceId);
   await assertDmWritable(tx, channel);
   const checked = validateInteraction({
     message,
@@ -243,13 +243,13 @@ async function retryTarget(tx: DbOrTx, message: Message): Promise<Target> {
   if (!run || run.status !== "error" || run.triggerMessageId === undefined) {
     throw apiError("VALIDATION", "run is not retryable");
   }
-  const triggerMessage = getMessage(tx, run.triggerMessageId);
+  const triggerMessage = await getMessage(tx, run.triggerMessageId);
   if (!triggerMessage) throw apiError("VALIDATION", "run is not retryable");
   // 판정 R2 — 사람이 누른 것이라 이어가기처럼 턴 상한·반복은 다시 보지 않지만, 쌍 허용은 이어가기로도 못 뚫는 차단이라 지금 정책으로 다시 본다
   if (run.triggerKind === "relay") {
     const from = triggerMessage.authorType === "agent" ? triggerMessage.authorId : undefined;
     const channel = getChannel(tx, run.channelId);
-    const invited = new Set(invitedAgentIds(tx, run.conversationId));
+    const invited = new Set(await invitedAgentIds(tx, run.conversationId));
     if (!channel || from === undefined || !isPairAllowed(channel.relayPolicy, from, run.agentId, invited)) {
       throw apiError("VALIDATION", "relay pair is not allowed");
     }
@@ -299,7 +299,7 @@ async function assertDeliverable(
     throw apiError("AGENT_ARCHIVED", "삭제된 에이전트입니다", { agentId });
   }
   // 그 세션에 초대한 에이전트도 대상이다(세션 에이전트 초대 스펙 5.2) — 내보냈으면 채널에서 빠진 것과 같다
-  const isMember = sessionAgentIds(tx, session).includes(agentId);
+  const isMember = (await sessionAgentIds(tx, session)).includes(agentId);
   if (!isMember || !agent || !isAgentActive(agent)) {
     throw apiError("VALIDATION", "target agent is disabled or not in the channel");
   }

@@ -55,13 +55,13 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       name: `reads-${++n}`,
     });
   // extra 에 conversationId: undefined 와 newConversation 을 주면 새 세션으로 보낸다(sendTarget 이 고른 세션을 지운다)
-  const send = (socket: WireClient, channelId: string, extra: Record<string, unknown> = {}) =>
+  const send = async (socket: WireClient, channelId: string, extra: Record<string, unknown> = {}) =>
     socket.emitWithAck(
       "message.send",
       JSON.parse(
         JSON.stringify({
           channelId,
-          ...sendTarget(app.db, channelId, extra["threadRootId"] as string | undefined),
+          ...(await sendTarget(app.db, channelId, extra["threadRootId"] as string | undefined)),
           clientMsgId: `c-${++n}`,
           bodyMd: "hi",
           ...extra,
@@ -144,7 +144,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = channel();
       const seen = recordEvents(a1, ["channel.activity"]);
       await createSystemMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         bodyMd: "공지",
         kind: "info",
       });
@@ -262,7 +262,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const automationId = uuid();
       const seen = waitFor(a1, "channel.activity", (p) => p.channelId === ch.id);
       const message = await createAutomationMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, ch.id),
+        conversationId: await channelConversation(app.db, ch.id),
         automationId,
         bodyMd: "@reads-a 확인해 주세요",
       });
@@ -385,7 +385,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     it("보관한 채널의 conversation.read 도 받는다 — 읽기는 막지 않는다", async () => {
       await ready();
       const ch = channel();
-      const conversationId = channelConversation(app.db, ch.id);
+      const conversationId = await channelConversation(app.db, ch.id);
       await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: b.id,

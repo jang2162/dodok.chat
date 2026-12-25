@@ -567,10 +567,11 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       expect(on.statusCode, on.body).toBe(200);
       expect((on.json().agent as Agent).runnerAgent?.allowOutsideWorkdir).toBe(true);
       // run.start 의 정의에는 켰을 때만 싣는다(옛 러너는 이 키를 모른다)
-      const def = () => runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, open.id)?.agent;
-      expect(def()?.allowOutsideWorkdir).toBe(true);
+      const def = async () =>
+        (await runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, open.id))?.agent;
+      expect((await def())?.allowOutsideWorkdir).toBe(true);
       await call(admin, "PATCH", `/agents/${agent.id}`, { allowOutsideWorkdir: false });
-      expect(def()).not.toHaveProperty("allowOutsideWorkdir");
+      expect(await def()).not.toHaveProperty("allowOutsideWorkdir");
 
       for (const [label, allow] of [
         ["closed", false],
@@ -779,7 +780,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
         relPath: "other2",
       });
       const channel = (await call(owner, "POST", "/channels", { name: "move-2" })).json().channel as Channel;
-      const conversationId = channelConversation(app.db, channel.id);
+      const conversationId = await channelConversation(app.db, channel.id);
       for (const who of [agent, bystander]) {
         await seedAgentSession(app.db, { conversationId, agentId: who.id });
         app.db
@@ -811,12 +812,12 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       expect(cursorOf(agent.id)).toBeNull();
       expect(cursorOf(bystander.id)).not.toBeNull();
       expect(
-        runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, to.id)?.agent.project,
+        (await runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, to.id))?.agent.project,
       ).toEqual({
         rootId: "src",
         relPath: "repo2",
       });
-      expect(runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, from.id)).toBeNull();
+      expect(await runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, from.id)).toBeNull();
       expect((await call(admin, "GET", `/runners/${from.id}/projects`)).json().projects).toEqual([
         expect.objectContaining({ relPath: "other2" }),
       ]);
@@ -950,8 +951,10 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const moved = await call(admin, "POST", `/runner-projects/${project.id}/move`, { runnerId: to.id });
       expect(moved.statusCode, moved.body).toBe(200);
       expect((await call(admin, "POST", `/agents/${agent.id}/restore`)).statusCode).toBe(200);
-      expect(runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, to.id)).not.toBeNull();
-      expect(runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, from.id)).toBeNull();
+      expect(
+        await runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, to.id),
+      ).not.toBeNull();
+      expect(await runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, from.id)).toBeNull();
     });
   });
 

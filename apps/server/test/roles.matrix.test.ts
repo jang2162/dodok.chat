@@ -246,7 +246,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   /** owner 가 만든 세션과 그 루트 메시지 */
   const ownerConversation = async () => {
     const channel = newChannel();
-    const conversationId = seedConversation(app.db, channel.id);
+    const conversationId = await seedConversation(app.db, channel.id);
     const root = await createUserMessage(app.db, app.bus, {
       conversationId,
       authorId: app.ownerUserId,
@@ -303,14 +303,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
       runnerTokenId,
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    return { conversationId: seedConversation(app.db, channel.id), agentId: agent.id };
+    return { conversationId: await seedConversation(app.db, channel.id), agentId: agent.id };
   };
   const channelRow = (id: string) => app.db.select().from(channels).where(eq(channels.id, id)).get();
   /** 에이전트가 들어간 새 채널의 에이전트 답 하나 */
   const agentAnswer = async () => {
     const { channel, agent } = await channelWithAgent();
     return createAgentMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: agent.id,
       bodyMd: "답",
       externalId: `answer-${++n}`,
@@ -815,7 +815,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         const { channel, agent } = await channelWithAgent();
         return {
           method: "POST",
-          url: `/api/v1/conversations/${seedConversation(app.db, channel.id)}/subsessions`,
+          url: `/api/v1/conversations/${await seedConversation(app.db, channel.id)}/subsessions`,
           payload: { targets: [{ agentId: agent.id, brief: "봐 줘" }] },
         };
       },
@@ -830,7 +830,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         await insertSubsession(app.db, {
           id: sub,
           channelId: channel.id,
-          parentConversationId: seedConversation(app.db, channel.id),
+          parentConversationId: await seedConversation(app.db, channel.id),
           originMessageId: uuid(),
           depth: 1,
           brief: "봐 줘",
@@ -988,7 +988,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       request: async () => {
         const { conversationId } = await ownerConversation();
         const agent = await newAgent();
-        insertInvite(app.db, { conversationId, agentId: agent.id, invitedBy: app.ownerUserId });
+        await insertInvite(app.db, { conversationId, agentId: agent.id, invitedBy: app.ownerUserId });
         return { method: "DELETE", url: `/api/v1/conversations/${conversationId}/agents/${agent.id}` };
       },
     },
@@ -1819,9 +1819,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
       const frame: ProviderApproval = {
         providerApprovalId: `plugin:${uuid()}`,
         kind: "plugin",
-        sessionKey: adapter.sessionKeyFor(agent.providerAgentId, channelConversation(app.db, channel.id)),
+        sessionKey: adapter.sessionKeyFor(
+          agent.providerAgentId,
+          await channelConversation(app.db, channel.id),
+        ),
         providerAgentId: agent.providerAgentId,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         toolCallId: `toolu_${++n}`,
         toolName: "Write",
         pluginId: "fs",
@@ -1901,7 +1904,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         ownerId: mia.id,
         agentId: agent.id,
       });
-      const conversationId = seedConversation(app.db, dm.id, { createdBy: mia.id });
+      const conversationId = await seedConversation(app.db, dm.id, { createdBy: mia.id });
       const root = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: mia.id,
@@ -2753,7 +2756,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       /** 일반 채널에 author 가 쓴 글(본문 body)을 트리거로 requestedBy 가 시킨 열린 런 */
       const linkRun = async (requestedBy: string, body: string, author: string = requestedBy) => {
         const channel = newChannel();
-        const conversationId = channelConversation(app.db, channel.id);
+        const conversationId = await channelConversation(app.db, channel.id);
         const trigger = await createUserMessage(app.db, app.bus, {
           conversationId,
           authorId: author,
@@ -2799,7 +2802,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       it("② 같은 DM 의 다른 대화·채널 단위 도구·목록·검색은 넓히지 않는다", async () => {
         const fx = await dmFixture();
         const word = await secretIn(fx);
-        const otherConv = seedConversation(app.db, fx.channelId, { createdBy: mia.id });
+        const otherConv = await seedConversation(app.db, fx.channelId, { createdBy: mia.id });
         const { principal } = await linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId));
         const as = (tool: string, args: object) => app.control.call(principal, tool, args);
         expect(await read(principal, otherConv)).toMatchObject({
@@ -2983,7 +2986,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
           ...(shape === "group" ? { agentIds: [agent.id] } : {}),
         });
         const conversationId =
-          shape === "1:1" ? channelConversation(app.db, direct.id) : seedConversation(app.db, direct.id);
+          shape === "1:1"
+            ? await channelConversation(app.db, direct.id)
+            : await seedConversation(app.db, direct.id);
         const root = await createUserMessage(app.db, app.bus, {
           conversationId,
           authorId: mia.id,
@@ -3271,7 +3276,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           joinedAt: new Date(),
         })
         .run();
-      const conversationId = seedConversation(app.db, id, { createdBy: ids.owner });
+      const conversationId = await seedConversation(app.db, id, { createdBy: ids.owner });
       const word = `zzzsecret${++n}word`;
       await createUserMessage(app.db, app.bus, {
         conversationId,

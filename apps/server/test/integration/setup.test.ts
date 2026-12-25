@@ -155,7 +155,7 @@ describe("설정 마법사 통합 — 브리지 토큰 겹침 교체·폐기", (
     });
     const { channel } = createdChannel.json() as { channel: Channel };
     const uploaded: Attachment = await pluginB.uploadAttachment({
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       bytes: makePng(2, 2),
       name: "a.png",
       mime: "image/png",
@@ -168,7 +168,7 @@ describe("설정 마법사 통합 — 브리지 토큰 겹침 교체·폐기", (
     expect((await pluginB.downloadAttachment(uploaded.id, { token: TOKEN_A })).status).toBe(401);
     expect((await pluginB.downloadAttachment(uploaded.id)).status).toBe(200);
     await pluginB.uploadAttachment({
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       bytes: makePng(3, 3),
       name: "b.png",
       mime: "image/png",

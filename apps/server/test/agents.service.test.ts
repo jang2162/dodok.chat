@@ -336,12 +336,12 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       handle: "rev",
       bot: DEF,
     });
-    const def = runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId);
+    const def = await runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId);
     expect(def).toMatchObject({ instructions: null, botDefinition: DEF });
     expect(def?.agent.bot).toEqual({ id: agent.providerAgentId, soul: renderBotSoul(DEF) });
     expect(def?.agent).not.toHaveProperty("project");
     expect(
-      runnerAgentDefinition(db, workspaceId, agent.providerAgentId, insertRunnerToken(db, workspaceId)),
+      await runnerAgentDefinition(db, workspaceId, agent.providerAgentId, insertRunnerToken(db, workspaceId)),
     ).toBeNull();
   });
 
@@ -460,7 +460,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
         handle: "rev",
         bot: TOOLS,
       });
-      const def = runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId);
+      const def = await runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId);
       expect(def?.agent.bot).toEqual({
         id: agent.providerAgentId,
         soul: renderBotSoul(DEF),
@@ -478,12 +478,12 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
         handle: "rev",
         bot: DEF,
       });
-      expect(runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId)?.agent.bot).toEqual(
-        {
-          id: agent.providerAgentId,
-          soul: renderBotSoul(DEF),
-        },
-      );
+      expect(
+        (await runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId))?.agent.bot,
+      ).toEqual({
+        id: agent.providerAgentId,
+        soul: renderBotSoul(DEF),
+      });
     });
   });
 

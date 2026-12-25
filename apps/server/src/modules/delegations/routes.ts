@@ -39,9 +39,9 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
       const readable =
         d === undefined
           ? undefined
-          : getReadableConversation(ctx.db, d.conversationId, user.workspaceId, user.id);
+          : await getReadableConversation(ctx.db, d.conversationId, user.workspaceId, user.id);
       if (!d || !readable) throw apiError("NOT_FOUND", "delegation not found");
-      assertConversationWritable(ctx.db, readable.id, user.workspaceId);
+      await assertConversationWritable(ctx.db, readable.id, user.workspaceId);
       await ctx.delegations.gatherNow(d.id, user.id);
       return { delegation: await delegationSummary(ctx.db, d.id) };
     }),

@@ -127,7 +127,7 @@ export function createDelegationService(deps: {
 
   const emitUpdated = async (id: string) => {
     try {
-      const m = getMessage(db, id);
+      const m = await getMessage(db, id);
       const [message] = m ? await hydrateForClient(db, [m]) : [];
       if (message) await bus.emit("message.updated", { message });
     } catch (err) {
@@ -185,7 +185,7 @@ export function createDelegationService(deps: {
 
   /** 서브세션 칸 — 닫혔으면 그 결과, 아니면(「지금까지로 정리」·마감) 확인 필요 또는 진행 중 */
   const subsessionResultOf = async (handle: string, conversationId: string): Promise<ResultMember> => {
-    const c = getConversation(db, conversationId);
+    const c = await getConversation(db, conversationId);
     if (!c) return { handle, state: "error", reason: "서브세션을 찾을 수 없음" };
     if (c.closedAt !== undefined) {
       const body = c.subsession?.resultText;
@@ -348,7 +348,7 @@ export function createDelegationService(deps: {
    * 위임을 연 대화가 이미 닫혔으면 깨우지 않고 stopped 로 닫는다 — 닫힌 대화(연쇄로 닫힌 서브세션 등)에 정리 런이 서지 않게. 닫았으면 true
    */
   const stopIfConversationClosed = async (d: Delegation, timedOut = false): Promise<boolean> => {
-    if (getConversation(db, d.conversationId)?.closedAt === undefined) return false;
+    if ((await getConversation(db, d.conversationId))?.closedAt === undefined) return false;
     await close(d.id, { status: "stopped", ...(timedOut ? { timedOut } : {}) });
     return true;
   };
@@ -366,7 +366,7 @@ export function createDelegationService(deps: {
       return;
     }
     const text = buildResultText({
-      delegationMessage: { bodyMd: getMessage(db, d.id)?.bodyMd ?? "" },
+      delegationMessage: { bodyMd: (await getMessage(db, d.id))?.bodyMd ?? "" },
       members: await mapAsync(await listMembers(db, d.id), async (m) => resultOf(m, policy.maxRelayTurns)),
     });
     disarm(d.id);
@@ -431,7 +431,7 @@ export function createDelegationService(deps: {
         .where(eq(componentInteractions.id, run.triggerInteractionId))
         .get()
     )?.messageId;
-    const relay = cardId === undefined ? undefined : getMessage(db, cardId)?.systemMeta?.relay;
+    const relay = cardId === undefined ? undefined : (await getMessage(db, cardId))?.systemMeta?.relay;
     if (!relay || relay.toAgentId !== run.agentId) return false;
     for (const d of (await delegationsOpenedByRun(db, relay.sourceRunId)).reverse()) {
       if (d.status !== "gathering") continue;

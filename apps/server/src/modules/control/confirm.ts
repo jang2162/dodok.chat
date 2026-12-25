@@ -179,7 +179,8 @@ async function originText(
       lines.push(`시작: @${(by && userHandle(db, by)) ?? "알 수 없음"} 의 카드 누름`);
       break;
     }
-    const message = run.triggerMessageId === undefined ? undefined : getMessage(db, run.triggerMessageId);
+    const message =
+      run.triggerMessageId === undefined ? undefined : await getMessage(db, run.triggerMessageId);
     if (!message) break;
     if (message.authorType === "agent" && message.runId !== undefined) {
       const handle = `@${(message.authorId && handleOf("a", message.authorId)) ?? "알 수 없음"}`;

@@ -288,7 +288,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
           // 첨부는 그 대화의 채널로 묶는다(채널 세션 계획 판정 PS2)
           const conversationId = Id.safeParse(request.headers[H.conversationId]);
           if (!conversationId.success) throw apiError("VALIDATION", `${H.conversationId} 헤더가 필요하다`);
-          const conversation = getConversation(ctx.db, conversationId.data, ctx.workspaceId);
+          const conversation = await getConversation(ctx.db, conversationId.data, ctx.workspaceId);
           if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
           return uploadAttachment(deps, {
             channelId: conversation.channelId,

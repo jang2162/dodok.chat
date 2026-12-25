@@ -199,7 +199,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       const input = parsePayload(tool.input, args);
       const raw = args as Record<string, unknown>;
       // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
-      handler.access?.(ctx, input, p);
+      await handler.access?.(ctx, input, p);
       authorize(handler, p, roleFor(p, write), raw);
       handler.check?.(ctx, input);
       if (confirmed && p.via === "agent") {
@@ -250,7 +250,7 @@ export function createControlService(deps: ControlDeps): ControlService {
    * 바꾼 채널의 시스템 메시지 자리(채널 세션 스펙 「누가 답하나」 절) — 그 런의 대화가 같은 채널이면 그 대화, 아니면(바깥 /mcp·다른 채널을
    * 바꾼 호출) 그 채널에서 최근 활동한 열린 대화, 열린 대화가 없으면 undefined(남기지 않는다 — 운영 사건은 남는다)
    */
-  function changeNoticeConversation(p: Principal, channelId: string): string | undefined {
+  async function changeNoticeConversation(p: Principal, channelId: string): Promise<string | undefined> {
     const run = p.runId === undefined ? undefined : getRun(db, p.runId);
     if (run?.channelId === channelId) return run.conversationId;
     return latestOpenConversation(db, channelId);
@@ -289,7 +289,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         agent === undefined
           ? `@${who} ${josa(who, "이", "가")} MCP 로 ${done}`
           : `@${who} 의 요청으로 @${agent} ${josa(agent, "이", "가")} ${done}`;
-      const conversationId = changeNoticeConversation(p, channelId);
+      const conversationId = await changeNoticeConversation(p, channelId);
       if (conversationId === undefined) return;
       await createSystemMessage(db, deps.bus, {
         conversationId,

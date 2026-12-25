@@ -103,7 +103,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       createdBy: app.ownerUserId,
       name: `g${++n}`,
     });
-    const conversationId = seedConversation(app.db, channel.id);
+    const conversationId = await seedConversation(app.db, channel.id);
     return { channelId: channel.id, conversationId, id: await delegationIn(channel.id, conversationId) };
   };
 
@@ -131,7 +131,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       userIds: [member.id],
       agentIds: [agentId],
     });
-    const conversationId = seedConversation(app.db, direct.id, { createdBy: app.ownerUserId });
+    const conversationId = await seedConversation(app.db, direct.id, { createdBy: app.ownerUserId });
     const id = await delegationIn(direct.id, conversationId);
     expect((await post(outsider.token, id)).statusCode).toBe(404);
     expect((await getDelegation(app.db, id))?.gatheredBy).toBeNull();

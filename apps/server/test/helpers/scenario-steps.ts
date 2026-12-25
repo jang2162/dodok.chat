@@ -156,7 +156,7 @@ export async function sendMessage(
   const target =
     opts.conversationId !== undefined
       ? { conversationId: opts.conversationId }
-      : sendTarget(db as DbOrTx, channelId, opts.threadRootId);
+      : await sendTarget(db as DbOrTx, channelId, opts.threadRootId);
   const res = await socket.emitWithAck("message.send", {
     channelId,
     ...target,

@@ -62,7 +62,7 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
   let n = 0;
   const say = async (bodyMd: string) => {
     const message = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd,
       clientMsgId: `archive-${++n}`,
@@ -279,7 +279,7 @@ describe("보관과 런", () => {
       {
         agentId: dev.id,
         channelId: channel.id,
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         triggerKind: "mention",
         rootMessageId: uuid(),
         relayDepth: 0,
@@ -334,9 +334,9 @@ describe("보관과 런", () => {
     const approval: ProviderApproval = {
       providerApprovalId: `plugin:${uuid()}`,
       kind: "plugin",
-      sessionKey: adapter.sessionKeyFor("dev", channelConversation(app.db, channel.id)),
+      sessionKey: adapter.sessionKeyFor("dev", await channelConversation(app.db, channel.id)),
       providerAgentId: "dev",
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       toolCallId: "toolu_archive",
       toolName: "Write",
       pluginId: "fs",
@@ -368,7 +368,7 @@ describe("보관과 런", () => {
     });
     await say("@dev 안녕");
     await vi.waitFor(() => expect(runs()[0]?.status).toBe("error"));
-    const [card] = runErrorMessages(app.db, channel.id, runs()[0]?.id ?? "");
+    const [card] = await runErrorMessages(app.db, channel.id, runs()[0]?.id ?? "");
     expect(card?.components?.id).toBeDefined();
 
     await archive(dev.id);
@@ -426,9 +426,9 @@ describe("보관과 런", () => {
     await vi.waitFor(() => expect(runs()[0]?.status).toBe("aborted"));
     const created: Array<{ message: Message; silent?: true }> = [];
     app.bus.on("message.created", (p) => created.push(p));
-    const late = (outboundId: string): OutboundMessage => ({
+    const late = async (outboundId: string): Promise<OutboundMessage> => ({
       outboundId,
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       agentId: "dev",
       sessionKey: run?.sessionKey ?? "",
       runId: run?.id ?? "",
@@ -438,7 +438,7 @@ describe("보관과 런", () => {
       ts: new Date().toISOString(),
     });
 
-    const ack = await app.orchestrator.onCanonical(late("late-archived"), "openclaw", FAKE_GATEWAY_ID);
+    const ack = await app.orchestrator.onCanonical(await late("late-archived"), "openclaw", FAKE_GATEWAY_ID);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(ack.messageId).toBeDefined();
     expect(created).toEqual([expect.objectContaining({ silent: true })]);
@@ -449,11 +449,11 @@ describe("보관과 런", () => {
 
     // 가르는 것은 에이전트의 보관 상태다 — 같은 런이라도 되살린 뒤면 지금처럼 릴레이·푸시한다
     await restore(dev.id);
-    await app.orchestrator.onCanonical(late("late-restored"), "openclaw", FAKE_GATEWAY_ID);
+    await app.orchestrator.onCanonical(await late("late-restored"), "openclaw", FAKE_GATEWAY_ID);
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(2));
     await vi.waitFor(() => expect(pushes).toHaveLength(1));
     expect(adapter.calls.send[1]?.sessionKey).toBe(
-      adapter.sessionKeyFor("fin", channelConversation(app.db, channel.id)),
+      adapter.sessionKeyFor("fin", await channelConversation(app.db, channel.id)),
     );
   });
 
@@ -684,7 +684,7 @@ describe("보관과 러너", () => {
     await vi.waitFor(() => expect(runner.helloResult).toBeDefined());
 
     const message = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "@coder 해 줘",
       clientMsgId: "runner-1",
@@ -697,7 +697,7 @@ describe("보관과 러너", () => {
 
     await restore(coder.id);
     const again = await createUserMessage(app.db, app.bus, {
-      conversationId: channelConversation(app.db, channel.id),
+      conversationId: await channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "@coder 이제 해 줘",
       clientMsgId: "runner-2",

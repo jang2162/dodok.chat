@@ -129,13 +129,13 @@ describe("messages service", () => {
   it("createUserMessage 는 seq 를 1·2 로 발급하고 @handle 을 토큰으로 바꿔 mentions 를 채운다", async () => {
     const { db, bus, created, userId, channelId, devId } = await setup();
     const first = await createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "@dev 안녕",
       clientMsgId: "c1",
     });
     const second = await createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "@reviewer 와 @jang, `@dev` 는 코드",
       clientMsgId: "c2",
@@ -156,14 +156,14 @@ describe("messages service", () => {
     expect(second.bodyMd).toBe(`<@a:${devId}> 와 <@u:${userId}>, \`@dev\` 는 코드`);
     expect(second.mentions).toEqual({ agents: [devId], users: [userId] });
     expect(created.map((m) => m.id)).toEqual([first.id, second.id]);
-    expect(getMessage(db, first.id)).toEqual(first);
-    expect(getMessage(db, uuid())).toBeUndefined();
+    expect(await getMessage(db, first.id)).toEqual(first);
+    expect(await getMessage(db, uuid())).toBeUndefined();
   });
 
   it("같은 clientMsgId 재호출은 같은 행을 돌려주고 seq·이벤트를 더 쓰지 않는다", async () => {
     const { db, bus, created, userId, channelId } = await setup();
     const input = {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "hi",
       clientMsgId: "same",
@@ -182,7 +182,7 @@ describe("messages service", () => {
     ).rejects.toThrow(expect.objectContaining({ status: 404 }));
     await expect(async () =>
       createUserMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: "x",
         clientMsgId: "c",
@@ -228,7 +228,7 @@ describe("messages service", () => {
     const text = "@개발봇에게 @개발팀이 @개발반이 그리고 @개발에게";
     const expected = `@개발봇에게 @개발팀이 @개발반이 그리고 <@a:${short.id}>에게`;
     const human = await createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: text,
       clientMsgId: "ko1",
@@ -236,14 +236,14 @@ describe("messages service", () => {
     expect(human.bodyMd).toBe(expected);
     expect(human.mentions).toEqual({ agents: [short.id], users: [] });
     const bot = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: short.id,
       externalId: "ko-agent",
       bodyMd: text,
     });
     expect(bot.bodyMd).toBe(expected);
     const auto = await createAutomationMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       automationId: uuid(),
       bodyMd: text,
     });
@@ -266,7 +266,7 @@ describe("messages service", () => {
       .run();
     const bodyMd = `<@u:${userId}> <@u:${outsider}> @dev 확인`;
     const m = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       externalId: "literal-1",
       bodyMd,
@@ -274,7 +274,7 @@ describe("messages service", () => {
     expect(m.bodyMd).toBe(`<@u:${userId}> <@u:${outsider}> <@a:${devId}> 확인`);
     expect(m.mentions).toEqual({ users: [userId], agents: [devId] });
     expect(created.at(-1)?.mentions.users).toEqual([userId]);
-    expect(getMessage(db, m.id)?.mentions.users).toEqual([userId]);
+    expect((await getMessage(db, m.id))?.mentions.users).toEqual([userId]);
   });
 
   describe("첨부 묶기(스펙 4.4)", () => {
@@ -283,7 +283,7 @@ describe("messages service", () => {
       const b = insertAttachment(db, { channelId, uploaderId: userId, name: "b.png" });
       const a = insertAttachment(db, { channelId, uploaderId: userId, name: "a.png" });
       const m = await createUserMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: "보세요",
         clientMsgId: "c1",
@@ -291,7 +291,7 @@ describe("messages service", () => {
       });
       expect(m.attachments).toEqual([b, a]);
       expect(created[0]?.attachments).toEqual([b, a]);
-      expect(getMessage(db, m.id)?.attachments).toEqual([b, a]);
+      expect((await getMessage(db, m.id))?.attachments).toEqual([b, a]);
       expect(boundTo(db, [a.id, b.id])).toEqual([m.id, m.id]);
     });
 
@@ -299,7 +299,7 @@ describe("messages service", () => {
       const { db, bus, userId, channelId } = await setup();
       const a = insertAttachment(db, { channelId, uploaderId: userId });
       const m = await createUserMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: "",
         clientMsgId: "c1",
@@ -314,7 +314,7 @@ describe("messages service", () => {
       const mine = insertAttachment(db, { channelId, uploaderId: userId });
       const bound = insertAttachment(db, { channelId, uploaderId: userId });
       await createUserMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: "먼저",
         clientMsgId: "c0",
@@ -329,7 +329,7 @@ describe("messages service", () => {
       for (const [i, att] of bad.entries()) {
         await expect(async () =>
           createUserMessage(db, bus, {
-            conversationId: channelConversation(db, channelId),
+            conversationId: await channelConversation(db, channelId),
             authorId: userId,
             bodyMd: "x",
             clientMsgId: `bad-${i}`,
@@ -343,7 +343,7 @@ describe("messages service", () => {
       expect(
         (
           await createUserMessage(db, bus, {
-            conversationId: channelConversation(db, channelId),
+            conversationId: await channelConversation(db, channelId),
             authorId: userId,
             bodyMd: "y",
             clientMsgId: "ok",
@@ -356,7 +356,7 @@ describe("messages service", () => {
       const { db, bus, created, userId, channelId } = await setup();
       const a = insertAttachment(db, { channelId, uploaderId: userId });
       const input = {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: "",
         clientMsgId: "same",
@@ -379,7 +379,7 @@ describe("messages service", () => {
         db,
         bus,
         {
-          conversationId: channelConversation(db, channelId),
+          conversationId: await channelConversation(db, channelId),
           agentId: devId,
           externalId: "o1",
           bodyMd: "파일",
@@ -401,7 +401,7 @@ describe("messages service", () => {
         db,
         bus,
         {
-          conversationId: channelConversation(db, channelId),
+          conversationId: await channelConversation(db, channelId),
           agentId: devId,
           externalId: "o1",
           bodyMd: "",
@@ -418,7 +418,7 @@ describe("messages service", () => {
       const { db, bus, created, channelId, devId } = await setup();
       const f = insertAttachment(db, { channelId, uploaderType: "bridge" });
       const input = {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         agentId: devId,
         externalId: "o1",
         bodyMd: "파일",
@@ -440,7 +440,7 @@ describe("messages service", () => {
     const { db, bus, created, userId, channelId, devId } = await setup();
     const runId = uuid();
     const input = {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       runId,
       externalId: "out-1",
@@ -471,7 +471,7 @@ describe("messages service", () => {
     expect(created).toHaveLength(1);
 
     const plain = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       externalId: "out-2",
       bodyMd: "끝",
@@ -486,7 +486,7 @@ describe("messages service", () => {
     vi.setSystemTime(new Date("2026-09-15T00:00:00.000Z"));
     const { db, bus, channelId, devId } = await setup();
     const m = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       externalId: "out-ttl",
       bodyMd: "x",
@@ -499,7 +499,7 @@ describe("messages service", () => {
     const { db, bus, created, channelId, devId } = await setup();
     const runId = uuid();
     const m = await createSystemMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       kind: "run_error",
       bodyMd: "@dev 실행이 실패했습니다",
       systemMeta: { runId },
@@ -518,7 +518,7 @@ describe("messages service", () => {
 
     const relay = { fromAgentId: devId, toAgentId: devId, sourceRunId: runId, rootMessageId: m.id };
     const withButton = await createSystemMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       kind: "relay_limit",
       bodyMd: "릴레이 상한",
       systemMeta: { kind: "relay_limit", relay },
@@ -535,7 +535,7 @@ describe("messages service", () => {
     const { db, bus, userId, channelId } = await setup();
     for (let i = 1; i <= 5; i++) {
       await createUserMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: `m${i}`,
         clientMsgId: `c${i}`,
@@ -568,7 +568,7 @@ describe("messages service", () => {
     const { db, bus, userId, channelId, devId } = await setup();
     const card = async (externalId: string) =>
       createAgentMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         agentId: devId,
         externalId,
         bodyMd: "골라",
@@ -577,7 +577,7 @@ describe("messages service", () => {
     const msgWithComponents = await card("out-c");
     const other = await card("out-other");
     const msgPlain = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       externalId: "out-p",
       bodyMd: "끝",
@@ -595,7 +595,7 @@ describe("messages service", () => {
     }
     insertInteraction(db, other, userId, "ok", new Date(t0), { values: ["a"] });
 
-    const [withC, otherC, plain] = withInteractions(db, [msgWithComponents, other, msgPlain]);
+    const [withC, otherC, plain] = await withInteractions(db, [msgWithComponents, other, msgPlain]);
     if (!withC || !otherC || !plain) throw new Error("메시지 셋이 그대로 돌아와야 한다");
     expect(withC.interactions).toHaveLength(INTERACTIONS_MAX);
     expect((withC.interactions[0]?.createdAt ?? "") < (withC.interactions[19]?.createdAt ?? "")).toBe(true);
@@ -622,7 +622,7 @@ describe("messages service", () => {
   it("withInteractions — createdAt 이 같으면 id 순이다(같은 밀리초의 두 클릭)", async () => {
     const { db, bus, userId, channelId, devId } = await setup();
     const card = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       externalId: "out-tie",
       bodyMd: "골라",
@@ -637,21 +637,21 @@ describe("messages service", () => {
     insertInteraction(db, card, userId, "second", at, {}, secondId);
     insertInteraction(db, card, userId, "first", at, {}, firstId);
 
-    const [hydrated] = withInteractions(db, [card]);
+    const [hydrated] = await withInteractions(db, [card]);
     expect(hydrated?.interactions.map((i) => i.itemId)).toEqual(["first", "second"]);
   });
 
   it("components 가 하나도 없으면 질의하지 않는다", async () => {
     const { db, bus, userId, channelId } = await setup();
     const msgPlain = await createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "hi",
       clientMsgId: "c1",
     });
     const spy = vi.spyOn(db, "select");
-    expect(withInteractions(db, [msgPlain])).toEqual([msgPlain]);
-    expect(withInteractions(db, [])).toEqual([]);
+    expect(await withInteractions(db, [msgPlain])).toEqual([msgPlain]);
+    expect(await withInteractions(db, [])).toEqual([]);
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -659,13 +659,13 @@ describe("messages service", () => {
   it("listMessages 는 components 카드에 상호작용 기록을 싣는다 — REST 히스토리·구독 ack 가 이 경로다", async () => {
     const { db, bus, userId, channelId, devId } = await setup();
     await createUserMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "골라 줘",
       clientMsgId: "c1",
     });
     const card = await createAgentMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       agentId: devId,
       externalId: "out-1",
       bodyMd: "골라",
@@ -677,14 +677,14 @@ describe("messages service", () => {
     expect(user?.interactions).toEqual([]);
     expect(listed?.interactions).toMatchObject([{ userId, itemId: "ok", componentId: card.components?.id }]);
     // 서버 내부 읽기(getMessage)는 거치지 않는다
-    expect(getMessage(db, card.id)?.interactions).toEqual([]);
+    expect((await getMessage(db, card.id))?.interactions).toEqual([]);
   });
 
   it("listMessages 의 limit 은 200 을 넘지 않는다", async () => {
     const { db, bus, userId, channelId } = await setup();
     for (let i = 1; i <= 201; i++) {
       await createUserMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         authorId: userId,
         bodyMd: "m",
         clientMsgId: `c${i}`,
@@ -700,7 +700,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
   async function chain() {
     const { db, bus, userId, workspaceId, channelId, devId } = await setup();
     const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
-    const conversationId = channelConversation(db, channelId);
+    const conversationId = await channelConversation(db, channelId);
     const root = await createUserMessage(db, bus, {
       conversationId,
       authorId: userId,
@@ -852,7 +852,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
   async function delegated() {
     const { db, bus, userId, workspaceId, channelId, devId } = await setup();
     const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
-    const conversationId = channelConversation(db, channelId);
+    const conversationId = await channelConversation(db, channelId);
     const human = await createUserMessage(db, bus, {
       conversationId,
       authorId: userId,
@@ -943,7 +943,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
     });
     const [hydratedReply, hydratedM] = await hydrateForClient(t.db, [
       reply,
-      getMessage(t.db, t.m.id) as Message,
+      (await getMessage(t.db, t.m.id)) as Message,
     ]);
     expect(hydratedReply?.runRoot).toMatchObject({ runId: wake.id, triggerMessageId: t.m.id, gather: true });
     expect(hydratedM?.rootRuns).toEqual([
@@ -951,7 +951,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
       { runId: wake.id, agentId: t.devId, status: "queued", triggerMessageId: t.m.id, gather: true },
     ]);
     // 실시간 message.created 경로(realtime/events.ts hydrate)는 withRunRoots 를 지난다 — run.state 를 못 받은 탭도 표지를 본다
-    expect(withRunRoots(t.db, [reply])[0]?.runRoot?.gather).toBe(true);
+    expect((await withRunRoots(t.db, [reply]))[0]?.runRoot?.gather).toBe(true);
     expect(Message.safeParse(hydratedReply).success).toBe(true);
     expect(Message.safeParse(hydratedM).success).toBe(true);
   });
@@ -992,7 +992,7 @@ describe("createAutomationMessage", () => {
     const { db, bus, created, userId, channelId, devId } = await setup();
     const automationId = uuid();
     const message = await createAutomationMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       automationId,
       bodyMd: "@reviewer 와 @jang, 점검",
     });
@@ -1009,7 +1009,7 @@ describe("createAutomationMessage", () => {
     expect(message.threadRootId).toBeUndefined();
     expect(message.clientMsgId).toBeUndefined();
     expect(created.map((m) => m.id)).toEqual([message.id]);
-    expect(getMessage(db, message.id)).toEqual(message);
+    expect(await getMessage(db, message.id)).toEqual(message);
   });
 
   it("클라이언트 하이드레이션이 자동화 글에 그 자동화의 이름을 붙인다 — 지운 자동화·다른 작성자에는 없다", async () => {
@@ -1030,7 +1030,7 @@ describe("createAutomationMessage", () => {
         updatedAt: now,
       })
       .run();
-    const conversationId = channelConversation(db, channelId);
+    const conversationId = await channelConversation(db, channelId);
     const live = await createAutomationMessage(db, bus, { conversationId, automationId, bodyMd: "점검" });
     const gone = await createAutomationMessage(db, bus, {
       conversationId,
@@ -1049,7 +1049,7 @@ describe("createAutomationMessage", () => {
     expect(b).not.toHaveProperty("automationName");
     expect(c).not.toHaveProperty("automationName");
     // 저장된 메시지(서버 내부 경로)에는 싣지 않는다 — 클라이언트 경로만
-    expect(getMessage(db, live.id)).not.toHaveProperty("automationName");
+    expect(await getMessage(db, live.id)).not.toHaveProperty("automationName");
   });
 
   it("채널 밖 사람을 멘션하면 그 사람이 채널에 들어온다(사람 멘션과 같다) — channel.member.changed 한 번", async () => {
@@ -1058,7 +1058,7 @@ describe("createAutomationMessage", () => {
     const changes: string[] = [];
     bus.on("channel.member.changed", (p) => changes.push(p.channelId));
     const message = await createAutomationMessage(db, bus, {
-      conversationId: channelConversation(db, channelId),
+      conversationId: await channelConversation(db, channelId),
       automationId: uuid(),
       bodyMd: "@mia 확인",
     });
@@ -1079,7 +1079,7 @@ describe("createAutomationMessage", () => {
     await db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channelId)).run();
     await expect(async () =>
       createAutomationMessage(db, bus, {
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         automationId: uuid(),
         bodyMd: "x",
       }),
@@ -1116,7 +1116,7 @@ describe("direct 의 멘션(사람 간 DM 계획 판정 PH6)", () => {
       userIds: [jun],
       agentIds: [t.devId],
     });
-    const conversationId = seedConversation(t.db, direct.id, { createdBy: t.userId });
+    const conversationId = await seedConversation(t.db, direct.id, { createdBy: t.userId });
     const members = () =>
       t.db
         .select({ id: channelMembers.memberId })
@@ -1158,7 +1158,7 @@ describe("direct 의 멘션(사람 간 DM 계획 판정 PH6)", () => {
       userIds: [short],
       agentIds: [],
     });
-    const conversationId = seedConversation(t.db, direct.id, { createdBy: t.userId });
+    const conversationId = await seedConversation(t.db, direct.id, { createdBy: t.userId });
     const message = await createUserMessage(t.db, t.bus, {
       conversationId,
       authorId: t.userId,

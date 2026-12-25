@@ -13,13 +13,13 @@ import { seedChannelWithAgent } from "./helpers/seed";
 
 describe("principalForRunner·principalForBridge", () => {
   let db: Db;
-  let seed: ReturnType<typeof seedChannelWithAgent>;
+  let seed: Awaited<ReturnType<typeof seedChannelWithAgent>>;
   const GATEWAY = "gw-1";
   const sessionKey = () => `agent:dev:dodok:channel:${seed.conversationId}`;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = newTestDb();
-    seed = seedChannelWithAgent(db);
+    seed = await seedChannelWithAgent(db);
   });
 
   const run = (

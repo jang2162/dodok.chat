@@ -232,7 +232,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           return;
         }
         // workspaceId 를 꼭 넘긴다 — 빠뜨리면 다른 워크스페이스 채널의 승인도 받아 적는다(socket.ts 와 같은 규칙)
-        const conversation = getConversation(db, session.conversationId, deps.workspaceId);
+        const conversation = await getConversation(db, session.conversationId, deps.workspaceId);
         const channel = conversation && getChannel(db, conversation.channelId, deps.workspaceId);
         const agentId =
           channel &&

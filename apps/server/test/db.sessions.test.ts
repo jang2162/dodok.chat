@@ -5,33 +5,36 @@ import { newTestDb } from "./helpers/db";
 import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
 describe("agent_sessions", () => {
-  it("채널·에이전트당 한 행이고 promptRevision 기본값은 1", () => {
+  it("채널·에이전트당 한 행이고 promptRevision 기본값은 1", async () => {
     const db = newTestDb();
-    const { channelId, agentId } = seedChannelWithAgent(db);
-    expect(db.select().from(channels).where(eq(channels.id, channelId)).get()?.promptRevision).toBe(1);
-    db.insert(agentSessions)
+    const { channelId, agentId } = await seedChannelWithAgent(db);
+    expect((await db.select().from(channels).where(eq(channels.id, channelId)).get())?.promptRevision).toBe(
+      1,
+    );
+    await db
+      .insert(agentSessions)
       .values({
         id: "01",
         channelId,
-        conversationId: channelConversation(db, channelId),
+        conversationId: await channelConversation(db, channelId),
         agentId,
         sessionKey: "k",
         promptRevisionAtStart: 1,
       })
       .run();
-    expect(() =>
+    await expect(async () =>
       db
         .insert(agentSessions)
         .values({
           id: "02",
           channelId,
-          conversationId: channelConversation(db, channelId),
+          conversationId: await channelConversation(db, channelId),
           agentId,
           sessionKey: "k",
           promptRevisionAtStart: 1,
         })
         .run(),
-    ).toThrow(/UNIQUE/);
+    ).rejects.toThrow(/UNIQUE/);
   });
 
   it("Better Auth 테이블이 마이그레이션에 포함된다", () => {
@@ -46,34 +49,28 @@ describe("agent_sessions", () => {
 });
 
 describe("seedChannelWithAgent", () => {
-  it("workspaces·users·agents·channels·channel_members 에 행을 만든다", () => {
+  it("workspaces·users·agents·channels·channel_members 에 행을 만든다", async () => {
     const db = newTestDb();
-    const ids = seedChannelWithAgent(db, { agentHandle: "fin", channelName: "ops" });
-    expect(
-      db
-        .select()
-        .from(workspaces)
-        .all()
-        .map((r) => r.id),
-    ).toEqual([ids.workspaceId]);
-    expect(db.select().from(users).get()).toMatchObject({
+    const ids = await seedChannelWithAgent(db, { agentHandle: "fin", channelName: "ops" });
+    expect((await db.select().from(workspaces).all()).map((r) => r.id)).toEqual([ids.workspaceId]);
+    expect(await db.select().from(users).get()).toMatchObject({
       id: ids.userId,
       workspaceId: ids.workspaceId,
       authProvider: "local",
     });
-    expect(db.select().from(agents).get()).toMatchObject({
+    expect(await db.select().from(agents).get()).toMatchObject({
       id: ids.agentId,
       provider: "openclaw",
       providerAgentId: "fin",
       handle: "fin",
     });
-    expect(db.select().from(channels).get()).toMatchObject({
+    expect(await db.select().from(channels).get()).toMatchObject({
       id: ids.channelId,
       name: "ops",
       relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
       visibility: "public",
     });
-    const members = db
+    const members = await db
       .select({ memberType: channelMembers.memberType, memberId: channelMembers.memberId })
       .from(channelMembers)
       .where(eq(channelMembers.channelId, ids.channelId))

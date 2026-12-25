@@ -55,11 +55,12 @@ function ownSession(automation: AutomationRow): PickConversation {
     // 남기지 않고 던진다
     if (assertChannelWritable(tx, current.channelId).kind !== "channel")
       throw apiError("VALIDATION", "자동화는 DM 에 게시할 수 없다");
-    const own = current.conversationId === null ? undefined : getConversation(tx, current.conversationId);
+    const own =
+      current.conversationId === null ? undefined : await getConversation(tx, current.conversationId);
     if (own && own.channelId === current.channelId && own.closedAt === undefined) {
       return { conversationId: own.id };
     }
-    const created = createConversation(tx, {
+    const created = await createConversation(tx, {
       channelId: current.channelId,
       title: clipUtf16(`⚙ ${automation.name}`, TITLE_MAX),
       titleSource: "user",

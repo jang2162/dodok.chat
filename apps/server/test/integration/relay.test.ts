@@ -195,7 +195,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
       kind: "message",
       agentId: "dev",
       runId: queued.id,
-      sessionKey: `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}`,
+      sessionKey: `agent:dev:dodok:channel:${await channelConversation(live.app.db, channel.id)}`,
       message: { id: human.id, text: "@dev 안녕" },
     });
     expect(await getRunRest(live, queued.id)).toMatchObject({

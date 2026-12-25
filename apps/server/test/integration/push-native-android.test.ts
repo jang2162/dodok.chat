@@ -165,7 +165,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     ).message;
     expect(msg.token).toBe(DEVICE_TOKEN);
     expect(msg.data).toEqual({
-      url: `/c/${setup.channel.id}/s/${channelConversation(live!.app.db, setup.channel.id)}`,
+      url: `/c/${setup.channel.id}/s/${await channelConversation(live!.app.db, setup.channel.id)}`,
       kind: "mention",
       channelId: setup.channel.id,
     });
@@ -179,7 +179,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     log.socket.emit("presence.update", {
       visible: true,
       channelId: setup.channel.id,
-      conversationId: channelConversation(live!.app.db, setup.channel.id),
+      conversationId: await channelConversation(live!.app.db, setup.channel.id),
     });
     await devTurn(log, setup, 0);
     await new Promise((r) => setTimeout(r, 100)); // 보내지 않았다는 것은 잠깐 기다려 본다 — 상한은 없다

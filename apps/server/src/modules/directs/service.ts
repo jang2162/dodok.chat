@@ -114,7 +114,7 @@ export async function findOrCreateDirect(
       ])
       .run();
     if (input.agentIds.length === 0) {
-      createConversation(tx, {
+      await createConversation(tx, {
         channelId: row.id,
         title: LINE_TITLE,
         titleSource: "user",

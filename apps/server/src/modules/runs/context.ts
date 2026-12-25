@@ -125,7 +125,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
   const { run, trigger, session } = input;
   const channel = getChannel(db, run.channelId);
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
-  const conversation = getConversation(db, run.conversationId);
+  const conversation = await getConversation(db, run.conversationId);
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
   const agent = await db
     .select({ providerAgentId: agents.providerAgentId, gatewayOwnerId: gateways.ownerUserId })
@@ -136,7 +136,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   const dmOwner = channel.kind === "dm" ? dmOwnerOf(db, channel.dmOwnerId) : undefined;
   // 그 세션(대화)에 초대한 에이전트 — 일반 채널·DM·그룹 DM 모두(세션 에이전트 초대 스펙 5.2·I14). 다른 세션의 초대는 실리지 않는다
-  const invited = new Set(invitedAgentIds(db, run.conversationId));
+  const invited = new Set(await invitedAgentIds(db, run.conversationId));
   // 초대가 있는 DM 세션은 1:1 이 아니다(I17) — 그 세션의 런은 원래 에이전트도 `channel` 로, 릴레이 규칙도 채널과 같은 문단으로
   const dmOneToOne = dmOwner !== undefined && invited.size === 0;
   // 주인 DM 만 OpenClaw 에 `direct` 로 — direct 런에는 에이전트 워크스페이스의 MEMORY.md 가 실리므로 DM 의 사람이 그 Gateway 의 주인일 때만.
@@ -145,13 +145,13 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
   // DM 의 참여자는 주인과 DM 에이전트, 그리고 그 세션에 초대한 에이전트뿐이다(계획 PD8·I17). DM 멤버 행은 주인·에이전트 둘만 만들지만
   // (dms/service.ts findOrCreateDm) 헤더가 그 불변에 기대지 않게 여기서도 거른다 — 다른 사람이 실리면 에이전트가 DM 을 여럿이 보는 자리로 읽는다
   const sessionKey = { channelId: run.channelId, conversationId: run.conversationId };
-  const participants = sessionParticipants(db, sessionKey).filter(
+  const participants = (await sessionParticipants(db, sessionKey)).filter(
     (p) =>
       dmOwner === undefined ||
       (p.type === "user" ? p.id === dmOwner.id : p.id === channel.dmAgentId || invited.has(p.id)),
   );
   // 글 풀기는 보관한 에이전트·비활성 멤버까지 — 옛 멘션이 @unknown 이 되지 않게. 헤더 「참여자:」·릴레이 규칙은 participants 만
-  const renderable = sessionParticipants(db, sessionKey, { includeInactive: true });
+  const renderable = await sessionParticipants(db, sessionKey, { includeInactive: true });
 
   let message: InboundDeliver["message"];
   let recentUpTo: { seq: number; inclusive: boolean };
@@ -296,7 +296,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
         ? { channelPrompt: channel.prompt }
         : {}),
       ...(override ? { promptOverride: override } : {}),
-      ...linkedField(db, run, trigger.message, input.origin),
+      ...(await linkedField(db, run, trigger.message, input.origin)),
       // 헤더 시각의 시간대 — 플러그인·러너가 `HH:MM` 을 이 시간대로 찍고 `시각 기준:` 줄로 밝힌다(옛 받는 쪽은 버리고 UTC)
       timeZone: (await getOpsSettings(db, channel.workspaceId)).timeZone,
     },
@@ -328,14 +328,14 @@ export function deliveredCursorOf(run: Run, inbound: InboundDeliver): Date | und
   return last === undefined ? undefined : new Date(last.ts);
 }
 
-function linkedField(
+async function linkedField(
   db: DbOrTx,
   run: Run,
   trigger: Message | undefined,
   origin: string | undefined,
-): { linkedMessages?: LinkedMessage[] } {
+): Promise<{ linkedMessages?: LinkedMessage[] }> {
   if (trigger === undefined || origin === undefined) return {};
-  const linkedMessages = linkedMessagesFor(db, { run, text: trigger.bodyMd, origin });
+  const linkedMessages = await linkedMessagesFor(db, { run, text: trigger.bodyMd, origin });
   return linkedMessages.length > 0 ? { linkedMessages } : {};
 }
 
@@ -354,10 +354,10 @@ const LINK_EXPANDING_RUNS: ReadonlySet<RunTriggerKind> = new Set<RunTriggerKind>
  * 글은 펼치고, 자동화·에이전트 글이나 남이 쓴 글에 붙은 DM 링크는 펼치지 않는다. 못 읽거나 없는 메시지·시스템 글·지운 글은 조용히 뺀다. 런
  * 행이 있어야 DM 판정이 선다(runs 를 읽는다)
  */
-export function linkedMessagesFor(
+export async function linkedMessagesFor(
   db: DbOrTx,
   input: { run: Run; text: string; origin: string },
-): LinkedMessage[] {
+): Promise<LinkedMessage[]> {
   const { run } = input;
   if (!LINK_EXPANDING_RUNS.has(run.triggerKind)) return [];
   const ids = findMessageLinks(input.text, input.origin);
@@ -370,12 +370,12 @@ export function linkedMessagesFor(
   );
   const out: LinkedMessage[] = [];
   for (const id of ids) {
-    const found = getReadableMessage(db, id, workspaceId, reader);
+    const found = await getReadableMessage(db, id, workspaceId, reader);
     // 지운 글은 싣지 않는다(메시지 수정·삭제 스펙 5.5) — 흔적만 남은 글이라 펼칠 본문이 없다
     if (!found || found.message.kind !== "normal" || found.message.deletedAt !== undefined) continue;
     const m = found.message;
-    const root = m.threadRootId === undefined ? undefined : getMessage(db, m.threadRootId);
-    const renderable = sessionParticipants(
+    const root = m.threadRootId === undefined ? undefined : await getMessage(db, m.threadRootId);
+    const renderable = await sessionParticipants(
       db,
       { channelId: m.channelId, conversationId: m.conversationId },
       { includeInactive: true },
@@ -407,7 +407,7 @@ export function linkedMessagesFor(
 /** 서브세션 헤더 칸 — 본 세션(부모) 제목, 맡긴 에이전트 핸들(사람이 연 것이면 없다), 깊이 */
 async function inboundSubsession(db: DbOrTx, conversation: Conversation): Promise<InboundSubsession> {
   const sub = conversation.subsession as NonNullable<Conversation["subsession"]>;
-  const parentTitle = getConversation(db, sub.parentConversationId)?.title ?? "";
+  const parentTitle = (await getConversation(db, sub.parentConversationId))?.title ?? "";
   const delegatorId = await delegatorOf(db, conversation.id);
   const delegatorHandle = delegatorId === undefined ? undefined : getAgent(db, delegatorId)?.handle;
   return { parentTitle, ...(delegatorHandle === undefined ? {} : { delegatorHandle }), depth: sub.depth };

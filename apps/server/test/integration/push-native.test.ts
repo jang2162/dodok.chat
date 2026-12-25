@@ -53,7 +53,7 @@ async function bootNative(env: Record<string, string>, logger?: Logger): Promise
     mention: async (count = 1) => {
       for (let i = 0; i < count; i++)
         await createUserMessage(app.db, app.bus, {
-          conversationId: channelConversation(app.db, channel.id),
+          conversationId: await channelConversation(app.db, channel.id),
           authorId: mia.id,
           bodyMd: "@owner 봐줘",
           clientMsgId: `native-${++n}`,
@@ -135,7 +135,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
     expect(req?.body).toMatchObject({
       aps: { alert: { title: "dodok", body: "@mia가 #native에서 불렀습니다" }, "thread-id": b.channelId },
       dodok: {
-        url: `/c/${b.channelId}/s/${channelConversation(b.app.db, b.channelId)}`,
+        url: `/c/${b.channelId}/s/${await channelConversation(b.app.db, b.channelId)}`,
         kind: "mention",
         channelId: b.channelId,
       },
@@ -148,7 +148,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
     const socket = await connectWire(b.app, b.owner.token);
     sockets.push(socket);
     const settle = () => socket.emitWithAck("channel.subscribe", { channelId: b.channelId });
-    const conversationId = channelConversation(b.app.db, b.channelId);
+    const conversationId = await channelConversation(b.app.db, b.channelId);
     socket.emit("presence.update", { visible: true, channelId: b.channelId, conversationId });
     await settle(); // 같은 소켓의 이벤트는 순서대로 처리된다 — 응답이 오면 presence 는 반영됐다
     await b.mention();
@@ -235,7 +235,7 @@ describe("웹 푸시 통로 — 거부 사유 로그", () => {
       });
       expect(sub.statusCode).toBe(204);
       await createUserMessage(app.db, app.bus, {
-        conversationId: channelConversation(app.db, channel.id),
+        conversationId: await channelConversation(app.db, channel.id),
         authorId: mia.id,
         bodyMd: "@owner 봐줘",
         clientMsgId: "web-1",

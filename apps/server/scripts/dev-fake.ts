@@ -2623,7 +2623,7 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
     })
     .run();
   await seed(channel.id, "세션 기능 전에 이 채널에서 나눈 대화가 여기에 남습니다.");
-  const created = createConversation(db, {
+  const created = await createConversation(db, {
     channelId: channel.id,
     title: DEV_FAKE_SESSION_TITLE,
     titleSource: "user",

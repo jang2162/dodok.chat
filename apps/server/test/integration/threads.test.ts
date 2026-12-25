@@ -78,7 +78,7 @@ describe("통합 — 스레드 런", () => {
     expect(answer).toMatchObject({ threadRootId: root.id, bodyMd: "스레드 답" });
     const delivery = scenario.turns[0]?.delivery;
     expect(delivery).toMatchObject({
-      sessionKey: `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
+      sessionKey: `agent:dev:dodok:channel:${await channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
       threadId: root.id,
       message: { id: reply.id },
       context: {
@@ -208,14 +208,14 @@ describe("통합 — 스레드 런", () => {
       "dev 의 셋째 글(둘째 정리 런)",
     );
     await scenario.idle();
-    const threadKey = (agent: string) =>
-      `agent:${agent}:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`;
+    const threadKey = async (agent: string) =>
+      `agent:${agent}:dodok:channel:${await channelConversation(live.app.db, channel.id)}:thread:${root.id}`;
     const keys = scenario.turns.map((t) => [t.agentId, t.delivery.sessionKey, t.delivery.threadId]);
     expect(keys).toEqual([
-      ["dev", threadKey("dev"), root.id],
-      ["fin", threadKey("fin"), root.id],
-      ["dev", threadKey("dev"), root.id],
-      ["dev", threadKey("dev"), root.id],
+      ["dev", await threadKey("dev"), root.id],
+      ["fin", await threadKey("fin"), root.id],
+      ["dev", await threadKey("dev"), root.id],
+      ["dev", await threadKey("dev"), root.id],
     ]);
     expect(scenario.turns.map((t) => t.delivery.kind)).toEqual([
       "message",
@@ -302,9 +302,9 @@ describe("통합 — 스레드 런", () => {
     const other = await sendMessage(log.socket, channel.id, "다른 루트");
     await sendMessage(log.socket, channel.id, "@dev 스레드", { threadRootId: root.id });
     const run = await runOf(log, dev.id, root.id);
-    const threadKey = `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`;
+    const threadKey = `agent:dev:dodok:channel:${await channelConversation(live.app.db, channel.id)}:thread:${root.id}`;
     const base = {
-      conversationId: channelConversation(live.app.db, channel.id),
+      conversationId: await channelConversation(live.app.db, channel.id),
       agentId: "dev",
       runId: run.id,
       text: "새면 안 된다",
@@ -318,7 +318,7 @@ describe("통합 — 스레드 런", () => {
     await expect(
       live.plugin.sendOutbound({
         ...base,
-        sessionKey: `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}`,
+        sessionKey: `agent:dev:dodok:channel:${await channelConversation(live.app.db, channel.id)}`,
       }),
     ).rejects.toThrow(mismatch);
     expect(log.created.filter((m) => m.authorType === "agent")).toEqual([]);
@@ -353,7 +353,7 @@ describe("통합 — 스레드 런", () => {
     expect(scenario.turns[1]?.delivery).toMatchObject({
       kind: "interaction",
       threadId: root.id,
-      sessionKey: `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
+      sessionKey: `agent:dev:dodok:channel:${await channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
     });
   });
 

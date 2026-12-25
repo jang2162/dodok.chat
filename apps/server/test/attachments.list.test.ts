@@ -157,13 +157,13 @@ beforeAll(async () => {
   runnerTokenId = uuid();
 
   general = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "general" }).id;
-  generalS1 = seedConversation(app.db, general, { title: "첫 세션" });
-  generalS2 = seedConversation(app.db, general, { title: "둘째 세션" });
+  generalS1 = await seedConversation(app.db, general, { title: "첫 세션" });
+  generalS2 = await seedConversation(app.db, general, { title: "둘째 세션" });
   const arch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "old" }).id;
-  const archS = seedConversation(app.db, arch);
+  const archS = await seedConversation(app.db, arch);
   miaDm = (await createDmChannelForTest(app.db, { workspaceId: app.workspaceId, ownerId: mia.id, agentId }))
     .id;
-  const miaDmS = seedConversation(app.db, miaDm, { createdBy: mia.id });
+  const miaDmS = await seedConversation(app.db, miaDm, { createdBy: mia.id });
   miaJun = (
     await createDirectChannelForTest(app.db, {
       workspaceId: app.workspaceId,
@@ -171,7 +171,7 @@ beforeAll(async () => {
       userIds: [jun.id],
     })
   ).id;
-  const miaJunS = seedConversation(app.db, miaJun, { createdBy: mia.id });
+  const miaJunS = await seedConversation(app.db, miaJun, { createdBy: mia.id });
   junKai = (
     await createDirectChannelForTest(app.db, {
       workspaceId: app.workspaceId,
@@ -179,9 +179,9 @@ beforeAll(async () => {
       userIds: [kai.id],
     })
   ).id;
-  const junKaiS = seedConversation(app.db, junKai, { createdBy: jun.id });
+  const junKaiS = await seedConversation(app.db, junKai, { createdBy: jun.id });
   zzz = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "zzz" }).id;
-  const zzzS = seedConversation(app.db, zzz);
+  const zzzS = await seedConversation(app.db, zzz);
   app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${zzz}`);
   const other = seedWorkspace(app.db, { userHandle: "stranger" });
   foreign = createChannel(app.db, {
@@ -189,7 +189,7 @@ beforeAll(async () => {
     createdBy: other.userId,
     name: "foreign",
   }).id;
-  const foreignS = seedConversation(app.db, foreign);
+  const foreignS = await seedConversation(app.db, foreign);
 
   // 대화마다 번갈아 넣는다 — 읽을 수 없는 첨부가 읽을 수 있는 것 사이에 끼어 커서·쪽 자리를 먹는지 보게
   const root = post(general, generalS1, user(ownerId), [{ name: "general-root.png", kind: "image" }]);
@@ -428,7 +428,7 @@ describe("항목 필드", () => {
 describe("정렬과 쪽 경계", () => {
   it("Review Focus 1 — 첨부 1개짜리 49개 뒤(더 새로) 첨부 10개짜리 하나: 첫 쪽 50번째가 그 메시지의 첫 첨부, 둘째 쪽이 나머지 9개", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "paging" }).id;
-    const s = seedConversation(app.db, ch);
+    const s = await seedConversation(app.db, ch);
     const big = post(
       ch,
       s,
@@ -459,7 +459,7 @@ describe("정렬과 쪽 경계", () => {
 
   it("Review Focus 2 — 첫 쪽 뒤에 새 첨부 글이 와도 둘째 쪽은 첫 쪽과 겹치지 않고, 새 글은 처음부터 받을 때 보인다", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "live" }).id;
-    const s = seedConversation(app.db, ch);
+    const s = await seedConversation(app.db, ch);
     for (let i = 0; i < 5; i++) post(ch, s, user(ownerId), [{ name: `old-${i}.txt` }]);
     const viewer = { userId: ownerId, workspaceId: app.workspaceId };
     const first = await listFiles(app.db, viewer, FileListQuery.parse({ channelId: ch, limit: 3 }));
@@ -479,7 +479,7 @@ describe("정렬과 쪽 경계", () => {
 
   it("같은 시각 메시지는 id 내림차순으로 이어진다", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "tie" }).id;
-    const s = seedConversation(app.db, ch);
+    const s = await seedConversation(app.db, ch);
     const at = (clock += 1000);
     const a = post(ch, s, user(ownerId), [{ name: "t-a.txt" }, { name: "t-b.txt" }], { at });
     const b = post(ch, s, user(ownerId), [{ name: "t-c.txt" }], { at });
@@ -506,7 +506,7 @@ describe("정렬과 쪽 경계", () => {
 describe("시스템 메시지", () => {
   it("kind normal 이 아닌 메시지에 묶인 첨부는 싣지 않는다", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "sys" }).id;
-    const s = seedConversation(app.db, ch);
+    const s = await seedConversation(app.db, ch);
     post(ch, s, { type: "agent", id: agentId }, [{ name: "sys.txt" }], { kind: "system" });
     expect((await allPages(ownerId, { channelId: ch })).names).toEqual([]);
   });

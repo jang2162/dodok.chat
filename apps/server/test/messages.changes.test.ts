@@ -3,6 +3,7 @@
  * 직접 넣어 시계 없이 재고, 런에 싣기·커서·능력 판정은 실제 서버(실제 OpenClawAdapter) + 가짜 Gateway·플러그인으로 잰다. 에이전트 쪽
  * 경로가 지운 글을 「(삭제된 메시지)」 한 줄로 싣는 것(최근 대화·스레드 소식)도 여기서 본다
  */
+import { mapAsync } from "../src/async";
 import {
   type Channel,
   INBOUND_MESSAGE_CHANGES_MAX,
@@ -33,11 +34,12 @@ vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 const T0 = new Date("2026-12-16T08:00:00.000Z");
 const at = (sec: number) => new Date(T0.getTime() + sec * 1000);
 
-function setup() {
+async function setup() {
   const db = newTestDb();
-  const seeded = seedChannelWithAgent(db);
+  const seeded = await seedChannelWithAgent(db);
   const mia = uuid();
-  db.insert(users)
+  await db
+    .insert(users)
     .values({
       id: mia,
       workspaceId: seeded.workspaceId,
@@ -49,7 +51,7 @@ function setup() {
     .run();
   return { db, mia, ...seeded };
 }
-type Ctx = ReturnType<typeof setup>;
+type Ctx = Awaited<ReturnType<typeof setup>>;
 
 type Post = {
   authorType?: "user" | "agent";
@@ -61,15 +63,16 @@ type Post = {
   deletedAt?: number;
   deletedBy?: string;
 };
-function post(c: Ctx, p: Post = {}): string {
-  return c.db.transaction((tx) => {
+async function post(c: Ctx, p: Post = {}): Promise<string> {
+  return c.db.tx(async (tx) => {
     const id = uuid();
-    tx.insert(messages)
+    await tx
+      .insert(messages)
       .values({
         id,
         channelId: c.channelId,
         conversationId: c.conversationId,
-        seq: allocateSeq(tx, c.channelId),
+        seq: await allocateSeq(tx, c.channelId),
         kind: "normal",
         authorType: p.authorType ?? "user",
         authorId: p.authorId ?? c.mia,
@@ -86,7 +89,7 @@ function post(c: Ctx, p: Post = {}): string {
     return id;
   });
 }
-const pending = (
+const pending = async (
   c: Ctx,
   q: { since: number | null; deliveredUpTo: number | null; threadRootId?: string; exclude?: string },
 ) =>
@@ -100,20 +103,20 @@ const pending = (
   });
 
 describe("pendingMessageChangesFor", () => {
-  it("커서·전달 커서가 없으면 빈 결과", () => {
-    const c = setup();
-    post(c, { when: 1, editedAt: 5 });
-    expect(pending(c, { since: null, deliveredUpTo: 10 })).toEqual({ changes: [] });
-    expect(pending(c, { since: 0, deliveredUpTo: null })).toEqual({ changes: [] });
+  it("커서·전달 커서가 없으면 빈 결과", async () => {
+    const c = await setup();
+    await post(c, { when: 1, editedAt: 5 });
+    expect(await pending(c, { since: null, deliveredUpTo: 10 })).toEqual({ changes: [] });
+    expect(await pending(c, { since: 0, deliveredUpTo: null })).toEqual({ changes: [] });
   });
 
-  it("받은 글(전달 커서 이하) 가운데 커서 뒤 고친 것은 새 본문과 함께, 지운 것은 본문 없이 — ts 오름차순", () => {
-    const c = setup();
-    const edited = post(c, { when: 1, bodyMd: "고친 본문", editedAt: 8 });
-    const deleted = post(c, { when: 2, deletedAt: 7 });
-    post(c, { when: 3, bodyMd: "그대로" });
-    post(c, { when: 4, editedAt: 2 }); // 커서 앞에 고침
-    const out = pending(c, { since: 5, deliveredUpTo: 4 });
+  it("받은 글(전달 커서 이하) 가운데 커서 뒤 고친 것은 새 본문과 함께, 지운 것은 본문 없이 — ts 오름차순", async () => {
+    const c = await setup();
+    const edited = await post(c, { when: 1, bodyMd: "고친 본문", editedAt: 8 });
+    const deleted = await post(c, { when: 2, deletedAt: 7 });
+    await post(c, { when: 3, bodyMd: "그대로" });
+    await post(c, { when: 4, editedAt: 2 }); // 커서 앞에 고침
+    const out = await pending(c, { since: 5, deliveredUpTo: 4 });
     expect(out.changes).toEqual([
       { messageId: deleted, kind: "deleted", author: { handle: "mia" }, ts: at(7).toISOString() },
       {
@@ -129,17 +132,17 @@ describe("pendingMessageChangesFor", () => {
     for (const ch of out.changes) expect(InboundMessageChange.safeParse(ch).success).toBe(true);
   });
 
-  it("전달 커서 뒤에 만들어진 남의 글은 이번 런에 새 본문으로 실리므로 빼고, 그 에이전트 자기 글은 시각과 무관하게 싣는다(by = 지운 사람)", () => {
-    const c = setup();
-    post(c, { when: 6, editedAt: 8 }); // 이번 런의 최근 대화로 새로 간다
-    const own = post(c, {
+  it("전달 커서 뒤에 만들어진 남의 글은 이번 런에 새 본문으로 실리므로 빼고, 그 에이전트 자기 글은 시각과 무관하게 싣는다(by = 지운 사람)", async () => {
+    const c = await setup();
+    await post(c, { when: 6, editedAt: 8 }); // 이번 런의 최근 대화로 새로 간다
+    const own = await post(c, {
       authorType: "agent",
       authorId: c.agentId,
       when: 6,
       deletedAt: 9,
       deletedBy: c.userId,
     });
-    const out = pending(c, { since: 5, deliveredUpTo: 4 });
+    const out = await pending(c, { since: 5, deliveredUpTo: 4 });
     expect(out.changes).toEqual([
       {
         messageId: own,
@@ -151,68 +154,70 @@ describe("pendingMessageChangesFor", () => {
     ]);
   });
 
-  it("작성자가 스스로 지우면 by 가 없다", () => {
-    const c = setup();
-    post(c, { when: 1, deletedAt: 7, deletedBy: undefined });
-    expect(pending(c, { since: 5, deliveredUpTo: 4 }).changes[0]).not.toHaveProperty("by");
+  it("작성자가 스스로 지우면 by 가 없다", async () => {
+    const c = await setup();
+    await post(c, { when: 1, deletedAt: 7, deletedBy: undefined });
+    expect((await pending(c, { since: 5, deliveredUpTo: 4 })).changes[0]).not.toHaveProperty("by");
   });
 
-  it("대화 세션은 최상위 글만, 스레드 세션은 그 스레드(루트 포함)만", () => {
-    const c = setup();
-    const root = post(c, { when: 1, editedAt: 7 });
-    const reply = post(c, { when: 2, threadRootId: root, editedAt: 8 });
-    const other = post(c, { when: 2 });
-    post(c, { when: 3, threadRootId: other, editedAt: 9 });
-    expect(pending(c, { since: 5, deliveredUpTo: 4 }).changes.map((x) => x.messageId)).toEqual([root]);
+  it("대화 세션은 최상위 글만, 스레드 세션은 그 스레드(루트 포함)만", async () => {
+    const c = await setup();
+    const root = await post(c, { when: 1, editedAt: 7 });
+    const reply = await post(c, { when: 2, threadRootId: root, editedAt: 8 });
+    const other = await post(c, { when: 2 });
+    await post(c, { when: 3, threadRootId: other, editedAt: 9 });
+    expect((await pending(c, { since: 5, deliveredUpTo: 4 })).changes.map((x) => x.messageId)).toEqual([
+      root,
+    ]);
     expect(
-      pending(c, { since: 5, deliveredUpTo: 4, threadRootId: root }).changes.map((x) => x.messageId),
+      (await pending(c, { since: 5, deliveredUpTo: 4, threadRootId: root })).changes.map((x) => x.messageId),
     ).toEqual([root, reply]);
   });
 
-  it("트리거 글은 뺀다 — 이미 새 본문을 받는다", () => {
-    const c = setup();
-    const trigger = post(c, { when: 1, editedAt: 7 });
-    expect(pending(c, { since: 5, deliveredUpTo: 4, exclude: trigger }).changes).toEqual([]);
+  it("트리거 글은 뺀다 — 이미 새 본문을 받는다", async () => {
+    const c = await setup();
+    const trigger = await post(c, { when: 1, editedAt: 7 });
+    expect((await pending(c, { since: 5, deliveredUpTo: 4, exclude: trigger })).changes).toEqual([]);
   });
 
-  it(`${INBOUND_MESSAGE_CHANGES_MAX + 1}건이면 최근 ${INBOUND_MESSAGE_CHANGES_MAX}건 + omitted 1, latestAt 은 가장 늦은 것`, () => {
-    const c = setup();
-    const ids = Array.from({ length: INBOUND_MESSAGE_CHANGES_MAX + 1 }, (_, i) =>
+  it(`${INBOUND_MESSAGE_CHANGES_MAX + 1}건이면 최근 ${INBOUND_MESSAGE_CHANGES_MAX}건 + omitted 1, latestAt 은 가장 늦은 것`, async () => {
+    const c = await setup();
+    const ids = await mapAsync(Array.from({ length: INBOUND_MESSAGE_CHANGES_MAX + 1 }), async (_, i) =>
       post(c, { when: 1, editedAt: 10 + i }),
     );
-    const out = pending(c, { since: 5, deliveredUpTo: 4 });
+    const out = await pending(c, { since: 5, deliveredUpTo: 4 });
     expect(out.changes).toHaveLength(INBOUND_MESSAGE_CHANGES_MAX);
     expect(out.omitted).toBe(1);
     expect(out.changes.map((x) => x.messageId)).toEqual(ids.slice(1));
     expect(out.latestAt).toEqual(at(10 + INBOUND_MESSAGE_CHANGES_MAX));
   });
 
-  it("고친 본문은 1000자에서 자른다", () => {
-    const c = setup();
-    post(c, { when: 1, editedAt: 7, bodyMd: "가".repeat(1500) });
-    expect(pending(c, { since: 5, deliveredUpTo: 4 }).changes[0]?.text).toHaveLength(1000);
+  it("고친 본문은 1000자에서 자른다", async () => {
+    const c = await setup();
+    await post(c, { when: 1, editedAt: 7, bodyMd: "가".repeat(1500) });
+    expect((await pending(c, { since: 5, deliveredUpTo: 4 })).changes[0]?.text).toHaveLength(1000);
   });
 
   it("advanceMessageChangesCursor 는 뒤로 가지 않는다", async () => {
-    const c = setup();
+    const c = await setup();
     const { session } = await ensureSession(c.db, new FakeAdapter(), {
       conversationId: c.conversationId,
       agentId: c.agentId,
     });
-    advanceMessageChangesCursor(c.db, session.id, at(10));
-    advanceMessageChangesCursor(c.db, session.id, at(5));
+    await advanceMessageChangesCursor(c.db, session.id, at(10));
+    await advanceMessageChangesCursor(c.db, session.id, at(5));
     expect((await getSessionRow(c.db, session.id))?.editsSeenAt).toEqual(at(10));
   });
 });
 
 describe("스레드 소식 — 지운 답글", () => {
   it("recent 에는 「(삭제된 메시지)」 한 줄로, newReplies 에서는 뺀다. 새 답글이 모두 지워진 스레드는 싣지 않는다", async () => {
-    const c = setup();
-    const root = post(c, { when: 0, bodyMd: "루트" });
-    post(c, { when: 2, threadRootId: root, bodyMd: "남은 답" });
-    post(c, { when: 3, threadRootId: root, deletedAt: 4 });
-    const gone = post(c, { when: 0, deletedAt: 1 });
-    post(c, { when: 5, threadRootId: gone, deletedAt: 6 });
+    const c = await setup();
+    const root = await post(c, { when: 0, bodyMd: "루트" });
+    await post(c, { when: 2, threadRootId: root, bodyMd: "남은 답" });
+    await post(c, { when: 3, threadRootId: root, deletedAt: 4 });
+    const gone = await post(c, { when: 0, deletedAt: 1 });
+    await post(c, { when: 5, threadRootId: gone, deletedAt: 6 });
     const out = await pendingThreadUpdatesFor(c.db, { conversationId: c.conversationId, since: at(1) });
     expect(out.updates.map((u) => [u.rootId, u.newReplies, u.recent.map((m) => m.text)])).toEqual([
       [root, 1, ["남은 답", "(삭제된 메시지)"]],
@@ -222,9 +227,9 @@ describe("스레드 소식 — 지운 답글", () => {
   });
 
   it("지운 루트의 발췌는 「(삭제된 메시지)」", async () => {
-    const c = setup();
-    const root = post(c, { when: 0, deletedAt: 1 });
-    post(c, { when: 2, threadRootId: root, bodyMd: "답" });
+    const c = await setup();
+    const root = await post(c, { when: 0, deletedAt: 1 });
+    await post(c, { when: 2, threadRootId: root, bodyMd: "답" });
     const [u] = (await pendingThreadUpdatesFor(c.db, { conversationId: c.conversationId, since: at(1) }))
       .updates;
     expect(u?.rootExcerpt).toBe("(삭제된 메시지)");
@@ -260,7 +265,7 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
       plugin: live.plugin,
       agents: { dev: ({ index }) => ({ reply: `답 ${index}` }) },
     });
-    return { channel, owner, scenario, conversationId: channelConversation(live.app.db, channel.id) };
+    return { channel, owner, scenario, conversationId: await channelConversation(live.app.db, channel.id) };
   }
 
   async function turn(t: Started, body: string): Promise<Turn> {

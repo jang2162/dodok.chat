@@ -109,7 +109,12 @@ export async function resolveSendConversation(
     throw apiError("VALIDATION", "conversationId 와 newConversation 가운데 정확히 하나가 있어야 한다");
   if (input.conversationId !== undefined) {
     // 남의 DM 의 대화는 없는 대화와 같다 — 읽을 수 있는 다른 채널의 대화만 VALIDATION(auth/channel-access.ts)
-    const conversation = getReadableConversation(tx, input.conversationId, channel.workspaceId, input.userId);
+    const conversation = await getReadableConversation(
+      tx,
+      input.conversationId,
+      channel.workspaceId,
+      input.userId,
+    );
     if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
     if (conversation.channelId !== channel.id) throw apiError("VALIDATION", "다른 채널의 세션이다");
     return { conversationId: conversation.id };
@@ -124,7 +129,7 @@ export async function resolveSendConversation(
     channel.kind === "direct" || isSessionManager(tx, channel.id, input.userId),
   );
   const title = input.newConversation?.title;
-  const created = createConversation(tx, {
+  const created = await createConversation(tx, {
     channelId: channel.id,
     title: title ?? autoTitle(input.bodyMd, await mentionHandleOf(tx, channel.workspaceId)),
     titleSource: title === undefined ? "auto" : "user",
@@ -177,7 +182,7 @@ export async function hideConversation(db: DbOrTx, bus: ServerBus, conversationI
     eq(conversations.id, conversationId),
     "conversation not found",
   );
-  const parentId = getConversation(db, conversationId)?.subsession?.parentConversationId;
+  const parentId = (await getConversation(db, conversationId))?.subsession?.parentConversationId;
   if (parentId !== undefined) await emitVisibleParents(db, bus, [parentId]);
 }
 
@@ -238,7 +243,7 @@ export async function renameConversation(
   conversationId: string,
   title: string,
 ): Promise<Conversation> {
-  const current = getConversation(db, conversationId);
+  const current = await getConversation(db, conversationId);
   if (!current) throw apiError("NOT_FOUND", "conversation not found");
   await assertHasSessions(db, assertChannelWritable(db, current.channelId));
   if (current.title === title && current.titleSource === "user") return current;
@@ -296,11 +301,11 @@ export async function setConversationClosed(
 ): Promise<Conversation> {
   return deps.db.section(async () => {
     const { db, bus } = deps;
-    const current = getConversation(db, input.conversationId);
+    const current = await getConversation(db, input.conversationId);
     if (!current) throw apiError("NOT_FOUND", "conversation not found");
     await assertHasSessions(db, assertChannelWritable(db, current.channelId));
     // 닫힌 조상 아래 서브세션을 다시 열면 닫힌 부모에 결과 글이 서게 된다 — 부모부터 다시 열게 한다
-    if (!input.closed && current.closedAt !== undefined && hasClosedAncestor(db, current))
+    if (!input.closed && current.closedAt !== undefined && (await hasClosedAncestor(db, current)))
       throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);
     if (input.closed !== (current.closedAt !== undefined)) {
       const openDescendants = input.closed
@@ -319,28 +324,26 @@ export async function setConversationClosed(
     }
     const changed = input.closed
       ? await closeRow(db, current, input)
-      : db
+      : (await db
           .update(conversations)
           // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2). 「확인 필요」 알림
           // 표시도 비운다 — 다시 연 뒤 닫지 않고 런이 끝나면 다시 알린다(subsessions/service.ts checkAttention)
           .set({ closedAt: null, closedBy: null, hiddenAt: null, attentionNotifiedAt: null })
           .where(and(eq(conversations.id, input.conversationId), isNotNull(conversations.closedAt)))
           .returning({ id: conversations.id })
-          .get() !== undefined;
+          .get()) !== undefined;
     if (!changed) return hydrateSubsession(db, current);
     if (input.closed) await deps.runs?.abortConversation(input.conversationId);
-    const who = db
-      .select({ handle: users.handle })
-      .from(users)
-      .where(eq(users.id, input.byUserId))
-      .get()?.handle;
+    const who = (
+      await db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId)).get()
+    )?.handle;
     const handle = who ?? "알 수 없음";
     await createSystemMessage(db, bus, {
       conversationId: input.conversationId,
       kind: "info",
       bodyMd: `@${handle} ${josa(handle, "이", "가")} 이 세션을 ${input.closed ? "닫았습니다" : "다시 열었습니다"}`,
     });
-    const row = getConversation(db, input.conversationId);
+    const row = await getConversation(db, input.conversationId);
     if (!row) throw apiError("NOT_FOUND", "conversation not found");
     const conversation = await hydrateSubsession(db, row);
     await bus.emit("conversation.updated", { conversation });
@@ -355,10 +358,10 @@ const depthOf = (c: Conversation) => c.subsession?.depth ?? 0;
 export const PARENT_CLOSED_REOPEN = "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요";
 
 /** 조상(부모·그 위) 가운데 닫힌 것이 있나 — 중첩 상한 단계까지만 올라간다(행이 망가져 고리가 생겨도 끝난다) */
-function hasClosedAncestor(db: DbOrTx, c: Conversation): boolean {
+async function hasClosedAncestor(db: DbOrTx, c: Conversation): Promise<boolean> {
   let parentId = c.subsession?.parentConversationId;
   for (let level = 0; parentId !== undefined && level <= SUBSESSION_MAX_DEPTH; level++) {
-    const parent = getConversation(db, parentId);
+    const parent = await getConversation(db, parentId);
     if (!parent) return false;
     if (parent.closedAt !== undefined) return true;
     parentId = parent.subsession?.parentConversationId;
@@ -401,7 +404,7 @@ export async function closeOpenDescendants(
           bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
           systemMeta: { kind: "info" },
         });
-        const closedChild = getConversation(db, child.id);
+        const closedChild = await getConversation(db, child.id);
         if (closedChild)
           await bus.emit("conversation.updated", { conversation: await hydrateSubsession(db, closedChild) });
       }

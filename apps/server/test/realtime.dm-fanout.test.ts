@@ -79,7 +79,11 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       ownerId: ids.mia,
       agentId: agent.id,
     });
-    return { agent, channel, conversationId: seedConversation(app.db, channel.id, { createdBy: ids.mia }) };
+    return {
+      agent,
+      channel,
+      conversationId: await seedConversation(app.db, channel.id, { createdBy: ids.mia }),
+    };
   };
   const plain = () =>
     createChannel(app.db, {
@@ -102,7 +106,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   ) => {
     const d = await dm();
     const p = plain();
-    const pConversation = seedConversation(app.db, p.id);
+    const pConversation = await seedConversation(app.db, p.id);
     const arrived = WHO.map((who) =>
       waitFor(sockets[who], event, (payload) => JSON.stringify(payload).includes(p.id)),
     );
@@ -134,7 +138,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       await connectAll();
       const d = await dm();
       const p = plain();
-      const pConversation = seedConversation(app.db, p.id);
+      const pConversation = await seedConversation(app.db, p.id);
       // 모두 일반 채널을 구독하고 DM 도 구독하려 한다 — 주인만 붙고 나머지는 NOT_FOUND
       for (const who of WHO) {
         expect((await sockets[who].emitWithAck("channel.subscribe", { channelId: p.id })).ok).toBe(true);
@@ -180,7 +184,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     await connectAll();
     const d = await dm();
     const p = plain();
-    const pConversation = seedConversation(app.db, p.id);
+    const pConversation = await seedConversation(app.db, p.id);
     const activity = async (
       channelId: string,
       conversationId: string,
@@ -375,22 +379,26 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       userIds: [ids.member],
       agentIds: [agent.id],
     });
-    return { agent, channel, conversationId: seedConversation(app.db, channel.id, { createdBy: ids.mia }) };
+    return {
+      agent,
+      channel,
+      conversationId: await seedConversation(app.db, channel.id, { createdBy: ids.mia }),
+    };
   };
   /** 서비스로는 못 만드는 kind = 'zzz' 채널 — 일반 채널로 만들고 kind 만 바꾼다(Review Focus 2 의 밀어 내는 쪽) */
-  const unknownKind = () => {
+  const unknownKind = async () => {
     const made = plain();
-    app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${made.id}`);
+    await app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${made.id}`);
     const channel = { ...made, kind: "zzz" } as unknown as typeof made;
-    return { channel, conversationId: seedConversation(app.db, made.id) };
+    return { channel, conversationId: await seedConversation(app.db, made.id) };
   };
   type Target = { channel: ReturnType<typeof plain>; conversationId: string };
   /** direct·zzz 쪽을 먼저 내고 일반 채널을 뒤에 낸다 — both 와 같은 까닭으로 뒤의 것이 모두에게 닿으면 앞의 것도 닿아 있다 */
   const trio = async (event: keyof ServerToClientEvents, emit: (target: Target) => Promise<void>) => {
     const d = await direct();
-    const z = unknownKind();
+    const z = await unknownKind();
     const made = plain();
-    const p = { channel: made, conversationId: seedConversation(app.db, made.id) };
+    const p = { channel: made, conversationId: await seedConversation(app.db, made.id) };
     const arrived = WHO.map((who) =>
       waitFor(sockets[who], event, (payload) => JSON.stringify(payload).includes(made.id)),
     );
@@ -507,7 +515,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("system.notice — direct 의 Gateway 반영 실패는 사람 참여자에게만 「DM」 으로, 모르는 kind 는 아무에게도", async () => {
     await connectAll();
     const d = await direct();
-    const z = unknownKind();
+    const z = await unknownKind();
     addMember(app.db, z.channel.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
     const p = plain();
     addMember(app.db, p.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
