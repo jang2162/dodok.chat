@@ -167,7 +167,11 @@ describe("「스레드에서 답하기」 의 초점", () => {
   it("좁은 화면의 시트에서도 답글 칸이 초점을 받는다", async () => {
     stubMedia(true);
     open();
-    fireEvent.click(await replyLink("첫째 글"));
+    // 좁은 화면에서는 글 메뉴에 있다
+    const more = await (await row("첫째 글")).findByRole("button", { name: "더 보기" });
+    act(() => more.focus());
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(await screen.findByRole("menuitem", { name: "스레드에서 답하기" }));
     await screen.findByRole("dialog");
     await waitFor(async () => expect(await replyBox()).toHaveFocus());
   });

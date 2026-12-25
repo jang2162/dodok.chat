@@ -85,9 +85,9 @@ function droppedFiles(dt: DataTransfer | null): { files: File[]; folders: number
   return { files, folders };
 }
 
-/** ProseMirror 요소 — 입력 영역 높이 제한, 자리표시(Placeholder 의 data-placeholder), 목록·코드·인용·멘션 모양 */
+/** 손가락 화면에서는 16px — iOS Safari 는 그보다 작은 입력 칸에 초점이 가면 화면을 확대한다. ProseMirror 요소 — 입력 영역 높이 제한, 자리표시(Placeholder 의 data-placeholder), 목록·코드·인용·멘션 모양 */
 const EDITOR_CLASS = [
-  "max-h-[40vh] min-h-6 overflow-y-auto py-1 text-[15px] leading-normal break-words outline-none",
+  "max-h-[40vh] min-h-6 overflow-y-auto py-1 text-[15px] leading-normal [@media(pointer:coarse)]:text-base break-words outline-none",
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left",
   "[&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-ui-muted",
   "[&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",

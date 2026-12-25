@@ -21,10 +21,21 @@ export function useNoteThreadOpener(
   rootId: string,
   { reply = false }: { reply?: boolean } = {},
 ): (e: MouseEvent<HTMLElement>) => void {
-  const ref = useContext(ThreadOpenerContext);
+  const note = useOpenThreadFrom(rootId, { reply });
   return (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (ref) ref.current = { rootId, el: e.currentTarget };
+    note(e.currentTarget);
+  };
+}
+
+/** `useNoteThreadOpener` 의 링크 아닌 것 — 메뉴 항목처럼 스스로 옮겨 가는 자리가 제 단추를 적는다 */
+export function useOpenThreadFrom(
+  rootId: string,
+  { reply = false }: { reply?: boolean } = {},
+): (el: HTMLElement) => void {
+  const ref = useContext(ThreadOpenerContext);
+  return (el) => {
+    if (ref) ref.current = { rootId, el };
     wantedReply = undefined;
     if (!reply) return;
     const focusBox = replyBoxes.get(rootId);

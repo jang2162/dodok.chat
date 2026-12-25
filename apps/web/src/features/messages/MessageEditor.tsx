@@ -56,7 +56,7 @@ export function docToBody(doc: JSONContent): string {
 }
 
 const EDITOR_CLASS = [
-  "max-h-[40vh] min-h-6 overflow-y-auto px-2 py-1.5 text-[15px] leading-normal break-words whitespace-pre-wrap outline-none",
+  "max-h-[40vh] min-h-6 overflow-y-auto px-2 py-1.5 text-[15px] leading-normal [@media(pointer:coarse)]:text-base break-words whitespace-pre-wrap outline-none",
 ].join(" ");
 
 /**

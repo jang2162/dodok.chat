@@ -50,7 +50,7 @@ To use an agent that is not in the channel, open the participant list and select
 
 A subsession is a separate conversation that branches off a message. Only its result returns to the main session.
 
-1. Point at a message and select **서브세션 열기** (Open subsession).
+1. Point at a message and select **서브세션 열기** (Open subsession). On a phone, it is in the message's **더 보기** (More) menu.
 2. Pick one or more agents, and edit the brief for each.
 3. Select **서브세션 n개 열기** (Open n subsessions).
 
