@@ -19,6 +19,7 @@ import {
   listMembers,
   reactivateMember,
 } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type MemberManageRouteContext = {
   auth: Auth;
@@ -38,35 +39,55 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
   const admin = { preHandler: requireRole(ctx, "admin") };
   const owner = { preHandler: requireRole(ctx, "owner") };
 
-  fastify.get("/api/v1/people", { preHandler: requirePolicy(ctx, authorizeRead) }, async (request) => ({
-    people: listPeople(ctx.db, sessionUser(request).workspaceId),
-  }));
+  fastify.get(
+    "/api/v1/people",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    inSection(ctx.db, async (request) => ({
+      people: listPeople(ctx.db, sessionUser(request).workspaceId),
+    })),
+  );
 
-  fastify.get("/api/v1/members", admin, async (request) => ({
-    members: listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
-  }));
+  fastify.get(
+    "/api/v1/members",
+    admin,
+    inSection(ctx.db, async (request) => ({
+      members: listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
+    })),
+  );
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 다시 활성화할 수 있는 사람. 비활성 멤버만(활성이면 409). 작성자 표시는 그대로다 */
-  fastify.post("/api/v1/members/:userId/hide", admin, async (request) => {
-    const { userId } = parseParams(MemberParams, request.params);
-    const actor = sessionUser(request);
-    hideMember(ctx.db, actor.workspaceId, actor.id, userId);
-    return { ok: true };
-  });
+  fastify.post(
+    "/api/v1/members/:userId/hide",
+    admin,
+    inSection(ctx.db, async (request) => {
+      const { userId } = parseParams(MemberParams, request.params);
+      const actor = sessionUser(request);
+      hideMember(ctx.db, actor.workspaceId, actor.id, userId);
+      return { ok: true };
+    }),
+  );
 
-  fastify.post("/api/v1/members/hide-inactive", admin, async (request) => {
-    const actor = sessionUser(request);
-    return { hidden: hideInactiveMembers(ctx.db, actor.workspaceId, actor.id) };
-  });
+  fastify.post(
+    "/api/v1/members/hide-inactive",
+    admin,
+    inSection(ctx.db, async (request) => {
+      const actor = sessionUser(request);
+      return { hidden: hideInactiveMembers(ctx.db, actor.workspaceId, actor.id) };
+    }),
+  );
 
-  fastify.patch("/api/v1/members/:userId", owner, async (request) => {
-    const { userId } = parseParams(MemberParams, request.params);
-    const { role } = parseBody(UpdateMemberRoleBody, request.body);
-    const actor = sessionUser(request);
-    const member = changeRole(ctx.db, actor.workspaceId, actor.id, userId, role);
-    broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
-    return { member };
-  });
+  fastify.patch(
+    "/api/v1/members/:userId",
+    owner,
+    inSection(ctx.db, async (request) => {
+      const { userId } = parseParams(MemberParams, request.params);
+      const { role } = parseBody(UpdateMemberRoleBody, request.body);
+      const actor = sessionUser(request);
+      const member = changeRole(ctx.db, actor.workspaceId, actor.id, userId, role);
+      broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
+      return { member };
+    }),
+  );
 
   /**
    * 비활성화·다시 활성화 — admin 이상이 부른다. admin 은 member 만, owner 는 owner 를 뺀 모두(service.ts assertCanManage).

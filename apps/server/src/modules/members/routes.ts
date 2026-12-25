@@ -41,6 +41,7 @@ import {
   revokePendingResetLinks,
 } from "./invites";
 import { broadcastPeople } from "./people";
+import { inSection } from "../../http/in-section";
 
 export type MemberRouteContext = {
   auth: Auth;
@@ -94,43 +95,55 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
   const issued = (reply: FastifyReply, result: IssuedInvite) =>
     reply.status(201).header("cache-control", "no-store").send(result);
 
-  fastify.post("/api/v1/invites", { preHandler: [admin, issueLimit] }, async (request, reply) => {
-    const { role } = parseBody(IssueInviteBody, request.body);
-    const me = sessionUser(request);
-    if (role === "admin" && me.role !== "owner")
-      throw apiError("FORBIDDEN", "admin 초대는 owner 만 할 수 있다");
-    const { invite, token } = issueInvite(ctx.db, {
-      workspaceId: ctx.workspaceId,
-      role,
-      createdBy: me.id,
-      now: now(),
-    });
-    ctx.logger.info({ inviteId: invite.id, role, by: me.id }, "invite issued");
-    return issued(reply, { invite, token, url: linkUrl("join", token) });
-  });
+  fastify.post(
+    "/api/v1/invites",
+    { preHandler: [admin, issueLimit] },
+    inSection(ctx.db, async (request, reply) => {
+      const { role } = parseBody(IssueInviteBody, request.body);
+      const me = sessionUser(request);
+      if (role === "admin" && me.role !== "owner")
+        throw apiError("FORBIDDEN", "admin 초대는 owner 만 할 수 있다");
+      const { invite, token } = issueInvite(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        role,
+        createdBy: me.id,
+        now: now(),
+      });
+      ctx.logger.info({ inviteId: invite.id, role, by: me.id }, "invite issued");
+      return issued(reply, { invite, token, url: linkUrl("join", token) });
+    }),
+  );
 
-  fastify.get("/api/v1/invites", { preHandler: admin }, async () => ({
-    invites: listPendingInvites(ctx.db, ctx.workspaceId, now()),
-  }));
+  fastify.get(
+    "/api/v1/invites",
+    { preHandler: admin },
+    inSection(ctx.db, async () => ({
+      invites: listPendingInvites(ctx.db, ctx.workspaceId, now()),
+    })),
+  );
 
-  fastify.delete("/api/v1/invites/:id", { preHandler: admin }, async (request, reply) => {
-    const { id } = parseParams(IdParams, request.params);
-    const me = sessionUser(request);
-    const at = now();
-    const pending = getPendingInvite(ctx.db, ctx.workspaceId, id, at);
-    if (!pending) throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
-    if (pending.role === "admin" && me.role !== "owner")
-      throw apiError("FORBIDDEN", "admin 초대는 owner 만 폐기할 수 있다");
-    if (!revokeInvite(ctx.db, ctx.workspaceId, id, at))
-      throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
-    ctx.logger.info({ inviteId: id, by: me.id }, "invite revoked");
-    return reply.status(204).send();
-  });
+  fastify.delete(
+    "/api/v1/invites/:id",
+    { preHandler: admin },
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(IdParams, request.params);
+      const me = sessionUser(request);
+      const at = now();
+      const pending = getPendingInvite(ctx.db, ctx.workspaceId, id, at);
+      if (!pending) throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
+      if (pending.role === "admin" && me.role !== "owner")
+        throw apiError("FORBIDDEN", "admin 초대는 owner 만 폐기할 수 있다");
+      if (!revokeInvite(ctx.db, ctx.workspaceId, id, at))
+        throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
+      ctx.logger.info({ inviteId: id, by: me.id }, "invite revoked");
+      return reply.status(204).send();
+    }),
+  );
 
   fastify.post(
     "/api/v1/members/:userId/reset-link",
     { preHandler: [admin, issueLimit] },
-    async (request, reply) => {
+    inSection(ctx.db, async (request, reply) => {
       const { userId } = parseParams(UserParams, request.params);
       const me = sessionUser(request);
       const target = roleOf(ctx.db, ctx.workspaceId, userId);
@@ -150,22 +163,27 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       });
       ctx.logger.info({ inviteId: invite.id, targetUserId: userId, by: me.id }, "reset link issued");
       return issued(reply, { invite, token, url: linkUrl("reset", token) });
-    },
+    }),
   );
 
-  fastify.post("/api/v1/invites/lookup", { onRequest: ctx.invitePublicLimit }, async (request) => {
-    const { token } = parseBody(TokenBody, request.body);
-    const invite = findValidInvite(ctx.db, token, now());
-    if (!invite || invite.workspaceId !== ctx.workspaceId) throw inviteNotFound();
-    // 재설정 링크가 지금 역할로 발급 규칙을 못 지나면(대상이 비활성·오름) 수락이 404 다 — 조회도 같게
-    if (invite.kind === "reset" && !resetLinkUsable(ctx.db, ctx.workspaceId, invite)) throw inviteNotFound();
-    const result: InviteLookup = {
-      workspaceName: loadWorkspace(ctx.db, ctx.workspaceId).name,
-      kind: invite.kind,
-      ...(invite.kind === "invite" && invite.role ? { role: invite.role } : {}),
-    };
-    return result;
-  });
+  fastify.post(
+    "/api/v1/invites/lookup",
+    { onRequest: ctx.invitePublicLimit },
+    inSection(ctx.db, async (request) => {
+      const { token } = parseBody(TokenBody, request.body);
+      const invite = findValidInvite(ctx.db, token, now());
+      if (!invite || invite.workspaceId !== ctx.workspaceId) throw inviteNotFound();
+      // 재설정 링크가 지금 역할로 발급 규칙을 못 지나면(대상이 비활성·오름) 수락이 404 다 — 조회도 같게
+      if (invite.kind === "reset" && !resetLinkUsable(ctx.db, ctx.workspaceId, invite))
+        throw inviteNotFound();
+      const result: InviteLookup = {
+        workspaceName: loadWorkspace(ctx.db, ctx.workspaceId).name,
+        kind: invite.kind,
+        ...(invite.kind === "invite" && invite.role ? { role: invite.role } : {}),
+      };
+      return result;
+    }),
+  );
 
   fastify.post("/api/v1/invites/accept", { onRequest: ctx.invitePublicLimit }, async (request, reply) => {
     const body = parseBody(AcceptInviteBody, request.body);
@@ -185,13 +203,17 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     return { sessionToken, user: loadUser(ctx.db, userId) };
   });
 
-  fastify.patch("/api/v1/me", { preHandler: requireSession(ctx) }, async (request) => {
-    const { displayName } = parseBody(UpdateMeBody, request.body);
-    const me = sessionUser(request);
-    updateDisplayName(ctx.db, me.id, displayName);
-    broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-    return { user: loadUser(ctx.db, me.id) };
-  });
+  fastify.patch(
+    "/api/v1/me",
+    { preHandler: requireSession(ctx) },
+    inSection(ctx.db, async (request) => {
+      const { displayName } = parseBody(UpdateMeBody, request.body);
+      const me = sessionUser(request);
+      updateDisplayName(ctx.db, me.id, displayName);
+      broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      return { user: loadUser(ctx.db, me.id) };
+    }),
+  );
 
   // 현재 비밀번호 대입을 로그인과 같은 IP 버킷으로 막는다 — 세션이 새어도 비밀번호까지 얻지 못하게
   fastify.post(

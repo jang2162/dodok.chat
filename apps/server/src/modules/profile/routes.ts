@@ -7,6 +7,7 @@ import { parseBody } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
 import { broadcastPeople } from "../members/people";
 import { updateMyStatus } from "./status";
+import { inSection } from "../../http/in-section";
 
 export type ProfileRouteContext = {
   auth: Auth;
@@ -23,14 +24,18 @@ export type ProfileRouteContext = {
 export function registerProfileRoutes(fastify: FastifyInstance, ctx: ProfileRouteContext): void {
   const now = ctx.now ?? (() => new Date());
 
-  fastify.put("/api/v1/me/status", { preHandler: requireSession(ctx) }, async (request) => {
-    const body = parseBody(UpdateMyStatusBody, request.body);
-    const me = sessionUser(request);
-    const { status, messageChanged, modeChanged } = updateMyStatus(ctx.db, me.id, body, now());
-    // 본인의 다른 탭·기기 — 수동 모드는 이 길로만 간다(사람 목록에 싣지 않는다)
-    ctx.bus.emit("me.status", { userId: me.id, status });
-    if (messageChanged) broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-    if (modeChanged) ctx.onModeChanged?.(me.id);
-    return { status };
-  });
+  fastify.put(
+    "/api/v1/me/status",
+    { preHandler: requireSession(ctx) },
+    inSection(ctx.db, async (request) => {
+      const body = parseBody(UpdateMyStatusBody, request.body);
+      const me = sessionUser(request);
+      const { status, messageChanged, modeChanged } = updateMyStatus(ctx.db, me.id, body, now());
+      // 본인의 다른 탭·기기 — 수동 모드는 이 길로만 간다(사람 목록에 싣지 않는다)
+      ctx.bus.emit("me.status", { userId: me.id, status });
+      if (messageChanged) broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      if (modeChanged) ctx.onModeChanged?.(me.id);
+      return { status };
+    }),
+  );
 }

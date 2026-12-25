@@ -20,6 +20,7 @@ import {
   upsertSettings,
 } from "./agent-settings";
 import { getReadableConversation } from "./store";
+import { inSection } from "../../http/in-section";
 
 export type AgentSettingsRouteContext = {
   auth: Auth;
@@ -45,7 +46,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
   fastify.get(
     "/api/v1/conversations/:id/agent-settings",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const { threadRootId } = parseQuery(SettingsQuery, request.query);
       const user = sessionUser(request);
@@ -64,7 +65,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
           ),
         ),
       };
-    },
+    }),
   );
 
   /**
@@ -73,7 +74,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
   fastify.get(
     "/api/v1/channels/:id/agent-ceilings",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const user = sessionUser(request);
       loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
@@ -83,14 +84,14 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
         models: runnerModels(ctx.runners, agent),
       }));
       return { ceilings };
-    },
+    }),
   );
 
   /** 보낸 필드만 바꾼다. 다음 실행부터(S6). 성공하면 그 채널 룸에 conversation.agent_settings */
   fastify.patch(
     "/api/v1/conversations/:id/agent-settings/:agentId",
     { preHandler: requireSession(ctx) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id, agentId } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
       const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
@@ -119,6 +120,6 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
         settings: saved,
       });
       return saved;
-    },
+    }),
   );
 }

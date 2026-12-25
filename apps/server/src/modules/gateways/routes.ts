@@ -59,6 +59,7 @@ import {
   toGatewaySummary,
   updateGateway,
 } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type GatewayRouteContext = {
   auth: Auth;
@@ -123,71 +124,87 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     );
 
   /** 그 사람이 주소를 볼 수 있는 Gateway 만 — member 는 자기 것, admin 이상은 모두 */
-  fastify.get("/api/v1/gateways", session, async (request) => {
-    const user = sessionUser(request);
-    return listGatewayRows(ctx.db, ctx.workspaceId)
-      .filter((row) => canReadConnection(user, row.ownerUserId))
-      .map(toGatewaySummary);
-  });
+  fastify.get(
+    "/api/v1/gateways",
+    session,
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      return listGatewayRows(ctx.db, ctx.workspaceId)
+        .filter((row) => canReadConnection(user, row.ownerUserId))
+        .map(toGatewaySummary);
+    }),
+  );
 
-  fastify.post("/api/v1/gateways", session, async (request, reply) => {
-    const { user, actor } = actorOf(request);
-    authorizeConnectionCreate(user.role);
-    const body = parseBody(CreateGatewayBody, request.body);
-    const row = createGateway(ctx.db, ctx.workspaceId, body, actor);
-    ctx.gateways.upsertGateway(gatewayConfig(row));
-    ctx.logger.info(
-      { gatewayId: row.id, name: row.name, approved: row.approvedAt !== null },
-      "gateway added",
-    );
-    ctx.changed();
-    return reply.status(201).send(toGatewaySummary(row));
-  });
-
-  fastify.patch("/api/v1/gateways/:id", session, async (request) => {
-    const { id } = parseParams(GatewayParams, request.params);
-    const { actor } = manageable(request, id);
-    const patch = parseBody(UpdateGatewayBody, request.body);
-    const { before, row, changed } = updateGateway(ctx.db, ctx.workspaceId, id, patch, actor);
-    if (changed) {
-      // 어댑터가 무엇이 바뀌었는지 본다 — 이름만이면 다시 붙지 않고, 주소·토큰이면 그 연결만 다시 붙는다
+  fastify.post(
+    "/api/v1/gateways",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      const { user, actor } = actorOf(request);
+      authorizeConnectionCreate(user.role);
+      const body = parseBody(CreateGatewayBody, request.body);
+      const row = createGateway(ctx.db, ctx.workspaceId, body, actor);
       ctx.gateways.upsertGateway(gatewayConfig(row));
       ctx.logger.info(
-        {
-          gatewayId: id,
-          name: row.name,
-          enabled: row.enabled,
-          urlChanged: row.url !== before.url,
-          tokenChanged: row.token !== before.token,
-          approved: row.approvedAt !== null,
-        },
-        "gateway updated",
+        { gatewayId: row.id, name: row.name, approved: row.approvedAt !== null },
+        "gateway added",
       );
       ctx.changed();
-      // 에이전트 줄이 Gateway 이름을 싣는다 — adapter.status 의 이름 변화를 기다리지 않고 다른 탭이 곧바로 다시 받게
-      if (row.name !== before.name) ctx.agentsChanged();
-    }
-    return toGatewaySummary(row);
-  });
+      return reply.status(201).send(toGatewaySummary(row));
+    }),
+  );
+
+  fastify.patch(
+    "/api/v1/gateways/:id",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(GatewayParams, request.params);
+      const { actor } = manageable(request, id);
+      const patch = parseBody(UpdateGatewayBody, request.body);
+      const { before, row, changed } = updateGateway(ctx.db, ctx.workspaceId, id, patch, actor);
+      if (changed) {
+        // 어댑터가 무엇이 바뀌었는지 본다 — 이름만이면 다시 붙지 않고, 주소·토큰이면 그 연결만 다시 붙는다
+        ctx.gateways.upsertGateway(gatewayConfig(row));
+        ctx.logger.info(
+          {
+            gatewayId: id,
+            name: row.name,
+            enabled: row.enabled,
+            urlChanged: row.url !== before.url,
+            tokenChanged: row.token !== before.token,
+            approved: row.approvedAt !== null,
+          },
+          "gateway updated",
+        );
+        ctx.changed();
+        // 에이전트 줄이 Gateway 이름을 싣는다 — adapter.status 의 이름 변화를 기다리지 않고 다른 탭이 곧바로 다시 받게
+        if (row.name !== before.name) ctx.agentsChanged();
+      }
+      return toGatewaySummary(row);
+    }),
+  );
 
   /**
    * 승인(admin 이상) — 본문의 url 은 승인하는 사람이 본 주소다. 지금 주소와 다르면 409 이고 승인도 접속도 없다(스펙 5.4). 승인되면 그
    * 자리에서 어댑터에 켜진 설정을 넣어 접속을 시작한다(꺼 둔 Gateway 면 꺼진 채)
    */
-  fastify.post("/api/v1/gateways/:id/approve", session, async (request) => {
-    const { id } = parseParams(GatewayParams, request.params);
-    requireGateway(id);
-    const { user, actor } = actorOf(request);
-    authorizeGatewayApprove(user.role);
-    const { url } = parseBody(ApproveGatewayBody, request.body);
-    const { row, approved } = approveGateway(ctx.db, ctx.workspaceId, id, url, actor);
-    if (approved) {
-      ctx.gateways.upsertGateway(gatewayConfig(row));
-      ctx.logger.info({ gatewayId: id, approvedBy: user.id }, "gateway approved");
-      ctx.changed();
-    }
-    return toGatewaySummary(row);
-  });
+  fastify.post(
+    "/api/v1/gateways/:id/approve",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(GatewayParams, request.params);
+      requireGateway(id);
+      const { user, actor } = actorOf(request);
+      authorizeGatewayApprove(user.role);
+      const { url } = parseBody(ApproveGatewayBody, request.body);
+      const { row, approved } = approveGateway(ctx.db, ctx.workspaceId, id, url, actor);
+      if (approved) {
+        ctx.gateways.upsertGateway(gatewayConfig(row));
+        ctx.logger.info({ gatewayId: id, approvedBy: user.id }, "gateway approved");
+        ctx.changed();
+      }
+      return toGatewaySummary(row);
+    }),
+  );
 
   fastify.delete("/api/v1/gateways/:id", session, async (request) => {
     const { id } = parseParams(GatewayParams, request.params);
@@ -206,11 +223,15 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   });
 
   /** 업데이트 확인 대화상자의 「진행 중인 런 N개가 끊깁니다」(원격 업데이트 스펙 U6) — 그 Gateway 의 주인·admin 이상 */
-  fastify.get("/api/v1/gateways/:id/update", session, async (request): Promise<GatewayUpdatePreview> => {
-    const { id } = parseParams(GatewayParams, request.params);
-    manageable(request, id);
-    return { activeRuns: openRunCount(ctx.db, id) };
-  });
+  fastify.get(
+    "/api/v1/gateways/:id/update",
+    session,
+    inSection(ctx.db, async (request): Promise<GatewayUpdatePreview> => {
+      const { id } = parseParams(GatewayParams, request.params);
+      manageable(request, id);
+      return { activeRuns: openRunCount(ctx.db, id) };
+    }),
+  );
 
   /**
    * 플러그인 원격 업데이트(U5·U7·U9) — 그 Gateway 의 주인·admin 이상. 플러그인이 붙어 있고(503) 능력이 있고 켜져 있어야(409). 능력
@@ -278,59 +299,79 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     },
   );
 
-  fastify.get("/api/v1/gateways/:id/bridge-tokens", session, async (request) => {
-    const { id } = parseParams(GatewayParams, request.params);
-    manageable(request, id, authorizeConnectionRead);
-    return { tokens: listBridgeTokens(ctx.db, ctx.workspaceId, id, connectedTokenIds(id)) };
-  });
+  fastify.get(
+    "/api/v1/gateways/:id/bridge-tokens",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(GatewayParams, request.params);
+      manageable(request, id, authorizeConnectionRead);
+      return { tokens: listBridgeTokens(ctx.db, ctx.workspaceId, id, connectedTokenIds(id)) };
+    }),
+  );
 
   // 승인 전에도 발급된다 — 플러그인은 브리지로 이 서버에 붙는 쪽이라 위험이 없고, 주인이 미리 준비할 수 있게(스펙 5.4)
-  fastify.post("/api/v1/gateways/:id/bridge-tokens", session, async (request, reply) => {
-    const { id } = parseParams(GatewayParams, request.params);
-    manageable(request, id);
-    const { label } = parseBody(IssueBridgeTokenInput, request.body);
-    const { token, record } = issueBridgeToken(ctx.db, ctx.workspaceId, id, label);
-    ctx.logger.info({ gatewayId: id, tokenId: record.id, label: record.label }, "bridge token issued");
-    ctx.changed();
-    const result: IssueBridgeTokenResult = {
-      token,
-      record,
-      pluginConfig: {
-        channels: { dodok: { accounts: { default: { bridgeUrl: ctx.publicUrl, token } } } },
-      },
-    };
-    // 원문을 되살릴 수 있는 캐시(브라우저·프록시)에 남기지 않는다(설정 마법사 Review Focus 3)
-    return reply.status(201).header("cache-control", "no-store").send(result);
-  });
+  fastify.post(
+    "/api/v1/gateways/:id/bridge-tokens",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(GatewayParams, request.params);
+      manageable(request, id);
+      const { label } = parseBody(IssueBridgeTokenInput, request.body);
+      const { token, record } = issueBridgeToken(ctx.db, ctx.workspaceId, id, label);
+      ctx.logger.info({ gatewayId: id, tokenId: record.id, label: record.label }, "bridge token issued");
+      ctx.changed();
+      const result: IssueBridgeTokenResult = {
+        token,
+        record,
+        pluginConfig: {
+          channels: { dodok: { accounts: { default: { bridgeUrl: ctx.publicUrl, token } } } },
+        },
+      };
+      // 원문을 되살릴 수 있는 캐시(브라우저·프록시)에 남기지 않는다(설정 마법사 Review Focus 3)
+      return reply.status(201).header("cache-control", "no-store").send(result);
+    }),
+  );
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기할 수 있는 사람(그 Gateway 의 주인·admin 이상). 폐기한 토큰만(아니면 409) */
-  fastify.post("/api/v1/gateways/:id/bridge-tokens/:tokenId/hide", session, async (request) => {
-    const { id, tokenId } = parseParams(TokenParams, request.params);
-    manageable(request, id);
-    hideBridgeToken(ctx.db, ctx.workspaceId, id, tokenId);
-    return { ok: true };
-  });
+  fastify.post(
+    "/api/v1/gateways/:id/bridge-tokens/:tokenId/hide",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id, tokenId } = parseParams(TokenParams, request.params);
+      manageable(request, id);
+      hideBridgeToken(ctx.db, ctx.workspaceId, id, tokenId);
+      return { ok: true };
+    }),
+  );
 
   /** 그 Gateway 의 폐기한 토큰 모두 지우기 */
-  fastify.post("/api/v1/gateways/:id/bridge-tokens/hide-inactive", session, async (request) => {
-    const { id } = parseParams(GatewayParams, request.params);
-    manageable(request, id);
-    return { hidden: hideRevokedBridgeTokens(ctx.db, ctx.workspaceId, id) };
-  });
+  fastify.post(
+    "/api/v1/gateways/:id/bridge-tokens/hide-inactive",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(GatewayParams, request.params);
+      manageable(request, id);
+      return { hidden: hideRevokedBridgeTokens(ctx.db, ctx.workspaceId, id) };
+    }),
+  );
 
-  fastify.delete("/api/v1/gateways/:id/bridge-tokens/:tokenId", session, async (request, reply) => {
-    const { id, tokenId } = parseParams(TokenParams, request.params);
-    manageable(request, id);
-    if (!revokeBridgeToken(ctx.db, ctx.workspaceId, id, tokenId))
-      throw apiError("NOT_FOUND", "bridge token not found");
-    // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다(설정 마법사 스펙 6장)
-    try {
-      ctx.gateways.revokeTokenSessions(tokenId);
-    } catch (err) {
-      ctx.logger.warn({ err, tokenId }, "bridge session revoke failed");
-    }
-    ctx.logger.info({ gatewayId: id, tokenId }, "bridge token revoked");
-    ctx.changed();
-    return reply.status(204).send();
-  });
+  fastify.delete(
+    "/api/v1/gateways/:id/bridge-tokens/:tokenId",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      const { id, tokenId } = parseParams(TokenParams, request.params);
+      manageable(request, id);
+      if (!revokeBridgeToken(ctx.db, ctx.workspaceId, id, tokenId))
+        throw apiError("NOT_FOUND", "bridge token not found");
+      // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다(설정 마법사 스펙 6장)
+      try {
+        ctx.gateways.revokeTokenSessions(tokenId);
+      } catch (err) {
+        ctx.logger.warn({ err, tokenId }, "bridge session revoke failed");
+      }
+      ctx.logger.info({ gatewayId: id, tokenId }, "bridge token revoked");
+      ctx.changed();
+      return reply.status(204).send();
+    }),
+  );
 }

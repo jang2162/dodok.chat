@@ -8,6 +8,7 @@ import type { Db } from "../../db/client";
 import { parseBody } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
 import { listDms, openDm } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type DmRouteContext = { auth: Auth; db: Db; bus: ServerBus; workspaceId: string };
 
@@ -15,22 +16,30 @@ export type DmRouteContext = { auth: Auth; db: Db; bus: ServerBus; workspaceId: 
 export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext): void {
   const read = { preHandler: requirePolicy(ctx, authorizeRead) };
 
-  fastify.get("/api/v1/dms", read, async (request): Promise<DmList> => {
-    const user = sessionUser(request);
-    return { dms: listDms(ctx.db, user.workspaceId, user.id, user.role) };
-  });
+  fastify.get(
+    "/api/v1/dms",
+    read,
+    inSection(ctx.db, async (request): Promise<DmList> => {
+      const user = sessionUser(request);
+      return { dms: listDms(ctx.db, user.workspaceId, user.id, user.role) };
+    }),
+  );
 
   /** 찾거나 만든다 — 처음 만들면 channel.created(DM 이라 주인 user 룸으로만 간다 — realtime/events.ts channelAudience) */
-  fastify.post("/api/v1/dms", read, async (request) => {
-    const user = sessionUser(request);
-    const { agentId } = parseBody(CreateDmBody, request.body);
-    const { channel, created } = openDm(ctx.db, {
-      workspaceId: user.workspaceId,
-      userId: user.id,
-      role: user.role,
-      agentId,
-    });
-    if (created) ctx.bus.emit("channel.created", { channel });
-    return { channel };
-  });
+  fastify.post(
+    "/api/v1/dms",
+    read,
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      const { agentId } = parseBody(CreateDmBody, request.body);
+      const { channel, created } = openDm(ctx.db, {
+        workspaceId: user.workspaceId,
+        userId: user.id,
+        role: user.role,
+        agentId,
+      });
+      if (created) ctx.bus.emit("channel.created", { channel });
+      return { channel };
+    }),
+  );
 }

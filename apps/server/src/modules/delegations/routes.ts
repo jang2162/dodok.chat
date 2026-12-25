@@ -12,6 +12,7 @@ import { assertConversationWritable, getReadableConversation } from "../conversa
 import type { DelegationService } from "./service";
 import { getDelegation } from "./store";
 import { delegationSummary } from "./summary";
+import { inSection } from "../../http/in-section";
 
 export type DelegationRouteContext = {
   auth: Auth;
@@ -31,7 +32,7 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
   fastify.post(
     "/api/v1/delegations/:id/gather-now",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(DelegationParams, request.params);
       const user = sessionUser(request);
       const d = getDelegation(ctx.db, id);
@@ -43,6 +44,6 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
       assertConversationWritable(ctx.db, readable.id, user.workspaceId);
       ctx.delegations.gatherNow(d.id, user.id);
       return { delegation: delegationSummary(ctx.db, d.id) };
-    },
+    }),
   );
 }

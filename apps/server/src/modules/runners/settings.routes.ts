@@ -32,6 +32,7 @@ import type { OpsService } from "../ops/service";
 import { KeyedLimiter } from "../ops/ratelimit";
 import { runnerRowOf } from "./projects.routes";
 import { getRunnerCeilingView, getRunnerSettings, saveRunnerSettings } from "./settings";
+import { inSection } from "../../http/in-section";
 
 /** 서버가 쓰는 러너 어댑터의 몫 — 러너 어댑터가 없으면 null(러너가 늘 꺼진 것처럼 보인다) */
 export type RunnerSettingsApi = Pick<
@@ -108,11 +109,15 @@ export function registerRunnerSettingsRoutes(
     };
   };
 
-  fastify.get("/api/v1/runners/:id/settings", session, async (request): Promise<RunnerSettingsView> => {
-    const { id } = parseParams(RunnerParams, request.params);
-    manageRunner(request, id);
-    return viewOf(id, null);
-  });
+  fastify.get(
+    "/api/v1/runners/:id/settings",
+    session,
+    inSection(ctx.db, async (request): Promise<RunnerSettingsView> => {
+      const { id } = parseParams(RunnerParams, request.params);
+      manageRunner(request, id);
+      return viewOf(id, null);
+    }),
+  );
 
   fastify.put("/api/v1/runners/:id/settings", session, async (request): Promise<RunnerSettingsView> => {
     const { id } = parseParams(RunnerParams, request.params);

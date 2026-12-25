@@ -1,0 +1,143 @@
+import Database from "better-sqlite3";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createSections, type Sections } from "../src/db/section";
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe("구역", () => {
+  let sqlite: Database.Database;
+  let s: Sections;
+  const rows = () => sqlite.prepare("SELECT v FROM t ORDER BY rowid").pluck().all();
+  const put = (v: number) => sqlite.prepare("INSERT INTO t VALUES (?)").run(v);
+  beforeEach(() => {
+    sqlite = new Database(":memory:");
+    sqlite.exec("CREATE TABLE t (v INTEGER)");
+    s = createSections(sqlite);
+  });
+
+  it("읽고 기다렸다 쓰는 일 50개를 겹쳐도 하나씩 돈다", async () => {
+    const bump = async () => {
+      const n = rows().length;
+      await tick();
+      put(n);
+    };
+    await Promise.all(Array.from({ length: 50 }, () => s.section(bump)));
+    expect(rows()).toEqual(Array.from({ length: 50 }, (_, i) => i));
+  });
+  it("구역이 없으면 같은 일이 틀린다 — 위 시험이 무언가를 재고 있는지", async () => {
+    const bump = async () => {
+      const n = rows().length;
+      await tick();
+      put(n);
+    };
+    await Promise.all(Array.from({ length: 5 }, bump));
+    expect(rows()).toEqual([0, 0, 0, 0, 0]);
+  });
+  it("안에서 다시 부르면 이어 쓴다 — 스스로를 기다리지 않는다", async () => {
+    const order: string[] = [];
+    const outer = s.section(async () => {
+      order.push("밖 시작");
+      await s.section(async () => {
+        await tick();
+        order.push("안");
+      });
+      order.push("밖 끝");
+    });
+    const next = s.section(async () => void order.push("다음"));
+    await Promise.all([outer, next]);
+    expect(order).toEqual(["밖 시작", "안", "밖 끝", "다음"]);
+  });
+  it("구역이 던지면 다음이 이어 돌고, 이미 쓴 것은 남는다", async () => {
+    const failed = s.section(async () => {
+      put(1);
+      throw new Error("x");
+    });
+    const next = s.section(async () => put(2));
+    await expect(failed).rejects.toThrow("x");
+    await next;
+    expect(rows()).toEqual([1, 2]);
+  });
+  it("트랜잭션이 던지면 되돌리고, 저장 뒤의 일도 하지 않는다", async () => {
+    const sent: number[] = [];
+    await expect(
+      s.tx(async () => {
+        put(1);
+        s.afterCommit(() => sent.push(1));
+        await tick();
+        throw new Error("x");
+      }),
+    ).rejects.toThrow("x");
+    expect(rows()).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+  it("안쪽 트랜잭션만 되돌릴 수 있다", async () => {
+    const sent: number[] = [];
+    await s.tx(async () => {
+      put(1);
+      s.afterCommit(() => sent.push(1));
+      await s
+        .tx(async () => {
+          put(2);
+          s.afterCommit(() => sent.push(2));
+          throw new Error("x");
+        })
+        .catch(() => {});
+      put(3);
+      s.afterCommit(() => sent.push(3));
+      expect(sent).toEqual([]);
+    });
+    expect(rows()).toEqual([1, 3]);
+    expect(sent).toEqual([1, 3]);
+  });
+  it("저장 뒤의 일은 저장된 순서대로다", async () => {
+    const sent: number[] = [];
+    await Promise.all(
+      [1, 2, 3].map((v) =>
+        s.tx(async () => {
+          put(v);
+          s.afterCommit(() => sent.push(v));
+          await tick();
+        }),
+      ),
+    );
+    expect(sent).toEqual(rows());
+  });
+  it("띄워 두는 일은 구역에 들지 않고 줄을 선다 — 되돌려도 휩쓸리지 않는다", async () => {
+    let started: Promise<unknown> | undefined;
+    await s
+      .tx(async () => {
+        put(1);
+        started = s.detached(() => s.section(async () => put(2)));
+        await tick();
+        throw new Error("x");
+      })
+      .catch(() => {});
+    await started;
+    expect(rows()).toEqual([2]);
+  });
+  it("구역이 끝난 뒤에도 도는 일은 남의 구역에 끼지 않는다", async () => {
+    const order: string[] = [];
+    let late: Promise<unknown> | undefined;
+    await s.section(async () => {
+      late = tick().then(() => s.section(async () => void order.push("늦은 일")));
+    });
+    await s.section(async () => {
+      order.push("다른 구역 시작");
+      await tick();
+      await tick();
+      order.push("다른 구역 끝");
+    });
+    await late;
+    expect(order).toEqual(["다른 구역 시작", "다른 구역 끝", "늦은 일"]);
+  });
+  it("idle 은 이미 선 일과 그 일이 새로 세운 일까지 기다린다", async () => {
+    const done: number[] = [];
+    void s.section(async () => {
+      await tick();
+      done.push(1);
+      void s.detached(() => s.section(async () => void done.push(2)));
+    });
+    await s.idle();
+    expect(done).toEqual([1, 2]);
+  });
+});

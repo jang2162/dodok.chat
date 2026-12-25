@@ -17,6 +17,7 @@ import { connectionOwners, readableConnections } from "../connections/owner";
 import { requireOwnerOrToken } from "./installer-auth";
 import { setupStatusFor } from "./status";
 import type { PluginFile } from "./plugin-file";
+import { inSection } from "../../http/in-section";
 
 export type SetupRouteContext = {
   auth: Auth;
@@ -41,10 +42,14 @@ export type SetupRouteContext = {
 const pluginFileMissing = () => apiError("NOT_FOUND", "PLUGIN_FILE_MISSING");
 
 export function registerSetupRoutes(fastify: FastifyInstance, ctx: SetupRouteContext): void {
-  fastify.get("/api/v1/setup/status", { preHandler: requireSession(ctx) }, async (request) =>
-    setupStatusFor(
-      ctx.status(),
-      readableConnections(connectionOwners(ctx.db, ctx.workspaceId), sessionUser(request)),
+  fastify.get(
+    "/api/v1/setup/status",
+    { preHandler: requireSession(ctx) },
+    inSection(ctx.db, async (request) =>
+      setupStatusFor(
+        ctx.status(),
+        readableConnections(connectionOwners(ctx.db, ctx.workspaceId), sessionUser(request)),
+      ),
     ),
   );
 
@@ -61,8 +66,10 @@ export function registerSetupRoutes(fastify: FastifyInstance, ctx: SetupRouteCon
 
   const text = { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" };
   // 로그인 없음 — 본문에는 공개 주소와 품은 파일의 해시만 있다(토큰·Gateway·사람 없음)
-  fastify.get("/llms.txt", { onRequest: ctx.llmsLimit }, async (_request, reply) =>
-    reply.headers(text).send(ctx.llmsTxt),
+  fastify.get(
+    "/llms.txt",
+    { onRequest: ctx.llmsLimit },
+    inSection(ctx.db, async (_request, reply) => reply.headers(text).send(ctx.llmsTxt)),
   );
   // 로그인 없음 — llms.txt 와 같은 공개 값만 품고 같은 IP 버킷을 쓴다. 토큰은 실행하는 쪽의 환경 변수로만 온다
   fastify.get(PLUGIN_INSTALL_SCRIPT_PATH, { onRequest: ctx.llmsLimit }, async (_request, reply) => {

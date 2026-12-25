@@ -14,6 +14,7 @@ import { apiError } from "../../http/errors";
 import { parseBody } from "../../http/validate";
 import { removeDevice, upsertDevice } from "./devices";
 import { removeSubscription, upsertSubscription } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type PushRouteContext = {
   auth: Auth;
@@ -31,36 +32,60 @@ const USER_AGENT_MAX = 512;
 export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteContext): void {
   const authed = { preHandler: requireSession(ctx) };
 
-  fastify.get("/api/v1/push/vapid-public-key", authed, async () => ({ publicKey: ctx.publicKey }));
+  fastify.get(
+    "/api/v1/push/vapid-public-key",
+    authed,
+    inSection(ctx.db, async () => ({ publicKey: ctx.publicKey })),
+  );
 
-  fastify.post("/api/v1/push/subscriptions", authed, async (request, reply) => {
-    const input = parseBody(PushSubscriptionInput, request.body);
-    const userAgent = request.headers["user-agent"]?.slice(0, USER_AGENT_MAX);
-    const { id: userId, sessionId } = sessionUser(request);
-    upsertSubscription(ctx.db, { userId, sessionId }, input, userAgent);
-    return reply.code(204).send();
-  });
+  fastify.post(
+    "/api/v1/push/subscriptions",
+    authed,
+    inSection(ctx.db, async (request, reply) => {
+      const input = parseBody(PushSubscriptionInput, request.body);
+      const userAgent = request.headers["user-agent"]?.slice(0, USER_AGENT_MAX);
+      const { id: userId, sessionId } = sessionUser(request);
+      upsertSubscription(ctx.db, { userId, sessionId }, input, userAgent);
+      return reply.code(204).send();
+    }),
+  );
 
-  fastify.delete("/api/v1/push/subscriptions", authed, async (request, reply) => {
-    const { endpoint } = parseBody(PushUnsubscribeInput, request.body);
-    removeSubscription(ctx.db, sessionUser(request).id, endpoint);
-    return reply.code(204).send();
-  });
+  fastify.delete(
+    "/api/v1/push/subscriptions",
+    authed,
+    inSection(ctx.db, async (request, reply) => {
+      const { endpoint } = parseBody(PushUnsubscribeInput, request.body);
+      removeSubscription(ctx.db, sessionUser(request).id, endpoint);
+      return reply.code(204).send();
+    }),
+  );
 
-  fastify.get("/api/v1/push/capabilities", authed, async () => ctx.capabilities());
+  fastify.get(
+    "/api/v1/push/capabilities",
+    authed,
+    inSection(ctx.db, async () => ctx.capabilities()),
+  );
 
-  fastify.post("/api/v1/push/devices", authed, async (request) => {
-    const input = parseBody(PushDeviceInput, request.body);
-    if (!ctx.capabilities()[input.platform]) {
-      throw apiError("PUSH_UNAVAILABLE", `${input.platform} push is not configured on this server`);
-    }
-    const { id: userId, sessionId } = sessionUser(request);
-    return { id: upsertDevice(ctx.db, userId, sessionId, input, new Date()).id };
-  });
+  fastify.post(
+    "/api/v1/push/devices",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const input = parseBody(PushDeviceInput, request.body);
+      if (!ctx.capabilities()[input.platform]) {
+        throw apiError("PUSH_UNAVAILABLE", `${input.platform} push is not configured on this server`);
+      }
+      const { id: userId, sessionId } = sessionUser(request);
+      return { id: upsertDevice(ctx.db, userId, sessionId, input, new Date()).id };
+    }),
+  );
 
-  fastify.delete("/api/v1/push/devices", authed, async (request, reply) => {
-    const { token } = parseBody(PushDeviceRemove, request.body);
-    removeDevice(ctx.db, sessionUser(request).id, token);
-    return reply.code(204).send();
-  });
+  fastify.delete(
+    "/api/v1/push/devices",
+    authed,
+    inSection(ctx.db, async (request, reply) => {
+      const { token } = parseBody(PushDeviceRemove, request.body);
+      removeDevice(ctx.db, sessionUser(request).id, token);
+      return reply.code(204).send();
+    }),
+  );
 }

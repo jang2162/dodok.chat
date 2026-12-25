@@ -10,6 +10,7 @@ import { apiError } from "../../http/errors";
 import { parseParams, parseQuery } from "../../http/validate";
 import { loadReadableChannel } from "../channels/service";
 import { getRunInWorkspace, listChannelRuns, listRunEvents } from "./store";
+import { inSection } from "../../http/in-section";
 
 export type RunRouteContext = { auth: Auth; db: Db; workspaceId: string };
 
@@ -34,23 +35,35 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
     return run;
   };
 
-  fastify.get("/api/v1/channels/:id/runs", auth, async (request) => {
-    const { id } = parseParams(IdParams, request.params);
-    const { limit } = parseQuery(RunListQuery, request.query);
-    const user = sessionUser(request);
-    loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
-    return { runs: listChannelRuns(ctx.db, id, limit) };
-  });
+  fastify.get(
+    "/api/v1/channels/:id/runs",
+    auth,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(IdParams, request.params);
+      const { limit } = parseQuery(RunListQuery, request.query);
+      const user = sessionUser(request);
+      loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+      return { runs: listChannelRuns(ctx.db, id, limit) };
+    }),
+  );
 
-  fastify.get("/api/v1/runs/:id", { preHandler: requirePolicy(ctx, authorizeRead) }, async (request) => {
-    const { id } = parseParams(IdParams, request.params);
-    return { run: visibleRun(id, sessionUser(request)) };
-  });
+  fastify.get(
+    "/api/v1/runs/:id",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(IdParams, request.params);
+      return { run: visibleRun(id, sessionUser(request)) };
+    }),
+  );
 
-  fastify.get("/api/v1/runs/:id/events", auth, async (request) => {
-    const { id } = parseParams(IdParams, request.params);
-    const { afterSeq, subagents } = parseQuery(RunEventsQuery, request.query);
-    const run = visibleRun(id, sessionUser(request));
-    return { events: listRunEvents(ctx.db, id, afterSeq, { attributed: subagents === "1" }), run };
-  });
+  fastify.get(
+    "/api/v1/runs/:id/events",
+    auth,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(IdParams, request.params);
+      const { afterSeq, subagents } = parseQuery(RunEventsQuery, request.query);
+      const run = visibleRun(id, sessionUser(request));
+      return { events: listRunEvents(ctx.db, id, afterSeq, { attributed: subagents === "1" }), run };
+    }),
+  );
 }

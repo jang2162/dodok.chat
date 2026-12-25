@@ -58,6 +58,7 @@ import {
   restoreAgent,
   runnerPlacement,
 } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type AgentRouteContext = {
   auth: Auth;
@@ -125,55 +126,67 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
   // 다른 탭·사람의 화면이 에이전트·채널 멤버 목록을 다시 받게 — 본문이 없다(계획 판정 PS4)
   const changed = () => ctx.bus.emit("agents.changed", {});
 
-  fastify.get("/api/v1/agents", policy(authorizeRead), async (request) => {
-    const user = sessionUser(request);
-    const owners = connectionOwners(ctx.db, user.workspaceId);
-    return {
-      agents: listAgents(ctx.db, user.workspaceId).map((agent) =>
-        agentForRole(agent, user.role, isOwner(ownerOfAgent(agent, owners), user.id)),
-      ),
-    };
-  });
+  fastify.get(
+    "/api/v1/agents",
+    policy(authorizeRead),
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      const owners = connectionOwners(ctx.db, user.workspaceId);
+      return {
+        agents: listAgents(ctx.db, user.workspaceId).map((agent) =>
+          agentForRole(agent, user.role, isOwner(ownerOfAgent(agent, owners), user.id)),
+        ),
+      };
+    }),
+  );
 
   /**
    * 등록 — provider 로 갈래를 고르고 그 갈래의 스키마로 파싱한다(오류가 그 갈래의 필드를 가리키게). 그 Gateway(OpenClaw)·그 프로젝트의
    * 러너(러너 에이전트)의 주인·admin 이상
    */
-  fastify.post("/api/v1/agents", session, async (request, reply) => {
-    const { workspaceId, id: userId, role } = sessionUser(request);
-    const runner = (request.body as { provider?: unknown } | null)?.provider === "runner";
-    if (runner) {
-      // 갈래를 먼저 고른다(러너 봇 스펙 B12) — 합집합으로 파싱하면 오류가 어느 필드인지 잃는다
-      const asBot = Object.hasOwn(request.body as object, "bot");
-      const body: CreateRunnerAgentBody = asBot
-        ? parseBody(CreateRunnerBotAgentBody, request.body)
-        : parseBody(CreateRunnerProjectAgentBody, request.body);
-      // 봇은 그 러너의 주인(러너 봇 스펙 B12)
-      const owner =
-        body.bot !== undefined
-          ? runnerOwner(ctx.db, workspaceId, body.runnerTokenId)
-          : projectOwner(ctx.db, workspaceId, body.runnerProjectId);
+  fastify.post(
+    "/api/v1/agents",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      const { workspaceId, id: userId, role } = sessionUser(request);
+      const runner = (request.body as { provider?: unknown } | null)?.provider === "runner";
+      if (runner) {
+        // 갈래를 먼저 고른다(러너 봇 스펙 B12) — 합집합으로 파싱하면 오류가 어느 필드인지 잃는다
+        const asBot = Object.hasOwn(request.body as object, "bot");
+        const body: CreateRunnerAgentBody = asBot
+          ? parseBody(CreateRunnerBotAgentBody, request.body)
+          : parseBody(CreateRunnerProjectAgentBody, request.body);
+        // 봇은 그 러너의 주인(러너 봇 스펙 B12)
+        const owner =
+          body.bot !== undefined
+            ? runnerOwner(ctx.db, workspaceId, body.runnerTokenId)
+            : projectOwner(ctx.db, workspaceId, body.runnerProjectId);
+        authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
+        return reply.code(201).send({ agent: createRunnerAgentAndNotify(ctx, body, workspaceId, userId) });
+      }
+      const body = parseBody(CreateOpenClawAgentBody, request.body);
+      const owner = body.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, body.gatewayId);
       authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
-      return reply.code(201).send({ agent: createRunnerAgentAndNotify(ctx, body, workspaceId, userId) });
-    }
-    const body = parseBody(CreateOpenClawAgentBody, request.body);
-    const owner = body.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, body.gatewayId);
-    authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
-    return reply.code(201).send({ agent: registerAgentAndNotify(ctx, body, workspaceId, userId) });
-  });
+      return reply.code(201).send({ agent: registerAgentAndNotify(ctx, body, workspaceId, userId) });
+    }),
+  );
 
-  fastify.patch("/api/v1/agents/:id", session, async (request) => {
-    const { id } = parseParams(AgentParams, request.params);
-    const user = sessionUser(request);
-    // 본문보다 먼저 404 — 옛 순서 그대로(patchAgentAndNotify 도 다시 본다)
-    const current = getAgent(ctx.db, id, user.workspaceId);
-    if (!current) throw apiError("NOT_FOUND", "agent not found");
-    authorizeAgentPatch(agentActor(ctx.db, user.workspaceId, id, user));
-    const patch = parseBody(UpdateAgentBody, request.body);
-    if (current.provider === "runner") assertNoFixedRunnerFields(request.body);
-    assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
-    return { agent: patchAgentAndNotify(ctx, id, patch, sessionUser(request).workspaceId) };
-  });
+  fastify.patch(
+    "/api/v1/agents/:id",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(AgentParams, request.params);
+      const user = sessionUser(request);
+      // 본문보다 먼저 404 — 옛 순서 그대로(patchAgentAndNotify 도 다시 본다)
+      const current = getAgent(ctx.db, id, user.workspaceId);
+      if (!current) throw apiError("NOT_FOUND", "agent not found");
+      authorizeAgentPatch(agentActor(ctx.db, user.workspaceId, id, user));
+      const patch = parseBody(UpdateAgentBody, request.body);
+      if (current.provider === "runner") assertNoFixedRunnerFields(request.body);
+      assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
+      return { agent: patchAgentAndNotify(ctx, id, patch, sessionUser(request).workspaceId) };
+    }),
+  );
 
   /** 보관 — 그 에이전트 연결의 주인·admin 이상. 이미 보관했으면 200 그대로 */
   fastify.delete("/api/v1/agents/:id", session, async (request) => {
@@ -187,71 +200,87 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
    * 되살리기 — 같은 채널·세션으로 이어 답한다. 살아 있으면 200 그대로. 그 에이전트 연결의 주인·admin 이상 — 연결이 지워졌으면 admin
    * 이상(스펙 5.2)
    */
-  fastify.post("/api/v1/agents/:id/restore", session, async (request) => {
-    const { id } = parseParams(AgentParams, request.params);
-    const user = sessionUser(request);
-    authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
-    const { agent, autoRespondOffChannelIds } = restoreAgent(ctx.db, id, user.workspaceId);
-    changed();
-    for (const channelId of autoRespondOffChannelIds)
-      ctx.bus.emit("channel.member.changed", { channelId, members: listMembers(ctx.db, channelId) });
-    return { agent };
-  });
+  fastify.post(
+    "/api/v1/agents/:id/restore",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(AgentParams, request.params);
+      const user = sessionUser(request);
+      authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+      const { agent, autoRespondOffChannelIds } = restoreAgent(ctx.db, id, user.workspaceId);
+      changed();
+      for (const channelId of autoRespondOffChannelIds)
+        ctx.bus.emit("channel.member.changed", { channelId, members: listMembers(ctx.db, channelId) });
+      return { agent };
+    }),
+  );
 
   /**
    * 보관 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 되살릴 수 있는 사람(그 연결의 주인·admin 이상). 보관한 에이전트만(살아 있으면
    * 409). 지워도 목록 응답에는 hiddenAt 과 함께 남는다 — 채팅 기록의 작성자를 그린다
    */
-  fastify.post("/api/v1/agents/:id/hide", session, async (request) => {
-    const { id } = parseParams(AgentParams, request.params);
-    const user = sessionUser(request);
-    if (!getAgent(ctx.db, id, user.workspaceId)) throw apiError("NOT_FOUND", "agent not found");
-    authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
-    hideAgent(ctx.db, id, user.workspaceId);
-    changed();
-    return { ok: true };
-  });
+  fastify.post(
+    "/api/v1/agents/:id/hide",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(AgentParams, request.params);
+      const user = sessionUser(request);
+      if (!getAgent(ctx.db, id, user.workspaceId)) throw apiError("NOT_FOUND", "agent not found");
+      authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+      hideAgent(ctx.db, id, user.workspaceId);
+      changed();
+      return { ok: true };
+    }),
+  );
 
   /** 보관한 에이전트 모두 지우기 — admin 이상은 모두, 그 밖은 자기 연결의 에이전트만 센다 */
-  fastify.post("/api/v1/agents/hide-inactive", session, async (request) => {
-    const user = sessionUser(request);
-    authorizeRead(user.role);
-    const owners = connectionOwners(ctx.db, user.workspaceId);
-    const ids = roleAtLeast(user.role, "admin")
-      ? undefined
-      : listAgents(ctx.db, user.workspaceId)
-          .filter((agent) => isOwner(ownerOfAgent(agent, owners), user.id))
-          .map((agent) => agent.id);
-    const hidden = hideArchivedAgents(ctx.db, user.workspaceId, ids);
-    if (hidden > 0) changed();
-    return { hidden };
-  });
+  fastify.post(
+    "/api/v1/agents/hide-inactive",
+    session,
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      authorizeRead(user.role);
+      const owners = connectionOwners(ctx.db, user.workspaceId);
+      const ids = roleAtLeast(user.role, "admin")
+        ? undefined
+        : listAgents(ctx.db, user.workspaceId)
+            .filter((agent) => isOwner(ownerOfAgent(agent, owners), user.id))
+            .map((agent) => agent.id);
+      const hidden = hideArchivedAgents(ctx.db, user.workspaceId, ids);
+      if (hidden > 0) changed();
+      return { hidden };
+    }),
+  );
 
   /**
    * OpenClaw 에이전트를 다른 Gateway 로(멀티 Gateway 스펙 「에이전트 API」 절) — Gateway 가 지워져 연결이 빈 에이전트를 살리는 길이다.
    * admin 이상, 또는 원래 Gateway 와 옮길 Gateway 가 둘 다 자기 것인 member(연결 탭 통합 스펙 5.2 — 연결이 빈 에이전트는 admin 이상).
    * 그 Gateway 가 이 에이전트의 채널에 새로 들어오면 그 채널의 프롬프트를 한 번 보낸다(계획 판정 PG10)
    */
-  fastify.put("/api/v1/agents/:id/gateway", session, async (request) => {
-    const { id } = parseParams(AgentParams, request.params);
-    const { gatewayId } = parseBody(MoveGatewayBody, request.body);
-    const { workspaceId, id: userId, role } = sessionUser(request);
-    // 원래 곳 — OpenClaw 에이전트면 그 Gateway 의 주인(연결이 비었으면 없음). 러너 에이전트는 서비스가 막는다
-    const from =
-      getAgent(ctx.db, id, workspaceId)?.provider === "openclaw"
-        ? agentConnectionOwner(ctx.db, workspaceId, id)
-        : null;
-    const ownsBoth = isOwner(from, userId) && isOwner(gatewayOwner(ctx.db, workspaceId, gatewayId), userId);
-    authorizeAgentMoveGateway(role, ownsBoth);
-    const channelsBefore = agentChannelGateways(ctx.db, id);
-    const { agent, previousGatewayId } = moveAgentGateway(ctx.db, { workspaceId, agentId: id, gatewayId });
-    if (previousGatewayId !== gatewayId) {
-      for (const { channelId, gatewayIds } of channelsBefore)
-        if (!gatewayIds.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);
-    }
-    changed();
-    return { agent };
-  });
+  fastify.put(
+    "/api/v1/agents/:id/gateway",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(AgentParams, request.params);
+      const { gatewayId } = parseBody(MoveGatewayBody, request.body);
+      const { workspaceId, id: userId, role } = sessionUser(request);
+      // 원래 곳 — OpenClaw 에이전트면 그 Gateway 의 주인(연결이 비었으면 없음). 러너 에이전트는 서비스가 막는다
+      const from =
+        getAgent(ctx.db, id, workspaceId)?.provider === "openclaw"
+          ? agentConnectionOwner(ctx.db, workspaceId, id)
+          : null;
+      const ownsBoth = isOwner(from, userId) && isOwner(gatewayOwner(ctx.db, workspaceId, gatewayId), userId);
+      authorizeAgentMoveGateway(role, ownsBoth);
+      const channelsBefore = agentChannelGateways(ctx.db, id);
+      const { agent, previousGatewayId } = moveAgentGateway(ctx.db, { workspaceId, agentId: id, gatewayId });
+      if (previousGatewayId !== gatewayId) {
+        for (const { channelId, gatewayIds } of channelsBefore)
+          if (!gatewayIds.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);
+      }
+      changed();
+      return { agent };
+    }),
+  );
 
   /** 가져올 에이전트 목록 — 그 Gateway 의 주인·admin 이상. 검사·보관한 에이전트 표시는 discoverAgents */
   fastify.get("/api/v1/agents/discover", session, async (request) => {

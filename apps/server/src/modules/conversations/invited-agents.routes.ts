@@ -20,6 +20,7 @@ import type { Orchestrator } from "../runs/orchestrator";
 import { assertInvitableAgent, assertInviteSeat, INVITED_VERB, inviteNoticeBody } from "./invite-policy";
 import { deleteInvite, insertInvite, listInvited } from "./invited-agents";
 import { assertConversationWritable, getReadableConversation } from "./store";
+import { inSection } from "../../http/in-section";
 
 export type InvitedAgentsRouteContext = {
   auth: Auth;
@@ -45,42 +46,46 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
   fastify.get(
     "/api/v1/conversations/:id/agents",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const user = sessionUser(request);
       const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       return { invited: listInvited(ctx.db, id) };
-    },
+    }),
   );
 
   /** 초대 — 그 세션에 시스템 메시지 하나(I7)와 채널 룸에 conversation.agents */
-  fastify.post("/api/v1/conversations/:id/agents", { preHandler: requireSession(ctx) }, async (request) => {
-    const { id } = parseParams(ConversationParams, request.params);
-    const user = sessionUser(request);
-    const session = loadInvitable(ctx, id, user);
-    const { agentId } = parseBody(InviteAgentBody, request.body);
-    const actor = { id: user.id, role: user.role, workspaceId: user.workspaceId };
-    assertInviteSeat(ctx.db, session.channel, actor, "add");
-    assertConversationWritable(ctx.db, id, user.workspaceId);
-    assertInviteWritable(ctx, session.channel, user.role);
-    const gatewaysBefore = channelGatewayIds(ctx.db, session.channelId);
-    const handle = ctx.db.transaction((tx) => {
-      const agent = assertInvitableAgent(tx, {
-        channel: session.channel,
-        conversationId: id,
-        agentId,
-        actor,
+  fastify.post(
+    "/api/v1/conversations/:id/agents",
+    { preHandler: requireSession(ctx) },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ConversationParams, request.params);
+      const user = sessionUser(request);
+      const session = loadInvitable(ctx, id, user);
+      const { agentId } = parseBody(InviteAgentBody, request.body);
+      const actor = { id: user.id, role: user.role, workspaceId: user.workspaceId };
+      assertInviteSeat(ctx.db, session.channel, actor, "add");
+      assertConversationWritable(ctx.db, id, user.workspaceId);
+      assertInviteWritable(ctx, session.channel, user.role);
+      const gatewaysBefore = channelGatewayIds(ctx.db, session.channelId);
+      const handle = ctx.db.transaction((tx) => {
+        const agent = assertInvitableAgent(tx, {
+          channel: session.channel,
+          conversationId: id,
+          agentId,
+          actor,
+        });
+        insertInvite(tx, { conversationId: id, agentId, invitedBy: user.id });
+        return agent.handle;
       });
-      insertInvite(tx, { conversationId: id, agentId, invitedBy: user.id });
-      return agent.handle;
-    });
-    announce(ctx, { conversationId: id, byUserId: user.id, agentHandle: handle, verb: INVITED_VERB });
-    // 다른 Gateway 의 에이전트가 처음 들어오면 그 Gateway 에 채널 프롬프트를 한 번 — 채널 멤버 추가와 같은 꼴(channels/actions.ts)
-    for (const gatewayId of channelGatewayIds(ctx.db, session.channelId))
-      if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, session.channelId, gatewayId);
-    return { invited: emitInvited(ctx, session) };
-  });
+      announce(ctx, { conversationId: id, byUserId: user.id, agentHandle: handle, verb: INVITED_VERB });
+      // 다른 Gateway 의 에이전트가 처음 들어오면 그 Gateway 에 채널 프롬프트를 한 번 — 채널 멤버 추가와 같은 꼴(channels/actions.ts)
+      for (const gatewayId of channelGatewayIds(ctx.db, session.channelId))
+        if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, session.channelId, gatewayId);
+      return { invited: emitInvited(ctx, session) };
+    }),
+  );
 
   /**
    * 내보내기 — 그 대화(스레드 포함)에서 그 에이전트의 열린 런을 사람 「중지」와 같은 길로 멈추고(걸린 승인은 cancelled), 시스템 메시지

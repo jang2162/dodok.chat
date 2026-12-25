@@ -126,6 +126,7 @@ import { attachWire, disconnectSessions, disconnectUser, sweepExpiredSessions } 
 import type { WireServer } from "./realtime/types";
 import { serverVersionLabel } from "./version";
 import { createServices, type Services, sessionRecoverTargets } from "./wiring";
+import { inSection } from "./http/in-section";
 
 /** 스펙 2장 — 종료 전체 상한. 넘기면 warn 을 남기고 close() 를 끝낸다(남은 단계는 뒤에서 이어진다). */
 export const APP_CLOSE_TIMEOUT_MS = 10_000;
@@ -1035,10 +1036,13 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       });
     });
     // 인증 없이 열려 있다 — 워크스페이스 id·어댑터 상세는 내놓지 않는다(운영 보강 스펙 8장, 상세는 owner 전용 ops/status)
-    fastify.get("/healthz", async (_request, reply) => {
-      const dbOk = pingDb(db, logger);
-      return reply.status(dbOk ? 200 : 503).send({ ok: dbOk, db: dbOk ? "ok" : "error" });
-    });
+    fastify.get(
+      "/healthz",
+      inSection(db, async (_request, reply) => {
+        const dbOk = pingDb(db, logger);
+        return reply.status(dbOk ? 200 : 503).send({ ok: dbOk, db: dbOk ? "ok" : "error" });
+      }),
+    );
 
     // 종료 ①: close() 가 켜면 새 wire 연결을 인증보다 먼저 거부한다. 기존 연결·/bridge 는 어댑터가 닫힐 때까지 둔다
     io.use((_socket, next) => (shuttingDown ? next(shuttingDownError()) : next()));

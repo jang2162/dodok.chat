@@ -48,6 +48,7 @@ import {
   loadReadableChannel,
   setSessionManager,
 } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type ChannelRouteContext = {
   auth: Auth;
@@ -102,71 +103,103 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   const authorizeRole = (request: FastifyRequest, policy: (role: TeamRole) => void) =>
     policy(sessionUser(request).role);
 
-  fastify.get("/api/v1/channels", read, async (request) => {
-    const { archived } = parseQuery(ListQuery, request.query);
-    return {
-      channels: listChannels(ctx.db, sessionUser(request).workspaceId, { archived: archived === "1" }),
-    };
-  });
+  fastify.get(
+    "/api/v1/channels",
+    read,
+    inSection(ctx.db, async (request) => {
+      const { archived } = parseQuery(ListQuery, request.query);
+      return {
+        channels: listChannels(ctx.db, sessionUser(request).workspaceId, { archived: archived === "1" }),
+      };
+    }),
+  );
 
-  fastify.post("/api/v1/channels", authed, async (request, reply) => {
-    const user = sessionUser(request);
-    const body = parseBody(CreateChannelBody, request.body);
-    authorizeBody(request, authorizeChannelCreate);
-    const channel = createChannelAndNotify(ctx, body, user.workspaceId, user.id);
-    return reply.code(201).send({ channel });
-  });
+  fastify.post(
+    "/api/v1/channels",
+    authed,
+    inSection(ctx.db, async (request, reply) => {
+      const user = sessionUser(request);
+      const body = parseBody(CreateChannelBody, request.body);
+      authorizeBody(request, authorizeChannelCreate);
+      const channel = createChannelAndNotify(ctx, body, user.workspaceId, user.id);
+      return reply.code(201).send({ channel });
+    }),
+  );
 
-  fastify.get("/api/v1/channels/:id", read, async (request) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    return { channel: loadChannel(request, id) };
-  });
+  fastify.get(
+    "/api/v1/channels/:id",
+    read,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      return { channel: loadChannel(request, id) };
+    }),
+  );
 
   /**
    * DM 은 prompt(「이 DM 의 지시」)만, 주인이면 역할과 무관하게(접근 판정이 주인만 들인다 — 에이전트 DM 계획 판정 PD9). 읽기 전용 DM 이면
    * 409 DM_READ_ONLY. 일반 채널도 DM 도 아니면(direct 포함) 바꿀 것이 없다 — VALIDATION(사람 간 DM 스펙 4.3)
    */
-  fastify.patch("/api/v1/channels/:id", authed, async (request) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    const channel = loadWritable(request, id);
-    if (channel.kind === "dm") assertDmPatchBody(request.body);
-    else assertNotDm(channel);
-    const patch = parseBody(UpdateChannelBody, request.body);
-    if (channel.kind === "dm") assertDmWritable(ctx.db, channel, sessionUser(request).role);
-    else authorizeBody(request, authorizeChannelPatch);
-    return { channel: patchChannelAndNotify(ctx, id, patch) };
-  });
+  fastify.patch(
+    "/api/v1/channels/:id",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      const channel = loadWritable(request, id);
+      if (channel.kind === "dm") assertDmPatchBody(request.body);
+      else assertNotDm(channel);
+      const patch = parseBody(UpdateChannelBody, request.body);
+      if (channel.kind === "dm") assertDmWritable(ctx.db, channel, sessionUser(request).role);
+      else authorizeBody(request, authorizeChannelPatch);
+      return { channel: patchChannelAndNotify(ctx, id, patch) };
+    }),
+  );
 
-  fastify.get("/api/v1/channels/:id/members", read, async (request) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    loadChannel(request, id);
-    return { members: listMembers(ctx.db, id) };
-  });
+  fastify.get(
+    "/api/v1/channels/:id/members",
+    read,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      loadChannel(request, id);
+      return { members: listMembers(ctx.db, id) };
+    }),
+  );
 
-  fastify.post("/api/v1/channels/:id/members", authed, async (request, reply) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    assertNotDm(loadWritable(request, id));
-    const body = parseBody(AddChannelMemberBody, request.body);
-    authorizeBody(request, authorizeChannelMemberAdd);
-    const member = addChannelMemberAndNotify(ctx, id, body);
-    return reply.code(201).send({ member });
-  });
+  fastify.post(
+    "/api/v1/channels/:id/members",
+    authed,
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      assertNotDm(loadWritable(request, id));
+      const body = parseBody(AddChannelMemberBody, request.body);
+      authorizeBody(request, authorizeChannelMemberAdd);
+      const member = addChannelMemberAndNotify(ctx, id, body);
+      return reply.code(201).send({ member });
+    }),
+  );
 
-  fastify.patch("/api/v1/channels/:id/members/:memberId", authed, async (request) => {
-    const { id, memberId } = parseParams(MemberParams, request.params);
-    assertNotDm(loadWritable(request, id));
-    const patch = parseBody(UpdateChannelMemberBody, request.body);
-    authorizeBody(request, authorizeChannelAgentPatch);
-    return { member: updateChannelAgentAndNotify(ctx, id, memberId, patch) };
-  });
+  fastify.patch(
+    "/api/v1/channels/:id/members/:memberId",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id, memberId } = parseParams(MemberParams, request.params);
+      assertNotDm(loadWritable(request, id));
+      const patch = parseBody(UpdateChannelMemberBody, request.body);
+      authorizeBody(request, authorizeChannelAgentPatch);
+      return { member: updateChannelAgentAndNotify(ctx, id, memberId, patch) };
+    }),
+  );
 
-  fastify.delete("/api/v1/channels/:id/members/:memberId", authed, async (request) => {
-    const { id, memberId } = parseParams(MemberParams, request.params);
-    loadManageable(request, id);
-    authorizeRole(request, authorizeChannelMemberRemove);
-    loadWritable(request, id);
-    return { members: removeChannelMemberAndNotify(ctx, id, memberId) };
-  });
+  fastify.delete(
+    "/api/v1/channels/:id/members/:memberId",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id, memberId } = parseParams(MemberParams, request.params);
+      loadManageable(request, id);
+      authorizeRole(request, authorizeChannelMemberRemove);
+      loadWritable(request, id);
+      return { members: removeChannelMemberAndNotify(ctx, id, memberId) };
+    }),
+  );
 
   /** 보관(admin) — 이미 보관했으면 200 그대로 */
   fastify.post("/api/v1/channels/:id/archive", authed, async (request) => {
@@ -177,34 +210,46 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   });
 
   /** 보관 해제(admin) — 살아 있으면 200 그대로 */
-  fastify.post("/api/v1/channels/:id/unarchive", authed, async (request) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    loadManageable(request, id);
-    authorizeRole(request, authorizeChannelUnarchive);
-    return { channel: unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
-  });
+  fastify.post(
+    "/api/v1/channels/:id/unarchive",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      loadManageable(request, id);
+      authorizeRole(request, authorizeChannelUnarchive);
+      return { channel: unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
+    }),
+  );
 
   /**
    * 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 보관을 풀 수 있는 사람(admin). 보관한 채널만(살아 있으면 409). 지운 채널은 누구에게나
    * 없는 채널이 된다 — 링크·검색·파일함·보관 해제도 404
    */
-  fastify.post("/api/v1/channels/:id/hide", authed, async (request) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    loadManageable(request, id);
-    authorizeRole(request, authorizeChannelUnarchive);
-    hideChannel(ctx.db, id, sessionUser(request).workspaceId);
-    // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
-    ctx.bus.emit("channel.hidden", { channelIds: [id] });
-    return { ok: true };
-  });
+  fastify.post(
+    "/api/v1/channels/:id/hide",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      loadManageable(request, id);
+      authorizeRole(request, authorizeChannelUnarchive);
+      hideChannel(ctx.db, id, sessionUser(request).workspaceId);
+      // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
+      ctx.bus.emit("channel.hidden", { channelIds: [id] });
+      return { ok: true };
+    }),
+  );
 
   /** 보관한 채널 모두 지우기 — 그 순간 보관한 일반 채널만 */
-  fastify.post("/api/v1/channels/hide-inactive", authed, async (request) => {
-    authorizeRole(request, authorizeChannelUnarchive);
-    const channelIds = hideArchivedChannels(ctx.db, sessionUser(request).workspaceId);
-    ctx.bus.emit("channel.hidden", { channelIds });
-    return { hidden: channelIds.length };
-  });
+  fastify.post(
+    "/api/v1/channels/hide-inactive",
+    authed,
+    inSection(ctx.db, async (request) => {
+      authorizeRole(request, authorizeChannelUnarchive);
+      const channelIds = hideArchivedChannels(ctx.db, sessionUser(request).workspaceId);
+      ctx.bus.emit("channel.hidden", { channelIds });
+      return { hidden: channelIds.length };
+    }),
+  );
 
   /**
    * 세션 관리자 지정·해제(admin — 채널 세션 계획 판정 PS8). 지정은 채널에 없는 사람이면 참여시킨다, 해제는 역할만 member 로(채널에는

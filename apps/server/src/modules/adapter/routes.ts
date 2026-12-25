@@ -4,6 +4,7 @@ import type { AdapterRegistry } from "../../adapters/registry";
 import type { Auth } from "../../auth";
 import { requireSession } from "../../auth/routes";
 import type { Db } from "../../db/client";
+import { inSection } from "../../http/in-section";
 
 export type AdapterRouteContext = {
   auth: Auth;
@@ -22,11 +23,17 @@ export function registerAdapterRoutes(fastify: FastifyInstance, ctx: AdapterRout
   const authed = { preHandler: requireSession(ctx) };
 
   /** 스펙 4장 — 연결 상태와 쓸 수 있는 기능(agentsList 등). Gateway hello 요약(버전)은 어댑터가 아직 내놓지 않는다. */
-  fastify.get("/api/v1/adapter/status", authed, async (): Promise<AdapterStatusList> => {
-    const adapters = ctx.registry.all();
-    return {
-      statuses: adapters.map((adapter) => adapter.status()),
-      capabilities: Object.fromEntries(adapters.map((adapter) => [adapter.provider, adapter.capabilities()])),
-    };
-  });
+  fastify.get(
+    "/api/v1/adapter/status",
+    authed,
+    inSection(ctx.db, async (): Promise<AdapterStatusList> => {
+      const adapters = ctx.registry.all();
+      return {
+        statuses: adapters.map((adapter) => adapter.status()),
+        capabilities: Object.fromEntries(
+          adapters.map((adapter) => [adapter.provider, adapter.capabilities()]),
+        ),
+      };
+    }),
+  );
 }

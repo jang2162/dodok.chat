@@ -35,6 +35,7 @@ import {
   reissueRunnerToken,
   revokeRunnerToken,
 } from "./tokens";
+import { inSection } from "../../http/in-section";
 
 /** 러너 설정 파일의 tokenFile 권장 자리 — 원문은 설정 파일이 아니라 이 파일에 둔다 */
 export const RUNNER_TOKEN_FILE = "~/.dodok-runner/token";
@@ -87,14 +88,18 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
   };
 
   /** 그 사람이 볼 수 있는 러너만 — member 는 자기 것, admin 이상은 모두(연결 탭 통합 스펙 5.3) */
-  fastify.get("/api/v1/setup/runner-tokens", session, async (request) => {
-    const user = sessionUser(request);
-    return {
-      tokens: listRunnerTokens(ctx.db, ctx.workspaceId, connectedTokenIds()).filter((token) =>
-        canReadConnection(user, token.ownerUserId),
-      ),
-    };
-  });
+  fastify.get(
+    "/api/v1/setup/runner-tokens",
+    session,
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      return {
+        tokens: listRunnerTokens(ctx.db, ctx.workspaceId, connectedTokenIds()).filter((token) =>
+          canReadConnection(user, token.ownerUserId),
+        ),
+      };
+    }),
+  );
 
   /**
    * 러너 토큰이 자기 행을 묻는다(데스크톱 앱 스펙 6.4.3) — 앱이 그 컴퓨터의 토큰 파일로 부르고, 웹은 받은 id 로 목록의 연결 여부를 본다.
@@ -112,88 +117,108 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
         await selfToken(request);
       },
     },
-    async (request, reply) => {
+    inSection(ctx.db, async (request, reply) => {
       const { tokenId, label } = selfVerified.get(request) as { tokenId: string; label: string };
       const result: RunnerTokenSelf = { id: tokenId, label };
       return reply.header("cache-control", "no-store").send(result);
-    },
+    }),
   );
 
-  fastify.post("/api/v1/setup/runner-tokens", session, async (request, reply) => {
-    authorizeConnectionCreate(sessionUser(request).role);
-    const { label } = parseBody(IssueRunnerTokenInput, request.body);
-    const { token, record } = issueRunnerToken(ctx.db, ctx.workspaceId, label, sessionUser(request).id);
-    ctx.logger.info({ tokenId: record.id, label: record.label }, "runner token issued");
-    ctx.changed();
-    const result: IssueRunnerTokenResult = {
-      token,
-      record,
-      runnerConfig: { serverUrl: ctx.serverUrl, tokenFile: RUNNER_TOKEN_FILE },
-    };
-    // 원문을 되살릴 수 있는 캐시(브라우저·프록시)에 남기지 않는다
-    return reply.status(201).header("cache-control", "no-store").send(result);
-  });
+  fastify.post(
+    "/api/v1/setup/runner-tokens",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      authorizeConnectionCreate(sessionUser(request).role);
+      const { label } = parseBody(IssueRunnerTokenInput, request.body);
+      const { token, record } = issueRunnerToken(ctx.db, ctx.workspaceId, label, sessionUser(request).id);
+      ctx.logger.info({ tokenId: record.id, label: record.label }, "runner token issued");
+      ctx.changed();
+      const result: IssueRunnerTokenResult = {
+        token,
+        record,
+        runnerConfig: { serverUrl: ctx.serverUrl, tokenFile: RUNNER_TOKEN_FILE },
+      };
+      // 원문을 되살릴 수 있는 캐시(브라우저·프록시)에 남기지 않는다
+      return reply.status(201).header("cache-control", "no-store").send(result);
+    }),
+  );
 
-  fastify.delete("/api/v1/setup/runner-tokens/:id", session, async (request, reply) => {
-    const { id } = parseParams(TokenParams, request.params);
-    manageable(request, id);
-    if (!revokeRunnerToken(ctx.db, ctx.workspaceId, id))
-      throw apiError("NOT_FOUND", "runner token not found");
-    // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다. 끊긴 러너의 런은 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다
-    try {
-      ctx.registry.forProvider("runner")?.revokeTokenSessions(id);
-    } catch (err) {
-      ctx.logger.warn({ err, tokenId: id }, "runner session revoke failed");
-    }
-    ctx.logger.info({ tokenId: id }, "runner token revoked");
-    ctx.changed();
-    return reply.status(204).send();
-  });
+  fastify.delete(
+    "/api/v1/setup/runner-tokens/:id",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(TokenParams, request.params);
+      manageable(request, id);
+      if (!revokeRunnerToken(ctx.db, ctx.workspaceId, id))
+        throw apiError("NOT_FOUND", "runner token not found");
+      // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다. 끊긴 러너의 런은 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다
+      try {
+        ctx.registry.forProvider("runner")?.revokeTokenSessions(id);
+      } catch (err) {
+        ctx.logger.warn({ err, tokenId: id }, "runner session revoke failed");
+      }
+      ctx.logger.info({ tokenId: id }, "runner token revoked");
+      ctx.changed();
+      return reply.status(204).send();
+    }),
+  );
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기할 수 있는 사람(그 러너의 주인·admin 이상). 폐기한 러너만(아니면 409) */
-  fastify.post("/api/v1/setup/runner-tokens/:id/hide", session, async (request) => {
-    const { id } = parseParams(TokenParams, request.params);
-    manageable(request, id);
-    hideRunnerToken(ctx.db, ctx.workspaceId, id);
-    ctx.changed();
-    return { ok: true };
-  });
+  fastify.post(
+    "/api/v1/setup/runner-tokens/:id/hide",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(TokenParams, request.params);
+      manageable(request, id);
+      hideRunnerToken(ctx.db, ctx.workspaceId, id);
+      ctx.changed();
+      return { ok: true };
+    }),
+  );
 
   /** 폐기한 러너 모두 지우기 — admin 이상은 모두, member 는 자기 것만 */
-  fastify.post("/api/v1/setup/runner-tokens/hide-inactive", session, async (request) => {
-    const user = sessionUser(request);
-    authorizeConnectionCreate(user.role);
-    const hidden = hideRevokedRunnerTokens(
-      ctx.db,
-      ctx.workspaceId,
-      roleAtLeast(user.role, "admin") ? undefined : user.id,
-    );
-    if (hidden > 0) ctx.changed();
-    return { hidden };
-  });
+  fastify.post(
+    "/api/v1/setup/runner-tokens/hide-inactive",
+    session,
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      authorizeConnectionCreate(user.role);
+      const hidden = hideRevokedRunnerTokens(
+        ctx.db,
+        ctx.workspaceId,
+        roleAtLeast(user.role, "admin") ? undefined : user.id,
+      );
+      if (hidden > 0) ctx.changed();
+      return { hidden };
+    }),
+  );
 
   /**
    * 다시 발급(러너 일반화 계획 판정 PR7) — 같은 러너(행)에 새 원문. 옛 원문의 연결은 폐기와 같은 길로 끊는다(러너는 종료 2, 열린 런은
    * 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다). 프로젝트·에이전트는 그 러너에 남는다 — 머신에 새 토큰을 넣고 다시 띄우면 이어진다
    */
-  fastify.post("/api/v1/setup/runner-tokens/:id/reissue", session, async (request, reply) => {
-    const { id } = parseParams(TokenParams, request.params);
-    manageable(request, id);
-    const { token, record } = reissueRunnerToken(ctx.db, ctx.workspaceId, id);
-    try {
-      ctx.registry.forProvider("runner")?.revokeTokenSessions(id);
-    } catch (err) {
-      ctx.logger.warn({ err, tokenId: id }, "runner session revoke on reissue failed");
-    }
-    ctx.logger.info({ tokenId: id }, "runner token reissued");
-    ctx.changed();
-    const result: ReissueRunnerTokenResult = {
-      token,
-      record,
-      runnerConfig: { serverUrl: ctx.serverUrl, tokenFile: RUNNER_TOKEN_FILE },
-    };
-    return reply.header("cache-control", "no-store").send(result);
-  });
+  fastify.post(
+    "/api/v1/setup/runner-tokens/:id/reissue",
+    session,
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(TokenParams, request.params);
+      manageable(request, id);
+      const { token, record } = reissueRunnerToken(ctx.db, ctx.workspaceId, id);
+      try {
+        ctx.registry.forProvider("runner")?.revokeTokenSessions(id);
+      } catch (err) {
+        ctx.logger.warn({ err, tokenId: id }, "runner session revoke on reissue failed");
+      }
+      ctx.logger.info({ tokenId: id }, "runner token reissued");
+      ctx.changed();
+      const result: ReissueRunnerTokenResult = {
+        token,
+        record,
+        runnerConfig: { serverUrl: ctx.serverUrl, tokenFile: RUNNER_TOKEN_FILE },
+      };
+      return reply.header("cache-control", "no-store").send(result);
+    }),
+  );
 
   fastify.get(
     "/api/v1/setup/runner.tgz",

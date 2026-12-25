@@ -12,6 +12,7 @@ import type { Limits } from "../ops/limits";
 import { KeyedLimiter } from "../ops/ratelimit";
 import type { OpsService } from "../ops/service";
 import { searchMessages } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type SearchRouteContext = {
   auth: Auth;
@@ -34,10 +35,10 @@ export function registerSearchRoutes(fastify: FastifyInstance, ctx: SearchRouteC
   fastify.get(
     "/api/v1/search",
     { preHandler: [requirePolicy(ctx, authorizeRead), searchLimit] },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const query = parseQuery(SearchQuery, request.query);
       const user = sessionUser(request);
       return searchMessages(ctx.db, user.workspaceId, user.id, query, new Date());
-    },
+    }),
   );
 }

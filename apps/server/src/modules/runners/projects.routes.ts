@@ -79,6 +79,7 @@ import {
 } from "./projects";
 import { listRunnerTokens } from "./tokens";
 import type { BackgroundService } from "../runs/background";
+import { inSection } from "../../http/in-section";
 
 export type RunnerAdminRouteContext = {
   auth: Auth;
@@ -538,13 +539,17 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   });
 
   /** 「업데이트 대기」 취소(러너 봇 2부 스펙 T16) — 그 러너의 주인·admin 이상. 대기가 없으면 404 */
-  fastify.delete("/api/v1/runners/:id/update-queue", { preHandler: session }, async (request, reply) => {
-    const { id } = parseParams(RunnerParams, request.params);
-    manageRunner(request, id);
-    if (!ctx.updateQueue.cancel(id)) throw apiError("NOT_FOUND", "no queued update");
-    ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "queued runner update cancelled");
-    return reply.status(204).send();
-  });
+  fastify.delete(
+    "/api/v1/runners/:id/update-queue",
+    { preHandler: session },
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(RunnerParams, request.params);
+      manageRunner(request, id);
+      if (!ctx.updateQueue.cancel(id)) throw apiError("NOT_FOUND", "no queued update");
+      ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "queued runner update cancelled");
+      return reply.status(204).send();
+    }),
+  );
 
   /**
    * 디렉터리 둘러보기 — 러너 fs.list 그대로. 운영 로그 한 줄은 누가·어느 러너·루트 id 만 남긴다 — relPath 는 머신의 디렉터리 구조라
@@ -568,7 +573,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   fastify.get(
     "/api/v1/runners/:id/projects",
     { preHandler: session },
-    async (request): Promise<{ projects: RunnerProject[] }> => {
+    inSection(ctx.db, async (request): Promise<{ projects: RunnerProject[] }> => {
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);
       const rows = listProjects(ctx.db, id);
@@ -578,7 +583,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       );
       const roots = rootsOf(ctx, id);
       return { projects: rows.map((row) => toApiProject(row, roots, counts)) };
-    },
+    }),
   );
 
   /** 프로젝트 더하기 — 러너에 project.check 를 먼저 묻는다(붙어 있지 않으면 503) */
@@ -590,12 +595,16 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     return reply.code(201).send({ project });
   });
 
-  fastify.patch("/api/v1/runner-projects/:id", { preHandler: session }, async (request) => {
-    const { id } = parseParams(ProjectParams, request.params);
-    manageProject(request, id);
-    const { label } = parseBody(RenameRunnerProjectBody, request.body);
-    return { project: renameRunnerProject(ctx, id, label) };
-  });
+  fastify.patch(
+    "/api/v1/runner-projects/:id",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ProjectParams, request.params);
+      manageProject(request, id);
+      const { label } = parseBody(RenameRunnerProjectBody, request.body);
+      return { project: renameRunnerProject(ctx, id, label) };
+    }),
+  );
 
   /**
    * 워크트리 만들기(워크트리 스펙 5.4) — 부모(git 저장소 프로젝트)를 다룰 수 있는 사람(W10), 폐기하지 않은 러너. 러너에
@@ -621,22 +630,30 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   });
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 그 러너의 주인·admin 이상(보관과 같다). 보관한 프로젝트만(살아 있으면 409) */
-  fastify.post("/api/v1/runner-projects/:id/hide", { preHandler: session }, async (request) => {
-    const { id } = parseParams(ProjectParams, request.params);
-    manageProject(request, id);
-    hideProject(ctx.db, ctx.workspaceId, id);
-    connectionsChanged();
-    return { ok: true };
-  });
+  fastify.post(
+    "/api/v1/runner-projects/:id/hide",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ProjectParams, request.params);
+      manageProject(request, id);
+      hideProject(ctx.db, ctx.workspaceId, id);
+      connectionsChanged();
+      return { ok: true };
+    }),
+  );
 
   /** 그 러너의 보관한 프로젝트 모두 지우기 */
-  fastify.post("/api/v1/runners/:id/projects/hide-inactive", { preHandler: session }, async (request) => {
-    const { id } = parseParams(RunnerParams, request.params);
-    manageRunner(request, id);
-    const hidden = hideArchivedProjects(ctx.db, ctx.workspaceId, id);
-    if (hidden > 0) connectionsChanged();
-    return { hidden };
-  });
+  fastify.post(
+    "/api/v1/runners/:id/projects/hide-inactive",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(RunnerParams, request.params);
+      manageRunner(request, id);
+      const hidden = hideArchivedProjects(ctx.db, ctx.workspaceId, id);
+      if (hidden > 0) connectionsChanged();
+      return { hidden };
+    }),
+  );
 
   /** 확인 — 그 러너의 project.check 결과 그대로(쓸 수 없는 자리도 200 — ok:false 와 사유) */
   fastify.post(

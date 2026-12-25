@@ -21,6 +21,7 @@ import {
   listMessages,
   MESSAGE_PAGE_MAX,
 } from "./service";
+import { inSection } from "../../http/in-section";
 
 export type MessageRouteContext = {
   auth: Auth;
@@ -56,7 +57,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
   fastify.get(
     "/api/v1/conversations/:id/messages",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const { around, ...query } = parseQuery(HistoryQuery, request.query);
       const user = sessionUser(request);
@@ -68,14 +69,14 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
         conversationId: conversation.id,
         scope: "channel",
       });
-    },
+    }),
   );
 
   /** 세션 안의 스레드 — 루트와 답글, 오래된 순. 루트가 그 대화의 것이어야 하고(아니면 404), root 는 페이지가 거기까지 닿지 않아도 늘 싣는다 */
   fastify.get(
     "/api/v1/conversations/:id/threads/:rootId/messages",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id, rootId } = parseParams(ThreadParams, request.params);
       const { around, ...query } = parseQuery(HistoryQuery, request.query);
       const user = sessionUser(request);
@@ -90,19 +91,23 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
         conversationId: conversation.id,
       });
       return { root: hydrateForClient(ctx.db, [root])[0], ...page };
-    },
+    }),
   );
   /**
    * 메시지 하나와 그 자리(메시지 링크 스펙 「주소」) — 링크를 열 때 seq·대화를 얻고, 인용 카드가 그린다. 읽기 판정은 세션 타임라인과 같고
    * 못 읽거나 없으면 404(남의 DM 의 메시지도 없는 메시지와 같다)
    */
-  fastify.get("/api/v1/messages/:id", { preHandler: requirePolicy(ctx, authorizeRead) }, async (request) => {
-    const { id } = parseParams(MessageParams, request.params);
-    const user = sessionUser(request);
-    const found = getReadableMessage(ctx.db, id, user.workspaceId, user.id);
-    if (!found) throw apiError("NOT_FOUND", "message not found");
-    return { ...found, message: hydrateForClient(ctx.db, [found.message])[0] };
-  });
+  fastify.get(
+    "/api/v1/messages/:id",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(MessageParams, request.params);
+      const user = sessionUser(request);
+      const found = getReadableMessage(ctx.db, id, user.workspaceId, user.id);
+      if (!found) throw apiError("NOT_FOUND", "message not found");
+      return { ...found, message: hydrateForClient(ctx.db, [found.message])[0] };
+    }),
+  );
 
   /**
    * 자기 글 고치기(메시지 수정·삭제 스펙 5.2) — 작성자 본인의 사람 글만. 못 읽으면 404 가 권한보다 먼저(워크스페이스 밖 글도 404), 거절
@@ -111,14 +116,14 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
   fastify.patch(
     "/api/v1/messages/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);
       const { bodyMd } = parseBody(EditMessageBody, request.body);
       const user = sessionUser(request);
       if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
         throw apiError("NOT_FOUND", "message not found");
       return { message: editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
-    },
+    }),
   );
 
   /**

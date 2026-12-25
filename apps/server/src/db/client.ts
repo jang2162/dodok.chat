@@ -6,6 +6,7 @@ import * as authSchema from "./auth-schema";
 import { assertTrigramSupport } from "./fts";
 import { backfillNfcAttachmentNames } from "./nfc-backfill";
 import * as schema from "./schema.sqlite";
+import { createSections, type Sections } from "./section";
 
 export type CreateDbOptions = {
   /** 백필이 고친 첨부 행 수(0 포함) — 로거가 없는 이 함수 대신 부르는 쪽(app.ts)이 부팅 로그에 남긴다 */
@@ -25,10 +26,18 @@ export function createDb(file: string, opts: CreateDbOptions = {}) {
   }
   assertTrigramSupport(sqlite);
   migrate(db, { migrationsFolder: migrationsFolder() });
-  const fixed = backfillNfcAttachmentNames(db);
+  const { tx, ...sections } = createSections(sqlite);
+  const withSections: typeof db & DbSections = Object.assign(db, {
+    ...sections,
+    tx: <T>(work: (tx: Db) => Promise<T>) => tx(() => work(withSections)),
+  });
+  const fixed = backfillNfcAttachmentNames(withSections);
   opts.onBackfill?.(fixed);
-  return db;
+  return withSections;
 }
+
+/** `tx` 가 건네는 것은 같은 연결이다 — 구역이 하나씩만 돌므로 그 안의 질의는 모두 그 트랜잭션에 든다 */
+type DbSections = Omit<Sections, "tx"> & { tx<T>(work: (tx: Db) => Promise<T>): Promise<T> };
 
 export type Db = ReturnType<typeof createDb>;
 /** 트랜잭션 안팎 어디서나 쓰는 쿼리 함수의 첫 인자 타입 */
