@@ -585,7 +585,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       invitePublicLimit,
       ops,
       limitNow: limitClock,
-      disconnectUser: (userId) => disconnectUser(io, userId),
+      disconnectUser: (userId) => disconnectUser(io, workspaceId, userId),
       disconnectSessions: (sessionIds) => disconnectSessions(io, sessionIds),
     });
     // 상태(프로필 스펙 3.2) — 수동 모드가 바뀌면(사람이 바꾸거나 만료가 지나면) 접속 점을 다시 계산한다
@@ -646,7 +646,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       ops,
       logger,
-      disconnectUser: (userId) => disconnectUser(io, userId),
+      disconnectUser: (userId) => disconnectUser(io, workspaceId, userId),
     });
     registerRunRoutes(fastify, routeContext);
     registerAdapterRoutes(fastify, routeContext);

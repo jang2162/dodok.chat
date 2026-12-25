@@ -11,7 +11,7 @@ import { insertRun } from "../src/modules/runs/store";
 import { withReactions } from "../src/modules/reactions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { attachWireFanout } from "../src/realtime/events";
-import { channelRoom, userRoom, workspaceRoom } from "../src/realtime/socket";
+import { orgRooms } from "../src/realtime/rooms";
 import type { WireServer } from "../src/realtime/types";
 import { newTestDb } from "./helpers/db";
 import { seedChannelWithAgent } from "./helpers/seed";
@@ -60,9 +60,9 @@ describe("attachWireFanout — message.created", () => {
     const t = await setup();
     const message = await t.say();
     expect(t.emitted.map((e) => [e.event, e.room])).toEqual([
-      ["message.created", channelRoom(t.ids.channelId)],
+      ["message.created", orgRooms(t.ids.workspaceId).channel(t.ids.channelId)],
       // channelAudience 는 룸 목록을 낸다(direct 는 참여자마다 user 룸) — 일반 채널은 workspace 룸 하나
-      ["channel.activity", [workspaceRoom(t.ids.workspaceId)]],
+      ["channel.activity", [orgRooms(t.ids.workspaceId).everyone]],
     ]);
     expect(t.emitted[0]?.payload).toMatchObject({ message: { id: message.id } });
     t.fanout.close();
@@ -125,7 +125,7 @@ describe("attachWireFanout — message.created", () => {
     const message = await t.say("하이드레이션 실패");
     expect(t.emitted.map((e) => e.event)).toEqual(["message.created", "channel.activity"]);
     expect(t.emitted[0]).toMatchObject({
-      room: channelRoom(t.ids.channelId),
+      room: orgRooms(t.ids.workspaceId).channel(t.ids.channelId),
       payload: { message: { id: message.id, bodyMd: "하이드레이션 실패" } },
     });
     expect(t.logger.warn).toHaveBeenCalledWith(
@@ -145,7 +145,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
     const bus = new ServerBus();
     const ids = await seedChannelWithAgent(db);
     const sent: Sent[] = [];
-    const room = channelRoom(ids.channelId);
+    const room = orgRooms(ids.workspaceId).channel(ids.channelId);
     const socketOf = (id: string) => ({
       id,
       data: { features: new Set(id.startsWith("aware") ? ["subagentAttribution"] : []) },
@@ -247,7 +247,7 @@ describe("attachWireFanout — me.notify", () => {
     await t.bus.emit("me.notify", { userId: t.ids.userId, notification });
     // userId 는 룸을 고르는 데만 — 페이로드에는 싣지 않는다
     expect(t.emitted).toEqual([
-      { room: userRoom(t.ids.userId), event: "me.notify", payload: { notification } },
+      { room: orgRooms(t.ids.workspaceId).user(t.ids.userId), event: "me.notify", payload: { notification } },
     ]);
     t.fanout.close();
   });

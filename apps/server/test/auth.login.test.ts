@@ -74,8 +74,8 @@ function watchSessionRoomCalls(a: App): { room: string; sessionRows: number }[] 
           room: r,
           sessionRows: a.db.select().from(authSession).where(eq(authSession.id, id)).all().length,
         });
-      } else if (r.startsWith("user:")) {
-        const userId = r.slice("user:".length);
+      } else if (r.includes(":user:")) {
+        const userId = r.slice(r.lastIndexOf(":") + 1);
         snapshots.push({
           room: r,
           sessionRows: a.db.select().from(authSession).where(eq(authSession.userId, userId)).all().length,
@@ -463,7 +463,7 @@ describe("「내 계정」", () => {
       payload: { token: (link.json() as { token: string }).token, password: "brand-new-password-42" },
     });
     expect(res.statusCode).toBe(200);
-    const hit = snapshots.find((s) => s.room === `user:${joined.user.id}`);
+    const hit = snapshots.find((s) => s.room === `org:${app?.workspaceId}:user:${joined.user.id}`);
     expect(hit).toBeDefined();
     expect(hit?.sessionRows).toBe(0);
   });

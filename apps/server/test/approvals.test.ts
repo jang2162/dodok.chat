@@ -353,8 +353,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await roundTrip(idle);
     // 룸 이름을 글자 그대로 — workspaceRoom() 을 다시 부르면 구현이 바뀔 때 테스트도 같이 따라간다
     expect(scope).toEqual([
-      { event: "approval.requested", rooms: [`workspace:${app.workspaceId}`] },
-      { event: "approval.resolved", rooms: [`workspace:${app.workspaceId}`] },
+      { event: "approval.requested", rooms: [`org:${app.workspaceId}`] },
+      { event: "approval.resolved", rooms: [`org:${app.workspaceId}`] },
     ]);
   });
 

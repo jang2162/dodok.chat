@@ -28,7 +28,7 @@ import {
 import { createRunGate } from "../src/modules/ops/budget";
 import { CONTINUE_RELAY_ITEM, RETRY_RUN_ITEM } from "../src/modules/router/service";
 import { getRun } from "../src/modules/runs/store";
-import { channelRoom } from "../src/realtime/socket";
+import { orgRooms } from "../src/realtime/rooms";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, recordEvents, waitFor } from "./helpers/wire";
@@ -875,7 +875,8 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const member = await userWithRole(app, "bee", "member");
     const sockets = [await connectWire(app, token), await connectWire(app, member.token)];
-    const roomSize = (id: string) => app.io.sockets.adapter.rooms.get(channelRoom(id))?.size ?? 0;
+    const roomSize = (id: string) =>
+      app.io.sockets.adapter.rooms.get(orgRooms(app.workspaceId).channel(id))?.size ?? 0;
     try {
       for (const socket of sockets)
         for (const id of [channel.id, second.id, live.id])

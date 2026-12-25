@@ -20,6 +20,7 @@ import {
   WIRE_CLIENT_FEATURES,
   WIRE_PROTOCOL,
 } from "@dodok/shared";
+import { orgRooms, sessionRoom } from "./rooms";
 import { and, eq, gt, lte } from "drizzle-orm";
 import { z } from "zod";
 import { type Auth, verifySessionToken } from "../auth";
@@ -126,19 +127,12 @@ const RATE_LIMITED: Result<never> = {
 
 const ChannelUnsubscribe = z.object({ channelId: Id });
 
-export const channelRoom = (channelId: string): string => `channel:${channelId}`;
-export const userRoom = (userId: string): string => `user:${userId}`;
-/** 채널 룸에 아직 아무도 없는 워크스페이스 단위 통지(channel.created)용 */
-export const workspaceRoom = (workspaceId: string): string => `workspace:${workspaceId}`;
-/** 세션 단위 끊기용 — Better Auth session 행의 id */
-export const sessionRoom = (sessionId: string): string => `session:${sessionId}`;
-
 /**
  * 그 사용자의 열린 wire 소켓을 서버가 끊는다(비활성화·재설정 수락). 클라이언트는 「io server disconnect」를 받는다. 세션 행을 지우거나
  * membership 을 비활성으로 쓴 뒤에 부른다 — 핸드셰이크를 지나던 소켓은 connection 에서 membership·세션을 다시 본다
  */
-export function disconnectUser(io: WireServer, userId: string): void {
-  io.in(userRoom(userId)).disconnectSockets(true);
+export function disconnectUser(io: WireServer, workspaceId: string, userId: string): void {
+  io.in(orgRooms(workspaceId).user(userId)).disconnectSockets(true);
 }
 
 /** 그 세션들의 열린 wire 소켓만 끊는다(me/password — 이 세션을 뺀 본인 세션, 팀 스펙 3.5). 세션 행을 지운 뒤에 부른다 */
@@ -179,6 +173,7 @@ export async function sweepExpiredSessions(
 
 /** 기본 네임스페이스에 인증 미들웨어와 클라이언트 → 서버 핸들러를 붙인다(계약 스펙 7장). 팬아웃은 events.ts. */
 export function attachWire(io: WireServer, ctx: WireContext): void {
+  const rooms = orgRooms(ctx.workspaceId);
   const limits = ctx.limits ?? LIMITS;
   const now = ctx.now ?? monotonicNow;
   const addressOf = (handshake: Parameters<NonNullable<WireContext["clientAddress"]>>[0]): string => {
@@ -217,7 +212,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     if (!(await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, user.userId))))
       return next(connectError("UNAUTHORIZED", "not a member"));
     // 방에는 connection 에서 들어간다 — 동시에 도착한 핸드셰이크는 서로를 못 봐 상한을 조금 넘길 수 있다(느슨한 상한)
-    const open = await io.in(userRoom(user.userId)).fetchSockets();
+    const open = await io.in(rooms.user(user.userId)).fetchSockets();
     if (open.length >= limits.socketsPerUser) {
       recordLimited("connect", socket.handshake);
       return next(connectError("RATE_LIMITED", "too many connections"));
@@ -238,13 +233,13 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     // 먼저면 확인이 거르고, 나중이면 끊는 쪽이 방에서 찾는다(끊는 쪽은 쓴 뒤에 끊는다)
     const admission = ctx.db.section(async () => {
       try {
-        void socket.join([userRoom(userId), sessionRoom(sessionId)]);
+        void socket.join([rooms.user(userId), sessionRoom(sessionId)]);
         if (!(await roleOf(ctx.db, ctx.workspaceId, userId)) || !(await sessionAlive(ctx.db, sessionId))) {
           socket.disconnect(true);
           return false;
         }
         // 서버는 워크스페이스 하나만 섬긴다 — 접속한 소켓은 모두 그 워크스페이스 소속이다
-        void socket.join(workspaceRoom(ctx.workspaceId));
+        void socket.join(rooms.everyone);
         // 재접속 포함 — 웹은 통째로 바꾼다. 끊긴 동안 놓친 presence.changed 를 이것으로 맞춘다
         if (ctx.presenceSnapshot) socket.emit("presence.snapshot", { entries: await ctx.presenceSnapshot() });
         return true;
@@ -289,7 +284,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           // (메시지·런·세션)은 이 판정 하나가 지킨다(auth/channel-access.ts)
           const channel = await loadReadableChannel(ctx.db, channelId, ctx.workspaceId, userId);
           // 룸에 먼저 들어간 뒤 읽는다 — 그 사이 메시지는 페이지와 이벤트에 겹칠 수는 있어도 빠지지 않는다
-          await socket.join(channelRoom(channel.id));
+          await socket.join(rooms.channel(channel.id));
           // 처음 구독은 이벤트만 — 세션의 첫 페이지는 대화 REST 로 받는다(채널 세션 계획 판정 PS5). lastSeq 재동기화는 끊긴 사이의
           // 채널 전체(모든 세션·스레드 답글) — 웹이 conversationId·threadRootId 로 캐시를 나눈다
           const page =
@@ -320,7 +315,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     on("channel.unsubscribe", async (raw: unknown, ack: unknown) => {
       const res = await settle(ctx.logger, "channel.unsubscribe", async () => {
         const { channelId } = parsePayload(ChannelUnsubscribe, raw);
-        await socket.leave(channelRoom(channelId));
+        await socket.leave(rooms.channel(channelId));
         return null;
       });
       reply(ack, res);
@@ -421,7 +416,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       if (limited("typing")) return;
       const parsed = Typing.safeParse(raw);
       if (!parsed.success) return;
-      const room = channelRoom(parsed.data.channelId);
+      const room = rooms.channel(parsed.data.channelId);
       // 구독(워크스페이스 확인을 거친 룸 참가)한 채널로만 중계한다
       if (!socket.rooms.has(room)) return;
       // 대화가 이 채널 것인지는 보지 않는다 — 같은 채널 룸 안의 표시일 뿐이고, 틀린 값은 아무 세션에도 보이지 않는다

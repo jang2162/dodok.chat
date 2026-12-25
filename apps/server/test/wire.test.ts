@@ -149,13 +149,13 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const socket = await connect();
     const serverSocket = app.io.sockets.sockets.get(socket.id as string);
     expect(serverSocket?.data.userId).toBe(app.ownerUserId);
-    expect(serverSocket?.rooms.has(`user:${app.ownerUserId}`)).toBe(true);
+    expect(serverSocket?.rooms.has(`org:${app.workspaceId}:user:${app.ownerUserId}`)).toBe(true);
   });
 
-  it("(a) 접속하면 workspace:<workspaceId> 룸에 들어간다", async () => {
+  it("(a) 접속하면 조직 룸에 들어간다", async () => {
     const socket = await connect();
     const serverSocket = app.io.sockets.sockets.get(socket.id as string);
-    expect(serverSocket?.rooms.has(`workspace:${app.workspaceId}`)).toBe(true);
+    expect(serverSocket?.rooms.has(`org:${app.workspaceId}`)).toBe(true);
   });
 
   it("채널을 만들면 그 채널을 아직 구독하지 않은 다른 소켓에도 channel.created 가 간다", async () => {
@@ -182,7 +182,11 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       ok: true,
       data: { messages: [], hasMore: false, latestSeq: 0, activeRuns: [], pendingApprovals: [], tasks: [] },
     });
-    expect(app.io.sockets.sockets.get(socket.id as string)?.rooms.has(`channel:${channel.id}`)).toBe(true);
+    expect(
+      app.io.sockets.sockets
+        .get(socket.id as string)
+        ?.rooms.has(`org:${app.workspaceId}:channel:${channel.id}`),
+    ).toBe(true);
 
     const missing = await socket.emitWithAck("channel.subscribe", { channelId: uuid() });
     expect(missing).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
@@ -195,7 +199,11 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     });
     const denied = await socket.emitWithAck("channel.subscribe", { channelId: foreign.id });
     expect(denied).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-    expect(app.io.sockets.sockets.get(socket.id as string)?.rooms.has(`channel:${foreign.id}`)).toBe(false);
+    expect(
+      app.io.sockets.sockets
+        .get(socket.id as string)
+        ?.rooms.has(`org:${app.workspaceId}:channel:${foreign.id}`),
+    ).toBe(false);
 
     const invalid = await socket.emitWithAck("channel.subscribe", { channelId: "nope" } as never);
     expect(invalid).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
