@@ -608,9 +608,9 @@ describe("종료·실패 정리", () => {
     const { logger, lines } = captureLogger();
     const app = await bootTestApp({}, { adapters: [adapter], logger, closeTimeoutMs: 50 });
     let releaseAdapter: () => void = () => undefined;
-    const closing = vi.spyOn(adapter, "close").mockImplementation(
-      () => new Promise<void>((resolve) => (releaseAdapter = resolve)),
-    );
+    const closing = vi
+      .spyOn(adapter, "close")
+      .mockImplementation(() => new Promise<void>((resolve) => (releaseAdapter = resolve)));
 
     await app.close();
     expect(lines).toContainEqual(
