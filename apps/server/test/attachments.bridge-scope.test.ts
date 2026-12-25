@@ -41,8 +41,8 @@ async function setup() {
   const openclaw = app.registry.forProvider("openclaw");
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(home);
   const tokens = {
-    office: issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "office").token,
-    home: issueBridgeToken(app.db, app.workspaceId, HOME_ID, "home").token,
+    office: (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "office")).token,
+    home: (await issueBridgeToken(app.db, app.workspaceId, HOME_ID, "home")).token,
   };
   const channel = createChannel(app.db, {
     workspaceId: app.workspaceId,

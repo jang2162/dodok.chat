@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProviderApproval } from "@dodok/openclaw-adapter";
@@ -78,7 +79,7 @@ type Case = {
   /** 허용일 때의 상태 코드 */
   ok: number;
   /** 역할마다 새 대상을 만든다 — 허용된 요청이 상태를 바꿔도 다음 역할의 요청이 같은 조건에서 돈다 */
-  request: () => { method: Method; url: string; payload?: object };
+  request: () => Promise<{ method: Method; url: string; payload?: object }>;
 };
 
 const ROLES: TeamRole[] = ["member", "admin", "owner"];
@@ -335,13 +336,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /agents",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/agents" }),
+      request: async () => ({ method: "GET", url: "/api/v1/agents" }),
     },
     {
       name: "POST /agents",
       min: "admin",
       ok: 201,
-      request: () => {
+      request: async () => {
         const handle = `new${++n}`;
         return {
           method: "POST",
@@ -354,7 +355,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /agents/:id",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PATCH",
         url: `/api/v1/agents/${newAgent().id}`,
         payload: { name: "바뀐 이름" },
@@ -365,7 +366,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PUT /agents/:id/avatar",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: `/api/v1/agents/${newAgent().id}/avatar`,
         payload: makePng(64, 64),
@@ -375,31 +376,31 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /agents/:id/avatar",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "DELETE", url: `/api/v1/agents/${newAgent().id}/avatar` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/agents/${newAgent().id}/avatar` }),
     },
     {
       name: "DELETE /agents/:id",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "DELETE", url: `/api/v1/agents/${newAgent().id}` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/agents/${newAgent().id}` }),
     },
     {
       name: "POST /agents/:id/restore",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/agents/${newAgent().id}/restore` }),
+      request: async () => ({ method: "POST", url: `/api/v1/agents/${newAgent().id}/restore` }),
     },
     {
       name: "GET /agents/discover",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/agents/discover?gatewayId=${FAKE_GATEWAY_ID}` }),
+      request: async () => ({ method: "GET", url: `/api/v1/agents/discover?gatewayId=${FAKE_GATEWAY_ID}` }),
     },
     {
       name: "POST /agents {provider: runner}",
       min: "admin",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: "/api/v1/agents",
         payload: {
@@ -416,7 +417,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /agents {provider: runner, bot} (러너 봇)",
       min: "admin",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: "/api/v1/agents",
         payload: {
@@ -433,7 +434,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /agents/:id {bot} (러너 봇)",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const agent = createAgent(app.db, {
           workspaceId: app.workspaceId,
           provider: "runner",
@@ -454,7 +455,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /agents/:id {permissionMode} (러너 에이전트)",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const project = newRunnerProject();
         const agent = createAgent(app.db, {
           workspaceId: app.workspaceId,
@@ -471,26 +472,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /runners",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/runners" }),
+      request: async () => ({ method: "GET", url: "/api/v1/runners" }),
     },
     {
       name: "GET /runners/:id/fs",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/fs?rootId=src` }),
+      request: async () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/fs?rootId=src` }),
     },
     // 앱의 러너 설정(러너 설정 앱 스펙 「권한」) — 그 러너의 주인·admin 이상. PUT 은 지금 버전을 baseVersion 으로 실어 판정을 지나면 200
     {
       name: "GET /runners/:id/settings",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/settings` }),
+      request: async () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/settings` }),
     },
     {
       name: "PUT /runners/:id/settings",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: `/api/v1/runners/${runnerA()}/settings`,
         payload: {
@@ -504,7 +505,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /runners/:id/path-check",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/runners/${runnerA()}/path-check`,
         payload: { path: "~/work" },
@@ -515,33 +516,33 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /runners/:id/update",
       min: "admin",
       ok: 409,
-      request: () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/update` }),
+      request: async () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/update` }),
     },
     // 원격 다시 시작(러너 다시 시작 스펙 4.3) — 같은 정책. 매트릭스 러너는 능력 remoteRestart 가 없어 판정을 지나면 409
     {
       name: "POST /runners/:id/restart",
       min: "admin",
       ok: 409,
-      request: () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/restart` }),
+      request: async () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/restart` }),
     },
     // 업데이트 대기 취소(러너 봇 2부 스펙 T16) — 같은 정책. 대기가 없으면 판정을 지나 404
     {
       name: "DELETE /runners/:id/update-queue",
       min: "admin",
       ok: 404,
-      request: () => ({ method: "DELETE", url: `/api/v1/runners/${runnerA()}/update-queue` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/runners/${runnerA()}/update-queue` }),
     },
     {
       name: "GET /runners/:id/projects",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/projects` }),
+      request: async () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/projects` }),
     },
     {
       name: "POST /runners/:id/projects",
       min: "admin",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/runners/${runnerA()}/projects`,
         payload: { rootId: "src", relPath: `added-${++n}` },
@@ -551,7 +552,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /runner-projects/:id",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PATCH",
         url: `/api/v1/runner-projects/${newRunnerProject().id}`,
         payload: { label: "새 라벨" },
@@ -561,13 +562,16 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /runner-projects/:id/archive",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/runner-projects/${newRunnerProject().id}/archive` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/runner-projects/${newRunnerProject().id}/archive`,
+      }),
     },
     {
       name: "POST /runner-projects/:id/worktrees",
       min: "admin",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/runner-projects/${newRunnerProject({ isGit: true }).id}/worktrees`,
         payload: { label: `wt-${++n}` },
@@ -577,7 +581,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /runner-projects/:id/archive {keepFolder} (워크트리)",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const parent = newRunnerProject({ isGit: true });
         const wt = newRunnerProject({ parentProjectId: parent.id, branch: `dodok/m${n}` });
         return {
@@ -591,13 +595,16 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /runner-projects/:id/check",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/runner-projects/${newRunnerProject().id}/check` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/runner-projects/${newRunnerProject().id}/check`,
+      }),
     },
     {
       name: "POST /runner-projects/:id/move",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/runner-projects/${newRunnerProject().id}/move`,
         payload: { runnerId: runnerIds[1] },
@@ -607,31 +614,38 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /setup/runner-tokens",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/setup/runner-tokens" }),
+      request: async () => ({ method: "GET", url: "/api/v1/setup/runner-tokens" }),
     },
     {
       name: "POST /setup/runner-tokens",
       min: "member",
       ok: 201,
-      request: () => ({ method: "POST", url: "/api/v1/setup/runner-tokens", payload: { label: `m${++n}` } }),
+      request: async () => ({
+        method: "POST",
+        url: "/api/v1/setup/runner-tokens",
+        payload: { label: `m${++n}` },
+      }),
     },
     {
       name: "POST /setup/runner-tokens/:id/reissue",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/setup/runner-tokens/${newRunnerToken()}/reissue` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/setup/runner-tokens/${newRunnerToken()}/reissue`,
+      }),
     },
     {
       name: "DELETE /setup/runner-tokens/:id",
       min: "admin",
       ok: 204,
-      request: () => ({ method: "DELETE", url: `/api/v1/setup/runner-tokens/${newRunnerToken()}` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/setup/runner-tokens/${newRunnerToken()}` }),
     },
     {
       name: "PUT /agents/:id/gateway",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: `/api/v1/agents/${newAgent().id}/gateway`,
         payload: { gatewayId: newGateway() },
@@ -649,7 +663,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `POST /channels ${label}`,
       min,
       ok: 201,
-      request: () => ({ method: "POST", url: "/api/v1/channels", payload: { name: `c${++n}`, ...extra } }),
+      request: async () => ({
+        method: "POST",
+        url: "/api/v1/channels",
+        payload: { name: `c${++n}`, ...extra },
+      }),
     })),
     ...(
       [
@@ -665,7 +683,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `PATCH /channels/:id ${label}`,
       min,
       ok: 200,
-      request: () => ({ method: "PATCH", url: `/api/v1/channels/${newChannel().id}`, payload }),
+      request: async () => ({ method: "PATCH", url: `/api/v1/channels/${newChannel().id}`, payload }),
     })),
     ...(
       [
@@ -677,7 +695,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `POST /channels/:id/members agent ${label}`,
       min,
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/channels/${newChannel().id}/members`,
         payload: { memberType: "agent", memberId: newAgent().id, ...extra },
@@ -688,7 +706,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /channels/:id/members user",
       min: "member",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/channels/${newChannel().id}/members`,
         payload: { memberType: "user", memberId: ids.admin },
@@ -698,7 +716,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /channels/:id/members agent (필드 없음)",
       min: "member",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/channels/${newChannel().id}/members`,
         payload: { memberType: "agent", memberId: newAgent().id },
@@ -714,7 +732,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `PATCH /channels/:id/members/:memberId ${label}`,
       min,
       ok: 200,
-      request: () => {
+      request: async () => {
         const { channel, agent } = channelWithAgent();
         return { method: "PATCH", url: `/api/v1/channels/${channel.id}/members/${agent.id}`, payload };
       },
@@ -723,7 +741,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /channels/:id/members/:memberId",
       min: "member",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { channel, agent } = channelWithAgent();
         return { method: "DELETE", url: `/api/v1/channels/${channel.id}/members/${agent.id}` };
       },
@@ -732,25 +750,25 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /channels?archived=1",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/channels?archived=1" }),
+      request: async () => ({ method: "GET", url: "/api/v1/channels?archived=1" }),
     },
     {
       name: "POST /channels/:id/archive",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/channels/${newChannel().id}/archive` }),
+      request: async () => ({ method: "POST", url: `/api/v1/channels/${newChannel().id}/archive` }),
     },
     {
       name: "POST /channels/:id/unarchive",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/channels/${newChannel().id}/unarchive` }),
+      request: async () => ({ method: "POST", url: `/api/v1/channels/${newChannel().id}/unarchive` }),
     },
     {
       name: "GET /channels/:id/conversations",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/channels/${ownerConversation().channel.id}/conversations`,
       }),
@@ -760,7 +778,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /channels/:id/session-layout",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/channels/${ownerConversation().channel.id}/session-layout`,
       }),
@@ -769,7 +787,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PUT /channels/:id/session-layout",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: `/api/v1/channels/${ownerConversation().channel.id}/session-layout`,
         payload: { pinned: [], groups: [] },
@@ -779,14 +797,17 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /conversations/:id",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/conversations/${ownerConversation().conversationId}` }),
+      request: async () => ({
+        method: "GET",
+        url: `/api/v1/conversations/${ownerConversation().conversationId}`,
+      }),
     },
     // 서브세션(서브세션 계획 Task 7) — 열기는 세션 정책(기본 누구나), 닫기는 만든 사람·세션 관리자·admin 이상(사람이 owner 로 연 것)
     {
       name: "POST /conversations/:id/subsessions",
       min: "member",
       ok: 201,
-      request: () => {
+      request: async () => {
         const { channel, agent } = channelWithAgent();
         return {
           method: "POST",
@@ -799,7 +820,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /conversations/:id/close-subsession",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { channel, agent } = channelWithAgent();
         const sub = uuid();
         insertSubsession(app.db, {
@@ -825,7 +846,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /conversations/:id/messages",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/conversations/${ownerConversation().conversationId}/messages`,
       }),
@@ -834,7 +855,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /conversations/:id/threads/:rootId/messages",
       min: "member",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { conversationId, root } = ownerConversation();
         return { method: "GET", url: `/api/v1/conversations/${conversationId}/threads/${root.id}/messages` };
       },
@@ -843,21 +864,21 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /messages/:id",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/messages/${ownerConversation().root.id}` }),
+      request: async () => ({ method: "GET", url: `/api/v1/messages/${ownerConversation().root.id}` }),
     },
     // 「지금까지로 정리」(서브세션 스펙) — 그 위임 대화에 쓸 수 있는 사람
     {
       name: "POST /delegations/:id/gather-now",
       min: "member",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/delegations/${newDelegation()}/gather-now` }),
+      request: async () => ({ method: "POST", url: `/api/v1/delegations/${newDelegation()}/gather-now` }),
     },
     // 러너 에이전트의 세션 설정(세션 설정 스펙 S2) — default 이하는 누구나, acceptEdits 는 러너 주인·admin 이상
     {
       name: "GET /conversations/:id/agent-settings",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/conversations/${runnerConversation().conversationId}/agent-settings`,
       }),
@@ -866,7 +887,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /channels/:id/agent-ceilings",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/channels/${newChannel().id}/agent-ceilings`,
       }),
@@ -876,7 +897,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /conversations/:id/agent-commands",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/conversations/${runnerConversation().conversationId}/agent-commands`,
       }),
@@ -885,7 +906,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /channels/:id/agent-commands",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/channels/${newChannel().id}/agent-commands`,
       }),
@@ -894,7 +915,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /conversations/:id/agent-settings/:agentId {model,effort,permissionMode default}",
       min: "member",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { conversationId, agentId } = runnerConversation();
         return {
           method: "PATCH",
@@ -907,7 +928,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /conversations/:id/agent-settings/:agentId {permissionMode acceptEdits}",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { conversationId, agentId } = runnerConversation();
         return {
           method: "PATCH",
@@ -917,11 +938,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
       },
     },
     // 상한이 연 auto·bypassPermissions 도 acceptEdits 와 같은 규칙(채널 UI·권한 모드 스펙 1장)
-    ...(["auto", "bypassPermissions"] as const).map((permissionMode) => ({
+    ...(["auto", "bypassPermissions"] as const).map((permissionMode): Case => ({
       name: `PATCH /conversations/:id/agent-settings/:agentId {permissionMode ${permissionMode}}`,
-      min: "admin" as const,
+      min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { conversationId, agentId } = runnerConversation(wideRunnerId);
         return {
           method: "PATCH" as const,
@@ -935,7 +956,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /conversations/:id/agents",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "GET",
         url: `/api/v1/conversations/${ownerConversation().conversationId}/agents`,
       }),
@@ -944,7 +965,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /conversations/:id/agents",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/conversations/${ownerConversation().conversationId}/agents`,
         payload: { agentId: newAgent().id },
@@ -954,7 +975,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /conversations/:id/agents/:agentId",
       min: "member",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { conversationId } = ownerConversation();
         const agent = newAgent();
         insertInvite(app.db, { conversationId, agentId: agent.id, invitedBy: app.ownerUserId });
@@ -971,7 +992,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `PATCH /conversations/:id ${label}`,
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PATCH",
         url: `/api/v1/conversations/${ownerConversation().conversationId}`,
         payload,
@@ -981,7 +1002,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PUT /channels/:id/session-managers/:userId",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: `/api/v1/channels/${newChannel().id}/session-managers/${newMember(null)}`,
       }),
@@ -990,7 +1011,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /channels/:id/session-managers/:userId",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const channel = newChannel();
         const userId = newMember(null);
         setSessionManager(app.db, channel.id, userId, true);
@@ -1001,31 +1022,35 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /ops/status",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/ops/status" }),
+      request: async () => ({ method: "GET", url: "/api/v1/ops/status" }),
     },
     {
       name: "GET /ops/events",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/ops/events" }),
+      request: async () => ({ method: "GET", url: "/api/v1/ops/events" }),
     },
     {
       name: "PATCH /ops/settings",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "PATCH", url: "/api/v1/ops/settings", payload: { dailyRunLimit: 300 } }),
+      request: async () => ({
+        method: "PATCH",
+        url: "/api/v1/ops/settings",
+        payload: { dailyRunLimit: 300 },
+      }),
     },
     {
       name: "GET /connections",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/connections" }),
+      request: async () => ({ method: "GET", url: "/api/v1/connections" }),
     },
     {
       name: "GET /setup/status",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/setup/status" }),
+      request: async () => ({ method: "GET", url: "/api/v1/setup/status" }),
     },
     // Gateway·브리지 토큰 — 만들기는 member, 관리는 주인·admin, 승인은 admin(연결 탭 통합 스펙 5.2·5.4). 아래 관리 줄의 대상은
     // owner 의 Gateway 라 member 에게는 남의 것이다
@@ -1033,13 +1058,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /gateways",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/gateways" }),
+      request: async () => ({ method: "GET", url: "/api/v1/gateways" }),
     },
     {
       name: "POST /gateways",
       min: "member",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: "/api/v1/gateways",
         payload: { name: `gw${++n}`, url: "ws://127.0.0.1:1", token: "t" },
@@ -1049,7 +1074,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /gateways/:id/approve",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         // member 가 만든 승인 대기 Gateway — 본문에 지금 주소
         const pending = createGateway(
           app.db,
@@ -1068,7 +1093,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /gateways/:id",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PATCH",
         url: `/api/v1/gateways/${newGateway()}`,
         payload: { name: `gw${++n}` },
@@ -1078,32 +1103,32 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /gateways/:id",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "DELETE", url: `/api/v1/gateways/${newGateway()}` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/gateways/${newGateway()}` }),
     },
     // 플러그인 원격 업데이트(U6·U7) — 그 Gateway 의 주인·admin 이상. 새 Gateway 에는 플러그인이 없어 판정을 지나면 503
     {
       name: "GET /gateways/:id/update",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/gateways/${newGateway()}/update` }),
+      request: async () => ({ method: "GET", url: `/api/v1/gateways/${newGateway()}/update` }),
     },
     {
       name: "POST /gateways/:id/update",
       min: "admin",
       ok: 503,
-      request: () => ({ method: "POST", url: `/api/v1/gateways/${newGateway()}/update` }),
+      request: async () => ({ method: "POST", url: `/api/v1/gateways/${newGateway()}/update` }),
     },
     {
       name: "GET /gateways/:id/bridge-tokens",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: `/api/v1/gateways/${newGateway()}/bridge-tokens` }),
+      request: async () => ({ method: "GET", url: `/api/v1/gateways/${newGateway()}/bridge-tokens` }),
     },
     {
       name: "POST /gateways/:id/bridge-tokens",
       min: "admin",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/gateways/${newGateway()}/bridge-tokens`,
         payload: { label: "x" },
@@ -1113,9 +1138,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /gateways/:id/bridge-tokens/:tokenId",
       min: "admin",
       ok: 204,
-      request: () => {
+      request: async () => {
         const gatewayId = newGateway();
-        const { record } = issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
+        const { record } = await issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
         return { method: "DELETE", url: `/api/v1/gateways/${gatewayId}/bridge-tokens/${record.id}` };
       },
     },
@@ -1124,22 +1149,22 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /me/unread",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/me/unread" }),
+      request: async () => ({ method: "GET", url: "/api/v1/me/unread" }),
     },
     // 사람 DM·그룹 DM(사람 간 DM 스펙 5장) — 활성 멤버 누구나 연다. 묶음마다 direct 는 하나라 요청마다 새 상대(활성 member)
     {
       name: "GET /directs",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/directs" }),
+      request: async () => ({ method: "GET", url: "/api/v1/directs" }),
     },
     {
       name: "POST /directs",
       min: "member",
       ok: 200,
-      request: () => {
+      request: async () => {
         const peer = uuid();
-        app.db
+        await app.db
           .insert(users)
           .values({
             id: peer,
@@ -1150,7 +1175,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
             createdAt: new Date(),
           })
           .run();
-        app.db
+        await app.db
           .insert(memberships)
           .values({ id: uuid(), workspaceId: app.workspaceId, userId: peer, role: "member" })
           .run();
@@ -1162,7 +1187,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PUT /me/avatar",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: "/api/v1/me/avatar",
         payload: makePng(64, 64, [++n % 256, 0, 0]),
@@ -1172,13 +1197,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /me/avatar",
       min: "member",
       ok: 200,
-      request: () => ({ method: "DELETE", url: "/api/v1/me/avatar" }),
+      request: async () => ({ method: "DELETE", url: "/api/v1/me/avatar" }),
     },
     {
       name: "GET /avatars/:file",
       min: "member",
       ok: 200,
-      request: () => {
+      request: async () => {
         const file = `${"c".repeat(64)}.png`;
         const dir = avatarsDirOf(app);
         if (!dir) throw new Error("아바타 디렉터리가 없다");
@@ -1191,7 +1216,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PUT /me/status",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PUT",
         url: "/api/v1/me/status",
         payload: { mode: "busy", modeUntil: null },
@@ -1202,39 +1227,39 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /me/sidebar",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/me/sidebar" }),
+      request: async () => ({ method: "GET", url: "/api/v1/me/sidebar" }),
     },
     {
       name: "PUT /me/sidebar",
       min: "member",
       ok: 200,
-      request: () => ({ method: "PUT", url: "/api/v1/me/sidebar", payload: { sections: [] } }),
+      request: async () => ({ method: "PUT", url: "/api/v1/me/sidebar", payload: { sections: [] } }),
     },
     // 개인 토큰(제어 MCP 스펙 「권한」 장) — 누구나, 자기 것만. DELETE 는 아래 「개인 토큰」 묶음이 주인별로 본다
     {
       name: "GET /me/tokens",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/me/tokens" }),
+      request: async () => ({ method: "GET", url: "/api/v1/me/tokens" }),
     },
     {
       name: "POST /me/tokens",
       min: "member",
       ok: 201,
-      request: () => ({ method: "POST", url: "/api/v1/me/tokens", payload: { label: `m${++n}` } }),
+      request: async () => ({ method: "POST", url: "/api/v1/me/tokens", payload: { label: `m${++n}` } }),
     },
     // 네이티브 푸시 기기(네이티브 푸시 스펙 5장) — 누구나, 자기 세션
     {
       name: "GET /push/capabilities",
       min: "member",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/push/capabilities" }),
+      request: async () => ({ method: "GET", url: "/api/v1/push/capabilities" }),
     },
     {
       name: "POST /push/devices",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: "/api/v1/push/devices",
         payload: { platform: "android", token: `matrix-${++n}`, appId: "chat.dodok.android" },
@@ -1244,28 +1269,32 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /push/devices",
       min: "member",
       ok: 204,
-      request: () => ({ method: "DELETE", url: "/api/v1/push/devices", payload: { token: "matrix-none" } }),
+      request: async () => ({
+        method: "DELETE",
+        url: "/api/v1/push/devices",
+        payload: { token: "matrix-none" },
+      }),
     },
     // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 그 항목을 되살리거나 폐기할 수 있는 사람. member 는 남의 연결 403(Review Focus 5)
     {
       name: "POST /members/:userId/hide",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/hide` }),
+      request: async () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/hide` }),
     },
     {
       name: "POST /members/hide-inactive",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: "/api/v1/members/hide-inactive" }),
+      request: async () => ({ method: "POST", url: "/api/v1/members/hide-inactive" }),
     },
     {
       name: "POST /channels/:id/hide",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { id } = newChannel();
-        app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
+        await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
         return { method: "POST", url: `/api/v1/channels/${id}/hide` };
       },
     },
@@ -1273,15 +1302,15 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /channels/hide-inactive",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: "/api/v1/channels/hide-inactive" }),
+      request: async () => ({ method: "POST", url: "/api/v1/channels/hide-inactive" }),
     },
     {
       name: "POST /agents/:id/hide",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { id } = newAgent();
-        app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, id)).run();
+        await app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, id)).run();
         return { method: "POST", url: `/api/v1/agents/${id}/hide` };
       },
     },
@@ -1289,15 +1318,19 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /agents/hide-inactive",
       min: "member",
       ok: 200,
-      request: () => ({ method: "POST", url: "/api/v1/agents/hide-inactive" }),
+      request: async () => ({ method: "POST", url: "/api/v1/agents/hide-inactive" }),
     },
     {
       name: "POST /runner-projects/:id/hide",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { id } = newRunnerProject();
-        app.db.update(runnerProjects).set({ archivedAt: new Date() }).where(eq(runnerProjects.id, id)).run();
+        await app.db
+          .update(runnerProjects)
+          .set({ archivedAt: new Date() })
+          .where(eq(runnerProjects.id, id))
+          .run();
         return { method: "POST", url: `/api/v1/runner-projects/${id}/hide` };
       },
     },
@@ -1305,13 +1338,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /runners/:id/projects/hide-inactive",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/projects/hide-inactive` }),
+      request: async () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/projects/hide-inactive` }),
     },
     {
       name: "POST /setup/runner-tokens/:id/hide",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const id = newRunnerToken();
         revokeRunnerToken(app.db, app.workspaceId, id);
         return { method: "POST", url: `/api/v1/setup/runner-tokens/${id}/hide` };
@@ -1321,16 +1354,16 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /setup/runner-tokens/hide-inactive",
       min: "member",
       ok: 200,
-      request: () => ({ method: "POST", url: "/api/v1/setup/runner-tokens/hide-inactive" }),
+      request: async () => ({ method: "POST", url: "/api/v1/setup/runner-tokens/hide-inactive" }),
     },
     {
       name: "POST /gateways/:id/bridge-tokens/:tokenId/hide",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const gatewayId = newGateway();
-        const { record } = issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
-        revokeBridgeToken(app.db, app.workspaceId, gatewayId, record.id);
+        const { record } = await issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
+        await revokeBridgeToken(app.db, app.workspaceId, gatewayId, record.id);
         return { method: "POST", url: `/api/v1/gateways/${gatewayId}/bridge-tokens/${record.id}/hide` };
       },
     },
@@ -1338,7 +1371,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /gateways/:id/bridge-tokens/hide-inactive",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/gateways/${newGateway()}/bridge-tokens/hide-inactive`,
       }),
@@ -1347,9 +1380,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /conversations/:id/hide",
       min: "admin",
       ok: 200,
-      request: () => {
+      request: async () => {
         const { conversationId } = ownerConversation();
-        app.db
+        await app.db
           .update(conversations)
           .set({ closedAt: new Date(), closedBy: app.ownerUserId })
           .where(eq(conversations.id, conversationId))
@@ -1361,7 +1394,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /channels/:id/conversations/hide-inactive",
       min: "member",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: `/api/v1/channels/${newChannel().id}/conversations/hide-inactive`,
       }),
@@ -1371,26 +1404,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /members/:userId/deactivate",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/members/${newMember(null)}/deactivate` }),
+      request: async () => ({ method: "POST", url: `/api/v1/members/${newMember(null)}/deactivate` }),
     },
     {
       name: "POST /members/:userId/reactivate",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/reactivate` }),
+      request: async () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/reactivate` }),
     },
     // 자동화(자동화 스펙 「권한」 장) — 관리 API 여섯은 admin 이상. POST /hooks/<token> 은 세션이 아니라 토큰만 본다(automations.webhook.test.ts)
     {
       name: "GET /automations",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "GET", url: "/api/v1/automations" }),
+      request: async () => ({ method: "GET", url: "/api/v1/automations" }),
     },
     {
       name: "POST /automations",
       min: "admin",
       ok: 201,
-      request: () => ({
+      request: async () => ({
         method: "POST",
         url: "/api/v1/automations",
         payload: {
@@ -1406,7 +1439,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "PATCH /automations/:id",
       min: "admin",
       ok: 200,
-      request: () => ({
+      request: async () => ({
         method: "PATCH",
         url: `/api/v1/automations/${newAutomation("schedule")}`,
         payload: { enabled: false },
@@ -1416,26 +1449,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /automations/:id",
       min: "admin",
       ok: 204,
-      request: () => ({ method: "DELETE", url: `/api/v1/automations/${newAutomation("schedule")}` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/automations/${newAutomation("schedule")}` }),
     },
     {
       name: "POST /automations/:id/token",
       min: "admin",
       ok: 200,
-      request: () => ({ method: "POST", url: `/api/v1/automations/${newAutomation("webhook")}/token` }),
+      request: async () => ({ method: "POST", url: `/api/v1/automations/${newAutomation("webhook")}/token` }),
     },
     {
       name: "POST /automations/:id/run",
       min: "admin",
       ok: 202,
-      request: () => ({ method: "POST", url: `/api/v1/automations/${newAutomation("schedule")}/run` }),
+      request: async () => ({ method: "POST", url: `/api/v1/automations/${newAutomation("schedule")}/run` }),
     },
   ];
 
   it.each(CASES.flatMap((c) => ROLES.map((role) => [c.name, role, c] as const)))(
     "%s — %s",
     async (_name, role, c) => {
-      const res = await call(tokens[role], c.request());
+      const res = await call(tokens[role], await c.request());
       if (RANK[role] >= RANK[c.min]) {
         expect(res.statusCode, res.body).toBe(c.ok);
       } else {
@@ -1455,7 +1488,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   });
 
   it("세션이 없으면 역할 경로도 401", async () => {
-    for (const c of CASES) expect((await call(undefined, c.request())).statusCode, c.name).toBe(401);
+    for (const c of CASES) expect((await call(undefined, await c.request())).statusCode, c.name).toBe(401);
   });
 
   it("member 의 PATCH /channels/:id {name, prompt} 는 통째로 403 — 이름도 바뀌지 않는다 [Review Focus 4]", async () => {
@@ -1582,7 +1615,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
 
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
-      const res = await call(gone.token, c.request());
+      const res = await call(gone.token, await c.request());
       expect(res.statusCode).toBe(401);
       expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
     });
@@ -1709,7 +1742,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
 
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
-      const res = await call(inactive.token, c.request());
+      const res = await call(inactive.token, await c.request());
       expect(res.statusCode).toBe(401);
       expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
     });
@@ -1728,8 +1761,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   describe("개인 토큰 — DELETE /me/tokens/:id 는 주인만", () => {
     it.each(ROLES)("%s 는 자기 토큰을 폐기하고(204) 남의 토큰은 404 — 남의 것은 산다", async (role) => {
-      const own = issuePersonalToken(app.db, ids[role], "mine");
-      const others = ROLES.filter((r) => r !== role).map((r) => issuePersonalToken(app.db, ids[r], "theirs"));
+      const own = await issuePersonalToken(app.db, ids[role], "mine");
+      const others = await mapAsync(
+        ROLES.filter((r) => r !== role),
+        async (r) => issuePersonalToken(app.db, ids[r], "theirs"),
+      );
       for (const other of others) {
         const res = await call(tokens[role], {
           method: "DELETE",
@@ -1737,19 +1773,19 @@ describe("역할 매트릭스(스펙 2장)", () => {
         });
         expect(res.statusCode, res.body).toBe(404);
         expect(res.json()).toMatchObject({ code: "NOT_FOUND" });
-        expect(verifyPersonalToken(app.db, other.raw)).toBeDefined();
+        expect(await verifyPersonalToken(app.db, other.raw)).toBeDefined();
       }
       const res = await call(tokens[role], { method: "DELETE", url: `/api/v1/me/tokens/${own.token.id}` });
       expect(res.statusCode, res.body).toBe(204);
-      expect(verifyPersonalToken(app.db, own.raw)).toBeUndefined();
+      expect(await verifyPersonalToken(app.db, own.raw)).toBeUndefined();
     });
 
     it("세션이 없으면 401", async () => {
-      const own = issuePersonalToken(app.db, ids.member, "mine");
+      const own = await issuePersonalToken(app.db, ids.member, "mine");
       expect(
         (await call(undefined, { method: "DELETE", url: `/api/v1/me/tokens/${own.token.id}` })).statusCode,
       ).toBe(401);
-      expect(verifyPersonalToken(app.db, own.raw)).toBeDefined();
+      expect(await verifyPersonalToken(app.db, own.raw)).toBeDefined();
     });
   });
 

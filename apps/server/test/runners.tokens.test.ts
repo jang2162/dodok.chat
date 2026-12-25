@@ -107,12 +107,12 @@ describe("verifyRunnerTokenDb", () => {
     }
   });
 
-  it("브리지 토큰으로는 러너가 못 붙고, 러너 토큰으로는 브리지가 못 붙는다", () => {
+  it("브리지 토큰으로는 러너가 못 붙고, 러너 토큰으로는 브리지가 못 붙는다", async () => {
     insertGateway(db, ws);
-    const bridge = issueBridgeToken(db, ws, FAKE_GATEWAY_ID, "gw", T0).token;
+    const bridge = (await issueBridgeToken(db, ws, FAKE_GATEWAY_ID, "gw", T0)).token;
     const runner = issueRunnerToken(db, ws, "laptop", null, T0).token;
     expect(verifyRunnerTokenDb(db, bridge, T0)).toBeNull();
-    expect(verifyBridgeTokenDb(db, runner, T0)).toBeNull();
+    expect(await verifyBridgeTokenDb(db, runner, T0)).toBeNull();
   });
 
   it("폐기한 토큰은 null", () => {

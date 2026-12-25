@@ -47,7 +47,7 @@ export type AttachmentRouteContext = {
    * 브리지 핸드셰이크와 같은 검증(DB 브리지 토큰) — 던지면 401. 통과면 그 토큰의 Gateway 로 올린 첨부를 표시하고, GET 은 그
    * Gateway 의 범위만 준다(멀티 Gateway 스펙 「브리지 첨부 범위」 절 — 범위 밖은 없는 id 와 같은 404)
    */
-  verifyBridgeToken: (presented: unknown) => { tokenId: string; gatewayId: string } | null;
+  verifyBridgeToken: (presented: unknown) => Promise<{ tokenId: string; gatewayId: string } | null>;
   /**
    * 그 Gateway 가 켜져 있는가 — 꺼진 Gateway 의 토큰은 핸드셰이크처럼 401 로 거절하고 실패로 세지 않는다(끈 것은 고장이 아니다,
    * 멀티 Gateway 스펙 「오류 처리」 절). 검증(verifyBridgeToken)에 넣지 않는 것은 그쪽의 null 이 실패 카운터에 들어가기 때문이다
@@ -58,7 +58,7 @@ export type AttachmentRouteContext = {
    * GET 은 그 토큰이 올린 첨부와 mayRead(러너 어댑터의 mayReadAttachment — 그 토큰의 러너에 열린 런의 deliver 첨부)만 준다(판정 R5)
    */
   runner?: {
-    verifyToken: (presented: unknown) => { tokenId: string } | null;
+    verifyToken: (presented: unknown) => Promise<{ tokenId: string } | null> | { tokenId: string } | null;
     mayRead: (tokenId: string, attachmentId: string) => boolean;
   };
   /** 브리지·러너 핸드셰이크와 같은 실패 카운터 인스턴스(app.ts 가 하나를 만들어 핸드셰이크·첨부·설치 파일에 준다 — 러너 스펙 5장) */

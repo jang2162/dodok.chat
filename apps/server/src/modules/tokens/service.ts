@@ -38,12 +38,12 @@ function toSummary(row: Row): PersonalTokenSummary {
  * 새 토큰. 라벨은 trim 뒤 1~40자(아니면 VALIDATION), 살아 있는 토큰이 이미 PERSONAL_TOKENS_MAX 개면 CONFLICT.
  * 세기와 넣기는 한 트랜잭션이라 동시에 눌러도 상한을 넘지 않는다. 원문은 이 반환값에만 있다
  */
-export function issuePersonalToken(
+export async function issuePersonalToken(
   db: Db,
   userId: string,
   label: string,
   now = new Date(),
-): PersonalTokenIssued {
+): Promise<PersonalTokenIssued> {
   const input = PersonalTokenCreate.safeParse({ label });
   if (!input.success) throw apiError("VALIDATION", "이름은 1~40자여야 한다", { field: "label" });
   const raw = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
@@ -58,42 +58,55 @@ export function issuePersonalToken(
     revokedAt: null,
     hiddenAt: null,
   };
-  db.transaction((tx) => {
+  await db.tx(async (tx) => {
     const active =
-      tx
-        .select({ n: count() })
-        .from(personalTokens)
-        .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
-        .get()?.n ?? 0;
+      (
+        await tx
+          .select({ n: count() })
+          .from(personalTokens)
+          .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
+          .get()
+      )?.n ?? 0;
     if (active >= PERSONAL_TOKENS_MAX)
       throw apiError("CONFLICT", `토큰은 ${PERSONAL_TOKENS_MAX}개까지 — 쓰지 않는 것을 폐기한 뒤 만든다`);
-    tx.insert(personalTokens).values(row).run();
+    await tx.insert(personalTokens).values(row).run();
   });
   return { token: toSummary(row), raw };
 }
 
 /** 그 사람의 살아 있는 토큰, 새것부터 — 폐기한 것은 다시 쓸 수 없으니 보이지 않는다 */
-export function listPersonalTokens(db: DbOrTx, userId: string): PersonalTokenSummary[] {
-  return db
-    .select()
-    .from(personalTokens)
-    .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
-    .orderBy(desc(personalTokens.createdAt), desc(personalTokens.id))
-    .all()
-    .map(toSummary);
+export async function listPersonalTokens(db: DbOrTx, userId: string): Promise<PersonalTokenSummary[]> {
+  return (
+    await db
+      .select()
+      .from(personalTokens)
+      .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
+      .orderBy(desc(personalTokens.createdAt), desc(personalTokens.id))
+      .all()
+  ).map(toSummary);
 }
 
 /** 폐기한다. 그 사람의 토큰이 아니면 NOT_FOUND(남의 토큰이 있는지 드러내지 않는다). 이미 폐기됐으면 처음 revokedAt 을 지킨다 */
-export function revokePersonalToken(db: DbOrTx, userId: string, id: string, now = new Date()): void {
+export async function revokePersonalToken(
+  db: DbOrTx,
+  userId: string,
+  id: string,
+  now = new Date(),
+): Promise<void> {
   const where = and(eq(personalTokens.id, id), eq(personalTokens.userId, userId));
-  const row = db.select({ revokedAt: personalTokens.revokedAt }).from(personalTokens).where(where).get();
+  const row = await db
+    .select({ revokedAt: personalTokens.revokedAt })
+    .from(personalTokens)
+    .where(where)
+    .get();
   if (!row) throw apiError("NOT_FOUND", "token not found");
-  if (row.revokedAt === null) db.update(personalTokens).set({ revokedAt: now }).where(where).run();
+  if (row.revokedAt === null) await db.update(personalTokens).set({ revokedAt: now }).where(where).run();
 }
 
 /** 그 사람의 살아 있는 토큰을 모두 폐기한다 — 멤버 비활성화(members/service.ts deactivateMember)가 같은 트랜잭션에서 부른다 */
-export function revokeAllPersonalTokens(db: DbOrTx, userId: string, now: Date): void {
-  db.update(personalTokens)
+export async function revokeAllPersonalTokens(db: DbOrTx, userId: string, now: Date): Promise<void> {
+  await db
+    .update(personalTokens)
     .set({ revokedAt: now })
     .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
     .run();
@@ -104,14 +117,14 @@ export function revokeAllPersonalTokens(db: DbOrTx, userId: string, now: Date): 
  * 원문끼리 비교하지 않는다 — 해시로 행을 찾은 뒤 해시 버퍼끼리 timingSafeEqual. 통과하면 lastUsedAt 을 채운다(1분에 한 번까지).
  * 주인의 역할·비활성 여부는 보지 않는다 — 부르는 쪽이 roleOf 로 그때 읽는다
  */
-export function verifyPersonalToken(
+export async function verifyPersonalToken(
   db: Db,
   presented: unknown,
   now = new Date(),
-): { tokenId: string; userId: string } | undefined {
+): Promise<{ tokenId: string; userId: string } | undefined> {
   if (typeof presented !== "string" || !presented.startsWith(TOKEN_PREFIX)) return undefined;
   const hash = hashOf(presented);
-  const row = db
+  const row = await db
     .select()
     .from(personalTokens)
     .where(and(eq(personalTokens.hash, hash), isNull(personalTokens.revokedAt)))
@@ -119,7 +132,7 @@ export function verifyPersonalToken(
   if (!row || !timingSafeEqual(Buffer.from(row.hash, "hex"), Buffer.from(hash, "hex"))) return undefined;
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= PERSONAL_TOKEN_LAST_USED_INTERVAL_MS) {
-    db.update(personalTokens).set({ lastUsedAt: now }).where(eq(personalTokens.id, row.id)).run();
+    await db.update(personalTokens).set({ lastUsedAt: now }).where(eq(personalTokens.id, row.id)).run();
   }
   return { tokenId: row.id, userId: row.userId };
 }

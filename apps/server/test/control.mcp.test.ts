@@ -64,10 +64,10 @@ describe("/mcp", () => {
     clock += 10 * 60_000;
   });
 
-  const tokenFor = (userId: string) => issuePersonalToken(app.db, userId, `t${++n}`).raw;
+  const tokenFor = async (userId: string) => (await issuePersonalToken(app.db, userId, `t${++n}`)).raw;
   // 사람당 토큰은 10개까지 — 토큰이 무엇이든 상관없는 테스트는 owner 토큰 하나를 같이 쓴다
   let shared: string | undefined;
-  const ownerToken = () => (shared ??= tokenFor(app.ownerUserId));
+  const ownerToken = async () => (shared ??= await tokenFor(app.ownerUserId));
   const post = (token: string | undefined, body: unknown) =>
     app.fastify.inject({
       method: "POST",
@@ -104,8 +104,8 @@ describe("/mcp", () => {
   });
 
   it("틀린 토큰·폐기한 토큰은 401 이고 실패 카운터가 오른다 — 막히면 맞는 토큰도 429 [Review Focus 5]", async () => {
-    const good = tokenFor(app.ownerUserId);
-    const revoked = issuePersonalToken(app.db, app.ownerUserId, "old");
+    const good = await tokenFor(app.ownerUserId);
+    const revoked = await issuePersonalToken(app.db, app.ownerUserId, "old");
     const del = await app.fastify.inject({
       method: "DELETE",
       url: `/api/v1/me/tokens/${revoked.token.id}`,
@@ -124,8 +124,8 @@ describe("/mcp", () => {
   });
 
   it("/mcp 의 실패 카운터는 따로다 — 개인 토큰 실패로 막힌 주소도 브리지 토큰의 설치 파일·첨부 HTTP 는 막히지 않는다", async () => {
-    const good = ownerToken();
-    const bridgeToken = issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw").token;
+    const good = await ownerToken();
+    const bridgeToken = (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw")).token;
     const bridgeGet = (url: string) =>
       app.fastify.inject({ method: "GET", url, headers: { authorization: `Bearer ${bridgeToken}` } });
     for (let i = 0; i < MAX_FAILURES; i++) expect((await post("dpt_nope", initialize)).statusCode).toBe(401);
@@ -144,7 +144,7 @@ describe("/mcp", () => {
   });
 
   it("제어 호출은 info 로그 한 줄 — 도구·via·사람·결과·ms 만, 인자 값과 토큰은 없다", async () => {
-    const token = ownerToken();
+    const token = await ownerToken();
     const secretName = `비밀이름-${randomUUID()}`;
     const channel = newChannel(app);
     lines.length = 0;
@@ -173,7 +173,7 @@ describe("/mcp", () => {
 
   it("비활성화된 사람의 토큰은 401, 다시 활성화해도 401 [Review Focus 5]", async () => {
     const mia = await userWithRole(app, `mcp-mia${++n}`, "member");
-    const token = tokenFor(mia.id);
+    const token = await tokenFor(mia.id);
     expect((await post(token, initialize)).statusCode).toBe(200);
     const deactivate = await app.fastify.inject({
       method: "POST",
@@ -193,7 +193,7 @@ describe("/mcp", () => {
 
   it("membership 이 비활성이면 폐기되지 않은 토큰도 401 — 역할은 요청마다 읽는다", async () => {
     const kim = await userWithRole(app, `mcp-kim${++n}`, "member");
-    const token = tokenFor(kim.id);
+    const token = await tokenFor(kim.id);
     app.db
       .update(memberships)
       .set({ deactivatedAt: new Date() })
@@ -204,7 +204,7 @@ describe("/mcp", () => {
   });
 
   it("initialize → tools/list 가 CONTROL_TOOLS 전부를 같은 JSON Schema 로", async () => {
-    const token = tokenFor(app.ownerUserId);
+    const token = await tokenFor(app.ownerUserId);
     const init = await post(token, initialize);
     expect(init.statusCode).toBe(200);
     expect(init.json()).toMatchObject({
@@ -232,7 +232,7 @@ describe("/mcp", () => {
         host: "a b[",
         accept: ACCEPT,
         "content-type": "application/json",
-        authorization: `Bearer ${ownerToken()}`,
+        authorization: `Bearer ${await ownerToken()}`,
       },
       payload: JSON.stringify(initialize),
     });
@@ -242,13 +242,13 @@ describe("/mcp", () => {
 
   it("tools/call list_channels 는 제어 서비스의 결과를 텍스트 JSON 으로", async () => {
     const channel = newChannel(app, { name: `mcp-list${++n}` });
-    const { isError, value } = await callTool(tokenFor(app.ownerUserId), "list_channels", {});
+    const { isError, value } = await callTool(await tokenFor(app.ownerUserId), "list_channels", {});
     expect(isError).toBe(false);
     expect(JSON.stringify(value)).toContain(channel.id);
   });
 
   it("결과 꼴은 러너·플러그인 도구와 같다 — 성공은 content 만(isError 키 없음), 실패는 isError true + {code, message} 순서의 글", async () => {
-    const token = ownerToken();
+    const token = await ownerToken();
     const ok = (await rpc(token, "tools/call", { name: "list_channels", arguments: {} })).result;
     expect(Object.keys(ok ?? {})).toEqual(["content"]);
     expect(ok?.content).toEqual([{ type: "text", text: expect.any(String) }]);
@@ -263,7 +263,7 @@ describe("/mcp", () => {
   it("member 토큰의 set_channel_prompt 는 isError + FORBIDDEN, 프롬프트는 그대로", async () => {
     const mia = await userWithRole(app, `mcp-member${++n}`, "member");
     const channel = newChannel(app, { members: [mia.id] });
-    const { isError, value } = await callTool(tokenFor(mia.id), "set_channel_prompt", {
+    const { isError, value } = await callTool(await tokenFor(mia.id), "set_channel_prompt", {
       channelId: channel.id,
       prompt: "새 규칙",
     });
@@ -275,7 +275,7 @@ describe("/mcp", () => {
   it("owner 토큰의 쓰기는 확인 카드 없이 곧바로 바뀐다", async () => {
     const channel = newChannel(app);
     const name = `mcp-renamed${++n}`;
-    const { isError } = await callTool(tokenFor(app.ownerUserId), "update_channel", {
+    const { isError } = await callTool(await tokenFor(app.ownerUserId), "update_channel", {
       channelId: channel.id,
       name,
     });
@@ -285,7 +285,7 @@ describe("/mcp", () => {
   });
 
   it("입력이 틀리면 isError + VALIDATION, 모르는 도구는 NOT_FOUND", async () => {
-    const token = tokenFor(app.ownerUserId);
+    const token = await tokenFor(app.ownerUserId);
     expect(await callTool(token, "get_channel", { channelId: 42 })).toMatchObject({
       isError: true,
       value: { code: "VALIDATION" },
@@ -302,7 +302,7 @@ describe("/mcp", () => {
   });
 
   it("토큰 없는 GET 도 405 — 인증보다 먼저, 실패로 세지 않는다", async () => {
-    const good = ownerToken();
+    const good = await ownerToken();
     for (let i = 0; i < MAX_FAILURES; i++) {
       const res = await app.fastify.inject({ method: "GET", url: "/mcp" });
       expect(res.statusCode).toBe(405);
@@ -312,7 +312,7 @@ describe("/mcp", () => {
   });
 
   it("GET·DELETE 는 405 — 토큰이 있어도", async () => {
-    const token = tokenFor(app.ownerUserId);
+    const token = await tokenFor(app.ownerUserId);
     for (const method of ["GET", "DELETE"] as const) {
       const res = await app.fastify.inject({
         method,
@@ -325,7 +325,7 @@ describe("/mcp", () => {
   });
 
   it("응답·로그 어디에도 토큰 원문이 없다 — 맞는 토큰·틀린 토큰, 쿼리에 잘못 실은 맞는 토큰 모두", async () => {
-    const good = tokenFor(app.ownerUserId);
+    const good = await tokenFor(app.ownerUserId);
     const wrong = `dpt_${"x".repeat(43)}`;
     lines.length = 0;
     // URL 만 받는 MCP 클라이언트에 ?token= 으로 넣어 보는 오설정 — 401 이지만 토큰은 유효한 채라 `incoming request` 줄의 url 에 남으면 안 된다
@@ -353,7 +353,7 @@ describe("/mcp", () => {
   });
 
   it("공식 SDK 클라이언트가 붙어 도구 목록을 받고 부른다", async () => {
-    const token = tokenFor(app.ownerUserId);
+    const token = await tokenFor(app.ownerUserId);
     const address = await app.fastify.listen({ port: 0, host: "127.0.0.1" });
     const client = new Client({ name: "dodok-test", version: "0" });
     const transport = new StreamableHTTPClientTransport(new URL(`${address}/mcp`), {

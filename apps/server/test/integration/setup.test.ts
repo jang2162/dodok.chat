@@ -336,7 +336,7 @@ describe("설정 마법사 통합 — 어댑터 setup 이벤트", () => {
       const seen = recordEvents(owner, ["setup.status"]);
       await roundTrip(owner);
       seen.length = 0; // 접속 때 온 것이 있으면 버린다
-      const { record } = issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "idle");
+      const { record } = await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "idle");
       const res = await app.fastify.inject({
         method: "DELETE",
         url: `/api/v1/gateways/${FAKE_GATEWAY_ID}/bridge-tokens/${record.id}`,

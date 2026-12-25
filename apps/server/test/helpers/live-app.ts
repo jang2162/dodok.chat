@@ -1,3 +1,4 @@
+import { mapAsync } from "../../src/async";
 import type { BridgeHello } from "@dodok/shared";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,10 +138,10 @@ export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
         ...(opts.timeouts === undefined ? {} : { timeouts: { ...opts.deps?.timeouts, ...opts.timeouts } }),
       },
     );
-    const added = specs.map((spec, index) => ({
+    const added = await mapAsync(specs, async (spec, index) => ({
       name: spec.name,
       gateway: fakeGateways[index] as FakeGateway,
-      ...addFakeGateway(app as App, fakeGateways[index] as FakeGateway, index, spec.name),
+      ...(await addFakeGateway(app as App, fakeGateways[index] as FakeGateway, index, spec.name)),
     }));
     await app.fastify.listen({ host: "127.0.0.1", port: opts.port ?? 0 });
     const gateways: LiveGateway[] = [];
@@ -186,12 +187,12 @@ export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
  * 가짜 Gateway 를 그 앱의 DB 와 OpenClaw 어댑터에 넣고(DB 에 index 번째 Gateway 가 이미 있으면 그 행을 이 주소로) 그 Gateway 의
  * 브리지 토큰을 발급한다
  */
-function addFakeGateway(
+async function addFakeGateway(
   app: App,
   gateway: FakeGateway,
   index: number,
   name: string,
-): { gatewayId: string; bridgeToken: string } {
+): Promise<{ gatewayId: string; bridgeToken: string }> {
   const existing = listGatewayRows(app.db, app.workspaceId)[index];
   // 가짜·실연 Gateway 는 워크스페이스 owner 가 만든 것 — 만들 때 승인된다
   const owner = { userId: app.ownerUserId, role: "owner" } as const;
@@ -203,7 +204,7 @@ function addFakeGateway(
   if (!openclaw || !hasGateways(openclaw))
     throw new Error("live app has no gateway-managing OpenClaw adapter");
   openclaw.upsertGateway(gatewayConfig(row));
-  const { token } = issueBridgeToken(app.db, app.workspaceId, row.id, "live-app");
+  const { token } = await issueBridgeToken(app.db, app.workspaceId, row.id, "live-app");
   return { gatewayId: row.id, bridgeToken: token };
 }
 

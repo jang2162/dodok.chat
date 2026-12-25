@@ -50,7 +50,8 @@ describe("연결 목록·걸러진 설정 상태", () => {
       { name: "사무실", url: OWNER_GATEWAY_URL, token: OWNER_GATEWAY_TOKEN },
       { userId: app.ownerUserId, role: "owner" },
     ).id;
-    ownerBridgePrefix = issueBridgeToken(app.db, app.workspaceId, ownerGateway, "office").record.prefix;
+    ownerBridgePrefix = (await issueBridgeToken(app.db, app.workspaceId, ownerGateway, "office")).record
+      .prefix;
     miaGateway = createGateway(
       app.db,
       app.workspaceId,

@@ -33,10 +33,10 @@ function toRecord(row: Row, connectedTokenIds: ReadonlySet<string>): BridgeToken
 }
 
 /** 제시된 값(외부 입력 그대로)과 해시가 같은 활성 행 */
-function findActive(db: DbOrTx, presented: unknown): Row | undefined {
+async function findActive(db: DbOrTx, presented: unknown): Promise<Row | undefined> {
   if (typeof presented !== "string" || presented === "") return undefined;
   const hash = hashOf(presented);
-  const row = db
+  const row = await db
     .select()
     .from(bridgeTokens)
     .where(and(eq(bridgeTokens.hash, hash), isNull(bridgeTokens.revokedAt)))
@@ -46,13 +46,13 @@ function findActive(db: DbOrTx, presented: unknown): Row | undefined {
 }
 
 /** 새 토큰을 그 Gateway 에 만든다. 라벨은 trim 뒤 1~60자(아니면 VALIDATION). 원문은 이 반환값에만 있다 */
-export function issueBridgeToken(
+export async function issueBridgeToken(
   db: Db,
   workspaceId: string,
   gatewayId: string,
   label: string,
   now = new Date(),
-): { token: string; record: BridgeTokenRecord } {
+): Promise<{ token: string; record: BridgeTokenRecord }> {
   const input = IssueBridgeTokenInput.safeParse({ label });
   if (!input.success) throw apiError("VALIDATION", "라벨은 1~60자여야 한다");
   const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
@@ -68,7 +68,7 @@ export function issueBridgeToken(
     hiddenAt: null,
     gatewayId,
   };
-  db.insert(bridgeTokens).values(row).run();
+  await db.insert(bridgeTokens).values(row).run();
   return { token, record: toRecord(row, new Set()) };
 }
 
@@ -77,16 +77,16 @@ export function issueBridgeToken(
  * 번까지). Gateway 가 꺼졌는지는 보지 않는다 — 핸드셰이크는 어댑터가 가른다(꺼진 Gateway 의 토큰 거절). DB 오류는 던진다 —
  * 부르는 쪽(어댑터 브리지·requireBridge)이 거절로 본다
  */
-export function verifyBridgeTokenDb(
+export async function verifyBridgeTokenDb(
   db: Db,
   presented: unknown,
   now = new Date(),
-): { tokenId: string; gatewayId: string } | null {
-  const row = findActive(db, presented);
+): Promise<{ tokenId: string; gatewayId: string } | null> {
+  const row = await findActive(db, presented);
   if (!row) return null;
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= BRIDGE_TOKEN_LAST_USED_INTERVAL_MS) {
-    db.update(bridgeTokens).set({ lastUsedAt: now }).where(eq(bridgeTokens.id, row.id)).run();
+    await db.update(bridgeTokens).set({ lastUsedAt: now }).where(eq(bridgeTokens.id, row.id)).run();
   }
   return { tokenId: row.id, gatewayId: row.gatewayId };
 }
@@ -95,29 +95,35 @@ export function verifyBridgeTokenDb(
  * 그 Gateway 의 토큰을 폐기된 것까지, 새것부터 — 목록에서 지운 것은 뺀다(비활성 항목 숨김 스펙 4.3). connectedTokenIds 는 지금 붙은
  * 플러그인 세션의 토큰 id 들
  */
-export function listBridgeTokens(
+export async function listBridgeTokens(
   db: Db,
   workspaceId: string,
   gatewayId: string,
   connectedTokenIds: ReadonlySet<string>,
-): BridgeTokenRecord[] {
-  return db
-    .select()
-    .from(bridgeTokens)
-    .where(
-      and(
-        eq(bridgeTokens.workspaceId, workspaceId),
-        eq(bridgeTokens.gatewayId, gatewayId),
-        isNull(bridgeTokens.hiddenAt),
-      ),
-    )
-    .orderBy(desc(bridgeTokens.createdAt), desc(bridgeTokens.id))
-    .all()
-    .map((row) => toRecord(row, connectedTokenIds));
+): Promise<BridgeTokenRecord[]> {
+  return (
+    await db
+      .select()
+      .from(bridgeTokens)
+      .where(
+        and(
+          eq(bridgeTokens.workspaceId, workspaceId),
+          eq(bridgeTokens.gatewayId, gatewayId),
+          isNull(bridgeTokens.hiddenAt),
+        ),
+      )
+      .orderBy(desc(bridgeTokens.createdAt), desc(bridgeTokens.id))
+      .all()
+  ).map((row) => toRecord(row, connectedTokenIds));
 }
 
 /** 폐기한 토큰 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 그 Gateway 에 없으면 404, 폐기하지 않았으면 409 */
-export function hideBridgeToken(db: Db, workspaceId: string, gatewayId: string, id: string): void {
+export async function hideBridgeToken(
+  db: Db,
+  workspaceId: string,
+  gatewayId: string,
+  id: string,
+): Promise<void> {
   hideInactiveRow(
     db,
     bridgeTokens,
@@ -132,7 +138,11 @@ export function hideBridgeToken(db: Db, workspaceId: string, gatewayId: string, 
 }
 
 /** 그 Gateway 의 폐기한 토큰 모두 지우기 — 지운 수 */
-export function hideRevokedBridgeTokens(db: Db, workspaceId: string, gatewayId: string): number {
+export async function hideRevokedBridgeTokens(
+  db: Db,
+  workspaceId: string,
+  gatewayId: string,
+): Promise<number> {
   return hideAllInactive(
     db,
     bridgeTokens,
@@ -142,20 +152,20 @@ export function hideRevokedBridgeTokens(db: Db, workspaceId: string, gatewayId: 
 }
 
 /** 폐기한다. 그 Gateway 에 그 행이 없으면 false. 이미 폐기된 행은 처음 revokedAt 을 지키고 true */
-export function revokeBridgeToken(
+export async function revokeBridgeToken(
   db: Db,
   workspaceId: string,
   gatewayId: string,
   id: string,
   now = new Date(),
-): boolean {
+): Promise<boolean> {
   const where = and(
     eq(bridgeTokens.id, id),
     eq(bridgeTokens.workspaceId, workspaceId),
     eq(bridgeTokens.gatewayId, gatewayId),
   );
-  const row = db.select({ revokedAt: bridgeTokens.revokedAt }).from(bridgeTokens).where(where).get();
+  const row = await db.select({ revokedAt: bridgeTokens.revokedAt }).from(bridgeTokens).where(where).get();
   if (!row) return false;
-  if (row.revokedAt === null) db.update(bridgeTokens).set({ revokedAt: now }).where(where).run();
+  if (row.revokedAt === null) await db.update(bridgeTokens).set({ revokedAt: now }).where(where).run();
   return true;
 }

@@ -69,7 +69,8 @@ export type BridgeServerCallbacks = {
 };
 
 /** 핸드셰이크 `auth.token`(외부 입력 그대로)을 보고 통과면 그 토큰의 id 와 그 토큰이 묶인 Gateway, 아니면 null */
-export type BridgeTokenVerifier = (presented: unknown) => { tokenId: string; gatewayId: string } | null;
+type VerifiedToken = { tokenId: string; gatewayId: string } | null;
+export type BridgeTokenVerifier = (presented: unknown) => Promise<VerifiedToken> | VerifiedToken;
 
 export type BridgeServerOptions = BridgeServerCallbacks & {
   verifyToken: BridgeTokenVerifier;
@@ -238,7 +239,16 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
     slot.deliveries.clear();
   }
 
-  namespace.use((socket, next) => {
+  /**
+   * 토큰마다 마지막으로 끊은 차례 — 확인을 시작한 뒤에 폐기되거나 다시 발급된 토큰의 소켓은 끊을 목록에 아직 없어, 연결될 때 여기서
+   * 거른다. 다시 발급은 같은 id 를 쓰므로 id 만 보고 막으면 새 토큰도 붙지 못한다
+   */
+  const revokedAt = new Map<string, number>();
+  let revocations = 0;
+  const revokedSince = (tokenId: string | undefined, since = 0) =>
+    tokenId !== undefined && (revokedAt.get(tokenId) ?? 0) > since;
+
+  namespace.use(async (socket, next) => {
     const address = remoteAddress(socket.handshake);
     const at = now();
     const reject = (reason: string) => {
@@ -253,16 +263,20 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
     };
     if (opts.authGuard?.isBlocked(address, at)) return reject("blocked after repeated failures");
     const token = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
-    let verified: { tokenId: string; gatewayId: string } | null;
+    let verified: VerifiedToken;
+    const since = revocations;
     try {
-      verified = opts.verifyToken(token);
+      verified = await opts.verifyToken(token);
     } catch {
       // 검증 함수 오류(저장소 등)는 거절로 본다 — 거절 로그 한 줄이 남는다. 플러그인 잘못이 아니라 실패로 세지 않는다
       return reject("token mismatch");
     }
+    // 확인을 기다리는 사이 같은 주소의 다른 시도가 상한을 채웠을 수 있다 — 한꺼번에 던져 상한을 넘기지 못하게
+    if (opts.authGuard?.isBlocked(address, at)) return reject("blocked after repeated failures");
     if (verified) {
       if (!opts.acceptGateway(verified.gatewayId)) return reject("token mismatch");
-      const data = socket.data as { tokenId?: string; gatewayId?: string };
+      const data = socket.data as { tokenId?: string; gatewayId?: string; since?: number };
+      data.since = since;
       data.tokenId = verified.tokenId;
       data.gatewayId = verified.gatewayId;
       return next();
@@ -272,8 +286,12 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
   });
 
   namespace.on("connection", (socket) => {
-    const { tokenId, gatewayId } = socket.data as { tokenId?: string; gatewayId?: string };
-    if (gatewayId === undefined) {
+    const { tokenId, gatewayId, since } = socket.data as {
+      tokenId?: string;
+      gatewayId?: string;
+      since?: number;
+    };
+    if (gatewayId === undefined || revokedSince(tokenId, since)) {
       // 미들웨어를 지난 소켓에는 늘 있다 — 없으면 받을 자리가 없다
       socket.disconnect(true);
       return;
@@ -487,6 +505,7 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
     namespace,
     forGateway: (gatewayId) => slotOf(gatewayId).view,
     revokeSessions(tokenId) {
+      revokedAt.set(tokenId, ++revocations);
       let count = 0;
       // disconnect 가 동기로 지금 항목을 connections 에서 지운다 — Map 순회는 그래도 남은 항목을 이어 돈다
       for (const { socket, session } of connections.values()) {

@@ -10,7 +10,7 @@ import {
 import Fastify, { type FastifyInstance } from "fastify";
 import { Server } from "socket.io";
 import { io as connect, type Socket } from "socket.io-client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BridgeAuthGuard } from "../src/bridge/guard";
 import { attachBridge, type BridgeHandle } from "../src/bridge/server";
 import type { BridgeSessionState } from "../src/bridge/session";
@@ -573,14 +573,17 @@ describe("attachBridge — 인증 실패 카운터(authGuard)", () => {
     const state = {
       nowMs: 0,
       throws: false,
+      /** 있으면 확인이 이것을 기다린다 */
+      gate: undefined as Promise<void> | undefined,
       verified: [] as unknown[],
       blocked: [] as string[],
       logged: [] as string[],
     };
     const guard = new BridgeAuthGuard();
     const ownBridge = attachBridge(ownIo, {
-      verifyToken: (presented) => {
+      verifyToken: async (presented) => {
         state.verified.push(presented);
+        await state.gate;
         if (state.throws) throw new Error("SqliteError: database is locked");
         return presented === TOKEN ? { tokenId: "t1", gatewayId: GATEWAY } : null;
       },
@@ -605,7 +608,7 @@ describe("attachBridge — 인증 실패 카운터(authGuard)", () => {
       ownIo.close();
       await own.close();
     };
-    return { state, guard, open, close };
+    return { state, guard, open, close, bridge: ownBridge };
   }
 
   it("10번 틀리면 onBlocked 한 번, 그 뒤 60초는 정상 토큰도 검사 없이 거절, 60초 뒤 저절로 통과", async () => {
@@ -653,6 +656,40 @@ describe("attachBridge — 인증 실패 카운터(authGuard)", () => {
       expect(guard.isBlocked("203.0.113.7", state.nowMs)).toBe(false);
       state.throws = false;
       await waitFor(open(TOKEN), "connect");
+    } finally {
+      await close();
+    }
+  });
+
+  it("확인을 기다리는 사이 몰려온 시도도 상한에 걸린다 — 맞는 토큰이 섞여 있어도", async () => {
+    const { state, open, close } = await guarded();
+    try {
+      let release = () => {};
+      state.gate = new Promise<void>((resolve) => (release = resolve));
+      const wrong = Array.from({ length: 10 }, () => waitFor(open("wrong"), "connect_error"));
+      await vi.waitFor(() => expect(state.verified).toHaveLength(10));
+      const late = waitFor(open(TOKEN), "connect_error");
+      await vi.waitFor(() => expect(state.verified).toHaveLength(11));
+      release();
+      await Promise.all([...wrong, late]);
+      expect(state.blocked).toEqual(["203.0.113.7"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("확인을 기다리는 사이 폐기된 토큰은 붙지 못한다", async () => {
+    const { state, open, bridge, close } = await guarded();
+    try {
+      let release = () => {};
+      state.gate = new Promise<void>((resolve) => (release = resolve));
+      const socket = open(TOKEN);
+      const gone = new Promise((resolve) => socket.once("disconnect", resolve));
+      await vi.waitFor(() => expect(state.verified).toHaveLength(1));
+      bridge.revokeSessions("t1");
+      release();
+      await gone;
+      expect(socket.connected).toBe(false);
     } finally {
       await close();
     }

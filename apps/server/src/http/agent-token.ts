@@ -9,7 +9,7 @@ import { ipPrefix } from "../modules/ops/ip";
 import { apiError } from "./errors";
 
 /** 외부 입력(Bearer 값) 그대로 받아 통과면 무엇이든, 아니면 null */
-export type TokenVerifier = (presented: unknown) => unknown;
+export type TokenVerifier = (presented: unknown) => Promise<unknown> | unknown;
 /** 막히게 한 쪽 — mcp 는 /mcp 의 개인 토큰(제어 MCP 스펙 「개인 토큰(PAT)」 절) */
 export type TokenPath = "bridge" | "runner" | "mcp";
 
@@ -52,13 +52,15 @@ export function requireAgentToken(opts: {
     const provided = bearerOf(request);
     let result: unknown;
     try {
-      result = verify(provided);
+      result = await verify(provided);
     } catch (err) {
       // 검증 오류(저장소 등)는 통과가 아니라 거절이다(fail-closed) — 원인만 남기고 토큰은 싣지 않는다.
       // 플러그인·러너 잘못이 아니라 실패로 세지 않는다(핸드셰이크와 같다)
       request.log.error({ err }, `${path} token verification failed`);
       throw apiError("UNAUTHORIZED", `${path} 토큰이 틀렸다`);
     }
+    // 확인을 기다리는 사이 같은 주소의 다른 시도가 상한을 채웠을 수 있다
+    if (guard.isBlocked(address, at)) throw apiError("RATE_LIMITED", "인증 실패가 너무 많습니다");
     if (result) {
       if (accept && !accept(result)) {
         // 핸드셰이크 거절(브리지 서버 미들웨어)과 같은 사유·문구 — 토큰이 맞았다는 것을 응답으로 알리지 않는다

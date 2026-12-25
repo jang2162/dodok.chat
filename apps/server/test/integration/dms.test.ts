@@ -177,7 +177,7 @@ describe("에이전트 DM 통합 — 완료 기준 1~4", () => {
   }
 
   async function mcpTool(who: Person, name: string, args: object) {
-    const raw = issuePersonalToken(live.app.db, who.id, `t-${randomUUID().slice(0, 8)}`).raw;
+    const raw = (await issuePersonalToken(live.app.db, who.id, `t-${randomUUID().slice(0, 8)}`)).raw;
     const res = await live.app.fastify.inject({
       method: "POST",
       url: "/mcp",

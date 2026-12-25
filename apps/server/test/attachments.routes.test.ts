@@ -85,7 +85,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
       { DODOK_ATTACHMENTS_DIR: dir },
       { logger, ...(s3 ? { blobStore: createS3BlobStore(MEMORY_S3_CONFIG, s3.client) } : {}) },
     );
-    BRIDGE_TOKEN = issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw").token;
+    BRIDGE_TOKEN = (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw")).token;
     const l = await login(app);
     session = l.headers;
     sessionToken = l.token;
@@ -1096,7 +1096,7 @@ describe("브리지 첨부 인증 — 실패 카운터(운영 보강 스펙 4.1)
       db: app.db,
       workspaceId: app.workspaceId,
       store: app.blobStore,
-      verifyBridgeToken: () => verify(),
+      verifyBridgeToken: async () => verify(),
       acceptBridgeGateway: () => true,
       bridgeGuard: { guard, now: () => 0, onBlocked: () => {} },
       locks: createBlobLocks(),

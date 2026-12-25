@@ -305,7 +305,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
       manageable(request, id, authorizeConnectionRead);
-      return { tokens: listBridgeTokens(ctx.db, ctx.workspaceId, id, connectedTokenIds(id)) };
+      return { tokens: await listBridgeTokens(ctx.db, ctx.workspaceId, id, connectedTokenIds(id)) };
     }),
   );
 
@@ -317,7 +317,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       const { id } = parseParams(GatewayParams, request.params);
       manageable(request, id);
       const { label } = parseBody(IssueBridgeTokenInput, request.body);
-      const { token, record } = issueBridgeToken(ctx.db, ctx.workspaceId, id, label);
+      const { token, record } = await issueBridgeToken(ctx.db, ctx.workspaceId, id, label);
       ctx.logger.info({ gatewayId: id, tokenId: record.id, label: record.label }, "bridge token issued");
       ctx.changed();
       const result: IssueBridgeTokenResult = {
@@ -339,7 +339,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     inSection(ctx.db, async (request) => {
       const { id, tokenId } = parseParams(TokenParams, request.params);
       manageable(request, id);
-      hideBridgeToken(ctx.db, ctx.workspaceId, id, tokenId);
+      await hideBridgeToken(ctx.db, ctx.workspaceId, id, tokenId);
       return { ok: true };
     }),
   );
@@ -351,7 +351,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
       manageable(request, id);
-      return { hidden: hideRevokedBridgeTokens(ctx.db, ctx.workspaceId, id) };
+      return { hidden: await hideRevokedBridgeTokens(ctx.db, ctx.workspaceId, id) };
     }),
   );
 
@@ -361,7 +361,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     inSection(ctx.db, async (request, reply) => {
       const { id, tokenId } = parseParams(TokenParams, request.params);
       manageable(request, id);
-      if (!revokeBridgeToken(ctx.db, ctx.workspaceId, id, tokenId))
+      if (!(await revokeBridgeToken(ctx.db, ctx.workspaceId, id, tokenId)))
         throw apiError("NOT_FOUND", "bridge token not found");
       // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다(설정 마법사 스펙 6장)
       try {

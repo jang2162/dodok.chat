@@ -21,7 +21,7 @@ export function registerTokenRoutes(fastify: FastifyInstance, ctx: TokenRouteCon
     "/api/v1/me/tokens",
     authed,
     inSection(ctx.db, async (request) => ({
-      tokens: listPersonalTokens(ctx.db, sessionUser(request).id),
+      tokens: await listPersonalTokens(ctx.db, sessionUser(request).id),
     })),
   );
 
@@ -31,7 +31,7 @@ export function registerTokenRoutes(fastify: FastifyInstance, ctx: TokenRouteCon
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { label } = parseBody(PersonalTokenCreate, request.body);
-      return reply.code(201).send(issuePersonalToken(ctx.db, sessionUser(request).id, label, now()));
+      return reply.code(201).send(await issuePersonalToken(ctx.db, sessionUser(request).id, label, now()));
     }),
   );
 
@@ -40,7 +40,7 @@ export function registerTokenRoutes(fastify: FastifyInstance, ctx: TokenRouteCon
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(TokenParams, request.params);
-      revokePersonalToken(ctx.db, sessionUser(request).id, id, now());
+      await revokePersonalToken(ctx.db, sessionUser(request).id, id, now());
       return reply.code(204).send();
     }),
   );

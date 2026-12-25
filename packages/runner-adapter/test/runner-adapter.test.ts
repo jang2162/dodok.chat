@@ -31,6 +31,7 @@ import {
   type RunnerSettingsReport,
 } from "@dodok/shared";
 import { Server } from "socket.io";
+import { io as connect } from "socket.io-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRunnerAdapter,
@@ -140,6 +141,7 @@ async function setup(
     /** 앱의 러너 설정(러너 설정 앱 스펙) — 없으면 옵션을 주지 않는다 */
     settingsFor?: RunnerAdapterOptions["settingsFor"];
     onSettingsReport?: RunnerAdapterOptions["onSettingsReport"];
+    verifyToken?: RunnerAdapterOptions["verifyToken"];
   } = {},
 ): Promise<Harness> {
   // 가짜 시계로 10분을 건너뛰어도 Socket.IO 하트비트가 끊지 않게 핑 간격을 늘린다
@@ -179,7 +181,9 @@ async function setup(
   const log = (level: string) => (obj: object, msg?: string) => logs.push({ level, obj, msg });
   const adapter = createRunnerAdapter({
     io,
-    verifyToken: (presented) => (typeof presented === "string" ? (TOKENS[presented] ?? null) : null),
+    verifyToken:
+      opts.verifyToken ??
+      ((presented) => (typeof presented === "string" ? (TOKENS[presented] ?? null) : null)),
     clientAddress: (socket) => socket.handshake.address,
     authGuard: new BridgeAuthGuard({ maxFailures: 3 }),
     onBlocked: (address) => blocked.push(address),
@@ -3474,5 +3478,54 @@ describe("firstRunnerSettings — 앱 설정 행이 없는 러너의 첫 값", (
       settings: DEFAULT_RUNNER_SETTINGS,
       ceiling: null,
     });
+  });
+});
+
+describe("createRunnerAdapter — 토큰 확인을 기다리는 사이", () => {
+  const held = () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const seen: unknown[] = [];
+    const verifyToken = async (presented: unknown) => {
+      seen.push(presented);
+      await gate;
+      return typeof presented === "string" ? (TOKENS[presented] ?? null) : null;
+    };
+    return { release: () => release(), seen, verifyToken };
+  };
+  const open = (url: string, token: string) =>
+    connect(`${url}/runner`, { transports: ["websocket"], auth: { token }, reconnection: false });
+
+  it("몰려온 틀린 시도가 상한을 채우면 뒤의 맞는 토큰도 거절한다", async () => {
+    const h = held();
+    const { url, blocked } = await setup({ verifyToken: h.verifyToken });
+    const sockets = ["x", "x", "x", TOKEN_A].map((token) => open(url, token));
+    try {
+      const errors = sockets.map((s) => new Promise<Error>((resolve) => s.once("connect_error", resolve)));
+      await vi.waitFor(() => expect(h.seen).toHaveLength(4));
+      h.release();
+      const messages = (await Promise.all(errors)).map((e) => e.message);
+      expect(messages.filter((m) => m === "UNAUTHORIZED")).toHaveLength(3);
+      expect(messages.filter((m) => m === "RATE_LIMITED")).toHaveLength(1);
+      expect(blocked).toHaveLength(1);
+    } finally {
+      for (const s of sockets) s.close();
+    }
+  });
+
+  it("그사이 폐기된 토큰은 붙지 못한다", async () => {
+    const h = held();
+    const { url, adapter } = await setup({ verifyToken: h.verifyToken });
+    const socket = open(url, TOKEN_A);
+    try {
+      const gone = new Promise((resolve) => socket.once("disconnect", resolve));
+      await vi.waitFor(() => expect(h.seen).toHaveLength(1));
+      adapter.revokeTokenSessions(TOKENS[TOKEN_A]?.tokenId as string);
+      h.release();
+      await gone;
+      expect(socket.connected).toBe(false);
+    } finally {
+      socket.close();
+    }
   });
 });

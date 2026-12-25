@@ -190,7 +190,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
   it("member manages own gateway and its bridge tokens but not another's", async () => {
     const own = gatewayOf(mia.id);
     const others = gatewayOf(app.ownerUserId, "owner");
-    const othersToken = issueBridgeToken(app.db, app.workspaceId, others, "office").record.id;
+    const othersToken = (await issueBridgeToken(app.db, app.workspaceId, others, "office")).record.id;
     for (const [method, url, payload] of [
       ["PATCH", `/gateways/${others}`, { name: `x${++n}` }],
       ["DELETE", `/gateways/${others}/bridge-tokens/${othersToken}`, undefined],

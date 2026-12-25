@@ -79,7 +79,7 @@ export function registerMcpRoute(fastify: FastifyInstance, ctx: McpRouteContext)
   const now = ctx.now ?? (() => new Date());
   const verified = new WeakMap<FastifyRequest, unknown>();
   const auth = requireAgentToken({
-    verify: (presented) => verifyPersonalToken(ctx.db, presented, now()) ?? null,
+    verify: async (presented) => (await verifyPersonalToken(ctx.db, presented, now())) ?? null,
     guard: ctx.guard,
     path: "mcp",
     route: MCP_PATH,

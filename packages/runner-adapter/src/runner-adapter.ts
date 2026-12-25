@@ -100,7 +100,8 @@ import {
 export { RUNNER_APPROVAL_TTL_MS, type RunnerLive };
 
 /** 핸드셰이크 `auth.token`(외부 입력 그대로)을 보고 통과면 그 토큰의 id·라벨, 아니면 null */
-export type RunnerTokenVerifier = (presented: unknown) => { tokenId: string; label: string } | null;
+export type RunnerTokenVerifier = (presented: unknown) => Promise<VerifiedToken> | VerifiedToken;
+type VerifiedToken = { tokenId: string; label: string } | null;
 
 /**
  * 러너 프레임 버킷 이름 — `run.event`(스트리밍 델타)와 나머지(hello·post·수명·승인)를 나눈다. 열린 런·기다리는 승인을 가리키는
@@ -365,7 +366,7 @@ type RunTrack = {
   rejectAck?: (error: AdapterError) => void;
 };
 
-type SocketAuth = { tokenId?: string; label?: string };
+type SocketAuth = { tokenId?: string; label?: string; since?: number };
 
 /**
  * DISCONNECT 패킷 없이 전송만 닫는다 — 러너는 `transport close` 로 받아 백오프 재접속한다(Ruling R4). 서버 종료·hello 타임아웃처럼
@@ -553,7 +554,15 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   }
 
   // 브리지 핸드셰이크(openclaw-adapter bridge/server.ts)와 같은 순서 — 막혔으면 토큰을 보지 않는다, 검증 실패만 센다
-  namespace.use((socket, next) => {
+  /**
+   * 토큰마다 마지막으로 끊은 차례 — 확인을 시작한 뒤에 폐기되거나 다시 발급된 토큰의 소켓은 끊을 목록에 아직 없어, 연결될 때 여기서
+   * 거른다. 다시 발급은 같은 id 를 쓰므로 id 만 보고 막으면 새 토큰도 붙지 못한다
+   */
+  const revokedAt = new Map<string, number>();
+  let revocations = 0;
+  const revokedSince = (tokenId: string | undefined, since = 0) =>
+    tokenId !== undefined && (revokedAt.get(tokenId) ?? 0) > since;
+  namespace.use(async (socket, next) => {
     const address = remoteAddress(socket as unknown as Socket);
     const at = now();
     if (opts.authGuard.isBlocked(address, at)) {
@@ -561,16 +570,22 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       return next(new Error("RATE_LIMITED"));
     }
     const token = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
-    let verified: { tokenId: string; label: string } | null;
+    let verified: VerifiedToken;
+    const since = revocations;
     try {
-      verified = opts.verifyToken(token);
+      verified = await opts.verifyToken(token);
     } catch {
       // 검증 함수 오류(저장소 등)는 러너 잘못이 아니라 실패로 세지 않는다
       logRejected(address, "token verification failed", at);
       return next(new Error("UNAUTHORIZED"));
     }
+    // 확인을 기다리는 사이 같은 주소의 다른 시도가 상한을 채웠을 수 있다 — 한꺼번에 던져 상한을 넘기지 못하게
+    if (opts.authGuard.isBlocked(address, at)) {
+      logRejected(address, "blocked after repeated failures", at);
+      return next(new Error("RATE_LIMITED"));
+    }
     if (verified) {
-      Object.assign(socket.data as SocketAuth, verified);
+      Object.assign(socket.data as SocketAuth, verified, { since });
       return next();
     }
     if (opts.authGuard.fail(address, at)) opts.onBlocked(address);
@@ -678,7 +693,12 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     return report;
   }
 
-  function onHello(socket: RunnerSocket, auth: Required<SocketAuth>, payload: unknown, ack: unknown) {
+  function onHello(
+    socket: RunnerSocket,
+    auth: Required<Pick<SocketAuth, "tokenId" | "label">>,
+    payload: unknown,
+    ack: unknown,
+  ) {
     const reply = (r: RunnerHelloResult) => {
       if (typeof ack === "function") ack(r);
     };
@@ -1291,8 +1311,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   }
 
   namespace.on("connection", (socket) => {
-    const { tokenId, label } = socket.data as SocketAuth;
-    if (tokenId === undefined || label === undefined) {
+    const { tokenId, label, since } = socket.data as SocketAuth;
+    if (tokenId === undefined || label === undefined || revokedSince(tokenId, since)) {
       socket.disconnect(true);
       return;
     }
@@ -1497,6 +1517,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     capabilitiesFor,
 
     revokeTokenSessions(tokenId) {
+      revokedAt.set(tokenId, ++revocations);
       let count = 0;
       // disconnect 가 동기로 지금 항목을 sockets 에서 지운다 — Map 순회는 남은 항목을 이어 돈다
       for (const { socket, tokenId: id } of sockets.values()) {

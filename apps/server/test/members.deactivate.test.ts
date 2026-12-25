@@ -795,18 +795,18 @@ describe("멤버 비활성화·다시 활성화", () => {
       };
       const mine = [await issue(target.token), await issue(target.token)];
       const theirs = await issue(other.token);
-      for (const raw of [...mine, theirs]) expect(verifyPersonalToken(app.db, raw)).toBeDefined();
+      for (const raw of [...mine, theirs]) expect(await verifyPersonalToken(app.db, raw)).toBeDefined();
 
       expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
-      for (const raw of mine) expect(verifyPersonalToken(app.db, raw)).toBeUndefined();
-      expect(verifyPersonalToken(app.db, theirs)).toMatchObject({ userId: other.id });
+      for (const raw of mine) expect(await verifyPersonalToken(app.db, raw)).toBeUndefined();
+      expect(await verifyPersonalToken(app.db, theirs)).toMatchObject({ userId: other.id });
       const rows = app.db.select().from(personalTokens).where(eq(personalTokens.userId, target.id)).all();
       expect(rows).toHaveLength(2);
       expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
 
       expect((await reactivate(ownerToken, target.id)).statusCode).toBe(200);
-      for (const raw of mine) expect(verifyPersonalToken(app.db, raw)).toBeUndefined();
-      expect(listPersonalTokens(app.db, target.id)).toEqual([]);
+      for (const raw of mine) expect(await verifyPersonalToken(app.db, raw)).toBeUndefined();
+      expect(await listPersonalTokens(app.db, target.id)).toEqual([]);
     });
   });
 

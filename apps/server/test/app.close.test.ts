@@ -51,7 +51,7 @@ describe("app.close() 와 keep-alive", () => {
     const logger = pino({ level: "warn" }, { write: (line: string) => void lines.push(JSON.parse(line)) });
     app = await bootTestApp({}, { closeTimeoutMs: CLOSE_TIMEOUT_MS, logger });
     const a = app;
-    const bridgeToken = issueBridgeToken(a.db, a.workspaceId, FAKE_GATEWAY_ID, "gw").token;
+    const bridgeToken = (await issueBridgeToken(a.db, a.workspaceId, FAKE_GATEWAY_ID, "gw")).token;
     const { headers } = await login(a);
     const created = await a.fastify.inject({
       method: "POST",

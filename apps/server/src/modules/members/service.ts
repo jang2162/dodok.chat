@@ -148,19 +148,21 @@ export async function deactivateMember(
 ): Promise<void> {
   const { db, workspaceId } = deps;
   const now = new Date();
-  const changed = db.transaction((tx) => {
+  const changed = await db.tx(async (tx) => {
     const target = membershipOf(tx, workspaceId, userId);
     assertCanManage(roleOf(tx, workspaceId, actorId), target?.role);
     if (!target || target.deactivatedAt !== null) return false;
-    tx.update(memberships)
+    await tx
+      .update(memberships)
       .set({ deactivatedAt: now })
       .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
       .run();
-    tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).run();
-    tx.delete(pushDevices).where(eq(pushDevices.userId, userId)).run();
+    await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).run();
+    await tx.delete(pushDevices).where(eq(pushDevices.userId, userId)).run();
     // 개인 토큰은 다시 활성화해도 되살리지 않는다 — 비활성 중에 새어 나간 토큰이 되살아나지 않게(새로 발급한다)
-    revokeAllPersonalTokens(tx, userId, now);
-    tx.update(invites)
+    await revokeAllPersonalTokens(tx, userId, now);
+    await tx
+      .update(invites)
       .set({ revokedAt: now })
       .where(
         and(
