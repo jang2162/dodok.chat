@@ -220,12 +220,12 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
     expect(runner).not.toContain("runner.tgz");
   });
 
-  it("대조: 웹 발급 대화상자의 「AI 에게 맡기기」 줄이 부르는 주소·절 제목이 본문에 있다", async () => {
+  it("대조: 웹 발급 대화상자의 「AI에게 설치 요청」 줄이 부르는 주소·절 제목이 본문에 있다", async () => {
     const body = (await get("10.0.0.4")).body;
     for (const kind of ["bridge", "runner", "runner-reissue"] as const) {
       const line = llmsHandoffLine(kind, "https://chat.example.com", "<토큰>");
-      expect(line.startsWith("https://chat.example.com/llms.txt ")).toBe(true);
-      const title = /「([^」]+)」 절대로/.exec(line)?.[1];
+      expect(line.startsWith("https://chat.example.com/llms.txt를 ")).toBe(true);
+      const title = /‘([^’]+)’ 절에 따라/.exec(line)?.[1];
       expect(body, kind).toContain(`\n## ${title}\n`);
     }
   });
