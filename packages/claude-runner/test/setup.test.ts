@@ -101,7 +101,7 @@ describe("runSetupWizard", () => {
     expect(w.asked.map((a) => a.question)).toEqual([
       "서버 주소: ",
       "러너 토큰: ",
-      "보안 천장을 둘까요? (y/N) ",
+      "보안 제한을 둘까요? (y/N) ",
       `루트 경로 [${work}]: `,
       "라벨 [work]: ",
       "루트를 더 추가할까요? (y/N) ",
@@ -147,7 +147,7 @@ describe("runSetupWizard", () => {
     expect(w.asked.map((a) => a.question)).toEqual([
       "서버 주소: ",
       "러너 토큰: ",
-      "보안 천장을 둘까요? (y/N) ",
+      "보안 제한을 둘까요? (y/N) ",
       "저장하고 시작할까요? (Y/n) ",
     ]);
     expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
@@ -174,7 +174,7 @@ describe("runSetupWizard", () => {
     );
     const w = wizard(["y", "", "", "n", ""], { confirmOverwrite: true });
     expect((await w.run).status).toBe("saved");
-    expect(w.asked.map((a) => a.question)).toContain("보안 천장을 둘까요? (Y/n) ");
+    expect(w.asked.map((a) => a.question)).toContain("보안 제한을 둘까요? (Y/n) ");
     expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
       serverUrl: "https://x.example",
       tokenFile: "~/.dodok-runner/token",
@@ -336,7 +336,7 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
       "설정 파일이 이미 있습니다. 덮어쓸까요? (y/N) ",
       "서버 주소 [https://old.example]: ",
       "러너 토큰 [그대로]: ",
-      "보안 천장을 둘까요? (Y/n) ",
+      "보안 제한을 둘까요? (Y/n) ",
       "루트 작업 (~/work) 를 그대로 둘까요? (Y/n) ",
       `루트 other dir (${other}) 를 그대로 둘까요? (Y/n) `,
       "루트를 더 추가할까요? (y/N) ",
