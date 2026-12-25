@@ -19,7 +19,7 @@ export type OpenedBlob = {
 export type BlobEntry = { sha: string; modifiedAt: Date; temp?: boolean; key: string };
 
 export interface BlobStore {
-  readonly kind: "local" | "s3";
+  readonly kind: "fs" | "s3";
   /** 없을 때만 쓴다. 있으면 아무것도 안 한다 */
   put(sha: string, bytes: Uint8Array): Promise<void>;
   /** 없으면 undefined */
@@ -58,7 +58,7 @@ export const localBlobPath = (dir: string, sha: string): string => join(dir, sha
 export function createLocalBlobStore(dir: string): BlobStore {
   const pathOf = (sha: string) => localBlobPath(dir, sha);
   return {
-    kind: "local",
+    kind: "fs",
     async put(sha, bytes) {
       const path = pathOf(sha);
       if (existsSync(path)) return;
@@ -138,7 +138,7 @@ function lazyS3BlobStore(s3: NonNullable<ServerConfig["s3"]>): BlobStore {
 /** 설정의 모드(S1)대로 고른다 */
 export function createBlobStore(config: ServerConfig): BlobStore {
   if (config.attachmentsStorage === "s3") {
-    if (!config.s3) throw new Error("설정 오류: ATTACHMENTS_STORAGE=s3 인데 S3 설정이 없다");
+    if (!config.s3) throw new Error("설정 오류: STORAGE_DRIVER=s3 인데 S3 설정이 없다");
     return lazyS3BlobStore(config.s3);
   }
   return createLocalBlobStore(config.attachmentsDir);

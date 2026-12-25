@@ -164,9 +164,9 @@ const asSystem = (d: InboundDeliver): InboundDeliver => ({
 });
 
 describe("devFakeCliOptions", () => {
-  it("진입점이 startDevFake 에 넘길 옵션 — APP_ORIGIN 이 있으면 그 오리진(5173 을 다른 프로젝트가 쓸 때 5180 으로), 없거나 비었으면 http://localhost:5173", () => {
+  it("진입점이 startDevFake 에 넘길 옵션 — PUBLIC_URL 이 있으면 그 오리진(5173 을 다른 프로젝트가 쓸 때 5180 으로), 없거나 비었으면 http://localhost:5173", () => {
     expect(
-      devFakeCliOptions({ APP_ORIGIN: "http://localhost:5180", PORT: "3100" }, [
+      devFakeCliOptions({ PUBLIC_URL: "http://localhost:5180", PORT: "3100" }, [
         "node",
         "dev-fake.ts",
         "--keep",
@@ -177,25 +177,25 @@ describe("devFakeCliOptions", () => {
       port: 3000,
       keep: false,
     });
-    expect(devFakeCliOptions({ APP_ORIGIN: "", PORT: "" }, []).appOrigin).toBe("http://localhost:5173");
+    expect(devFakeCliOptions({ PUBLIC_URL: "", PORT: "" }, []).appOrigin).toBe("http://localhost:5173");
     // 데이터는 저장소 루트 data/ 에 — 워크트리마다 따로
     expect(devFakeCliOptions({}, []).dataDir).toMatch(/[/\\]data$/);
   });
 
-  it("첨부 저장소 env(ATTACHMENTS_STORAGE·S3_*)만 골라 넘긴다 — 빈 값·다른 운영 env 는 넘기지 않는다", () => {
+  it("첨부 저장소 env(STORAGE_DRIVER·S3_*)만 골라 넘긴다 — 빈 값·다른 운영 env 는 넘기지 않는다", () => {
     const opts = devFakeCliOptions(
       {
-        ATTACHMENTS_STORAGE: "s3",
+        STORAGE_DRIVER: "s3",
         S3_BUCKET: "dodok",
-        S3_PREFIX: "",
+        DODOK_S3_PREFIX: "",
         S3_FORCE_PATH_STYLE: "true",
         LOCAL_AUTH_TOKEN: "from-shell",
-        ATTACHMENTS_DIR: "/elsewhere",
+        DODOK_ATTACHMENTS_DIR: "/elsewhere",
       },
       [],
     );
     expect(opts.attachmentsEnv).toEqual({
-      ATTACHMENTS_STORAGE: "s3",
+      STORAGE_DRIVER: "s3",
       S3_BUCKET: "dodok",
       S3_FORCE_PATH_STYLE: "true",
     });

@@ -155,7 +155,7 @@ export const SetupStatus = z.object({
   server: z.object({ version: z.string() }),
   // Gateway 와 상관없는 머리 값 — 모든 Gateway 의 플러그인이 같은 bridgeUrl 로 붙는다
   bridge: z.object({
-    publicUrl: z.string(), // BRIDGE_PUBLIC_URL, 없으면 APP_ORIGIN 의 wss: + /bridge
+    publicUrl: z.string(), // DODOK_BRIDGE_URL, 없으면 PUBLIC_URL 의 wss: + /bridge
   }),
   pluginFile: PackedFile,
   /**

@@ -93,7 +93,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
     /** REST 응답 본문 — 화면이 받는 것 */
     const seen: string[] = [];
     live = await bootLiveApp({
-      env: { DB_PATH: dbPath },
+      env: { DODOK_DB_PATH: dbPath },
       deps: { logger: pino({ level: "debug" }, { write: (line: string) => void lines.push(line) }) },
     });
     const app = live;

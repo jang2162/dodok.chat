@@ -10,7 +10,7 @@
  * - surface: 데스크톱 앱·바깥 서비스가 기대는 주소와 답의 모양. 앱을 띄우지는 않는다.
  *
  * 모델을 부르지 않는다 — 진짜 로그인·API 키가 닿지 않게 HOME 도 환경도 새로 만든다. 만든 것은 모두 mktemp 폴더 안이고 끝나면 그 폴더만
- * 지운다. 서버에는 채널·에이전트·연결이 남으므로 버릴 DATA_DIR 로 띄운 서버에만 쓴다. 줄마다 PASS/FAIL, 하나라도 FAIL 이면 exit 1.
+ * 지운다. 서버에는 채널·에이전트·연결이 남으므로 버릴 DODOK_DATA_DIR 로 띄운 서버에만 쓴다. 줄마다 PASS/FAIL, 하나라도 FAIL 이면 exit 1.
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";

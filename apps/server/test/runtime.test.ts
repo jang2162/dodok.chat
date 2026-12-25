@@ -34,18 +34,18 @@ describe.skipIf(process.getuid?.() === 0)("unwritableDataPath", () => {
     attachmentsDir: join(dataDir, "attachments"),
   });
 
-  it("쓸 수 있으면 null — 없는 DATA_DIR 은 만든다", () => {
+  it("쓸 수 있으면 null — 없는 DODOK_DATA_DIR 은 만든다", () => {
     const data = join(dir, "data");
     expect(unwritableDataPath(paths(data))).toBeNull();
     expect(statSync(data).isDirectory()).toBe(true);
   });
 
-  it("DATA_DIR 에 쓸 수 없으면 그 경로(root 소유 볼륨 — 디렉터리만 있고 비트가 없다)", () => {
+  it("DODOK_DATA_DIR 에 쓸 수 없으면 그 경로(root 소유 볼륨 — 디렉터리만 있고 비트가 없다)", () => {
     chmodSync(dir, 0o555);
     expect(unwritableDataPath(paths(dir))).toEqual({ path: dir, code: "EACCES" });
   });
 
-  it("DATA_DIR 을 만들 수 없어도 그 경로", () => {
+  it("DODOK_DATA_DIR 을 만들 수 없어도 그 경로", () => {
     chmodSync(dir, 0o555);
     const data = join(dir, "data");
     expect(unwritableDataPath(paths(data))).toEqual({ path: data, code: "EACCES" });
@@ -72,7 +72,7 @@ describe.skipIf(process.getuid?.() === 0)("unwritableDataPath", () => {
 
   it("메시지는 한 줄 — 경로·사유·고치는 명령", () => {
     expect(dataDirErrorMessage({ path: "/data", code: "EACCES" })).toBe(
-      "설정 오류: DATA_DIR 에 쓸 수 없다: /data (EACCES) — 컨테이너면 볼륨 소유자를 1000:1000 으로: " +
+      "설정 오류: DODOK_DATA_DIR 에 쓸 수 없다: /data (EACCES) — 컨테이너면 볼륨 소유자를 1000:1000 으로: " +
         "docker compose run --rm -u 0 app chown -R 1000:1000 /data",
     );
   });

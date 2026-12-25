@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { allowedOrigins, isAllowedOrigin } from "../src/http/origins";
 
 describe("allowedOrigins", () => {
-  it("normalizes APP_ORIGIN to a URL origin", () => {
-    expect(allowedOrigins({ APP_ORIGIN: "http://localhost:5173/" })).toEqual(["http://localhost:5173"]);
-    expect(allowedOrigins({ APP_ORIGIN: "https://chat.example.com/app?x=1" })).toEqual([
+  it("normalizes PUBLIC_URL to a URL origin", () => {
+    expect(allowedOrigins({ PUBLIC_URL: "http://localhost:5173/" })).toEqual(["http://localhost:5173"]);
+    expect(allowedOrigins({ PUBLIC_URL: "https://chat.example.com/app?x=1" })).toEqual([
       "https://chat.example.com",
     ]);
   });
 });
 
 describe("isAllowedOrigin", () => {
-  const config = { APP_ORIGIN: "http://localhost:5173/" };
+  const config = { PUBLIC_URL: "http://localhost:5173/" };
 
   it("accepts the same origin", () => {
     expect(isAllowedOrigin(config, "http://localhost:5173")).toBe(true);
@@ -28,8 +28,8 @@ describe("isAllowedOrigin", () => {
     expect(isAllowedOrigin(config, "http://localhost:5173/")).toBe(false);
   });
 
-  it("never accepts an opaque origin, even when APP_ORIGIN has one", () => {
-    expect(allowedOrigins({ APP_ORIGIN: "capacitor://localhost" })).toEqual([]);
-    expect(isAllowedOrigin({ APP_ORIGIN: "capacitor://localhost" }, "null")).toBe(false);
+  it("never accepts an opaque origin, even when PUBLIC_URL has one", () => {
+    expect(allowedOrigins({ PUBLIC_URL: "capacitor://localhost" })).toEqual([]);
+    expect(isAllowedOrigin({ PUBLIC_URL: "capacitor://localhost" }, "null")).toBe(false);
   });
 });

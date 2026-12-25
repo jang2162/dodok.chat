@@ -60,14 +60,14 @@ function findRepoRoot(): string {
 }
 
 const REPO_ROOT = findRepoRoot();
-const DATA_DIR = join(REPO_ROOT, "data");
+const DODOK_DATA_DIR = join(REPO_ROOT, "data");
 const LABEL = process.env["DODOK_SPIKE_LABEL"] ?? "main";
-const OBSERVATIONS_PATH = join(DATA_DIR, `spike-3-observations-${LABEL}.json`);
-const LEDGER_PATH = join(DATA_DIR, "spike-3-run-ledger.json");
-const CLI_LOG_PATH = join(DATA_DIR, "spike-3-cli.log");
-const GATEWAY_LOG_PATH = join(DATA_DIR, "dev-gateway.log");
-const GATEWAY_PID_PATH = join(DATA_DIR, "dev-gateway.pid");
-const DEV_IDENTITY_PATH = join(DATA_DIR, "openclaw-dev-device.json");
+const OBSERVATIONS_PATH = join(DODOK_DATA_DIR, `spike-3-observations-${LABEL}.json`);
+const LEDGER_PATH = join(DODOK_DATA_DIR, "spike-3-run-ledger.json");
+const CLI_LOG_PATH = join(DODOK_DATA_DIR, "spike-3-cli.log");
+const GATEWAY_LOG_PATH = join(DODOK_DATA_DIR, "dev-gateway.log");
+const GATEWAY_PID_PATH = join(DODOK_DATA_DIR, "dev-gateway.pid");
+const DEV_IDENTITY_PATH = join(DODOK_DATA_DIR, "openclaw-dev-device.json");
 const PLUGIN_DIST = join(REPO_ROOT, "packages/openclaw-plugin/dist");
 // pack:plugin 이 package.json 판으로 이름 짓는다(플러그인 npm 배포 — 판이 0.0.0 에 머물지 않는다)
 const PLUGIN_VERSION = (
@@ -245,7 +245,7 @@ function cli(args: string[]): { record: CliRecord; stdout: string } {
   });
   const stdout = scrub(res.stdout ?? "");
   const stderr = scrub(res.stderr ?? "");
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(DODOK_DATA_DIR, { recursive: true });
   appendFileSync(
     CLI_LOG_PATH,
     `\n===== ${new Date().toISOString()} [${LABEL}] openclaw --dev ${args.join(" ")} → exit ${res.status}\n--- stdout\n${stdout}\n--- stderr\n${stderr}\n`,
@@ -269,7 +269,7 @@ function commandOf(pid: number): string {
 }
 
 async function startDevGateway(reason: string): Promise<Json> {
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(DODOK_DATA_DIR, { recursive: true });
   appendFileSync(GATEWAY_LOG_PATH, `\n===== spike-3 gateway start (${reason}) ${new Date().toISOString()}\n`);
   const fd = openSync(GATEWAY_LOG_PATH, "a");
   const t0 = Date.now();
@@ -372,7 +372,7 @@ const observations = {
 };
 
 function writeObservations(): void {
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(DODOK_DATA_DIR, { recursive: true });
   writeFileSync(OBSERVATIONS_PATH, `${JSON.stringify(observations, null, 2)}\n`, "utf8");
 }
 
@@ -792,7 +792,7 @@ async function runSetup(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(DODOK_DATA_DIR, { recursive: true });
   if (SCENARIOS.has("SETUP")) await runSetup();
 
   const app = Fastify({ logger: false });

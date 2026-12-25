@@ -23,7 +23,7 @@ dodok.chat/
 │                            # 비면 웹 빌드 입력의 내용 해시, 끝에 precompress-web 으로 .br·.gz) → runtime(node:24.21.0-bookworm-slim, 비루트 —
 │                            # 번들·닫힘·마이그레이션·/app/plugin/*.tgz·/app/runner/*.tgz·/app/web). 각 단계의 까닭은 그 파일 주석
 ├─ compose.yaml              # 배포: 서비스 app 하나(포트 127.0.0.1:${DODOK_HTTP_PORT:-3000}), 볼륨 dodok-data, env_file ${DODOK_ENV_FILE:-.env},
-│                            # HOST·PORT·DATA_DIR·DODOK_MIGRATIONS_DIR·DODOK_PLUGIN_DIR·DODOK_RUNNER_DIR·DODOK_WEB_DIR 고정, pull_policy: build.
+│                            # HOST·PORT·DODOK_DATA_DIR·DODOK_MIGRATIONS_DIR·DODOK_PLUGIN_DIR·DODOK_RUNNER_DIR·DODOK_WEB_DIR 고정, pull_policy: build.
 │                            # 절차 docs/guides/docker-deploy.md. 서버마다 다른 것(프록시 네트워크·포트·TRUST_PROXY)은 서버의 compose.override.yaml(git 제외 —
 │                            # 내용은 그 문서 「컨테이너 프록시」)
 ├─ docs/
@@ -191,14 +191,14 @@ Phase 4 ① 스레드·검색(스펙 `docs/superpowers/specs/2026-09-25-threads-
 ```
 src/
 ├─ main.ts                프로세스 진입점: 소스 실행이면 cwd 를 저장소 루트로 옮기고 루트 .env 로드(이미 있는 env 는 덮지 않음 — 운영 번들은 둘 다 안 한다) →
-│                         DATA_DIR 쓰기 검사(못 쓰면 한 줄 설정 오류로 exit 1) → createApp → 종료 표지 startRunState(`<DATA_DIR>/run-state.json`) → app.setPreviousClean →
+│                         DODOK_DATA_DIR 쓰기 검사(못 쓰면 한 줄 설정 오류로 exit 1) → createApp → 종료 표지 startRunState(`<DODOK_DATA_DIR>/run-state.json`) → app.setPreviousClean →
 │                         installProcessHandlers → listen
 ├─ process-handlers.ts    installProcessHandlers: SIGINT/SIGTERM → close → 표지 clean → exit 0(close 가 PROCESS_EXIT_TIMEOUT_MS 10s 를 넘으면 exit 1, 두 번째 신호는 다시 안 닫음) ·
 │                         unhandledRejection → error 로그 + 사건 crash_rejection, 계속 돈다 · uncaughtException → 사건 crash_exception 을 close **전에** 동기로 → close → exit 1(표지는 clean:false 그대로).
 │                         listen 실패(포트 충돌)도 Node 24 ESM 에서는 uncaughtException 으로 와 같은 길이다
 ├─ runtime.ts             실행 모드: isBundled(esbuild define __DODOK_BUNDLED__)·migrationsFolder(DODOK_MIGRATIONS_DIR, 없으면 apps/server/drizzle)·
 │                         unwritableDataPath·dataDirErrorMessage(비루트 컨테이너 + 다른 UID 볼륨 → chown 명령이 든 한 줄)
-├─ backup.ts              runBackup: 온라인 백업을 한 번에 전부 복사(읽기 트랜잭션 스냅숏) → <DATA_DIR>/backups/.partial-* 에서 만들고 rename,
+├─ backup.ts              runBackup: 온라인 백업을 한 번에 전부 복사(읽기 트랜잭션 스냅숏) → <DODOK_DATA_DIR>/backups/.partial-* 에서 만들고 rename,
 │                         vapid.json 사본(0600)·`gateways/` 디렉터리 통째(Gateway 마다 디바이스 아이덴티티·디바이스 토큰 — 파일 0600·디렉터리 0700), 보관 개수(기본 7, 백업 이름 형식만 센다), 1시간 넘은 .partial-* 정리
 ├─ backup-main.ts         백업 CLI(번들 dist/backup.js — `docker compose exec app node dist/backup.js [--keep N]`), 한 줄 출력·실패 exit 1, SIGINT·SIGTERM 에 자기 .partial-* 삭제(복사 도중의 신호는 복사가 끝난 뒤 완료·exit 0)
 ├─ app.ts                 createApp: 부팅 순서(DB → 워크스페이스 → 인증·owner → Fastify → Socket.IO → 어댑터 → 서비스 → 라우트 → wire → 부팅 정리 → adapter.connect),
@@ -211,12 +211,13 @@ src/
 │                         **웹훅 전용** BridgeAuthGuard 인스턴스 — 위 하나와 나누지 않는다, 막힘 사건 detail.path webhook), 예약 틱(AUTOMATION_TICK_INTERVAL_MS 60s·`AppDeps.automationTickMs` —
 │                         첨부 정리와 같은 startAttachmentSweeper 라 겹쳐 돌지 않고, 첫 틱은 부팅 정리 recoverOnBoot·adapter.connect **뒤** — 앞이면 첫 틱이 만든 멘션 런을
 │                         recoverOnBoot 가 지난 부팅 것으로 닫는다, 종료 단계 "automations" 가 진행 중 틱을 기다린다). Fastify 에 `logController: new RedactingLogController()`.
-│                         테스트·dev:fake 입력: `AppDeps.statfs`·`disconnectEventMs`·`gatewayBackoff`. VAPID 키를 읽고(주체가 로컬 자리값이면 warn 한 줄) 푸시 통로를 배선한다 — 웹 푸시는 늘 켜지고(`AppDeps.pushSend` 는 그 발송기만 덮는 호환 입구, 없으면 webPushSender), APNs·FCM 은 자격 증명이 있을 때만 켜서 통로마다 부팅 로그 한 줄(`push transport apns: on|off(<사유>)`·`fcm`)을 남기고, 테스트·dev:fake 는 `AppDeps.pushTransports`(통로 객체) 로 통로를 통째로 덮는다. `PUSH_RELAY_URL` 은 값이 있으면 warn 후 무시한다(중계 자리).
+│                         테스트·dev:fake 입력: `AppDeps.statfs`·`disconnectEventMs`·`gatewayBackoff`. VAPID 키를 읽고(주체가 로컬 자리값이면 warn 한 줄) 푸시 통로를 배선한다 — 웹 푸시는 늘 켜지고(`AppDeps.pushSend` 는 그 발송기만 덮는 호환 입구, 없으면 webPushSender), APNs·FCM 은 자격 증명이 있을 때만 켜서 통로마다 부팅 로그 한 줄(`push transport apns: on|off(<사유>)`·`fcm`)을 남기고, 테스트·dev:fake 는 `AppDeps.pushTransports`(통로 객체) 로 통로를 통째로 덮는다.
 │                         브리지 검증 함수(verifyBridgeTokenDb — 토큰 id 와 그 토큰의 Gateway, 어댑터 핸드셰이크와 `/bridge/attachments` 가 같이 쓴다),
 │                         부팅 때 DB 의 Gateway 를 모두 어댑터에 넣음(bootGateways — 꺼진 것도 `enabled: false`, 0개여도 뜬다), 부팅 때 한 번 readPluginFile,
 │                         setup 상태 조립(Gateway 행 + 어댑터 gatewaySetupDetails)·`setup.status` 발행
-├─ config.ts              env 를 zod 로 검증한 ServerConfig. OpenClaw Gateway 는 env 가 아니라 DB(`modules/gateways/`)
-├─ logger.ts              pino, 토큰·비밀 키 redact(VAPID_PRIVATE_KEY·privateKey 포함, 깊이 0~3 의 token·`set-cookie` — 새 토큰 헤더를 만들면 이름을 이 파일에 적는다:
+├─ config.ts              env 를 `@sillplate/config` 스키마로 검증한 ServerConfig 와 `config check`. 설정 문서(docs/guides/configuration.md)를 이것에서 만든다. OpenClaw Gateway 는 env 가 아니라 DB(`modules/gateways/`)
+├─ config-names.ts        0.2.0 이 바꾼 env 이름 — 옛 이름에 값이 있으면 새 이름을 알리고 멈춘다
+├─ logger.ts              pino, 토큰·비밀 키 redact(DODOK_VAPID_PRIVATE_KEY·privateKey 포함, 깊이 0~3 의 token·`set-cookie` — 새 토큰 헤더를 만들면 이름을 이 파일에 적는다:
 │                         redact 는 헤더 이름 와일드카드를 받지 못한다). 사건 줄은 `event: "ops.<kind>"`(modules/ops/service.ts).
 │                         requestLogSerializer — Fastify 요청 로그의 req(원격 주소만 ipPrefix 로 가림, app.ts 가 Fastify 에 준 자식 로거의 serializers.req — Fastify 기본을 이긴다).
 │                         브리지·러너 거절 로그도 app.ts 가 어댑터 옵션 logAddress 로 ipPrefix 를 준다(가드·스로틀 키는 전체 주소).
@@ -340,7 +341,7 @@ src/
 │                         createIpLimit — 로그인(`/auth/local`·`me/password`)·초대 경로(lookup·accept·reset)가 하나씩
 ├─ http/
 │  ├─ errors.ts           HttpError·apiError — ApiError { code, message, details? } ↔ HTTP 상태
-│  ├─ origins.ts          allowedOrigins(config)·isAllowedOrigin(config, origin) — 출처 비교의 유일한 자리(지금은 `APP_ORIGIN` 의 오리진 하나). wire 쿠키 인증(realtime/cookie-auth.ts)·Better Auth `trustedOrigins`(auth/index.ts)·Socket.IO CORS(app.ts)가 쓴다 — REST CORS 는 없다(서버는 `@fastify/cors` 를 쓰지 않고 웹이 REST 를 같은 출처로 부른다). 초대·재설정 링크의 대표 출처는 `APP_ORIGIN` 그대로라 이 함수를 쓰지 않는다. 불투명 출처(`new URL("capacitor://…").origin === "null"`)는 목록에서 걸러진다 — 앱 출처를 더할 때 `Origin: null`(샌드박스 iframe·file 페이지)이 쿠키를 읽지 않게
+│  ├─ origins.ts          allowedOrigins(config)·isAllowedOrigin(config, origin) — 출처 비교의 유일한 자리(지금은 `PUBLIC_URL` 의 오리진 하나). wire 쿠키 인증(realtime/cookie-auth.ts)·Better Auth `trustedOrigins`(auth/index.ts)·Socket.IO CORS(app.ts)가 쓴다 — REST CORS 는 없다(서버는 `@fastify/cors` 를 쓰지 않고 웹이 REST 를 같은 출처로 부른다). 초대·재설정 링크의 대표 출처는 `PUBLIC_URL` 그대로라 이 함수를 쓰지 않는다. 불투명 출처(`new URL("capacitor://…").origin === "null"`)는 목록에서 걸러진다 — 앱 출처를 더할 때 `Origin: null`(샌드박스 iframe·file 페이지)이 쿠키를 읽지 않게
 │  ├─ agent-token.ts      requireAgentToken — 브리지·러너 토큰의 HTTP onRequest(`Authorization: Bearer`) 한 함수. 첨부 HTTP(`/bridge/attachments`·`/runner/attachments`)와
 │  │                      토큰으로 받는 설치 파일이 같은 BridgeAuthGuard(브리지 실패 카운터 — 막힌 주소 429)를 지난다. 틀린 토큰은 세고, `accept` 가 거절한 것(꺼진 Gateway)은 세지 않는다
 │  ├─ client-address.ts   parseTrustProxy(TRUST_PROXY — 비었거나 false 면 아무도 안 믿음, IP·CIDR 목록, true·이름 붙은 범위·/0 은 설정 오류)·
@@ -351,10 +352,10 @@ src/
 │  ├─ web-static.ts       registerWebStatic — DODOK_WEB_DIR 이 있으면 빌드된 웹을 낸다: GET "/*" 하나(Fastify 가 HEAD 도 연다), BACKEND_PREFIXES 는
 │  │                      callNotFound(지금의 JSON 404), /assets/* 는 있는 파일만 immutable·없으면 404, 나머지는 파일 아니면 index.html(no-cache),
 │  │                      미리 압축한 .br·.gz(Accept-Encoding·Vary)·ETag 304, 디코드한 경로의 ..·백슬래시·NUL·밖을 가리키는 링크는 없는 파일.
-│  │                      SECURITY_HEADERS(nosniff·Referrer-Policy·CSP)를 onSend 로 모든 응답에, HSTS 는 APP_ORIGIN 이 https 일 때만. index.html 이 없으면 error 한 줄 뒤 끈다
+│  │                      SECURITY_HEADERS(nosniff·Referrer-Policy·CSP)를 onSend 로 모든 응답에, HSTS 는 PUBLIC_URL 이 https 일 때만. index.html 이 없으면 error 한 줄 뒤 끈다
 │  └─ validate.ts         경계 Zod 파싱(body·query·params·wire payload·저장값)
 ├─ modules/
-│  ├─ attachments/        Phase 2 ③. 첨부의 정본 — 블롭(`BlobStore`(blob-store.ts) — 로컬 `<ATTACHMENTS_DIR>/<sha 앞 2자>/<sha256>` 또는 S3 `<S3_PREFIX><sha 앞 2자>/<sha256>`(s3-store.ts), 같은 내용은 한 번) + attachments 행, 경계를 넘는 꼴은 `artifact://<id>`.
+│  ├─ attachments/        Phase 2 ③. 첨부의 정본 — 블롭(`BlobStore`(blob-store.ts) — 로컬 `<DODOK_ATTACHMENTS_DIR>/<sha 앞 2자>/<sha256>` 또는 S3 `<DODOK_S3_PREFIX><sha 앞 2자>/<sha256>`(s3-store.ts), 같은 내용은 한 번) + attachments 행, 경계를 넘는 꼴은 `artifact://<id>`.
 │  │                      sniff.ts(순수: 매직 바이트 → kind·mime, 이미지면 image-size 로 가로·세로 — EXIF 회전 5~8 은 바꿔서, 못 읽으면 file. SVG 는 늘 file) ·
 │  │                      store.ts(sha256·블롭 쓰기(임시 파일 → rename)·지우기, sha 별 잠금 BlobLocks — 업로드와 정리가 같은 잠금을 지난다) ·
 │  │                      service.ts(올리기(사람은 판별이 image 면 5 MB·그 밖 20 MiB, 브리지 파일 20 MiB)·잡기 claimUser/claimBridge·묶기·읽기 권한 findReadable·정리 sweepAttachments —
@@ -498,7 +499,7 @@ src/
 │  │                      검사(트랜잭션 밖) → 관문 check(막히면 RUN_LIMIT, 소비 안 함) → 트랜잭션 안 재검사·저장·소비 → 관문 enqueue.
 │  │                      retry_run: 원래 런이 error 이고 트리거 메시지가 있을 때만, 같은 트리거·rootMessageId·relayDepth 로 parentRunId 를 단 새 런 — relay 런이면 쌍(트리거를 쓴 에이전트 → 대상)을
 │  │                      지금 allowPairs 로 다시 본다(턴 상한·반복은 안 본다))
-│  ├─ push/               Phase 2 ④. vapid.ts(키: VAPID_PUBLIC_KEY·VAPID_PRIVATE_KEY 둘 다 있으면 그것, 아니면 `<DATA_DIR>/vapid.json`(없으면 만들고 0600,
+│  ├─ push/               Phase 2 ④. vapid.ts(키: DODOK_VAPID_PUBLIC_KEY·DODOK_VAPID_PRIVATE_KEY 둘 다 있으면 그것, 아니면 `<DODOK_DATA_DIR>/vapid.json`(없으면 만들고 0600,
 │  │                      망가졌으면 덮어쓰지 않고 던진다)) · presence.ts(소켓별 「보이는가·보는 채널·세션」, 메모리뿐 — isWatching 은 세션 단위: 같은 채널의 다른 세션을 보고 있으면 보낸다) ·
 │  │                      triggers.ts(순수: message.created·approval.requested → 받을 사람·알림 내용 — 멘션(자기 멘션은 작성자가 사람일 때만 뺀다)·승인 요청(워크스페이스의 활성 owner·admin 전원 — `TriggerLookups.admins`, DM 이면 그 DM 의 주인만)·relay_limit·DM(에이전트의 최상위 보통 정본과 run_error → 주인, 제목 `@<핸들><이/가> 답했습니다`·본문 「DM」·tag `dm:<conversationId>` — 발송 직전 거름 `attachPushTriggers` 도 DM 을 겨눈 알림을 주인 말고 걷는다),
 │  │                      제목 늘 `dodok`, 본문은 누가·어디·무엇만. url 은 세션 `/c/<채널>/s/<세션>`(승인은 `…/activity`), 받는 사람마다의 PushTarget.conversationId 는 거르기에만(페이로드에 없다). 멘션 tag `mention:<conversationId>`, 릴레이 한도 tag `relay:<conversationId>`. 스레드 멘션은 「@dev가 #채널 스레드에서 불렀습니다」·url `/c/<채널>/s/<세션>/t/<rootId>`·tag `mention:t:<rootId>`
@@ -526,7 +527,7 @@ src/
 │  │                      tokens.ts(bridge_tokens 저장소 — 토큰은 Gateway 하나에 묶인다: 원문 `dbt_` + randomBytes(32) base64url, DB 는 sha256 hex·prefix(원문 `dbt_` 뒤 6자)만 ·
 │  │                      issueBridgeToken(그 Gateway 에, 라벨 trim 1~60) · verifyBridgeTokenDb(해시로 활성 행 → timingSafeEqual → { tokenId, gatewayId }, lastUsedAt 1분에 한 번) ·
 │  │                      listBridgeTokens(그 Gateway 의 것, 폐기 포함, 새것부터) · revokeBridgeToken(그 Gateway 의 행만)) ·
-│  │                      status.ts(순수: bridgePublicUrl(BRIDGE_PUBLIC_URL, 없으면 APP_ORIGIN 의 wss:/ws: + /bridge)·buildSetupStatus — Gateway 행(목록·차례·켜짐의 정본) +
+│  │                      status.ts(순수: bridgePublicUrl(DODOK_BRIDGE_URL, 없으면 PUBLIC_URL 의 wss:/ws: + /bridge)·buildSetupStatus — Gateway 행(목록·차례·켜짐의 정본) +
 │  │                      어댑터 Gateway 별 상세(id 로 짝 — 모르는 행은 down, 꺼졌으면 disabled) + 품은 파일 + 서버 버전,
 │  │                      pluginMatches 는 Gateway 마다 접속 플러그인의 bundleSha256 과 품은 tgz **안의 번들** sha256 비교, 모르면 null) ·
 │  │                      plugin-file.ts(pluginDirCandidates — DODOK_PLUGIN_DIR(이미지 /app/plugin), 소스 실행이면 저장소 packages/openclaw-plugin/dist ·
@@ -698,9 +699,9 @@ Gateway 0개 부팅, 검증 함수가 던지면 거절, 거절 로그 주소(TRU
 검색은 단위(`search.service`·`search.routes`·`db.fts` — 트리거 셋·rowid 재사용·백필 가드·주입·2글자·NUL·레이트리밋),
 팀은 단위(`roles.matrix` — 팀 스펙 「역할과 권한」 표의 경로 × 역할 허용·거부 전부·필드별·`approval.resolve`·승인 푸시 수신자·membership 없는 세션 · `members.invites`·`members.accept`·`members.manage`·`people`·`auth.login`·`auth` —
 두 번 제출·핸들 충돌 양쪽·재가입·링크 폐기·세션 소켓 끊기와 지우기 → 끊기 순서·핸드셰이크 틈·버킷 분리·Better Auth 폐기 경로 404),
-`helpers/`(`bootLiveApp`·wire 클라이언트·시나리오 단계·`png.ts`(테스트 PNG 생성기 `makePng`·`PDF_BYTES`) — `bootTestApp` 은 앱마다 임시 `ATTACHMENTS_DIR` 을 만들고 닫으면 지운다.
+`helpers/`(`bootLiveApp`·wire 클라이언트·시나리오 단계·`png.ts`(테스트 PNG 생성기 `makePng`·`PDF_BYTES`) — `bootTestApp` 은 앱마다 임시 `DODOK_ATTACHMENTS_DIR` 을 만들고 닫으면 지운다.
 `bootLiveApp` 의 `extraGateways`(이름·`agents`)는 가짜 Gateway·플러그인 짝을 더 붙인다 — `live.gateways` 가 더한 차례의 짝 목록이고(첫 줄이 `live.gateway`·`live.plugin`), 가짜 Gateway `agents.list` 는 `agents` 옵션(기본 `dev`·`fin`)이다. 멀티 Gateway 통합은 `test/multi-gateway.integration.test.ts`.
-`bootTestApp`·`bootLiveApp` 은 `deps.pushSend` 가 없으면 가짜 발송기 `noExternalPush` 를 넣고(APNs·FCM 은 테스트 `DATA_DIR` 에 자격 증명이 없으니 꺼져 실제 Apple·Google 로는 나가지 않는다), `env.ts` 의 `testEnv` 는 프로세스마다 만든 VAPID 키를 환경변수로 준다 — 테스트가 밖으로 푸시를 보내거나 `data/vapid.json` 을 만들지 않는다).
+`bootTestApp`·`bootLiveApp` 은 `deps.pushSend` 가 없으면 가짜 발송기 `noExternalPush` 를 넣고(APNs·FCM 은 테스트 `DODOK_DATA_DIR` 에 자격 증명이 없으니 꺼져 실제 Apple·Google 로는 나가지 않는다), `env.ts` 의 `testEnv` 는 프로세스마다 만든 VAPID 키를 환경변수로 준다 — 테스트가 밖으로 푸시를 보내거나 `data/vapid.json` 을 만들지 않는다).
 가짜 플러그인은 브리지 HTTP 로 첨부를 받고 올리며(`uploadAttachment`·`downloadAttachment`), 대본 `ScenarioScript` 에 `attachments`·`attachmentIds`·`withholdCanonical` 이 있다.
 가짜 플러그인 hello(`FAKE_PLUGIN_HELLO`)는 `threads` 를 싣고, `hello` 옵션·`reconnect({ hello })` 로 옛 플러그인·재설치를 흉내 낸다. 대본은 정본에 `delivery.threadId` 를 싣는다.
 손으로 두드리는 실연 도구는 루트 `scripts/wire-cli.ts`(`pnpm wire-cli`, `docs/guides/live-smoke.md`). 이미 공개한 러너·플러그인·데스크톱 앱과의 약속은 `scripts/compat-loop.mts`(`pnpm compat-loop`, 같은 문서)가 본다. 옛 판이 남긴 데이터 폴더의 표본은 `apps/server/test/fixtures/<판>/` 이고 `apps/server/scripts/make-fixture.ts` 가 만든다(`test/fixture-0.1.0.test.ts` 가 사본으로 띄운다).
@@ -721,7 +722,7 @@ DB 는 `data/dev-fake.sqlite`(시작마다 새로, `--keep` 이면 유지), 기�
 푸시(Phase 2 ④)는 「나 불러」(답 `@<부른 사람> 확인해 주세요` — 멘션 푸시, 「느리게」와 함께면 채널을 옮길 시간이 난다). 사람이 첨부를 붙여 부르면 답 앞에 `받은 첨부 N개, 첫 이미지 W×H` 줄을 붙인다. 대본이 내는 글·라벨·파일 이름에 키워드가 없음을 `DEV_FAKE_KEYWORDS` 전수 테스트가 본다.
 스레드(Phase 4 ①)는 따로 키워드가 없다 — 스레드에서 멘션하면 대본이 그 스레드로 답하고(정본에 `threadId`, 델타 포함), 스레드 안 답의 「@핸들 이어서 부탁해요」는 같은 스레드에서 릴레이한다. 가짜 플러그인 hello 는 `threads` 를 싣는다.
 리액션도 키워드가 없다 — 가짜 Gateway·가짜 러너가 받은 인바운드마다 `dev:fake inbound reactions` 한 줄(`connection`·`agentId`·`runId`·`threadId`·`sender`(보낸 사람 `<type>:<handle>` — 자동화 글이면 `system:automation`)·`senderName`·`reactions`(「@핸들 이모지 메시지 id "발췌"」)·`reactionsOmitted`, 반응이 없어도 빈 배열)을 남긴다 — 「에이전트 답에 단 반응이 다음 런에 실리고 그다음 런에는 없다」를 이 줄로 본다.
-웹을 다른 포트로 띄우면 `PORT=3100 APP_ORIGIN=http://localhost:5180 pnpm -F @dodok/server dev:fake` + `DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180`(`APP_ORIGIN` 기본은 `http://localhost:5173`).
+웹을 다른 포트로 띄우면 `PORT=3100 PUBLIC_URL=http://localhost:5180 pnpm -F @dodok/server dev:fake` + `DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180`(`PUBLIC_URL` 기본은 `http://localhost:5173`).
 가짜 플러그인은 `.env` 가 아니라 그 Gateway 의 고정 브리지 토큰(라벨 `dev-fake`)으로 붙는다 — 설정 → 연결의 각 Gateway 상세 토큰 목록에 그 줄이 있다.
 Gateway 를 고르는 훅(`plugin-token`·`plugin-capabilities`·`gateway`)은 본문에 `gatewayId`(사무실·집의 고정 id)가 있어야 한다 — 없거나 그 둘이 아니면 400 `VALIDATION`(문구에 고를 수 있는 id 가 실린다).
 **개발 전용 훅 `POST /__devfake/plugin-token { "gatewayId": "<id>", "token": "<원문>" }`**(`DEV_FAKE_PLUGIN_TOKEN_PATH`): 그 Gateway 의 가짜 플러그인을 끊고 그 토큰으로 다시 붙인다 — 설정 → 연결의 토큰 교체(발급 → 「지금 접속 중」 이동 → 옛 토큰 폐기 → 옛 토큰 재접속 거절)를 브라우저로 잴 때. 다른 Gateway 의 플러그인은 그대로다. 다른 Gateway 에 묶인 토큰이면 400 `VALIDATION`(받으면 이 플러그인이 그 Gateway 자리를 차지해 그 Gateway 의 런에 이 짝의 대본이 답한다). DB 에 없는 토큰은 받아 `{ ok: false, reason: "UNAUTHORIZED" }` 를 돌려준다.
@@ -736,7 +737,7 @@ Gateway 를 고르는 훅(`plugin-token`·`plugin-capabilities`·`gateway`)은 �
 
 여섯 훅 공통: owner 세션(쿠키 또는 Bearer) — 판정은 같은 헤더로 앱의 `GET /api/v1/setup/status` 를 inject 해 그 401·403 을 그대로 돌려준다, 본문은 판정 뒤에 읽는다, `content-type` 이 `application/json` 이 아니면 415(단순 요청으로 못 부르게), 경로는 쿼리 앞까지 정확히 일치(아니면 원래 리스너 → 앱 404), 본문 16 KB 상한, 모양이 틀리면 400 `VALIDATION`.
 서버 오리진으로 직접 부른다 — 웹 페이지 안 `fetch` 는 CORS 와 415 에 걸린다. Playwright 면 `context.cookies()` 의 `dodok.session` 을 `request.post(…, { headers: { cookie }, data })` 로 싣는다.
-⚠ 쿠키는 **웹 오리진**(APP_ORIGIN, 예 `http://localhost:5180`) 기준으로 읽는다 — Vite 가 `/api` 를 프록시해 브라우저는 API 오리진(`127.0.0.1:3100`)에 직접 요청하지 않으므로 세션 쿠키는 웹 오리진에 저장된다.
+⚠ 쿠키는 **웹 오리진**(PUBLIC_URL, 예 `http://localhost:5180`) 기준으로 읽는다 — Vite 가 `/api` 를 프록시해 브라우저는 API 오리진(`127.0.0.1:3100`)에 직접 요청하지 않으므로 세션 쿠키는 웹 오리진에 저장된다.
 API 오리진으로 `context.cookies(…)` 를 거르면 공유 프로필에 이전 dev:fake 실행에서 남은 낡은 `dodok.session`(같은 127.0.0.1:포트 조합을 다시 쓴 적이 있으면)을 집어 훅 호출이 조용히 401 `UNAUTHORIZED` 로 실패한다.
 ```bash
 O=http://127.0.0.1:3100; J=<스크래치>/jar     # dev:fake 를 PORT=3100 으로 띄웠을 때
@@ -774,7 +775,7 @@ src/
 ├─ connection/
 │  ├─ manager.ts          Gateway 연결 목록 — 만들기·바꾸기·지우기·연결 id 로 찾기. 연결 id 는 디렉터리 이름이 되므로 영숫자로 시작하고 영숫자·`.`·`_`·`-` 만.
 │                         같은 id 를 지우는 중에 온 upsert 는 지우기(디렉터리 삭제까지)가 끝난 뒤에 적용한다
-│  └─ gateway-connection.ts  Gateway 연결 하나: WS 루프(gateway/connection-manager)·디바이스 디렉터리 `<DATA_DIR>/gateways/<id>/`(device.json·device-tokens.json)·
+│  └─ gateway-connection.ts  Gateway 연결 하나: WS 루프(gateway/connection-manager)·디바이스 디렉터리 `<DODOK_DATA_DIR>/gateways/<id>/`(device.json·device-tokens.json)·
 │                         이벤트 매퍼·승인 병합(기억은 연결마다 — 두 Gateway 가 같은 승인 id 를 내도 따로)·프레임 덤프(`<path>.<id>`)·브리지 자리.
 │                         send = 런 id 등록 → 세션 구독 → inbound.deliver(플러그인 미접속 120s 대기, ack 타임아웃 10s + 트리거 이미지 첨부당 30s·재시도 1s·4s·16s) → admission.
 │                         abort(chat.abort)·listAgents(그 Gateway 의 agents.list — FORBIDDEN 이면 capability 내림)·syncChannelConfig·forgetRun. 세션 리셋(sessions.reset)은 부르지 않는다.
@@ -805,7 +806,7 @@ src/
 │  ├─ device-identity.ts  Ed25519 아이덴티티 생성·저장(0600)·서명 (스파이크 1에서 확정)
 │  ├─ events.ts           chat(delta/final/error/aborted)·agent(lifecycle·stream:"tool")·session.message(usage) → RunEvent + RunSignal.
 │  │                      우리 런(runId = 우리 런 uuid, ADR 0002 4.3)만. deltaText → TEXT_MESSAGE_CONTENT(replace 면 TEXT_MESSAGE_REPLACE), final 스냅샷은 정본 대체용
-│  ├─ frame-dump.ts       OPENCLAW_FRAME_DUMP_PATH — 받은 chat·agent·session.message·session.approval·plugin|exec.approval.requested/resolved 프레임 JSONL append(연결마다 `<path>.<id>`)
+│  ├─ frame-dump.ts       DODOK_OPENCLAW_FRAME_DUMP_PATH — 받은 chat·agent·session.message·session.approval·plugin|exec.approval.requested/resolved 프레임 JSONL append(연결마다 `<path>.<id>`)
 │  │                      (스트림, 쓰기 오류면 warn 뒤 끔, close 에서 닫음)
 │  └─ sessions.ts         sessionKeyFor(providerAgentId, conversationId, threadRootId?) = shared dodokSessionKey(`agent:<agentId>:dodok:channel:<conversationId>[:thread:<rootId>]` —
 │                         세대 접미사 없음: 계획서 10장 #19), parseSessionKey = shared parseDodokSessionKey(승인 상관 — 스레드 키면
@@ -1310,44 +1311,43 @@ src/
                                                    └─ operator 클라이언트 ⇒ wss:// ⇒ [OpenClaw Gateway]   ← 본인 서버 B (원격)
 ```
 
-- 기본값: 본인이 운영하는 원격 Gateway에 연결(설정 → 연결에서 Gateway 주소 `wss://...`·공유 토큰을 추가 — 여럿 붙일 수 있다). 플러그인은 그 Gateway에 설치되어 `BRIDGE_PUBLIC_URL`로 우리 서버에 접속하고, 서버는 브리지 토큰으로 어느 Gateway 의 플러그인인지 가른다.
+- 기본값: 본인이 운영하는 원격 Gateway에 연결(설정 → 연결에서 Gateway 주소 `wss://...`·공유 토큰을 추가 — 여럿 붙일 수 있다). 플러그인은 그 Gateway에 설치되어 `DODOK_BRIDGE_URL`로 우리 서버에 접속하고, 서버는 브리지 토큰으로 어느 Gateway 의 플러그인인지 가른다.
 - 배포: 루트 `compose.yaml` 로 서버 A 에 앱 컨테이너 `app` 하나를 띄운다(`docs/guides/docker-deploy.md`). 서버가 웹 화면·`/api`·`/socket.io`(wire·브리지·러너 WebSocket)·`/bridge/*`·`/runner/*`(첨부 HTTP)·`/hooks/*`·`/mcp`·`/healthz`·`/llms.txt` 를 한 포트로 내고, HTTPS 는 서버 A 의 리버스 프록시가 끝내 모든 경로를 그 포트로 넘긴다(`TRUST_PROXY` 는 그 프록시 주소). Gateway 는 Compose 밖이다(동반 기동 프로필은 뺐다 — 배포 패키징 스펙 결정 5).
-- 로컬 개발: Gateway 는 원격에 붙거나 로컬 dev Gateway 를 설정 → 연결의 「＋ 연결 추가」(OpenClaw Gateway)로 붙인다(`docs/guides/live-smoke.md` 「전제」 — 상태 디렉터리를 갈라 여럿 띄울 수 있다). 원격 Gateway의 플러그인을 개발 PC의 브리지에 붙이려면 터널(cloudflared/tailscale 등)로 `BRIDGE_PUBLIC_URL`을 만든다.
+- 로컬 개발: Gateway 는 원격에 붙거나 로컬 dev Gateway 를 설정 → 연결의 「＋ 연결 추가」(OpenClaw Gateway)로 붙인다(`docs/guides/live-smoke.md` 「전제」 — 상태 디렉터리를 갈라 여럿 띄울 수 있다). 원격 Gateway의 플러그인을 개발 PC의 브리지에 붙이려면 터널(cloudflared/tailscale 등)로 `DODOK_BRIDGE_URL`을 만든다.
 - 응답 정본은 플러그인 경로, WS 경로는 미리보기(델타)·툴 이벤트·승인. `runId`로 dedupe.
 
 ---
 
 ## 4. 환경 변수 (`.env.example`)
 
-정본은 `apps/server/src/config.ts`(zod). 소스 실행의 서버는 저장소 루트를 작업 디렉터리로 삼고 루트 `.env` 를 읽는다(운영 번들은 `.env` 파일을 읽지 않고 compose 의 `env_file` 로 받는다 — 배포 값은 `docs/guides/docker-deploy.md` 「설정 — `.env`」) — **이미 설정된 환경 변수는 `.env` 가 덮지 않는다**(`process.loadEnvFile`, 실연에서 확인). 빈 값(`KEY=`)은 설정하지 않은 것으로 보고 기본값을 쓴다.
+정본은 `apps/server/src/config.ts`(`@sillplate/config`)이고 전체 표는 거기서 만든 `docs/guides/configuration.md` 다. 소스 실행의 서버는 저장소 루트를 작업 디렉터리로 삼고 루트 `.env` 를 읽는다(운영 번들은 `.env` 파일을 읽지 않고 compose 의 `env_file` 로 받는다 — 배포 값은 `docs/guides/docker-deploy.md` 「설정 — `.env`」) — **이미 설정된 환경 변수는 `.env` 가 덮지 않는다**(`process.loadEnvFile`, 실연에서 확인). 빈 값(`KEY=`)은 설정하지 않은 것으로 보고 기본값을 쓴다.
 OpenClaw Gateway 주소·공유 토큰과 브리지 토큰은 env 가 아니라 DB 다(설정 → 연결 — `modules/gateways/`). 서버는 Gateway 가 0개여도 뜨고, 옛 `.env` 에 남은 `OPENCLAW_*`·`BRIDGE_TOKEN` 은 읽지 않는다.
 
 | 변수 | 기본값 | 뜻 |
 | --- | --- | --- |
 | `HOST` | `127.0.0.1` | 리슨 주소 |
 | `PORT` | `3000` | 리슨 포트. REST `/api/v1`·wire(기본 네임스페이스)·브리지 `/bridge` 가 모두 여기 |
-| `APP_ORIGIN` | (필수) | 웹 앱 오리진 — Socket.IO CORS·wire 쿠키 인증·Better Auth `trustedOrigins`(셋 다 `http/origins.ts` 의 `allowedOrigins`)·Better Auth `baseURL`·세션 쿠키 Secure(https 일 때)·초대·재설정 링크(`<APP_ORIGIN>/join/<token>`·`/reset/<token>`). 로컬 `http://localhost:5173` |
+| `PUBLIC_URL` | (필수) | 웹 앱 오리진 — Socket.IO CORS·wire 쿠키 인증·Better Auth `trustedOrigins`(셋 다 `http/origins.ts` 의 `allowedOrigins`)·Better Auth `baseURL`·세션 쿠키 Secure(https 일 때)·초대·재설정 링크(`<PUBLIC_URL>/join/<token>`·`/reset/<token>`). 로컬 `http://localhost:5173` |
 | `TRUST_PROXY` | `false` | 믿는 리버스 프록시 주소 — IP·CIDR 쉼표 목록(프록시 하나면 `/32`). 그 주소에서 온 연결만 X-Forwarded-For 를 오른쪽부터 읽어 레이트리밋·브리지 실패 카운터·브리지 거절 로그의 주소로 쓴다(`http/client-address.ts`). 비우거나 `false` 면 아무도 안 믿는다, `true`·이름 붙은 범위·`/0` 은 설정 오류. compose 는 고정하지 않는다(`.env`·서버 덮어쓰기 파일) |
 | `TZ` | 프로세스 기본(컨테이너는 UTC) | 「하루」의 경계 — 일일 런 상한이 이 시간대의 자정에 풀리고 운영 화면 「오늘」·「7일」 집계도 그 자정을 따른다(`docs/guides/docker-deploy.md` 「설정 — `.env`」). `.env.example` 에는 없다 — Node 가 읽는 표준 변수라 config.ts 가 검증하지 않는다 |
-| `DATA_DIR` | `./data` | 런타임 데이터(DB·첨부 블롭·VAPID 키 `vapid.json`·Gateway 마다 Ed25519 디바이스 아이덴티티와 디바이스 토큰 `gateways/<Gateway id>/`(`device.json`·`device-tokens.json`)) |
-| `DB_PATH` | `<DATA_DIR>/dodok.sqlite` | SQLite 파일 |
-| `ATTACHMENTS_DIR` | `<DATA_DIR>/attachments` | 첨부 블롭 디렉터리(`<sha 앞 2자>/<sha256>`). `local` 모드에서만 쓰고 부팅 때 만든다. 한 서버 프로세스만 쓴다 — sha 잠금이 프로세스 안에서만 맞다 |
-| `ATTACHMENTS_STORAGE` | `local` | 첨부 블롭 저장소 `local`\|`s3`(`modules/attachments/blob-store.ts`·`s3-store.ts`). 바꿔도 이미 있는 블롭은 옮기지 않는다. 배포 절차는 `docs/guides/docker-deploy.md` 「S3 저장소」 |
+| `DODOK_DATA_DIR` | `./data` | 런타임 데이터(DB·첨부 블롭·VAPID 키 `vapid.json`·Gateway 마다 Ed25519 디바이스 아이덴티티와 디바이스 토큰 `gateways/<Gateway id>/`(`device.json`·`device-tokens.json`)) |
+| `DODOK_DB_PATH` | `<DODOK_DATA_DIR>/dodok.sqlite` | SQLite 파일 |
+| `DODOK_ATTACHMENTS_DIR` | `<DODOK_DATA_DIR>/attachments` | 첨부 블롭 디렉터리(`<sha 앞 2자>/<sha256>`). `fs` 모드에서만 쓰고 부팅 때 만든다. 한 서버 프로세스만 쓴다 — sha 잠금이 프로세스 안에서만 맞다 |
+| `STORAGE_DRIVER` | `fs` | 첨부 블롭 저장소 `fs`\|`s3`(`modules/attachments/blob-store.ts`·`s3-store.ts`). 바꿔도 이미 있는 블롭은 옮기지 않는다. 배포 절차는 `docs/guides/docker-deploy.md` 「S3 저장소」 |
 | `S3_REGION` · `S3_BUCKET` · `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY` | — (`s3` 모드 필수) | 리전·버킷·접근 키. 하나라도 없으면 그 이름만 든 설정 오류(값은 싣지 않는다). 부팅 때 `HeadBucket` 으로 닿는지 보고, 안 닿으면 부팅 실패(`BlobStoreCheckError` — main 이 한 줄로 끝낸다) |
-| `S3_ENDPOINT` · `S3_PREFIX` · `S3_FORCE_PATH_STYLE` | AWS 기본 · `""` · `false` | S3 호환 엔드포인트·키 접두사(객체 키 `<S3_PREFIX><sha 앞 2자>/<sha>`)·경로 방식 주소. `dev:fake` 도 셸의 `ATTACHMENTS_STORAGE`·`S3_*` 만은 넘겨받는다(손 확인용) |
+| `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | AWS 기본 · `""` · `false` | S3 호환 엔드포인트·키 접두사(객체 키 `<DODOK_S3_PREFIX><sha 앞 2자>/<sha>`)·경로 방식 주소. `dev:fake` 도 셸의 `STORAGE_DRIVER`·`S3_*` 만은 넘겨받는다(손 확인용) |
 | `LOG_LEVEL` | `info` | `fatal`~`trace` (pino, 토큰 키는 redact) |
 | `DODOK_WORKSPACE_NAME` | `dodok` | 부팅 때 워크스페이스가 없으면 이 이름으로 만든다 |
 | `OWNER_HANDLE` | `owner` | owner 핸들 |
 | `LOCAL_AUTH_TOKEN` | (필수, ≥16자) | 로컬 로그인 토큰 = owner 비밀번호. 바꾸면 기존 세션이 끊긴다 |
-| `BETTER_AUTH_SECRET` | (필수, ≥32자) | Better Auth 서명 비밀 |
-| `OPENCLAW_FRAME_DUMP_PATH` | — | 진단용 — 어댑터가 받은 Gateway `chat`·`agent`·`session.message` 프레임을 Gateway 마다 `<이 경로>.<Gateway id>` 파일에 JSONL(`{ receivedAt, frame }`)로 append. 본문이 들어가므로 `data/` 아래에. usage 출처 확인용(`docs/adr/0005-usage-values.md`) |
-| `BRIDGE_PUBLIC_URL` | `APP_ORIGIN` 의 `https:`→`wss:`(`http:`→`ws:`) + `/bridge` | 플러그인 계정 설정 `bridgeUrl` 에 적을 공개 주소 — 설정 → 연결이 보여 주고 발급 결과의 설정 조각에 들어간다(서버는 이 값으로 리슨하지 않는다). 예 `wss://dodok.example.com/bridge` |
-| `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` | — | 웹 푸시 VAPID 키 쌍 — **둘 다** 있어야 쓴다. 없으면 `<DATA_DIR>/vapid.json` 을 만들어(0600) 쓴다. 키가 바뀌면 모든 기기의 푸시 구독이 무효가 된다. 비밀 키는 로그에서 가린다 |
-| `APNS_KEY_PATH` · `APNS_KEY_ID` · `APNS_TEAM_ID` | — | iOS 앱 푸시(APNs) 인증 키(.p8) 경로·키 id·팀 id. 없으면 `<DATA_DIR>/apns/key.p8`·`config.json`(`{ keyId, teamId }`)을 읽고, 둘 다 없으면 통로가 꺼진다(부팅은 막지 않는다). 키는 ES256(P-256)만. 발급·배치는 `docs/guides/docker-deploy.md` 「네이티브 푸시 자격 증명」 |
-| `FCM_SERVICE_ACCOUNT_PATH` | — | Android 앱 푸시(FCM) 서비스 계정 JSON 경로. 없으면 `<DATA_DIR>/fcm/service-account.json`, 둘 다 없으면 통로가 꺼진다 |
-| `APNS_HOST` · `APNS_CA_PATH` · `FCM_HOST` · `FCM_TOKEN_URI` | — | **테스트·개발 전용** — 통합 테스트가 로컬 가짜 APNs·FCM 으로 보낼 때 호스트·인증서·토큰 엔드포인트를 덮는다. 운영 문서에는 싣지 않는다 |
-| `PUSH_RELAY_URL` | — | 중앙 푸시 중계 자리 — 아직 구현이 없어 값이 있으면 부팅 때 warn 후 무시한다 |
-| `VAPID_SUBJECT` | `mailto:dodok@localhost` | 푸시 서비스가 연락할 주체 — `mailto:…` 또는 `https://…`. 호스트가 `localhost`·`127.0.0.1`·`*.local` 이면 시작 때 warn(Apple Push 는 `403 BadJwtToken`) — 배포는 실제 연락처로(`docs/guides/live-smoke.md` 「원격 배포에서 VAPID 키 옮기기」) |
+| `AUTH_SECRET` | (필수, ≥32자) | Better Auth 서명 비밀 |
+| `DODOK_OPENCLAW_FRAME_DUMP_PATH` | — | 진단용 — 어댑터가 받은 Gateway `chat`·`agent`·`session.message` 프레임을 Gateway 마다 `<이 경로>.<Gateway id>` 파일에 JSONL(`{ receivedAt, frame }`)로 append. 본문이 들어가므로 `data/` 아래에. usage 출처 확인용(`docs/adr/0005-usage-values.md`) |
+| `DODOK_BRIDGE_URL` | `PUBLIC_URL` 의 `https:`→`wss:`(`http:`→`ws:`) + `/bridge` | 플러그인 계정 설정 `bridgeUrl` 에 적을 공개 주소 — 설정 → 연결이 보여 주고 발급 결과의 설정 조각에 들어간다(서버는 이 값으로 리슨하지 않는다). 예 `wss://dodok.example.com/bridge` |
+| `DODOK_VAPID_PUBLIC_KEY` · `DODOK_VAPID_PRIVATE_KEY` | — | 웹 푸시 VAPID 키 쌍 — **둘 다** 있어야 쓴다. 없으면 `<DODOK_DATA_DIR>/vapid.json` 을 만들어(0600) 쓴다. 키가 바뀌면 모든 기기의 푸시 구독이 무효가 된다. 비밀 키는 로그에서 가린다 |
+| `DODOK_APNS_KEY_PATH` · `DODOK_APNS_KEY_ID` · `DODOK_APNS_TEAM_ID` | — | iOS 앱 푸시(APNs) 인증 키(.p8) 경로·키 id·팀 id. 없으면 `<DODOK_DATA_DIR>/apns/key.p8`·`config.json`(`{ keyId, teamId }`)을 읽고, 둘 다 없으면 통로가 꺼진다(부팅은 막지 않는다). 키는 ES256(P-256)만. 발급·배치는 `docs/guides/docker-deploy.md` 「네이티브 푸시 자격 증명」 |
+| `DODOK_FCM_SERVICE_ACCOUNT_PATH` | — | Android 앱 푸시(FCM) 서비스 계정 JSON 경로. 없으면 `<DODOK_DATA_DIR>/fcm/service-account.json`, 둘 다 없으면 통로가 꺼진다 |
+| `DODOK_APNS_HOST` · `DODOK_APNS_CA_PATH` · `DODOK_FCM_HOST` · `DODOK_FCM_TOKEN_URI` | — | **테스트·개발 전용** — 통합 테스트가 로컬 가짜 APNs·FCM 으로 보낼 때 호스트·인증서·토큰 엔드포인트를 덮는다. 운영 문서에는 싣지 않는다 |
+| `DODOK_VAPID_SUBJECT` | `mailto:dodok@localhost` | 푸시 서비스가 연락할 주체 — `mailto:…` 또는 `https://…`. 호스트가 `localhost`·`127.0.0.1`·`*.local` 이면 시작 때 warn(Apple Push 는 `403 BadJwtToken`) — 배포는 실제 연락처로(`docs/guides/live-smoke.md` 「원격 배포에서 VAPID 키 옮기기」) |
 | `DODOK_MIGRATIONS_DIR` | 소스 `apps/server/drizzle` | drizzle 마이그레이션 폴더. 운영 번들은 **필수**(없으면 설정 오류) — 이미지·compose 가 `/app/drizzle` 로 준다 |
 | `DODOK_PLUGIN_DIR` | — | 설정 → 연결이 내려줄 플러그인 tgz 를 찾을 디렉터리(가장 최근 tgz). 소스 실행이면 그 뒤에 `packages/openclaw-plugin/dist` 도 본다. 배포에서는 이미지·compose 가 `/app/plugin` 으로 고정한다(그때 `.env` 의 값은 무시된다) |
 | `DODOK_RUNNER_DIR` | — | 설정 → 연결이 내려줄 러너 tgz 를 찾을 디렉터리(가장 최근 tgz). 소스 실행이면 그 뒤에 `packages/claude-runner/dist` 도 본다. 배포에서는 이미지·compose 가 `/app/runner` 로 고정한다(그때 `.env` 의 값은 무시된다) |
@@ -1355,10 +1355,10 @@ OpenClaw Gateway 주소·공유 토큰과 브리지 토큰은 env 가 아니라 
 | `DODOK_HTTP_PORT` · `DODOK_PROXY_NETWORK` · `DODOK_ENV_FILE` | — | **배포 전용**(서버는 읽지 않음, compose 변수 치환) — 호스트 루프백 포트(기본 3000)·서버 덮어쓰기 파일이 붙을 프록시 네트워크 이름·`compose.yaml` 이 `.env` 대신 읽을 env 파일(로컬 검사 전용 — 운영은 `.env`) |
 | `BRIDGE_URL` | — | **스파이크 러너 전용**(서버는 읽지 않음) — 러너가 브리지를 리슨할 오리진(`/bridge` 없음) |
 
-플러그인은 env 가 아니라 Gateway 계정 설정 `channels.dodok.accounts.<id>.bridgeUrl`(오리진 + `/bridge`)로 접속한다(ADR 0002 10절). 서버 쪽 공개 주소는 `BRIDGE_PUBLIC_URL` 하나다. `BRIDGE_URL` 은 스파이크 러너만 읽는다.
-웹(`apps/web`)은 `.env` 를 읽지 않는다 — 브라우저에 들어가는 설정이 없다. `vite.config.ts` 가 셸 환경으로 받는 것은 셋이다 — dev 서버의 프록시 대상 `DODOK_API_ORIGIN`(기본 `http://127.0.0.1:3000`), 개발 모드 서비스 워커 `VITE_PWA_DEV=1`(기본 끔), 빌드 식별자 `VITE_BUILD_ID`(없거나 비면 빌드 시각 — 오프라인 사본을 버리는 기준. 배포 이미지는 루트 `Dockerfile` 의 web 단계가 웹 빌드 입력의 내용 해시를 넣고, compose 의 `DODOK_WEB_BUILD_ID` 를 넘기면 그 값이 이긴다 — `docs/guides/docker-deploy.md` 「기동」). 서버 포트를 바꾸면 `APP_ORIGIN`(서버)·`DODOK_API_ORIGIN`(Vite)·브라우저 주소를 함께 맞춘다 — wire 는 핸드셰이크 `Origin` 이 `APP_ORIGIN` 과 같을 때만 쿠키를 받는다.
+플러그인은 env 가 아니라 Gateway 계정 설정 `channels.dodok.accounts.<id>.bridgeUrl`(오리진 + `/bridge`)로 접속한다(ADR 0002 10절). 서버 쪽 공개 주소는 `DODOK_BRIDGE_URL` 하나다. `BRIDGE_URL` 은 스파이크 러너만 읽는다.
+웹(`apps/web`)은 `.env` 를 읽지 않는다 — 브라우저에 들어가는 설정이 없다. `vite.config.ts` 가 셸 환경으로 받는 것은 셋이다 — dev 서버의 프록시 대상 `DODOK_API_ORIGIN`(기본 `http://127.0.0.1:3000`), 개발 모드 서비스 워커 `VITE_PWA_DEV=1`(기본 끔), 빌드 식별자 `VITE_BUILD_ID`(없거나 비면 빌드 시각 — 오프라인 사본을 버리는 기준. 배포 이미지는 루트 `Dockerfile` 의 web 단계가 웹 빌드 입력의 내용 해시를 넣고, compose 의 `DODOK_WEB_BUILD_ID` 를 넘기면 그 값이 이긴다 — `docs/guides/docker-deploy.md` 「기동」). 서버 포트를 바꾸면 `PUBLIC_URL`(서버)·`DODOK_API_ORIGIN`(Vite)·브라우저 주소를 함께 맞춘다 — wire 는 핸드셰이크 `Origin` 이 `PUBLIC_URL` 과 같을 때만 쿠키를 받는다.
 
-Postgres 전환 시 `DB_PATH` 대신 연결 문자열.
+Postgres 전환 시 `DODOK_DB_PATH` 대신 연결 문자열.
 
 우리가 관리하는 OpenClaw 설정 조각(사용자가 Gateway 호스트에 적용 — 설정 → 연결의 토큰 발급이 `accounts.default` 의 `bridgeUrl`·`token` 조각을 만들어 주고, 나머지는 손으로):
 

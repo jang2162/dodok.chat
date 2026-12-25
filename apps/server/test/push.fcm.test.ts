@@ -345,7 +345,7 @@ describe("loadFcmCredentials", () => {
       ...over,
     });
 
-  it("DATA_DIR/fcm/service-account.json 으로 켜진다", () => {
+  it("DODOK_DATA_DIR/fcm/service-account.json 으로 켜진다", () => {
     const dir = tmp();
     mkdirSync(join(dir, "fcm"));
     writeFileSync(join(dir, "fcm", "service-account.json"), account());

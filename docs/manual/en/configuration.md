@@ -15,9 +15,9 @@ Connections to OpenClaw Gateways and runners are not set here. Add them in the a
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `APP_ORIGIN` | URL | The exact address people open in the browser, for example `https://chat.example.com`. No slash at the end |
+| `PUBLIC_URL` | URL | The exact address people open in the browser, for example `https://chat.example.com`. No slash at the end |
 | `LOCAL_AUTH_TOKEN` | Text, 16 characters or more | The owner's sign-in token. Changing it signs the owner out |
-| `BETTER_AUTH_SECRET` | Text, 32 characters or more | The secret that signs sessions |
+| `AUTH_SECRET` | Text, 32 characters or more | The secret that signs sessions |
 
 ## Network
 
@@ -26,7 +26,7 @@ Connections to OpenClaw Gateways and runners are not set here. Add them in the a
 | `TRUST_PROXY` | IP addresses or CIDR ranges, separated by commas | Empty (trust nobody) | The address of your reverse proxy, for example `172.20.0.2/32`. Set it when the server is behind a proxy. `true` is not accepted |
 | `DODOK_HTTP_PORT` | Number | `3000` | The port on the host. It listens on `127.0.0.1` only |
 | `DODOK_PROXY_NETWORK` | Text | Empty | The Docker network you share with a proxy that runs in a container |
-| `BRIDGE_PUBLIC_URL` | URL | `APP_ORIGIN` with `wss://` and `/bridge` | The address that OpenClaw plugins connect to |
+| `DODOK_BRIDGE_URL` | URL | `PUBLIC_URL` with `wss://` and `/bridge` | The address that OpenClaw plugins connect to |
 
 ## Workspace
 
@@ -41,20 +41,20 @@ Connections to OpenClaw Gateways and runners are not set here. Add them in the a
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `VAPID_SUBJECT` | `mailto:` or `https:` URL | `mailto:dodok@localhost` | A real contact address. Apple devices do not receive notifications with the default |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Text | Created on first start | The key pair. Changing it cancels every device's subscription |
+| `DODOK_VAPID_SUBJECT` | `mailto:` or `https:` URL | `mailto:dodok@localhost` | A real contact address. Apple devices do not receive notifications with the default |
+| `DODOK_VAPID_PUBLIC_KEY`, `DODOK_VAPID_PRIVATE_KEY` | Text | Created on first start | The key pair. Changing it cancels every device's subscription |
 
 ## File storage
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ATTACHMENTS_STORAGE` | `local` or `s3` | `local` | Where attachments are stored. Existing files are not moved when you change it |
+| `STORAGE_DRIVER` | `fs` or `s3` | `fs` | Where attachments are stored. Existing files are not moved when you change it |
 | `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Text | Empty | Required with `s3` |
 | `S3_ENDPOINT` | URL | AWS | The address of another S3-compatible service |
-| `S3_PREFIX` | Text | Empty | A folder name in front of every object |
+| `DODOK_S3_PREFIX` | Text | Empty | A folder name in front of every object |
 | `S3_FORCE_PATH_STYLE` | `true` or `false` | `false` | MinIO usually needs `true` |
 
-Leave `HOST`, `PORT`, `DATA_DIR`, `DB_PATH`, and `ATTACHMENTS_DIR` empty. The container sets its own values for the first three, and the defaults of the other two keep your data in the Docker volume.
+Leave `HOST`, `PORT`, `DODOK_DATA_DIR`, `DODOK_DB_PATH`, and `DODOK_ATTACHMENTS_DIR` empty. The container sets its own values for the first three, and the defaults of the other two keep your data in the Docker volume.
 
 ## Next
 

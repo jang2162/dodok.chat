@@ -21,7 +21,7 @@ const ServiceAccount = z.object({
 });
 
 /**
- * 환경 변수 경로가 파일(`DATA_DIR/fcm/service-account.json`)보다 우선한다. 못 읽거나 깨졌으면 `{ off }` — 네이티브 푸시가
+ * 환경 변수 경로가 파일(`DODOK_DATA_DIR/fcm/service-account.json`)보다 우선한다. 못 읽거나 깨졌으면 `{ off }` — 네이티브 푸시가
  * 없어도 서버는 돌아야 해서 VAPID 와 달리 부팅을 막지 않는다. 사유는 고정 문구라 로그에 그대로 실어도 이메일·키 원문이 새지 않는다
  */
 export function loadFcmCredentials(opts: {

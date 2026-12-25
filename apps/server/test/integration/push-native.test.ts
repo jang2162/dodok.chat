@@ -1,6 +1,6 @@
 /**
  * 네이티브 푸시 통합(네이티브 푸시 계획 태스크 4·5) — 실제 앱 + 가짜 APNs(http2, 포트 0). 밖으로는 아무것도 보내지 않는다.
- * 앱은 환경 변수(APNS_KEY_PATH·APNS_HOST·APNS_CA_PATH …)로 통로를 켠다 — 부팅 배선까지 한 번에 본다.
+ * 앱은 환경 변수(DODOK_APNS_KEY_PATH·DODOK_APNS_HOST·DODOK_APNS_CA_PATH …)로 통로를 켠다 — 부팅 배선까지 한 번에 본다.
  * 사람이 사람을 멘션하면 받는 사람에게 멘션 푸시가 간다. 보내는 쪽은 createUserMessage → 버스 → 트리거 → 디스패처다
  */
 import { generateKeyPairSync } from "node:crypto";
@@ -91,11 +91,11 @@ describe("네이티브 푸시 통합 — APNs", () => {
     logLines.length = 0;
     b = await bootNative(
       {
-        APNS_KEY_PATH: keyPath,
-        APNS_KEY_ID: "KEYID12345",
-        APNS_TEAM_ID: "TEAMID1234",
-        APNS_HOST: fake.host,
-        APNS_CA_PATH: fake.caPath,
+        DODOK_APNS_KEY_PATH: keyPath,
+        DODOK_APNS_KEY_ID: "KEYID12345",
+        DODOK_APNS_TEAM_ID: "TEAMID1234",
+        DODOK_APNS_HOST: fake.host,
+        DODOK_APNS_CA_PATH: fake.caPath,
       },
       pino({ level: "warn" }, { write: (line: string) => void logLines.push(JSON.parse(line)) }),
     );
@@ -260,7 +260,7 @@ describe("네이티브 푸시 부팅 로그", () => {
     const lines: Array<Record<string, unknown>> = [];
     const logger = pino({ level: "info" }, { write: (line: string) => void lines.push(JSON.parse(line)) });
     const dir = mkdtempSync(join(tmpdir(), "dodok-push-boot-"));
-    const app = await bootTestApp({ DATA_DIR: dir, ...env }, { logger });
+    const app = await bootTestApp({ DODOK_DATA_DIR: dir, ...env }, { logger });
     return {
       app,
       lines,
@@ -268,11 +268,10 @@ describe("네이티브 푸시 부팅 로그", () => {
     };
   };
 
-  it("키가 없으면 「apns: off(사유)」 한 줄과 ios 꺼짐, PUSH_RELAY_URL 은 warn 후 무시", async () => {
-    const { app, lines, done } = await bootLogged({ PUSH_RELAY_URL: "https://relay.invalid" });
+  it("키가 없으면 「apns: off(사유)」 한 줄과 ios 꺼짐", async () => {
+    const { app, lines, done } = await bootLogged({});
     try {
       expect(lines.map((l) => l.msg)).toContain("push transport apns: off(no key)");
-      expect(lines.find((l) => String(l.msg).startsWith("PUSH_RELAY_URL"))).toMatchObject({ level: 40 });
       const caps = await app.fastify.inject({
         method: "GET",
         url: "/api/v1/push/capabilities",
@@ -289,7 +288,11 @@ describe("네이티브 푸시 부팅 로그", () => {
     const keyPath = join(dir, "key.p8");
     const garbage = "SECRET-KEY-MATERIAL-ZZZ";
     writeFileSync(keyPath, `-----BEGIN PRIVATE KEY-----\n${garbage}\n-----END PRIVATE KEY-----\n`);
-    const { lines, done } = await bootLogged({ APNS_KEY_PATH: keyPath, APNS_KEY_ID: "K", APNS_TEAM_ID: "T" });
+    const { lines, done } = await bootLogged({
+      DODOK_APNS_KEY_PATH: keyPath,
+      DODOK_APNS_KEY_ID: "K",
+      DODOK_APNS_TEAM_ID: "T",
+    });
     try {
       expect(lines.map((l) => l.msg)).toContain("push transport apns: off(invalid key)");
       expect(JSON.stringify(lines)).not.toContain(garbage);

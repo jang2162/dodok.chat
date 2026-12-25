@@ -547,7 +547,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     const lines: string[] = [];
     // 가짜 러너가 쥔 루트 경로 — 실제 러너처럼 답 글·도구 인자에는 작업 디렉터리 상대 경로만 싣는다
     const { coder, log, channel, issued } = await start({
-      env: { DB_PATH: dbPath },
+      env: { DODOK_DB_PATH: dbPath },
       logLines: lines,
       script: (run) => {
         expect(run.start.agent.project).toEqual({ rootId: "src", relPath: "dodok" });

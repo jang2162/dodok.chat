@@ -115,7 +115,7 @@ export type HandlerContext = {
   now(): Date;
   /** 「이 러너 설정 제어」(러너 봇 2부 스펙 T8) — 러너 REST 와 같은 문맥. 없으면(러너 어댑터 없는 시험 앱) ADAPTER_UNAVAILABLE */
   runner?: RunnerOpsContext;
-  /** 웹 오리진(APP_ORIGIN) — 런의 트리거 글이 링크한 대화를 찾는다(read_messages, conversationReaderOf). 없으면 넓히지 않는다 */
+  /** 웹 오리진(PUBLIC_URL) — 런의 트리거 글이 링크한 대화를 찾는다(read_messages, conversationReaderOf). 없으면 넓히지 않는다 */
   appOrigin?: string;
   /** 서브세션 도구(open_subsessions·close_subsession). 없으면(서브세션 서비스 없는 시험) ADAPTER_UNAVAILABLE */
   subsessions?: Pick<SubsessionService, "openByAgent" | "reserveCloseByRun">;

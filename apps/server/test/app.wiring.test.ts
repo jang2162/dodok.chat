@@ -99,10 +99,10 @@ async function startRun(app: App, channelId: string, agentId: string, threadRoot
 describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
   it("첫 부팅에서 끝나지 않은 런을 두 번째 부팅의 recoverOnBoot 가 SERVER_RESTART 로 닫고, 그 뒤에 adapter.connect() 를 부른다", async () => {
     const base = tempDir();
-    const DB_PATH = join(base, "dodok.sqlite");
+    const DODOK_DB_PATH = join(base, "dodok.sqlite");
     try {
       const firstAdapter = new FakeAdapter();
-      const first = await bootTestApp({ DB_PATH }, { adapters: [firstAdapter] });
+      const first = await bootTestApp({ DODOK_DB_PATH }, { adapters: [firstAdapter] });
       const { agentId, channelId } = seedAgentChannel(first, "restart");
       const run = await startRun(first, channelId, agentId);
       await vi.waitFor(() => expect(firstAdapter.calls.send).toHaveLength(1));
@@ -114,13 +114,13 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       let statusAtConnect: string | undefined;
       vi.spyOn(secondAdapter, "connect").mockImplementation(async () => {
         // createApp 이 끝나기 전이라 app.db 가 없다 — 같은 파일을 따로 열어 본다
-        const peek = new Database(DB_PATH, { readonly: true });
+        const peek = new Database(DODOK_DB_PATH, { readonly: true });
         statusAtConnect = (
           peek.prepare("select status from runs where id = ?").get(run.id) as { status: string }
         ).status;
         peek.close();
       });
-      const second = await bootTestApp({ DB_PATH }, { adapters: [secondAdapter] });
+      const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [secondAdapter] });
       try {
         expect(secondAdapter.connect).toHaveBeenCalledTimes(1);
         expect(statusAtConnect).toBe("error");
@@ -148,9 +148,9 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
 
   it("delegations recover on boot after runs are closed — one wake per open delegation", async () => {
     const base = tempDir();
-    const DB_PATH = join(base, "dodok.sqlite");
+    const DODOK_DB_PATH = join(base, "dodok.sqlite");
     try {
-      const first = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()] });
+      const first = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()] });
       const { agentId: devId, channelId } = seedAgentChannel(first, "gather");
       // 둘째 위임은 다른 채널에 — 첫 대화의 런 종료 재평가가 건드리지 않게
       const { channelId: otherChannelId } = seedAgentChannel(first, "gather-2", devId);
@@ -212,7 +212,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       const settled = delegation(otherChannelId, "done");
       await first.close();
 
-      const second = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()] });
+      const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()] });
       try {
         await vi.waitFor(() => {
           expect(getDelegation(second.db, open)?.wakeRunId).toEqual(expect.any(String));
@@ -238,10 +238,10 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
 
   it("[Review Focus 1] 자동화 틱은 부팅 때 recoverOnBoot·adapter.connect 뒤에 한 번 돈다 — 재부팅을 연달아 해도 한 번만 게시, 그 멘션 런은 살아 있다", async () => {
     const base = tempDir();
-    const DB_PATH = join(base, "dodok.sqlite");
+    const DODOK_DB_PATH = join(base, "dodok.sqlite");
     const hourly = { automationTickMs: 3_600_000 };
     try {
-      const first = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
+      const first = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
       const { channelId } = seedAgentChannel(first, "auto-boot");
       const now = new Date();
       const automation = insertAutomation(first.db, {
@@ -268,7 +268,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       const secondAdapter = new FakeAdapter();
       let postedAtConnect: number | undefined;
       vi.spyOn(secondAdapter, "connect").mockImplementation(async () => {
-        const peek = new Database(DB_PATH, { readonly: true });
+        const peek = new Database(DODOK_DB_PATH, { readonly: true });
         postedAtConnect = (
           peek.prepare("select count(*) as n from messages where author_type = 'automation'").get() as {
             n: number;
@@ -276,7 +276,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         ).n;
         peek.close();
       });
-      const second = await bootTestApp({ DB_PATH }, { adapters: [secondAdapter], ...hourly });
+      const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [secondAdapter], ...hourly });
       let runId: string | undefined;
       try {
         expect(postedAtConnect).toBe(0);
@@ -292,9 +292,9 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         await second.close();
       }
 
-      const third = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
+      const third = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
       await third.close(); // 닫기는 진행 중인 틱을 기다린다
-      const reopened = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
+      const reopened = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
       try {
         expect(posted(reopened)).toHaveLength(1);
         expect(getAutomation(reopened.db, reopened.workspaceId, automation.id)).toMatchObject({
@@ -722,7 +722,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
     const base = tempDir();
     const { logger } = captureLogger();
     const app = await createApp(
-      loadConfig({ ...testEnv, DATA_DIR: base, ATTACHMENTS_DIR: join(base, "attachments") }),
+      loadConfig({ ...testEnv, DODOK_DATA_DIR: base, DODOK_ATTACHMENTS_DIR: join(base, "attachments") }),
       { logger, latestRunner: createLatestRunnerVersion({ fixed: null }) },
     );
     try {
@@ -740,7 +740,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
       });
       expect(added.statusCode).toBe(201);
       const gatewayId = (added.json() as { id: string }).id;
-      // 디바이스 아이덴티티는 Gateway 마다 DATA_DIR/gateways/<Gateway id>/(멀티 Gateway 스펙 「디바이스 아이덴티티」 절)
+      // 디바이스 아이덴티티는 Gateway 마다 DODOK_DATA_DIR/gateways/<Gateway id>/(멀티 Gateway 스펙 「디바이스 아이덴티티」 절)
       const deviceIdentityPath = join(base, "gateways", gatewayId, "device.json");
       const issued = await app.fastify.inject({
         method: "POST",
@@ -750,7 +750,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
       });
       const bridgeToken = (issued.json() as { token: string }).token;
       expect(["down", "reconnecting"]).toContain(soleGateway(openclawOf(app)).gateway);
-      // 부팅 뒤 connect() 가 접속 루프를 돌렸다 — DATA_DIR(임시 디렉터리) 아래 디바이스 아이덴티티를 쓰고, 거부되면 reconnecting
+      // 부팅 뒤 connect() 가 접속 루프를 돌렸다 — DODOK_DATA_DIR(임시 디렉터리) 아래 디바이스 아이덴티티를 쓰고, 거부되면 reconnecting
       await vi.waitFor(() => expect(existsSync(deviceIdentityPath)).toBe(true));
       await vi.waitFor(() => expect(soleGateway(openclawOf(app)).gateway).toBe("reconnecting"), {
         timeout: 3_000,

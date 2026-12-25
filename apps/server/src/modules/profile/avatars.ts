@@ -10,7 +10,7 @@ import { apiError } from "../../http/errors";
 import { sniff } from "../attachments/sniff";
 import { createBlobLocks } from "../attachments/store";
 
-// 아바타 파일(프로필 스펙 2장·3.6) — `<DATA_DIR>/avatars/<sha256>.<ext>`. 첨부 저장소와 따로 둔다: 첨부 청소는 「어느 첨부 행도 안
+// 아바타 파일(프로필 스펙 2장·3.6) — `<DODOK_DATA_DIR>/avatars/<sha256>.<ext>`. 첨부 저장소와 따로 둔다: 첨부 청소는 「어느 첨부 행도 안
 // 가리키는 블롭」을 지우므로 같은 디렉터리면 아바타가 지워진다. 같은 내용이면 한 파일이고, users·agents 어느 행도 안 가리키게 되면 지운다
 
 export type AvatarExt = "png" | "jpeg" | "webp";

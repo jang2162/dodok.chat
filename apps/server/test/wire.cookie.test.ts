@@ -7,12 +7,12 @@ import { bootTestApp, login } from "./helpers/app";
 const ORIGIN = "http://localhost:5173";
 
 describe("cookieSessionToken", () => {
-  it("Origin 이 APP_ORIGIN 과 같으면 dodok.session 값을 꺼낸다(URL 인코딩 풀기)", () => {
+  it("Origin 이 PUBLIC_URL 과 같으면 dodok.session 값을 꺼낸다(URL 인코딩 풀기)", () => {
     expect(cookieSessionToken({ origin: ORIGIN, cookie: "a=1; dodok.session=tok%2Eabc; b=2" }, ORIGIN)).toBe(
       "tok.abc",
     );
   });
-  it("APP_ORIGIN 끝의 / 는 무시한다", () => {
+  it("PUBLIC_URL 끝의 / 는 무시한다", () => {
     expect(cookieSessionToken({ origin: ORIGIN, cookie: "dodok.session=t" }, `${ORIGIN}/`)).toBe("t");
   });
   it("Origin 이 다르거나 없으면 쿠키를 읽지 않는다(CSWSH)", () => {

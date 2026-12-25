@@ -236,11 +236,11 @@ proxy_checks() {
   local local_token
   local_token="$(rand_b64url 40)"
   cat >"$tmp/check.env" <<EOF
-APP_ORIGIN=$origin
+PUBLIC_URL=$origin
 LOCAL_AUTH_TOKEN=$local_token
-BETTER_AUTH_SECRET=$(rand_b64url 48)
+AUTH_SECRET=$(rand_b64url 48)
 LOG_LEVEL=info
-VAPID_SUBJECT=mailto:check-deploy@example.com
+DODOK_VAPID_SUBJECT=mailto:check-deploy@example.com
 EOF
   # 문서(docs/guides/docker-deploy.md)의 「컨테이너 프록시」 꼴 그대로 — 바꾸면 함께
   cat >"$tmp/override.yaml" <<EOF
@@ -317,7 +317,7 @@ EOF
 
   app_checks "$container"
 
-  # HTTPS 오리진이면 세션 쿠키에 Secure 가 붙는다(프록시가 X-Forwarded-Proto 를 넘기든 아니든 APP_ORIGIN 으로 정한다)
+  # HTTPS 오리진이면 세션 쿠키에 Secure 가 붙는다(프록시가 X-Forwarded-Proto 를 넘기든 아니든 PUBLIC_URL 으로 정한다)
   code="$(req /api/v1/auth/local -X POST -H 'Content-Type: application/json' --data-binary "{\"token\":\"$local_token\"}")"
   local session
   session="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).sessionToken??"")}catch{}' <"$tmp/b")"

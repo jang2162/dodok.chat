@@ -287,7 +287,7 @@ describe("멀티 Gateway — 연결 둘", () => {
     expect(setupOf("g2")?.bridge.plugin?.tokenId).toBe("t2");
     // Gateway 공유 토큰은 상세에 없다
     expect(JSON.stringify(adapter.gatewaySetupDetails())).not.toMatch(/gw-1|gw-2/);
-    // 디바이스 아이덴티티는 DATA_DIR/gateways/<id>/
+    // 디바이스 아이덴티티는 DODOK_DATA_DIR/gateways/<id>/
     expect(fakeGateway(G1.url).connects[0]).toMatchObject({
       url: G1.url,
       token: "gw-1",

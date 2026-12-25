@@ -21,10 +21,10 @@ const KEYS = {
 describe("부팅이 실패해 되돌릴 때", () => {
   it("진행 중인 푸시 발송을 db 를 닫기 전에 기다린다(정상 종료의 push-drain 과 같다)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-boot-fail-push-"));
-    const DB_PATH = join(dir, "dodok.sqlite");
+    const DODOK_DB_PATH = join(dir, "dodok.sqlite");
     try {
       // 첫 부팅: owner 의 웹 푸시 구독·에이전트·채널을 남긴다
-      const first = await bootTestApp({ DB_PATH });
+      const first = await bootTestApp({ DODOK_DB_PATH });
       const dev = createAgent(first.db, {
         gatewayId: FAKE_GATEWAY_ID,
         workspaceId: first.workspaceId,
@@ -80,7 +80,7 @@ describe("부팅이 실패해 되돌릴 때", () => {
       let finished = false;
       await expect(
         bootTestApp(
-          { DB_PATH },
+          { DODOK_DB_PATH },
           {
             adapters: [new ApprovalThenFail()],
             logger,

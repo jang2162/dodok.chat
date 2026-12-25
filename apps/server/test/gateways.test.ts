@@ -95,7 +95,7 @@ async function bootReal(): Promise<Live> {
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const { logger, lines } = captureLogger();
   const app = await createApp(
-    loadConfig({ ...testEnv, DATA_DIR: dir, ATTACHMENTS_DIR: join(dir, "attachments") }),
+    loadConfig({ ...testEnv, DODOK_DATA_DIR: dir, DODOK_ATTACHMENTS_DIR: join(dir, "attachments") }),
     {
       logger,
       pushSend: noExternalPush,
@@ -491,8 +491,8 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
   it("부팅 때 DB 의 Gateway 를 더한 차례로 모두 넣는다 — 꺼진 것은 enabled: false", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-gateways-boot-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const DB_PATH = join(dir, "db.sqlite");
-    const first = await bootFake({ DB_PATH });
+    const DODOK_DB_PATH = join(dir, "db.sqlite");
+    const first = await bootFake({ DODOK_DB_PATH });
     const t = (n: number) => new Date(Date.UTC(2026, 9, 4, 0, 0, n));
     const bootOwner = { userId: first.app.ownerUserId, role: "owner" } as const;
     const rows = [
@@ -525,7 +525,7 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
       .run();
     await first.app.close();
 
-    const second = await bootFake({ DB_PATH });
+    const second = await bootFake({ DODOK_DB_PATH });
     expect(second.adapter.calls.upsertGateway).toEqual([
       { id: rows[0]?.id, name: "사무실", url: "ws://a:1", token: "ta", enabled: true },
       { id: rows[1]?.id, name: "집", url: "ws://b:1", token: "tb", enabled: true },

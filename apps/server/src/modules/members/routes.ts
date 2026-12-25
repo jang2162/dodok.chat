@@ -49,7 +49,7 @@ export type MemberRouteContext = {
   bus: ServerBus;
   logger: Logger;
   workspaceId: string;
-  /** 링크 url 의 앞부분(`<APP_ORIGIN>/join/<token>`) */
+  /** 링크 url 의 앞부분(`<PUBLIC_URL>/join/<token>`) */
   appOrigin: string;
   secureCookie: boolean;
   limits: Pick<Limits, "inviteIssuePerMin">;

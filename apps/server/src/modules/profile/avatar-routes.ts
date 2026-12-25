@@ -35,7 +35,7 @@ export type AvatarRouteContext = {
   db: Db;
   bus: ServerBus;
   workspaceId: string;
-  /** `<DATA_DIR>/avatars` — 첨부 디렉터리와 따로 */
+  /** `<DODOK_DATA_DIR>/avatars` — 첨부 디렉터리와 따로 */
   dir: string;
   /** 사람마다 분당 업로드 상한(LIMITS.avatarUploadPerMin) */
   perMin: number;

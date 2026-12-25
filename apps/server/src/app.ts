@@ -164,7 +164,7 @@ export type AppDeps = {
   sessionSweepIntervalMs?: number;
   /** 상태 만료 확인 주기(기본 STATUS_EXPIRY_INTERVAL_MS) — 테스트가 낮춘다 */
   statusExpiryIntervalMs?: number;
-  /** 아바타 디렉터리(기본 DATA_DIR/avatars) — 테스트가 앱마다 임시 디렉터리를 준다(부팅 청소가 남의 파일을 지우지 않게) */
+  /** 아바타 디렉터리(기본 DODOK_DATA_DIR/avatars) — 테스트가 앱마다 임시 디렉터리를 준다(부팅 청소가 남의 파일을 지우지 않게) */
   avatarsDir?: string;
   /** 예약 자동화 틱 주기(기본 AUTOMATION_TICK_INTERVAL_MS) — 테스트가 낮추거나 부팅 틱만 보려고 늘린다 */
   automationTickMs?: number;
@@ -200,7 +200,7 @@ export type AppDeps = {
   limits?: Partial<Limits>;
   /** 레이트리밋·브리지 실패 카운터의 시계(ms, 기본 단조 시계 monotonicNow) — 테스트가 창·버킷을 넘긴다. Better Auth·로컬 로그인 상한(@fastify/rate-limit)은 따르지 않는다 */
   limitClock?: () => number;
-  /** DATA_DIR 디스크 측정(기본 fs.statfs) — 테스트가 여유를 흉내 낸다 */
+  /** DODOK_DATA_DIR 디스크 측정(기본 fs.statfs) — 테스트가 여유를 흉내 낸다 */
   statfs?: Parameters<typeof createDiskMonitor>[0]["statfs"];
   /** 끊김 사건 임계(기본 DISCONNECT_EVENT_MS) — 통합 테스트가 실제 시계로 잴 만큼 줄인다 */
   disconnectEventMs?: number;
@@ -226,7 +226,7 @@ export type App = {
   control: ControlService;
   /** 운영 사건 입구(= services.ops) — 프로세스 예외 처리기(main.ts)도 여기로 남긴다 */
   ops: OpsService;
-  /** DATA_DIR 디스크 여유 — 첫 측정은 createApp 이 끝나기 전에 끝난다. error 면 첨부 업로드가 507 */
+  /** DODOK_DATA_DIR 디스크 여유 — 첫 측정은 createApp 이 끝나기 전에 끝난다. error 면 첨부 업로드가 507 */
   disk(): DiskState;
   /** 10분 주기를 기다리지 않고 지금 다시 재고 그 결과를 돌려준다(dev:fake 디스크 흉내) */
   checkDisk(): Promise<DiskState>;
@@ -259,7 +259,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
     const blobStore = deps.blobStore ?? createBlobStore(config);
     await blobStore.check();
-    // DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다 — better-sqlite3 는 디렉터리를 만들지 않는다(리뷰 sc-t1 지적 2)
+    // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다 — better-sqlite3 는 디렉터리를 만들지 않는다(리뷰 sc-t1 지적 2)
     if (config.dbPath !== ":memory:") mkdirSync(dirname(config.dbPath), { recursive: true });
     const db = createDb(config.dbPath, {
       onBackfill: (fixed) => {
@@ -345,7 +345,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     let llmsTxt = "";
     registerWebStatic(fastify, {
       webDir: config.DODOK_WEB_DIR,
-      httpsOrigin: new URL(config.APP_ORIGIN).protocol === "https:",
+      httpsOrigin: new URL(config.PUBLIC_URL).protocol === "https:",
       logger,
       llmsTxt: () => llmsTxt,
     });
@@ -378,7 +378,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       : [
           // Gateway 연결은 아래 bootGateways 가 DB 에서 넣는다 — 0개여도 뜬다(멀티 Gateway 스펙 「.env」 절)
           createOpenClawAdapter({
-            dataDir: config.DATA_DIR,
+            dataDir: config.DODOK_DATA_DIR,
             bridge: {
               io,
               verifyToken: verifyBridgeToken,
@@ -398,9 +398,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
                 call,
               ),
             sessionKeysToRecover: (connectionId) => sessionRecoverTargets(db).get(connectionId) ?? [],
-            ...(config.OPENCLAW_FRAME_DUMP_PATH === undefined
+            ...(config.DODOK_OPENCLAW_FRAME_DUMP_PATH === undefined
               ? {}
-              : { frameDumpPath: config.OPENCLAW_FRAME_DUMP_PATH }),
+              : { frameDumpPath: config.DODOK_OPENCLAW_FRAME_DUMP_PATH }),
             ...(deps.gatewayBackoff === undefined ? {} : { backoff: deps.gatewayBackoff }),
           }),
         ];
@@ -482,7 +482,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       registry,
       workspaceId,
       timeouts: deps.timeouts,
-      appOrigin: config.APP_ORIGIN,
+      appOrigin: config.PUBLIC_URL,
       skillAliases: (agent) => agentCommands.skillAliases(db, agent),
       ...(deps.backgroundResyncMs === undefined ? {} : { backgroundResyncMs: deps.backgroundResyncMs }),
     });
@@ -529,7 +529,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "session-sweep", run: closeSessionSweep });
     // 디스크 여유(운영 보강 스펙 5.4): 지금 한 번, 그 뒤 10분마다. 사건을 남기므로 ops 뒤에 만들고 ops 보다 먼저 닫는다
     const disk = createDiskMonitor({
-      dataDir: config.DATA_DIR,
+      dataDir: config.DODOK_DATA_DIR,
       ops,
       logger,
       ...(deps.statfs === undefined ? {} : { statfs: deps.statfs }),
@@ -537,7 +537,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "disk", run: () => disk.close() });
     await disk.ready;
 
-    const secureCookie = new URL(config.APP_ORIGIN).protocol === "https:";
+    const secureCookie = new URL(config.PUBLIC_URL).protocol === "https:";
     // 로그인·me/password(비밀번호 추측)와 초대 조회·수락·재설정(폭주)은 버킷이 따로다 — 한쪽이 차도 다른 쪽은 된다
     const loginLimit = createIpLimit(fastify, { perMin: limits.localLoginPerMin, ops });
     const invitePublicLimit = createIpLimit(fastify, { perMin: limits.invitePublicPerMin, ops });
@@ -558,7 +558,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       bus,
       logger,
       workspaceId,
-      appOrigin: config.APP_ORIGIN,
+      appOrigin: config.PUBLIC_URL,
       secureCookie,
       limits,
       loginLimit,
@@ -574,7 +574,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     registerSidebarRoutes(fastify, { auth, db, bus, workspaceId });
     registerSessionLayoutRoutes(fastify, { auth, db, bus, workspaceId });
     // 아바타(프로필 스펙 3.6) — 첨부 디렉터리와 따로. 부팅 때 한 번 어느 행도 안 가리키는 파일을 치운다(첨부 청소와 따로)
-    const avatarsDir = deps.avatarsDir ?? join(config.DATA_DIR, "avatars");
+    const avatarsDir = deps.avatarsDir ?? join(config.DODOK_DATA_DIR, "avatars");
     const sweptAvatars = await sweepAvatars(db, avatarsDir);
     if (sweptAvatars > 0) logger.info({ removed: sweptAvatars }, "avatars swept");
     registerAvatarRoutes(fastify, {
@@ -665,9 +665,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       locks: blobLocks,
       diskFull: () => disk.current().level === "error",
     });
-    // 푸시: 키는 환경변수 둘 또는 DATA_DIR/vapid.json(스펙 5.1). 망가진 키 파일은 부팅을 막는다(덮어쓰면 모든 구독이 무효)
+    // 푸시: 키는 환경변수 둘 또는 DODOK_DATA_DIR/vapid.json(스펙 5.1). 망가진 키 파일은 부팅을 막는다(덮어쓰면 모든 구독이 무효)
     const vapid = loadVapidKeys({
-      dataDir: config.DATA_DIR,
+      dataDir: config.DODOK_DATA_DIR,
       publicKey: config.vapid.publicKey,
       privateKey: config.vapid.privateKey,
     });
@@ -677,23 +677,21 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         "VAPID subject is a local placeholder — Apple Push rejects it (403 BadJwtToken)",
       );
     // 통로(네이티브 푸시 스펙 「통로」 장) — 웹 푸시는 VAPID 키가 늘 있으니 늘 켜진다. 네이티브 통로는 자격 증명이 있을 때만
-    if (config.PUSH_RELAY_URL !== undefined)
-      logger.warn("PUSH_RELAY_URL is set but the push relay is not implemented yet — ignored");
     let apns: ReturnType<typeof apnsTransport> | undefined;
     if (deps.pushTransports?.apns === undefined) {
       const credentials = loadApnsCredentials({
-        dataDir: config.DATA_DIR,
-        ...(config.APNS_KEY_PATH === undefined ? {} : { keyPath: config.APNS_KEY_PATH }),
-        ...(config.APNS_KEY_ID === undefined ? {} : { keyId: config.APNS_KEY_ID }),
-        ...(config.APNS_TEAM_ID === undefined ? {} : { teamId: config.APNS_TEAM_ID }),
+        dataDir: config.DODOK_DATA_DIR,
+        ...(config.DODOK_APNS_KEY_PATH === undefined ? {} : { keyPath: config.DODOK_APNS_KEY_PATH }),
+        ...(config.DODOK_APNS_KEY_ID === undefined ? {} : { keyId: config.DODOK_APNS_KEY_ID }),
+        ...(config.DODOK_APNS_TEAM_ID === undefined ? {} : { teamId: config.DODOK_APNS_TEAM_ID }),
       });
       if ("off" in credentials) logger.info(`push transport apns: off(${credentials.off})`);
       else {
         apns = apnsTransport({
           credentials,
           logger,
-          ...(config.APNS_HOST === undefined ? {} : { host: config.APNS_HOST }),
-          ...(config.APNS_CA_PATH === undefined ? {} : { ca: readFileSync(config.APNS_CA_PATH) }),
+          ...(config.DODOK_APNS_HOST === undefined ? {} : { host: config.DODOK_APNS_HOST }),
+          ...(config.DODOK_APNS_CA_PATH === undefined ? {} : { ca: readFileSync(config.DODOK_APNS_CA_PATH) }),
         });
         logger.info("push transport apns: on");
         const opened = apns;
@@ -703,16 +701,16 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     let fcm = deps.pushTransports?.fcm;
     if (fcm === undefined) {
       const credentials = loadFcmCredentials({
-        dataDir: config.DATA_DIR,
-        path: config.FCM_SERVICE_ACCOUNT_PATH,
+        dataDir: config.DODOK_DATA_DIR,
+        path: config.DODOK_FCM_SERVICE_ACCOUNT_PATH,
       });
       if ("off" in credentials) logger.info(`push transport fcm: off(${credentials.off})`);
       else {
         logger.info("push transport fcm: on");
         fcm = fcmTransport({
           credentials,
-          host: config.FCM_HOST,
-          tokenUri: config.FCM_TOKEN_URI,
+          host: config.DODOK_FCM_HOST,
+          tokenUri: config.DODOK_FCM_TOKEN_URI,
           logger,
         });
       }
@@ -834,7 +832,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 파일은 부팅 때 한 번 잰다 — 본문도 그때 한 번(다시 빌드된 파일은 재시작해야 내려 주는 것과 같다)
     llmsTxt = renderLlmsTxt({
       origin: serverUrl,
-      webOrigin: config.APP_ORIGIN,
+      webOrigin: config.PUBLIC_URL,
       bridgeUrl: publicUrl,
       plugin: pluginFile,
     });
@@ -943,7 +941,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       db,
       workspaceId,
       post: automationPost,
-      // 웹훅 URL 은 웹 오리진(APP_ORIGIN)이 아니라 서버 공개 주소로 — 러너 serverUrl 과 같은 값(계획 판정 PA2)
+      // 웹훅 URL 은 웹 오리진(PUBLIC_URL)이 아니라 서버 공개 주소로 — 러너 serverUrl 과 같은 값(계획 판정 PA2)
       publicOrigin: () => serverUrl,
       timeZone: workspaceTimeZone,
     });
@@ -997,7 +995,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       opsStatus: () => buildOpsStatus(opsStatusContext),
       // 「이 러너 설정 제어」 도구(러너 봇 2부 스펙 T8) — 러너 REST 와 같은 함수·같은 대기열
       runner: runnerOps,
-      appOrigin: config.APP_ORIGIN,
+      appOrigin: config.PUBLIC_URL,
       // 서브세션 도구(open_subsessions·close_subsession) — 채널 안 에이전트 런만
       subsessions: services.subsessions,
       ...(deps.controlConfirmTtlMs === undefined ? {} : { confirmTtlMs: deps.controlConfirmTtlMs }),
@@ -1088,7 +1086,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       runs: services.runs,
       runners: runnerAdapter ?? null,
       registry,
-      appOrigin: config.APP_ORIGIN,
+      appOrigin: config.PUBLIC_URL,
       presence,
       presenceSnapshot: () => hub.snapshot(),
       limits,

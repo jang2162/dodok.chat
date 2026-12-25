@@ -34,7 +34,7 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | **서버에 다시 연결하는 중…** (Reconnecting) | The browser lost the server | Wait. It reconnects by itself |
-| **실시간 연결이 거부되었습니다** (Live connection refused) | The address in the browser differs from the server's `APP_ORIGIN` | Open the exact address your admin gave you |
+| **실시간 연결이 거부되었습니다** (Live connection refused) | The address in the browser differs from the server's `PUBLIC_URL` | Open the exact address your admin gave you |
 | **서버가 새 버전입니다.** (The server has a new version) | The server was updated | Select **새로고침** (Refresh) |
 | **잠시 뒤 다시 시도하세요(1분 5회)** (Try again later) | More than five sign-in attempts in a minute | Wait one minute |
 | **초대가 만료됐거나 이미 쓰였습니다** (The invite expired or was used) | The link was used, expired, or revoked | Ask for a new link |
@@ -45,7 +45,7 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | **브라우저 설정에서 알림을 허용해 주세요** (Allow notifications in the browser settings) | Notifications were blocked for this site | Allow them in the browser's site settings, then reload the page |
-| Nothing arrives on an iPhone or iPad | dodok is not on the Home Screen, or the server uses the default `VAPID_SUBJECT` | [Install the app](how-to/get-notifications.md#install-the-app). Then ask the server's operator to check `VAPID_SUBJECT` |
+| Nothing arrives on an iPhone or iPad | dodok is not on the Home Screen, or the server uses the default `DODOK_VAPID_SUBJECT` | [Install the app](how-to/get-notifications.md#install-the-app). Then ask the server's operator to check `DODOK_VAPID_SUBJECT` |
 
 ## Next
 

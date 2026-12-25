@@ -23,7 +23,7 @@ vi.mock("../src/runtime", () => ({
 }));
 vi.mock("../src/config", () => ({
   loadConfig: () => ({
-    DATA_DIR: "/nowhere",
+    DODOK_DATA_DIR: "/nowhere",
     dbPath: "/nowhere/db",
     attachmentsDir: "/nowhere/a",
     HOST: "127.0.0.1",
@@ -58,7 +58,7 @@ describe("main 진입점 — S3 모드 부팅 확인(S3 스펙 S3)", () => {
     }));
     vi.doMock("../src/config", () => ({
       loadConfig: () => ({
-        DATA_DIR: "/nowhere",
+        DODOK_DATA_DIR: "/nowhere",
         dbPath: "/nowhere/db",
         attachmentsDir: "/nowhere/a",
         attachmentsStorage: "s3",
@@ -103,7 +103,7 @@ describe("main 진입점 — S3 모드 부팅 확인(S3 스펙 S3)", () => {
       dataDirErrorMessage: () => "",
     }));
     vi.doMock("../src/config", () => ({
-      loadConfig: () => ({ DATA_DIR: "/nowhere", dbPath: "/nowhere/db", attachmentsDir: "/nowhere/a" }),
+      loadConfig: () => ({ DODOK_DATA_DIR: "/nowhere", dbPath: "/nowhere/db", attachmentsDir: "/nowhere/a" }),
     }));
     vi.doMock("../src/app", () => ({
       createApp: async () => {

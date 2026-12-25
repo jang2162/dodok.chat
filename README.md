@@ -48,13 +48,13 @@ Requirements: a Linux or macOS host with Git, OpenSSL, and Docker with Compose v
 2. Create the two secrets. They are written to `.env` and not shown.
 
    ```bash
-   for key in LOCAL_AUTH_TOKEN BETTER_AUTH_SECRET; do
+   for key in LOCAL_AUTH_TOKEN AUTH_SECRET; do
      sed -i.bak "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env
    done
    rm .env.bak
    ```
 
-3. Open `.env` and set `APP_ORIGIN` to the address you will open in the browser. Use `https://<YOUR_DOMAIN>`, or `http://localhost:3000` to try it on one computer.
+3. Open `.env` and set `PUBLIC_URL` to the address you will open in the browser. Use `https://<YOUR_DOMAIN>`, or `http://localhost:3000` to try it on one computer.
 
 4. Build and start the server.
 

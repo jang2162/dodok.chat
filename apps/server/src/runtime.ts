@@ -19,7 +19,7 @@ export function migrationsFolder(env: NodeJS.ProcessEnv = process.env): string {
 export type UnwritablePath = { path: string; code: string };
 
 /**
- * 부팅 전에 데이터 자리에 쓸 수 있는지 — 못 쓰는 첫 경로, 다 되면 null. 없는 DATA_DIR 은 만든다.
+ * 부팅 전에 데이터 자리에 쓸 수 있는지 — 못 쓰는 첫 경로, 다 되면 null. 없는 DODOK_DATA_DIR 은 만든다.
  * 까닭: 비루트 컨테이너(node, 1000)에 root 소유 볼륨(옛 root 이미지가 파일을 만든 것)이 붙으면 better-sqlite3 가
  * 「unable to open database file」과 여러 줄 스택으로 죽어 권한 문제로 안 읽힌다(스펙 5장 「볼륨 권한」).
  * 빈 볼륨은 Docker 가 첫 마운트 때 이미지의 /data 소유자를 입혀 이 경우가 안 생긴다 — 파일이 이미 든 볼륨에서만 난다
@@ -54,7 +54,7 @@ export function unwritableDataPath(paths: {
 
 export function dataDirErrorMessage(u: UnwritablePath): string {
   return (
-    `설정 오류: DATA_DIR 에 쓸 수 없다: ${u.path} (${u.code}) — 컨테이너면 볼륨 소유자를 1000:1000 으로: ` +
+    `설정 오류: DODOK_DATA_DIR 에 쓸 수 없다: ${u.path} (${u.code}) — 컨테이너면 볼륨 소유자를 1000:1000 으로: ` +
     "docker compose run --rm -u 0 app chown -R 1000:1000 /data"
   );
 }

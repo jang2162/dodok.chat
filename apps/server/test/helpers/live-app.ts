@@ -48,7 +48,7 @@ export type LiveApp = {
   plugin: FakePlugin;
   /** owner 로그인 세션 */
   auth: Awaited<ReturnType<typeof login>>;
-  /** 디바이스 아이덴티티·DATA_DIR·첨부(dir/attachments) 임시 디렉터리 — close() 가 지운다 */
+  /** 디바이스 아이덴티티·DODOK_DATA_DIR·첨부(dir/attachments) 임시 디렉터리 — close() 가 지운다 */
   dir: string;
   /** 앱 → 가짜 플러그인 → 가짜 Gateway 순으로 닫고 임시 디렉터리를 지운다. 두 번 불러도 같은 프로미스 */
   close(): Promise<void>;
@@ -57,7 +57,7 @@ export type LiveApp = {
 export type LiveAppOptions = FakeGatewayOptions & {
   /** 어댑터는 항상 실제 OpenClawAdapter 다 */
   deps?: Omit<AppDeps, "adapter">;
-  /** loadConfig env 덮어쓰기(마지막에 펼친다) — 예: 파일 DB 로 재부팅을 잴 때 `{ DB_PATH }` */
+  /** loadConfig env 덮어쓰기(마지막에 펼친다) — 예: 파일 DB 로 재부팅을 잴 때 `{ DODOK_DB_PATH }` */
   env?: Record<string, string>;
   /** 오케스트레이터 상한을 실제 시계로 잴 만큼 줄인다 — `deps.timeouts` 위에 덮는다 */
   timeouts?: Partial<RunTimeouts>;
@@ -80,7 +80,7 @@ const CONNECT_TIMEOUT_MS = 5_000;
  * connected → owner 로그인. `extraGateways` 가 있으면 Gateway·플러그인 짝마다 같은 일을 한다.
  * 도중에 실패하면 만든 것을 닫고 던진다.
  * 첨부 블롭은 앱마다 따로인 join(live.dir, "attachments") 에 쌓이고 close() 가 지운다(blobPath(그 경로, sha) 로 디스크를 본다).
- * 재부팅 뒤에도 블롭이 남아야 하면 두 부팅에 같은 env.ATTACHMENTS_DIR(과 파일 DB_PATH)을 주고 스스로 지운다 — 동시에 띄우지 않는다.
+ * 재부팅 뒤에도 블롭이 남아야 하면 두 부팅에 같은 env.DODOK_ATTACHMENTS_DIR(과 파일 DODOK_DB_PATH)을 주고 스스로 지운다 — 동시에 띄우지 않는다.
  */
 export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
   const dir = mkdtempSync(join(tmpdir(), "dodok-live-"));
@@ -122,10 +122,10 @@ export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
     app = await createApp(
       loadConfig({
         ...testEnv,
-        DATA_DIR: dir,
-        DB_PATH: ":memory:",
+        DODOK_DATA_DIR: dir,
+        DODOK_DB_PATH: ":memory:",
         // 앱마다 따로(testEnv 주석) — dir 아래라 close() 가 함께 지운다
-        ATTACHMENTS_DIR: join(dir, "attachments"),
+        DODOK_ATTACHMENTS_DIR: join(dir, "attachments"),
         ...opts.env,
       }),
       {

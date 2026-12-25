@@ -115,7 +115,7 @@ describe("운영 사건 통합 — 부팅 정리", () => {
         .run();
       db.$client.close();
 
-      const booted = await bootTestApp({ DB_PATH: dbPath }, { pluginDirs: [] });
+      const booted = await bootTestApp({ DODOK_DB_PATH: dbPath }, { pluginDirs: [] });
       try {
         expect(booted.workspaceId).toBe(workspaceId);
         expect(

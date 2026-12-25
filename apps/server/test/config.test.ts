@@ -1,11 +1,20 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config";
+import { configCheck, configSchema, loadConfig } from "../src/config";
+import { RENAMED_ENV } from "../src/config-names";
+import { CONFIG_DOCS, configDocs } from "../scripts/gen-config-docs";
 import { testEnv } from "./helpers/env";
 
 describe("loadConfig", () => {
-  it("기본값 — DB 는 DATA_DIR/dodok.sqlite, 포트 3000", () => {
-    // DB_PATH·PORT 를 비워 기본값 경로를 본다
-    const c = loadConfig({ ...testEnv, DATA_DIR: "./tmp-data", DB_PATH: undefined, PORT: undefined });
+  it("기본값 — DB 는 DODOK_DATA_DIR/dodok.sqlite, 포트 3000", () => {
+    // DODOK_DB_PATH·PORT 를 비워 기본값 경로를 본다
+    const c = loadConfig({
+      ...testEnv,
+      DODOK_DATA_DIR: "./tmp-data",
+      DODOK_DB_PATH: undefined,
+      PORT: undefined,
+    });
     expect(c.dbPath).toBe("tmp-data/dodok.sqlite");
     expect(c.PORT).toBe(3000);
   });
@@ -26,27 +35,31 @@ describe("loadConfig", () => {
     expect(c).not.toHaveProperty("deviceIdentityPath");
   });
   it(".env 의 빈 값(KEY=)은 설정하지 않은 것으로 보고 기본값을 쓴다", () => {
-    const c = loadConfig({ ...testEnv, PORT: "", DB_PATH: "", HOST: "", BRIDGE_PUBLIC_URL: "" });
+    const c = loadConfig({ ...testEnv, PORT: "", DODOK_DB_PATH: "", HOST: "", DODOK_BRIDGE_URL: "" });
     expect(c.PORT).toBe(3000);
     expect(c.HOST).toBe("127.0.0.1");
     expect(c.dbPath).toBe("test-data-unused/dodok.sqlite");
-    expect(c.BRIDGE_PUBLIC_URL).toBeUndefined();
+    expect(c.DODOK_BRIDGE_URL).toBeUndefined();
   });
-  it("OPENCLAW_FRAME_DUMP_PATH 는 선택 — 없거나 빈 값이면 undefined, 있으면 그대로", () => {
-    expect(loadConfig(testEnv).OPENCLAW_FRAME_DUMP_PATH).toBeUndefined();
-    expect(loadConfig({ ...testEnv, OPENCLAW_FRAME_DUMP_PATH: "" }).OPENCLAW_FRAME_DUMP_PATH).toBeUndefined();
+  it("DODOK_OPENCLAW_FRAME_DUMP_PATH 는 선택 — 없거나 빈 값이면 undefined, 있으면 그대로", () => {
+    expect(loadConfig(testEnv).DODOK_OPENCLAW_FRAME_DUMP_PATH).toBeUndefined();
     expect(
-      loadConfig({ ...testEnv, OPENCLAW_FRAME_DUMP_PATH: "data/frames.jsonl" }).OPENCLAW_FRAME_DUMP_PATH,
+      loadConfig({ ...testEnv, DODOK_OPENCLAW_FRAME_DUMP_PATH: "" }).DODOK_OPENCLAW_FRAME_DUMP_PATH,
+    ).toBeUndefined();
+    expect(
+      loadConfig({ ...testEnv, DODOK_OPENCLAW_FRAME_DUMP_PATH: "data/frames.jsonl" })
+        .DODOK_OPENCLAW_FRAME_DUMP_PATH,
     ).toBe("data/frames.jsonl");
   });
-  it("ATTACHMENTS_DIR 이 없거나 빈 값이면 DATA_DIR/attachments, 있으면 그대로", () => {
+  it("DODOK_ATTACHMENTS_DIR 이 없거나 빈 값이면 DODOK_DATA_DIR/attachments, 있으면 그대로", () => {
     expect(
-      loadConfig({ ...testEnv, ATTACHMENTS_DIR: undefined, DATA_DIR: "./tmp-data" }).attachmentsDir,
+      loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: undefined, DODOK_DATA_DIR: "./tmp-data" })
+        .attachmentsDir,
     ).toBe("tmp-data/attachments");
-    expect(loadConfig({ ...testEnv, ATTACHMENTS_DIR: "", DATA_DIR: "./tmp-data" }).attachmentsDir).toBe(
-      "tmp-data/attachments",
-    );
-    expect(loadConfig({ ...testEnv, ATTACHMENTS_DIR: "/srv/blobs" }).attachmentsDir).toBe("/srv/blobs");
+    expect(
+      loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "", DODOK_DATA_DIR: "./tmp-data" }).attachmentsDir,
+    ).toBe("tmp-data/attachments");
+    expect(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "/srv/blobs" }).attachmentsDir).toBe("/srv/blobs");
   });
   it("LOCAL_AUTH_TOKEN 이 16자 미만이면 실패한다", () => {
     expect(() => loadConfig({ ...testEnv, LOCAL_AUTH_TOKEN: "short" })).toThrow(/LOCAL_AUTH_TOKEN/);
@@ -64,17 +77,17 @@ describe("loadConfig", () => {
   describe("첨부 저장소(S3 스펙 S1·S2)", () => {
     const s3Env = {
       ...testEnv,
-      ATTACHMENTS_STORAGE: "s3",
+      STORAGE_DRIVER: "s3",
       S3_REGION: "ap-northeast-2",
       S3_BUCKET: "dodok-files",
       S3_ACCESS_KEY_ID: "AKIAEXAMPLEKEYID",
       S3_SECRET_ACCESS_KEY: "very-secret-value-123",
     };
-    it("기본은 local — S3 설정이 없다", () => {
+    it("기본은 fs — S3 설정이 없다", () => {
       const c = loadConfig(testEnv);
-      expect(c.attachmentsStorage).toBe("local");
+      expect(c.attachmentsStorage).toBe("fs");
       expect(c.s3).toBeUndefined();
-      expect(loadConfig({ ...testEnv, ATTACHMENTS_STORAGE: "" }).attachmentsStorage).toBe("local");
+      expect(loadConfig({ ...testEnv, STORAGE_DRIVER: "" }).attachmentsStorage).toBe("fs");
     });
     it("s3 모드 — 값을 읽고 PREFIX 기본 빈 값, FORCE_PATH_STYLE 기본 false, ENDPOINT 선택", () => {
       const c = loadConfig(s3Env);
@@ -90,7 +103,7 @@ describe("loadConfig", () => {
       const minio = loadConfig({
         ...s3Env,
         S3_ENDPOINT: "http://127.0.0.1:9000",
-        S3_PREFIX: "dodok/",
+        DODOK_S3_PREFIX: "dodok/",
         S3_FORCE_PATH_STYLE: "true",
       });
       expect(minio.s3).toMatchObject({
@@ -104,8 +117,8 @@ describe("loadConfig", () => {
       ["/dodok/", "dodok/"],
       ["//a/b//", "a/b/"],
       ["/", ""],
-    ])("S3_PREFIX %j → %j — 앞 / 는 떼고 끝은 / 하나", (raw, want) => {
-      expect(loadConfig({ ...s3Env, S3_PREFIX: raw }).s3?.prefix).toBe(want);
+    ])("DODOK_S3_PREFIX %j → %j — 앞 / 는 떼고 끝은 / 하나", (raw, want) => {
+      expect(loadConfig({ ...s3Env, DODOK_S3_PREFIX: raw }).s3?.prefix).toBe(want);
     });
     it("S3_FORCE_PATH_STYLE 는 true|false 만", () => {
       expect(() => loadConfig({ ...s3Env, S3_FORCE_PATH_STYLE: "yes" })).toThrow(/S3_FORCE_PATH_STYLE/);
@@ -124,8 +137,105 @@ describe("loadConfig", () => {
         expect(message).not.toContain("AKIAEXAMPLEKEYID");
       },
     );
-    it("local 모드면 S3 값이 비어도 된다", () => {
-      expect(() => loadConfig({ ...testEnv, ATTACHMENTS_STORAGE: "local" })).not.toThrow();
+    it("fs 모드면 S3 값이 비어도 된다", () => {
+      expect(() => loadConfig({ ...testEnv, STORAGE_DRIVER: "fs" })).not.toThrow();
     });
+  });
+
+  describe("옛 이름", () => {
+    const failure = (env: Record<string, string | undefined>): string => {
+      try {
+        loadConfig(env);
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return "";
+    };
+    it.each(Object.entries(RENAMED_ENV))("%s 에 값이 남아 있으면 %s 를 알리고 멈춘다", (old, name) => {
+      const message = failure({ ...testEnv, [old]: "old-value-must-not-leak" });
+      expect(message).toContain(old);
+      expect(message).toContain(name);
+      expect(message).not.toContain("old-value-must-not-leak");
+      expect(configSchema.shape).toHaveProperty(name);
+      expect(configSchema.shape).not.toHaveProperty(old);
+    });
+    it("여럿이면 한 번에 모두 — 새 이름이 없다는 말은 섞지 않는다", () => {
+      const message = failure({ APP_ORIGIN: "https://a.example", BETTER_AUTH_SECRET: "s".repeat(32) });
+      expect(message.split("\n").slice(1)).toEqual([
+        "  - APP_ORIGIN: PUBLIC_URL(으)로 바뀌었습니다. 이름을 바꾸세요",
+        "  - BETTER_AUTH_SECRET: AUTH_SECRET(으)로 바뀌었습니다. 이름을 바꾸세요",
+      ]);
+    });
+    it("새 이름과 함께 있어도 멈춘다", () => {
+      expect(failure({ ...testEnv, APP_ORIGIN: "http://localhost:5173" })).toContain("APP_ORIGIN");
+    });
+    it("빈 줄(APNS_KEY_ID=)은 지나간다", () => {
+      const blank = Object.fromEntries(Object.keys(RENAMED_ENV).map((old) => [old, ""]));
+      expect(failure({ ...testEnv, ...blank })).toBe("");
+    });
+    it("ATTACHMENTS_STORAGE=local 은 값도 바뀐 것을 알린다", () => {
+      expect(failure({ ...testEnv, ATTACHMENTS_STORAGE: "local" })).toContain("local → fs");
+    });
+    it("배포 문서의 표가 코드와 같다", () => {
+      const guide = readFileSync(
+        resolve(import.meta.dirname, "../../../docs/guides/docker-deploy.md"),
+        "utf8",
+      );
+      const section = guide.split("### 0.2.0 에서 바꿀 이름")[1]?.split("\n## ")[0] ?? "";
+      const rows = [...section.matchAll(/^\| `([A-Z0-9_]+)` \| `([A-Z0-9_]+)` \|/gm)].map((m) => [
+        m[1],
+        m[2],
+      ]);
+      expect(Object.fromEntries(rows)).toEqual(RENAMED_ENV);
+    });
+  });
+
+  it("틀린 값 여럿을 한 번에 알리고 비밀은 싣지 않는다", () => {
+    const { text, exitCode } = configCheck({ ...testEnv, LOCAL_AUTH_TOKEN: "short-secret", PORT: "abc" });
+    expect(exitCode).toBe(1);
+    expect(text).toContain("LOCAL_AUTH_TOKEN");
+    expect(text).toContain("PORT");
+    expect(text).not.toContain("short-secret");
+  });
+  it("config check 는 비밀을 가린 최종 값을 보인다", () => {
+    const { text, exitCode } = configCheck({ ...testEnv, AUTH_SECRET: "q".repeat(40) });
+    expect(exitCode).toBe(0);
+    expect(text).toContain("PUBLIC_URL=http://localhost:5173");
+    expect(text).toContain("AUTH_SECRET=****");
+    expect(text).not.toContain("q".repeat(40));
+  });
+  it("PUBLIC_URL — 끝의 / 는 떼고 경로가 붙으면 거절한다", () => {
+    expect(loadConfig({ ...testEnv, PUBLIC_URL: "https://dodok.example.com/" }).PUBLIC_URL).toBe(
+      "https://dodok.example.com",
+    );
+    expect(() => loadConfig({ ...testEnv, PUBLIC_URL: "https://example.com/chat" })).toThrow(/PUBLIC_URL/);
+  });
+  it("비밀은 _FILE 로도 받는다", () => {
+    const file = resolve(import.meta.dirname, "helpers/env.ts");
+    const c = loadConfig({ ...testEnv, AUTH_SECRET: undefined, AUTH_SECRET_FILE: file });
+    expect(c.AUTH_SECRET).toBe(readFileSync(file, "utf8").replace(/\n$/, ""));
+  });
+  it("cloud 로는 뜨지 않는다", () => {
+    expect(() => loadConfig({ ...testEnv, DEPLOYMENT_MODE: "cloud" })).toThrow(/DEPLOYMENT_MODE/);
+  });
+  it("compose 만 읽는 이름은 경고하지 않고, 틀린 이름과 쓰지 않는 이름은 경고한다", () => {
+    const warnings: string[] = [];
+    const warn = (m: string) => void warnings.push(m);
+    loadConfig({ ...testEnv, DODOK_HTTP_PORT: "3100", DODOK_PROXY_NETWORK: "proxy" }, warn);
+    expect(warnings).toEqual([]);
+    loadConfig({ ...testEnv, DODOK_WORKSPACE_NAM: "x", PUSH_RELAY_URL: "https://relay.example" }, warn);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain("DODOK_WORKSPACE_NAME");
+    expect(warnings[1]).toContain("PUSH_RELAY_URL");
+  });
+  it("compose 가 넘기는 이름을 서버가 모두 안다", () => {
+    const compose = readFileSync(resolve(import.meta.dirname, "../../../compose.yaml"), "utf8");
+    const block = compose.split(/^ {4}environment:\n/m)[1]?.split(/^ {4}\S/m)[0] ?? "";
+    const names = [...block.matchAll(/^ {6}([A-Z0-9_]+):/gm)].map((m) => m[1] as string);
+    expect(names.length).toBeGreaterThan(5);
+    for (const name of names) expect(configSchema.shape, name).toHaveProperty(name);
+  });
+  it("설정 문서가 스키마와 같다 — 다르면 pnpm -F @dodok/server config:docs", () => {
+    expect(readFileSync(CONFIG_DOCS, "utf8")).toBe(configDocs());
   });
 });

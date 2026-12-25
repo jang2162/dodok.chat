@@ -78,7 +78,7 @@ describe("설정 API /api/v1/setup", () => {
     adapter = new FakeAdapter();
     log = captureLogger();
     app = await bootTestApp(
-      { APP_ORIGIN: "https://chat.example.com" },
+      { PUBLIC_URL: "https://chat.example.com" },
       { adapters: [adapter], pluginDirs: [pluginDir], logger: log.logger },
     );
     owner = (await login(app)).headers;
@@ -139,7 +139,7 @@ describe("설정 API /api/v1/setup", () => {
     expect((await call(owner, "DELETE", `/bridge-tokens/${uuid()}`)).statusCode).toBe(404);
   });
 
-  it("GET /status — 계약 모양, publicUrl 은 APP_ORIGIN 에서, 품은 파일 정보(번들 sha)", async () => {
+  it("GET /status — 계약 모양, publicUrl 은 PUBLIC_URL 에서, 품은 파일 정보(번들 sha)", async () => {
     const res = await call(owner, "GET", "/status");
     expect(res.statusCode).toBe(200);
     const status = SetupStatus.parse(res.json());

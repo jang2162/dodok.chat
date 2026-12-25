@@ -9,10 +9,10 @@ pnpm -F @dodok/server dev:fake     # 서버 — 포트 3000
 pnpm -F @dodok/web dev             # 웹 — 포트 5173
 ```
 
-- 브라우저는 **`http://localhost:5173`** 으로 연다. `127.0.0.1` 이면 wire 핸드셰이크 Origin 이 `APP_ORIGIN` 과 달라 거부된다(「실시간 연결이 거부되었습니다 — …」 배너). Vite 기본값은 macOS 에서 `::1` 에만 열려 `127.0.0.1` 은 그 전에 연결 거부다 — 배너를 일부러 보려면 웹을 `--host 127.0.0.1` 로 띄운다.
-- 포트를 바꿔 병행하려면 `PORT`·`APP_ORIGIN`·`DODOK_API_ORIGIN`·`--port` 를 함께 맞춘다.
+- 브라우저는 **`http://localhost:5173`** 으로 연다. `127.0.0.1` 이면 wire 핸드셰이크 Origin 이 `PUBLIC_URL` 과 달라 거부된다(「실시간 연결이 거부되었습니다 — …」 배너). Vite 기본값은 macOS 에서 `::1` 에만 열려 `127.0.0.1` 은 그 전에 연결 거부다 — 배너를 일부러 보려면 웹을 `--host 127.0.0.1` 로 띄운다.
+- 포트를 바꿔 병행하려면 `PORT`·`PUBLIC_URL`·`DODOK_API_ORIGIN`·`--port` 를 함께 맞춘다.
 - owner 는 개발 전용 고정 토큰 `dev-fake-local-token` 으로 들어간다(로그인 화면에서 「owner 로컬 토큰으로 로그인」을 펼쳐 넣는다). member 는 고정 계정 `member@dodok.local` · `dev-fake-member-password`(핸들 `mia`)다.
-- DB 는 `data/dev-fake.sqlite` 다 — 실행한 체크아웃의 `data/` 이고 `DATA_DIR` 을 따르지 않는다. 최상위에서 띄우면 최상위의 파일을 지우고 새로 만든다. 시작마다 새로 만들고, `--keep` 이면 유지한다.
+- DB 는 `data/dev-fake.sqlite` 다 — 실행한 체크아웃의 `data/` 이고 `DODOK_DATA_DIR` 을 따르지 않는다. 최상위에서 띄우면 최상위의 파일을 지우고 새로 만든다. 시작마다 새로 만들고, `--keep` 이면 유지한다.
 - 로그아웃 단추는 「내 계정」(`/settings/account`)에만 있다. 채널·활동 탭을 연 채 로그아웃을 재려면 앱 안 이동(`history.pushState` + `popstate`)으로 그 화면에 가서 누른다. 활동 패널이 열린 채 세션이 끝나는 길은 같은 쿠키로 `POST /api/v1/auth/logout` 을 따로 보내 만든다(401·wire `UNAUTHORIZED` → `onUnauthorized`).
 
 ## 처음부터 있는 것
@@ -80,7 +80,7 @@ pnpm -F @dodok/web dev             # 웹 — 포트 5173
 
 ## 개발 훅
 
-모두 owner 세션과 `application/json` 이 필요하고 **서버(API 오리진)에만** 있다 — 웹 오리진으로 부르면 404 다. 쿠키는 웹 오리진(`APP_ORIGIN`)에서 읽어 `Cookie` 헤더로 싣는다. Playwright 에서 API 오리진으로 거르면 낡은 `dodok.session` 이 잡혀 401 이다.
+모두 owner 세션과 `application/json` 이 필요하고 **서버(API 오리진)에만** 있다 — 웹 오리진으로 부르면 404 다. 쿠키는 웹 오리진(`PUBLIC_URL`)에서 읽어 `Cookie` 헤더로 싣는다. Playwright 에서 API 오리진으로 거르면 낡은 `dodok.session` 이 잡혀 401 이다.
 
 | 훅 | 본문 | 하는 일 |
 | --- | --- | --- |

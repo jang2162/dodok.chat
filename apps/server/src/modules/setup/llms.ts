@@ -19,7 +19,7 @@ export type LlmsFileInfo = { sha256: string; bundleSha256: string };
 export type LlmsInput = {
   /** 공개 오리진(`https://…`) — 설치 파일·러너 serverUrl 이 이 위에 선다 */
   origin: string;
-  /** 웹 오리진(APP_ORIGIN) — 사람이 확인할 설정 → 연결 주소와 `/mcp` 주소(「내 계정」의 예시 명령과 같은 값). 배포(한 오리진)는 origin 과 같고 dev 는 웹·서버가 갈린다 */
+  /** 웹 오리진(PUBLIC_URL) — 사람이 확인할 설정 → 연결 주소와 `/mcp` 주소(「내 계정」의 예시 명령과 같은 값). 배포(한 오리진)는 origin 과 같고 dev 는 웹·서버가 갈린다 */
   webOrigin: string;
   /** 플러그인 계정 설정의 bridgeUrl — 발급 대화상자의 플러그인 설정 조각과 같은 값 */
   bridgeUrl: string;

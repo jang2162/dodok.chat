@@ -217,7 +217,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       const dir = mkdtempSync(join(tmpdir(), "dodok-restart-"));
       dirs.push(dir);
       dbPath = join(dir, "dodok.db");
-      live = await boot({ env: { DB_PATH: dbPath } });
+      live = await boot({ env: { DODOK_DB_PATH: dbPath } });
     });
 
     it("streaming 인 런을 두고 app.close() → 같은 DB 로 다시 createApp → GET /runs/:id 가 error(SERVER_RESTART)", async () => {
@@ -249,7 +249,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       for (const socket of sockets.splice(0)) socket.close();
       await live.app.close();
 
-      const restarted = await boot({ env: { DB_PATH: dbPath } });
+      const restarted = await boot({ env: { DODOK_DB_PATH: dbPath } });
       const run = await getRunRest(restarted, queued.id);
       expect(run).toMatchObject({
         id: queued.id,

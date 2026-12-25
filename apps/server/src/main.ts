@@ -1,7 +1,8 @@
+import { ConfigError } from "@sillplate/config";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createApp } from "./app";
-import { loadConfig } from "./config";
+import { configCheck, loadConfig } from "./config";
 import { BlobStoreCheckError } from "./modules/attachments/blob-store";
 import { startRunState } from "./modules/ops/health";
 import { installProcessHandlers } from "./process-handlers";
@@ -23,31 +24,61 @@ export function enterSourceRoot(
   if (existsSync(env)) proc.loadEnvFile(env);
 }
 
-enterSourceRoot(isBundled());
+const USAGE = `사용법: dodok-server [명령]
+  serve         서버를 시작합니다(기본)
+  config check  설정을 검사하고, 비밀을 가린 최종 값을 보여 줍니다. 서버를 띄우거나 자료를 열지 않습니다`;
 
-const config = loadConfig();
-// 스택 없이 한 줄로 끝낸다 — 사람이 docker compose logs 에서 바로 읽고 고치게
-// S3 모드면 첨부 디렉터리를 보지도 만들지도 않는다
-const unwritable = unwritableDataPath({
-  dataDir: config.DATA_DIR,
-  dbPath: config.dbPath,
-  ...(config.attachmentsStorage === "s3" ? {} : { attachmentsDir: config.attachmentsDir }),
-});
-if (unwritable) {
-  console.error(dataDirErrorMessage(unwritable));
-  process.exit(1);
+/** 컨테이너의 `dodok-server` 이고 `node dist/main.js` 와 같다. 모르는 명령은 서버를 띄우지 않고 2 로 끝난다 */
+async function run(argv: readonly string[]): Promise<void> {
+  const command = argv.join(" ");
+  if (command === "" || command === "serve") return serve();
+  if (command === "config check") {
+    const { text, exitCode } = configCheck();
+    (exitCode === 0 ? process.stdout : process.stderr).write(text);
+    process.exitCode = exitCode;
+    return;
+  }
+  console.error(command === "--help" ? USAGE : `모르는 명령입니다: ${command}\n${USAGE}`);
+  process.exitCode = command === "--help" ? 0 : 2;
 }
-const app = await createApp(config).catch((err: unknown) => {
-  // 첨부 저장소(S3)에 닿지 않으면 한 줄로 끝낸다 — 문구에 키·시크릿이 없다(blob-store.ts). 나머지 부팅 오류는 그대로 던진다
-  if (err instanceof BlobStoreCheckError) {
-    console.error(err.message);
+
+async function serve(): Promise<void> {
+  // 자료를 열기 전에 — 틀린 설정(남은 옛 이름 포함)이면 스택 없이 무엇을 고칠지만 찍고 끝낸다
+  const config = (() => {
+    try {
+      return loadConfig();
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      console.error(err.message);
+      return process.exit(1);
+    }
+  })();
+  // 스택 없이 한 줄로 끝낸다 — 사람이 docker compose logs 에서 바로 읽고 고치게
+  // S3 모드면 첨부 디렉터리를 보지도 만들지도 않는다
+  const unwritable = unwritableDataPath({
+    dataDir: config.DODOK_DATA_DIR,
+    dbPath: config.dbPath,
+    ...(config.attachmentsStorage === "s3" ? {} : { attachmentsDir: config.attachmentsDir }),
+  });
+  if (unwritable) {
+    console.error(dataDirErrorMessage(unwritable));
     process.exit(1);
   }
-  throw err;
-});
-// 부팅 중(createApp 안) 예외는 처리기가 없어 Node 기본대로 죽는다 — 표지도 아직 안 썼으니 다음 부팅이 unclean 으로 보지 않는다
-const runState = startRunState(config.DATA_DIR, app.ops, app.logger);
-app.setPreviousClean(runState.previousClean);
-installProcessHandlers({ app, runState, exit: (code) => process.exit(code), proc: process });
-await app.fastify.listen({ host: config.HOST, port: config.PORT });
-app.logger.info({ url: app.url }, "dodok server listening");
+  const app = await createApp(config).catch((err: unknown) => {
+    // 첨부 저장소(S3)에 닿지 않으면 한 줄로 끝낸다 — 문구에 키·시크릿이 없다(blob-store.ts). 나머지 부팅 오류는 그대로 던진다
+    if (err instanceof BlobStoreCheckError) {
+      console.error(err.message);
+      process.exit(1);
+    }
+    throw err;
+  });
+  // 부팅 중(createApp 안) 예외는 처리기가 없어 Node 기본대로 죽는다 — 표지도 아직 안 썼으니 다음 부팅이 unclean 으로 보지 않는다
+  const runState = startRunState(config.DODOK_DATA_DIR, app.ops, app.logger);
+  app.setPreviousClean(runState.previousClean);
+  installProcessHandlers({ app, runState, exit: (code) => process.exit(code), proc: process });
+  await app.fastify.listen({ host: config.HOST, port: config.PORT });
+  app.logger.info({ url: app.url }, "dodok server listening");
+}
+
+enterSourceRoot(isBundled());
+await run(process.argv.slice(2));

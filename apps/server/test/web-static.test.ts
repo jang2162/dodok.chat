@@ -97,8 +97,8 @@ describe("서버가 웹을 낸다(DODOK_WEB_DIR)", () => {
     expect(prefersText(accept)).toBe(want);
   });
 
-  it("APP_ORIGIN 이 https 면 HSTS max-age=31536000", async () => {
-    app = await bootTestApp({ DODOK_WEB_DIR: webDir, APP_ORIGIN: "https://x.example" });
+  it("PUBLIC_URL 이 https 면 HSTS max-age=31536000", async () => {
+    app = await bootTestApp({ DODOK_WEB_DIR: webDir, PUBLIC_URL: "https://x.example" });
     const res = await get("/");
     expect(res.headers["strict-transport-security"]).toBe("max-age=31536000");
   });
@@ -164,7 +164,7 @@ describe("서버가 웹을 낸다(DODOK_WEB_DIR)", () => {
   });
 
   it("라우트가 정한 보안 헤더는 덮지 않는다 — 첨부 받기는 sandbox CSP 하나만(앱 CSP 가 섞이지 않는다), HSTS 는 함께", async () => {
-    app = await bootTestApp({ DODOK_WEB_DIR: webDir, APP_ORIGIN: "https://x.example" });
+    app = await bootTestApp({ DODOK_WEB_DIR: webDir, PUBLIC_URL: "https://x.example" });
     const { headers: session } = await login(app);
     const ch = await app.fastify.inject({
       method: "POST",

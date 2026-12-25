@@ -17,14 +17,10 @@ export const SESSION_MAX_AGE_S = 60 * 60 * 24 * 30;
  */
 export const CLIENT_IP_HEADER = "x-dodok-client-ip";
 
-export function createAuth(
-  db: Db,
-  config: { BETTER_AUTH_SECRET: string; APP_ORIGIN: string },
-  logger?: Logger,
-) {
+export function createAuth(db: Db, config: { AUTH_SECRET: string; PUBLIC_URL: string }, logger?: Logger) {
   return betterAuth({
-    secret: config.BETTER_AUTH_SECRET,
-    baseURL: config.APP_ORIGIN,
+    secret: config.AUTH_SECRET,
+    baseURL: config.PUBLIC_URL,
     basePath: "/api/auth",
     trustedOrigins: allowedOrigins(config),
     // auth-schema 를 명시한다 — db 의 schema 에는 우리 users 도 있어 모델 이름 추론에 맡기면 안 된다

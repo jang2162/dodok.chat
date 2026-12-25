@@ -86,7 +86,7 @@ export type WireContext = {
   runners?: Pick<RunnerLiveApi, "runnerInfo" | "hasCapability" | "settingsReport"> | null;
   /** 새 세션 첫 글의 초대로 새 Gateway 가 그 채널에 들어오면 채널 프롬프트를 한 번(세션 에이전트 초대 I20). 없으면 건너뛴다 */
   registry?: Pick<AdapterRegistry, "forProvider">;
-  /** 쿠키 인증을 받을 출처(APP_ORIGIN). 핸드셰이크 Origin 이 같을 때만 쿠키를 읽는다 */
+  /** 쿠키 인증을 받을 출처(PUBLIC_URL). 핸드셰이크 Origin 이 같을 때만 쿠키를 읽는다 */
   appOrigin: string;
   /** 푸시 거르기(스펙 5.3) — 소켓별 「보이는가·보는 채널」. 없으면 presence.update 를 버린다 */
   presence?: Pick<Presence, "set" | "drop">;

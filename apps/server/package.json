@@ -10,6 +10,7 @@
     "bundle:smoke": "node scripts/bundle-smoke.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
+    "config:docs": "tsx scripts/gen-config-docs.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "@fastify/proxy-addr": "5.1.0",
     "@fastify/rate-limit": "11.2.0",
     "@modelcontextprotocol/sdk": "1.32.0",
+    "@sillplate/config": "0.2.0",
     "better-auth": "1.7.7",
     "better-sqlite3": "13.0.3",
     "drizzle-orm": "0.45.2",
@@ -32,7 +34,7 @@
     "uuid": "14.0.2",
     "web-push": "3.6.7",
     "ws": "8.21.3",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",

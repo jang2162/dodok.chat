@@ -109,7 +109,7 @@ export type BuildInboundInput = {
   session: AgentSessionRow;
   needsPromptContext: boolean;
   now?: Date;
-  /** 웹 오리진(APP_ORIGIN) — 트리거 글의 같은 오리진 메시지 링크를 펼친다(linkedMessagesFor). 없으면 펼치지 않는다 */
+  /** 웹 오리진(PUBLIC_URL) — 트리거 글의 같은 오리진 메시지 링크를 펼친다(linkedMessagesFor). 없으면 펼치지 않는다 */
   origin?: string;
 };
 

@@ -13,7 +13,7 @@ export type WireSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 /**
  * wire 연결 상태(스펙 4.2·6.5). `protocol_mismatch` 와 `rejected` 는 재연결을 멈춘 상태다 —
- * `rejected` 는 REST 세션은 살아 있는데 wire 가 `UNAUTHORIZED`(핸드셰이크 Origin ≠ APP_ORIGIN 등)인 경우.
+ * `rejected` 는 REST 세션은 살아 있는데 wire 가 `UNAUTHORIZED`(핸드셰이크 Origin ≠ PUBLIC_URL 등)인 경우.
  */
 export type WireStatus =
   | "idle"

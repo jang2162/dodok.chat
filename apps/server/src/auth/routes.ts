@@ -22,7 +22,7 @@ export type AuthRouteContext = {
   db: Db;
   logger: Logger;
   workspaceId: string;
-  /** APP_ORIGIN 이 https 일 때 true — 세션 쿠키에 Secure */
+  /** PUBLIC_URL 이 https 일 때 true — 세션 쿠키에 Secure */
   secureCookie: boolean;
   /** /api/auth/*(Better Auth) IP 당 분당 상한 — LIMITS.betterAuthPerMin */
   betterAuthPerMin: number;

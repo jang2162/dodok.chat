@@ -236,14 +236,14 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
   it("서버를 다시 띄운 뒤 온 늦은 정본도 같다 — 표지는 런 행에서 읽는다", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-late-canonical-"));
     dirs.push(dir);
-    const DB_PATH = join(dir, "db.sqlite");
-    const first = await boot({ DB_PATH });
+    const DODOK_DB_PATH = join(dir, "db.sqlite");
+    const first = await boot({ DODOK_DB_PATH });
     const seeded = await seed(first.app);
     const runId = await closedRun({ ...first, ...seeded }, true);
     const cardId = retryCard(first.app, seeded.channelId, runId).id;
     await first.app.close();
 
-    const { app, adapter, pushes } = await boot({ DB_PATH });
+    const { app, adapter, pushes } = await boot({ DODOK_DB_PATH });
     await app.orchestrator.onCanonical(late(seeded, runId), "openclaw", FAKE_GATEWAY_ID);
     await settle();
     expect(runIdsIn(app, seeded.channelId)).toEqual([runId]);

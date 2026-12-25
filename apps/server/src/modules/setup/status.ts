@@ -14,13 +14,13 @@ import type { RemoteUpdates } from "../connections/remote-updates";
 import { gatewayPin } from "../ops/health";
 import type { PluginFile } from "./plugin-file";
 
-/** 플러그인 계정 설정의 bridgeUrl — BRIDGE_PUBLIC_URL, 없으면 APP_ORIGIN 의 https:→wss:·http:→ws: + /bridge */
+/** 플러그인 계정 설정의 bridgeUrl — DODOK_BRIDGE_URL, 없으면 PUBLIC_URL 의 https:→wss:·http:→ws: + /bridge */
 export function bridgePublicUrl(config: {
-  BRIDGE_PUBLIC_URL?: string | undefined;
-  APP_ORIGIN: string;
+  DODOK_BRIDGE_URL?: string | undefined;
+  PUBLIC_URL: string;
 }): string {
-  if (config.BRIDGE_PUBLIC_URL) return config.BRIDGE_PUBLIC_URL;
-  const origin = new URL(config.APP_ORIGIN);
+  if (config.DODOK_BRIDGE_URL) return config.DODOK_BRIDGE_URL;
+  const origin = new URL(config.PUBLIC_URL);
   const protocol = origin.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${origin.host}/bridge`;
 }

@@ -1,5 +1,5 @@
 /**
- * 네이티브 푸시 — FCM(Android) 통합. 실제 서버(`FCM_SERVICE_ACCOUNT_PATH`·`FCM_HOST`·`FCM_TOKEN_URI` 로 통로를 켠다) +
+ * 네이티브 푸시 — FCM(Android) 통합. 실제 서버(`DODOK_FCM_SERVICE_ACCOUNT_PATH`·`DODOK_FCM_HOST`·`DODOK_FCM_TOKEN_URI` 로 통로를 켠다) +
  * 가짜 Gateway·플러그인 + 가짜 FCM(토큰·발송 엔드포인트, 포트 0). 밖으로는 아무것도 보내지 않는다. 키는 테스트가 만든다.
  * APNs 사례는 태스크 4 의 push-native.test.ts 가 맡는다
  */
@@ -94,12 +94,16 @@ describe("통합 — 네이티브 푸시: FCM", () => {
         project_id: "dodok-int",
         client_email: "sa@dodok-int.iam.gserviceaccount.com",
         private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        token_uri: "https://oauth2.googleapis.com/token", // 기본값 — 가짜로는 FCM_TOKEN_URI 가 덮는다
+        token_uri: "https://oauth2.googleapis.com/token", // 기본값 — 가짜로는 DODOK_FCM_TOKEN_URI 가 덮는다
       }),
     );
     live = await bootLiveApp({
       deps,
-      env: { FCM_SERVICE_ACCOUNT_PATH: saPath, FCM_HOST: origin, FCM_TOKEN_URI: `${origin}/token` },
+      env: {
+        DODOK_FCM_SERVICE_ACCOUNT_PATH: saPath,
+        DODOK_FCM_HOST: origin,
+        DODOK_FCM_TOKEN_URI: `${origin}/token`,
+      },
     });
   }
 
@@ -272,7 +276,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     const logger = pino({ level: "info" }, { write: (line: string) => void lines.push(JSON.parse(line)) });
     live = await bootLiveApp({
       deps: { logger },
-      env: { FCM_SERVICE_ACCOUNT_PATH: join(dir ?? "", "missing.json") },
+      env: { DODOK_FCM_SERVICE_ACCOUNT_PATH: join(dir ?? "", "missing.json") },
     });
     expect(lines.map((l) => l.msg)).toContain("push transport fcm: off(no service account)");
     const caps = await rest<{ android: boolean }>(live, "GET", "/push/capabilities");

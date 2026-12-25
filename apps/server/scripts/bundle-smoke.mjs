@@ -5,10 +5,10 @@
 // 저장소 밖 임시 디렉터리에서 띄운다 — 저장소 안이면 워크스페이스 node_modules(devDependency 포함)가 모든 것을 해석해
 // 빠진 prod 의존성이 가려진다(번들이 런타임에 찾는 ws 가 devDependency 였던 결함을 그렇게 놓쳤다).
 // 단계 1: 정상 env 로 /healthz 200 · GET /socket.io/socket.io.js 400(serveClient: false) 뒤에도 살아 있음 · SIGTERM 이면 exit 0 과
-//   DATA_DIR/run-state.json clean:true(종료 표지 — 처리기가 번들 main 에 걸렸는지) · /mcp 를 개인 토큰으로 불러 initialize·tools/call 이
+//   DODOK_DATA_DIR/run-state.json clean:true(종료 표지 — 처리기가 번들 main 에 걸렸는지) · /mcp 를 개인 토큰으로 불러 initialize·tools/call 이
 //   200 — MCP SDK 는 요청 경로에서야 적재되므로 부팅만으로는 번들·배치에서 풀리는지 모른다
 // 단계 2: DODOK_MIGRATIONS_DIR 없이 띄우면 설정 오류로 죽는다 — 번들이 자기를 번들로 알아보는지(define·isBundled)를 이것으로 본다
-// 단계 3: dist/backup.js — 단계 1 서버가 떠 있는 동안 그 DATA_DIR 을 백업하면 exit 0·한 줄·사본, DB 없는 디렉터리면 exit 1·사유 한 줄.
+// 단계 3: dist/backup.js — 단계 1 서버가 떠 있는 동안 그 DODOK_DATA_DIR 을 백업하면 exit 0·한 줄·사본, DB 없는 디렉터리면 exit 1·사유 한 줄.
 //   better-sqlite3 가 external 이라 번들 혼자로는 모른다 — 프로드 설치 위에서 실제로 적재되는지를 본다
 // deploy 는 --prefer-offline 이다 — legacy deploy 는 패키지 메타데이터 캐시를 찾는데 install·fetch 는 그 캐시를 채우지 않아,
 // 캐시가 빈 머신(새 CI 러너)에서 --offline 이면 ERR_PNPM_NO_OFFLINE_META 로 실패한다. 판본은 lockfile 을 따른다(Dockerfile 도 같은 까닭으로 --offline 을 뺐다)
@@ -165,12 +165,12 @@ function startBundle(port, extraEnv) {
     PATH: process.env.PATH,
     HOST: "127.0.0.1",
     PORT: String(port),
-    DATA_DIR: dataDir,
-    APP_ORIGIN: `http://localhost:${port}`,
+    DODOK_DATA_DIR: dataDir,
+    PUBLIC_URL: `http://localhost:${port}`,
     LOCAL_AUTH_TOKEN: secret(),
-    BETTER_AUTH_SECRET: secret(),
+    AUTH_SECRET: secret(),
     // OpenClaw Gateway·브리지 토큰 변수는 없다 — Gateway 0개로 뜬다(멀티 Gateway 스펙 「.env」 절)
-    VAPID_SUBJECT: "mailto:smoke@example.com",
+    DODOK_VAPID_SUBJECT: "mailto:smoke@example.com",
     LOG_LEVEL: "warn",
     ...extraEnv,
   };
@@ -181,7 +181,7 @@ function startBundle(port, extraEnv) {
   const run = {
     child,
     startedAt: Date.now(),
-    secrets: [env.LOCAL_AUTH_TOKEN, env.BETTER_AUTH_SECRET],
+    secrets: [env.LOCAL_AUTH_TOKEN, env.AUTH_SECRET],
     exited: false,
     code: null,
     signal: null,
@@ -328,7 +328,7 @@ async function mcpLive(base, localToken) {
 async function backupLive() {
   const r = await runChild(process.execPath, ["dist/backup.js"], {
     cwd: appDir,
-    env: { PATH: process.env.PATH, DATA_DIR: dataDir },
+    env: { PATH: process.env.PATH, DODOK_DATA_DIR: dataDir },
   });
   const copies = existsSync(join(dataDir, "backups"))
     ? readdirSync(join(dataDir, "backups")).map((d) => join(dataDir, "backups", d, "dodok.sqlite"))
@@ -346,11 +346,36 @@ async function stage3() {
   mkdirSync(empty);
   const r = await runChild(process.execPath, ["dist/backup.js"], {
     cwd: appDir,
-    env: { PATH: process.env.PATH, DATA_DIR: empty },
+    env: { PATH: process.env.PATH, DODOK_DATA_DIR: empty },
   });
   if (r.code !== 1) failures.push(`단계 3: DB 없는 디렉터리에서 exit ${r.code ?? r.signal}(1 이어야 한다)`);
   if (r.output !== `백업 실패: 백업할 DB 가 없다: ${join(empty, "dodok.sqlite")}\n`)
     failures.push(`단계 3: DB 없음의 출력이 사유 한 줄이 아니다 — ${JSON.stringify(r.output)}`);
+}
+
+// 단계 4: `config check` 가 비밀을 가려 보이고 exit 0, 옛 이름이 남으면 새 이름을 알리고 exit 1 이며 데이터 폴더를 건드리지 않는다
+async function stage4() {
+  const untouched = join(work, "untouched-data");
+  const env = {
+    PATH: process.env.PATH,
+    DODOK_DATA_DIR: untouched,
+    PUBLIC_URL: "https://dodok.example.com",
+    LOCAL_AUTH_TOKEN: randomBytes(32).toString("hex"),
+    AUTH_SECRET: randomBytes(32).toString("hex"),
+  };
+  const ok = await runChild(process.execPath, ["dist/main.js", "config", "check"], { cwd: appDir, env });
+  if (ok.code !== 0 || !ok.output.includes("PUBLIC_URL=https://dodok.example.com"))
+    failures.push(`단계 4: config check 가 exit ${ok.code ?? ok.signal}`);
+  if (ok.output.includes(env.AUTH_SECRET) || ok.output.includes(env.LOCAL_AUTH_TOKEN))
+    failures.push("단계 4: config check 의 출력에 비밀이 있다");
+  const { AUTH_SECRET, ...rest } = env;
+  const old = await runChild(process.execPath, ["dist/main.js"], {
+    cwd: appDir,
+    env: { ...rest, BETTER_AUTH_SECRET: AUTH_SECRET },
+  });
+  if (old.code !== 1 || !old.output.includes("BETTER_AUTH_SECRET: AUTH_SECRET"))
+    failures.push(`단계 4: 옛 이름에서 exit ${old.code ?? old.signal}, 새 이름을 알리지 않는다`);
+  if (existsSync(untouched)) failures.push("단계 4: 설정 오류인데 데이터 폴더를 만들었다");
 }
 
 async function stage2() {
@@ -370,6 +395,7 @@ try {
   rmSync(dataDir, { recursive: true, force: true });
   await stage2();
   await stage3();
+  await stage4();
 } catch (e) {
   failures.push(e instanceof Error ? e.message : String(e));
 } finally {
@@ -379,7 +405,7 @@ try {
 if (!interrupted) {
   console.log(
     failures.length === 0
-      ? "bundle smoke: 1) /healthz 200 · /socket.io/socket.io.js 400 · /mcp 401·initialize·tools/call · SIGTERM exit 0·clean 표지  2) DODOK_MIGRATIONS_DIR 없으면 설정 오류로 종료  3) backup.js 떠 있는 DB exit 0 · DB 없음 exit 1"
+      ? "bundle smoke: 1) /healthz 200 · /socket.io/socket.io.js 400 · /mcp 401·initialize·tools/call · SIGTERM exit 0·clean 표지  2) DODOK_MIGRATIONS_DIR 없으면 설정 오류로 종료  3) backup.js 떠 있는 DB exit 0 · DB 없음 exit 1  4) config check · 옛 이름이면 exit 1"
       : `bundle smoke: FAILED — ${failures.join(", ")}`,
   );
   process.exit(failures.length === 0 ? 0 : 1);

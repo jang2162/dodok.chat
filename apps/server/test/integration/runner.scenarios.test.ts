@@ -656,7 +656,7 @@ describe("러너 통합 시나리오", () => {
   it("서버 재시작 → 러너는 transport close 로 받고 러너 규칙대로 다시 붙어 hello 까지, 토큰 폐기는 io server disconnect 라 돌아오지 않는다 [R4]", async () => {
     // 재시작 뒤에도 토큰이 살아 있게 파일 DB — live.dir 은 close() 가 지우므로 따로 둔다
     const dbDir = mkdtempSync(join(tmpdir(), "dodok-runner-restart-"));
-    const env = { DB_PATH: join(dbDir, "dodok.sqlite") };
+    const env = { DODOK_DB_PATH: join(dbDir, "dodok.sqlite") };
     const autoReconnect = { minMs: 50, maxMs: 200 };
     // 두 서버의 거절 줄을 모은다 — 폐기된 러너가 다시 붙으려 했는지를 서버 인증이 아니라 시도 자체로 본다(리뷰 N3)
     const lines: string[] = [];

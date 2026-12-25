@@ -82,7 +82,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     dir = mkdtempSync(join(tmpdir(), "dodok-att-routes-"));
     s3 = backend === "s3" ? memoryS3() : undefined;
     app = await bootTestApp(
-      { ATTACHMENTS_DIR: dir },
+      { DODOK_ATTACHMENTS_DIR: dir },
       { logger, ...(s3 ? { blobStore: createS3BlobStore(MEMORY_S3_CONFIG, s3.client) } : {}) },
     );
     BRIDGE_TOKEN = issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw").token;
@@ -840,13 +840,13 @@ describe("S3 부팅 확인(S3 스펙 S3)", () => {
     expect(s3.calls).toEqual(["HeadBucket"]);
   });
 
-  it("s3 모드면 ATTACHMENTS_DIR 을 만들지 않는다", async () => {
+  it("s3 모드면 DODOK_ATTACHMENTS_DIR 을 만들지 않는다", async () => {
     const base = mkdtempSync(join(tmpdir(), "dodok-att-s3-nodir-"));
     const dir = join(base, "attachments");
     try {
       const s3 = memoryS3();
       const app = await bootTestApp(
-        { ATTACHMENTS_DIR: dir },
+        { DODOK_ATTACHMENTS_DIR: dir },
         { blobStore: createS3BlobStore(MEMORY_S3_CONFIG, s3.client) },
       );
       await app.close();
@@ -911,7 +911,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
         return inner.run(sha, fn);
       },
     };
-    const app = await bootTestApp({ ATTACHMENTS_DIR: dir }, { blobLocks: locks });
+    const app = await bootTestApp({ DODOK_ATTACHMENTS_DIR: dir }, { blobLocks: locks });
     try {
       await vi.waitFor(() => expect(existsSync(blobPath(dir, orphan))).toBe(false), {
         timeout: 3000,
@@ -967,7 +967,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
 
   it("앱: 주입 없이 부팅해도 업로드와 주기 정리가 같은 잠금 객체(app.blobLocks)를 지난다", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-att-locks-"));
-    const app = await bootTestApp({ ATTACHMENTS_DIR: dir }, { attachmentSweepIntervalMs: 10 });
+    const app = await bootTestApp({ DODOK_ATTACHMENTS_DIR: dir }, { attachmentSweepIntervalMs: 10 });
     try {
       const run = vi.spyOn(app.blobLocks, "run");
       const orphan = writeOrphan(dir, "orphan-periodic");
@@ -990,7 +990,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
   it("앱: close() 뒤에는 정리 타이머가 돌지 않는다(닫힌 db 에 닿지 않는다)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-att-close-"));
     const { logger, lines } = captureLogger();
-    const app = await bootTestApp({ ATTACHMENTS_DIR: dir }, { logger, attachmentSweepIntervalMs: 10 });
+    const app = await bootTestApp({ DODOK_ATTACHMENTS_DIR: dir }, { logger, attachmentSweepIntervalMs: 10 });
     try {
       // 대조군: 주기 정리가 돌고 있다
       const orphan = writeOrphan(dir, "orphan-before-close");
@@ -1020,7 +1020,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
     try {
       await expect(
         bootTestApp(
-          { ATTACHMENTS_DIR: dir },
+          { DODOK_ATTACHMENTS_DIR: dir },
           { adapters: [new StatusThrows()], logger, attachmentSweepIntervalMs: 10 },
         ),
       ).rejects.toThrow("status boom");
@@ -1033,10 +1033,10 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
     }
   });
 
-  it("앱: ATTACHMENTS_DIR 이 없으면 부팅 때 만든다", async () => {
+  it("앱: DODOK_ATTACHMENTS_DIR 이 없으면 부팅 때 만든다", async () => {
     const base = mkdtempSync(join(tmpdir(), "dodok-att-mk-"));
     const dir = join(base, "nested", "attachments");
-    const app = await bootTestApp({ ATTACHMENTS_DIR: dir });
+    const app = await bootTestApp({ DODOK_ATTACHMENTS_DIR: dir });
     try {
       expect(statSync(dir).isDirectory()).toBe(true);
     } finally {
@@ -1047,7 +1047,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
 });
 
 describe("테스트 헬퍼의 첨부 디렉터리", () => {
-  it("bootTestApp: ATTACHMENTS_DIR 을 안 주면 앱마다 새 임시 디렉터리를 만들고 close() 뒤 지운다", async () => {
+  it("bootTestApp: DODOK_ATTACHMENTS_DIR 을 안 주면 앱마다 새 임시 디렉터리를 만들고 close() 뒤 지운다", async () => {
     const a = await bootTestApp();
     const b = await bootTestApp();
     const da = attachmentsDirOf(a);
@@ -1067,9 +1067,9 @@ describe("테스트 헬퍼의 첨부 디렉터리", () => {
     expect(existsSync(db as string)).toBe(false);
   });
 
-  it("bootTestApp: ATTACHMENTS_DIR 을 주면 그대로 쓰고 지우지 않는다(호출자 몫)", async () => {
+  it("bootTestApp: DODOK_ATTACHMENTS_DIR 을 주면 그대로 쓰고 지우지 않는다(호출자 몫)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-att-own-"));
-    const app = await bootTestApp({ ATTACHMENTS_DIR: dir });
+    const app = await bootTestApp({ DODOK_ATTACHMENTS_DIR: dir });
     expect(attachmentsDirOf(app)).toBe(dir);
     await app.close();
     expect(existsSync(dir)).toBe(true);

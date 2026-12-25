@@ -34,7 +34,7 @@ import { DEV_FAKE_LOCAL_TOKEN, startDevFake } from "./dev-fake";
 
 /** 옛 DB 를 멈출 자리 — 위임·서브세션·글 고치기 전 */
 const OLD_SCHEMA_TAG = "0049_agent_sessions_delivered_up_to";
-const APP_ORIGIN = "http://localhost:5173";
+const PUBLIC_URL = "http://localhost:5173";
 
 type Json = Record<string, any>;
 
@@ -57,7 +57,7 @@ async function makeCurrent(dataDir: string): Promise<void> {
     port: 0,
     dataDir,
     logLevel: "error",
-    appOrigin: APP_ORIGIN,
+    appOrigin: PUBLIC_URL,
     pushSend: async () => ({ statusCode: 201 }),
   });
   const db = join(dataDir, "dev-fake.sqlite");

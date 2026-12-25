@@ -170,7 +170,7 @@ describe("로컬 BlobStore", () => {
 });
 
 describe("S3 BlobStore", () => {
-  it("키는 <S3_PREFIX><sha 앞 2자>/<sha>, PutObject 는 HeadObject 로 있으면 건너뛴다", async () => {
+  it("키는 <DODOK_S3_PREFIX><sha 앞 2자>/<sha>, PutObject 는 HeadObject 로 있으면 건너뛴다", async () => {
     const s3 = memoryS3();
     const store = createS3BlobStore({ ...MEMORY_S3_CONFIG, prefix: "dodok/" }, s3.client);
     const s = sha("k");
@@ -180,7 +180,7 @@ describe("S3 BlobStore", () => {
     expect(s3.calls).toEqual(["HeadObject", "PutObject", "HeadObject"]);
   });
 
-  it("list 는 S3_PREFIX 아래 블롭 키만 — 다른 접두사·다른 이름의 객체는 무시하고 페이지를 넘긴다", async () => {
+  it("list 는 DODOK_S3_PREFIX 아래 블롭 키만 — 다른 접두사·다른 이름의 객체는 무시하고 페이지를 넘긴다", async () => {
     const s3 = memoryS3();
     s3.pageSize = 2;
     const store = createS3BlobStore({ ...MEMORY_S3_CONFIG, prefix: "dodok/" }, s3.client);
@@ -246,11 +246,11 @@ describe("S3 BlobStore", () => {
 });
 
 describe("createBlobStore", () => {
-  it("기본(local)은 ATTACHMENTS_DIR 의 로컬 저장소, s3 면 S3 저장소", () => {
-    expect(createBlobStore(loadConfig({ ...testEnv, ATTACHMENTS_DIR: "/tmp/x" })).kind).toBe("local");
+  it("기본(local)은 DODOK_ATTACHMENTS_DIR 의 로컬 저장소, s3 면 S3 저장소", () => {
+    expect(createBlobStore(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "/tmp/x" })).kind).toBe("fs");
     const s3 = loadConfig({
       ...testEnv,
-      ATTACHMENTS_STORAGE: "s3",
+      STORAGE_DRIVER: "s3",
       S3_REGION: "us-east-1",
       S3_BUCKET: "b",
       S3_ACCESS_KEY_ID: "id",
@@ -434,10 +434,10 @@ describe("createBlobStore — local 모드는 S3 SDK 를 읽지 않는다", () =
     const fresh = await import("../src/modules/attachments/blob-store");
     const dir = mkdtempSync(join(tmpdir(), "dodok-blob-lazy-"));
     try {
-      const store = fresh.createBlobStore(loadConfig({ ...testEnv, ATTACHMENTS_DIR: dir }));
+      const store = fresh.createBlobStore(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: dir }));
       await store.check();
       await store.put(sha("l"), bytes("l"));
-      expect(store.kind).toBe("local");
+      expect(store.kind).toBe("fs");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -450,7 +450,7 @@ describe("createBlobStore — local 모드는 S3 SDK 를 읽지 않는다", () =
     const store = createBlobStore(
       loadConfig({
         ...testEnv,
-        ATTACHMENTS_STORAGE: "s3",
+        STORAGE_DRIVER: "s3",
         S3_ENDPOINT: endpoint,
         S3_FORCE_PATH_STYLE: "true",
         S3_REGION: "us-east-1",

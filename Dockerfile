@@ -90,7 +90,7 @@ RUN set -- apps/server apps/web packages pnpm-lock.yaml tsconfig.base.json packa
 
 FROM node:24.21.0-bookworm-slim AS runtime
 # 소스맵을 싣고 켠다 — 운영 로그의 스택이 원본 TS 줄을 가리키게
-ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0 PORT=3000 DODOK_MIGRATIONS_DIR=/app/drizzle \
+ENV NODE_ENV=production DODOK_DATA_DIR=/data HOST=0.0.0.0 PORT=3000 DODOK_MIGRATIONS_DIR=/app/drizzle \
     DODOK_PLUGIN_DIR=/app/plugin DODOK_RUNNER_DIR=/app/runner DODOK_WEB_DIR=/app/web NODE_OPTIONS=--enable-source-maps
 WORKDIR /app
 COPY --from=deploy --chown=node:node /runtime/node_modules ./node_modules
@@ -107,6 +107,9 @@ COPY --from=server-id --chown=node:node /server-build-id ./build-id
 # 빈 볼륨은 마운트 때 이 디렉터리의 소유자(node, 1000:1000)를 물려받는다. 파일이 이미 든 root 소유 볼륨은 그대로라 부팅 때
 # 설정 오류 한 줄(src/runtime.ts 의 unwritableDataPath)로 끝난다
 RUN mkdir -p /data && chown node:node /data
+# 운영 명령(`docker compose run --rm app dodok-server config check`) — exec 라 신호가 node 에 그대로 닿는다
+RUN printf '#!/bin/sh\nexec node /app/dist/main.js "$@"\n' > /usr/local/bin/dodok-server \
+ && chmod 755 /usr/local/bin/dodok-server
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \

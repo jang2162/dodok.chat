@@ -84,7 +84,7 @@ export type GatewaySetupEntry = {
   bridge: OpenClawSetupDetail["bridge"];
 };
 
-/** `DATA_DIR/gateways/<id>/` 아래 두 파일. 주소가 바뀌면 토큰 파일만 지워 다시 페어링한다(스펙 3.3) */
+/** `DODOK_DATA_DIR/gateways/<id>/` 아래 두 파일. 주소가 바뀌면 토큰 파일만 지워 다시 페어링한다(스펙 3.3) */
 export const DEVICE_IDENTITY_FILE = "device.json";
 export const DEVICE_TOKENS_FILE = "device-tokens.json";
 
@@ -115,7 +115,7 @@ const AgentsListResult = z.looseObject({
 
 export type GatewayConnectionDeps = {
   config: GatewayConnectionConfig;
-  /** 디바이스 아이덴티티·토큰 디렉터리 `DATA_DIR/gateways/<id>/` */
+  /** 디바이스 아이덴티티·토큰 디렉터리 `DODOK_DATA_DIR/gateways/<id>/` */
   deviceDir: string;
   bridge: BridgeHandle;
   connector: GatewayConnector;

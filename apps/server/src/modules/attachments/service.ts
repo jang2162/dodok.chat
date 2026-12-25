@@ -292,7 +292,7 @@ export function createAttachmentSweep(deps: AttachmentDeps): () => Promise<Sweep
   return async () => {
     const at = (deps.now ?? (() => new Date()))().getTime();
     const fullScan =
-      deps.store.kind === "local" || lastFullScan === undefined || at - lastFullScan >= FULL_SCAN_INTERVAL_MS;
+      deps.store.kind === "fs" || lastFullScan === undefined || at - lastFullScan >= FULL_SCAN_INTERVAL_MS;
     const result = await sweepAttachments(deps, { fullScan });
     if (fullScan) lastFullScan = at;
     return result;

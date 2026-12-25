@@ -182,16 +182,16 @@ describe("pluginDirCandidates", () => {
 });
 
 describe("bridgePublicUrl", () => {
-  it("BRIDGE_PUBLIC_URL 이 있으면 그대로", () => {
+  it("DODOK_BRIDGE_URL 이 있으면 그대로", () => {
     expect(
-      bridgePublicUrl({ BRIDGE_PUBLIC_URL: "wss://b.example/bridge", APP_ORIGIN: "https://a.example" }),
+      bridgePublicUrl({ DODOK_BRIDGE_URL: "wss://b.example/bridge", PUBLIC_URL: "https://a.example" }),
     ).toBe("wss://b.example/bridge");
   });
 
-  it("없으면 APP_ORIGIN 의 https:→wss:·http:→ws: + /bridge (경로는 버린다)", () => {
-    expect(bridgePublicUrl({ APP_ORIGIN: "https://chat.example.com" })).toBe("wss://chat.example.com/bridge");
-    expect(bridgePublicUrl({ APP_ORIGIN: "http://localhost:5173" })).toBe("ws://localhost:5173/bridge");
-    expect(bridgePublicUrl({ APP_ORIGIN: "https://chat.example.com:8443/" })).toBe(
+  it("없으면 PUBLIC_URL 의 https:→wss:·http:→ws: + /bridge (경로는 버린다)", () => {
+    expect(bridgePublicUrl({ PUBLIC_URL: "https://chat.example.com" })).toBe("wss://chat.example.com/bridge");
+    expect(bridgePublicUrl({ PUBLIC_URL: "http://localhost:5173" })).toBe("ws://localhost:5173/bridge");
+    expect(bridgePublicUrl({ PUBLIC_URL: "https://chat.example.com:8443/" })).toBe(
       "wss://chat.example.com:8443/bridge",
     );
   });

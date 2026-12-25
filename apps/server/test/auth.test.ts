@@ -139,9 +139,9 @@ describe("auth", () => {
   it("토큰이 바뀌면 다음 부팅에서 owner 비밀번호가 갱신되고 기존 세션은 끊긴다", async () => {
     tmpDir = join(tmpdir(), `dodok-auth-${uuidv7()}`);
     mkdirSync(tmpDir);
-    const DB_PATH = join(tmpDir, "dodok.sqlite");
+    const DODOK_DB_PATH = join(tmpDir, "dodok.sqlite");
 
-    const first = await bootTestApp({ DB_PATH });
+    const first = await bootTestApp({ DODOK_DB_PATH });
     const ownerId = first.ownerUserId;
     const oldSession = (await local(first, TEST_LOCAL_TOKEN)).json().sessionToken as string;
     expect(await verifySessionToken(first.auth, oldSession)).toMatchObject({ userId: ownerId });
@@ -149,7 +149,7 @@ describe("auth", () => {
     first.db.$client.close();
 
     const NEW_TOKEN = "n".repeat(20);
-    app = await bootTestApp({ DB_PATH, LOCAL_AUTH_TOKEN: NEW_TOKEN });
+    app = await bootTestApp({ DODOK_DB_PATH, LOCAL_AUTH_TOKEN: NEW_TOKEN });
     expect(app.ownerUserId).toBe(ownerId);
     // 토큰을 바꾼 건 옛 토큰을 버린다는 뜻 — 그 토큰으로 만든 세션도 끊는다
     expect(await verifySessionToken(app.auth, oldSession)).toBeNull();
@@ -336,8 +336,8 @@ describe("auth", () => {
     expect(res.json().workspace).toEqual({ id: app.workspaceId, name: "우리 팀" });
   });
 
-  it("APP_ORIGIN 이 https 면 세션 쿠키에 Secure 를 붙인다", async () => {
-    app = await bootTestApp({ APP_ORIGIN: "https://chat.example.com" });
+  it("PUBLIC_URL 이 https 면 세션 쿠키에 Secure 를 붙인다", async () => {
+    app = await bootTestApp({ PUBLIC_URL: "https://chat.example.com" });
     const res = await local(app, TEST_LOCAL_TOKEN);
     expect(res.statusCode).toBe(200);
     const cookie = res.cookies.find((c) => c.name === "dodok.session");

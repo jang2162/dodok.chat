@@ -115,7 +115,7 @@ describe("canIssueResetLink — 발급·조회·수락이 함께 쓰는 규칙",
 });
 
 describe("invites REST", () => {
-  it("owner 발급 — 201·no-store·원문 dit_·url 은 APP_ORIGIN/join/<token>, 목록엔 원문 없음, 폐기 뒤 목록에서 빠짐", async () => {
+  it("owner 발급 — 201·no-store·원문 dit_·url 은 PUBLIC_URL/join/<token>, 목록엔 원문 없음, 폐기 뒤 목록에서 빠짐", async () => {
     app = await bootTestApp();
     const { headers } = await login(app);
     const res = await app.fastify.inject({

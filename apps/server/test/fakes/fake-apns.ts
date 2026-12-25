@@ -20,10 +20,10 @@ export type ApnsRequest = {
 export type ApnsReply = { status: number; reason?: string } | { drop: "destroy" | "rst" | "goaway" };
 
 export type FakeApns = {
-  /** 호스트:포트 — apnsTransport 의 host, 앱의 APNS_HOST */
+  /** 호스트:포트 — apnsTransport 의 host, 앱의 DODOK_APNS_HOST */
   host: string;
   ca: Buffer;
-  /** CA(= 서버 인증서) PEM 파일 경로 — 앱의 APNS_CA_PATH */
+  /** CA(= 서버 인증서) PEM 파일 경로 — 앱의 DODOK_APNS_CA_PATH */
   caPath: string;
   requests: ApnsRequest[];
   /** 지금까지 받은 연결 수 */

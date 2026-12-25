@@ -235,7 +235,7 @@ export type OrchestratorDeps = {
   onRunEnded?: (runId: string) => void;
   now?: () => Date;
   timeouts?: Partial<RunTimeouts>;
-  /** 웹 오리진(APP_ORIGIN) — buildInboundDeliver 가 트리거 글의 메시지 링크를 펼친다(메시지 링크 스펙). 없으면 펼치지 않는다 */
+  /** 웹 오리진(PUBLIC_URL) — buildInboundDeliver 가 트리거 글의 메시지 링크를 펼친다(메시지 링크 스펙). 없으면 펼치지 않는다 */
   appOrigin?: string;
 };
 

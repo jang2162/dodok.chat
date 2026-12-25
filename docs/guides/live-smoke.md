@@ -140,21 +140,21 @@ grep -m1 'http server listening' data/dev-gateway.log
 umask 077
 PORT=$(oc --dev config get channels.dodok.accounts.default.bridgeUrl | sed -E 's#^wss?://[^:/]+:([0-9]+).*#\1#')   # 계정 설정은 바꾸지 않는다
 cat > data/live-smoke.env <<EOF
-APP_ORIGIN=http://localhost:5173
+PUBLIC_URL=http://localhost:5173
 PORT=$PORT
-BRIDGE_PUBLIC_URL=ws://127.0.0.1:$PORT/bridge
-DB_PATH=data/live-smoke.sqlite
+DODOK_BRIDGE_URL=ws://127.0.0.1:$PORT/bridge
+DODOK_DB_PATH=data/live-smoke.sqlite
 LOCAL_AUTH_TOKEN=$(openssl rand -hex 24)
-BETTER_AUTH_SECRET=$(openssl rand -hex 32)
+AUTH_SECRET=$(openssl rand -hex 32)
 LOG_LEVEL=debug
 EOF
 (set -a; . data/live-smoke.env; set +a; nohup pnpm -F @dodok/server dev >> data/phase1-live-$(date +%Y%m%d).log 2>&1 < /dev/null & echo $! > data/live-smoke-server.pid)
 ```
 
-- `BRIDGE_PUBLIC_URL` 은 발급 조각의 `bridgeUrl` 이 된다 — 비우면 `APP_ORIGIN`(웹 5173)에서 만들어져, (e) 에서 조각을 patch 하면 플러그인이 Vite 포트로 붙으려다 실패한다.
+- `DODOK_BRIDGE_URL` 은 발급 조각의 `bridgeUrl` 이 된다 — 비우면 `PUBLIC_URL`(웹 5173)에서 만들어져, (e) 에서 조각을 patch 하면 플러그인이 Vite 포트로 붙으려다 실패한다.
 - 첫 부팅 로그에 `"url":"http://127.0.0.1:<PORT>"` 와, Gateway 가 아직 없으면 `no OpenClaw gateway configured — add one in the connection page` 한 줄.
 - 디바이스 아이덴티티·디바이스 토큰은 Gateway 마다 `data/gateways/<Gateway id>/` 에 생긴다(`device.json`, Gateway 가 디바이스 토큰을 내주면 `device-tokens.json`) — 환경 변수로 옮기지 않는다. dev Gateway 와 원격 Gateway 는 서로 다른 Gateway 행이라 페어링이 섞이지 않는다. 실연 DB 를 새로 만들면 Gateway 행도 새로 생기므로 그 Gateway 와 처음부터 다시 페어링한다.
-- 스크래치 `DATA_DIR` 로 서버를 새로 띄울 때(사람의 `data/`·`.env` 를 건드리지 않을 때)는 소스 실행 `node --import tsx src/main.ts`(`apps/server`)에 **설정 키를 전부 환경으로** 준다 — 빈 값은 「설정 안 함」이고 루트 `.env` 가 덮지 못한다. 로컬 로그인 토큰·`BETTER_AUTH_SECRET` 은 스크래치에서 새로 만든 0600 파일에서 읽는다. 러너를 붙일 거면 기동 전에 `pnpm -F @dodok/runner pack:runner`, 서버가 내려줄 플러그인을 쓸 거면 `pnpm -F @dodok/openclaw-plugin run pack:plugin`.
+- 스크래치 `DODOK_DATA_DIR` 로 서버를 새로 띄울 때(사람의 `data/`·`.env` 를 건드리지 않을 때)는 소스 실행 `node --import tsx src/main.ts`(`apps/server`)에 **설정 키를 전부 환경으로** 준다 — 빈 값은 「설정 안 함」이고 루트 `.env` 가 덮지 못한다. 로컬 로그인 토큰·`AUTH_SECRET` 은 스크래치에서 새로 만든 0600 파일에서 읽는다. 러너를 붙일 거면 기동 전에 `pnpm -F @dodok/runner pack:runner`, 서버가 내려줄 플러그인을 쓸 거면 `pnpm -F @dodok/openclaw-plugin run pack:plugin`.
 
 ### (e) Gateway 추가·브리지 토큰·연결 확인
 
@@ -239,7 +239,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 | `runner` | npm 의 러너를 설치해 붙이고 글·파일 올리기·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude, 모델 자리는 `fake-messages-api.ts` |
 | `plugin` | npm 의 플러그인을 저장소가 핀한 진짜 OpenClaw Gateway 에 설치해 `/status` 와 글 하나를 주고받는다. claude 자리는 정한 글만 답하는 가짜 |
 
-- 버릴 `DATA_DIR` 로 띄운 서버에만 쓴다 — 채널·에이전트·연결이 남는다. 서버는 「절차」 절 (d) 끝 줄처럼 띄운다.
+- 버릴 `DODOK_DATA_DIR` 로 띄운 서버에만 쓴다 — 채널·에이전트·연결이 남는다. 서버는 「절차」 절 (d) 끝 줄처럼 띄운다.
 - 사람의 `~/.openclaw`·`~/.claude`·`~/.dodok-runner` 를 읽지 않는다(HOME 과 환경을 새로 만든다). 만든 것은 mktemp 폴더 하나이고 끝나면 지운다.
 - 데스크톱 앱은 띄우지 않는다 — 앱이 부르는 주소와 답만 본다. 실패하면 자식 프로세스의 출력 끝을 찍는다(`COMPAT_TAIL=<글자 수>` 로 늘린다).
 
@@ -248,7 +248,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 - 플러그인은 **사용자가 Gateway 호스트에 설치**한다(ADR 0002 9.2~9.5: `pack:plugin` → tarball 복사 → `openclaw plugins install … --force --accept-capabilities` → 계정 설정은 패치 파일). 워커는 원격 호스트를 만지지 않는다.
 - 서버: 설정 → 연결의 「＋ 연결 추가」(OpenClaw Gateway)로 원격 주소(`wss://…`)·공유 토큰을 넣는다. 디바이스 디렉터리는 그 Gateway 행의 것(`data/gateways/<Gateway id>/`)이라 dev Gateway 와 따로다.
   원격 공유 토큰은 `operator.admin` 을 부여한다(계획서 10장 #15 — 스코프 승급 자동 승인).
-- 브리지: 플러그인이 **아웃바운드로** 서버에 붙는다. 개발 PC 서버면 터널(cloudflared 등)로 `wss://…/bridge` 를 만들고, 그 주소를 `BRIDGE_PUBLIC_URL` 에 적고 호스트의 계정 `bridgeUrl` 에 넣는다. 토큰은 설정 → 연결의 그 원격 Gateway 상세에서 발급한 것 — 브리지 토큰의 정본은 DB 고 Gateway 마다 따로다(이 문서 「브리지 토큰 교체 — 사람이 따라 할 절차」 절 · `docs/guides/docker-deploy.md` 「브리지 토큰 교체」).
+- 브리지: 플러그인이 **아웃바운드로** 서버에 붙는다. 개발 PC 서버면 터널(cloudflared 등)로 `wss://…/bridge` 를 만들고, 그 주소를 `DODOK_BRIDGE_URL` 에 적고 호스트의 계정 `bridgeUrl` 에 넣는다. 토큰은 설정 → 연결의 그 원격 Gateway 상세에서 발급한 것 — 브리지 토큰의 정본은 DB 고 Gateway 마다 따로다(이 문서 「브리지 토큰 교체 — 사람이 따라 할 절차」 절 · `docs/guides/docker-deploy.md` 「브리지 토큰 교체」).
 - 원격은 루프백이 아니므로 페어링 자동 승인·지연 수치가 다를 수 있다. 지연(사람 메시지 → 플러그인 ack → 첫 델타 → 정본)을 다시 재고 결과는 `docs/superpowers/reports/` 의 리포트로 남긴다.
 - **[사람] 원격 Gateway 버전을 먼저 확인한다.** 서버를 원격에 붙이면 접속 한 번에 로그 두 줄이 알려 준다 — `"gateway connected"` 의 `gatewayVersion`·`gatewayBuildId`(hello-ok `server.version`·`server.buildId`)와 `"bridge plugin hello"` 의 `gatewayVersion`(원격 호스트의 플러그인이 보낸 `runtime.version`).
   원격이 `2026.9.5` 이상이면 **ADR 0004 이전 번들은 배포에서도 에이전트가 카드를 못 보낸다**(결함 1) — 호스트의 플러그인을 새 번들로 바꾸고, 그 버전에서 「런 0회 하네스 — 모델 없이 모델 런의 툴 경로를 두드리기」 절을 한 번 돌린다. `pluginBuiltWithSdk` 는 Gateway 버전이 아니다(「전제」 절).
@@ -257,7 +257,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
   ① **`attachments.ttlHours`** — 설정하지 않으면 플러그인이 저장한 사람 이미지 원본(`media/inbound/`)이 호스트에 **영구히** 남는다. Gateway 의 시간당 미디어 정비는 이 값이 있을 때만 지운다. 너무 짧으면 이력 재생에서 이미지가 빠진다(전사가 그 경로를 기억한다). 이미지는 호스트에 최소 세 부가 생긴다 — 원본, claude CLI 복사본(`<ws>/.openclaw-cli-images/`, 7일 스윕), 스테이징(`<ws>/media/inbound/openclaw-staged-*`, 정리 코드를 못 찾음).
   ② **`tools.fs.workspaceOnly`** — `false`(기본)면 모델이 **호스트에서 읽을 수 있는 아무 파일이나** `message` 툴 `media` 로 채널에 보낼 수 있다(플러그인은 `loadWebMediaRaw` 에 Gateway 의 `mediaAccess` 를 그대로 넘긴다). `true` 면 워크스페이스·미디어 캐시·임시 루트로 좁혀진다. 원격 호스트에서 어느 쪽인지 확인하고 적는다.
   계정 설정 `mediaMaxMb`(선택, 1~20, 기본 20)는 에이전트가 보내는 파일 한 개의 상한이다 — 서버 상한 20 MiB 를 넘을 수 없다.
-- 첨부 바이트는 브리지 WS 가 아니라 **같은 오리진의 HTTP** 로 오간다 — 플러그인이 `bridgeUrl` 의 `wss:`→`https:`(`ws:`→`http:`)로 바꿔 `GET`·`POST /bridge/attachments` 를 부른다(브리지 토큰). 터널·리버스 프록시가 `/bridge` WS 만 통과시키면 첨부만 실패한다. 요청 본문 상한은 20 MiB 보다 크게 둔다. 서버 쪽 블롭은 `ATTACHMENTS_DIR`(기본 `<DATA_DIR>/attachments`)에 쌓인다.
+- 첨부 바이트는 브리지 WS 가 아니라 **같은 오리진의 HTTP** 로 오간다 — 플러그인이 `bridgeUrl` 의 `wss:`→`https:`(`ws:`→`http:`)로 바꿔 `GET`·`POST /bridge/attachments` 를 부른다(브리지 토큰). 터널·리버스 프록시가 `/bridge` WS 만 통과시키면 첨부만 실패한다. 요청 본문 상한은 20 MiB 보다 크게 둔다. 서버 쪽 블롭은 `DODOK_ATTACHMENTS_DIR`(기본 `<DODOK_DATA_DIR>/attachments`)에 쌓인다.
 
 ---
 
@@ -267,7 +267,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ### 준비 — 「절차」 절에 더할 것
 
-- `data/live-smoke.env` 의 `APP_ORIGIN` 은 웹 dev 서버 주소와 **글자까지 같아야 한다**(`http://localhost:5173`). wire 는 핸드셰이크 `Origin` 이 `APP_ORIGIN` 과 같을 때만 세션 쿠키를 받는다(웹 스펙 9.1).
+- `data/live-smoke.env` 의 `PUBLIC_URL` 은 웹 dev 서버 주소와 **글자까지 같아야 한다**(`http://localhost:5173`). wire 는 핸드셰이크 `Origin` 이 `PUBLIC_URL` 과 같을 때만 세션 쿠키를 받는다(웹 스펙 9.1).
 - 웹을 띄운다. 서버 포트가 3000 이 아니므로 프록시 대상을 준다.
 
 ```bash
@@ -275,9 +275,9 @@ DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev      # 5173, stri
 ```
 
 - 브라우저는 **`http://localhost:5173`** 으로 연다. 웹을 `--host 127.0.0.1` 로 띄운 뒤 `127.0.0.1:5173` 으로 열면 `Origin` 이 달라 wire 가 `UNAUTHORIZED` 를 주고, 앱은 REST 세션이 살아 있는 것을 보고
-  재연결을 멈춘 뒤 「실시간 연결이 거부되었습니다 — 이 주소(http://127.0.0.1:5173)가 서버의 APP_ORIGIN 과 다릅니다」 배너를 띄운다(설계대로다 — 헷갈리지 말 것).
+  재연결을 멈춘 뒤 「실시간 연결이 거부되었습니다 — 이 주소(http://127.0.0.1:5173)가 서버의 PUBLIC_URL 과 다릅니다」 배너를 띄운다(설계대로다 — 헷갈리지 말 것).
   Vite 기본값(`localhost`)은 macOS 에서 `::1` 에만 열려 `127.0.0.1:5173` 은 그 전에 연결 거부(`ERR_CONNECTION_REFUSED`)다 — 배너를 일부러 보려면 웹을 `--host 127.0.0.1` 로 띄운다.
-- 포트를 바꿔 띄울 때(5173 을 다른 프로젝트가 쓰고 있을 때 — `strictPort` 라 겹치면 안 뜬다)는 `APP_ORIGIN`·브라우저 주소·`--port` 셋을 같이 바꾼다: `DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev --port 5180` — pnpm 11 은 스크립트 뒤 인자를 그대로 `vite` 에 넘긴다.
+- 포트를 바꿔 띄울 때(5173 을 다른 프로젝트가 쓰고 있을 때 — `strictPort` 라 겹치면 안 뜬다)는 `PUBLIC_URL`·브라우저 주소·`--port` 셋을 같이 바꾼다: `DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev --port 5180` — pnpm 11 은 스크립트 뒤 인자를 그대로 `vite` 에 넘긴다.
 - **로그인 토큰을 화면·전사에 남기지 않고 넣는 법.** 토큰은 `data/live-smoke.env` 의 `LOCAL_AUTH_TOKEN`(실연 전용으로 새로 뽑은 값 — `.env` 의 것이 아니다)이다.
   Vite dev 서버는 워크스페이스 안 파일을 `/@fs<절대경로>` 로 **같은 출처**에 서빙하므로, 페이지 안에서
 
@@ -289,7 +289,7 @@ DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev      # 5173, stri
   하면 값이 셸 출력·도구 전사 어디에도 남지 않는다. Vite 기본 `server.fs.deny` 는 `.env`·`.env.*` 라 `live-smoke.env` 는 걸리지 않는다.
   **토큰을 다른 파일로 복사하지 않는다**(`data/` 밖으로 나가고, 에이전트 도구가 「자격 증명 복제」로 막기도 한다). Vite 를 내리면 이 경로도 닫힌다.
   입력칸은 제어 컴포넌트라 `value` 를 그냥 넣으면 React 가 되돌린다 — `HTMLInputElement.prototype` 의 네이티브 setter 로 넣고 `input` 이벤트를 쏜다.
-- **프레임 원본은 늘 남긴다.** `data/live-smoke.env` 에 `OPENCLAW_FRAME_DUMP_PATH=data/frames-<날짜>.jsonl` 을 더한다(파일은 Gateway 연결마다 `<경로>.<연결 id>` — `.env` 의 Gateway 는 `data/frames-<날짜>.jsonl.env`). usage 출처는 이 덤프로 가른다 — `docs/adr/0005-usage-values.md`.
+- **프레임 원본은 늘 남긴다.** `data/live-smoke.env` 에 `DODOK_OPENCLAW_FRAME_DUMP_PATH=data/frames-<날짜>.jsonl` 을 더한다(파일은 Gateway 연결마다 `<경로>.<연결 id>` — `.env` 의 Gateway 는 `data/frames-<날짜>.jsonl.env`). usage 출처는 이 덤프로 가른다 — `docs/adr/0005-usage-values.md`.
 - 「절차」 절 (a) 가 `Config path not found: channels.dodok.channels. Nothing was changed.` 를 찍으면 **이미 깨끗하다는 뜻**이다(정상 — 오류가 아니다).
 - 에이전트는 웹에서 등록한다: 설정 → 연결 → 그 Gateway 상세의 「에이전트 가져오기」 → `dev`·`fin`. dev 의 표시 이름은 `C3-PO` 이고 **핸들 칸은 `dev` 로 채워진다**(멘션은 `@dev`).
 - **스크린샷·콘솔·WS 프레임.** BrowserOS neo 는 스크린샷을 파일로 주지 않고 `console.log`·네트워크·WS 프레임을 못 본다(browser-verification.md).
@@ -332,7 +332,7 @@ DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev      # 5173, stri
 claude-cli 의 네이티브 툴이 **전부 자동 허용**되기 때문이다(승인 스파이크 2.1 — ADR 0001 6.5 가 승인 0회였던 이유도 이것이다).
 승인 카드를 보려면 에이전트의 exec 정책을 「물어보기」로 **일시적으로** 바꾸고, 끝나면 반드시 되돌린다.
 
-**웹이 떠 있어야 「승인을 일으키는 프롬프트」의 「볼 것」이 보인다** — 카드도 활동 탭도 웹 화면이다. 「절차」 절 (a)~(e) 에 더해 **「웹을 얹을 때」 절**을 그대로 밟는다(`APP_ORIGIN` 과 글자까지 같은 주소·`DODOK_API_ORIGIN` 프록시·브라우저는 `http://localhost:5173`·에이전트 등록). 그 뒤 「켜기」로 간다.
+**웹이 떠 있어야 「승인을 일으키는 프롬프트」의 「볼 것」이 보인다** — 카드도 활동 탭도 웹 화면이다. 「절차」 절 (a)~(e) 에 더해 **「웹을 얹을 때」 절**을 그대로 밟는다(`PUBLIC_URL` 과 글자까지 같은 주소·`DODOK_API_ORIGIN` 프록시·브라우저는 `http://localhost:5173`·에이전트 등록). 그 뒤 「켜기」로 간다.
 **모델 런 없이** 승인을 일으키려면 「켜기」로 정책을 켠 뒤 가짜 CLI 가 `can_use_tool` 제어 요청을 내게 한다(「런 0회 하네스 — 모델 없이 모델 런의 툴 경로를 두드리기」 절 「모델 없이 승인 일으키기」) — 카드 대신 wire 이벤트로 본다.
 
 ### 켜기
@@ -865,9 +865,9 @@ gw config patch --file $SP/base.patch.json5          # 위 「새 상태의 Gate
 
 | 항목 | 값 |
 | --- | --- |
-| 서버 | 기동 전에 `pnpm -F @dodok/runner pack:runner` — 서버는 부팅 때 `packages/claude-runner/dist` 의 tgz 를 잰다. `PORT=<포트> APP_ORIGIN=http://localhost:<웹 포트> LOG_LEVEL=debug pnpm -F @dodok/server dev:fake`(웹은 띄우지 않아도 된다) — dev:fake 의 가짜 러너 둘은 `POST /__devfake/runner {"connected":false}`·`{"connected":false,"runner":"limited"}` 로 내린다. 또는 스크래치 `DATA_DIR` 의 소스 실행 서버(「절차」 절 (d) 끝 줄) |
+| 서버 | 기동 전에 `pnpm -F @dodok/runner pack:runner` — 서버는 부팅 때 `packages/claude-runner/dist` 의 tgz 를 잰다. `PORT=<포트> PUBLIC_URL=http://localhost:<웹 포트> LOG_LEVEL=debug pnpm -F @dodok/server dev:fake`(웹은 띄우지 않아도 된다) — dev:fake 의 가짜 러너 둘은 `POST /__devfake/runner {"connected":false}`·`{"connected":false,"runner":"limited"}` 로 내린다. 또는 스크래치 `DODOK_DATA_DIR` 의 소스 실행 서버(「절차」 절 (d) 끝 줄) |
 | 러너 | owner 로 `POST /api/v1/setup/runner-tokens` → 원문은 스크래치 `home/.dodok-runner/token`(0600)에만, 응답의 토큰 id 가 러너 id 다 → `GET /api/v1/setup/runner.tgz`(tgz 는 `api` 가 아니라 `printf 'header = "authorization: Bearer %s"\n' "$T" | curl -s -K - -o <스크래치>/runner.tgz http://127.0.0.1:$PORT/api/v1/setup/runner.tgz` 로 받는다 — `api` 의 셋째 인자는 본문이라 curl 옵션을 넘기면 tgz 를 터미널에 쏟는다) → `npm install -g --prefix <스크래치>/runner <받은 tgz>` → 아래 감싸개 → `env -i PATH=<스크래치>/runner/bin:<node bin>:/usr/bin:/bin HOME=<스크래치>/home LANG=en_US.UTF-8 TMPDIR=<스크래치>/tmp SHELL=/bin/bash USER=$USER dodok-runner --config <스크래치>/runner-config.json`. 첫 줄 `dodok-runner <판> · Claude Agent SDK <판> · 내장 Claude Code <판> · 루트 src(smoke-src) · 프로그램 claude · 동시 1`, 이어서 `dodok-runner: Claude Code 설치본 <감싸개가 감싼 claude 의 판>`(설정 `executable` 이 감싸개다) |
-| 러너 설정 | 아래 JSON. `serverUrl` 은 서버 오리진을 직접 적는다 — 발급 응답의 `runnerConfig.serverUrl` 은 공개 주소(`BRIDGE_PUBLIC_URL`)에서, 없으면 `APP_ORIGIN`(dev 에서는 웹 오리진)에서 만든다. `tokenFile` 은 스크래치 `HOME` 기준 |
+| 러너 설정 | 아래 JSON. `serverUrl` 은 서버 오리진을 직접 적는다 — 발급 응답의 `runnerConfig.serverUrl` 은 공개 주소(`DODOK_BRIDGE_URL`)에서, 없으면 `PUBLIC_URL`(dev 에서는 웹 오리진)에서 만든다. `tokenFile` 은 스크래치 `HOME` 기준 |
 | 비대화식 설정(앱의 길) | 데스크톱 앱처럼 묻지 않고 만들려면 토큰을 설정 옆 `token`(0600)에 먼저 두고 `env -i … HOME=<스크래치>/home dodok-runner setup --non-interactive --server http://127.0.0.1:<서버 포트> [--config <경로>] [--replace]` — `serverUrl`·`tokenFile` 만 든 설정을 0600 으로 쓰고 0, 설정이 이미 있는데 `--replace` 가 없거나 토큰 파일이 없거나 비었으면 한 줄 stderr 와 1. 천장(루트·`maxPermissionMode`)은 위 JSON 처럼 손으로 더한다. 서비스 상태는 `dodok-runner service status --json [--config <경로>]` 한 줄(실제 launchd·systemd 를 읽는다 — 하네스에서는 부르지 않는다) |
 | 루트·작업 파일 | 루트 `<스크래치>/roots/src` 안에 `proj-a`(커밋 하나 있는 git 저장소)·`proj-b`(일반 디렉터리), 루트 밖 `<스크래치>/outside/elsewhere`. `proj-a` 안 `hx-out.txt`, 루트 밖 `<스크래치>/hx-outside.txt`, 사람 이미지 8×8 PNG |
 | 가짜 API | `node packages/claude-runner/scripts/fake-messages-api.ts --port <포트> --out <스크래치>/api` — 대본 키워드는 그 파일 머리 주석의 표(백그라운드 대본 `HX-BG-*`·`HX-SUB-SLOW` 는 ADR 0007 「백그라운드 작업과 붙든 프로세스」 스파이크에 쓴다). 요청마다 `requests.jsonl` 한 줄과 본문 `NNN.json` |
@@ -1046,7 +1046,7 @@ api POST /api/v1/channels/$CH/members '{"memberType":"agent","memberId":"<에이
 
 ```bash
 # 서버: 실제 web-push 발송기(구독하고 트리거를 일으키면 실제 푸시 서비스로 나간다). 로그인 토큰 dev-fake-local-token
-PORT=3100 APP_ORIGIN=http://localhost:5180 pnpm -F @dodok/server dev:fake
+PORT=3100 PUBLIC_URL=http://localhost:5180 pnpm -F @dodok/server dev:fake
 # 웹: 빌드본 preview — 프록시는 vite.config.ts 의 server.proxy 를 그대로 따른다
 pnpm -F @dodok/web build
 DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web exec vite preview --port 5180 --strictPort
@@ -1110,16 +1110,16 @@ await page.evaluate(async () =>
 
 ### 원격 배포에서 VAPID 키 옮기기
 
-서버는 키를 두 곳 중 하나에서 얻는다(`apps/server/src/modules/push/vapid.ts`). **환경변수 `VAPID_PUBLIC_KEY`·`VAPID_PRIVATE_KEY` 가 둘 다 있으면 그것**, 아니면 `<DATA_DIR>/vapid.json`(`{"publicKey","privateKey"}`, 없으면 처음 부팅 때 만들고 0600). 한쪽 환경변수만 주면 없는 것으로 보고 파일을 쓴다.
+서버는 키를 두 곳 중 하나에서 얻는다(`apps/server/src/modules/push/vapid.ts`). **환경변수 `DODOK_VAPID_PUBLIC_KEY`·`DODOK_VAPID_PRIVATE_KEY` 가 둘 다 있으면 그것**, 아니면 `<DODOK_DATA_DIR>/vapid.json`(`{"publicKey","privateKey"}`, 없으면 처음 부팅 때 만들고 0600). 한쪽 환경변수만 주면 없는 것으로 보고 파일을 쓴다.
 
 **키를 바꾸면 모든 기기의 푸시 구독이 무효가 된다.** 구독은 만들 때의 공개키에 묶여 있어서다. 옮길 때는 같은 키를 그대로 가져간다:
 
-- **파일로** — 옛 서버의 `data/vapid.json` 을 새 서버의 `DATA_DIR` 로 복사하고 `chmod 600`. 환경변수는 비워 둔다.
-- **환경변수로** — 파일의 두 값을 배포의 비밀 저장소(또는 서버 호스트의 `.env`)에 `VAPID_PUBLIC_KEY`·`VAPID_PRIVATE_KEY` 로 넣는다. 둘 다 있으면 파일은 읽지도 만들지도 않는다. 비밀 키는 로그에서 가린다(`VAPID_PRIVATE_KEY`·`privateKey`). 「시크릿 규칙」대로 `data/`·`.env` 에만 두고 커밋하지 않는다.
+- **파일로** — 옛 서버의 `data/vapid.json` 을 새 서버의 `DODOK_DATA_DIR` 로 복사하고 `chmod 600`. 환경변수는 비워 둔다.
+- **환경변수로** — 파일의 두 값을 배포의 비밀 저장소(또는 서버 호스트의 `.env`)에 `DODOK_VAPID_PUBLIC_KEY`·`DODOK_VAPID_PRIVATE_KEY` 로 넣는다. 둘 다 있으면 파일은 읽지도 만들지도 않는다. 비밀 키는 로그에서 가린다(`DODOK_VAPID_PRIVATE_KEY`·`privateKey`). 「시크릿 규칙」대로 `data/`·`.env` 에만 두고 커밋하지 않는다.
 - ⚠ `data/` 를 새로 만든 채(파일도 환경변수도 없이) 부팅하면 **새 키가 조용히 생긴다** — 그 순간 옛 구독은 모두 무효다. 망가진 파일은 덮어쓰지 않고 부팅을 멈춘다(「지우면 새로 만들지만 모든 푸시 구독이 무효가 된다」).
 - 키가 바뀐 뒤: 앱을 다시 연 기기는 동기화(`syncPushSubscription`)가 서버 공개키와 구독의 키를 비교해 새로 구독한다(푸시를 켠 그 사용자로 로그인해 있을 때). 앱을 열지 않은 기기는 그때까지 못 받는다. 옛 구독으로 보낸 발송의 응답 코드가 무엇인지(404·410 이면 행이 지워지고, 403 이면 행을 남기고 `push rejected` error)는 재지 않았다.
 
-**`VAPID_SUBJECT` 는 실제 연락처로** — `mailto:ops@example.com` 또는 `https://…`(`mailto:`/`https://` 뒤에 공백 없는 값이 있어야 한다 — 아니면 설정 오류로 부팅하지 않는다). 기본값 `mailto:dodok@localhost` 는 개발용이다.
+**`DODOK_VAPID_SUBJECT` 는 실제 연락처로** — `mailto:ops@example.com` 또는 `https://…`(`mailto:`/`https://` 뒤에 공백 없는 값이 있어야 한다 — 아니면 설정 오류로 부팅하지 않는다). 기본값 `mailto:dodok@localhost` 는 개발용이다.
 주체의 호스트가 `localhost`·`127.0.0.1`·`*.local` 이면 **Apple Push(Safari·iOS)가 `403 BadJwtToken` 으로 거부한다**(web-push#947·#988) — 서버는 시작 때 warn 한 줄을 남기고, 발송 403 은 구독을 지우지 않고 error 를 남긴다(키·주체 문제라 구독 탓이 아니다). FCM(Chrome) 은 로컬 주체로도 받는다.
 실기기에는 HTTPS 배포가 필요하다 — 서비스 워커·푸시는 보안 출처에서만 돈다(`localhost` 는 예외). 배포는 `docs/guides/docker-deploy.md`.
 
@@ -1135,7 +1135,7 @@ await page.evaluate(async () =>
 | 4 | **macOS 알림 모양** | 1·2 의 알림을 본다. 알림이 뜬 채 화면을 잠근다 | 제목 `dodok`, 본문은 누가·어디·무엇뿐(「@dev가 #<채널>에서 불렀습니다」·「#<채널>에 승인 요청이 있습니다」·「#<채널>의 에이전트 대화가 한도에 닿았습니다」). 아이콘이 dodok 아이콘이다. 잠금 화면에도 메시지 본문·툴 인자가 없다 |
 | 5 | **가려진 창 경계** | 같은 채널을 연 창을 다른 창 뒤로 **일부만** 가리거나 포커스만 빼고 → 그 채널에서 `@dev 승인` | 기록한다: 푸시도 탭 안 알림도 안 뜨는가. 창이 `visible` 이면 서버가 걸러 알림이 아무 데도 안 뜰 수 있다 — `docs/guides/plan.md` 8장 「이월」(판단 필요) |
 | 6 | **실제 기기 오프라인** | 앱을 한 번 연 뒤 Wi-Fi 를 끄고(비행기 모드) 앱을 새로 연다 → 다시 켠다 | 곧바로 배너 「오프라인 — 저장된 내용을 보여 줍니다」와 최근 채널, 토스트 없음, 보내기 막힘. 다시 연결되면 배너가 사라진다 |
-| 7 | **iOS·안드로이드 실기기** | HTTPS 배포 뒤 | iOS 16.4+ 는 홈 화면에 추가한 앱에서만(패널 「홈 화면에 추가하면 알림을 받을 수 있습니다 — …」). `VAPID_SUBJECT` 가 실제 연락처여야 Apple 이 받는다(「원격 배포에서 VAPID 키 옮기기」) |
+| 7 | **iOS·안드로이드 실기기** | HTTPS 배포 뒤 | iOS 16.4+ 는 홈 화면에 추가한 앱에서만(패널 「홈 화면에 추가하면 알림을 받을 수 있습니다 — …」). `DODOK_VAPID_SUBJECT` 가 실제 연락처여야 Apple 이 받는다(「원격 배포에서 VAPID 키 옮기기」) |
 
 「사람이 눈·귀로 확인할 것」 절의 탭 안 승인 알림(「승인 필요 — @dev 가 Write 를 실행하려 합니다」)은 **이 기기에 푸시가 켜져 있으면 쉰다**(결정 8). 빌드본 preview 에서 그 절을 볼 때는 「푸시 알림 켜기」로 권한을 허용한 뒤 「끄기」를 누른다 — 권한은 `granted` 로 남고 플래그가 지워져 탭 안 알림이 돈다. dev 서버(서비스 워커 없음)에서는 「푸시 알림 켜기」가 권한만 받고 10초 뒤 「서비스 워커가 준비되지 않았습니다」로 끝난다 — 「끄기」 버튼은 생기지 않고, 플래그가 없으므로 그대로 탭 안 알림이 돈다. 「알림 켜기」는 「설정」 → 「알림」 탭에 있다(푸시를 지원하지 않는 브라우저에서만 「탭이 열려 있을 때만 알림 켜기」로 남는다).
 
@@ -1147,7 +1147,7 @@ dev 는 모든 `openclaw` 에 `--dev` 를 붙이고 상태 디렉터리가 `~/.o
 
 1. 설정 → 연결의 그 Gateway 상세 「브리지 토큰」 → 「새 토큰 발급」 → 라벨. 대화상자의 「설정 복사」로 `pluginConfig` 조각을 복사한다(원문은 이때 한 번만 보인다).
 2. Gateway 호스트에서 조각을 **파일로** 저장한다 — `umask 077` 인 셸에서 편집기로 붙여 넣는다. 셸 인자·`echo` 로 넘기지 않는다(`ps`·셸 기록에 남는다).
-3. `openclaw config patch --file <파일> && rm <파일>`. 조각에는 `bridgeUrl` 도 들어 있다 — 서버의 `BRIDGE_PUBLIC_URL`(없으면 `APP_ORIGIN` 에서 만든 값)이 그 Gateway 가 서버에 닿는 주소와 다르면 조각 그대로 넣으면 안 된다. 9.5·11.10·12.1 은 Gateway 재기동 없이 dodok 채널만 다시 띄운다(`Change will apply without restarting the gateway.`) — 11.10 은 Gateway 가 떠 있으면 그 Gateway 에 RPC 로 보내므로 `OPENCLAW_GATEWAY_TOKEN`(또는 `--token`)이 없으면 `could not complete config.get … requires credentials` 로 아무것도 바꾸지 않는다 — 브리지가 한 번 끊겼다가 새 토큰으로 곧 붙는다. 출력이 재기동 없이 적용된다고 말하지 않으면 Gateway 를 재기동한다.
+3. `openclaw config patch --file <파일> && rm <파일>`. 조각에는 `bridgeUrl` 도 들어 있다 — 서버의 `DODOK_BRIDGE_URL`(없으면 `PUBLIC_URL` 에서 만든 값)이 그 Gateway 가 서버에 닿는 주소와 다르면 조각 그대로 넣으면 안 된다. 9.5·11.10·12.1 은 Gateway 재기동 없이 dodok 채널만 다시 띄운다(`Change will apply without restarting the gateway.`) — 11.10 은 Gateway 가 떠 있으면 그 Gateway 에 RPC 로 보내므로 `OPENCLAW_GATEWAY_TOKEN`(또는 `--token`)이 없으면 `could not complete config.get … requires credentials` 로 아무것도 바꾸지 않는다 — 브리지가 한 번 끊겼다가 새 토큰으로 곧 붙는다. 출력이 재기동 없이 적용된다고 말하지 않으면 Gateway 를 재기동한다.
 4. 그 Gateway 상세에서 새 토큰 줄에 「지금 접속 중」이 뜨는 것을 본다. 서버 로그 `"bridge plugin hello"` 의 `tokenId` 가 새 토큰 id 인지 본다(화면이나 `GET /api/v1/setup/status` 의 `gateways[].bridge.plugin.tokenId` 로도 본다).
 5. 옛 토큰 줄 「폐기」. 지금 연결은 끊기지 않는다. 옛 토큰으로 붙는 것은 그 뒤로 `UNAUTHORIZED` 다.
 
@@ -1271,8 +1271,8 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 데스크톱 앱(`apps/desktop`)의 디버그 번들을 에이전트가 띄워 서버 주소·로그인·wire·러너 연결을 볼 때다. 사람의 앱·러너·로그인 항목을 건드리지 않고, 사람 화면을 앞으로 끌어오지 않는다. 앱 구성은 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 기술 제약의 근거는 `docs/adr/0008-desktop-native-bridge-spike.md` 「다시 재는 법」 절.
 
 **준비**
-- **서버와 웹** — 워크트리 전용 포트로 띄운다(기본 3000·5173 은 쓰지 않는다): `PORT=<p> APP_ORIGIN=http://localhost:<w> DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/server dev:fake`, `DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/web dev --port <w> --strictPort`. 앱은 `http://` 를 `localhost`·`127.0.0.1` 에만 받는다.
-- **러너 연결까지 잴 때는 한 출처로 낸다.** 앱은 러너 설정의 서버 주소로 앱에 저장한 주소(웹 출처)를 넘긴다. 그런데 vite dev 는 러너의 `/runner` WebSocket 을 서버로 넘기지 않아, 웹 출처로 붙인 러너는 연결되지 않는다. 웹(그 밖 전부)과 서버(`/api`·`/socket.io`·`/runner`·`/bridge`·`/hooks`·`/mcp`·`/llms.txt`)를 한 포트로 내는 프록시를 두고, 그 주소를 `APP_ORIGIN` 과 앱의 서버 주소로 쓴다.
+- **서버와 웹** — 워크트리 전용 포트로 띄운다(기본 3000·5173 은 쓰지 않는다): `PORT=<p> PUBLIC_URL=http://localhost:<w> DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/server dev:fake`, `DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/web dev --port <w> --strictPort`. 앱은 `http://` 를 `localhost`·`127.0.0.1` 에만 받는다.
+- **러너 연결까지 잴 때는 한 출처로 낸다.** 앱은 러너 설정의 서버 주소로 앱에 저장한 주소(웹 출처)를 넘긴다. 그런데 vite dev 는 러너의 `/runner` WebSocket 을 서버로 넘기지 않아, 웹 출처로 붙인 러너는 연결되지 않는다. 웹(그 밖 전부)과 서버(`/api`·`/socket.io`·`/runner`·`/bridge`·`/hooks`·`/mcp`·`/llms.txt`)를 한 포트로 내는 프록시를 두고, 그 주소를 `PUBLIC_URL` 과 앱의 서버 주소로 쓴다.
 - **디버그 번들** — `pnpm -F @dodok/desktop build:debug` → `apps/desktop/src-tauri/target/debug/bundle/macos/dodok.app`. 개발용 설정 조각(`tauri.dev.conf.json`)을 얹어 식별자가 `com.develma.dodok.dev` 다 — 설치한 앱의 설정·WebKit 저장소·알림 권한과 섞이지 않는다.
 - **임시 HOME** — 앱 설정(`server.json`·`settings.json`)과 러너 설정이 그 아래에 생긴다. 앱의 로그인 셸 PATH 점검은 그 HOME 의 rc 를 읽으므로, node 를 찾게 하려면 `<임시 HOME>/.zshrc` 에 `export PATH=<node 가 든 디렉터리>:<임시 HOME>/npm-global/bin:$PATH` 를 둔다.
 - **러너 설치본(러너 연결을 잴 때)** — 이 워크트리의 빌드를 쓴다: `pnpm -F @dodok/runner pack:runner` → `packages/claude-runner/dist/dodok-runner-<판>.tgz`. `<임시 HOME>/.npmrc` 에 `prefix=<임시 HOME>/npm-global` 을 두고 `HOME=<임시 HOME> npm i -g <tgz>` 로 깔아 두면, 앱의 `npm prefix -g` 가 그 자리를 보고 설치 단계를 건너뛴다(npm 레지스트리에서 받지 않는다). 단 `dev:fake` 는 npm 최신 러너를 0.9.0 으로 알린다 — 앱은 깔린 판이 그것과 다르면 레지스트리에서 `@dodok/runner@0.9.0` 을 다시 받아 덮으므로, 서버를 띄운 뒤 연결 화면을 열기 전에 `POST /__devfake/remote-update` 를 `{"latest": null}`(최신을 모름 — 깔린 것을 쓴다) 또는 `{"latest": "<tgz 판>"}` 으로 먼저 부른다(다른 dev:fake 훅처럼 owner 세션·`application/json`, API 오리진).

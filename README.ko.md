@@ -49,13 +49,13 @@ AI 에이전트는 보통 한 사람과 따로 열린 창에서 이야기합니�
 2. 비밀값 두 개를 만드세요. `.env` 에 저장되고 화면에는 보이지 않습니다.
 
    ```bash
-   for key in LOCAL_AUTH_TOKEN BETTER_AUTH_SECRET; do
+   for key in LOCAL_AUTH_TOKEN AUTH_SECRET; do
      sed -i.bak "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env
    done
    rm .env.bak
    ```
 
-3. `.env` 를 열고 `APP_ORIGIN` 에 브라우저에서 열 주소를 넣으세요. `https://<YOUR_DOMAIN>` 을 쓰고, 컴퓨터 한 대에서 시험해 보려면 `http://localhost:3000` 을 쓰세요.
+3. `.env` 를 열고 `PUBLIC_URL` 에 브라우저에서 열 주소를 넣으세요. `https://<YOUR_DOMAIN>` 을 쓰고, 컴퓨터 한 대에서 시험해 보려면 `http://localhost:3000` 을 쓰세요.
 
 4. 서버를 빌드하고 시작하세요.
 

@@ -231,7 +231,7 @@ type Statfs = (
 ) => Promise<{ bavail: bigint | number; bsize: bigint | number; blocks: bigint | number }>;
 
 /**
- * DATA_DIR 의 디스크 여유를 지금 한 번, 그 뒤 intervalMs 마다 잰다. warn·error 면 disk_low 를 남긴다(같은 줄로 묶인다).
+ * DODOK_DATA_DIR 의 디스크 여유를 지금 한 번, 그 뒤 intervalMs 마다 잰다. warn·error 면 disk_low 를 남긴다(같은 줄로 묶인다).
  * ready 는 첫 측정이 끝나면 풀린다 — 그 전과 statfs 실패 때 current() 는 unknown 이고 업로드를 막지 않는다.
  * 한 번의 statfs 가 timeoutMs 를 넘기면 unknown + warn(code timeout)으로 그 측정을 끝낸다. 멈춘 statfs 는 libuv 스레드 풀
  * 한 칸을 쥔 채 남으므로 그것이 끝날 때까지 새로 부르지 않는다(주기·check() 모두) — 상한마다 또 부르면 풀(기본 4칸)이 차

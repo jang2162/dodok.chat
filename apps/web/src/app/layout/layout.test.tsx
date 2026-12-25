@@ -265,7 +265,7 @@ describe("Banners", () => {
   const WIRE_RECONNECTING = "서버에 다시 연결하는 중…";
   const DOWN_OFFICE = "OpenClaw Gateway 「사무실」에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다";
   const DOWN_TWO = "OpenClaw Gateway 2개에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다";
-  const REJECTED = `실시간 연결이 거부되었습니다 — 이 주소(${window.location.origin})가 서버의 APP_ORIGIN 과 다릅니다`;
+  const REJECTED = `실시간 연결이 거부되었습니다 — 이 주소(${window.location.origin})가 서버의 PUBLIC_URL 과 다릅니다`;
   const openclawBanner = () => screen.queryByText(/OpenClaw Gateway/);
 
   const setWire = (s: WireStatus) => act(() => useWireStatus.getState().setStatus(s));
@@ -305,7 +305,7 @@ describe("Banners", () => {
     vi.stubGlobal("location", { ...window.location, origin: "https://chat.example.com" });
     setWire("rejected");
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "실시간 연결이 거부되었습니다 — 이 주소(https://chat.example.com)가 서버의 APP_ORIGIN 과 다릅니다",
+      "실시간 연결이 거부되었습니다 — 이 주소(https://chat.example.com)가 서버의 PUBLIC_URL 과 다릅니다",
     );
     expect(screen.getByRole("alert")).not.toHaveTextContent("localhost:5173");
   });

@@ -16,7 +16,7 @@ services:
       # 바뀌어도 ID 가 그대로라 클라이언트가 옛 오프라인 사본을 버리지 않는다
       args: { VITE_BUILD_ID: "${DODOK_WEB_BUILD_ID:-}" }
     pull_policy: build
-    # 운영은 루트 .env 하나(변수 치환과 같은 파일). DODOK_ENV_FILE 은 로컬 검사(scripts/check-deploy.sh)가 개발용 .env(APP_ORIGIN 이
+    # 운영은 루트 .env 하나(변수 치환과 같은 파일). DODOK_ENV_FILE 은 로컬 검사(scripts/check-deploy.sh)가 개발용 .env(PUBLIC_URL 이
     # Vite 5173)와 부딪히지 않게 다른 파일을 줄 때만 쓴다(--env-file 과 함께)
     env_file: ${DODOK_ENV_FILE:-.env}
     # 컨테이너 계약 — 헬스체크·포트(3000)·볼륨(/data)·이미지 안 마이그레이션·플러그인·러너·웹 자리. environment 가 env_file 보다 앞서므로
@@ -26,12 +26,12 @@ services:
     environment:
       # 없으면 서버가 부팅하지 못하는 값 — 빠지면 이미지를 빌드하거나 옛 컨테이너를 내리기 전에 compose 가 멈춘다. 치환이 읽는 파일은
       # .env 라, DODOK_ENV_FILE 로 다른 파일을 줄 때는 --env-file 로도 같은 파일을 준다
-      APP_ORIGIN: ${APP_ORIGIN:?.env 에 APP_ORIGIN 이 없다}
+      PUBLIC_URL: ${PUBLIC_URL:?.env 에 PUBLIC_URL 이 없다(0.2.0 전 이름은 APP_ORIGIN)}
       LOCAL_AUTH_TOKEN: ${LOCAL_AUTH_TOKEN:?.env 에 LOCAL_AUTH_TOKEN 이 없다}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?.env 에 BETTER_AUTH_SECRET 이 없다}
+      AUTH_SECRET: ${AUTH_SECRET:?.env 에 AUTH_SECRET 이 없다(0.2.0 전 이름은 BETTER_AUTH_SECRET)}
       HOST: 0.0.0.0
       PORT: "3000"
-      DATA_DIR: /data
+      DODOK_DATA_DIR: /data
       DODOK_MIGRATIONS_DIR: /app/drizzle
       DODOK_PLUGIN_DIR: /app/plugin # 이미지가 품은 플러그인 tgz — .env 의 빈 줄이 덮어 「플러그인 파일 없음」이 되지 않게
       DODOK_RUNNER_DIR: /app/runner # 이미지가 품은 러너 tgz — 같은 까닭

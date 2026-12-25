@@ -66,7 +66,7 @@ describe("푸시 경로 /api/v1/push", () => {
   it("GET /vapid-public-key → { publicKey }(설정의 공개키), 로그인 없으면 401", async () => {
     const res = await call(a, "GET", "/vapid-public-key");
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ publicKey: testEnv.VAPID_PUBLIC_KEY });
+    expect(res.json()).toEqual({ publicKey: testEnv.DODOK_VAPID_PUBLIC_KEY });
     expect((await call(undefined, "GET", "/vapid-public-key")).statusCode).toBe(401);
   });
 
@@ -396,32 +396,36 @@ describe("기기 경로 /api/v1/push/capabilities·devices", () => {
 });
 
 describe("VAPID 설정", () => {
-  it("VAPID_SUBJECT 기본값은 mailto:dodok@localhost, mailto:·https: 가 아니면 설정 오류", () => {
-    expect(loadConfig({ ...testEnv, VAPID_SUBJECT: undefined }).vapid).toEqual({
-      publicKey: testEnv.VAPID_PUBLIC_KEY,
-      privateKey: testEnv.VAPID_PRIVATE_KEY,
+  it("DODOK_VAPID_SUBJECT 기본값은 mailto:dodok@localhost, mailto:·https: 가 아니면 설정 오류", () => {
+    expect(loadConfig({ ...testEnv, DODOK_VAPID_SUBJECT: undefined }).vapid).toEqual({
+      publicKey: testEnv.DODOK_VAPID_PUBLIC_KEY,
+      privateKey: testEnv.DODOK_VAPID_PRIVATE_KEY,
       subject: "mailto:dodok@localhost",
     });
-    expect(loadConfig({ ...testEnv, VAPID_SUBJECT: "" }).vapid.subject).toBe("mailto:dodok@localhost");
-    expect(loadConfig({ ...testEnv, VAPID_SUBJECT: "https://dodok.example.com" }).vapid.subject).toBe(
+    expect(loadConfig({ ...testEnv, DODOK_VAPID_SUBJECT: "" }).vapid.subject).toBe("mailto:dodok@localhost");
+    expect(loadConfig({ ...testEnv, DODOK_VAPID_SUBJECT: "https://dodok.example.com" }).vapid.subject).toBe(
       "https://dodok.example.com",
     );
     for (const bad of ["ops@example.com", "http://dodok.example.com", "mailto:"]) {
-      expect(() => loadConfig({ ...testEnv, VAPID_SUBJECT: bad })).toThrow(/VAPID_SUBJECT/);
+      expect(() => loadConfig({ ...testEnv, DODOK_VAPID_SUBJECT: bad })).toThrow(/DODOK_VAPID_SUBJECT/);
     }
   });
 
-  it("키 환경변수가 비었으면 undefined — 앱이 DATA_DIR/vapid.json 으로 간다", () => {
-    const c = loadConfig({ ...testEnv, VAPID_PUBLIC_KEY: "", VAPID_PRIVATE_KEY: undefined });
+  it("키 환경변수가 비었으면 undefined — 앱이 DODOK_DATA_DIR/vapid.json 으로 간다", () => {
+    const c = loadConfig({ ...testEnv, DODOK_VAPID_PUBLIC_KEY: "", DODOK_VAPID_PRIVATE_KEY: undefined });
     expect(c.vapid.publicKey).toBeUndefined();
     expect(c.vapid.privateKey).toBeUndefined();
   });
 
-  it("키 환경변수가 없으면 앱이 DATA_DIR/vapid.json 을 만들어 그 공개키를 낸다", async () => {
+  it("키 환경변수가 없으면 앱이 DODOK_DATA_DIR/vapid.json 을 만들어 그 공개키를 낸다", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "dodok-vapid-app-"));
     let app: App | undefined;
     try {
-      app = await bootTestApp({ DATA_DIR: dataDir, VAPID_PUBLIC_KEY: "", VAPID_PRIVATE_KEY: "" });
+      app = await bootTestApp({
+        DODOK_DATA_DIR: dataDir,
+        DODOK_VAPID_PUBLIC_KEY: "",
+        DODOK_VAPID_PRIVATE_KEY: "",
+      });
       const file = join(dataDir, "vapid.json");
       expect(existsSync(file)).toBe(true);
       const { publicKey } = JSON.parse(readFileSync(file, "utf8")) as { publicKey: string };
@@ -455,7 +459,7 @@ describe("VAPID 설정", () => {
     ] as const) {
       const { logger, lines } = captureLogger();
       // 빈 값 = 설정 안 함 → 기본값 mailto:dodok@localhost
-      const app = await bootTestApp({ VAPID_SUBJECT: subject ?? "" }, { logger });
+      const app = await bootTestApp({ DODOK_VAPID_SUBJECT: subject ?? "" }, { logger });
       await app.close();
       const warns = localWarns(lines);
       expect({ subject, count: warns.length }).toEqual({ subject, count: expected });

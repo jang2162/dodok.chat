@@ -28,8 +28,8 @@ describe("자동화 관리 API", () => {
   let n = 0;
 
   beforeAll(async () => {
-    // 브리지 공개 주소가 웹 오리진(APP_ORIGIN)과 다르게 — 웹훅 URL 이 어느 쪽에서 오는지 가른다(PA2)
-    app = await bootTestApp({ BRIDGE_PUBLIC_URL: `wss://${PUBLIC_HOST}/bridge` });
+    // 브리지 공개 주소가 웹 오리진(PUBLIC_URL)과 다르게 — 웹훅 URL 이 어느 쪽에서 오는지 가른다(PA2)
+    app = await bootTestApp({ DODOK_BRIDGE_URL: `wss://${PUBLIC_HOST}/bridge` });
     headers = (await login(app)).headers;
   });
   afterAll(async () => {

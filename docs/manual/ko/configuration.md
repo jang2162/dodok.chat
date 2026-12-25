@@ -16,9 +16,9 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 
 | 항목 | 타입 | 설명 |
 | --- | --- | --- |
-| `APP_ORIGIN` | URL | 사람들이 브라우저에서 여는 정확한 주소. 예: `https://chat.example.com`. 끝에 슬래시를 붙이지 않습니다 |
+| `PUBLIC_URL` | URL | 사람들이 브라우저에서 여는 정확한 주소. 예: `https://chat.example.com`. 끝에 슬래시를 붙이지 않습니다 |
 | `LOCAL_AUTH_TOKEN` | 16자 이상의 글자 | owner 의 로그인 토큰. 바꾸면 owner 가 로그아웃됩니다 |
-| `BETTER_AUTH_SECRET` | 32자 이상의 글자 | 로그인 세션에 서명하는 비밀값 |
+| `AUTH_SECRET` | 32자 이상의 글자 | 로그인 세션에 서명하는 비밀값 |
 
 ## 네트워크
 
@@ -27,7 +27,7 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 | `TRUST_PROXY` | 쉼표로 나눈 IP 주소나 CIDR 범위 | 빈 값(아무도 믿지 않음) | 리버스 프록시의 주소. 예: `172.20.0.2/32`. 서버가 프록시 뒤에 있으면 넣으세요. `true` 는 받지 않습니다 |
 | `DODOK_HTTP_PORT` | 숫자 | `3000` | 호스트의 포트. `127.0.0.1` 에서만 받습니다 |
 | `DODOK_PROXY_NETWORK` | 글자 | 빈 값 | 컨테이너로 도는 프록시와 함께 쓰는 Docker 네트워크 |
-| `BRIDGE_PUBLIC_URL` | URL | `APP_ORIGIN` 을 `wss://` 로 바꾸고 `/bridge` 를 붙인 값 | OpenClaw 플러그인이 접속하는 주소 |
+| `DODOK_BRIDGE_URL` | URL | `PUBLIC_URL` 을 `wss://` 로 바꾸고 `/bridge` 를 붙인 값 | OpenClaw 플러그인이 접속하는 주소 |
 
 ## 워크스페이스
 
@@ -42,20 +42,20 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 
 | 항목 | 타입 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `VAPID_SUBJECT` | `mailto:` 또는 `https:` URL | `mailto:dodok@localhost` | 실제 연락처. 기본값이면 Apple 기기가 알림을 받지 못합니다 |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | 글자 | 처음 시작할 때 만듭니다 | 키 쌍. 바꾸면 모든 기기의 구독이 취소됩니다 |
+| `DODOK_VAPID_SUBJECT` | `mailto:` 또는 `https:` URL | `mailto:dodok@localhost` | 실제 연락처. 기본값이면 Apple 기기가 알림을 받지 못합니다 |
+| `DODOK_VAPID_PUBLIC_KEY`, `DODOK_VAPID_PRIVATE_KEY` | 글자 | 처음 시작할 때 만듭니다 | 키 쌍. 바꾸면 모든 기기의 구독이 취소됩니다 |
 
 ## 파일 저장소
 
 | 항목 | 타입 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `ATTACHMENTS_STORAGE` | `local` 또는 `s3` | `local` | 첨부 파일을 두는 곳. 바꿔도 이미 있는 파일은 옮기지 않습니다 |
+| `STORAGE_DRIVER` | `fs` 또는 `s3` | `fs` | 첨부 파일을 두는 곳. 바꿔도 이미 있는 파일은 옮기지 않습니다 |
 | `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | 글자 | 빈 값 | `s3` 이면 필수입니다 |
 | `S3_ENDPOINT` | URL | AWS | 다른 S3 호환 서비스의 주소 |
-| `S3_PREFIX` | 글자 | 빈 값 | 모든 객체 앞에 붙는 폴더 이름 |
+| `DODOK_S3_PREFIX` | 글자 | 빈 값 | 모든 객체 앞에 붙는 폴더 이름 |
 | `S3_FORCE_PATH_STYLE` | `true` 또는 `false` | `false` | MinIO 는 보통 `true` 가 필요합니다 |
 
-`HOST`, `PORT`, `DATA_DIR`, `DB_PATH`, `ATTACHMENTS_DIR` 은 비워 두세요. 앞의 셋은 컨테이너가 정하고, 뒤의 둘은 기본값이어야 데이터가 Docker 볼륨에 남습니다.
+`HOST`, `PORT`, `DODOK_DATA_DIR`, `DODOK_DB_PATH`, `DODOK_ATTACHMENTS_DIR` 은 비워 두세요. 앞의 셋은 컨테이너가 정하고, 뒤의 둘은 기본값이어야 데이터가 Docker 볼륨에 남습니다.
 
 ## 다음 문서
 

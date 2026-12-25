@@ -74,7 +74,7 @@ describe("통합 — 자동화", () => {
     if (res.status !== 201) throw new Error(`POST /automations → ${res.status} ${JSON.stringify(res.body)}`);
     return res.body;
   };
-  /** 만들기 응답의 URL 경로 그대로 보낸다 — 오리진은 서버 공개 주소(이 앱에서는 APP_ORIGIN 에서 나온다) */
+  /** 만들기 응답의 URL 경로 그대로 보낸다 — 오리진은 서버 공개 주소(이 앱에서는 PUBLIC_URL 에서 나온다) */
   const hook = (webhookUrl: string | undefined, payload?: string, contentType = "text/plain") =>
     live.app.fastify.inject({
       method: "POST",

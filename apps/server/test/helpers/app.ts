@@ -26,7 +26,7 @@ export function noExternalTransport(kind: TransportKind): PushTransport {
 }
 
 /**
- * 테스트 앱의 기본 디스크 측정 — 여유 넉넉(ok). testEnv 의 DATA_DIR 은 없는 경로라 실제 statfs 면 앱마다 「disk check failed」
+ * 테스트 앱의 기본 디스크 측정 — 여유 넉넉(ok). testEnv 의 DODOK_DATA_DIR 은 없는 경로라 실제 statfs 면 앱마다 「disk check failed」
  * warn 이 찍힌다. 디스크를 재는 테스트만 deps.statfs 를 준다
  */
 export const plentyOfDisk: NonNullable<AppDeps["statfs"]> = async () => ({
@@ -55,9 +55,9 @@ export function attachmentsDirOf(app: App): string | undefined {
  * testEnv + overrides 로 설정을 읽어 앱을 띄운다. 닫는 건 호출자 몫.
  * 어댑터를 주지 않으면 FakeAdapter — 실제 어댑터(Gateway 접속·디바이스 아이덴티티 파일)는 createApp 을 직접 부를 때만 생긴다.
  *
- * 첨부 디렉터리: overrides.ATTACHMENTS_DIR 을 안 주면 앱마다 새 임시 디렉터리를 만들어 쓰고 app.close() 뒤(부팅이 실패하면
+ * 첨부 디렉터리: overrides.DODOK_ATTACHMENTS_DIR 을 안 주면 앱마다 새 임시 디렉터리를 만들어 쓰고 app.close() 뒤(부팅이 실패하면
  * 바로) 지운다 — 같은 파일 안 여러 앱이 서로의 블롭을 정리로 지우지 않는다(testEnv 주석). 그 경로는 attachmentsDirOf(app).
- * 부팅 사이에 블롭을 남겨야 하는 테스트(재부팅)만 ATTACHMENTS_DIR 을 직접 주고 스스로 지운다 — 그때 두 앱을 동시에 띄우지 않는다
+ * 부팅 사이에 블롭을 남겨야 하는 테스트(재부팅)만 DODOK_ATTACHMENTS_DIR 을 직접 주고 스스로 지운다 — 그때 두 앱을 동시에 띄우지 않는다
  *
  * Gateway: 기본으로 FakeAdapter 의 기본 연결(FAKE_GATEWAY_ID) Gateway 를 DB 에 넣고 어댑터에도 넣는다 — 에이전트를 그 Gateway 에
  * 묶으면(createAgent 의 gatewayId) 런이 간다. Gateway 0개로 시작할 테스트는 opts.gateway=false
@@ -67,8 +67,8 @@ export async function bootTestApp(
   deps: AppDeps = {},
   opts: { gateway?: boolean } = {},
 ): Promise<App> {
-  const own = overrides.ATTACHMENTS_DIR === undefined;
-  const dir = overrides.ATTACHMENTS_DIR ?? mkdtempSync(join(tmpdir(), "dodok-test-attachments-"));
+  const own = overrides.DODOK_ATTACHMENTS_DIR === undefined;
+  const dir = overrides.DODOK_ATTACHMENTS_DIR ?? mkdtempSync(join(tmpdir(), "dodok-test-attachments-"));
   const avatarsDir = deps.avatarsDir ?? mkdtempSync(join(tmpdir(), "dodok-test-avatars-"));
   const remove = () => {
     if (own) rmSync(dir, { recursive: true, force: true });
@@ -76,7 +76,7 @@ export async function bootTestApp(
   };
   let app: App;
   try {
-    app = await createApp(loadConfig({ ...testEnv, ...overrides, ATTACHMENTS_DIR: dir }), {
+    app = await createApp(loadConfig({ ...testEnv, ...overrides, DODOK_ATTACHMENTS_DIR: dir }), {
       ...deps,
       avatarsDir,
       adapters: deps.adapters ?? [new FakeAdapter()],

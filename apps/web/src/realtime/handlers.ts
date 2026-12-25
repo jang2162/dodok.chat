@@ -272,7 +272,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
   }
 
   /**
-   * wire `UNAUTHORIZED` 는 먼저 REST 세션을 확인한다(web-t4 리뷰 Ruling). 핸드셰이크 Origin 이 APP_ORIGIN 과 다르면
+   * wire `UNAUTHORIZED` 는 먼저 REST 세션을 확인한다(web-t4 리뷰 Ruling). 핸드셰이크 Origin 이 PUBLIC_URL 과 다르면
    * 세션이 살아 있어도 wire 만 거부되는데, 그때 로그인으로 보내면 로그인 ↔ 앱을 끝없이 오간다.
    * me 401 → onUnauthorized, me 200 → `rejected`(다시 붙어도 같다), 그 밖(네트워크 등) → 끊김처럼 다시 붙는다.
    */

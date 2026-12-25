@@ -100,7 +100,7 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
     mkdirSync(runnerDir);
     writeFileSync(join(runnerDir, "dodok-claude-runner-0.0.0.tgz"), runnerTgz);
     app = await bootTestApp(
-      { APP_ORIGIN: "https://chat.example.com" },
+      { PUBLIC_URL: "https://chat.example.com" },
       { adapters: [new FakeAdapter()], pluginDirs: [dir], runnerDirs: [runnerDir] },
     );
     // 토큰·다른 Gateway·사람이 있는 상태에서도 본문에 실리지 않아야 한다
@@ -262,12 +262,12 @@ describe("renderLlmsTxt — 웹·서버 오리진이 갈릴 때(dev)", () => {
   });
 });
 
-describe("GET /llms.txt — 앱이 웹 오리진(APP_ORIGIN)을 넘긴다", () => {
-  it("BRIDGE_PUBLIC_URL 로 서버가 갈려도 설정 → 연결은 APP_ORIGIN 위", async () => {
+describe("GET /llms.txt — 앱이 웹 오리진(PUBLIC_URL)을 넘긴다", () => {
+  it("DODOK_BRIDGE_URL 로 서버가 갈려도 설정 → 연결은 PUBLIC_URL 위", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-llms-web-"));
     writeFileSync(join(dir, "dodok-openclaw-plugin-0.0.0.tgz"), tinyTgz(PLUGIN_BUNDLE_ENTRY, PLUGIN_BUNDLE));
     const app = await bootTestApp(
-      { APP_ORIGIN: "http://localhost:5173", BRIDGE_PUBLIC_URL: "ws://localhost:3000/bridge" },
+      { PUBLIC_URL: "http://localhost:5173", DODOK_BRIDGE_URL: "ws://localhost:3000/bridge" },
       { pluginDirs: [dir], runnerDirs: [] },
     );
     try {
@@ -302,7 +302,7 @@ describe("GET /llms.txt — 서버에 러너 tgz 가 없을 때", () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-llms-norunner-"));
     writeFileSync(join(dir, "dodok-openclaw-plugin-0.0.0.tgz"), tinyTgz(PLUGIN_BUNDLE_ENTRY, PLUGIN_BUNDLE));
     const app = await bootTestApp(
-      { APP_ORIGIN: "https://chat.example.com" },
+      { PUBLIC_URL: "https://chat.example.com" },
       { pluginDirs: [dir], runnerDirs: [] },
     );
     try {

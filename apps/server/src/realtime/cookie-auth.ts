@@ -10,7 +10,7 @@ const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
  * 소켓을 여는 것(Cross-Site WebSocket Hijacking)을 막는다. 브라우저는 토큰을 보관하지 않고 이 경로로만 붙는다.
  */
 export function cookieSessionToken(headers: HandshakeHeaders, appOrigin: string): string | undefined {
-  if (!isAllowedOrigin({ APP_ORIGIN: appOrigin }, first(headers.origin))) return undefined;
+  if (!isAllowedOrigin({ PUBLIC_URL: appOrigin }, first(headers.origin))) return undefined;
   const raw = Array.isArray(headers.cookie) ? headers.cookie.join("; ") : headers.cookie;
   if (!raw) return undefined;
   for (const part of raw.split(";")) {

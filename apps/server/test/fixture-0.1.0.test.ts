@@ -22,7 +22,7 @@ describe("0.1.0 의 표본", () => {
   async function boot(kind: "clean" | "killed" | "old-schema"): Promise<App> {
     dir = mkdtempSync(join(tmpdir(), "dodok-fixture-test-"));
     cpSync(join(FIXTURE, kind), dir, { recursive: true });
-    app = await bootTestApp({ DB_PATH: join(dir, "dodok.sqlite") }, {}, { gateway: false });
+    app = await bootTestApp({ DODOK_DB_PATH: join(dir, "dodok.sqlite") }, {}, { gateway: false });
     return app;
   }
 

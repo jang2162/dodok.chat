@@ -23,7 +23,7 @@ export const SECURITY_HEADERS = {
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
 } as const;
 
-/** APP_ORIGIN 이 https 일 때만 — http 로 띄운 로컬에서 브라우저가 그 호스트를 1년 https 로 묶지 않게 */
+/** PUBLIC_URL 이 https 일 때만 — http 로 띄운 로컬에서 브라우저가 그 호스트를 1년 https 로 묶지 않게 */
 export const HSTS_VALUE = "max-age=31536000";
 
 /**

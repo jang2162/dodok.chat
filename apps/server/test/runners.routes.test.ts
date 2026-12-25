@@ -94,7 +94,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
     writeFileSync(join(runnerDir, "dodok-claude-runner-0.0.0.tgz"), tgz);
     log = captureLogger();
     app = await bootTestApp(
-      { APP_ORIGIN: "https://chat.example.com" },
+      { PUBLIC_URL: "https://chat.example.com" },
       { adapters: [new FakeAdapter()], runnerAdapter: true, runnerDirs: [runnerDir], logger: log.logger },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });

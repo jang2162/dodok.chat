@@ -12,8 +12,8 @@
  * `--keep` 이면 이미 있을 때 그대로. 운영 `createApp` 에는 없다.
  * DB 는 <dataDir>/dev-fake.sqlite — 시작마다 새로, `--keep` 이면 유지. 실행: `PORT=0 pnpm -F @dodok/server dev:fake [--keep]`.
  * VAPID 키 <dataDir>/vapid.json 은 지우지 않는다 — 새로 만들면 브라우저의 푸시 구독이 매번 무효가 된다.
- * 웹 오리진은 APP_ORIGIN(없으면 http://localhost:5173). 5173 이 차 있으면 5180 으로:
- * `PORT=3100 APP_ORIGIN=http://localhost:5180 pnpm -F @dodok/server dev:fake` + `DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180`.
+ * 웹 오리진은 PUBLIC_URL(없으면 http://localhost:5173). 5173 이 차 있으면 5180 으로:
+ * `PORT=3100 PUBLIC_URL=http://localhost:5180 pnpm -F @dodok/server dev:fake` + `DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180`.
  * 개발 전용 훅(owner 세션, `content-type: application/json`, 경로 정확 일치 — 운영 `createApp` 에는 없다). Gateway 를 고르는 훅은
  * `gatewayId`(사무실·집의 고정 id)가 없거나 그 둘이 아니면 400:
  * - `POST /__devfake/plugin-token { gatewayId, token }` — 그 Gateway 가짜 플러그인의 브리지 토큰을 바꿔 다시 붙인다(다른 Gateway 의
@@ -672,7 +672,7 @@ export type DevFakeOptions = {
   /** 끊김 사건 임계(기본 운영과 같은 DISCONNECT_EVENT_MS) — 브라우저 검증이 60초를 기다리지 않게 줄인다 */
   disconnectEventMs?: number;
   /**
-   * 첨부 저장소 설정(ATTACHMENTS_STORAGE·S3_* — 운영 이름 그대로 loadConfig 에 넘긴다). 없으면 기본 local(data/attachments).
+   * 첨부 저장소 설정(STORAGE_DRIVER·S3_* — 운영 이름 그대로 loadConfig 에 넘긴다). 없으면 기본 local(data/attachments).
    * 임시 S3 호환 저장소로 S3 모드를 손으로 볼 때 쓴다
    */
   attachmentsEnv?: Record<string, string>;
@@ -680,7 +680,7 @@ export type DevFakeOptions = {
 
 /** 셸 env 에서 dev:fake 가 운영 설정으로 넘기는 첨부 저장소 이름들 — 나머지 운영 env 는 읽지 않는다(머리 주석) */
 const DEV_FAKE_ATTACHMENT_ENV =
-  /^(ATTACHMENTS_STORAGE|S3_(ENDPOINT|REGION|BUCKET|PREFIX|ACCESS_KEY_ID|SECRET_ACCESS_KEY|FORCE_PATH_STYLE))$/;
+  /^(STORAGE_DRIVER|S3_(ENDPOINT|REGION|BUCKET|PREFIX|ACCESS_KEY_ID|SECRET_ACCESS_KEY|FORCE_PATH_STYLE))$/;
 
 const DEV_FAKE_LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace"] as const;
 type DevFakeLogLevel = (typeof DEV_FAKE_LOG_LEVELS)[number];
@@ -703,7 +703,7 @@ function disconnectMsFromEnv(raw: string | undefined): number {
 }
 
 /**
- * 진입점이 startDevFake 에 넘길 옵션 — 포트는 PORT(기본 3000), 웹 오리진은 APP_ORIGIN(없거나 비었으면 http://localhost:5173),
+ * 진입점이 startDevFake 에 넘길 옵션 — 포트는 PORT(기본 3000), 웹 오리진은 PUBLIC_URL(없거나 비었으면 http://localhost:5173),
  * 리슨 주소는 DEV_FAKE_HOST(없거나 비었으면 127.0.0.1), 데이터는 저장소 루트 data/, `--keep` 이면 DB 유지,
  * 끊김 사건 임계는 DODOK_DEVFAKE_DISCONNECT_MS(없으면 60초), 로그 레벨은 LOG_LEVEL(없거나 비었으면 info — debug 로 푸시 건너뜀 줄을 본다).
  * 리슨 주소가 HOST 가 아닌 까닭: HOST 는 운영 서버 설정 이름이라, 셸에 남은 값이 개발 서버를 모든 주소에 여는 일이 없게 따로 둔다
@@ -715,7 +715,7 @@ export function devFakeCliOptions(
   return {
     port: Number(env.PORT || 3000),
     host: env.DEV_FAKE_HOST || "127.0.0.1",
-    appOrigin: env.APP_ORIGIN || DEFAULT_APP_ORIGIN,
+    appOrigin: env.PUBLIC_URL || DEFAULT_APP_ORIGIN,
     dataDir: resolve(import.meta.dirname, "../../../data"),
     keep: argv.includes("--keep"),
     disconnectEventMs: disconnectMsFromEnv(env.DODOK_DEVFAKE_DISCONNECT_MS),
@@ -2903,13 +2903,12 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     fakeGateways.push(spare);
     const config = loadConfig({
       HOST: host,
-      PORT: String(port),
-      APP_ORIGIN: opts.appOrigin ?? DEFAULT_APP_ORIGIN,
-      DATA_DIR: dataDir,
-      DB_PATH: dbPath,
+      PUBLIC_URL: opts.appOrigin ?? DEFAULT_APP_ORIGIN,
+      DODOK_DATA_DIR: dataDir,
+      DODOK_DB_PATH: dbPath,
       LOG_LEVEL: opts.logLevel ?? "info",
       LOCAL_AUTH_TOKEN: DEV_FAKE_LOCAL_TOKEN,
-      BETTER_AUTH_SECRET: DEV_FAKE_SECRET,
+      AUTH_SECRET: DEV_FAKE_SECRET,
       ...opts.attachmentsEnv,
     });
     const seedDb = createDb(config.dbPath);
@@ -3414,7 +3413,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       spareGateway: { url: dev.spareGateway.url, gatewayToken: dev.spareGateway.token },
       runnerAgent: DEV_FAKE_RUNNER_AGENT.handle,
       web5180:
-        "PORT=3100 APP_ORIGIN=http://localhost:5180 pnpm -F @dodok/server dev:fake + DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180",
+        "PORT=3100 PUBLIC_URL=http://localhost:5180 pnpm -F @dodok/server dev:fake + DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180",
     },
     "dev:fake 서버 — 웹은 pnpm -F @dodok/web dev(5173 이 차 있으면 web5180 처럼), 로그인 토큰·고정 member 계정(mia)은 개발 전용 고정값",
   );

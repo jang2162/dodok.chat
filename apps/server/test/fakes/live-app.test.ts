@@ -59,7 +59,7 @@ describe("서버 통합 스모크 — 실제 OpenClawAdapter + 가짜 Gateway + 
       },
     });
 
-    // 어댑터가 가짜 Gateway 에 자기 기본 scopes 로 붙어 재접속 복구 구독까지 돌렸고, 디바이스 아이덴티티는 임시 DATA_DIR 의
+    // 어댑터가 가짜 Gateway 에 자기 기본 scopes 로 붙어 재접속 복구 구독까지 돌렸고, 디바이스 아이덴티티는 임시 DODOK_DATA_DIR 의
     // gateways/<Gateway id>/ 에 있다(멀티 Gateway 스펙 「디바이스 아이덴티티」 절)
     await vi.waitFor(() =>
       expect(gateway.requests.map((r) => r.method)).toEqual(
@@ -76,11 +76,11 @@ describe("서버 통합 스모크 — 실제 OpenClawAdapter + 가짜 Gateway + 
     expect(soleGateway(openclawOf(app)).gateway).toBe("down");
   });
 
-  it("OPENCLAW_FRAME_DUMP_PATH 를 주면 어댑터가 받은 Gateway 프레임을 그 파일에 남기고 앱 close() 에서 닫는다", async () => {
+  it("DODOK_OPENCLAW_FRAME_DUMP_PATH 를 주면 어댑터가 받은 Gateway 프레임을 그 파일에 남기고 앱 close() 에서 닫는다", async () => {
     const dumpDir = mkdtempSync(join(tmpdir(), "dodok-live-dump-"));
     const path = join(dumpDir, "frames.jsonl");
     try {
-      live = await bootLiveApp({ env: { OPENCLAW_FRAME_DUMP_PATH: path } });
+      live = await bootLiveApp({ env: { DODOK_OPENCLAW_FRAME_DUMP_PATH: path } });
       const { gatewayId } = live;
       // sessionKey 가 없는 프레임은 구독과 무관하게 모든 연결에 간다
       await live.gateway.emitEvent("agent", {

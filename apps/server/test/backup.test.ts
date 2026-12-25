@@ -134,7 +134,7 @@ describe("runBackup", () => {
     expect(r.removed).toEqual([]);
   });
 
-  it("Gateway 마다의 디바이스 디렉터리 DATA_DIR/gateways/ 를 통째로 담는다(멀티 Gateway 스펙 「디바이스 아이덴티티」 절)", async () => {
+  it("Gateway 마다의 디바이스 디렉터리 DODOK_DATA_DIR/gateways/ 를 통째로 담는다(멀티 Gateway 스펙 「디바이스 아이덴티티」 절)", async () => {
     makeDb();
     const gw1 = join(dataDir, "gateways", "0f0f0f0f-0000-4000-8000-000000000001");
     const gw2 = join(dataDir, "gateways", "0f0f0f0f-0000-4000-8000-000000000002");
@@ -163,7 +163,7 @@ describe("runBackup", () => {
     expect(mode(copied)).toBe(0o700);
   });
 
-  it("아바타 디렉터리 DATA_DIR/avatars/ 를 통째로 담는다(프로필 스펙 1장)", async () => {
+  it("아바타 디렉터리 DODOK_DATA_DIR/avatars/ 를 통째로 담는다(프로필 스펙 1장)", async () => {
     makeDb();
     const avatars = join(dataDir, "avatars");
     mkdirSync(avatars, { recursive: true });
@@ -180,7 +180,7 @@ describe("runBackup", () => {
     expect(readdirSync(r.dir)).toEqual(["dodok.sqlite"]);
   });
 
-  it("dbPath 를 주면 DATA_DIR 밖의 DB 를 백업한다", async () => {
+  it("dbPath 를 주면 DODOK_DATA_DIR 밖의 DB 를 백업한다", async () => {
     const elsewhere = mkdtempSync(join(tmpdir(), "dodok-backup-db-"));
     try {
       makeDb(join(elsewhere, "custom.sqlite"));
@@ -408,9 +408,9 @@ describe("backup CLI (src/backup-main.ts)", () => {
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   }
 
-  it("성공하면 exit 0 에 한 줄(경로·크기·시간), DB_PATH·--keep 을 따른다", () => {
+  it("성공하면 exit 0 에 한 줄(경로·크기·시간), DODOK_DB_PATH·--keep 을 따른다", () => {
     makeDb(join(dataDir, "other.sqlite"));
-    const r = cli(["--keep", "3"], { DATA_DIR: dataDir, DB_PATH: join(dataDir, "other.sqlite") });
+    const r = cli(["--keep", "3"], { DODOK_DATA_DIR: dataDir, DODOK_DB_PATH: join(dataDir, "other.sqlite") });
     expect(r.code).toBe(0);
     expect(r.stderr).toBe("");
     expect(r.stdout.trim().split("\n")).toHaveLength(1);
@@ -418,7 +418,7 @@ describe("backup CLI (src/backup-main.ts)", () => {
   }, 20_000);
 
   it("DB 가 없으면 exit 1 에 사유 한 줄", () => {
-    const r = cli([], { DATA_DIR: dataDir });
+    const r = cli([], { DODOK_DATA_DIR: dataDir });
     expect(r.code).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toBe(`백업 실패: 백업할 DB 가 없다: ${dbPath()}\n`);
@@ -428,7 +428,7 @@ describe("backup CLI (src/backup-main.ts)", () => {
     makeDb();
     mkdirSync(backupsRoot(), { recursive: true });
     leavePartial(".partial-2026-09-24T00-00-00-000Z-old111", 2 * STALE_PARTIAL_MS);
-    const r = cli([], { DATA_DIR: dataDir });
+    const r = cli([], { DODOK_DATA_DIR: dataDir });
     expect(r.code).toBe(0);
     expect(r.stdout).toMatch(/ \(\d+ bytes, \d+ ms, 지움 0, 중단된 것 지움 1\)\n$/);
     expect(partials()).toEqual([]);
@@ -489,7 +489,7 @@ describe("backup CLI (src/backup-main.ts)", () => {
       ],
       {
         cwd: serverDir,
-        env: { PATH: process.env.PATH, DATA_DIR: dataDir, DODOK_TEST_BACKUP_GATE: gate },
+        env: { PATH: process.env.PATH, DODOK_DATA_DIR: dataDir, DODOK_TEST_BACKUP_GATE: gate },
         stdio: ["ignore", "pipe", "pipe", "pipe"],
       },
     );
@@ -552,7 +552,7 @@ describe("backup CLI (src/backup-main.ts)", () => {
     "--keep %s 은 거부한다",
     (n) => {
       makeDb();
-      const r = cli(n === undefined ? ["--keep"] : ["--keep", n], { DATA_DIR: dataDir });
+      const r = cli(n === undefined ? ["--keep"] : ["--keep", n], { DODOK_DATA_DIR: dataDir });
       expect(r.code).toBe(1);
       expect(r.stderr).toBe("백업 실패: --keep 은 1 이상의 정수\n");
       expect(existsSync(backupsRoot())).toBe(false);

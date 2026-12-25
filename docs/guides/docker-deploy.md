@@ -12,7 +12,7 @@ dodok 은 **앱 컨테이너 하나**다 — 서버가 웹 화면·API·실시�
 - **서비스 `app` 하나.** 이미지는 저장소 루트 `Dockerfile` 로 [A] 에서 빌드한다(레지스트리 없음 — `pull_policy: build`). 이미지가 서버 번들·마이그레이션·플러그인 tgz·러너 tgz·빌드된 웹을 함께 품는다.
 - **포트** — 컨테이너 3000. 호스트에는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 프록시가 컨테이너면 서버 덮어쓰기 파일로 이 포트도 닫는다(「프록시 붙이기」).
 - **데이터** — 볼륨 `dodok_dodok-data` 하나(`/data` — DB·첨부·VAPID 키·Gateway 디바이스·백업).
-- **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `APP_ORIGIN` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
+- **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
 - **HTTPS·인증서·도메인은 프록시 몫**이다. 앱은 TLS 를 하지 않는다.
 
 ## 시크릿 규칙
@@ -36,7 +36,7 @@ dodok 은 **앱 컨테이너 하나**다 — 서버가 웹 화면·API·실시�
 
 ```bash
 cp .env.example .env && chmod 600 .env
-for k in LOCAL_AUTH_TOKEN BETTER_AUTH_SECRET; do
+for k in LOCAL_AUTH_TOKEN AUTH_SECRET; do
   sed -i.bak "s/^$k=\$/$k=$(openssl rand -hex 32)/" .env; done; rm .env.bak
 ${EDITOR:-vi} .env      # 아래 표의 나머지 값
 ```
@@ -45,33 +45,32 @@ OpenClaw Gateway 의 주소·공유 토큰과 브리지 토큰은 `.env` 에 두
 
 | 값 | 배포에서 | 뜻 |
 | --- | --- | --- |
-| `APP_ORIGIN` | **필수** | `https://<도메인>` — 슬래시 없이 정확히. 쿠키(`Secure`)·wire 핸드셰이크 `Origin` 검사·HSTS 의 기준이라 브라우저 주소와 다르면 웹이 「실시간 연결이 거부되었습니다 — …」 배너로 막힌다 |
+| `PUBLIC_URL` | **필수** | `https://<도메인>` — 슬래시 없이 정확히. 쿠키(`Secure`)·wire 핸드셰이크 `Origin` 검사·HSTS 의 기준이라 브라우저 주소와 다르면 웹이 「실시간 연결이 거부되었습니다 — …」 배너로 막힌다 |
 | `LOCAL_AUTH_TOKEN` | **필수**(≥16자) | 로그인 토큰 = owner 비밀번호. 바꾸면 기존 세션이 끊긴다 |
-| `BETTER_AUTH_SECRET` | **필수**(≥32자) | 세션 서명 비밀 |
+| `AUTH_SECRET` | **필수**(≥32자) | 세션 서명 비밀 |
 | `TRUST_PROXY` | **프록시 뒤면 필수** | 믿는 프록시 주소 — IP·CIDR 쉼표 목록, 프록시 하나면 그 주소 `/32`. 비우거나 `false` 면 아무도 믿지 않는다(모든 요청이 연결 주소로 — 프록시 뒤면 모두가 프록시 주소 하나로 묶인다). `true` 는 받지 않는다(부팅 때 설정 오류). 정하는 법은 「신뢰 주소 — `TRUST_PROXY`」 |
 | `DODOK_PROXY_NETWORK` | 프록시가 컨테이너면 필수 | 프록시와 함께 쓰는 Docker 네트워크 이름 — 「컨테이너 프록시」의 덮어쓰기 파일이 읽는다 |
 | `DODOK_HTTP_PORT` | 선택(기본 `3000`) | 호스트 루프백 포트(compose 치환만 — 컨테이너는 늘 3000). 호스트에 깐 프록시가 다른 포트로 보낼 때 |
-| `BRIDGE_PUBLIC_URL` | 선택 | `wss://<도메인>/bridge`. 비우면 `APP_ORIGIN` 의 `https:` → `wss:` + `/bridge` 로 같은 값이 된다. 「설정 → 연결」이 보여 주고, 발급한 설정 조각의 `bridgeUrl` 에 들어간다(서버는 이 값으로 리슨하지 않는다). 모든 Gateway 의 플러그인이 이 한 주소로 붙고, 서버는 토큰으로 어느 Gateway 의 플러그인인지 가른다 |
-| `VAPID_SUBJECT` | **필수**(실제 연락처) | `mailto:<실제 주소>` 또는 `https://…`. 로컬 자리값(`localhost`·`*.local`)이면 Apple Push 가 `403 BadJwtToken` 으로 거부한다 — 폰 푸시가 안 온다 |
+| `DODOK_BRIDGE_URL` | 선택 | `wss://<도메인>/bridge`. 비우면 `PUBLIC_URL` 의 `https:` → `wss:` + `/bridge` 로 같은 값이 된다. 「설정 → 연결」이 보여 주고, 발급한 설정 조각의 `bridgeUrl` 에 들어간다(서버는 이 값으로 리슨하지 않는다). 모든 Gateway 의 플러그인이 이 한 주소로 붙고, 서버는 토큰으로 어느 Gateway 의 플러그인인지 가른다 |
+| `DODOK_VAPID_SUBJECT` | **필수**(실제 연락처) | `mailto:<실제 주소>` 또는 `https://…`. 로컬 자리값(`localhost`·`*.local`)이면 Apple Push 가 `403 BadJwtToken` 으로 거부한다 — 폰 푸시가 안 온다 |
 | `LOG_LEVEL` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 선택 | 기본 `info` · `owner` · `dodok` |
 | `TZ` | 선택(IANA 이름, 예 `Asia/Seoul`) | 「하루」의 경계다 — 일일 런 상한(워크스페이스·채널)이 서버 현지 자정에 풀리고, 한도 문구 「내일 0시에 풀립니다」와 운영 화면의 「오늘」 집계도 그 자정을 따른다. 비우면 이미지 기본인 UTC 라 한국에서는 오전 9시에 하루가 바뀐다. 이미지가 시간대 데이터를 품고 있어 값만 주면 된다(`docker run --rm -e TZ=Asia/Seoul node:24.21.0-bookworm-slim node -e 'console.log(new Date(0).getHours())'` → `9`) |
-| `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` | 선택 | 비우면 서버가 `/data/vapid.json` 을 만들어 쓴다(볼륨에 남는다). 키가 바뀌면 모든 기기의 푸시 구독이 무효가 된다 |
-| `APNS_KEY_PATH` · `APNS_KEY_ID` · `APNS_TEAM_ID` | 선택(iOS 앱 푸시) | APNs 인증 키(.p8)의 **컨테이너 안 경로**·키 id·팀 id. 비우면 `/data/apns/key.p8`·`/data/apns/config.json`(`{ "keyId": …, "teamId": … }`)을 본다 — 둘 다 없으면 iOS 통로는 꺼진다. 절차는 아래 「네이티브 푸시 자격 증명」 |
-| `FCM_SERVICE_ACCOUNT_PATH` | 선택(Android 앱 푸시) | Firebase 서비스 계정 JSON 의 컨테이너 안 경로. 비우면 `/data/fcm/service-account.json`. 없으면 Android 통로는 꺼진다 |
-| `PUSH_RELAY_URL` | 쓰지 않는다 | 중앙 푸시 중계 자리 — 구현이 없어 값이 있으면 부팅 때 warn 한 줄을 남기고 무시한다 |
-| `DB_PATH` · `ATTACHMENTS_DIR` | **비워 둔다** | 기본값이 `/data` 아래다. 볼륨 밖 경로를 주면 컨테이너를 다시 만들 때 그 데이터가 사라진다 |
-| `ATTACHMENTS_STORAGE` | 선택(기본 `local`) | 첨부 블롭을 둘 곳 — `local` 은 볼륨의 `/data/attachments`, `s3` 는 S3 호환 버킷(아래 「S3 저장소」). 바꿔도 이미 있는 블롭은 옮기지 않는다 |
+| `DODOK_VAPID_PUBLIC_KEY` · `DODOK_VAPID_PRIVATE_KEY` | 선택 | 비우면 서버가 `/data/vapid.json` 을 만들어 쓴다(볼륨에 남는다). 키가 바뀌면 모든 기기의 푸시 구독이 무효가 된다 |
+| `DODOK_APNS_KEY_PATH` · `DODOK_APNS_KEY_ID` · `DODOK_APNS_TEAM_ID` | 선택(iOS 앱 푸시) | APNs 인증 키(.p8)의 **컨테이너 안 경로**·키 id·팀 id. 비우면 `/data/apns/key.p8`·`/data/apns/config.json`(`{ "keyId": …, "teamId": … }`)을 본다 — 둘 다 없으면 iOS 통로는 꺼진다. 절차는 아래 「네이티브 푸시 자격 증명」 |
+| `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 선택(Android 앱 푸시) | Firebase 서비스 계정 JSON 의 컨테이너 안 경로. 비우면 `/data/fcm/service-account.json`. 없으면 Android 통로는 꺼진다 |
+| `DODOK_DB_PATH` · `DODOK_ATTACHMENTS_DIR` | **비워 둔다** | 기본값이 `/data` 아래다. 볼륨 밖 경로를 주면 컨테이너를 다시 만들 때 그 데이터가 사라진다 |
+| `STORAGE_DRIVER` | 선택(기본 `fs`) | 첨부 블롭을 둘 곳 — `fs` 는 볼륨의 `/data/attachments`, `s3` 는 S3 호환 버킷(아래 「S3 저장소」). 바꿔도 이미 있는 블롭은 옮기지 않는다 |
 | `S3_REGION` · `S3_BUCKET` · `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY` | `s3` 모드면 **필수** | 리전·버킷·접근 키. 하나라도 비면 부팅 때 그 이름이 든 설정 오류로 멈춘다(값은 싣지 않는다). 키는 `.env` 에만 |
-| `S3_ENDPOINT` · `S3_PREFIX` · `S3_FORCE_PATH_STYLE` | 선택 | S3 호환 엔드포인트(비우면 AWS 기본)·키 접두사(기본 빈 값 — 객체 키는 `<S3_PREFIX><sha 앞 2자>/<sha>`, 앞의 `/` 는 떼고 끝은 `/` 하나로 맞춘다 — `dodok`·`/dodok/` 모두 `dodok/`)·경로 방식 주소 `true`/`false`(기본 `false`, MinIO 는 보통 `true`) |
-| `HOST` · `PORT` · `DATA_DIR` · `DODOK_MIGRATIONS_DIR` · `DODOK_PLUGIN_DIR` · `DODOK_RUNNER_DIR` · `DODOK_WEB_DIR` | 무시된다 | compose 가 `environment` 로 `0.0.0.0`·`3000`·`/data`·`/app/drizzle`·`/app/plugin`(이미지가 품은 플러그인 tgz)·`/app/runner`(러너 tgz)·`/app/web`(빌드된 웹)을 고정한다. `.env.example` 을 복사해 생긴 빈 줄(`HOST=`)이 그대로 있어도 된다 — 이미지 ENV 로만 두면 그 빈 줄이 값을 덮는다 |
-| `OPENCLAW_FRAME_DUMP_PATH` · `BRIDGE_URL` | 쓰지 않는다 | 진단·스파이크 전용 |
+| `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | 선택 | S3 호환 엔드포인트(비우면 AWS 기본)·키 접두사(기본 빈 값 — 객체 키는 `<DODOK_S3_PREFIX><sha 앞 2자>/<sha>`, 앞의 `/` 는 떼고 끝은 `/` 하나로 맞춘다 — `dodok`·`/dodok/` 모두 `dodok/`)·경로 방식 주소 `true`/`false`(기본 `false`, MinIO 는 보통 `true`) |
+| `HOST` · `PORT` · `DODOK_DATA_DIR` · `DODOK_MIGRATIONS_DIR` · `DODOK_PLUGIN_DIR` · `DODOK_RUNNER_DIR` · `DODOK_WEB_DIR` | 무시된다 | compose 가 `environment` 로 `0.0.0.0`·`3000`·`/data`·`/app/drizzle`·`/app/plugin`(이미지가 품은 플러그인 tgz)·`/app/runner`(러너 tgz)·`/app/web`(빌드된 웹)을 고정한다. `.env.example` 을 복사해 생긴 빈 줄(`HOST=`)이 그대로 있어도 된다 — 이미지 ENV 로만 두면 그 빈 줄이 값을 덮는다 |
+| `DODOK_OPENCLAW_FRAME_DUMP_PATH` · `BRIDGE_URL` | 쓰지 않는다 | 진단·스파이크 전용 |
 
 compose 가 `.env` 와 상관없이 더 고정하는 것 — 로그 로테이션(`json-file`, 파일 10 MB × 5개 — 최대 50 MB)과 `stop_grace_period: 15s`(앱의 종료 상한 10초보다 길게 — 짧으면 SIGKILL 이 먼저 와 깨끗한 종료 표지를 못 쓰고, 다음 부팅의 운영 화면에 사건 「직전 종료가 비정상」이 뜬다). 컨테이너에 먹었는지는 `docker inspect <컨테이너> --format '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}'`.
 
 `DODOK_WEB_BUILD_ID` 는 `.env` 에 두지 않는다 — 넘기지 않으면 이미지 빌드가 웹 입력의 내용 해시로 정한다(아래 「기동」). `.env` 에 고정하면 웹이 바뀌어도 ID 가 그대로라 클라이언트가 옛 오프라인 사본을 버리지 않는다. `DODOK_ENV_FILE` 도 운영에서는 두지 않는다 — `compose.yaml` 이 `.env` 대신 읽을 파일을 정하는 손잡이로, 로컬 검사(`scripts/check-deploy.sh`)가 개발용 `.env` 와 부딪히지 않게 쓴다(변수 치환도 같은 파일을 읽게 `--env-file` 과 함께).
 
-`APP_ORIGIN`·`LOCAL_AUTH_TOKEN`·`BETTER_AUTH_SECRET` 이 비어 있으면 `docker compose` 가 빌드 전에 `.env 에 … 이 없다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
-전체 변수 목록과 기본값은 `docs/guides/project-structure.md` 「환경 변수」 장, 형식은 `.env.example`.
+`PUBLIC_URL`·`LOCAL_AUTH_TOKEN`·`AUTH_SECRET` 이 비어 있으면 `docker compose` 가 빌드 전에 `.env 에 … 이 없다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
+전체 변수 목록과 기본값은 [설정 문서](configuration.md), 형식은 `.env.example`. 0.2.0 전에 만든 `.env` 는 이름을 바꿔야 한다(「0.2.0 에서 바꿀 이름」).
 
 ## 체크리스트 — 처음 배포
 
@@ -168,7 +167,7 @@ docker compose logs app | grep -E 'gateway connected|pairing required'
 
 **AI 에게 맡기는 길** — [B] 에서 셸을 쓰는 AI 에이전트(Claude Code 등)가 돌면 위 설치를 그 AI 에게 맡길 수 있다. 브리지 토큰 발급 대화상자의 원문 바로 아래 「AI 에게 맡기기」에서 「복사」로 한 줄을 복사해 [B] 의 AI 에게 건넨다 — `<공개 오리진>/llms.txt 를 읽고 「OpenClaw Gateway 호스트」 절대로 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: <원문>`. 이 줄에는 원문이 들어 있어 원문과 같은 규칙이다(이 대화상자에서 한 번만 보인다). AI 의 대화 기록에도 원문이 남는다 — 믿는 AI 에게만 건넨다.
 
-- **`llms.txt`** — 서버가 로그인 없이 내주는 평문 안내서다(노드 설치 두 절과 `/mcp` 붙이는 법. 루트 `/` 도 `Link` 헤더로 이것을 가리키고, 마크다운·글을 먼저 원하는 요청에는 이 본문을 준다. `GET /llms.txt`, `text/plain`, IP 당 분당 30 — 아래 「운영 화면」 레이트리밋 표). 서버가 자기 공개 오리진(`BRIDGE_PUBLIC_URL` 의 오리진, 없으면 `APP_ORIGIN`)·계정 설정의 `bridgeUrl`·서버가 품은 플러그인 파일의 파일 sha256·번들 sha256 을 채운다(러너 절은 npm 레지스트리의 `@dodok/runner` 를 설치하므로 해시가 없다). 토큰·Gateway 목록·사람 이름은 싣지 않는다. 서버에 플러그인 파일이 없으면 Gateway 절은 「서버에 파일이 없습니다」 한 줄이고 AI 는 거기서 멈춘다 — 러너 절은 서버에 러너 파일이 없어도 그대로 나온다. 본문 틀의 정본은 `apps/server/src/modules/setup/llms.ts` 다.
+- **`llms.txt`** — 서버가 로그인 없이 내주는 평문 안내서다(노드 설치 두 절과 `/mcp` 붙이는 법. 루트 `/` 도 `Link` 헤더로 이것을 가리키고, 마크다운·글을 먼저 원하는 요청에는 이 본문을 준다. `GET /llms.txt`, `text/plain`, IP 당 분당 30 — 아래 「운영 화면」 레이트리밋 표). 서버가 자기 공개 오리진(`DODOK_BRIDGE_URL` 의 오리진, 없으면 `PUBLIC_URL`)·계정 설정의 `bridgeUrl`·서버가 품은 플러그인 파일의 파일 sha256·번들 sha256 을 채운다(러너 절은 npm 레지스트리의 `@dodok/runner` 를 설치하므로 해시가 없다). 토큰·Gateway 목록·사람 이름은 싣지 않는다. 서버에 플러그인 파일이 없으면 Gateway 절은 「서버에 파일이 없습니다」 한 줄이고 AI 는 거기서 멈춘다 — 러너 절은 서버에 러너 파일이 없어도 그대로 나온다. 본문 틀의 정본은 `apps/server/src/modules/setup/llms.ts` 다.
 - **「OpenClaw Gateway 호스트」 절이 하는 일** — 위 [B] 설치와 같은 설치 스크립트를 돌린다. 사람용 한 줄과 다른 점은 받아서 읽은 뒤 돌리는 것이다. ① 토큰을 0600 파일 `~/.dodok-bridge-token` 에 둔다 ② 설치 스크립트를 `mktemp -d` 자리에 `-o` 로 받아 읽는다 ③ `DODOK_BRIDGE_TOKEN="$(cat ~/.dodok-bridge-token)" bash "${dir:?}/install.sh"` 로 돌리고, 성공·실패와 상관없이 토큰 파일과 임시 디렉터리를 지운다 ④ 사람의 확인(아래). 토큰은 어떤 명령의 인자에도 싣지 않는다 — 스크립트의 환경 변수로만 넘긴다.
 - **AI 가 멈추고 사람에게 묻는 자리** — 스크립트가 실패로 끝났을 때(스크립트가 이유를 말한다 — 다시 하려면 토큰을 다시 건넨다. 토큰 파일은 이미 지워졌다), 스크립트가 `DODOK_GATEWAY_SERVICE=0` 을 말하며 멈췄을 때(Gateway 가 서비스가 아니다 — 사람에게 Gateway 를 어떻게 내리고 올리는지 묻는다), 그리고 마지막 확인: 사람이 이 「설정 → 연결」의 그 Gateway 상세의 「플러그인」이 「접속됨」이고 npm 판이면 「서버와 다른 빌드입니다 — npm 판이면 정상입니다」, 서버 빌드면 「서버와 같은 빌드입니다」인지 본다(위 5). 카드에 페어링 대기가 보이면 요청 id 를 AI 에게 준다(`openclaw devices approve <요청 id>`).
 - **노드에서 토큰으로 설치 파일 받기** — 설치 스크립트가 받는 `GET /api/v1/setup/plugin.tgz` 는 owner 세션 **또는** `Authorization: Bearer <브리지 토큰>`(폐기되지 않았고 묶인 Gateway 가 켜져 있을 것)으로 받는다. 폐기된 토큰·러너 토큰·틀린 값은 401 이고 브리지 실패 카운터(`bridgeFail`)에 센다. 꺼진 Gateway 의 토큰과 Bearer 없는 요청은 401 이되 세지 않는다. 로그인한 owner 아닌 사람은 403 이다. 손으로 받을 때도 토큰을 명령 인자에 넣지 않고, 받는 자리는 고정 `/tmp` 이름이 아니라 `mktemp -d` 자리로 둔다(공유 `/tmp` 의 같은 이름은 다른 사용자가 미리 만들거나 바꿔치기할 수 있다). 설치한 뒤 `rm -rf "${dir:?}"` 로 지운다:
@@ -221,13 +220,13 @@ docker compose exec app node dist/backup.js
 
 ### 프록시가 갖출 것
 
-- **HTTPS** — 인증서·TLS 는 프록시가 끝낸다. 앱까지는 HTTP 다. 세션 쿠키의 `Secure`·wire 핸드셰이크 `Origin` 검사·HSTS·초대·웹훅 링크는 모두 `APP_ORIGIN`·`BRIDGE_PUBLIC_URL` 로 정해지므로 프록시 → 앱 구간이 HTTP 여도 쿠키는 `Secure` 로 나가고 wire 가 붙는다.
+- **HTTPS** — 인증서·TLS 는 프록시가 끝낸다. 앱까지는 HTTP 다. 세션 쿠키의 `Secure`·wire 핸드셰이크 `Origin` 검사·HSTS·초대·웹훅 링크는 모두 `PUBLIC_URL`·`DODOK_BRIDGE_URL` 로 정해지므로 프록시 → 앱 구간이 HTTP 여도 쿠키는 `Secure` 로 나가고 wire 가 붙는다.
 - **모든 경로를 앱 포트 하나로** — 대상은 `http://127.0.0.1:<DODOK_HTTP_PORT>`(호스트에 깐 프록시) 또는 `http://dodok-app:3000`(공유 네트워크의 별칭 — 컨테이너 프록시). 경로를 골라 넘기는 프록시면 웹 화면(`/`·`/assets/*`·`/sw.js` …)과 함께 `/api`·`/socket.io`·`/bridge`·`/runner`·`/hooks`·`/mcp`·`/healthz`·`/llms.txt` 를 모두 넘긴다 — 하나가 빠지면 그 기능만 조용히 404 다.
 - **WebSocket** — `/socket.io/` 의 업그레이드를 넘긴다(nginx 는 `proxy_http_version 1.1` 과 `Upgrade`·`Connection` 머리). 웹·플러그인·러너의 연결은 늘 열려 있고 Socket.IO 가 25초마다 핑을 보낸다 — 유휴 상한이 그보다 길어야 한다(넉넉히 몇 분 — 아래 예시는 1시간).
 - **본문 크기** — 32 MB 이상(사람·에이전트 파일 20 MiB + 여유). 작으면(nginx 기본 `client_max_body_size 1m`) 첨부가 프록시의 413 으로 끊긴다.
 - **`X-Forwarded-For`** — 받은 값 뒤에 연결 주소를 덧붙이거나(nginx `$proxy_add_x_forwarded_for`) 연결 주소로 덮는다. 둘 다 된다 — 앱이 `TRUST_PROXY` 의 주소만 믿고 오른쪽부터 그 주소를 건너뛴 첫 주소를 클라이언트로 삼는다(아래 「신뢰 주소 — `TRUST_PROXY`」).
 - **Host** — 앱은 Host 로 가르지 않는다(어느 Host 든 같은 사이트). 프록시의 다른 사이트와 섞이지 않게 프록시 쪽 사이트 이름만 맞춘다.
-- **HSTS** — 앱이 `APP_ORIGIN` 이 `https:` 면 붙여 보낸다. 프록시도 붙이면 머리가 두 줄이 되니 한쪽만 둔다.
+- **HSTS** — 앱이 `PUBLIC_URL` 이 `https:` 면 붙여 보낸다. 프록시도 붙이면 머리가 두 줄이 되니 한쪽만 둔다.
 - **`X-Forwarded-Proto`** — 넘겨도 되지만 앱은 읽지 않는다(위 HTTPS 줄).
 - **로그** — ⚠ 아래 「프록시 접근 로그」.
 
@@ -473,7 +472,7 @@ dodok 서버는 런에 기본 상한을 두지 않는다 — 에이전트 상세
    }
    ```
    **머신 값**(앱으로 옮기지 않는다):
-   - `serverUrl` — 공개 주소(`https://<도메인>`). 웹의 「서버 주소」 값은 `BRIDGE_PUBLIC_URL`(없으면 `APP_ORIGIN`)의 오리진이다.
+   - `serverUrl` — 공개 주소(`https://<도메인>`). 웹의 「서버 주소」 값은 `DODOK_BRIDGE_URL`(없으면 `PUBLIC_URL`)의 오리진이다.
    - `programs.<프로그램>.configDir`·`executable` — 둘 다 선택이다(프로그램 키는 지금 `claude` 하나). `configDir` 을 적지 않으면 평소 Claude Code 로그인(`~/.claude`, 러너를 띄운 셸에 `CLAUDE_CONFIG_DIR` 이 있으면 그 자리), 적으면 그 디렉터리의 전용 로그인(3번 「러너 전용 로그인을 따로 쓰려면」). 빈 문자열은 거절한다 — 평소 로그인을 쓰려면 줄을 지운다. 러너 상세의 프로그램 줄에 로그인 상태 뒤 「(평소 로그인)」·「(전용 로그인)」으로 보인다. `executable` 은 `~` 를 푼다 — 적지 않으면 러너를 띄운 셸의 `PATH` 에서 처음 찾은 `claude`, 그것도 없으면 SDK 에 든 번들 CLI 로 돈다. 적으면 그 실행 파일로 돌고, 그 경로가 없거나 실행할 수 없으면 번들로 돌아가지 않는다 — 프로그램 줄이 「쓸 수 없음 · 설정의 executable 이 없거나 실행할 수 없습니다 …」이고 그 에이전트를 부르면 `program` 카드다. 빈 문자열은 거절한다. 판본은 러너가 붙을 때마다 그 실행 파일의 `claude --version` 으로 읽어(5초 제한) 프로그램 줄에 「2.1.322 (설치본)」처럼, 번들이면 SDK 에 든 판 「(내장)」으로 보인다 — `claude` 를 업데이트하면 러너를 다시 띄우거나 다시 붙은 뒤에 바뀐다(도는 러너는 붙은 때 고른 실행 파일을 계속 쓴다). 판을 못 읽으면 판 없이 「(설치본)」만 보이고 실행은 그대로 한다. 프로그램을 켜고 끄는 것은 앱(아래 실행 설정)이다 — 여기 적었다고 켜지지 않는다.
    - `remoteUpdate` — 기본 `true`, `false` 면 웹의 「업데이트」를 거절한다(아래 「업데이트」). `botsDir` — 봇 폴더 자리(기본 `~/.dodok-runner/bots`, 봇마다 그 아래 폴더를 러너가 만든다). 둘 다 앱으로 옮기지 않는다 — 앱이 천장 루트 밖에 쓰기 가능한 폴더를 만들 길을 두지 않는다.
 
@@ -629,8 +628,8 @@ journalctl --user -u dodok-runner -f
 **초대**
 
 1. 「초대」 → 역할을 고른다(owner 는 멤버·관리자, admin 은 멤버만) → 「링크 만들기」.
-2. 링크 `<APP_ORIGIN>/join/dit_…` 가 **한 번만** 보인다 — 서버는 해시만 저장해 다시 보여 줄 수 없다. 「복사」 → 메신저로 그 사람에게 건넨다 → 「복사했습니다」로 닫는다. 잃었으면 대기 중인 초대에서 「폐기」하고 새로 만든다.
-   - 링크의 앞부분은 `.env` 의 `APP_ORIGIN` 이다. 실제 도메인(`https://<도메인>`)이 아니면 받은 사람이 엉뚱한 주소를 연다 — 틀렸으면 `.env` 를 고치고 `docker compose up -d` 뒤 새 링크를 만든다.
+2. 링크 `<PUBLIC_URL>/join/dit_…` 가 **한 번만** 보인다 — 서버는 해시만 저장해 다시 보여 줄 수 없다. 「복사」 → 메신저로 그 사람에게 건넨다 → 「복사했습니다」로 닫는다. 잃었으면 대기 중인 초대에서 「폐기」하고 새로 만든다.
+   - 링크의 앞부분은 `.env` 의 `PUBLIC_URL` 이다. 실제 도메인(`https://<도메인>`)이 아니면 받은 사람이 엉뚱한 주소를 연다 — 틀렸으면 `.env` 를 고치고 `docker compose up -d` 뒤 새 링크를 만든다.
    - 링크는 **1회용·7일**이다. 대기 중인 초대(역할·만료)는 같은 화면 아래에 있고 「폐기」로 무효로 만든다(admin 은 관리자 초대를 폐기하지 못한다).
 3. 받은 사람이 링크를 열어 핸들·표시 이름·이메일·비밀번호(12자 이상)를 넣으면 곧바로 로그인돼 첫 채널로 간다. 핸들은 사람과 에이전트를 통틀어 겹칠 수 없다(비활성 멤버의 핸들도 그 사람 몫이다). 이미 다른 계정으로 로그인된 브라우저에서 열면 폼 위에 「지금 @<핸들> 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다」가 뜬다.
 4. 「초대가 만료됐거나 이미 쓰였습니다」가 뜨면 쓰였거나·만료됐거나·폐기된 링크다(까닭을 가르지 않는다) — 새 링크를 만든다. 「잠시 뒤 다시 시도하세요」는 한 주소(같은 사무실 NAT 포함)에서 초대 조회·가입·재설정이 1분에 20번을 넘은 것이다(위 「운영 화면」의 레이트리밋 표).
@@ -639,7 +638,7 @@ journalctl --user -u dodok-runner -f
 
 **비밀번호 재설정** — 메일이 없으므로 관리자가 링크를 만든다.
 
-1. 멤버 줄의 「재설정 링크」 → 확인(앞서 만든 그 사람의 재설정 링크는 쓸 수 없게 된다) → 링크 `<APP_ORIGIN>/reset/drt_…` 가 한 번만 보인다 → 메신저로 건넨다. admin 은 member 에게만, owner 는 owner 를 뺀 누구에게나 만든다 — 링크를 쓸 때도 같은 규칙을 지금 역할로 다시 보고, admin 이 만든 링크는 대상이 admin 으로 오를 때 폐기돼 다시 member 로 내려가도 쓸 수 없다. **1회용·24시간.**
+1. 멤버 줄의 「재설정 링크」 → 확인(앞서 만든 그 사람의 재설정 링크는 쓸 수 없게 된다) → 링크 `<PUBLIC_URL>/reset/drt_…` 가 한 번만 보인다 → 메신저로 건넨다. admin 은 member 에게만, owner 는 owner 를 뺀 누구에게나 만든다 — 링크를 쓸 때도 같은 규칙을 지금 역할로 다시 보고, admin 이 만든 링크는 대상이 admin 으로 오를 때 폐기돼 다시 member 로 내려가도 쓸 수 없다. **1회용·24시간.**
 2. 받은 사람이 새 비밀번호를 넣으면 곧바로 로그인되고, **그 사람의 다른 로그인(다른 기기·탭의 세션과 열린 연결)은 모두 끊긴다.**
 3. 본인이 비밀번호를 알면 「설정」 → 「내 계정」 탭(`/settings/account`)에서 바꾼다 — 이 기기는 남고 다른 기기의 로그인은 끊긴다.
 
@@ -656,7 +655,7 @@ journalctl --user -u dodok-runner -f
 자동화(웹 「설정」 → 「자동화」 탭, admin 이상 — 화면 쓰는 법은 `docs/guides/web-behavior.md` 「자동화 (admin 이상)」 절)의 웹훅은 바깥 서비스가 `POST https://<도메인>/hooks/whk_<토큰>` 으로 보내면 정한 채널에 문구와 그 본문을 올린다. 설계는 `docs/superpowers/specs/2026-10-05-automations-design.md`(구현과 달라진 것은 「구현과 맞춘 것」 장).
 
 - **공개 경로** — 로그인·쿠키 없이 토큰만 본다. `/hooks/*` 는 서버 라우트다 — 경로를 골라 넘기는 프록시면 `/hooks/` 를 빼먹지 않는다(빠지면 바깥 서비스의 POST 가 프록시에서 끝난다). `/api` 밖이라 로그인 사용자의 REST 상한을 타지 않고, 토큰마다 분당 상한과 웹훅 전용 실패 카운터를 따로 쓴다(아래 「운영 화면」 레이트리밋 표).
-- **주소의 오리진** — 브리지 공개 주소(`BRIDGE_PUBLIC_URL`, 없으면 `APP_ORIGIN`)의 오리진을 `https:`(`ws:` 면 `http:`)로 바꾼 것이다 — 러너 설정의 `serverUrl` 과 같은 규칙. 운영에서는 `https://<도메인>` 이다.
+- **주소의 오리진** — 브리지 공개 주소(`DODOK_BRIDGE_URL`, 없으면 `PUBLIC_URL`)의 오리진을 `https:`(`ws:` 면 `http:`)로 바꾼 것이다 — 러너 설정의 `serverUrl` 과 같은 규칙. 운영에서는 `https://<도메인>` 이다.
 - **토큰** — `whk_` + 43자. DB 에는 sha256 해시와 `whk_` 뒤 6자(목록에 보이는 앞부분)만 둔다. 원문은 만들기·「주소 다시 만들기」 응답 한 번뿐이다(`Cache-Control: no-store`). 새었으면 「주소 다시 만들기」 — 옛 주소는 곧바로 404 다.
 - **응답** — 받으면 `202 {"messageId":"…"}`(에이전트 답을 기다리지 않는다). 모르는 토큰·꺼 둔 자동화·예약 종류·재발급 전 옛 토큰은 **모두 같은 404** `{"code":"NOT_FOUND","message":"not found"}` 다(어느 경우인지 드러내지 않는다). 본문 64 KiB 초과 413, 토큰 상한 초과 429, 보관한 채널 409 `CHANNEL_ARCHIVED`. `Content-Type` 머리의 꼴이 틀리면(`;;;`·빈 값) Fastify 가 파서 전에 415 를 낸다. 본문은 바이트로 받아 UTF-8 로 풀고(틀린 바이트는 `�`), 타입과 무관하게 받아들인다.
 - **로그 가림** — 토큰이 경로에 있어 요청 로그가 그대로 남기면 로그를 읽는 사람이 그 주소로 글을 올려 런 비용을 만든다. 서버는 요청 로그(`incoming request` 의 `url`)와 Fastify 의 404 줄(`Route POST:/hooks/… not found`)을 `/hooks/` 다음 10자(`whk_` + 6자)와 `…` 로 가린다. 그 밖 자리의 `whk_` 토큰 꼴(쿼리 등)도 같다. ⚠ 프록시의 로그는 따로 막아야 한다 — 위 「프록시 접근 로그」. 확인은 개수만 세는 꼴로:
@@ -699,7 +698,7 @@ iOS·Android **앱**(모바일 하위 프로젝트)에 알림을 보내려면 �
    docker compose exec -u 0 app chown -R 1000:1000 /data/apns
    docker compose exec -u 0 app chmod 600 /data/apns/key.p8
    ```
-   파일 대신 `.env` 의 `APNS_KEY_PATH`(컨테이너 안 경로)·`APNS_KEY_ID`·`APNS_TEAM_ID` 로 줘도 된다 — 환경 변수가 파일보다 먼저다. 호스트에 내려 둔 원본은 안전한 곳으로 옮기고 작업 폴더에 남기지 않는다.
+   파일 대신 `.env` 의 `DODOK_APNS_KEY_PATH`(컨테이너 안 경로)·`DODOK_APNS_KEY_ID`·`DODOK_APNS_TEAM_ID` 로 줘도 된다 — 환경 변수가 파일보다 먼저다. 호스트에 내려 둔 원본은 안전한 곳으로 옮기고 작업 폴더에 남기지 않는다.
 5. 키는 **ES256(P-256) `.p8`** 이어야 한다. 다른 곡선·RSA 키는 부팅 때 `off(invalid key)` 로 걸러진다.
 6. iOS 앱이 기기 토큰을 등록할 때 `environment` 로 `sandbox`(Xcode 디버그 빌드)·`production` 을 알려 준다 — 서버는 그 값으로 `api.sandbox.push.apple.com`·`api.push.apple.com` 을 가른다. 앱의 번들 id 가 `apns-topic` 이 되므로 그 번들 id 에 푸시 기능(Capability)이 켜져 있어야 한다. 키 하나로 둘 다 보낸다.
 
@@ -713,7 +712,7 @@ iOS·Android **앱**(모바일 하위 프로젝트)에 알림을 보내려면 �
    docker compose exec -u 0 app chown -R 1000:1000 /data/fcm
    docker compose exec -u 0 app chmod 600 /data/fcm/service-account.json
    ```
-   경로를 바꾸려면 `.env` 의 `FCM_SERVICE_ACCOUNT_PATH`. 이것도 백업에 들어가지 않으니 원본을 안전한 곳에 둔다.
+   경로를 바꾸려면 `.env` 의 `DODOK_FCM_SERVICE_ACCOUNT_PATH`. 이것도 백업에 들어가지 않으니 원본을 안전한 곳에 둔다.
 3. 키는 RSA 서비스 계정 키여야 한다 — `project_id`·`client_email`·`private_key` 가 든 파일이 아니면 `off(invalid service account)` 다.
 
 **켜졌는지 보기** — 서버를 다시 띄운 뒤 부팅 로그 두 줄로 안다. 사유는 고정 문구라 키·이메일은 로그에 없다.
@@ -755,7 +754,7 @@ docker compose logs app | grep '"event":"ops.'
 
 **`/healthz`** — 인증 없이 열려 있고 본문은 `{"ok":true,"db":"ok"}`(DB 를 못 읽으면 503 `{"ok":false,"db":"error"}`)뿐이다. 워크스페이스 id·어댑터 상세는 admin 이상만 읽는 `GET /api/v1/ops/status`(운영 화면이 읽는 것)에만 있다.
 
-**디스크 여유** — 부팅 때와 10분마다 `DATA_DIR` 이 든 파일 시스템을 잰다. 여유가 1 GiB 미만 **또는** 5% 미만이면 사건 「디스크 여유 부족」(주의), **256 MiB 미만이면 오류이고 첨부 업로드(사람·에이전트 업로드 모두)를 507 `INSUFFICIENT_STORAGE` 로 거절한다** — SQLite 가 쓸 자리를 남긴다. 웹 칩은 「서버 디스크 여유가 부족해 올리지 못했습니다」. 공간을 비우면 다음 측정(최대 10분 뒤, 또는 `restart app`)부터 다시 받는다. 재지 못하면(`statfs` 실패, 또는 한 번의 측정이 5초를 넘김 — 네트워크 파일 시스템이 멈췄을 때, 로그 `disk check failed` 의 `code: "timeout"`) 「알 수 없음」이고 업로드는 막지 않는다. 멈춘 측정이 끝날 때까지는 다시 재지 않는다.
+**디스크 여유** — 부팅 때와 10분마다 `DODOK_DATA_DIR` 이 든 파일 시스템을 잰다. 여유가 1 GiB 미만 **또는** 5% 미만이면 사건 「디스크 여유 부족」(주의), **256 MiB 미만이면 오류이고 첨부 업로드(사람·에이전트 업로드 모두)를 507 `INSUFFICIENT_STORAGE` 로 거절한다** — SQLite 가 쓸 자리를 남긴다. 웹 칩은 「서버 디스크 여유가 부족해 올리지 못했습니다」. 공간을 비우면 다음 측정(최대 10분 뒤, 또는 `restart app`)부터 다시 받는다. 재지 못하면(`statfs` 실패, 또는 한 번의 측정이 5초를 넘김 — 네트워크 파일 시스템이 멈췄을 때, 로그 `disk check failed` 의 `code: "timeout"`) 「알 수 없음」이고 업로드는 막지 않는다. 멈춘 측정이 끝날 때까지는 다시 재지 않는다.
 
 **레이트리밋** — 숫자의 정본은 `apps/server/src/modules/ops/limits.ts` 의 `LIMITS` 하나다(`grep -nE 'PerMin|perMin|socketsPerUser|bridgeFail' apps/server/src/modules/ops/limits.ts`). 상태는 서버 메모리에 있어 재시작하면 풀린다. 걸릴 때마다 사건 「요청 제한 발동」(정보 — 배지에는 안 잡힌다)이 남고, 주소는 IPv4 /24·IPv6 /48 로 줄여 적힌다. 「IP 당」·「주소」는 `TRUST_PROXY` 판정의 클라이언트 주소다(위 「신뢰 주소 — `TRUST_PROXY`」).
 
@@ -790,9 +789,9 @@ docker compose logs app | grep '"event":"ops.'
 
 ## S3 저장소
 
-`ATTACHMENTS_STORAGE=s3` 면 첨부 블롭(사람·에이전트가 올린 사진·파일)을 S3 호환 저장소(AWS S3·MinIO·Cloudflare R2 등)의 버킷에 둔다. DB·아바타·VAPID 키·Gateway 디바이스·백업은 그대로 볼륨 `/data` 에 남는다. 업로드·내려받기 주소(웹 `/api/v1/attachments/:id`, 플러그인 `/bridge/attachments`, 러너 `/runner/attachments`)와 권한은 `local` 과 같다 — 내려받기는 서버가 권한을 확인한 뒤 버킷 객체를 그대로 흘린다(서명 URL 로 버킷에 직접 보내지 않는다).
+`STORAGE_DRIVER=s3` 면 첨부 블롭(사람·에이전트가 올린 사진·파일)을 S3 호환 저장소(AWS S3·MinIO·Cloudflare R2 등)의 버킷에 둔다. DB·아바타·VAPID 키·Gateway 디바이스·백업은 그대로 볼륨 `/data` 에 남는다. 업로드·내려받기 주소(웹 `/api/v1/attachments/:id`, 플러그인 `/bridge/attachments`, 러너 `/runner/attachments`)와 권한은 `local` 과 같다 — 내려받기는 서버가 권한을 확인한 뒤 버킷 객체를 그대로 흘린다(서명 URL 로 버킷에 직접 보내지 않는다).
 
-**1. 버킷을 만든다** — 이 앱 전용 버킷이 좋다. 다른 것과 나눠 쓰면 `S3_PREFIX`(예: `dodok/`)로 자리를 가른다 — 정리는 그 접두사 아래 `<sha 앞 2자>/<sha>` 꼴의 키만 본다. **한 버킷·접두사는 dodok 서버 하나만 쓴다** — 스테이징·복사본 서버는 다른 버킷이나 다른 `S3_PREFIX` 를 준다. 같은 자리를 쓰면 그 서버의 정리가 자기 DB 에 없는 객체(다른 서버의 첨부)를 지운다. 공개 읽기는 켜지 않는다.
+**1. 버킷을 만든다** — 이 앱 전용 버킷이 좋다. 다른 것과 나눠 쓰면 `DODOK_S3_PREFIX`(예: `dodok/`)로 자리를 가른다 — 정리는 그 접두사 아래 `<sha 앞 2자>/<sha>` 꼴의 키만 본다. **한 버킷·접두사는 dodok 서버 하나만 쓴다** — 스테이징·복사본 서버는 다른 버킷이나 다른 `DODOK_S3_PREFIX` 를 준다. 같은 자리를 쓰면 그 서버의 정리가 자기 DB 에 없는 객체(다른 서버의 첨부)를 지운다. 공개 읽기는 켜지 않는다.
 
 **2. 최소 권한의 키** — 그 버킷(과 접두사)에 아래만 준다. AWS IAM 정책 예:
 
@@ -812,10 +811,10 @@ docker compose logs app | grep '"event":"ops.'
 
 `HeadBucket`(부팅 확인)은 `s3:ListBucket` 으로, `HeadObject`(같은 바이트가 있는지)는 `s3:GetObject` 로 허락된다. MinIO·R2 는 그 저장소의 정책·토큰 화면에서 같은 네 동작을 준다.
 
-**3. `.env`** — 위 표의 `ATTACHMENTS_STORAGE=s3` 와 `S3_*`. MinIO 예:
+**3. `.env`** — 위 표의 `STORAGE_DRIVER=s3` 와 `S3_*`. MinIO 예:
 
 ```bash
-ATTACHMENTS_STORAGE=s3
+STORAGE_DRIVER=s3
 S3_ENDPOINT=http://minio:9000
 S3_REGION=us-east-1
 S3_BUCKET=dodok
@@ -836,7 +835,7 @@ S3_FORCE_PATH_STYLE=true
 
 **버전 관리** — 버킷의 버전 관리(versioning)를 켜면 정리·실수로 지운 객체도 이전 버전으로 남는다(지우기는 삭제 표지만 단다). 되살릴 수 있는 대신 저장 비용이 는다 — 오래된 이전 버전만 지우는 수명 주기 규칙(예: 이전 버전 30일)과 함께 쓴다.
 
-**바꾸기** — `local` ↔ `s3` 는 이미 있는 블롭을 옮기지 않는다. 바꾼 뒤 옛 저장소에만 있는 첨부는 404 다. 빈 앱으로 시작할 때 고른다.
+**바꾸기** — `fs` ↔ `s3` 는 이미 있는 블롭을 옮기지 않는다. 바꾼 뒤 옛 저장소에만 있는 첨부는 404 다. 빈 앱으로 시작할 때 고른다.
 
 ## 백업
 
@@ -947,6 +946,44 @@ docker compose ps                               # app (healthy)
 
 **러너 일반화 판(마이그레이션 `0030_runner_provider`·`0031_runner_projects`)으로 올릴 때는 `dodok-runner` 를 다시 설치하고 설정 파일을 새 꼴로 바꿔야 한다.** 러너 프로토콜이 2 로 올라 옛 러너는 `PROTOCOL_MISMATCH` 로 끝나고, 새 러너는 `agents` 키가 든 옛 설정을 거절한다(「러너 설치」 4). 서버는 기존 러너 에이전트의 작업 디렉터리를 모르므로(러너 설정에만 있었다) **0031 이 프로젝트 없는 러너 에이전트를 모두 보관한다** — 메시지·런의 작성자로 남고, 「보관한 에이전트」 줄은 「프로젝트가 없어 되살릴 수 없습니다 — 새로 만드세요」다. 순서: 서버를 올린다 → [R] 에서 러너를 다시 설치하고(「러너 설치」 2) 설정을 `roots`·`programs` 로 바꿔 띄운다 → 설정 → 연결의 그 러너 상세에서 그 디렉터리를 프로젝트로 더하고 에이전트를 새로 만든다(핸들은 보관한 에이전트가 쥐고 있으니 다른 핸들로) → 채널에 넣는다. 플러그인은 그대로다.
 
+### 0.2.0 에서 바꿀 이름
+
+**0.2.0 으로 올리기 전에 `.env`(Komodo 면 Stack 의 Environment)에서 아래 이름을 바꾼다.** 옛 이름은 받지 않는다. 값이 남아 있으면 서버가 바꿀 이름을 모두 말하고, DB 와 파일을 열기 전에 멈춘다. 빈 줄(`APNS_KEY_ID=`)은 그대로 두어도 된다.
+
+대부분의 서버는 `APP_ORIGIN`, `BETTER_AUTH_SECRET`, `VAPID_SUBJECT` 셋이면 된다. 덮어쓰기 파일, 프록시, 포트, 러너와 플러그인의 설정은 고칠 것이 없다. 단, 덮어쓰기 파일의 `environment` 에 옛 이름을 적어 두었으면 그것도 바꾼다.
+
+| 옛 이름 | 새 이름 | 값 |
+| --- | --- | --- |
+| `APP_ORIGIN` | `PUBLIC_URL` | 값 그대로(`https://<도메인>`) |
+| `BETTER_AUTH_SECRET` | `AUTH_SECRET` | **값 그대로** — 새로 만들면 모두 로그아웃된다 |
+| `BRIDGE_PUBLIC_URL` | `DODOK_BRIDGE_URL` | 값 그대로 |
+| `ATTACHMENTS_STORAGE` | `STORAGE_DRIVER` | `local` 은 `fs` 로, `s3` 는 그대로 |
+| `S3_PREFIX` | `DODOK_S3_PREFIX` | 값 그대로 — 바꾸면 있던 첨부를 못 찾는다 |
+| `VAPID_PUBLIC_KEY` | `DODOK_VAPID_PUBLIC_KEY` | 값 그대로 — 바뀌면 푸시 구독이 모두 끊긴다 |
+| `VAPID_PRIVATE_KEY` | `DODOK_VAPID_PRIVATE_KEY` | 값 그대로 |
+| `VAPID_SUBJECT` | `DODOK_VAPID_SUBJECT` | 값 그대로 |
+| `APNS_KEY_PATH` | `DODOK_APNS_KEY_PATH` | 값 그대로 |
+| `APNS_KEY_ID` | `DODOK_APNS_KEY_ID` | 값 그대로 |
+| `APNS_TEAM_ID` | `DODOK_APNS_TEAM_ID` | 값 그대로 |
+| `APNS_HOST` | `DODOK_APNS_HOST` | 시험용. 운영에는 없다 |
+| `APNS_CA_PATH` | `DODOK_APNS_CA_PATH` | 시험용. 운영에는 없다 |
+| `FCM_SERVICE_ACCOUNT_PATH` | `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 값 그대로 |
+| `FCM_HOST` | `DODOK_FCM_HOST` | 시험용. 운영에는 없다 |
+| `FCM_TOKEN_URI` | `DODOK_FCM_TOKEN_URI` | 시험용. 운영에는 없다 |
+| `DATA_DIR` | `DODOK_DATA_DIR` | compose 가 고정한다. `.env` 에 값이 있으면 줄을 지운다 |
+| `DB_PATH` | `DODOK_DB_PATH` | 보통 비어 있다 |
+| `ATTACHMENTS_DIR` | `DODOK_ATTACHMENTS_DIR` | 보통 비어 있다 |
+| `OPENCLAW_FRAME_DUMP_PATH` | `DODOK_OPENCLAW_FRAME_DUMP_PATH` | 진단용. 보통 비어 있다 |
+
+`PUSH_RELAY_URL` 은 없어졌다. 남아 있으면 경고만 한다. 새 이름을 넣고 옛 줄을 지운 뒤, 컨테이너를 바꾸기 전에 확인한다.
+
+```bash
+docker compose build app
+docker compose run --rm --no-deps app dodok-server config check   # 비밀은 가려서 보여 준다
+```
+
+되돌릴 때는 옛 커밋과 함께 `.env` 도 옛 이름으로 되돌린다. 바꾸기 전의 `.env` 를 따로 남겨 둔다.
+
 ### 되돌리기
 
 부팅에 실패하면(`app` 이 unhealthy·재시작 반복 — `docker compose logs app`):
@@ -995,8 +1032,8 @@ docker compose ps     # app (healthy)
 
 | 증상 | 원인·확인 | 고침 |
 | --- | --- | --- |
-| 앱이 `설정 오류: 첨부 저장소(S3)에 닿을 수 없다 — HeadBucket …` 한 줄로 멈춤(재시작 반복) | `ATTACHMENTS_STORAGE=s3` 인데 버킷에 닿지 않는다 — `NotFound (HTTP 404)` 버킷 없음, `… (HTTP 403)` 키·권한, 네트워크 코드(`ECONNREFUSED` 등)는 엔드포인트 | 「S3 저장소」 1~3 — 버킷·키·`S3_ENDPOINT`·`S3_FORCE_PATH_STYLE` 을 고치고 `docker compose up -d` |
-| 앱이 `설정 오류:` 와 `S3_…: ATTACHMENTS_STORAGE=s3 에 필요하다` 로 멈춤 | `s3` 모드의 필수 값이 `.env` 에 없다 | 그 줄의 이름을 `.env` 에 채운다 |
+| 앱이 `설정 오류: 첨부 저장소(S3)에 닿을 수 없다 — HeadBucket …` 한 줄로 멈춤(재시작 반복) | `STORAGE_DRIVER=s3` 인데 버킷에 닿지 않는다 — `NotFound (HTTP 404)` 버킷 없음, `… (HTTP 403)` 키·권한, 네트워크 코드(`ECONNREFUSED` 등)는 엔드포인트 | 「S3 저장소」 1~3 — 버킷·키·`S3_ENDPOINT`·`S3_FORCE_PATH_STYLE` 을 고치고 `docker compose up -d` |
+| 앱이 `설정 오류:` 와 `S3_…: STORAGE_DRIVER=s3 에 필요하다` 로 멈춤 | `s3` 모드의 필수 값이 `.env` 에 없다 | 그 줄의 이름을 `.env` 에 채운다 |
 | `up` 이 `port is already allocated`(`Bind for 127.0.0.1:3000 failed` 류)로 멈춤 | 호스트의 그 루프백 포트를 다른 것이 쓴다 | `.env` 의 `DODOK_HTTP_PORT` 를 빈 포트로(프록시 대상도 함께), 또는 컨테이너 프록시면 「컨테이너 프록시」의 덮어쓰기 파일로 포트를 닫는다 |
 | `up` 이 `TRUST_PROXY 가 필요하다 — …`·`DODOK_PROXY_NETWORK 가 필요하다 — …` 로 멈춤 | 덮어쓰기 파일(「컨테이너 프록시」)이 읽는 값이 `.env` 에 없다 | `.env` 에 값을 넣는다 |
 | `up` 이 `network … declared as external, but could not be found` 로 멈춤 | 공유 네트워크가 [A] 에 없다 | 「컨테이너 프록시」 1 |
@@ -1004,9 +1041,9 @@ docker compose ps     # app (healthy)
 | 모든 화면 경로(`/`·`/c/…`)가 JSON 404 `Route GET:/ not found` | 서버가 웹을 내지 않는다 — 부팅 로그에 `DODOK_WEB_DIR 에 index.html 이 없다` 가 있으면 이미지의 웹 단계가 빠졌다(소스 실행의 개발 서버는 원래 웹을 내지 않는다 — Vite 가 낸다) | `docker compose build` 로그의 `web` 단계·`precompress-web` 줄, `DODOK_WEB_DIR` 은 compose 가 고정한다 |
 | 프록시 뒤에서 로그인 429 가 모두에게 함께 걸림(또는 플러그인 하나의 틀린 토큰에 모든 Gateway·러너 연결이 함께 막힘), 앱 로그 `remoteAddress` 가 프록시 네트워크 하나 | `TRUST_PROXY` 가 비었거나 프록시의 지금 주소와 다르다(프록시 컨테이너를 다시 만들어 주소가 바뀌었다 등). 그 옛 주소를 다른 컨테이너가 받았으면 그 컨테이너가 보낸 `X-Forwarded-For` 를 믿는다 | 「신뢰 주소 — `TRUST_PROXY`」로 주소를 다시 보고 `.env` 를 고쳐 `docker compose up -d`. 다시 바뀌지 않게 프록시에 고정 주소를 준다 |
 | `app` 이 재시작을 되풀이 | `.env` 필수 값이 없거나 틀렸다 — `docker compose logs app` 에 `Error: 설정 오류:` 줄(그 위에 소스 위치와 `^` 줄이 먼저 나온다)과 그 아래 틀린 항목마다 한 줄(`<이름>: <사유>`, 예 `TRUST_PROXY: TRUST_PROXY=true 는 받지 않는다 — …`), 이어서 Node 스택 | 그 값을 고치고 `up -d` |
-| `app` 로그 한 줄: `설정 오류: DATA_DIR 에 쓸 수 없다: /data (EACCES) — 컨테이너면 볼륨 소유자를 1000:1000 으로: …` | 볼륨이 다른 UID(예: root)로 채워진 적이 있다. 컨테이너는 `node`(1000:1000)로 돈다. 빈 볼륨은 Docker 가 이미지의 `/data` 소유자를 입혀 이 경우가 안 생긴다 — 파일이 이미 든 볼륨에서만 난다 | `docker compose run --rm -u 0 app chown -R 1000:1000 /data` 뒤 `up -d` |
+| `app` 로그 한 줄: `설정 오류: DODOK_DATA_DIR 에 쓸 수 없다: /data (EACCES) — 컨테이너면 볼륨 소유자를 1000:1000 으로: …` | 볼륨이 다른 UID(예: root)로 채워진 적이 있다. 컨테이너는 `node`(1000:1000)로 돈다. 빈 볼륨은 Docker 가 이미지의 `/data` 소유자를 입혀 이 경우가 안 생긴다 — 파일이 이미 든 볼륨에서만 난다 | `docker compose run --rm -u 0 app chown -R 1000:1000 /data` 뒤 `up -d` |
 | 업데이트 뒤 `app` unhealthy | 마이그레이션·부팅 실패 — `logs app` | 위 「되돌리기」 |
-| 웹 배너 「실시간 연결이 거부되었습니다 — …」 | 브라우저 주소와 `APP_ORIGIN` 이 다르다(스킴·포트·끝 슬래시까지) — 또는 프록시가 WebSocket 업그레이드를 넘기지 않는다 | `APP_ORIGIN=https://<도메인>`, 「프록시가 갖출 것」의 WebSocket |
+| 웹 배너 「실시간 연결이 거부되었습니다 — …」 | 브라우저 주소와 `PUBLIC_URL` 이 다르다(스킴·포트·끝 슬래시까지) — 또는 프록시가 WebSocket 업그레이드를 넘기지 않는다 | `PUBLIC_URL=https://<도메인>`, 「프록시가 갖출 것」의 WebSocket |
 | 채널 작성기 자리에 「보관된 채널입니다.」, 사이드바에 그 채널이 없음, 에이전트의 message 툴이 `CHANNEL_ARCHIVED` 로 실패 | admin 이상이 그 채널을 보관했다 — 기록은 남고 누구나 읽지만 보내기·카드·반응·채널 설정·첨부는 409 `CHANNEL_ARCHIVED`, 그 채널에는 런·푸시가 없다(보관할 때 돌던 실행은 「중지」와 같이 멈춘다) | admin 이상이 채널 작성기 자리나 「설정」 → 「채널」 탭에서 「보관 해제」 — 멤버·에이전트 대화가 그대로라 같은 대화로 이어진다. 지우는 길은 없다 |
 | Gateway 상세 「재연결 중」·「연결 안 됨」, 로그에 그 `gatewayId` 의 재시도, 1분 뒤 「OpenClaw Gateway 「<이름>」에 연결하지 못하고 있습니다」 알림 | 그 Gateway 의 주소·토큰, 방화벽 — 서버는 멈추지 않고 그 Gateway 만 재시도한다(다른 Gateway 는 그대로) | 상세 「수정」(「Gateway 수정·끄기·삭제」), 체크리스트 3 |
 | 에이전트 가져오기가 「Gateway 에 연결되지 않았습니다」 | 고른 Gateway 가 끊겼거나 꺼졌다 | 「설정 → 연결」의 그 Gateway 상세 |
@@ -1018,7 +1055,7 @@ docker compose ps     # app (healthy)
 | 설치 명령이 「토큰이 틀렸거나 폐기됐습니다(401)」로 멈춤 | 붙여 넣은 토큰이 폐기됐거나, 그 Gateway 가 꺼져 있다 | 그 상세에서 새 토큰을 발급해 다시 |
 | 설치 명령이 「…서비스로 깔려 있지 않아 설치하지 않았습니다」·「Gateway 서비스를 내리지 못해 설치하지 않았습니다」로 멈춤 | [B] 의 Gateway 가 systemd·launchd 서비스가 아니다(`openclaw gateway status` 의 `service.loaded` 가 false, 또는 `stop` 실패) | Gateway 를 직접 내리고 bash 앞에 `DODOK_GATEWAY_SERVICE=0` 을 붙여 다시, 끝나면 직접 올린다(체크리스트 4) |
 | 폰에 푸시가 안 옴(앱의 알림 설정이 꺼져 보임) | 푸시 구독은 등록한 세션에 묶인다 — 그 세션이 끝나면(로그아웃·비밀번호 변경·재설정·비활성화·30일 미사용 만료) 서버가 구독을 지우고, 웹도 401 을 보면 기기 구독을 해지한다 | 다시 로그인한 뒤 「설정」 → 「알림」 탭에서 「푸시 알림 켜기」 |
-| 폰에 푸시가 안 옴(iOS) | `VAPID_SUBJECT` 가 로컬 자리값이면 Apple 이 `403 BadJwtToken` — 서버 시작 로그에 warn 한 줄 | 실제 연락처로 바꾸고 `up -d` |
+| 폰에 푸시가 안 옴(iOS) | `DODOK_VAPID_SUBJECT` 가 로컬 자리값이면 Apple 이 `403 BadJwtToken` — 서버 시작 로그에 warn 한 줄 | 실제 연락처로 바꾸고 `up -d` |
 | 백업 `백업 실패: …` exit 1 | 한 줄 사유(디스크 부족이면 부분 디렉터리는 지워진다) | 공간 확보 뒤 다시 |
 | 앱(iOS·Android)이 기기 등록에서 503 `PUSH_UNAVAILABLE` · 부팅 로그 `push transport apns: off(…)`·`fcm: off(…)` | 그 플랫폼의 자격 증명이 없거나 못 읽는다 — 사유가 고정 문구다(`no key`·`no key id`·`no team id`·`key unreadable`·`config unreadable`·`invalid key`·`invalid config`·`no service account`·`invalid service account`). 원본이 0600 이던 파일을 `docker cp` 로 넣으면 root 소유라 못 읽는다 — APNs 는 `key unreadable`, FCM 은 못 읽어도 `no service account` 로 보인다(파일이 있는데 이 사유면 소유자·권한부터 본다) | 위 「네이티브 푸시 자격 증명」 절 그대로 파일을 놓고 소유자를 1000:1000 으로 맞춘 뒤 `up -d --force-recreate app` |
 | 첨부 업로드가 507 `INSUFFICIENT_STORAGE`, 운영 화면 「디스크 여유 부족」(오류) | 데이터 볼륨의 여유가 256 MiB 미만 | 공간 확보(`backups/` 의 오래된 백업, 호스트의 다른 파일) → 최대 10분 뒤 또는 `docker compose restart app`. 위 「운영 화면」 |
@@ -1044,7 +1081,7 @@ docker compose ps     # app (healthy)
 
 - 호스트에 열리는 포트는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 하나(루프백)이고, 컨테이너 프록시 꼴이면 그것도 닫는다. 바깥에 여는 것은 프록시 몫이다.
 - 컨테이너는 비루트(`node`)로 돈다. `.env`·`data/`·`compose.override.yaml` 은 이미지에 들어가지 않는다(`.dockerignore`).
-- HSTS(`APP_ORIGIN` 이 `https:` 일 때)·`nosniff`·`Referrer-Policy`·**CSP(강제)** 는 서버가 모든 응답에 붙인다. CSP 는 스크립트를 이 오리진의 파일만 허용하고(인라인·eval 없음), 스타일은 인라인까지(라이브러리가 런타임에 `<style>` 을 꽂는다), 이미지는 이 오리진·`data:`·`blob:`(작성기 미리보기)·`https:`(components media 블록의 외부 이미지), 연결은 이 오리진(wss 포함), 워커는 `/sw.js`, 다른 사이트의 틀 안에는 못 넣는다(`frame-ancestors 'none'`). 정책 글과 각 허용의 까닭은 `apps/server/src/http/web-static.ts` 의 `SECURITY_HEADERS` 주석, `check-deploy.sh` 는 헤더가 강제이고 `script-src 'self'` 만인지를 본다. 정책을 넓히거나 좁혔으면 로그인·채널·스트리밍·첨부 이미지·코드 하이라이트·서비스 워커를 돌며 콘솔의 CSP 위반이 0 인지 본다 — 독립 Playwright Chromium 으로 `securitypolicyviolation` 이벤트를 `addInitScript` 로 모은다(`docs/guides/browser-verification.md` 「배포 이미지(앱 컨테이너)를 볼 때」). 웹은 zod 를 jitless 로 둔다(`apps/web/src/lib/zodJitless.ts`) — 아니면 zod 의 `Function("")` 탐지가 페이지마다 위반 보고를 낸다(막혀도 앱은 돈다).
+- HSTS(`PUBLIC_URL` 이 `https:` 일 때)·`nosniff`·`Referrer-Policy`·**CSP(강제)** 는 서버가 모든 응답에 붙인다. CSP 는 스크립트를 이 오리진의 파일만 허용하고(인라인·eval 없음), 스타일은 인라인까지(라이브러리가 런타임에 `<style>` 을 꽂는다), 이미지는 이 오리진·`data:`·`blob:`(작성기 미리보기)·`https:`(components media 블록의 외부 이미지), 연결은 이 오리진(wss 포함), 워커는 `/sw.js`, 다른 사이트의 틀 안에는 못 넣는다(`frame-ancestors 'none'`). 정책 글과 각 허용의 까닭은 `apps/server/src/http/web-static.ts` 의 `SECURITY_HEADERS` 주석, `check-deploy.sh` 는 헤더가 강제이고 `script-src 'self'` 만인지를 본다. 정책을 넓히거나 좁혔으면 로그인·채널·스트리밍·첨부 이미지·코드 하이라이트·서비스 워커를 돌며 콘솔의 CSP 위반이 0 인지 본다 — 독립 Playwright Chromium 으로 `securitypolicyviolation` 이벤트를 `addInitScript` 로 모은다(`docs/guides/browser-verification.md` 「배포 이미지(앱 컨테이너)를 볼 때」). 웹은 zod 를 jitless 로 둔다(`apps/web/src/lib/zodJitless.ts`) — 아니면 zod 의 `Function("")` 탐지가 페이지마다 위반 보고를 낸다(막혀도 앱은 돈다).
 - **자동화 웹훅은 로그인 없는 공개 경로다**(`POST /hooks/<토큰>`, 위 「자동화 웹훅」) — 256비트 토큰이 유일한 열쇠이고, 서버 로그는 그 토큰을 가린다(프록시 로그는 「프록시 접근 로그」). 본문은 글자로만 다룬다 — 실행하거나 템플릿으로 풀지 않고, 본문 속 `@핸들`·멘션 토큰은 아무도 부르지 않는다. 서명 검증(GitHub `X-Hub-Signature-256` 등)은 없다.
 - **`X-Forwarded-For` 를 위조해도 레이트리밋·실패 카운터는 우회되지 않는다** — 앱이 `TRUST_PROXY` 의 주소에서 온 연결의 XFF 만, 오른쪽부터 믿는 주소를 건너뛰어 읽는다(위 「신뢰 주소 — `TRUST_PROXY`」). 프록시가 클라이언트의 XFF 뒤에 덧붙이는 꼴(nginx `$proxy_add_x_forwarded_for`)이어도 앱이 고르는 것은 프록시가 붙인 진짜 주소다. `scripts/check-deploy.sh proxy` 가 덧붙이는 프록시로 잰다 — 프록시를 거친 위조 6회와 프록시가 아닌 이웃 컨테이너가 앱에 직접 보낸 위조 6회 모두 6번째가 429, 같은 프록시 뒤 다른 클라이언트의 첫 요청은 401.
 - **서버 로그에는 IP 전체를 싣지 않는다.** 요청 로그(`incoming request` 줄의 `req.remoteAddress`)와 브리지·러너 핸드셰이크 거절 로그(`bridge connection rejected` 의 `reason`, `runner connection rejected` 의 `address`)는 운영 사건과 같이 IPv4 /24·IPv6 /48 로 줄인 값이다(`apps/server/src/modules/ops/ip.ts` 의 `ipPrefix`). 레이트리밋·인증 실패 카운터는 전체 IP 로 센다 — 로그만 줄인다. 이 가림은 로그뿐이다: DB 의 Better Auth 세션 행(`session.ip_address`)에는 로그인한 IP 전체가 남는다(`docs/guides/plan.md` 8장 이월).
@@ -1066,14 +1103,14 @@ docker compose ps     # app (healthy)
 
 - **`app <오리진> [컨테이너]`** — 떠 있는 앱을 두드린다(프록시 앞이든 앱 직결이든). `/healthz`·`/`·SPA 깊은 경로·`HEAD /`·`sw.js`·매니페스트의 `no-cache`, `/assets/<빌드 파일>` 의 `immutable` 과 미리 압축한 `br`, 없는 청크 404, 백엔드 경로가 서버로 가는지(없는 API JSON 404·Socket.IO 폴링 핸드셰이크·`/bridge`·`/runner` 첨부 401·`/hooks` 404·`/mcp` 401·`/llms.txt`), 보안 헤더(https 오리진이면 HSTS, 아니면 없음)와 CSP. 컨테이너 이름·id 를 주면 웹훅·`dpt_` 토큰을 실은 요청을 보낸 뒤 그 컨테이너 로그(`docker logs`)에 원문이 없고 가린 줄이 있는지 본다(`LOG_LEVEL=info` 이상).
 - **`proxy`** — 이 머신에서 프록시 뒤 꼴을 흉내 낸다. 임시 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS, 받은 XFF 뒤에 덧붙이게 둠)·앱(`-f compose.yaml` + 「컨테이너 프록시」 꼴의 임시 덮어쓰기 파일, `TRUST_PROXY=<Caddy IP>/32`)을 만들고 `app` 모드 검사에 더해 `config` 에 호스트 포트가 없는지, HTTPS 로그인 쿠키 `Secure`, WebSocket 업그레이드 101, 20 MiB 첨부 업로드(Gateway·채널·브리지 토큰을 만들어 `/bridge/attachments` 로), XFF 위조(위 「보안」)를 잰 뒤 만든 것만 지운다. 개발용 `.env` 와 부딪히지 않게 임시 env 파일을 `DODOK_ENV_FILE` 과 `--env-file` 로 준다. 호스트 포트 `127.0.0.1:8443`(이미 쓰이면 `DODOK_CHECK_HTTPS_PORT`) 하나를 쓰고, 이미지를 빌드하므로 처음이면 몇 분 걸린다.
-- **로컬에서 운영 이미지를 띄워 볼 때** — 개발용 `.env`(`APP_ORIGIN` 이 Vite 5173)와 부딪히지 않게 임시 env 파일과 프로젝트 이름을 따로 준다:
+- **로컬에서 운영 이미지를 띄워 볼 때** — 개발용 `.env`(`PUBLIC_URL` 이 Vite 5173)와 부딪히지 않게 임시 env 파일과 프로젝트 이름을 따로 준다:
   ```bash
-  cp .env.example /tmp/dodok-local.env      # APP_ORIGIN=http://localhost:3000 · LOCAL_AUTH_TOKEN · BETTER_AUTH_SECRET · VAPID_SUBJECT 를 채운다
+  cp .env.example /tmp/dodok-local.env      # PUBLIC_URL=http://localhost:3000 · LOCAL_AUTH_TOKEN · AUTH_SECRET · DODOK_VAPID_SUBJECT 를 채운다
   DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml up -d --build --wait
   bash scripts/check-deploy.sh app http://localhost:3000 "$(docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml ps -q app)"
   DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml down -v --rmi local
   ```
-  브라우저는 `APP_ORIGIN` 과 같은 주소로 연다(`localhost` 는 보안 컨텍스트라 서비스 워커·푸시 구독도 된다).
+  브라우저는 `PUBLIC_URL` 과 같은 주소로 연다(`localhost` 는 보안 컨텍스트라 서비스 워커·푸시 구독도 된다).
 
 **이 스크립트가 보지 않는 것** — 실제 도메인의 인증서(`proxy` 는 Caddy 내부 CA 라 `-k`), 프록시 자신의 로그 가림(「프록시 접근 로그」 — 프록시마다 다르다), 실기기 푸시, 브라우저에서 CSP 위반 0(헤더 글자만 본다). 그리고 nginx 등 Caddy 가 아닌 프록시 — 운영 프록시 뒤에서는 `app` 모드와 「프록시 뒤 확인」의 「위조 확인」·「주소 확인」으로 잰다.
 
@@ -1154,20 +1191,20 @@ Komodo 가 위 `.env` 로 쓴다 — compose 변수 치환과 앱의 `env_file` 
 
 | 키 | 필수 | 꼴 |
 | --- | --- | --- |
-| `APP_ORIGIN` | 필수 | `https://<도메인>` |
+| `PUBLIC_URL` | 필수 | `https://<도메인>` |
 | `LOCAL_AUTH_TOKEN` | 필수(비밀) | `[[DODOK_LOCAL_AUTH_TOKEN]]` |
-| `BETTER_AUTH_SECRET` | 필수(비밀) | `[[DODOK_BETTER_AUTH_SECRET]]` |
-| `VAPID_SUBJECT` | 필수 | `mailto:<실제 주소>` |
+| `AUTH_SECRET` | 필수(비밀) | `[[DODOK_BETTER_AUTH_SECRET]]` |
+| `DODOK_VAPID_SUBJECT` | 필수 | `mailto:<실제 주소>` |
 | `TRUST_PROXY` | 프록시 뒤면 필수 | 프록시 주소 `/32`(본문 「신뢰 주소 — `TRUST_PROXY`」 — 서브넷 전체를 주지 않는다). 호스트에 깐 프록시면 `dodok_default` 게이트웨이 `/32` — 첫 Deploy 는 비우고, 게이트웨이를 본 뒤 넣고 다시 Deploy. 컨테이너 프록시의 덮어쓰기 파일은 이 값이 없으면 `config` 에서 멈춘다 |
 | `DODOK_PROXY_NETWORK` | 컨테이너 프록시면 필수 | 공유 네트워크 이름(본문 「컨테이너 프록시」) — 덮어쓰기 파일이 읽는다 |
 | `DODOK_HTTP_PORT` | 선택 | 호스트 루프백 포트(기본 `3000`) |
 | `TZ` | 선택 | 예 `Asia/Seoul` |
-| `BRIDGE_PUBLIC_URL` · `LOG_LEVEL` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 선택 | 본문 표 |
-| `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` | 선택(비밀) | 비우면 서버가 볼륨에 만든다. 주면 `[[DODOK_VAPID_PRIVATE_KEY]]` |
-| `APNS_KEY_PATH` · `APNS_KEY_ID` · `APNS_TEAM_ID` · `FCM_SERVICE_ACCOUNT_PATH` | 선택 | 본문 「네이티브 푸시 자격 증명」 |
+| `DODOK_BRIDGE_URL` · `LOG_LEVEL` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 선택 | 본문 표 |
+| `DODOK_VAPID_PUBLIC_KEY` · `DODOK_VAPID_PRIVATE_KEY` | 선택(비밀) | 비우면 서버가 볼륨에 만든다. 주면 `[[DODOK_VAPID_PRIVATE_KEY]]` |
+| `DODOK_APNS_KEY_PATH` · `DODOK_APNS_KEY_ID` · `DODOK_APNS_TEAM_ID` · `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 선택 | 본문 「네이티브 푸시 자격 증명」 |
 
 - `DODOK_WEB_BUILD_ID`·`DODOK_ENV_FILE` 은 넣지 않는다 — 앞은 웹이 바뀌어도 ID 가 그대로가 되고(본문 「설정 — `.env`」), 뒤는 앱이 Komodo 의 `.env` 대신 다른 파일을 읽게 된다.
-- `HOST`·`PORT`·`DATA_DIR`·`DODOK_WEB_DIR` 등 compose 가 고정하는 값은 넣어도 무시된다(본문 표의 「무시된다」 줄).
+- `HOST`·`PORT`·`DODOK_DATA_DIR`·`DODOK_WEB_DIR` 등 compose 가 고정하는 값은 넣어도 무시된다(본문 표의 「무시된다」 줄).
 - Environment 를 바꾼 뒤에는 Deploy 를 다시 한다 — 떠 있는 컨테이너는 옛 값으로 돈다.
 - Komodo 는 배포 기록에 `config` 결과(합친 설정 — `env_file` 로 읽은 값 포함)를 남기고, 가리는 것은 Secret Variable 로 치환한 값뿐이다(`compose.rs` 의 `merged_config`). 그래서 비밀은 꼭 `[[…]]` 로 둔다.
 

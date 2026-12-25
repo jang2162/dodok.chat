@@ -54,11 +54,11 @@ describe("createApp", () => {
       message: expect.any(String),
     });
   });
-  it("DATA_DIR 이 없으면 부팅 때 만든다", async () => {
+  it("DODOK_DATA_DIR 이 없으면 부팅 때 만든다", async () => {
     const base = mkdtempSync(join(tmpdir(), "dodok-app-"));
     const dbPath = join(base, "nested", "dodok.sqlite");
     try {
-      app = await bootTestApp({ DB_PATH: dbPath });
+      app = await bootTestApp({ DODOK_DB_PATH: dbPath });
       expect(existsSync(dbPath)).toBe(true);
     } finally {
       await app?.close();
