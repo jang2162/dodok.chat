@@ -106,7 +106,8 @@ describe("겹쳐 온 일", () => {
       events.flatMap((e) => (e.type === "CUSTOM" && e.name === "order" ? [e.value] : []));
     const expected = Array.from({ length: 300 }, (_, i) => i);
     expect(order(rows)).toEqual(expected);
-    expect(rows.map((e) => e.seq)).toEqual([...rows.map((e) => e.seq)].sort((a, b) => a - b));
+    const seqs = rows.map((e) => e.seq);
+    expect(seqs.toSorted((a, b) => a - b)).toEqual(seqs);
     await vi.waitFor(() => expect(order(seen)).toHaveLength(300));
     expect(order(seen)).toEqual(expected);
   });
