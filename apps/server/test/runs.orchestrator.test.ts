@@ -3172,9 +3172,17 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     t.db.update(agentSessions).set({ reactionsSeenAt: null }).where(eq(agentSessions.id, t.session.id)).run();
     t.react("👍", 1);
     vi.setSystemTime(at(10));
+    let accept: (() => void) | undefined;
+    t.adapter.script(
+      (input) =>
+        new Promise((resolve) => {
+          accept = () => resolve({ admission: "dispatch", providerRunId: input.runId });
+        }),
+    );
     const first = await t.enqueue();
     expect(t.adapter.calls.send[0]?.context.reactions).toBeUndefined();
     vi.setSystemTime(at(12));
+    accept?.();
     await t.flush();
     expect(t.cursor()).toEqual(at(12));
 

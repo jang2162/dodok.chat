@@ -865,13 +865,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         logger.debug({ err, runId }, "adapter abort after undelivered failed"),
       );
       adapter?.forgetRun?.(runId);
-      applySignal(runId, {
+      await applySignal(runId, {
         kind: "gateway_error",
         code: "ADAPTER_UNAVAILABLE",
         message: `inbound not delivered within ${timeouts.queuedMs}ms`,
       });
     } catch (err) {
-      failRun(runId, err);
+      await failRun(runId, err);
     }
   }
 
@@ -942,7 +942,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * transition → runs UPDATE + (RUN_STARTED) + STATE_SNAPSHOT + (종료 이벤트) 한 트랜잭션 → 팬아웃 → 타이머 재배치.
    * 상태·필드가 그대로인 전이(streaming 중 text_delta 등)는 아무것도 쓰지 않는다.
    */
-  function applySignal(runId: string, s: RunSignal): Run | undefined {
+  async function applySignal(runId: string, s: RunSignal): Promise<Run | undefined> {
     const run = store.getRun(db, runId);
     if (!run) {
       logger.warn({ runId, signal: s.kind }, "signal for unknown run");
@@ -966,7 +966,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const ts = now();
     const started = prev === "queued" && STARTED.has(next);
     if (terminal) cancelApprovals(runId); // 전이 전에 — 종료된 런의 이벤트는 드롭된다
-    const { updated, events } = db.transaction((tx) => {
+    const { updated, events } = await db.tx(async (tx) => {
       const updated = store.updateRun(tx, runId, {
         status: next,
         ...t.patch,
@@ -1003,15 +1003,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       bus.emit("run.state", { run: store.toRunState(updated) });
       if (terminal) notifyRunError(updated);
     } finally {
-      if (terminal) pump();
+      if (terminal) await pump();
     }
     return updated;
   }
 
-  function failRun(runId: string, err: unknown): void {
+  async function failRun(runId: string, err: unknown): Promise<void> {
     logger.error({ err, runId }, "run signal handling failed");
     try {
-      applySignal(runId, { kind: "gateway_error", code: "INTERNAL", message: errorMessage(err) });
+      await applySignal(runId, { kind: "gateway_error", code: "INTERNAL", message: errorMessage(err) });
     } catch (inner) {
       logger.error({ err: inner, runId }, "closing failed run failed");
     }
@@ -1068,7 +1068,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   // ── 직렬화·디스패치 ─────────────────────────────────────────
 
   /** 세션 큐 맨 앞(디스패치 안 된 것) 중 먼저 enqueue 한 것부터, 진행 중 런이 maxInflight 미만인 동안 보낸다. */
-  function pump(): void {
+  async function pump(): Promise<void> {
     if (stopped) return;
     while (inflight.size < timeouts.maxInflight) {
       let pick: { runId: string; order: number } | undefined;
@@ -1081,21 +1081,25 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       if (!pick) return;
       inflight.add(pick.runId);
       // 보내기 시작까지는 지금 구역에서 이어 돈다 — 런을 세운 쪽이 다음 일을 하기 전에 이 런이 나가 있다
-      void dispatch(pick.runId);
+      await dispatch(pick.runId);
     }
   }
 
   async function dispatch(runId: string): Promise<void> {
+    const sent = await db.section(async () => {
+      try {
+        return await sendRun(runId);
+      } catch (err) {
+        await closeUnsent(runId, err);
+        return undefined;
+      }
+    });
+    if (sent !== undefined) void outside(() => awaitSent(runId, sent));
+  }
+
+  /** 어댑터의 답을 구역 밖에서 기다렸다가 받은 뒤의 일을 한다 */
+  async function awaitSent(runId: string, sent: SentRun): Promise<void> {
     try {
-      const sent = await db.section(async () => {
-        try {
-          return await sendRun(runId);
-        } catch (err) {
-          await closeUnsent(runId, err);
-          return undefined;
-        }
-      });
-      if (sent === undefined) return;
       let result: SendResult;
       try {
         result = await sent.sending;
@@ -1116,13 +1120,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const run = store.getRun(db, runId);
     if (!run || TERMINAL_STATUSES.has(run.status)) {
       release(runId);
-      pump();
+      await pump();
       return undefined;
     }
     // 대기하는 사이 에이전트나 채널을 보관했다 — 보관의 훑기(agents/service.ts archiveAgent·channels/service.ts archiveChannel)와
     // 같은 「중지」로 닫고 보내지 않는다. DM 이 읽기 전용이 됐어도 같다(dmClosedTarget)
     if (archivedTarget(run) || (await dmClosedTarget(run))) {
-      applySignal(runId, { kind: "abort_requested" });
+      await applySignal(runId, { kind: "abort_requested" });
       return undefined;
     }
     const trigger = pending.get(runId)?.trigger ?? {};
@@ -1135,7 +1139,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       adapter.provider === "openclaw" &&
       store.getRunConnectionId(db, runId) !== (await agentConnectionId(db, run.agentId))
     ) {
-      applySignal(runId, {
+      await applySignal(runId, {
         kind: "gateway_error",
         code: "ADAPTER_UNAVAILABLE",
         message: "agent moved to another gateway before the run was sent",
@@ -1143,7 +1147,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return undefined;
     }
     if (run.threadRootId !== undefined && lacksThreads(adapter, run.agentId, connectionId)) {
-      applySignal(runId, {
+      await applySignal(runId, {
         kind: "gateway_error",
         code: PLUGIN_OUTDATED,
         message: "connected plugin does not support threads",
@@ -1222,7 +1226,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 명령 런은 명령을 싣는다 — 받는 쪽이 머리말 없이 `/<name>[ <args>]` 만 넘긴다(에이전트 명령 스펙 5.3·5.4)
     const command = run.triggerKind === "command" ? commandOf(run) : undefined;
     if (run.triggerKind === "command" && command === undefined) {
-      applySignal(runId, {
+      await applySignal(runId, {
         kind: "gateway_error",
         code: "VALIDATION",
         message: "command run without a command",
@@ -1236,7 +1240,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         ? undefined
         : blockedCommandReason(commandAgent, command);
     if (blocked !== undefined) {
-      applySignal(runId, { kind: "gateway_error", code: "VALIDATION", message: blocked });
+      await applySignal(runId, { kind: "gateway_error", code: "VALIDATION", message: blocked });
       return undefined;
     }
     const inbound = command === undefined ? withReactions : { ...withReactions, command };
@@ -1301,10 +1305,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       // 사이 답 글이 오지 않으면 finalizeFromSnapshot 이 「`/이름` 완료」 한 줄로 닫는다
       if (current.triggerKind === "command") {
         logger.info({ runId, reason }, "command run dropped by provider — closing as done");
-        applySignal(runId, { kind: "gateway_final" });
+        await applySignal(runId, { kind: "gateway_final" });
         return;
       }
-      applySignal(runId, { kind: "gateway_error", code: `DROPPED:${reason}`, message: reason });
+      await applySignal(runId, { kind: "gateway_error", code: `DROPPED:${reason}`, message: reason });
       return;
     }
     // 받아들여진 경로에서만 리액션 커서를 올린다 — send 실패·drop·ack 전 중지면 그대로 두어 다음 런에 다시 실린다. 올리는 곳은 실은
@@ -1371,7 +1375,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (error.code === "INTERNAL") logger.error({ err, runId }, "run dispatch failed");
     else logger.warn({ err, runId, code: error.code }, "run dispatch failed");
     try {
-      applySignal(runId, { kind: "gateway_error", ...error });
+      await applySignal(runId, { kind: "gateway_error", ...error });
     } catch (inner) {
       logger.error({ err: inner, runId }, "closing undispatched run failed");
     }
@@ -1670,7 +1674,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         logger.error({ err, runId }, "gateway snapshot message failed");
       }
     }
-    const updated = applySignal(runId, { kind: "final_timeout" });
+    const updated = await applySignal(runId, { kind: "final_timeout" });
     // 무시된 신호도 applySignal 은 그 런을 돌려준다 — 이 신호로 finalizing 을 닫았을 때만 건다
     if (run?.status === "finalizing" && updated?.status === "done" && updated.finalSource === "plugin") {
       forgetLater(runId);
@@ -1738,8 +1742,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           bus.emit("run.state", { run: store.toRunState(run) });
           logger.warn({ runId: run.id, agentId: plan.agentId, code: refusal.code }, refusal.log);
           return (
-            applySignal(run.id, { kind: "gateway_error", code: refusal.code, message: refusal.message }) ??
-            run
+            (await applySignal(run.id, {
+              kind: "gateway_error",
+              code: refusal.code,
+              message: refusal.message,
+            })) ?? run
           );
         }
         pending.set(run.id, {
@@ -1754,7 +1761,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           emitEvents(run.channelId, [event]);
           bus.emit("run.state", { run: store.toRunState(run) });
         } finally {
-          pump();
+          await pump();
         }
         return run;
       });
@@ -1800,7 +1807,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         sessionQueues.set(queueKey, queue);
         inflight.add(run.id);
         // queued → streaming 한 번에 — RUN_STARTED·startedAt·run 타이머(runMs 는 이 턴에만 — 스펙 5.5)
-        return applySignal(run.id, { kind: "gateway_started" }) ?? run;
+        return (await applySignal(run.id, { kind: "gateway_started" })) ?? run;
       });
     },
 
@@ -1812,7 +1819,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             return;
           }
           const before = s.kind === "gateway_final" ? store.getRun(db, runId)?.status : undefined;
-          const updated = applySignal(runId, s);
+          const updated = await applySignal(runId, s);
           // 스냅샷은 실제로 finalizing 에 있을 때만 보관한다 — 종료된 런에 늦게 온 final 이 맵에 남지 않게(sc-t8 리뷰 R1).
           // finalizing 타이머는 다음 틱 이후에 울리므로 전이 뒤에 넣어도 늦지 않다.
           if (s.kind === "gateway_final" && ctx?.message !== undefined && updated?.status === "finalizing") {
@@ -1821,7 +1828,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             if (before !== "finalizing") extendFinalizingForMedia(runId, ctx.message);
           }
         } catch (err) {
-          failRun(runId, err);
+          await failRun(runId, err);
         }
       });
     },
@@ -2058,7 +2065,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         const open = store.listOpenRuns(db).filter((run) => !pending.has(run.id));
         for (const run of open) {
           try {
-            applySignal(run.id, {
+            await applySignal(run.id, {
               kind: "gateway_error",
               code: "SERVER_RESTART",
               message: "server restarted before the run finished",
