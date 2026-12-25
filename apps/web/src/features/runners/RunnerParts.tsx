@@ -1,4 +1,10 @@
-import type { RunnerProgram, RunnerProgramStatus, RunnerRootState, RunnerSummary } from "@dodok/shared";
+import {
+  RUNNER_NO_DRIVER_REASON,
+  type RunnerProgram,
+  type RunnerProgramStatus,
+  type RunnerRootState,
+  type RunnerSummary,
+} from "@dodok/shared";
 import type { ReactNode } from "react";
 import { DetailCard, StatusChip } from "@/features/connections/DetailCard";
 import type { StateTone } from "@/features/connections/tree";
@@ -9,7 +15,7 @@ import { PROGRAM_META, type ProgramRowState, programRows } from "./programMeta";
 /** 러너가 띄우는 CLI(hello `programs[].cli`) — 판본 뒤 괄호. 옛 러너는 싣지 않아 붙지 않는다 */
 const CLI_LABEL = { installed: "설치됨", bundled: "내장" } as const;
 
-/** 끊긴 러너의 프로그램 카드 — programs 가 빈 목록으로 온다(「지원 예정」 줄을 만들지 않는다) */
+/** 끊긴 러너의 프로그램 카드 — programs 가 빈 목록으로 온다(프로그램 줄을 만들지 않는다) */
 export const PROGRAMS_DISCONNECTED = "러너가 연결되면 프로그램이 표시됩니다";
 
 /** 줄 끝 상태 칩 — 「로그인 확인 안 됨」(auth unknown)은 칩 없이 판 줄에 */
@@ -17,7 +23,15 @@ const ROW_CHIP: Record<Exclude<ProgramRowState, "unknown-auth">, { tone: StateTo
   available: { tone: "success", label: "사용 가능" },
   login: { tone: "warning", label: "로그인 필요" },
   "not-installed": { tone: "muted", label: "설치되지 않음" },
-  unsupported: { tone: "muted", label: "지원 예정" },
+  off: { tone: "muted", label: "꺼짐" },
+  outdated: { tone: "warning", label: "업데이트 필요" },
+  planned: { tone: "muted", label: "지원 예정" },
+};
+
+/** 쓰려면 할 일 — 러너의 사유 글(드라이버 없음) 대신 보인다 */
+const ROW_NOTE: Partial<Record<ProgramRowState, string>> = {
+  off: "실행 설정에서 켜면 사용할 수 있습니다",
+  outdated: "러너를 업데이트하면 사용할 수 있습니다",
 };
 
 /** 쓸 수 없다고 보고된 루트의 덧붙임 — 「실행 설정」 카드의 루트 상태와 같은 말 */
@@ -46,7 +60,7 @@ export function runnerFacts(runner: RunnerSummary): ReactNode[] {
 
 /**
  * 「에이전트 프로그램」 카드(연결 재설계 스펙 목표 4) — `RunnerProgram` 의 프로그램마다 한 줄: 배지 · 이름 · 판·로그인·권한 상한 요약 ·
- * 상태 칩. 러너가 알리지 않은 프로그램은 「지원 예정」(이 러너 판은 아직 모름). 끊긴 러너는 한 줄 안내만
+ * 상태 칩. 아직 만들지 않은 프로그램은 「지원 예정」, 이 러너 판에만 없으면 「업데이트 필요」. 끊긴 러너는 한 줄 안내만
  */
 export function ProgramsCard({ runner }: { runner: RunnerSummary }) {
   const rows = programRows(runner.programs, runner.connected && !runner.revoked);
@@ -95,7 +109,7 @@ function ProgramRow({
 }) {
   const name = PROGRAM_META[program].name;
   const chip = state === "unknown-auth" ? undefined : ROW_CHIP[state];
-  const dim = state === "not-installed" || state === "unsupported";
+  const dim = state !== "available" && state !== "login" && state !== "unknown-auth";
   return (
     <li aria-label={name} className="flex items-start gap-3 px-3 py-2.5 text-sm">
       <ProgramBadge program={program} size="md" className={dim ? "opacity-60" : undefined} />
@@ -103,17 +117,10 @@ function ProgramRow({
         <p className="break-words">
           <span className={dim ? "font-medium text-ui-muted" : "font-medium"}>{name}</span>{" "}
           <span className="text-ui-muted">
-            {state === "unsupported"
-              ? // hello 에 실린 프로그램이면 러너는 그 프로그램을 안다 — 드라이버가 없다는 사유만 아래에 둔다
-                status
-                ? null
-                : "이 러너 버전에서 지원하지 않습니다"
-              : status && state !== "not-installed"
-                ? summaryOf(status)
-                : null}
+            {ROW_NOTE[state] ?? (status && !dim ? summaryOf(status) : null)}
           </span>
         </p>
-        {status?.reason && status.reason !== chip?.label && (
+        {status?.reason && status.reason !== RUNNER_NO_DRIVER_REASON && status.reason !== chip?.label && (
           <p className="text-xs break-words text-ui-muted">{status.reason}</p>
         )}
         {state === "not-installed" && (

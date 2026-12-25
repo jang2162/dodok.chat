@@ -125,7 +125,7 @@ describe("러너 카드", () => {
     expect(mac).not.toHaveTextContent("작업 디렉터리 밖");
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
     expect(within(opencode).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(opencode).toHaveTextContent("이 러너 버전에서 지원하지 않습니다");
+    expect(opencode).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
   });
 
   it("작업 디렉터리 밖 허용 상한을 연 러너는 프로그램 줄 끝에 「작업 디렉터리 밖 접근 허용」", async () => {
@@ -147,7 +147,7 @@ describe("러너 카드", () => {
     );
   });
 
-  it("프로그램 줄 — hello 에 드라이버 없음 사유로 실린 프로그램은 「지원 예정」과 사유만(「이 러너 버전에서 지원하지 않습니다」·설치 방법 없음)", async () => {
+  it("프로그램 줄 — hello 에 드라이버 없음 사유로 실린 프로그램은 아직 만들지 않은 것이면 「지원 예정」만(업데이트·설치 안내 없음)", async () => {
     stub({
       runners: [
         runnerOf(1, {
@@ -168,12 +168,36 @@ describe("러너 카드", () => {
     const programs = within(await card("맥북")).getByRole("region", { name: "에이전트 프로그램" });
     const codex = within(programs).getByRole("listitem", { name: "Codex" });
     expect(within(codex).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(within(codex).getByText(RUNNER_NO_DRIVER_REASON)).toBeInTheDocument();
-    expect(codex).not.toHaveTextContent("이 러너 버전에서 지원하지 않습니다");
+    expect(codex).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
+    expect(codex).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
     expect(within(codex).queryByText("설치 방법")).not.toBeInTheDocument();
-    // hello 에 없는 프로그램만 「이 러너 버전에서 지원하지 않습니다」
+    // hello 에 없어도 같다
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
-    expect(opencode).toHaveTextContent("이 러너 버전에서 지원하지 않습니다");
+    expect(within(opencode).getByText("지원 예정")).toBeInTheDocument();
+    expect(within(opencode).queryByText("설치 방법")).not.toBeInTheDocument();
+  });
+
+  it("프로그램 줄 — 드라이버가 있는 프로그램이 이 러너 판에만 없으면 「업데이트 필요」, 러너가 알리지 않으면 「꺼짐」", async () => {
+    stub({
+      runners: [
+        runnerOf(1, {
+          label: "옛 러너",
+          programs: [programOf({ available: false, auth: "unknown", reason: RUNNER_NO_DRIVER_REASON })],
+        }),
+      ],
+    });
+    renderRunnersPage();
+    const old = within(await card("옛 러너")).getByRole("listitem", { name: "Claude Code" });
+    expect(within(old).getByText("업데이트 필요")).toHaveAttribute("data-tone", "warning");
+    expect(old).toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
+    expect(old).not.toHaveTextContent("지원 예정");
+    expect(old).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
+    cleanup();
+    stub({ runners: [runnerOf(1, { label: "맥북", programs: [] })] });
+    renderRunnersPage();
+    const off = within(await card("맥북")).getByRole("listitem", { name: "Claude Code" });
+    expect(within(off).getByText("꺼짐")).toHaveAttribute("data-tone", "muted");
+    expect(off).toHaveTextContent("실행 설정에서 켜면 사용할 수 있습니다");
   });
 
   it("프로그램 줄 — 로그인이 없으면(auth missing) 「로그인 필요」 칩과 사유, 모르면(unknown) 칩 없이 판 줄에", async () => {
