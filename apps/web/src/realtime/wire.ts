@@ -1,5 +1,6 @@
 import {
   type ClientToServerEvents,
+  DEFAULT_ORG_SLUG,
   type ErrorCode,
   type Result,
   type ServerToClientEvents,
@@ -41,7 +42,9 @@ export function createWireSocket(): WireSocket {
     withCredentials: true,
     autoConnect: false,
   });
-  return manager.socket("/", { auth: { protocol: WIRE_PROTOCOL, features: [...WIRE_CLIENT_FEATURES] } });
+  return manager.socket("/", {
+    auth: { protocol: WIRE_PROTOCOL, org: DEFAULT_ORG_SLUG, features: [...WIRE_CLIENT_FEATURES] },
+  });
 }
 
 /**

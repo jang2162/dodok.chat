@@ -65,12 +65,12 @@ beforeEach(() => {
   fetchMock = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/agents") return json(200, { agents: [DEV] });
-    if (url === "/api/v1/channels")
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV] });
+    if (url === "/api/v1/orgs/default/channels")
       return json(200, {
         channels: [channelOf(CH, { name: "general" }), channelOf(CH2, { name: "random" })],
       });
-    if (url.startsWith("/api/v1/search?")) return search(new URL(url, "http://x"));
+    if (url.startsWith("/api/v1/orgs/default/search?")) return search(new URL(url, "http://x"));
     const r = routes.get(url);
     if (r) return r();
     return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: url });
@@ -100,7 +100,7 @@ function subscribedClient() {
   return qc;
 }
 const searchCalls = () =>
-  fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/v1/search?"));
+  fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/v1/orgs/default/search?"));
 const params = (u: string) => Object.fromEntries(new URL(u, "http://x").searchParams);
 
 async function openWith(key: { metaKey?: boolean; ctrlKey?: boolean }) {
@@ -260,7 +260,7 @@ describe("검색하기", () => {
 
   it("내 DM 의 결과는 채널 이름 대신 「DM · <에이전트 이름>」(에이전트 DM 계획 판정 PD3)", async () => {
     const dm = dmChannelOf(uid(9), ME.user.id, DEV.id);
-    routes.set("/api/v1/dms", () => json(200, { dms: [dmOf(dm, DEV)] }));
+    routes.set("/api/v1/orgs/default/dms", () => json(200, { dms: [dmOf(dm, DEV)] }));
     search = () =>
       json(200, { hits: [hitOf(msg(70, { channelId: dm.id, conversationId: uid(91) }))], limited: false });
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
@@ -304,7 +304,7 @@ describe("검색하기", () => {
 
   it("채널 거르개에 내 DM 이 「DM · <에이전트 이름>」으로 — 고르면 그 DM 채널 id 가 실린다", async () => {
     const dm = dmChannelOf(uid(9), ME.user.id, DEV.id);
-    routes.set("/api/v1/dms", () => json(200, { dms: [dmOf(dm, DEV)] }));
+    routes.set("/api/v1/orgs/default/dms", () => json(200, { dms: [dmOf(dm, DEV)] }));
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     const dialog = await openWith({ metaKey: true });
     await typeQuery("배포");
@@ -392,10 +392,10 @@ function replyResultClient() {
     Array.from({ length: to - from + 1 }, (_, i) =>
       msg(from + i, { threadRootId: ROOT.id, bodyMd: `답글 ${from + i}` }),
     );
-  routes.set(`/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?limit=50`, () =>
+  routes.set(`/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?limit=50`, () =>
     json(200, { root: ROOT, messages: replies(200, 249), hasMore: true }),
   );
-  routes.set(`/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?limit=50&around=133`, () =>
+  routes.set(`/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?limit=50&around=133`, () =>
     json(200, {
       root: ROOT,
       messages: [...replies(110, 132), reply, ...replies(134, 150)],
@@ -421,7 +421,7 @@ async function pickReplyResult(qc: ReturnType<typeof replyResultClient>) {
 describe("결과로 가기", () => {
   it("채널 결과 — 대화상자가 닫히고 그 채널을 around 로 받아 그 메시지를 강조한다", async () => {
     search = () => json(200, { hits: [hitOf(msg(10), { snippet: "열째 메시지" })], limited: false });
-    routes.set(`/api/v1/conversations/${CH}/messages?limit=50&around=10`, () =>
+    routes.set(`/api/v1/orgs/default/conversations/${CH}/messages?limit=50&around=10`, () =>
       json(200, { messages: range(1, 20), hasMore: false, hasMoreAfter: true }),
     );
     const { router } = renderRoute(`/c/${CH2}/s/${CH2}`, subscribedClient());
@@ -463,7 +463,7 @@ describe("결과로 가기", () => {
         limited: false,
       });
     const side = (from: number, to: number) => range(from, to).map((m) => ({ ...m, conversationId: SIDE }));
-    routes.set(`/api/v1/conversations/${SIDE}/messages?limit=50&around=12`, () =>
+    routes.set(`/api/v1/orgs/default/conversations/${SIDE}/messages?limit=50&around=12`, () =>
       json(200, { messages: side(5, 15), hasMore: false, hasMoreAfter: true }),
     );
     // 그 세션을 이 탭에서 연 적이 있다 — 최신 창(20~30)에는 그 메시지가 없어 around 로 받는다
@@ -504,7 +504,7 @@ describe("결과로 가기", () => {
       ),
     );
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain(
-      `/api/v1/conversations/${CH}/messages?limit=50&around=133`,
+      `/api/v1/orgs/default/conversations/${CH}/messages?limit=50&around=133`,
     );
     // 초점은 스레드 패널의 그 답글이 받는다 — 채널 목록의 루트가 가져가지 않는다
     await waitFor(() => expect(within(panel).getByText("찾던 답글").closest("[data-index]")).toHaveFocus());
@@ -522,8 +522,8 @@ describe("결과로 가기", () => {
     const hit = msg(10, { channelId: ARC, bodyMd: "보관 전 메시지" });
     search = () =>
       json(200, { hits: [hitOf(hit, { snippet: "보관 전 메시지", channelArchived: true })], limited: false });
-    routes.set("/api/v1/channels?archived=1", () => json(200, { channels: [archived] }));
-    routes.set(`/api/v1/channels/${ARC}`, () => json(200, { channel: archived }));
+    routes.set("/api/v1/orgs/default/channels?archived=1", () => json(200, { channels: [archived] }));
+    routes.set(`/api/v1/orgs/default/channels/${ARC}`, () => json(200, { channel: archived }));
     // 구독 응답(최신 창)을 받은 상태 — 보관한 채널도 구독·읽기는 그대로다
     const qc = subscribedClient();
     qc.setQueryData<Timeline>(qk.timeline(ARC, ARC), {
@@ -562,7 +562,7 @@ describe("결과로 가기", () => {
 
   it("결과 줄에 작성자 이름 — 자동화 결과는 admin 이상에게 「자동화 · <이름>」", async () => {
     const morning = automationOf(1, { name: "아침 점검" });
-    routes.set("/api/v1/automations", () => json(200, [morning]));
+    routes.set("/api/v1/orgs/default/automations", () => json(200, [morning]));
     search = () =>
       json(200, {
         hits: [hitOf(msg(70), { authorType: "automation", authorId: morning.id })],

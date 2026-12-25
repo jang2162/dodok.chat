@@ -43,7 +43,7 @@ const pluginFileMissing = () => apiError("NOT_FOUND", "PLUGIN_FILE_MISSING");
 
 export function registerSetupRoutes(fastify: FastifyInstance, ctx: SetupRouteContext): void {
   fastify.get(
-    "/api/v1/setup/status",
+    "/api/v1/orgs/:orgSlug/setup/status",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) =>
       setupStatusFor(

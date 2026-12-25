@@ -150,7 +150,7 @@ describe("역할이 내려간 직후(Review Focus 5)", () => {
       channel: { prompt: "원래 지시" },
       override: ({ method, url }) => {
         if (url === "/api/v1/auth/me") return new Response(JSON.stringify({ ...ME, role }), { status: 200 });
-        if (method === "PATCH" && url === `/api/v1/channels/${CH}`)
+        if (method === "PATCH" && url === `/api/v1/orgs/default/channels/${CH}`)
           return apiErr(403, "FORBIDDEN", "channel field prompt requires admin");
         return undefined;
       },
@@ -178,7 +178,7 @@ describe("역할이 내려간 직후(Review Focus 5)", () => {
       channel: { relayPolicy: { maxRelayTurns: 3, allowPairs: "all", dailyRunLimit: 20 } },
       override: ({ method, url }) => {
         if (url === "/api/v1/auth/me") return new Response(JSON.stringify({ ...ME, role }), { status: 200 });
-        if (method === "PATCH" && url === `/api/v1/channels/${CH}`)
+        if (method === "PATCH" && url === `/api/v1/orgs/default/channels/${CH}`)
           return apiErr(403, "FORBIDDEN", "channel field relayPolicy requires admin");
         return undefined;
       },

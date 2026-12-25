@@ -52,9 +52,9 @@ describe("역할마다 다른 트리", () => {
     expect(within(nav).getByRole("link", { name: /Dev/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /mia 의 맥북/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /Coder/ })).toBeInTheDocument();
-    expect(server.count("GET", "/api/v1/runners")).toBe(0);
-    expect(server.count("GET", "/api/v1/setup/status")).toBe(0);
-    expect(server.count("GET", /\/api\/v1\/runners\/.+\/projects/)).toBe(0);
+    expect(server.count("GET", "/api/v1/orgs/default/runners")).toBe(0);
+    expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBe(0);
+    expect(server.count("GET", /\/api\/v1\/orgs\/default\/runners\/.+\/projects/)).toBe(0);
     // 연결 추가는 멤버 누구나(member 의 Gateway 는 승인 대기 — 연결 탭 통합 스펙 5.2)
     expect(screen.getByRole("link", { name: "연결 추가" })).toHaveAttribute(
       "href",
@@ -102,8 +102,8 @@ describe("역할마다 다른 트리", () => {
     expect(within(others).getByRole("link", { name: /빈 러너.*연결 끊김/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "연결 추가" })).toBeInTheDocument();
     // 연결을 가진 member 는 자기 연결의 설정 상태를 받는다(서버가 거른다) — 러너 REST 는 부르지 않는다
-    await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThan(0));
-    expect(server.count("GET", "/api/v1/runners")).toBe(0);
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBeGreaterThan(0));
+    expect(server.count("GET", "/api/v1/orgs/default/runners")).toBe(0);
   });
 
   it("admin sees projects under runners", async () => {
@@ -123,7 +123,7 @@ describe("역할마다 다른 트리", () => {
     expect(within(nested as HTMLElement).getByRole("link", { name: /Coder/ })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /mia 의 맥북.*연결됨/ })).toBeInTheDocument();
     // admin 은 모든 연결을 관리한다 — 설정 상태를 받는다(연결 탭 통합 스펙 5.2)
-    await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThan(0));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBeGreaterThan(0));
     expect(screen.getByRole("link", { name: "연결 추가" })).toBeInTheDocument();
   });
 
@@ -138,7 +138,7 @@ describe("역할마다 다른 트리", () => {
     const nav = await treeNav();
     // 페어링 대기는 setup 상태만 안다(wire 줄에는 없다)
     expect(await within(nav).findByRole("link", { name: /사무실.*페어링 대기/ })).toBeInTheDocument();
-    expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThan(0);
+    expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "연결 추가" })).toHaveAttribute(
       "href",
       "/settings/connection/new",
@@ -333,12 +333,12 @@ describe("트리 꼴(연결 재설계 스펙 목표 1)", () => {
 describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () => {
   const hideRoutes = (runners: ReturnType<typeof runnerOf>[]) => (method: string, url: string) => {
     if (method !== "POST") return undefined;
-    if (url === "/api/v1/setup/runner-tokens/hide-inactive") {
+    if (url === "/api/v1/orgs/default/setup/runner-tokens/hide-inactive") {
       const gone = runners.filter((r) => r.revoked);
       for (const r of gone) runners.splice(runners.indexOf(r), 1);
       return new Response(JSON.stringify({ hidden: gone.length }), { status: 200 });
     }
-    const one = /^\/api\/v1\/setup\/runner-tokens\/([^/]+)\/hide$/.exec(url)?.[1];
+    const one = /^\/api\/v1\/orgs\/default\/setup\/runner-tokens\/([^/]+)\/hide$/.exec(url)?.[1];
     if (!one) return undefined;
     runners.splice(
       runners.findIndex((r) => r.id === one),
@@ -361,7 +361,7 @@ describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () =>
     await userEvent.click(within(nav).getByRole("button", { name: "옛 러너 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(nav).queryByRole("link", { name: /^옛 러너 / })).toBeNull());
-    expect(server.count("POST", `/api/v1/setup/runner-tokens/${R2}/hide`)).toBe(1);
+    expect(server.count("POST", `/api/v1/orgs/default/setup/runner-tokens/${R2}/hide`)).toBe(1);
     await waitFor(() =>
       expect(within(nav).getByRole("button", { name: "옛 러너2 목록에서 제거" })).toHaveFocus(),
     );
@@ -378,10 +378,10 @@ describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () =>
     await userEvent.click(await within(nav).findByRole("button", { name: "모두 제거" }));
     const dialog = await screen.findByRole("alertdialog", { name: "모두 제거할까요?" });
     expect(dialog).toHaveTextContent("1개를 목록에서 제거합니다. 기록은 남습니다.");
-    expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(0);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens/hide-inactive")).toBe(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
     await waitFor(() => expect(within(nav).queryByRole("link", { name: /옛 러너/ })).toBeNull());
-    expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(1);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens/hide-inactive")).toBe(1);
     expect(within(nav).queryByRole("button", { name: "모두 제거" })).toBeNull();
   });
 

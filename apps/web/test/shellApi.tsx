@@ -108,31 +108,32 @@ export const conversationOf = (channelId: string, over: Partial<Conversation> = 
 export function shellGet(input: RequestInfo | URL, init?: RequestInit): Response | undefined {
   if ((init?.method ?? "GET") !== "GET") return undefined;
   const url = String(input);
-  if (url === "/api/v1/channels") return json(200, { channels: [] });
-  if (url === "/api/v1/adapter/status") return json(200, adapterStatusBody(ADAPTER_OK));
-  if (url === "/api/v1/agents") return json(200, { agents: [] });
+  if (url === "/api/v1/orgs/default/channels") return json(200, { channels: [] });
+  if (url === "/api/v1/orgs/default/adapter/status") return json(200, adapterStatusBody(ADAPTER_OK));
+  if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [] });
   // 연결 목록(연결 탭 2단계) — 기본은 없는 경로(옛 서버). 트리·상세는 역할만으로 가른다. 시험 서버가 주인·승인을 줄 때만 답한다
-  if (url === "/api/v1/connections") return json(404, { code: "NOT_FOUND", message: "no connections route" });
+  if (url === "/api/v1/orgs/default/connections")
+    return json(404, { code: "NOT_FOUND", message: "no connections route" });
   // 사이드바 「다이렉트 메시지」 절 — 기본은 DM 없음
-  if (url === "/api/v1/dms") return json(200, { dms: [] });
+  if (url === "/api/v1/orgs/default/dms") return json(200, { dms: [] });
   // 같은 절의 사람 DM·그룹 DM — 기본은 없음
-  if (url === "/api/v1/directs") return json(200, { directs: [] });
+  if (url === "/api/v1/orgs/default/directs") return json(200, { directs: [] });
   // 「내 계정」의 MCP 토큰 목록 — 기본은 하나도 없음
   if (url === "/api/v1/me/tokens") return json(200, { tokens: [] });
   // 사람 목록(작성자·@ 후보) — 기본은 로그인한 owner 한 명
-  if (url === "/api/v1/people")
+  if (url === "/api/v1/orgs/default/people")
     return json(200, {
       people: [{ id: ME.user.id, handle: ME.user.handle, displayName: "주인", role: "owner" }],
     });
   // owner 의 사이드바 「운영」 배지가 부르는 상태 — 기본은 확인 안 한 사건 없음
-  if (url === "/api/v1/ops/status") return json(200, OPS_STATUS_OK);
+  if (url === "/api/v1/orgs/default/ops/status") return json(200, OPS_STATUS_OK);
   // 활동 패널(오른쪽 패널 「활동」 탭)이 부르는 조회 — 기본은 런도 이벤트도 없음
-  if (/^\/api\/v1\/channels\/[^/]+\/runs(\?|$)/.test(url)) return json(200, { runs: [] });
-  if (/^\/api\/v1\/runs\/[^/]+\/events(\?|$)/.test(url)) return json(200, { events: [] });
+  if (/^\/api\/v1\/orgs\/default\/channels\/[^/]+\/runs(\?|$)/.test(url)) return json(200, { runs: [] });
+  if (/^\/api\/v1\/orgs\/default\/runs\/[^/]+\/events(\?|$)/.test(url)) return json(200, { events: [] });
   // 채널 주소(`/c/<id>`)가 최근 세션으로 넘길 때 — 기본은 채널마다 「이전 대화」 하나
-  const sessions = /^\/api\/v1\/channels\/([^/]+)\/conversations(\?|$)/.exec(url);
+  const sessions = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/conversations(\?|$)/.exec(url);
   if (sessions?.[1]) return json(200, { conversations: [conversationOf(sessions[1])] });
-  const m = /^\/api\/v1\/channels\/([^/]+)(\/members)?$/.exec(url);
+  const m = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)(\/members)?$/.exec(url);
   if (m?.[1]) return m[2] ? json(200, { members: [] }) : json(200, { channel: channelOf(m[1]) });
   return undefined;
 }

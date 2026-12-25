@@ -46,14 +46,15 @@ export function stubConnection(
         user: { ...ME.user, id: opts.meId ?? ME.user.id },
         role: opts.role ?? "owner",
       });
-    if (method === "GET" && url === "/api/v1/agents") return json(200, { agents });
-    if (method === "GET" && url === "/api/v1/adapter/status")
+    if (method === "GET" && url === "/api/v1/orgs/default/agents") return json(200, { agents });
+    if (method === "GET" && url === "/api/v1/orgs/default/adapter/status")
       return json(200, {
         ...adapterStatusBody(ADAPTER_OK),
         statuses: [{ provider: "openclaw", gateways: opts.gateways ?? [TEST_GATEWAY] }],
       });
-    if (method === "GET" && url === "/api/v1/setup/status" && opts.setup) return json(200, opts.setup);
-    if (method === "GET" && url === "/api/v1/connections" && opts.connections)
+    if (method === "GET" && url === "/api/v1/orgs/default/setup/status" && opts.setup)
+      return json(200, opts.setup);
+    if (method === "GET" && url === "/api/v1/orgs/default/connections" && opts.connections)
       return json(200, opts.connections);
     const runner = runners.handle(method, url, body);
     if (runner) return runner;

@@ -167,7 +167,7 @@ describe("목록", () => {
         }),
       ],
       override: (c) =>
-        c.method === "GET" && c.url === "/api/v1/ops/status"
+        c.method === "GET" && c.url === "/api/v1/orgs/default/ops/status"
           ? json(404, { code: "NOT_FOUND", message: "x" })
           : undefined,
     });
@@ -230,7 +230,7 @@ describe("목록", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("‘점검’을 게시했습니다"));
     await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     expect(server.writes()).toEqual([
-      { method: "POST", url: `/api/v1/automations/${uid(501)}/run`, body: undefined },
+      { method: "POST", url: `/api/v1/orgs/default/automations/${uid(501)}/run`, body: undefined },
     ]);
   });
 
@@ -254,7 +254,7 @@ describe("목록", () => {
     await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     await user().click(run);
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(2));
-    const runUrl = `/api/v1/automations/${uid(501)}/run`;
+    const runUrl = `/api/v1/orgs/default/automations/${uid(501)}/run`;
     expect(server.writes()).toEqual([
       { method: "POST", url: runUrl, body: undefined },
       { method: "POST", url: runUrl, body: undefined },
@@ -308,7 +308,7 @@ describe("목록", () => {
     expect(await row.findByText("꺼짐")).toBeInTheDocument();
     expect(document.activeElement).toBe(toggle);
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/automations/${uid(501)}`, body: { enabled: false } },
+      { method: "PATCH", url: `/api/v1/orgs/default/automations/${uid(501)}`, body: { enabled: false } },
     ]);
   });
 
@@ -321,7 +321,7 @@ describe("목록", () => {
     await user().click(toggle);
     await waitFor(() =>
       expect(server.writes()).toEqual([
-        { method: "PATCH", url: `/api/v1/automations/${uid(501)}`, body: { enabled: false } },
+        { method: "PATCH", url: `/api/v1/orgs/default/automations/${uid(501)}`, body: { enabled: false } },
       ]),
     );
     expect(await row.findByText("꺼짐")).toBeInTheDocument();
@@ -342,7 +342,7 @@ describe("목록", () => {
     await user().click(within(again).getByRole("button", { name: "삭제" }));
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "점검" })).toBeNull());
     expect(server.writes()).toEqual([
-      { method: "DELETE", url: `/api/v1/automations/${uid(501)}`, body: undefined },
+      { method: "DELETE", url: `/api/v1/orgs/default/automations/${uid(501)}`, body: undefined },
     ]);
   });
 
@@ -460,7 +460,7 @@ describe("만들기·수정 대화상자", () => {
     expect(server.writes()).toEqual([
       {
         method: "POST",
-        url: "/api/v1/automations",
+        url: "/api/v1/orgs/default/automations",
         body: {
           kind: "schedule",
           name: "아침 점검",
@@ -486,7 +486,7 @@ describe("만들기·수정 대화상자", () => {
     expect(server.writes()).toEqual([
       {
         method: "POST",
-        url: "/api/v1/automations",
+        url: "/api/v1/orgs/default/automations",
         body: {
           kind: "schedule",
           name: "매시 확인",
@@ -505,7 +505,7 @@ describe("만들기·수정 대화상자", () => {
     });
     stubAutomationsServer({
       override: async (c) => {
-        if (c.method === "POST" && c.url === "/api/v1/automations") await held;
+        if (c.method === "POST" && c.url === "/api/v1/orgs/default/automations") await held;
         return undefined;
       },
     });
@@ -591,7 +591,7 @@ describe("만들기·수정 대화상자", () => {
     expect(await within(dialog).findByText(REISSUED_URL)).toBeInTheDocument();
     expect(within(dialog).getByText("지금만 볼 수 있습니다.")).toBeInTheDocument();
     expect(server.writes()).toEqual([
-      { method: "POST", url: `/api/v1/automations/${hook.id}/token`, body: undefined },
+      { method: "POST", url: `/api/v1/orgs/default/automations/${hook.id}/token`, body: undefined },
     ]);
     expect(leaks()).toEqual([]);
     await user().click(within(dialog).getByRole("button", { name: "복사했습니다" }));
@@ -612,7 +612,7 @@ describe("만들기·수정 대화상자", () => {
   it("이름이 겹치면(409) 이름 칸에 알린다 — 대화상자는 그대로, 전역 토스트 없음", async () => {
     stubAutomationsServer({
       override: (c) =>
-        c.method === "POST" && c.url === "/api/v1/automations"
+        c.method === "POST" && c.url === "/api/v1/orgs/default/automations"
           ? json(409, {
               code: "CONFLICT",
               message: "automation name is already used",
@@ -710,7 +710,7 @@ describe("만들기·수정 대화상자", () => {
     expect(server.writes()).toEqual([
       {
         method: "PATCH",
-        url: `/api/v1/automations/${uid(501)}`,
+        url: `/api/v1/orgs/default/automations/${uid(501)}`,
         body: {
           name: "평일 점검",
           channelId: GENERAL.id,

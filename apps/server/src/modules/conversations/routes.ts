@@ -41,7 +41,7 @@ const ConversationParams = z.object({ id: Id });
 /** 세션 목록·하나·제목·닫기(채널 세션 스펙 「wire·REST」 장). 만들기 REST 는 없다 — 첫 message.send 가 만든다(결정 7). 메시지 목록은 messages/routes.ts */
 export function registerConversationRoutes(fastify: FastifyInstance, ctx: ConversationRouteContext): void {
   fastify.get(
-    "/api/v1/channels/:id/conversations",
+    "/api/v1/orgs/:orgSlug/channels/:id/conversations",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -54,7 +54,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
 
   /** 세션 하나 — 웹의 세션 머리(제목·닫힘)와 주소의 채널 대조가 읽는다. 다른 워크스페이스·남의 DM 의 세션은 404 */
   fastify.get(
-    "/api/v1/conversations/:id",
+    "/api/v1/orgs/:orgSlug/conversations/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
@@ -70,7 +70,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
    * 409). 지운 세션도 링크로는 열린다
    */
   fastify.post(
-    "/api/v1/conversations/:id/hide",
+    "/api/v1/orgs/:orgSlug/conversations/:id/hide",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
@@ -85,7 +85,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
 
   /** 그 채널의 닫힌 세션 모두 지우기 — 세션 관리자·admin 이상은 모두, 그 밖은 자기가 만든 세션만 */
   fastify.post(
-    "/api/v1/channels/:id/conversations/hide-inactive",
+    "/api/v1/orgs/:orgSlug/channels/:id/conversations/hide-inactive",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -101,7 +101,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
 
   /** 제목 바꾸기·닫기·다시 열기 — 만든 사람·세션 관리자·admin 이상(authorizeConversationManage). 둘 다 오면 제목부터 */
   fastify.patch(
-    "/api/v1/conversations/:id",
+    "/api/v1/orgs/:orgSlug/conversations/:id",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);

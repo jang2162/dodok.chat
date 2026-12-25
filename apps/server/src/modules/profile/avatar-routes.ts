@@ -134,23 +134,25 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
       };
     }
 
-    scope.put("/api/v1/me/avatar", upload, async (request) =>
+    scope.put("/api/v1/orgs/:orgSlug/profile/avatar", upload, async (request) =>
       setUserAvatar(sessionUser(request).id, bytesOf(request)),
     );
-    scope.delete("/api/v1/me/avatar", { onRequest: session }, async (request) =>
+    scope.delete("/api/v1/orgs/:orgSlug/profile/avatar", { onRequest: session }, async (request) =>
       setUserAvatar(sessionUser(request).id, null),
     );
     scope.put(
-      "/api/v1/agents/:id/avatar",
+      "/api/v1/orgs/:orgSlug/agents/:id/avatar",
       { onRequest: [session, agentPolicy, uploadLimit], bodyLimit: AVATAR_MAX_BYTES },
       async (request) => setAgentAvatar(request, bytesOf(request)),
     );
-    scope.delete("/api/v1/agents/:id/avatar", { onRequest: [session, agentPolicy] }, async (request) =>
-      setAgentAvatar(request, null),
+    scope.delete(
+      "/api/v1/orgs/:orgSlug/agents/:id/avatar",
+      { onRequest: [session, agentPolicy] },
+      async (request) => setAgentAvatar(request, null),
     );
 
     // 내용 주소라 바뀌지 않는다 — 오래 캐시. 로그인한 세션만(워크스페이스 하나)
-    scope.get("/api/v1/avatars/:file", { onRequest: session }, async (request, reply) => {
+    scope.get("/api/v1/orgs/:orgSlug/avatars/:file", { onRequest: session }, async (request, reply) => {
       const { file } = parseParams(FileParams, request.params);
       if (!AVATAR_FILE.test(file)) throw apiError("NOT_FOUND", "avatar not found");
       const bytes = await readFile(join(ctx.dir, file)).catch((err: NodeJS.ErrnoException) => {

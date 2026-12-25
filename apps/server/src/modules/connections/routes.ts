@@ -1,5 +1,5 @@
 /**
- * 누구나 읽는 연결 목록 `GET /api/v1/connections`(연결 탭 통합 스펙 5.3) — 「연결」 탭 트리의 재료. Gateway·러너마다 id·이름·상태·주인·승인
+ * 누구나 읽는 연결 목록 `GET /api/v1/orgs/:orgSlug/connections`(연결 탭 통합 스펙 5.3) — 「연결」 탭 트리의 재료. Gateway·러너마다 id·이름·상태·주인·승인
  * 대기, 프로젝트는 id·이름·러너. 주소·토큰·호스트·루트는 싣지 않는다 — 그것은 연결의 주인과 admin 이상이 보는 걸러진 경로 몫이다
  */
 import { inSection } from "../../http/in-section";
@@ -24,7 +24,7 @@ export type ConnectionRouteContext = {
 
 export function registerConnectionRoutes(fastify: FastifyInstance, ctx: ConnectionRouteContext): void {
   fastify.get(
-    "/api/v1/connections",
+    "/api/v1/orgs/:orgSlug/connections",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async () => {
       const names = new Map(

@@ -55,7 +55,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
    * 보통 답글 seq 면 그 루트를, 채널에도 보낸 답글이면 그 글을 가운데로
    */
   fastify.get(
-    "/api/v1/conversations/:id/messages",
+    "/api/v1/orgs/:orgSlug/conversations/:id/messages",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
@@ -74,7 +74,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
 
   /** 세션 안의 스레드 — 루트와 답글, 오래된 순. 루트가 그 대화의 것이어야 하고(아니면 404), root 는 페이지가 거기까지 닿지 않아도 늘 싣는다 */
   fastify.get(
-    "/api/v1/conversations/:id/threads/:rootId/messages",
+    "/api/v1/orgs/:orgSlug/conversations/:id/threads/:rootId/messages",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id, rootId } = parseParams(ThreadParams, request.params);
@@ -98,7 +98,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
    * 못 읽거나 없으면 404(남의 DM 의 메시지도 없는 메시지와 같다)
    */
   fastify.get(
-    "/api/v1/messages/:id",
+    "/api/v1/orgs/:orgSlug/messages/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);
@@ -114,7 +114,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
    * 순서와 판정은 editMessage. 고친 글은 wire message.updated 로도 퍼진다
    */
   fastify.patch(
-    "/api/v1/messages/:id",
+    "/api/v1/orgs/:orgSlug/messages/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);
@@ -131,7 +131,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
    * deleteMessage. 흔적 모양(본문·첨부·반응이 빈 글)으로 답하고 wire message.updated 로도 퍼진다
    */
   fastify.delete(
-    "/api/v1/messages/:id",
+    "/api/v1/orgs/:orgSlug/messages/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);

@@ -1,4 +1,4 @@
-/** 운영 화면 런 표(운영 보강 스펙 6장 GET /api/v1/ops/runs) — runs 를 채널별·에이전트별로 묶고 채널 한도 차단 수를 붙인다 */
+/** 운영 화면 런 표(운영 보강 스펙 6장 GET /api/v1/orgs/:orgSlug/ops/runs) — runs 를 채널별·에이전트별로 묶고 채널 한도 차단 수를 붙인다 */
 import { OPS_DM_ROW_ID, type OpsRunsRow, type OpsRunsSummary, type RunnerProgram } from "@dodok/shared";
 import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";

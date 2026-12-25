@@ -92,7 +92,7 @@ describe("Banners — 오프라인", () => {
     let down = true;
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
       if (down) throw new TypeError("Failed to fetch");
-      return String(input) === "/api/v1/adapter/status"
+      return String(input) === "/api/v1/orgs/default/adapter/status"
         ? json(200, adapterStatusBody(ADAPTER_OK))
         : json(200, ME);
     });
@@ -360,7 +360,7 @@ describe("오프라인 사본으로 띄우기 (createApp + 메모리 히스토�
     const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
-      if (url.startsWith(`/api/v1/conversations/${CH}/messages`))
+      if (url.startsWith(`/api/v1/orgs/default/conversations/${CH}/messages`))
         return json(200, { messages: [{ ...card, interactions: pressedNow }], hasMore: true });
       return shellGet(input, init) ?? json(200, { members: [] });
     });

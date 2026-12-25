@@ -59,7 +59,7 @@ describe("러너 상세 — 권한·경고", () => {
     expect(within(block).getByRole("heading", { level: 1, name: "맥북" })).toBeInTheDocument();
     expect(within(block).queryByRole("region", { name: "러너 토큰" })).not.toBeInTheDocument();
     expect(within(block).queryByRole("group", { name: "설치 안내" })).not.toBeInTheDocument();
-    expect(server.calls.filter((c) => c.url.startsWith("/api/v1/setup"))).toEqual([]);
+    expect(server.calls.filter((c) => c.url.startsWith("/api/v1/orgs/default/setup"))).toEqual([]);
   });
 
   it("경고 줄·「?」 펼침은 없다(2026-11-10 문구 걷기)", async () => {
@@ -166,9 +166,11 @@ describe("러너 토큰", () => {
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm).toHaveTextContent("연결된 러너가 바로 끊기고 그 러너의 에이전트가 중지됩니다.");
-    expect(server.count("DELETE", `/api/v1/setup/runner-tokens/${tokenId(1)}`)).toBe(0);
+    expect(server.count("DELETE", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}`)).toBe(0);
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
-    await waitFor(() => expect(server.count("DELETE", `/api/v1/setup/runner-tokens/${tokenId(1)}`)).toBe(1));
+    await waitFor(() =>
+      expect(server.count("DELETE", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}`)).toBe(1),
+    );
     expect(await within(row).findByText("폐기됨")).toBeInTheDocument();
   });
 
@@ -176,12 +178,12 @@ describe("러너 토큰", () => {
     const server = stubSetupServer();
     renderConnection();
     const row = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
-    await waitFor(() => expect(server.count("GET", "/api/v1/agents")).toBe(1));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(1));
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
     const confirm = await screen.findByRole("alertdialog");
-    expect(server.count("GET", "/api/v1/agents")).toBe(1);
+    expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(1);
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
-    await waitFor(() => expect(server.count("GET", "/api/v1/agents")).toBe(2));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(2));
   });
 });
 
@@ -197,7 +199,7 @@ describe("러너 토큰 다시 발급", () => {
     await userEvent.click(within(row).getByRole("button", { name: "맥북 재발급" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("기존 토큰은 바로 폐기되고 연결된 러너가 끊깁니다.");
-    expect(server.count("POST", `/api/v1/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(0);
+    expect(server.count("POST", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(0);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "재발급" }));
     expect(await within(dialog).findByText(RAW_REISSUED_TOKEN)).toBeInTheDocument();
@@ -219,7 +221,7 @@ describe("러너 토큰 다시 발급", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(document.body).not.toHaveTextContent(RAW_REISSUED_TOKEN);
     expect(await within(block).findByText(`drn_${RAW_REISSUED_TOKEN.slice(4, 10)}…`)).toBeInTheDocument();
-    expect(server.count("POST", `/api/v1/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(1);
+    expect(server.count("POST", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(1);
   });
 
   it("요청이 나가 있는 동안 막는다 — 두 번 눌러도 한 번만 보낸다 [태스크 4 리뷰 L5]", async () => {
@@ -249,7 +251,7 @@ describe("러너 토큰 다시 발급", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     release();
     expect(await within(dialog).findByText(RAW_REISSUED_TOKEN)).toBeInTheDocument();
-    expect(server.count("POST", `/api/v1/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(1);
+    expect(server.count("POST", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(1);
   });
 
   it("같은 틱의 두 번 누름도 한 번만 보낸다 — 버튼이 잠기기 전(다시 그리기 전)의 두 번째 클릭", async () => {
@@ -264,7 +266,7 @@ describe("러너 토큰 다시 발급", () => {
       confirm.click();
     });
     expect(await within(dialog).findByText(RAW_REISSUED_TOKEN)).toBeInTheDocument();
-    expect(server.count("POST", `/api/v1/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(1);
+    expect(server.count("POST", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(1);
   });
 
   it("폐기된 토큰(409)이면 대화상자에 고정 문구", async () => {

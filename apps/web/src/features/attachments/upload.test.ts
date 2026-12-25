@@ -60,10 +60,10 @@ describe("uploadAttachment", () => {
     return { file, up, xhr, onProgress };
   };
 
-  it("POST /api/v1/attachments?channelId=<id>, content-type 은 파일 타입, 이름은 퍼센트 인코딩, 본문은 파일", () => {
+  it("POST /api/v1/orgs/default/attachments?channelId=<id>, content-type 은 파일 타입, 이름은 퍼센트 인코딩, 본문은 파일", () => {
     const { file, xhr } = start();
     expect(xhr.method).toBe("POST");
-    expect(xhr.url).toBe(`/api/v1/attachments?channelId=${CH}`);
+    expect(xhr.url).toBe(`/api/v1/orgs/default/attachments?channelId=${CH}`);
     expect(xhr.headers["content-type"]).toBe("image/png");
     expect(xhr.headers["x-dodok-file-name"]).toBe(encodeURIComponent('보고서 "최종" 😀.png'));
     expect(decodeURIComponent(xhr.headers["x-dodok-file-name"] ?? "")).toBe('보고서 "최종" 😀.png');
@@ -124,7 +124,8 @@ describe("uploadAttachment", () => {
 
   it("409 CHANNEL_ARCHIVED(보관한 채널) → 「보관된 채널입니다」", async () => {
     const { up, xhr } = start();
-    xhr.respond(409, { code: "CHANNEL_ARCHIVED", message: "channel is archived" });
+    // 서버가 실제로 주는 모양(조직 주소) — 나머지 시험의 { code, message } 는 옛 모양도 읽는다는 확인이다
+    xhr.respond(409, { title: "Conflict", code: "conflict", reason: "channel_archived", userMessage: "x" });
     await expect(up.promise).rejects.toThrow("보관된 채널입니다");
   });
 

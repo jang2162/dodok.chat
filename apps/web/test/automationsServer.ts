@@ -72,21 +72,22 @@ export function stubAutomationsServer(
 
   async function handle({ method, url, body }: Call): Promise<Response | undefined> {
     if (url === "/api/v1/auth/me") return json(200, state.me);
-    if (method === "GET" && url === "/api/v1/channels")
+    if (method === "GET" && url === "/api/v1/orgs/default/channels")
       return json(200, { channels: opts.channels ?? [GENERAL, OPS_CHANNEL] });
-    if (method === "GET" && url === "/api/v1/channels?archived=1")
+    if (method === "GET" && url === "/api/v1/orgs/default/channels?archived=1")
       return json(200, { channels: opts.archivedChannels ?? [] });
-    const members = /^\/api\/v1\/channels\/([^/]+)\/members$/.exec(url)?.[1];
+    const members = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/members$/.exec(url)?.[1];
     if (method === "GET" && members)
       return json(200, { members: opts.members?.[members] ?? (members === GENERAL.id ? [DEV_MEMBER] : []) });
-    if (method === "GET" && url === "/api/v1/agents") return json(200, { agents: opts.agents ?? [DEV] });
-    if (method === "GET" && url === "/api/v1/ops/status")
+    if (method === "GET" && url === "/api/v1/orgs/default/agents")
+      return json(200, { agents: opts.agents ?? [DEV] });
+    if (method === "GET" && url === "/api/v1/orgs/default/ops/status")
       return json(200, { ...OPS_STATUS_OK, timeZone: opts.timeZone ?? "Asia/Seoul" });
-    if (!url.startsWith("/api/v1/automations")) return undefined;
+    if (!url.startsWith("/api/v1/orgs/default/automations")) return undefined;
     // 관리 API 는 admin 이상(자동화 스펙 「권한」 장)
     if (!roleAtLeast(state.me.role, "admin")) return json(403, { code: "FORBIDDEN", message: "admin only" });
-    if (method === "GET" && url === "/api/v1/automations") return json(200, state.automations);
-    if (method === "POST" && url === "/api/v1/automations") {
+    if (method === "GET" && url === "/api/v1/orgs/default/automations") return json(200, state.automations);
+    if (method === "POST" && url === "/api/v1/orgs/default/automations") {
       state.created += 1;
       const webhook = body?.kind === "webhook";
       const automation = automationOf(100 + state.created, {
@@ -101,7 +102,7 @@ export function stubAutomationsServer(
       state.automations = [...state.automations, automation];
       return json(201, { automation, ...(webhook ? { webhookUrl: WEBHOOK_URL } : {}) });
     }
-    const one = /^\/api\/v1\/automations\/([^/]+)(\/token|\/run)?$/.exec(url);
+    const one = /^\/api\/v1\/orgs\/default\/automations\/([^/]+)(\/token|\/run)?$/.exec(url);
     const id = one?.[1];
     const found = state.automations.find((a) => a.id === id);
     if (!one || !found) return json(404, { code: "NOT_FOUND", message: "automation not found" });
@@ -150,7 +151,7 @@ export function stubAutomationsServer(
     /** GET 밖의 요청(순서대로) */
     writes: () => calls.filter((c) => c.method !== "GET"),
     /** 자동화 관리 REST 호출만 — 권한 없는 화면이 부르지 않는지 잰다 */
-    automationCalls: () => calls.filter((c) => c.url.startsWith("/api/v1/automations")),
+    automationCalls: () => calls.filter((c) => c.url.startsWith("/api/v1/orgs/default/automations")),
     holdRun: () => {
       let release = () => {};
       runHold = new Promise<void>((resolve) => {

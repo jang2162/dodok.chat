@@ -241,7 +241,8 @@ describe("연결 탭 — 트리·에이전트 상세·Gateway 상세", () => {
     stubSettingsServer({
       me: { ...ME, role: "admin" },
       override: ({ method, url }) =>
-        method === "GET" && url.startsWith("/api/v1/agents/discover?provider=openclaw&gatewayId=")
+        method === "GET" &&
+        url.startsWith("/api/v1/orgs/default/agents/discover?provider=openclaw&gatewayId=")
           ? new Response(JSON.stringify({ agents: [{ providerAgentId: "ops", name: "Ops" }] }), {
               status: 200,
             })

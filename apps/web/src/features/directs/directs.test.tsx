@@ -1,3 +1,4 @@
+import { apiUrl } from "@/api/http";
 import type {
   Agent,
   Channel,
@@ -133,15 +134,16 @@ function stubServer({
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
       calls.push({ method, url, ...(body === undefined ? {} : { body }) });
       if (url === "/api/v1/auth/me") return json(200, { ...ME, role });
-      if (url === "/api/v1/people") return json(200, { people: PEOPLE });
-      if (url === "/api/v1/agents") return json(200, { agents });
-      if (url === "/api/v1/dms" && method === "GET") return json(200, { dms: state.dms });
-      if (url === "/api/v1/dms" && method === "POST") {
+      if (url === "/api/v1/orgs/default/people") return json(200, { people: PEOPLE });
+      if (url === "/api/v1/orgs/default/agents") return json(200, { agents });
+      if (url === "/api/v1/orgs/default/dms" && method === "GET") return json(200, { dms: state.dms });
+      if (url === "/api/v1/orgs/default/dms" && method === "POST") {
         const { agentId } = body as { agentId: string };
         return json(200, { channel: dmChannelOf(DM, ME.user.id, agentId) });
       }
-      if (url === "/api/v1/directs" && method === "GET") return json(200, { directs: state.directs });
-      if (url === "/api/v1/directs" && method === "POST") {
+      if (url === "/api/v1/orgs/default/directs" && method === "GET")
+        return json(200, { directs: state.directs });
+      if (url === "/api/v1/orgs/default/directs" && method === "POST") {
         const b = body as { userIds: string[]; agentIds: string[] };
         if (open) return open(b);
         const channel = directChannel(uid(39));
@@ -155,10 +157,10 @@ function stubServer({
         );
         return json(200, { channel, created: true });
       }
-      const detail = /^\/api\/v1\/channels\/([^/]+)$/.exec(url);
+      const detail = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)$/.exec(url);
       const known = detail && state.directs.find((d) => d.channel.id === detail[1]);
       if (known) return json(200, { channel: known.channel });
-      const mem = /^\/api\/v1\/channels\/([^/]+)\/members$/.exec(url);
+      const mem = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/members$/.exec(url);
       if (mem?.[1] && members[mem[1]])
         return json(200, {
           members: (members[mem[1]] ?? []).map((m) => ({
@@ -172,7 +174,7 @@ function stubServer({
             ...(m.type === "user" ? { role: "member" } : {}),
           })),
         });
-      const list = /^\/api\/v1\/channels\/([^/]+)\/conversations\?(.*)$/.exec(url);
+      const list = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/conversations\?(.*)$/.exec(url);
       if (list?.[1] && conversations[list[1]]) {
         const status = new URLSearchParams(list[2]).get("status");
         const rows = (conversations[list[1]] ?? []).filter((c) =>
@@ -180,7 +182,7 @@ function stubServer({
         );
         return json(200, { conversations: rows });
       }
-      const one = /^\/api\/v1\/conversations\/([^/?]+)$/.exec(url);
+      const one = /^\/api\/v1\/orgs\/default\/conversations\/([^/?]+)$/.exec(url);
       if (one) {
         const c = Object.values(conversations)
           .flat()
@@ -194,9 +196,9 @@ function stubServer({
     calls,
     state,
     count: (method: string, path: string) =>
-      calls.filter((c) => c.method === method && c.url === `/api/v1${path}`).length,
+      calls.filter((c) => c.method === method && c.url === apiUrl(path)).length,
     bodies: (method: string, path: string) =>
-      calls.filter((c) => c.method === method && c.url === `/api/v1${path}`).map((c) => c.body),
+      calls.filter((c) => c.method === method && c.url === apiUrl(path)).map((c) => c.body),
   };
 }
 

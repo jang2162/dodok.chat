@@ -21,9 +21,9 @@ const badgeOf = (link: HTMLElement) => link.querySelector("[data-ops-badge]");
 
 /** 운영 화면 밖에서는 주기가 돌지 않는다 — 배지는 `ops.event` 가 고친다(재검증 M3b). 두 주기가 지나도 처음 한 번뿐 */
 async function expectNoPolling(server: ReturnType<typeof stubOpsServer>) {
-  await waitFor(() => expect(server.count("GET", "/api/v1/ops/status")).toBe(1));
+  await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBe(1));
   await act(() => vi.advanceTimersByTimeAsync(OPS_STATUS_POLL_MS * 2 + 1_000));
-  expect(server.count("GET", "/api/v1/ops/status")).toBe(1);
+  expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBe(1);
 }
 
 describe("진입점과 권한 — admin 이상(팀 스펙 2장)", () => {
@@ -72,7 +72,7 @@ describe("배지 — 확인 안 한 warn·error 수", () => {
     const server = stubOpsServer();
     renderRoute("/settings/account");
     const link = await screen.findByRole("link", { name: /^운영/ });
-    await waitFor(() => expect(server.count("GET", "/api/v1/ops/status")).toBe(1));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBe(1));
     expect(badgeOf(link)).toBeNull();
   });
 
@@ -155,7 +155,7 @@ describe("좁은 화면 — 서랍이 닫혀 있으면 메뉴 버튼이 알린�
     const server = stubOpsServer();
     renderRoute("/settings/account");
     const button = await menu();
-    await waitFor(() => expect(server.count("GET", "/api/v1/ops/status")).toBeGreaterThan(0));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBeGreaterThan(0));
     expect(button).toHaveAccessibleName("채널 목록 열기");
     expect(button.querySelector("[data-ops-dot]")).toBeNull();
   });

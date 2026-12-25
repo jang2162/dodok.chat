@@ -475,7 +475,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /** member 는 자기 러너만(루트·프로그램은 그 머신의 사정이다), admin 이상은 모두 */
   fastify.get(
-    "/api/v1/runners",
+    "/api/v1/orgs/:orgSlug/runners",
     { preHandler: session },
     inSection(ctx.db, async (request): Promise<{ runners: RunnerSummary[] }> => {
       const user = sessionUser(request);
@@ -505,7 +505,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * 받아들여지면 202 — 다시 붙으면 끝, 상한 3분
    */
   fastify.post(
-    "/api/v1/runners/:id/update",
+    "/api/v1/orgs/:orgSlug/runners/:id/update",
     { preHandler: session },
     inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -523,7 +523,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * 시작)가 실패해 지금 프로세스가 다시 붙은 것이라 409 failed, 상한 안에 안 붙으면 504. 운영 사건은 남기지 않는다
    */
   fastify.post(
-    "/api/v1/runners/:id/restart",
+    "/api/v1/orgs/:orgSlug/runners/:id/restart",
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -571,7 +571,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /** 「업데이트 대기」 취소(러너 봇 2부 스펙 T16) — 그 러너의 주인·admin 이상. 대기가 없으면 404 */
   fastify.delete(
-    "/api/v1/runners/:id/update-queue",
+    "/api/v1/orgs/:orgSlug/runners/:id/update-queue",
     { preHandler: session },
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -587,7 +587,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * 싣지 않는다(스펙 6장, 요청 줄의 쿼리는 logger.ts redactUrl 이 가린다)
    */
   fastify.get(
-    "/api/v1/runners/:id/fs",
+    "/api/v1/orgs/:orgSlug/runners/:id/fs",
     { preHandler: [session, browseGuard, browseLimit] },
     inSection(ctx.db, async (request): Promise<RunnerFsListing> => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -602,7 +602,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   );
 
   fastify.get(
-    "/api/v1/runners/:id/projects",
+    "/api/v1/orgs/:orgSlug/runners/:id/projects",
     { preHandler: session },
     inSection(ctx.db, async (request): Promise<{ projects: RunnerProject[] }> => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -619,7 +619,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /** 프로젝트 더하기 — 러너에 project.check 를 먼저 묻는다(붙어 있지 않으면 503) */
   fastify.post(
-    "/api/v1/runners/:id/projects",
+    "/api/v1/orgs/:orgSlug/runners/:id/projects",
     { preHandler: session },
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -631,7 +631,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   );
 
   fastify.patch(
-    "/api/v1/runner-projects/:id",
+    "/api/v1/orgs/:orgSlug/runner-projects/:id",
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
@@ -646,7 +646,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * worktree.create 를 묻고 성공해야 행을 만든다. 실패면 400(details.reason 은 러너 사유), 끊김·같은 자리면 409
    */
   fastify.post(
-    "/api/v1/runner-projects/:id/worktrees",
+    "/api/v1/orgs/:orgSlug/runner-projects/:id/worktrees",
     { preHandler: session },
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(ProjectParams, request.params);
@@ -662,7 +662,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * 본문 { keepFolder: true } 면 묻지 않고 행만(W12). 정리 실패는 409 details.reason, 그 줄의 cleanupIssue 로 남는다
    */
   fastify.post(
-    "/api/v1/runner-projects/:id/archive",
+    "/api/v1/orgs/:orgSlug/runner-projects/:id/archive",
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
@@ -674,7 +674,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 그 러너의 주인·admin 이상(보관과 같다). 보관한 프로젝트만(살아 있으면 409) */
   fastify.post(
-    "/api/v1/runner-projects/:id/hide",
+    "/api/v1/orgs/:orgSlug/runner-projects/:id/hide",
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
@@ -687,7 +687,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /** 그 러너의 보관한 프로젝트 모두 지우기 */
   fastify.post(
-    "/api/v1/runners/:id/projects/hide-inactive",
+    "/api/v1/orgs/:orgSlug/runners/:id/projects/hide-inactive",
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -700,7 +700,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /** 확인 — 그 러너의 project.check 결과 그대로(쓸 수 없는 자리도 200 — ok:false 와 사유) */
   fastify.post(
-    "/api/v1/runner-projects/:id/check",
+    "/api/v1/orgs/:orgSlug/runner-projects/:id/check",
     { preHandler: session },
     inSection(ctx.db, async (request): Promise<RunnerProjectCheck> => {
       const { id } = parseParams(ProjectParams, request.params);
@@ -727,7 +727,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * 옮기지 않는다
    */
   fastify.post(
-    "/api/v1/runner-projects/:id/move",
+    "/api/v1/orgs/:orgSlug/runner-projects/:id/move",
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);

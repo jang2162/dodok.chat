@@ -20,14 +20,14 @@ function stubServer(opts: { channels?: Channel[]; create?: (body: Body) => Reply
     const body: Body | undefined = init?.body === undefined ? undefined : JSON.parse(String(init.body));
     calls.push({ method, url, body });
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (method === "GET" && url === "/api/v1/channels") return json(200, { channels: state });
-    if (method === "POST" && url === "/api/v1/channels") {
+    if (method === "GET" && url === "/api/v1/orgs/default/channels") return json(200, { channels: state });
+    if (method === "POST" && url === "/api/v1/orgs/default/channels") {
       if (opts.create) return opts.create(body ?? {});
       const channel = channelOf(`new-${state.length + 1}`, body);
       state.push(channel);
       return json(201, { channel });
     }
-    const m = /^\/api\/v1\/channels\/([^/]+)$/.exec(url);
+    const m = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)$/.exec(url);
     if (method === "GET" && m) {
       const channel = state.find((c) => c.id === m[1]);
       return channel
@@ -203,7 +203,9 @@ describe("CreateChannelDialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/c/new-2/s/new/settings"));
-    expect(server.bodies("POST", "/api/v1/channels")).toEqual([{ name: "dev-talk", topic: "개발 이야기" }]);
+    expect(server.bodies("POST", "/api/v1/orgs/default/channels")).toEqual([
+      { name: "dev-talk", topic: "개발 이야기" },
+    ]);
     expect(screen.queryByRole("dialog", { name: "채널 만들기" })).not.toBeInTheDocument();
     expect(queryClient.getQueryData<Channel[]>(qk.channels)?.map((c) => c.name)).toEqual([
       "general",
@@ -214,7 +216,7 @@ describe("CreateChannelDialog", () => {
       "page",
     );
     expect(await screen.findByTestId("page-channel-panel")).toBeInTheDocument();
-    expect(server.count("GET", "/api/v1/channels")).toBe(1);
+    expect(server.count("GET", "/api/v1/orgs/default/channels")).toBe(1);
   });
 
   it("주제를 비우면 보내지 않는다", async () => {
@@ -223,7 +225,9 @@ describe("CreateChannelDialog", () => {
     await userEvent.click(await within(await channelNav()).findByRole("button", { name: "채널 만들기" }));
     const dialog = await screen.findByRole("dialog", { name: "채널 만들기" });
     await userEvent.type(within(dialog).getByLabelText("이름"), "general{Enter}");
-    await waitFor(() => expect(server.bodies("POST", "/api/v1/channels")).toEqual([{ name: "general" }]));
+    await waitFor(() =>
+      expect(server.bodies("POST", "/api/v1/orgs/default/channels")).toEqual([{ name: "general" }]),
+    );
   });
 
   it("VALIDATION·CONFLICT 는 폼 안에 보이고 토스트는 없다 — 대화상자는 입력을 지닌 채 열려 있다", async () => {

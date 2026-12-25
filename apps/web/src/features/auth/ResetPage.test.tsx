@@ -1,3 +1,4 @@
+import { apiUrl } from "@/api/http";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +32,7 @@ function stubServer({
       return loggedIn
         ? json(200, { ...ME, role: "member" })
         : json(401, { code: "UNAUTHORIZED", message: "x" });
-    if (url === "/api/v1/channels") return json(200, { channels: [channelOf("ch1")] });
+    if (url === "/api/v1/orgs/default/channels") return json(200, { channels: [channelOf("ch1")] });
     const shell = shellGet(input, init);
     if (shell) return shell;
     throw new Error(`예상 밖 요청 ${url}`);
@@ -41,7 +42,7 @@ function stubServer({
 }
 
 const callsTo = (fetch: ReturnType<typeof stubServer>, path: string) =>
-  fetch.mock.calls.filter(([url]) => String(url) === `/api/v1${path}`);
+  fetch.mock.calls.filter(([url]) => String(url) === apiUrl(path));
 
 async function fillPasswords(password: string, confirm = password) {
   await userEvent.type(await screen.findByLabelText("새 비밀번호"), password);

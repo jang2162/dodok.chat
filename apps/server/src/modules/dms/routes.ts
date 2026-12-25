@@ -17,7 +17,7 @@ export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext):
   const read = { preHandler: requirePolicy(ctx, authorizeRead) };
 
   fastify.get(
-    "/api/v1/dms",
+    "/api/v1/orgs/:orgSlug/dms",
     read,
     inSection(ctx.db, async (request): Promise<DmList> => {
       const user = sessionUser(request);
@@ -27,7 +27,7 @@ export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext):
 
   /** 찾거나 만든다 — 처음 만들면 channel.created(DM 이라 주인 user 룸으로만 간다 — realtime/events.ts channelAudience) */
   fastify.post(
-    "/api/v1/dms",
+    "/api/v1/orgs/:orgSlug/dms",
     read,
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);

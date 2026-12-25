@@ -1,3 +1,4 @@
+import { apiUrl } from "@/api/http";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@/ui/toast";
@@ -50,7 +51,7 @@ function stubServer({
         : before
           ? json(200, { ...ME, user: before, role: "member" })
           : json(401, { code: "UNAUTHORIZED", message: "x" });
-    if (url === "/api/v1/channels") return json(200, { channels: [channelOf("ch1")] });
+    if (url === "/api/v1/orgs/default/channels") return json(200, { channels: [channelOf("ch1")] });
     const shell = shellGet(input, init);
     if (shell) return shell;
     throw new Error(`예상 밖 요청 ${url}`);
@@ -68,7 +69,7 @@ const mutationStates = (queryClient: ReturnType<typeof createQueryClient>) =>
   );
 
 const callsTo = (fetch: ReturnType<typeof stubServer>, path: string) =>
-  fetch.mock.calls.filter(([url]) => String(url) === `/api/v1${path}`);
+  fetch.mock.calls.filter(([url]) => String(url) === apiUrl(path));
 
 async function fillForm(over: Partial<Record<string, string>> = {}) {
   const values = {

@@ -96,8 +96,9 @@ function stubSessionServer() {
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
-      if (url === `/api/v1/conversations/${CH}`) return json(200, { conversation: conversationOf(CH) });
-      if (url === `/api/v1/conversations/${CH}/agents`) return json(200, { invited: [] });
+      if (url === `/api/v1/orgs/default/conversations/${CH}`)
+        return json(200, { conversation: conversationOf(CH) });
+      if (url === `/api/v1/orgs/default/conversations/${CH}/agents`) return json(200, { invited: [] });
       return shellGet(input, init) ?? json(404, {});
     }),
   );

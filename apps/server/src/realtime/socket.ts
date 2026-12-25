@@ -19,6 +19,7 @@ import {
   Typing,
   WIRE_CLIENT_FEATURES,
   WIRE_PROTOCOL,
+  DEFAULT_ORG_SLUG,
 } from "@dodok/shared";
 import { orgRooms, sessionRoom } from "./rooms";
 import { and, eq, gt, lte } from "drizzle-orm";
@@ -195,8 +196,8 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
   };
 
   io.use(async (socket, next) => {
-    const { token, protocol, features } = (socket.handshake.auth ?? {}) as Record<
-      "token" | "protocol" | "features",
+    const { token, protocol, features, org } = (socket.handshake.auth ?? {}) as Record<
+      "token" | "protocol" | "features" | "org",
       unknown
     >;
     // 프로토콜 → 토큰 순서. 토큰 값은 로그에 싣지 않는다
@@ -211,6 +212,8 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     // membership 이 없거나 비활성인 세션은 REST 처럼 401 이다(roleOf)
     if (!(await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, user.userId))))
       return next(connectError("UNAUTHORIZED", "not a member"));
+    // 옛 웹과 wire-cli 는 조직을 싣지 않는다 — 기본 조직이다
+    if (org !== undefined && org !== DEFAULT_ORG_SLUG) return next(connectError("NOT_FOUND", "no such org"));
     // 방에는 connection 에서 들어간다 — 동시에 도착한 핸드셰이크는 서로를 못 봐 상한을 조금 넘길 수 있다(느슨한 상한)
     const open = await io.in(rooms.user(user.userId)).fetchSockets();
     if (open.length >= limits.socketsPerUser) {

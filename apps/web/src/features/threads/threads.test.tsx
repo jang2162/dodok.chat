@@ -69,8 +69,8 @@ beforeEach(() => {
   fetchMock = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/agents") return json(200, { agents: [DEV] });
-    if (url === `/api/v1/channels/${CH}/members`)
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV] });
+    if (url === `/api/v1/orgs/default/channels/${CH}/members`)
       return json(200, {
         members: [
           {
@@ -84,7 +84,8 @@ beforeEach(() => {
           },
         ],
       });
-    if (url.startsWith(`/api/v1/conversations/${CH}/threads/`)) return threadReply(url) ?? json(404, {});
+    if (url.startsWith(`/api/v1/orgs/default/conversations/${CH}/threads/`))
+      return threadReply(url) ?? json(404, {});
     return shellGet(input, init) ?? json(404, {});
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -608,7 +609,7 @@ describe("URL 로 열기", () => {
     expect(within(view).getByText("답글 2")).toBeInTheDocument();
     expect(within(view).getByText("답글 3")).toBeInTheDocument();
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain(
-      `/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?limit=50`,
+      `/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?limit=50`,
     );
     const tabs = screen.getByRole("navigation", { name: "패널 탭" });
     expect(within(tabs).getByRole("link", { name: "스레드" })).toHaveAttribute("aria-current", "page");
@@ -655,8 +656,9 @@ describe("URL 로 열기", () => {
     const view = await panel();
     await within(view).findByText("답글 3");
     const threadCalls = () =>
-      fetchMock.mock.calls.filter((c) => String(c[0]).startsWith(`/api/v1/conversations/${CH}/threads/`))
-        .length;
+      fetchMock.mock.calls.filter((c) =>
+        String(c[0]).startsWith(`/api/v1/orgs/default/conversations/${CH}/threads/`),
+      ).length;
     expect(threadCalls()).toBe(1);
     // 스레드 버블 하나 — 패널의 버블 관찰자만 다시 그려진다
     act(() =>
@@ -1211,7 +1213,7 @@ describe("스레드 과거 페이지", () => {
     });
     await waitFor(() => expect(getThread(qc, CH, CH, ROOT.id)?.items).toHaveLength(33));
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain(
-      `/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?limit=50&beforeSeq=51`,
+      `/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?limit=50&beforeSeq=51`,
     );
     expect(
       getThread(qc, CH, CH, ROOT.id)

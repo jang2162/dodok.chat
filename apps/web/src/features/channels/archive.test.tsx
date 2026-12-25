@@ -46,9 +46,9 @@ function stubServer() {
     const url = String(input);
     const method = init?.method ?? "GET";
     if (url === "/api/v1/auth/me") return json(200, { ...ME, role: server.role });
-    if (url === "/api/v1/channels") return json(200, { channels: server.live });
-    if (url === "/api/v1/channels?archived=1") return json(200, { channels: server.archived });
-    const act = /^\/api\/v1\/channels\/([^/]+)\/(archive|unarchive)$/.exec(url);
+    if (url === "/api/v1/orgs/default/channels") return json(200, { channels: server.live });
+    if (url === "/api/v1/orgs/default/channels?archived=1") return json(200, { channels: server.archived });
+    const act = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/(archive|unarchive)$/.exec(url);
     if (act?.[1] && method === "POST") {
       server.posts.push(`${act[2]}:${act[1]}`);
       const all = [...server.live, ...server.archived];
@@ -60,7 +60,7 @@ function stubServer() {
       (next.archivedAt ? server.archived : server.live).push(next);
       return json(200, { channel: next });
     }
-    const one = /^\/api\/v1\/channels\/([^/]+)$/.exec(url);
+    const one = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)$/.exec(url);
     if (one?.[1] && method === "GET") {
       const found = [...server.live, ...server.archived].find((c) => c.id === one[1]);
       return found ? json(200, { channel: found }) : json(404, { code: "NOT_FOUND", message: "x" });
@@ -228,7 +228,7 @@ describe("보관을 모르는 탭의 설정 저장", () => {
     const fetch = vi.mocked(globalThis.fetch);
     const base = fetch.getMockImplementation();
     fetch.mockImplementation(async (input, init) => {
-      if (String(input) === `/api/v1/channels/${CH}` && init?.method === "PATCH")
+      if (String(input) === `/api/v1/orgs/default/channels/${CH}` && init?.method === "PATCH")
         return json(409, { code: "CHANNEL_ARCHIVED", message: "보관된 채널입니다" });
       return (base as typeof globalThis.fetch)(input, init);
     });

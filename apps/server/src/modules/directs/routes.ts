@@ -17,7 +17,7 @@ export function registerDirectRoutes(fastify: FastifyInstance, ctx: DirectRouteC
   const read = { preHandler: requirePolicy(ctx, authorizeRead) };
 
   fastify.get(
-    "/api/v1/directs",
+    "/api/v1/orgs/:orgSlug/directs",
     read,
     inSection(ctx.db, async (request): Promise<DirectList> => {
       const user = sessionUser(request);
@@ -27,7 +27,7 @@ export function registerDirectRoutes(fastify: FastifyInstance, ctx: DirectRouteC
 
   /** 찾거나 만든다 — 처음 만들면 channel.created(direct 라 사람 참여자의 user 룸으로만 간다 — realtime/events.ts channelAudience) */
   fastify.post(
-    "/api/v1/directs",
+    "/api/v1/orgs/:orgSlug/directs",
     read,
     inSection(ctx.db, async (request): Promise<OpenDirectResult> => {
       const user = sessionUser(request);

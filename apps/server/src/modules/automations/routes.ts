@@ -80,7 +80,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   };
 
   fastify.get(
-    "/api/v1/automations",
+    "/api/v1/orgs/:orgSlug/automations",
     admin,
     inSection(ctx.db, async () =>
       mapAsync(await listAutomations(ctx.db, ctx.workspaceId), async (row) =>
@@ -90,7 +90,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   );
 
   fastify.post(
-    "/api/v1/automations",
+    "/api/v1/orgs/:orgSlug/automations",
     admin,
     inSection(ctx.db, async (request, reply) => {
       const body = parseBody(CreateAutomationBody, request.body);
@@ -129,7 +129,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   );
 
   fastify.patch(
-    "/api/v1/automations/:id",
+    "/api/v1/orgs/:orgSlug/automations/:id",
     admin,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AutomationParams, request.params);
@@ -165,7 +165,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
 
   // 게시한 메시지는 남는다 — 웹에서는 「지운 자동화」로 보인다
   fastify.delete(
-    "/api/v1/automations/:id",
+    "/api/v1/orgs/:orgSlug/automations/:id",
     admin,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
@@ -176,7 +176,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
 
   // 옛 해시를 갈아 끼운다 — 옛 URL 은 곧바로 404(모르는 토큰과 같다)
   fastify.post(
-    "/api/v1/automations/:id/token",
+    "/api/v1/orgs/:orgSlug/automations/:id/token",
     admin,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
@@ -201,7 +201,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   // 지금 실행 — 종류·켜짐과 무관하게 문구만 게시한다(웹훅 원문 블록 없음). 요청 하나에 게시 하나이고 next_run_at 은 건드리지 않는다
   // (틱의 회차와 따로 센다). 보관한 채널이면 CHANNEL_ARCHIVED 를 그대로 돌려주고 결과는 남기지 않는다 — 누른 사람이 그 자리에서 본다
   fastify.post(
-    "/api/v1/automations/:id/run",
+    "/api/v1/orgs/:orgSlug/automations/:id/run",
     admin,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);

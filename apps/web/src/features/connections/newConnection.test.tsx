@@ -108,10 +108,12 @@ describe("Gateway 추가", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(gatewayDetailPath(gatewayId(7))));
     expect(server.calls.find((c) => c.method === "POST")).toEqual({
       method: "POST",
-      url: "/api/v1/gateways",
+      url: "/api/v1/orgs/default/gateways",
       body: { name: "집", url: "wss://home.example.com", token: "gw-secret" },
     });
-    await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThanOrEqual(2));
+    await waitFor(() =>
+      expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBeGreaterThanOrEqual(2),
+    );
     const plugin = await screen.findByRole("region", { name: "플러그인" });
     expect(within(plugin).getByRole("group", { name: "플러그인 설치" })).toHaveAttribute("open");
   });
@@ -126,7 +128,7 @@ describe("Gateway 추가", () => {
       "ws:// 또는 wss:// 로 시작하는 주소를 입력하세요.",
     );
     expect(within(dialog).getByLabelText("토큰")).toHaveAccessibleDescription("Gateway 토큰을 입력하세요.");
-    expect(server.count("POST", "/api/v1/gateways")).toBe(0);
+    expect(server.count("POST", "/api/v1/orgs/default/gateways")).toBe(0);
   });
 
   it.each([
@@ -142,7 +144,7 @@ describe("Gateway 추가", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(within(dialog).getByLabelText("주소")).toHaveAccessibleDescription(message);
     expect(within(dialog).getByLabelText("주소")).toHaveAttribute("aria-invalid", "true");
-    expect(server.count("POST", "/api/v1/gateways")).toBe(0);
+    expect(server.count("POST", "/api/v1/orgs/default/gateways")).toBe(0);
   });
 
   it("33자 이름은 거절한다", async () => {
@@ -154,7 +156,7 @@ describe("Gateway 추가", () => {
     await userEvent.type(within(dialog).getByLabelText("토큰"), "t");
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription("이름은 1~32자로 입력하세요.");
-    expect(server.count("POST", "/api/v1/gateways")).toBe(0);
+    expect(server.count("POST", "/api/v1/orgs/default/gateways")).toBe(0);
   });
 
   it("서버가 이름 겹침(409 field name)이면 이름 칸에 고정 문구 — 서버 문구는 보이지 않는다", async () => {
@@ -195,7 +197,7 @@ describe("두 번 보내지 않기(태스크 6 리뷰 Minor 1)", () => {
       fireEvent.submit(dialog);
     });
     await waitFor(() => expect(router.state.location.pathname).toBe(gatewayDetailPath(gatewayId(7))));
-    expect(server.count("POST", "/api/v1/gateways")).toBe(1);
+    expect(server.count("POST", "/api/v1/orgs/default/gateways")).toBe(1);
   });
 
   it("실패한 뒤에는 다시 보낼 수 있다", async () => {
@@ -220,7 +222,7 @@ describe("두 번 보내지 않기(태스크 6 리뷰 Minor 1)", () => {
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(gatewayDetailPath(gatewayId(2))));
-    expect(server.count("POST", "/api/v1/gateways")).toBe(2);
+    expect(server.count("POST", "/api/v1/orgs/default/gateways")).toBe(2);
   });
 });
 
@@ -238,7 +240,7 @@ describe("러너", () => {
 
     expect(await within(dialog).findByText(RAW_RUNNER_TOKEN)).toBeInTheDocument();
     expect(server.calls.find((c) => c.method === "POST")).toMatchObject({
-      url: "/api/v1/setup/runner-tokens",
+      url: "/api/v1/orgs/default/setup/runner-tokens",
       body: { label: "맥북" },
     });
     // 원문 아래에 설치·실행·서버 주소만 — 실행하면 러너가 서버 주소와 토큰을 묻는다(설정 파일 예시·토큰 파일 명령은 걷었다)
@@ -295,7 +297,7 @@ describe("러너", () => {
     });
     const qc = renderNew(MEMBER);
     // 발급 전에 연결 목록을 한 번 받아 둔다(트리)
-    await waitFor(() => expect(server.count("GET", "/api/v1/connections")).toBeGreaterThan(0));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/connections")).toBeGreaterThan(0));
     await userEvent.click(await screen.findByRole("radio", { name: "러너" }));
     await userEvent.click(await screen.findByRole("button", { name: "새 러너 토큰 발급" }));
     const dialog = await screen.findByRole("dialog");

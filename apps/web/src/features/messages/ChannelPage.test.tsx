@@ -56,15 +56,15 @@ function stubServer(
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/channels") return json(200, { channels: [A, B] });
-    if (url === "/api/v1/agents") return json(200, { agents: opts.agents ?? [] });
-    if (url === "/api/v1/channels/a/members") return json(200, { members: opts.members ?? [] });
-    const sessions = /^\/api\/v1\/channels\/([^/]+)\/conversations/.exec(url);
+    if (url === "/api/v1/orgs/default/channels") return json(200, { channels: [A, B] });
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents: opts.agents ?? [] });
+    if (url === "/api/v1/orgs/default/channels/a/members") return json(200, { members: opts.members ?? [] });
+    const sessions = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/conversations/.exec(url);
     if (sessions?.[1])
       return [A, B].some((c) => c.id === sessions[1])
         ? json(200, { conversations: [conversationOf(sessions[1])] })
         : json(404, { code: "NOT_FOUND", message: "channel not found" });
-    const m = /^\/api\/v1\/channels\/([^/]+)(\/.+)?$/.exec(url);
+    const m = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)(\/.+)?$/.exec(url);
     if (m?.[1]) {
       if (!m[2] && opts.channel) return opts.channel(m[1]);
       const channel = [A, B].find((c) => c.id === m[1]);
@@ -210,7 +210,9 @@ it("없는 채널이면 채널 안 조회(멤버)를 부르지 않는다 — 채
   const fetch = stubServer();
   renderRoute("/c/zzz");
   expect(await screen.findByText("채널을 찾을 수 없습니다")).toBeInTheDocument();
-  expect(fetch.mock.calls.map(([url]) => String(url))).not.toContain("/api/v1/channels/zzz/members");
+  expect(fetch.mock.calls.map(([url]) => String(url))).not.toContain(
+    "/api/v1/orgs/default/channels/zzz/members",
+  );
 });
 
 it("사이드바에서 채널을 옮기면 채널 조회가 끝나기 전에도 목록의 값으로 헤더를 그린다", async () => {

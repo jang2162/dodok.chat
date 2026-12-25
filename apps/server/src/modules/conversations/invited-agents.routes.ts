@@ -44,7 +44,7 @@ const AgentParams = z.object({ id: Id, agentId: Id });
  */
 export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: InvitedAgentsRouteContext): void {
   fastify.get(
-    "/api/v1/conversations/:id/agents",
+    "/api/v1/orgs/:orgSlug/conversations/:id/agents",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
@@ -57,7 +57,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
 
   /** 초대 — 그 세션에 시스템 메시지 하나(I7)와 채널 룸에 conversation.agents */
   fastify.post(
-    "/api/v1/conversations/:id/agents",
+    "/api/v1/orgs/:orgSlug/conversations/:id/agents",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
@@ -92,7 +92,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
    * 하나와 conversation.agents. 초대하지 않은 에이전트면 404
    */
   fastify.delete(
-    "/api/v1/conversations/:id/agents/:agentId",
+    "/api/v1/orgs/:orgSlug/conversations/:id/agents/:agentId",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const { id, agentId } = parseParams(AgentParams, request.params);

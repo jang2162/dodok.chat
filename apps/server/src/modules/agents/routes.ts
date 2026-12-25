@@ -127,7 +127,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
   const changed = async () => ctx.bus.emit("agents.changed", {});
 
   fastify.get(
-    "/api/v1/agents",
+    "/api/v1/orgs/:orgSlug/agents",
     policy(authorizeRead),
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
@@ -145,7 +145,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
    * 러너(러너 에이전트)의 주인·admin 이상
    */
   fastify.post(
-    "/api/v1/agents",
+    "/api/v1/orgs/:orgSlug/agents",
     session,
     inSection(ctx.db, async (request, reply) => {
       const { workspaceId, id: userId, role } = sessionUser(request);
@@ -175,7 +175,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
   );
 
   fastify.patch(
-    "/api/v1/agents/:id",
+    "/api/v1/orgs/:orgSlug/agents/:id",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
@@ -193,7 +193,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
 
   /** 보관 — 그 에이전트 연결의 주인·admin 이상. 이미 보관했으면 200 그대로 */
   fastify.delete(
-    "/api/v1/agents/:id",
+    "/api/v1/orgs/:orgSlug/agents/:id",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
@@ -208,7 +208,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
    * 이상(스펙 5.2)
    */
   fastify.post(
-    "/api/v1/agents/:id/restore",
+    "/api/v1/orgs/:orgSlug/agents/:id/restore",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
@@ -230,7 +230,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
    * 409). 지워도 목록 응답에는 hiddenAt 과 함께 남는다 — 채팅 기록의 작성자를 그린다
    */
   fastify.post(
-    "/api/v1/agents/:id/hide",
+    "/api/v1/orgs/:orgSlug/agents/:id/hide",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
@@ -245,7 +245,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
 
   /** 보관한 에이전트 모두 지우기 — admin 이상은 모두, 그 밖은 자기 연결의 에이전트만 센다 */
   fastify.post(
-    "/api/v1/agents/hide-inactive",
+    "/api/v1/orgs/:orgSlug/agents/hide-inactive",
     session,
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
@@ -268,7 +268,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
    * 그 Gateway 가 이 에이전트의 채널에 새로 들어오면 그 채널의 프롬프트를 한 번 보낸다(계획 판정 PG10)
    */
   fastify.put(
-    "/api/v1/agents/:id/gateway",
+    "/api/v1/orgs/:orgSlug/agents/:id/gateway",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
@@ -299,7 +299,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
 
   /** 가져올 에이전트 목록 — 그 Gateway 의 주인·admin 이상. 검사·보관한 에이전트 표시는 discoverAgents */
   fastify.get(
-    "/api/v1/agents/discover",
+    "/api/v1/orgs/:orgSlug/agents/discover",
     session,
     inSection(ctx.db, async (request) => {
       const { workspaceId, id: userId, role } = sessionUser(request);

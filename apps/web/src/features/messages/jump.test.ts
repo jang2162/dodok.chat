@@ -43,8 +43,8 @@ function subscribed() {
   return qc;
 }
 const seqs = (t: Timeline | undefined) => t?.items.map((m) => m.seq);
-const channelUrl = (q: string) => `/api/v1/conversations/${CH}/messages?${q}`;
-const threadUrl = (q: string) => `/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?${q}`;
+const channelUrl = (q: string) => `/api/v1/orgs/default/conversations/${CH}/messages?${q}`;
+const threadUrl = (q: string) => `/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?${q}`;
 
 describe("채널 — around 로 갈아 끼우기", () => {
   it("그 seq 의 around 페이지(50)로 — 더 새것이 있으면 떨어진 창, lastSeq 는 채널의 끝 그대로", async () => {
@@ -80,7 +80,7 @@ describe("firstRootAfter — 읽음 위치 뒤 첫 루트를 묻기만 한다", 
   it("afterSeq·limit 1 로 묻고 그 메시지를 돌려준다 — 캐시는 건드리지 않는다", async () => {
     const qc = subscribed();
     const before = getTimeline(qc, CH, CH);
-    routes.set(`/api/v1/conversations/${CH}/messages?limit=1&afterSeq=11`, () =>
+    routes.set(`/api/v1/orgs/default/conversations/${CH}/messages?limit=1&afterSeq=11`, () =>
       json(200, { messages: [msg(14)], hasMore: true }),
     );
     expect((await firstRootAfter(CH, 11))?.seq).toBe(14);
@@ -88,7 +88,7 @@ describe("firstRootAfter — 읽음 위치 뒤 첫 루트를 묻기만 한다", 
   });
 
   it("뒤에 루트가 없으면 undefined", async () => {
-    routes.set(`/api/v1/conversations/${CH}/messages?limit=1&afterSeq=11`, () =>
+    routes.set(`/api/v1/orgs/default/conversations/${CH}/messages?limit=1&afterSeq=11`, () =>
       json(200, { messages: [], hasMore: false }),
     );
     expect(await firstRootAfter(CH, 11)).toBeUndefined();

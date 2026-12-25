@@ -74,8 +74,8 @@ function serve(role: "owner" | "admin" | "member") {
     "fetch",
     vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
-      if (url === "/api/v1/people") return json(200, { people: PEOPLE });
-      if (url === "/api/v1/agents") return json(200, { agents: [CODER, LEGACY].map(asMember) });
+      if (url === "/api/v1/orgs/default/people") return json(200, { people: PEOPLE });
+      if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [CODER, LEGACY].map(asMember) });
       if (url === "/api/v1/members")
         return role === "member" ? json(403, { code: "FORBIDDEN", message: "x" }) : json(200, { members });
       if (url === "/api/v1/auth/me") return json(200, { ...ME, role });
@@ -209,7 +209,8 @@ describe("사람 프로필", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async (input, init) => {
-        if (String(input) !== "/api/v1/directs" || init?.method !== "POST") return base(input, init);
+        if (String(input) !== "/api/v1/orgs/default/directs" || init?.method !== "POST")
+          return base(input, init);
         posts.push(JSON.parse(String(init.body)));
         return json(403, { code: "FORBIDDEN", message: "이 사람과 대화를 열 수 없다" });
       }),

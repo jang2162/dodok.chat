@@ -140,7 +140,7 @@ it("사람도 같은 경로 — POST { memberType: user, memberId: <user id> }, 
   vi.stubGlobal("fetch", fetch);
   const add = renderHook(() => useAddMember(CH), { wrapper });
   await act(() => add.result.current.mutateAsync({ memberType: "user", memberId: MIA }));
-  expect(fetch.mock.calls[0]?.[0]).toBe(`/api/v1/channels/${CH}/members`);
+  expect(fetch.mock.calls[0]?.[0]).toBe(`/api/v1/orgs/default/channels/${CH}/members`);
   expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ memberType: "user", memberId: MIA });
   expect(qc.getQueryData(qk.members(CH))).toEqual([
     memberOf("user", OWNER),
@@ -150,7 +150,7 @@ it("사람도 같은 경로 — POST { memberType: user, memberId: <user id> }, 
 
   const remove = renderHook(() => useRemoveMember(CH), { wrapper });
   await act(() => remove.result.current.mutateAsync({ memberType: "user", memberId: OWNER }));
-  expect(fetch.mock.calls[1]?.[0]).toBe(`/api/v1/channels/${CH}/members/${OWNER}`);
+  expect(fetch.mock.calls[1]?.[0]).toBe(`/api/v1/orgs/default/channels/${CH}/members/${OWNER}`);
   expect(fetch.mock.calls[1]?.[1]?.method).toBe("DELETE");
   expect(qc.getQueryData(qk.members(CH))).toEqual([memberOf("agent", DEV), memberOf("user", MIA)]);
 });

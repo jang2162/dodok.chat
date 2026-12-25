@@ -101,10 +101,10 @@ export function runnersRoutes(
   const calls: RunnerCall[] = [];
   let seq = 100;
   const handle = (method: string, url: string, body: unknown): Reply | undefined => {
-    if (!url.startsWith("/api/v1/runner")) return undefined;
+    if (!url.startsWith("/api/v1/orgs/default/runner")) return undefined;
     calls.push({ method, url, body });
-    if (method === "GET" && url === "/api/v1/runners") return json(200, { runners });
-    const fs = /^\/api\/v1\/runners\/([^/]+)\/fs\?rootId=([^&]*)&relPath=(.*)$/.exec(url);
+    if (method === "GET" && url === "/api/v1/orgs/default/runners") return json(200, { runners });
+    const fs = /^\/api\/v1\/orgs\/default\/runners\/([^/]+)\/fs\?rootId=([^&]*)&relPath=(.*)$/.exec(url);
     if (method === "GET" && fs) {
       const [, id = "", root = "", rel = ""] = fs;
       return (opts.fs ?? (() => json(200, { entries: [], truncated: false } satisfies RunnerFsListing)))(
@@ -113,7 +113,7 @@ export function runnersRoutes(
         decodeURIComponent(rel),
       );
     }
-    const list = /^\/api\/v1\/runners\/([^/]+)\/projects$/.exec(url);
+    const list = /^\/api\/v1\/orgs\/default\/runners\/([^/]+)\/projects$/.exec(url);
     if (list && method === "GET")
       return json(200, { projects: projects.filter((p) => p.runnerId === list[1]) });
     if (list && method === "POST") {
@@ -133,20 +133,20 @@ export function runnersRoutes(
       return json(201, { project });
     }
     // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 지운 프로젝트는 목록 응답에서 빠진다
-    const hideAll = /^\/api\/v1\/runners\/([^/]+)\/projects\/hide-inactive$/.exec(url);
+    const hideAll = /^\/api\/v1\/orgs\/default\/runners\/([^/]+)\/projects\/hide-inactive$/.exec(url);
     if (hideAll && method === "POST") {
       const gone = projects.filter((p) => p.runnerId === hideAll[1] && p.archivedAt !== null);
       for (const p of gone) projects.splice(projects.indexOf(p), 1);
       return json(200, { hidden: gone.length });
     }
-    const hideOne = /^\/api\/v1\/runner-projects\/([^/]+)\/hide$/.exec(url);
+    const hideOne = /^\/api\/v1\/orgs\/default\/runner-projects\/([^/]+)\/hide$/.exec(url);
     if (hideOne && method === "POST") {
       const i = projects.findIndex((p) => p.id === hideOne[1]);
       if (i < 0) return json(404, { code: "NOT_FOUND", message: "project not found" });
       projects.splice(i, 1);
       return json(200, { ok: true });
     }
-    const one = /^\/api\/v1\/runner-projects\/([^/]+)(?:\/(archive|check|move))?$/.exec(url);
+    const one = /^\/api\/v1\/orgs\/default\/runner-projects\/([^/]+)(?:\/(archive|check|move))?$/.exec(url);
     if (one) {
       const [, id = "", action] = one;
       const i = projects.findIndex((p) => p.id === id);

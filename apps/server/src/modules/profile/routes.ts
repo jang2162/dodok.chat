@@ -25,7 +25,7 @@ export function registerProfileRoutes(fastify: FastifyInstance, ctx: ProfileRout
   const now = ctx.now ?? (() => new Date());
 
   fastify.put(
-    "/api/v1/me/status",
+    "/api/v1/orgs/:orgSlug/profile/status",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const body = parseBody(UpdateMyStatusBody, request.body);

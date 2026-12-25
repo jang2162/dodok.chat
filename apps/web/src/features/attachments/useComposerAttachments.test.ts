@@ -43,7 +43,7 @@ it("add([png, 큰 pdf]) — 둘 다 칩, 큰 pdf 는 곧바로 오류(올리지 
   act(() => result.current.add([pngFile("a.png"), bigPdf()]));
 
   expect(FakeXhr.all).toHaveLength(1);
-  expect(xhrAt(0).url).toBe(`/api/v1/attachments?channelId=${CH}`);
+  expect(xhrAt(0).url).toBe(`/api/v1/orgs/default/attachments?channelId=${CH}`);
   expect(result.current.items.map((i) => [i.name, i.status, i.error, i.previewUrl])).toEqual([
     ["a.png", "uploading", undefined, "blob:1"],
     ["big.pdf", "error", TOO_BIG_FILE, undefined],
@@ -172,7 +172,7 @@ it("채널이 바뀌면 모두 끊고 놓고 비운다 — 새 채널로 올린�
   expect(result.current.items).toEqual([]);
 
   act(() => result.current.add([pngFile("b.png")]));
-  expect(xhrAt(1).url).toBe(`/api/v1/attachments?channelId=${CH2}`);
+  expect(xhrAt(1).url).toBe(`/api/v1/orgs/default/attachments?channelId=${CH2}`);
 });
 
 it("[t5-review M2] 같은 채널의 다른 세션으로 옮기면 모두 끊고 놓고 비운다 — 세션 A 에 올린 이미지가 세션 B 로 나가지 않게", async () => {

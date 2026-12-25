@@ -356,7 +356,7 @@ server {
   ```
   `log_credentials` 는 켜지 않는다 — 켜면 오류 로그에 `Authorization` 머리(개인 토큰 `dpt_`·브리지 토큰)가 원문으로 남는다.
 - **nginx** — `/hooks/` 의 `access_log off`(위 조각). 쿼리의 `dpt_` 는 경로로 고를 수 없으니 `/mcp` 접근 로그도 끄거나 `$uri`(쿼리 없음)만 싣는 `log_format` 을 쓴다. 초대·재설정 링크는 웹 페이지 경로라 `location /join/ { access_log off; … }`·`location /reset/ { access_log off; … }` 로 끈다(`…` 는 `location /` 와 같은 `proxy_pass`·머리 설정).
-- **러너 둘러보기의 `relPath`** — 「연결」 탭 러너 상세의 「프로젝트 추가」 둘러보기(`GET /api/v1/runners/:id/fs?rootId=…&relPath=…`)의 `relPath` 는 러너 머신의 디렉터리 구조다. 서버 로그는 그 값을 `…` 로 가리지만 **프록시 접근 로그에는 원문이 남는다.** 그 경로(`/api/v1/runners/`)의 접근 로그를 끄거나(nginx `location /api/v1/runners/ { access_log off; … }`) Caddy 필터에 `relPath` 쿼리를 더한다 — 서버는 쿼리 키를 퍼센트 디코드해서 보므로(`rel%50ath=` 도 같은 키) 문자열 필터는 그런 요청을 놓친다. 끄는 쪽이 확실하다.
+- **러너 둘러보기의 `relPath`** — 「연결」 탭 러너 상세의 「프로젝트 추가」 둘러보기(`GET /api/v1/orgs/default/runners/:id/fs?rootId=…&relPath=…`, 0.2.0 전의 주소는 `/api/v1/runners/…`)의 `relPath` 는 러너 머신의 디렉터리 구조다. 서버 로그는 그 값을 `…` 로 가리지만 **프록시 접근 로그에는 원문이 남는다.** 두 경로(`/api/v1/orgs/default/runners/` 와 `/api/v1/runners/`)의 접근 로그를 모두 끄거나(nginx `location ~ ^/api/v1/(orgs/[^/]+/)?runners/ { access_log off; … }`) Caddy 필터에 `relPath` 쿼리를 더한다 — 서버는 쿼리 키를 퍼센트 디코드해서 보므로(`rel%50ath=` 도 같은 키) 문자열 필터는 그런 요청을 놓친다. 끄는 쪽이 확실하다.
 - 확인은 개수만 세는 꼴로: 프록시 로그에서 `grep -c 'whk_[A-Za-z0-9_-]\{7,\}'`·`grep -c 'dpt_[A-Za-z0-9_-]\{7,\}'` 가 0 이어야 한다(가린 줄은 접두 뒤 6자 + `…`). 초대·재설정은 `grep -cE 'd(it|rt)_[A-Za-z0-9_-]{5,}'` 가 0(접두 뒤 4자 + `…`).
 
 ### 프록시 뒤 확인
@@ -769,7 +769,7 @@ docker compose logs app | grep '"event":"ops.'
 | `POST /hooks/<토큰>`(자동화 웹훅 — 로그인 없음) | `webhookPerMin`(토큰마다 분당, 재발급한 토큰은 새 버킷) | 429 |
 | `POST /hooks/<토큰>` 의 모르는 토큰 | `bridgeFail` 과 같은 숫자의 **웹훅 전용** 카운터(브리지·러너와 나누지 않는다) | 막힌 주소에서 모르는·꺼진 토큰은 429, 사건 「브리지 인증이 반복 실패해 주소를 차단함」(detail `path: webhook`). **켜진 자동화의 토큰은 막힌 주소에서도 통과한다** — GitHub 처럼 여러 고객이 발신 주소를 나눠 쓰는 서비스에서 남의 틀린 토큰이 내 웹훅을 막지 않게 |
 | `POST /api/v1/invites`·`POST /api/v1/members/:userId/reset-link`(링크 발급) | `inviteIssuePerMin`(사용자당 분당, 둘이 한 버킷) | 429 |
-| 로그인 뒤 REST `/api/v1/*` | `restPerMin`(사용자당 분당) | 429 `{"code":"RATE_LIMITED"}` |
+| 로그인 뒤 REST `/api/v1/*` | `restPerMin`(사용자당 분당) | 429 `rate_limited`(옛 주소는 `{"code":"RATE_LIMITED"}`) |
 | 첨부 업로드 `POST /api/v1/attachments` | `uploadPerMin`(사용자당 분당, REST 상한 위에 한 번 더) | 429 `RATE_LIMITED` |
 | wire `message.send`·`component.interact`·`run.abort` | `wire.heavy`(소켓마다 토큰 버킷 — 분당·연속) | ack `RATE_LIMITED` — 작성기는 「메시지를 너무 많이 보냈습니다. 잠시 뒤 다시 시도하세요.」, 「다시 보내기」는 같은 메시지라 런이 두 번 뜨지 않는다 |
 | wire `run.events.replay` | `wire.replay` | ack `RATE_LIMITED` |
@@ -952,7 +952,7 @@ docker compose ps                               # app (healthy)
 
 **0.2.0 으로 올리기 전에 `.env`(Komodo 면 Stack 의 Environment)에서 아래 이름을 바꾼다.** 옛 이름은 받지 않는다. 값이 남아 있으면 서버가 바꿀 이름을 모두 말하고, DB 와 파일을 열기 전에 멈춘다. 빈 줄(`APNS_KEY_ID=`)은 그대로 두어도 된다.
 
-대부분의 서버는 `APP_ORIGIN`, `BETTER_AUTH_SECRET`, `VAPID_SUBJECT` 셋이면 된다. 덮어쓰기 파일, 프록시, 포트, 러너와 플러그인의 설정은 고칠 것이 없다. 단, 덮어쓰기 파일의 `environment` 에 옛 이름을 적어 두었으면 그것도 바꾼다.
+대부분의 서버는 `APP_ORIGIN`, `BETTER_AUTH_SECRET`, `VAPID_SUBJECT` 셋이면 된다. 덮어쓰기 파일, 프록시, 포트, 러너와 플러그인의 설정은 고칠 것이 없다. 단, **프록시에서 `/api/v1/runners/` 의 접근 로그를 꺼 두었으면** 새 주소 `/api/v1/orgs/default/runners/` 도 끈다(「프록시 접근 로그」의 `relPath`). 그대로 두어도 서버는 뜨지만 러너 머신의 폴더 경로가 프록시 로그에 남는다. 덮어쓰기 파일의 `environment` 에 옛 이름을 적어 두었으면 그것도 바꾼다.
 
 | 옛 이름 | 새 이름 | 값 |
 | --- | --- | --- |

@@ -89,7 +89,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
 
   /** 그 사람이 볼 수 있는 러너만 — member 는 자기 것, admin 이상은 모두(연결 탭 통합 스펙 5.3) */
   fastify.get(
-    "/api/v1/setup/runner-tokens",
+    "/api/v1/orgs/:orgSlug/setup/runner-tokens",
     session,
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
@@ -125,7 +125,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
   );
 
   fastify.post(
-    "/api/v1/setup/runner-tokens",
+    "/api/v1/orgs/:orgSlug/setup/runner-tokens",
     session,
     inSection(ctx.db, async (request, reply) => {
       authorizeConnectionCreate(sessionUser(request).role);
@@ -149,7 +149,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
   );
 
   fastify.delete(
-    "/api/v1/setup/runner-tokens/:id",
+    "/api/v1/orgs/:orgSlug/setup/runner-tokens/:id",
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(TokenParams, request.params);
@@ -170,7 +170,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기할 수 있는 사람(그 러너의 주인·admin 이상). 폐기한 러너만(아니면 409) */
   fastify.post(
-    "/api/v1/setup/runner-tokens/:id/hide",
+    "/api/v1/orgs/:orgSlug/setup/runner-tokens/:id/hide",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(TokenParams, request.params);
@@ -183,7 +183,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
 
   /** 폐기한 러너 모두 지우기 — admin 이상은 모두, member 는 자기 것만 */
   fastify.post(
-    "/api/v1/setup/runner-tokens/hide-inactive",
+    "/api/v1/orgs/:orgSlug/setup/runner-tokens/hide-inactive",
     session,
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
@@ -203,7 +203,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
    * 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다). 프로젝트·에이전트는 그 러너에 남는다 — 머신에 새 토큰을 넣고 다시 띄우면 이어진다
    */
   fastify.post(
-    "/api/v1/setup/runner-tokens/:id/reissue",
+    "/api/v1/orgs/:orgSlug/setup/runner-tokens/:id/reissue",
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(TokenParams, request.params);

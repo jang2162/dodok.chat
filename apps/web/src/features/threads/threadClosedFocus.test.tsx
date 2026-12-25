@@ -41,10 +41,10 @@ beforeEach(() => {
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
-      if (url === `/api/v1/channels/${CH}`) return json(200, { channel: channelOf(CH) });
-      if (url.startsWith(`/api/v1/channels/${CH}/conversations`))
+      if (url === `/api/v1/orgs/default/channels/${CH}`) return json(200, { channel: channelOf(CH) });
+      if (url.startsWith(`/api/v1/orgs/default/channels/${CH}/conversations`))
         return json(200, { conversations: [conv()] });
-      if (url === `/api/v1/conversations/${A}`) return json(200, { conversation: conv() });
+      if (url === `/api/v1/orgs/default/conversations/${A}`) return json(200, { conversation: conv() });
       return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
     }),
   );

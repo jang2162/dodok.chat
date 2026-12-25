@@ -66,17 +66,18 @@ function stubServer(opts: { invited?: Record<string, InvitedAgent[]>; closed?: b
     const url = String(input);
     const method = init?.method ?? "GET";
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/channels") return json(200, { channels: [A] });
-    if (url === "/api/v1/agents") return json(200, { agents: [DEV, GUEST, SPARE, GONE] });
-    if (url === "/api/v1/channels/a/members")
+    if (url === "/api/v1/orgs/default/channels") return json(200, { channels: [A] });
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV, GUEST, SPARE, GONE] });
+    if (url === "/api/v1/orgs/default/channels/a/members")
       return json(200, { members: [memberOf("user", "u"), memberOf("agent", DEV.id)] });
-    if (url.startsWith("/api/v1/channels/a/conversations")) return json(200, { conversations: sessions });
-    const one = /^\/api\/v1\/conversations\/([^/]+)$/.exec(url);
+    if (url.startsWith("/api/v1/orgs/default/channels/a/conversations"))
+      return json(200, { conversations: sessions });
+    const one = /^\/api\/v1\/orgs\/default\/conversations\/([^/]+)$/.exec(url);
     if (one?.[1]) {
       const found = sessions.find((s) => s.id === one[1]);
       return found ? json(200, { conversation: found }) : json(404, { code: "NOT_FOUND", message: "x" });
     }
-    const list = /^\/api\/v1\/conversations\/([^/]+)\/agents(?:\/([^/]+))?$/.exec(url);
+    const list = /^\/api\/v1\/orgs\/default\/conversations\/([^/]+)\/agents(?:\/([^/]+))?$/.exec(url);
     if (list?.[1]) {
       const id = list[1];
       if (method === "POST") {
@@ -87,7 +88,7 @@ function stubServer(opts: { invited?: Record<string, InvitedAgent[]>; closed?: b
       }
       return json(200, { invited: invited[id] ?? [] });
     }
-    if (url === "/api/v1/channels/a") return json(200, { channel: A });
+    if (url === "/api/v1/orgs/default/channels/a") return json(200, { channel: A });
     return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
   });
   vi.stubGlobal("fetch", fetch);
@@ -148,7 +149,7 @@ describe("세션 머리 — 초대한 에이전트", () => {
     expect(
       fetch.mock.calls.some(
         ([url, init]) =>
-          String(url) === `/api/v1/conversations/${SESSION}/agents` &&
+          String(url) === `/api/v1/orgs/default/conversations/${SESSION}/agents` &&
           init?.method === "POST" &&
           String(init.body) === JSON.stringify({ agentId: GUEST.id }),
       ),
@@ -170,7 +171,8 @@ describe("세션 머리 — 초대한 에이전트", () => {
     expect(
       fetch.mock.calls.some(
         ([url, init]) =>
-          String(url) === `/api/v1/conversations/${SESSION}/agents/${GUEST.id}` && init?.method === "DELETE",
+          String(url) === `/api/v1/orgs/default/conversations/${SESSION}/agents/${GUEST.id}` &&
+          init?.method === "DELETE",
       ),
     ).toBe(true);
   });
@@ -185,7 +187,9 @@ describe("세션 머리 — 초대한 에이전트", () => {
     // 초대 목록을 받은 뒤 메뉴를 연다
     await waitFor(() =>
       expect(
-        fetch.mock.calls.some(([url]) => String(url) === `/api/v1/conversations/${SESSION}/agents`),
+        fetch.mock.calls.some(
+          ([url]) => String(url) === `/api/v1/orgs/default/conversations/${SESSION}/agents`,
+        ),
       ).toBe(true),
     );
     expect(within(head).queryByRole("list", { name: "초대한 에이전트" })).toBeNull();
@@ -198,7 +202,7 @@ describe("세션 머리 — 초대한 에이전트", () => {
       expect(
         fetch.mock.calls.some(
           ([url, init]) =>
-            String(url) === `/api/v1/conversations/${SESSION}/agents/${GUEST.id}` &&
+            String(url) === `/api/v1/orgs/default/conversations/${SESSION}/agents/${GUEST.id}` &&
             init?.method === "DELETE",
         ),
       ).toBe(true),

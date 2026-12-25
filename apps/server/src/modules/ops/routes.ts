@@ -39,13 +39,13 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
   const now = ctx.now ?? (() => new Date());
 
   fastify.get(
-    "/api/v1/ops/status",
+    "/api/v1/orgs/:orgSlug/ops/status",
     { preHandler: requirePolicy(ctx, authorizeOpsRead) },
     inSection(ctx.db, async () => buildOpsStatus(ctx)),
   );
 
   fastify.get(
-    "/api/v1/ops/runs",
+    "/api/v1/orgs/:orgSlug/ops/runs",
     admin,
     inSection(ctx.db, async (request) => {
       const { days } = parseQuery(RunsQuery, request.query);
@@ -61,7 +61,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
   );
 
   fastify.get(
-    "/api/v1/ops/events",
+    "/api/v1/orgs/:orgSlug/ops/events",
     admin,
     inSection(ctx.db, async (request) => {
       const { cursor, severity } = parseQuery(EventsQuery, request.query);
@@ -75,7 +75,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
 
   // 본문 없음 — 지금까지의 사건을 모두 확인 처리한다
   fastify.post(
-    "/api/v1/ops/events/ack",
+    "/api/v1/orgs/:orgSlug/ops/events/ack",
     admin,
     inSection(ctx.db, async () =>
       parseStored(OpsAckResult, { acked: await ctx.ops.ack() }, "ops ack result"),
@@ -86,7 +86,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
   // 멈추고 warn, 나머지 예약과 설정은 저장한다(rescheduleAll). DB 쓰기가 던지면 설정도 그대로.
   // 그대로면 다시 세지 않는다: 기한이 지나 틱을 기다리는 회차가 지금 뒤의 다음 회차로 밀려 조용히 빠진다
   fastify.patch(
-    "/api/v1/ops/settings",
+    "/api/v1/orgs/:orgSlug/ops/settings",
     admin,
     inSection(ctx.db, async (request) => {
       const patch = parseBody(OpsSettingsPatch, request.body);

@@ -434,7 +434,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     await pick("reviewer", "모델", "opus");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(patches().map((c) => [c.url, c.body])).toEqual([
-      [`/api/v1/conversations/${CONV}/agent-settings/${REVIEWER.id}`, { model: "opus" }],
+      [`/api/v1/orgs/default/conversations/${CONV}/agent-settings/${REVIEWER.id}`, { model: "opus" }],
     ]);
     await waitFor(() => expect(chip("reviewer", "모델")).toHaveTextContent("모델 opus"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -651,7 +651,7 @@ describe("모델 칩 [작성기 칩 스펙 C3·C4·C9]", () => {
     expect(patches()).toEqual([
       {
         method: "PATCH",
-        url: `/api/v1/conversations/${CONV}/agent-settings/${CODER.id}`,
+        url: `/api/v1/orgs/default/conversations/${CONV}/agent-settings/${CODER.id}`,
         body: { model: "opus" },
       },
     ]);
@@ -938,7 +938,7 @@ describe("새 세션 창 [S11]", () => {
       ).toEqual(["dontAsk", "default", "acceptEdits", "auto", "bypassPermissions"]),
     );
     expect(menu).toHaveTextContent(ABOVE_CEILING("plan"));
-    expect(calls.map((c) => c.url)).toContain(`/api/v1/channels/${CH}/agent-ceilings`);
+    expect(calls.map((c) => c.url)).toContain(`/api/v1/orgs/default/channels/${CH}/agent-ceilings`);
   });
 
   it("보내지 않고 떠났다 돌아오면 시작값 — 바꾼 값은 버린다", async () => {
@@ -965,7 +965,7 @@ describe("스레드 작성기 [S9 · Review Focus 5]", () => {
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("opus"));
     expect(within(lineOf("coder")).getByRole("button", { name: "컨텍스트 —" })).toBeInTheDocument();
     expect(calls.map((c) => c.url)).toContain(
-      `/api/v1/conversations/${CONV}/agent-settings?threadRootId=${ROOT}`,
+      `/api/v1/orgs/default/conversations/${CONV}/agent-settings?threadRootId=${ROOT}`,
     );
   });
 });

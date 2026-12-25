@@ -22,6 +22,7 @@ export * from "./plugin-npm";
 export * from "./gateways";
 export * from "./connections";
 export * from "./ops";
+export * from "./orgs";
 export * from "./search";
 export * from "./reads";
 export * from "./reactions";

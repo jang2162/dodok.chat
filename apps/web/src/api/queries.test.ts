@@ -59,13 +59,13 @@ describe("qk 무효화용 앞머리", () => {
 
 describe("사람·에이전트·서브세션 목록 — 글 줄이 설 때마다 다시 받지 않는다", () => {
   const LISTS = [
-    { name: "people", useList: usePeople, key: qk.people, path: "/api/v1/people" },
-    { name: "agents", useList: useAgents, key: qk.agents, path: "/api/v1/agents" },
+    { name: "people", useList: usePeople, key: qk.people, path: "/api/v1/orgs/default/people" },
+    { name: "agents", useList: useAgents, key: qk.agents, path: "/api/v1/orgs/default/agents" },
     {
       name: "subsessions",
       useList: () => useSubsessions("ch", "parent"),
       key: subsessionKeys.of("ch", "parent"),
-      path: "/api/v1/channels/ch/conversations?status=all&parentId=parent",
+      path: "/api/v1/orgs/default/channels/ch/conversations?status=all&parentId=parent",
     },
   ] as const;
   const fetchMock = vi.fn<typeof fetch>();

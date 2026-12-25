@@ -69,7 +69,11 @@ describe("createWireSocket", () => {
     const socket = createWireSocket();
     expect(socket.connected).toBe(false);
     expect(socket.active).toBe(false);
-    expect(socket.auth).toEqual({ protocol: WIRE_PROTOCOL, features: [...WIRE_CLIENT_FEATURES] });
+    expect(socket.auth).toEqual({
+      protocol: WIRE_PROTOCOL,
+      org: "default",
+      features: [...WIRE_CLIENT_FEATURES],
+    });
     // 이 값이 없으면 서버가 서브에이전트 안의 활동을 보내지 않는다
     expect(socket.auth).toMatchObject({ features: ["subagentAttribution"] });
     expect(socket.auth).not.toHaveProperty("token");

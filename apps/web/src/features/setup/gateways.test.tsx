@@ -153,7 +153,7 @@ describe("수정", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const patch = server.calls.find((c) => c.method === "PATCH");
-    expect(patch?.url).toBe(`/api/v1/gateways/${gatewayId(2)}`);
+    expect(patch?.url).toBe(`/api/v1/orgs/default/gateways/${gatewayId(2)}`);
     // 이름만 — 주소·토큰을 싣지 않아 어댑터가 다시 붙지 않는다(Review Focus 1)
     expect(patch?.body).toEqual({ name: "본가" });
   });
@@ -164,7 +164,9 @@ describe("수정", () => {
     const dialog = await openEdit("집");
     await userEvent.type(within(dialog).getByLabelText("토큰"), " new-secret ");
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(server.count("PATCH", `/api/v1/gateways/${gatewayId(2)}`)).toBe(1));
+    await waitFor(() =>
+      expect(server.count("PATCH", `/api/v1/orgs/default/gateways/${gatewayId(2)}`)).toBe(1),
+    );
     expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({ token: "new-secret" });
   });
 
@@ -213,8 +215,8 @@ describe("끄기·켜기", () => {
     await userEvent.click(within(homeMenu).getByRole("menuitem", { name: "켜기" }));
     await waitFor(() => expect(server.calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
     expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([
-      { method: "PATCH", url: `/api/v1/gateways/${GATEWAY_ID}`, body: { enabled: false } },
-      { method: "PATCH", url: `/api/v1/gateways/${gatewayId(2)}`, body: { enabled: true } },
+      { method: "PATCH", url: `/api/v1/orgs/default/gateways/${GATEWAY_ID}`, body: { enabled: false } },
+      { method: "PATCH", url: `/api/v1/orgs/default/gateways/${gatewayId(2)}`, body: { enabled: true } },
     ]);
   });
 });
@@ -230,7 +232,7 @@ describe("지워진 Gateway·서버 실패 문구(태스크 6 리뷰 Minor 2)", 
     await chooseMenu(await detail(), "집", "끄기");
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("이미 삭제된 Gateway입니다"));
     expect(toastError).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBe(2));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBe(2));
   });
 
   it("그 밖의 서버 실패도 서버 문구 대신 고정 문구", async () => {
@@ -332,7 +334,7 @@ describe("삭제", () => {
     });
     await waitFor(() => expect(screen.queryByTestId("gateway-detail")).not.toBeInTheDocument());
     expect(router.state.location.pathname).toBe("/settings/connection");
-    expect(server.count("DELETE", `/api/v1/gateways/${gatewayId(2)}`)).toBe(1);
+    expect(server.count("DELETE", `/api/v1/orgs/default/gateways/${gatewayId(2)}`)).toBe(1);
   });
 
   it("그새 다른 곳에서 지워졌으면(404) 서버 문구 대신 「이미 삭제된 Gateway입니다」 — 상세를 걷는다", async () => {
@@ -398,15 +400,17 @@ describe("삭제", () => {
     const { confirm } = await openDelete();
     const del = within(confirm).getByRole("button", { name: "삭제" });
     await waitFor(() => expect(del).toBeEnabled());
-    const agentsBefore = server.count("GET", "/api/v1/agents");
+    const agentsBefore = server.count("GET", "/api/v1/orgs/default/agents");
     const tokensBefore = server.count("GET", tokensPath(gatewayId(2)));
     await userEvent.click(del);
-    await waitFor(() => expect(server.count("DELETE", `/api/v1/gateways/${gatewayId(2)}`)).toBe(1));
+    await waitFor(() =>
+      expect(server.count("DELETE", `/api/v1/orgs/default/gateways/${gatewayId(2)}`)).toBe(1),
+    );
     await waitFor(() => expect(screen.getByRole("link", { name: "연결 추가" })).toHaveFocus());
     expect(screen.getByTestId("connection-tree")).toHaveTextContent("‘집’ Gateway를 삭제했습니다");
     expect(screen.queryByTestId("gateway-detail")).not.toBeInTheDocument();
-    expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThanOrEqual(2);
-    expect(server.count("GET", "/api/v1/agents")).toBeGreaterThan(agentsBefore);
+    expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBeGreaterThanOrEqual(2);
+    expect(server.count("GET", "/api/v1/orgs/default/agents")).toBeGreaterThan(agentsBefore);
     // 지운 Gateway 의 토큰 목록을 다시 부르면 404 가 전역 토스트(서버 문구)로 뜬다
     expect(server.count("GET", tokensPath(gatewayId(2)))).toBe(tokensBefore);
   });

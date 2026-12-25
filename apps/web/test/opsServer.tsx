@@ -114,22 +114,23 @@ export function stubOpsServer(
     calls.push({ method, url, body });
     const me = opts.me ?? OWNER;
     if (url === "/api/v1/auth/me") return json(200, me);
-    if (opts.adapter && method === "GET" && url === "/api/v1/adapter/status") return json(200, opts.adapter);
-    if (opts.agents && method === "GET" && url === "/api/v1/agents")
+    if (opts.adapter && method === "GET" && url === "/api/v1/orgs/default/adapter/status")
+      return json(200, opts.adapter);
+    if (opts.agents && method === "GET" && url === "/api/v1/orgs/default/agents")
       return json(200, { agents: opts.agents });
-    if (opts.channels && method === "GET" && url === "/api/v1/channels")
+    if (opts.channels && method === "GET" && url === "/api/v1/orgs/default/channels")
       return json(200, { channels: opts.channels });
-    if (url.startsWith("/api/v1/ops/")) {
+    if (url.startsWith("/api/v1/orgs/default/ops/")) {
       // 운영은 admin 이상(팀 스펙 2장)
       if (!roleAtLeast((me as { role?: string }).role, "admin"))
         return json(403, { code: "FORBIDDEN", message: "admin only" });
-      if (method === "GET" && url === "/api/v1/ops/status") return json(200, status);
-      const runs = /^\/api\/v1\/ops\/runs\?days=(\d+)$/.exec(url);
+      if (method === "GET" && url === "/api/v1/orgs/default/ops/status") return json(200, status);
+      const runs = /^\/api\/v1\/orgs\/default\/ops\/runs\?days=(\d+)$/.exec(url);
       if (method === "GET" && runs) {
         const days = Number(runs[1]) as 1 | 7;
         return json(200, opts.runs ? opts.runs(days) : runsOf({ days }));
       }
-      if (method === "GET" && url.startsWith("/api/v1/ops/events")) {
+      if (method === "GET" && url.startsWith("/api/v1/orgs/default/ops/events")) {
         if (opts.rawEvents) return json(200, { events: opts.rawEvents });
         const q = new URL(url, "http://x").searchParams;
         const at = Number(q.get("cursor") ?? 0);
@@ -138,12 +139,12 @@ export function stubOpsServer(
         const next = at + 1 < pages.length ? { nextCursor: String(at + 1) } : {};
         return json(200, OpsEventsPage.parse({ events, ...next }));
       }
-      if (method === "POST" && url === "/api/v1/ops/events/ack") {
+      if (method === "POST" && url === "/api/v1/orgs/default/ops/events/ack") {
         if (opts.ack) return opts.ack();
         status = { ...status, unacked: { warn: 0, error: 0 } };
         return json(200, { acked: 3 });
       }
-      if (method === "PATCH" && url === "/api/v1/ops/settings") {
+      if (method === "PATCH" && url === "/api/v1/orgs/default/ops/settings") {
         if (opts.patch) return opts.patch(body);
         // 서버 실물: 준 키만 바꾸고 바꾼 뒤의 설정 전체(OpsSettings)를 돌려준다
         const patch = body as { dailyRunLimit?: number | null; timeZone?: string };
@@ -158,7 +159,7 @@ export function stubOpsServer(
   vi.stubGlobal("fetch", fetch);
   return {
     calls,
-    opsCalls: () => calls.filter((c) => c.url.startsWith("/api/v1/ops")),
+    opsCalls: () => calls.filter((c) => c.url.startsWith("/api/v1/orgs/default/ops")),
     /** 서버 쪽 상태를 바꾼다 — 다음 GET ops/status 부터 이 값 */
     setStatus: (next: OpsStatus) => {
       status = next;

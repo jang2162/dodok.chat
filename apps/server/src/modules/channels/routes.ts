@@ -104,7 +104,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     policy(sessionUser(request).role);
 
   fastify.get(
-    "/api/v1/channels",
+    "/api/v1/orgs/:orgSlug/channels",
     read,
     inSection(ctx.db, async (request) => {
       const { archived } = parseQuery(ListQuery, request.query);
@@ -117,7 +117,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   fastify.post(
-    "/api/v1/channels",
+    "/api/v1/orgs/:orgSlug/channels",
     authed,
     inSection(ctx.db, async (request, reply) => {
       const user = sessionUser(request);
@@ -129,7 +129,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   fastify.get(
-    "/api/v1/channels/:id",
+    "/api/v1/orgs/:orgSlug/channels/:id",
     read,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -142,7 +142,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
    * 409 DM_READ_ONLY. 일반 채널도 DM 도 아니면(direct 포함) 바꿀 것이 없다 — VALIDATION(사람 간 DM 스펙 4.3)
    */
   fastify.patch(
-    "/api/v1/channels/:id",
+    "/api/v1/orgs/:orgSlug/channels/:id",
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -157,7 +157,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   fastify.get(
-    "/api/v1/channels/:id/members",
+    "/api/v1/orgs/:orgSlug/channels/:id/members",
     read,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -167,7 +167,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   fastify.post(
-    "/api/v1/channels/:id/members",
+    "/api/v1/orgs/:orgSlug/channels/:id/members",
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -180,7 +180,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   fastify.patch(
-    "/api/v1/channels/:id/members/:memberId",
+    "/api/v1/orgs/:orgSlug/channels/:id/members/:memberId",
     authed,
     inSection(ctx.db, async (request) => {
       const { id, memberId } = parseParams(MemberParams, request.params);
@@ -192,7 +192,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   fastify.delete(
-    "/api/v1/channels/:id/members/:memberId",
+    "/api/v1/orgs/:orgSlug/channels/:id/members/:memberId",
     authed,
     inSection(ctx.db, async (request) => {
       const { id, memberId } = parseParams(MemberParams, request.params);
@@ -205,7 +205,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
 
   /** 보관(admin) — 이미 보관했으면 200 그대로 */
   fastify.post(
-    "/api/v1/channels/:id/archive",
+    "/api/v1/orgs/:orgSlug/channels/:id/archive",
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -217,7 +217,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
 
   /** 보관 해제(admin) — 살아 있으면 200 그대로 */
   fastify.post(
-    "/api/v1/channels/:id/unarchive",
+    "/api/v1/orgs/:orgSlug/channels/:id/unarchive",
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -232,7 +232,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
    * 없는 채널이 된다 — 링크·검색·파일함·보관 해제도 404
    */
   fastify.post(
-    "/api/v1/channels/:id/hide",
+    "/api/v1/orgs/:orgSlug/channels/:id/hide",
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
@@ -247,7 +247,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
 
   /** 보관한 채널 모두 지우기 — 그 순간 보관한 일반 채널만 */
   fastify.post(
-    "/api/v1/channels/hide-inactive",
+    "/api/v1/orgs/:orgSlug/channels/hide-inactive",
     authed,
     inSection(ctx.db, async (request) => {
       authorizeRole(request, authorizeChannelUnarchive);
@@ -266,7 +266,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     ["delete", false],
   ] as const) {
     fastify[method](
-      "/api/v1/channels/:id/session-managers/:userId",
+      "/api/v1/orgs/:orgSlug/channels/:id/session-managers/:userId",
       authed,
       inSection(ctx.db, async (request) => {
         const { id, userId } = parseParams(ManagerParams, request.params);

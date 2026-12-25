@@ -17,7 +17,7 @@ vi.mock("@/ui/toast", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: 
 const OTHER = uid(12);
 const CH3 = uid(3);
 const ROOT = uid(31);
-const UNREAD_URL = "/api/v1/me/unread";
+const UNREAD_URL = "/api/v1/orgs/default/unread";
 const ARCHIVED_AT = "2027-01-15T08:00:00.000Z";
 
 /** 채널마다 세션 하나(따로 주지 않으면) — 현황은 세션 단위다. CH 의 둘째 세션 B 는 세션을 가르는 사례가 쓴다 */

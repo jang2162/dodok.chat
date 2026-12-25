@@ -111,7 +111,7 @@ export function registerRunnerSettingsRoutes(
   };
 
   fastify.get(
-    "/api/v1/runners/:id/settings",
+    "/api/v1/orgs/:orgSlug/runners/:id/settings",
     session,
     inSection(ctx.db, async (request): Promise<RunnerSettingsView> => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -121,7 +121,7 @@ export function registerRunnerSettingsRoutes(
   );
 
   fastify.put(
-    "/api/v1/runners/:id/settings",
+    "/api/v1/orgs/:orgSlug/runners/:id/settings",
     session,
     inSection(ctx.db, async (request): Promise<RunnerSettingsView> => {
       const { id } = parseParams(RunnerParams, request.params);
@@ -146,7 +146,7 @@ export function registerRunnerSettingsRoutes(
    * { ok: null }(「확인 못 함」 — 일단 저장하면 다시 붙은 뒤 러너가 판정한다). 답이 늦으면 504 TIMEOUT
    */
   fastify.post(
-    "/api/v1/runners/:id/path-check",
+    "/api/v1/orgs/:orgSlug/runners/:id/path-check",
     { preHandler: [session.preHandler, pathCheckLimit] },
     inSection(ctx.db, async (request): Promise<RunnerPathCheckResult | { ok: null }> => {
       const { id } = parseParams(RunnerParams, request.params);

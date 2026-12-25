@@ -77,7 +77,7 @@ describe("채널 주소 — 세션으로 넘긴다(채널 세션 스펙 「웹�
           lists.push(url);
           return json(200, { conversations: sessions.map((c) => conversationOf("abc", c)) });
         }
-        if (url.startsWith("/api/v1/attachments")) return json(200, { items: [] });
+        if (url.startsWith("/api/v1/orgs/default/attachments")) return json(200, { items: [] });
         return shellGet(input, init) ?? json(200, ME);
       }),
     );
@@ -88,7 +88,7 @@ describe("채널 주소 — 세션으로 넘긴다(채널 세션 스펙 「웹�
     const lists = serve([{ id: SESSION }, { id: "abc" }]);
     const router = renderAt("/c/abc");
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/abc/s/${SESSION}`));
-    expect(lists).toEqual(["/api/v1/channels/abc/conversations?status=open"]);
+    expect(lists).toEqual(["/api/v1/orgs/default/channels/abc/conversations?status=open"]);
     expect(router.history.length).toBe(1);
   });
 
@@ -159,7 +159,7 @@ describe("채널 주소 — 세션으로 넘긴다(채널 세션 스펙 「웹�
     serve([{ id: SESSION }]);
     const base = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (input, init) =>
-      String(input) === `/api/v1/messages/${MID}`
+      String(input) === `/api/v1/orgs/default/messages/${MID}`
         ? json(200, { message: reply, channelKind: "channel", channelName: "abc", conversationTitle: "t" })
         : base(input, init),
     );

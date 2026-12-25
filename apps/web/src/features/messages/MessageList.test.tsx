@@ -370,7 +370,7 @@ describe("MessageList", () => {
     await waitFor(() => expect(qc.getQueryData<Timeline>(qk.timeline(CH, CH))?.items).toHaveLength(80));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-      `/api/v1/conversations/${CH}/messages?limit=50&beforeSeq=51`,
+      `/api/v1/orgs/default/conversations/${CH}/messages?limit=50&beforeSeq=51`,
     );
     expect(qc.getQueryData<Timeline>(qk.timeline(CH, CH))?.hasOlder).toBe(false);
     // 붙은 행: 메시지 50 + 맨 위 날짜 구분선 1 — 그만큼 아래로 옮겨 같은 행이 같은 자리에 보인다
@@ -1406,7 +1406,7 @@ describe("MessageList 시스템 카드", () => {
 
 describe("MessageList 읽음 전송", () => {
   const ROOT = msg(5, { authorType: "agent", authorId: AGENT, bodyMd: "루트" });
-  const latestUrl = `/api/v1/conversations/${CH}/messages?limit=50`;
+  const latestUrl = `/api/v1/orgs/default/conversations/${CH}/messages?limit=50`;
 
   beforeEach(() => {
     useWireStatus.setState({ status: "connected" });
@@ -1597,9 +1597,11 @@ describe("MessageList 읽음 전송", () => {
 });
 
 describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () => {
-  const aroundUrl = (seq: number) => `/api/v1/conversations/${CH}/messages?limit=50&around=${seq}`;
-  const firstRootUrl = (seq: number) => `/api/v1/conversations/${CH}/messages?limit=1&afterSeq=${seq}`;
-  const latestUrl = `/api/v1/conversations/${CH}/messages?limit=50`;
+  const aroundUrl = (seq: number) =>
+    `/api/v1/orgs/default/conversations/${CH}/messages?limit=50&around=${seq}`;
+  const firstRootUrl = (seq: number) =>
+    `/api/v1/orgs/default/conversations/${CH}/messages?limit=1&afterSeq=${seq}`;
+  const latestUrl = `/api/v1/orgs/default/conversations/${CH}/messages?limit=50`;
   /** 내가 쓴 최상위 글 seq from..to */
   const mine = (from: number, to: number): Message[] =>
     Array.from({ length: to - from + 1 }, (_, i) => msg(from + i, { bodyMd: `내 글 ${from + i}` }));
@@ -1798,7 +1800,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     serve({
       [firstRootUrl(30)]: { messages: mine(31, 31), hasMore: true },
       [aroundUrl(31)]: { messages: [...range(6, 30), ...mine(31, 55)], hasMore: true, hasMoreAfter: true },
-      [`/api/v1/conversations/${CH}/messages?limit=50&afterSeq=55`]: {
+      [`/api/v1/orgs/default/conversations/${CH}/messages?limit=50&afterSeq=55`]: {
         messages: [...mine(56, 60), ...range(61, 100)],
         hasMore: true,
       },
@@ -1830,7 +1832,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     await act(() => new Promise((r) => setTimeout(r, 100)));
     expect(scroller().scrollTop).toBe(firstRootTop);
     expect(fromEnd()).toBeGreaterThan(0);
-    expect(urls()).not.toContain(`/api/v1/conversations/${CH}/messages?limit=50&afterSeq=55`);
+    expect(urls()).not.toContain(`/api/v1/orgs/default/conversations/${CH}/messages?limit=50&afterSeq=55`);
   });
 
   it("받은 창에 구분선이 없었으면 뒤에 이어 받은 쪽에 구분선이 생겨도 보던 자리를 끌고 가지 않는다", async () => {
@@ -1889,7 +1891,10 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     "entryReadSeq $entryReadSeq: 맨 위 근처에서 과거 페이지를 붙여도 보던 행의 자리를 지킨다(맨 위 구분선이 기준 행이 되지 않는다)",
     async ({ entryReadSeq, hasMore, added }) => {
       serve({
-        [`/api/v1/conversations/${CH}/messages?limit=50&beforeSeq=51`]: { messages: range(1, 50), hasMore },
+        [`/api/v1/orgs/default/conversations/${CH}/messages?limit=50&beforeSeq=51`]: {
+          messages: range(1, 50),
+          hasMore,
+        },
       });
       const { qc, scroller, scrollTo } = setupEntry(timelineOf(range(51, 100), true), entryReadSeq);
       await waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(0));
@@ -2008,7 +2013,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
   });
 
   describe("2′. 배너 경계에서 처음 열 때 — 받은 맨 앞이 첫 안 읽은 루트인지 묻는다", () => {
-    const firstRootUrl = `/api/v1/conversations/${CH}/messages?limit=1&afterSeq=11`;
+    const firstRootUrl = `/api/v1/orgs/default/conversations/${CH}/messages?limit=1&afterSeq=11`;
     /** 처음 안 읽은 루트를 묻는 질의에 답한다 — `first` 가 없으면 빈 답, "fail" 이면 500 */
     const answer = (first: number | undefined | "fail", gate?: Promise<void>) =>
       fetchMock.mockImplementation(async (input) => {
@@ -2113,9 +2118,9 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       const body =
-        url === `/api/v1/conversations/${CH}/messages?limit=1&afterSeq=11`
+        url === `/api/v1/orgs/default/conversations/${CH}/messages?limit=1&afterSeq=11`
           ? { messages: range(14, 14), hasMore: true }
-          : url === `/api/v1/conversations/${CH}/messages?limit=50&around=14`
+          : url === `/api/v1/orgs/default/conversations/${CH}/messages?limit=50&around=14`
             ? // 12·13 은 답글이라 세션 페이지에 없다
               { messages: [...range(1, 11), ...range(14, 38)], hasMore: false, hasMoreAfter: true }
             : undefined;

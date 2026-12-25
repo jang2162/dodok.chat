@@ -26,7 +26,7 @@ afterEach(() => {
 /** 러너 REST 와 에이전트 목록(옮기기 400 의 이름 풀기) */
 function stub(opts: Parameters<typeof stubRunners>[0] = {}, agents = [] as ReturnType<typeof makeAgent>[]) {
   const server = stubRunners(opts, async (input) => {
-    if (String(input) === "/api/v1/agents") return json(200, { agents });
+    if (String(input) === "/api/v1/orgs/default/agents") return json(200, { agents });
     throw new Error(`예상 밖 요청 ${String(input)}`);
   });
   vi.stubGlobal("fetch", vi.fn(server.fetch));
@@ -415,7 +415,7 @@ describe("프로젝트 줄", () => {
   it("이름을 바꾸면 에이전트 목록도 다시 받는다 — DM 머리의 프로젝트 이름이 거기 있고 wire 는 알리지 않는다", async () => {
     stub({ projects: [projectOf(1, { label: "dodok" })] });
     const agentsCalls = () =>
-      vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/v1/agents").length;
+      vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/v1/orgs/default/agents").length;
     renderRunnersPage();
     const row = await within(await card("러너-1")).findByRole("listitem", { name: /^dodok \(/ });
     await waitFor(() => expect(agentsCalls()).toBe(1));
@@ -462,7 +462,7 @@ describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)",
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(runner).queryByRole("listitem", { name: /^old-a \(/ })).toBeNull());
     expect(server.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
-      `/api/v1/runner-projects/${projectOf(2).id}/hide`,
+      `/api/v1/orgs/default/runner-projects/${projectOf(2).id}/hide`,
     ]);
     await waitFor(() =>
       expect(within(runner).getByRole("button", { name: /^old-b .* 목록에서 제거$/ })).toHaveFocus(),
@@ -490,7 +490,7 @@ describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)",
     // 묶음째 사라졌다 — 초점은 「프로젝트 추가」로(보관·옮기기 뒤와 같은 자리)
     await waitFor(() => expect(within(runner).getByRole("button", { name: "프로젝트 추가" })).toHaveFocus());
     expect(server.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
-      `/api/v1/runners/${runnerOf(1).id}/projects/hide-inactive`,
+      `/api/v1/orgs/default/runners/${runnerOf(1).id}/projects/hide-inactive`,
     ]);
   });
 });

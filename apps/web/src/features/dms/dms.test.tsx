@@ -1,3 +1,4 @@
+import { apiUrl } from "@/api/http";
 import type { Agent, Channel, Conversation, DmSummary, Message } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -87,8 +88,8 @@ function stubServer({
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
       calls.push({ method, url, ...(body === undefined ? {} : { body }) });
       if (url === "/api/v1/auth/me") return json(200, { ...ME, role });
-      if (url === "/api/v1/dms" && method === "GET") return json(200, { dms: state.dms });
-      if (url === "/api/v1/dms" && method === "POST") {
+      if (url === "/api/v1/orgs/default/dms" && method === "GET") return json(200, { dms: state.dms });
+      if (url === "/api/v1/orgs/default/dms" && method === "POST") {
         const { agentId } = body as { agentId: string };
         const hit = state.dms.find((d) => d.channel.dmAgentId === agentId);
         if (hit) return json(200, { channel: hit.channel });
@@ -97,23 +98,25 @@ function stubServer({
         state.dms.push(dmOf(channel, agent, { lastMessageAt: null }));
         return json(200, { channel });
       }
-      if (url === "/api/v1/agents" && method === "GET") return json(200, { agents: state.agents });
-      const agentPatch = /^\/api\/v1\/agents\/([^/]+)$/.exec(url);
+      if (url === "/api/v1/orgs/default/agents" && method === "GET")
+        return json(200, { agents: state.agents });
+      const agentPatch = /^\/api\/v1\/orgs\/default\/agents\/([^/]+)$/.exec(url);
       if (agentPatch && method === "PATCH") {
         const i = state.agents.findIndex((a) => a.id === agentPatch[1]);
         state.agents[i] = { ...(state.agents[i] as Agent), ...(body as Partial<Agent>) };
         return json(200, { agent: state.agents[i] });
       }
-      if (url === `/api/v1/channels/${DM}` && method === "GET") return json(200, { channel: state.channel });
-      if (url === `/api/v1/channels/${DM}` && method === "PATCH") {
+      if (url === `/api/v1/orgs/default/channels/${DM}` && method === "GET")
+        return json(200, { channel: state.channel });
+      if (url === `/api/v1/orgs/default/channels/${DM}` && method === "PATCH") {
         await patchGate;
         state.channel = { ...state.channel, ...(body as Partial<Channel>) };
         return json(200, { channel: state.channel });
       }
-      const other = state.dms.find((d) => url === `/api/v1/channels/${d.channel.id}`);
+      const other = state.dms.find((d) => url === `/api/v1/orgs/default/channels/${d.channel.id}`);
       if (other) return json(200, { channel: other.channel });
-      if (url === `/api/v1/channels/${DM}/members`) return json(200, { members: [] });
-      const list = /^\/api\/v1\/channels\/[^/]+\/conversations\?(.*)$/.exec(url);
+      if (url === `/api/v1/orgs/default/channels/${DM}/members`) return json(200, { members: [] });
+      const list = /^\/api\/v1\/orgs\/default\/channels\/[^/]+\/conversations\?(.*)$/.exec(url);
       if (list) {
         const status = new URLSearchParams(list[1]).get("status");
         const rows = state.conversations.filter((c) =>
@@ -121,7 +124,7 @@ function stubServer({
         );
         return json(200, { conversations: list[0].includes(DM) ? rows : [] });
       }
-      const inv = /^\/api\/v1\/conversations\/([^/?]+)\/agents(?:\/([^/]+))?$/.exec(url);
+      const inv = /^\/api\/v1\/orgs\/default\/conversations\/([^/?]+)\/agents(?:\/([^/]+))?$/.exec(url);
       if (inv?.[1]) {
         const id = inv[1];
         const rows = state.invited[id] ?? [];
@@ -134,7 +137,7 @@ function stubServer({
         } else if (method === "DELETE") state.invited[id] = rows.filter((r) => r.agentId !== inv[2]);
         return json(200, { invited: state.invited[id] ?? [] });
       }
-      const one = /^\/api\/v1\/conversations\/([^/?]+)$/.exec(url);
+      const one = /^\/api\/v1\/orgs\/default\/conversations\/([^/?]+)$/.exec(url);
       if (one) {
         const c = state.conversations.find((x) => x.id === one[1]);
         return c ? json(200, { conversation: c }) : json(404, { code: "NOT_FOUND", message: "x" });
@@ -146,9 +149,9 @@ function stubServer({
     calls,
     state,
     count: (method: string, path: string) =>
-      calls.filter((c) => c.method === method && c.url === `/api/v1${path}`).length,
+      calls.filter((c) => c.method === method && c.url === apiUrl(path)).length,
     bodies: (method: string, path: string) =>
-      calls.filter((c) => c.method === method && c.url === `/api/v1${path}`).map((c) => c.body),
+      calls.filter((c) => c.method === method && c.url === apiUrl(path)).map((c) => c.body),
   };
 }
 
@@ -352,7 +355,7 @@ describe("DM 열기 — /dm/<에이전트>", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof globalThis.fetch>(async (input, init) =>
-        String(input) === "/api/v1/dms" && init?.method === "POST"
+        String(input) === "/api/v1/orgs/default/dms" && init?.method === "POST"
           ? json(403, { code: "FORBIDDEN", message: "no" })
           : fetchFn(input, init),
       ),

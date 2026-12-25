@@ -18,7 +18,7 @@ describe("api", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(api("POST", "/channels", { name: "x" })).resolves.toEqual({ channel: { id: "c" } });
     expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/channels",
+      "/api/v1/orgs/default/channels",
       expect.objectContaining({
         method: "POST",
         credentials: "same-origin",
@@ -54,6 +54,41 @@ describe("api", () => {
       code: "CONFLICT",
       details: { field: "email" },
     });
+  });
+
+  it("조직 주소의 오류(problem+json)도 같은 ApiRequestError 로 — reason 이 옛 코드, params 가 details", async () => {
+    vi.stubGlobal(
+      "fetch",
+      reply(409, {
+        type: "about:blank",
+        title: "Conflict",
+        status: 409,
+        code: "conflict",
+        reason: "channel_archived",
+        requestId: "r",
+        userMessage: "보관한 채널입니다",
+        params: { field: "name" },
+      }),
+    );
+    await expect(api("POST", "/channels/c/members", {})).rejects.toMatchObject({
+      status: 409,
+      code: "CHANNEL_ARCHIVED",
+      message: "보관한 채널입니다",
+      details: { field: "name" },
+    });
+  });
+
+  it("조직에 속하지 않는 경로는 조직 주소로 보내지 않는다", async () => {
+    const fetch = reply(200, {});
+    vi.stubGlobal("fetch", fetch);
+    await api("GET", "/auth/me");
+    await api("GET", "/members");
+    await api("GET", "/me/unread");
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "/api/v1/auth/me",
+      "/api/v1/members",
+      "/api/v1/orgs/default/unread",
+    ]);
   });
 
   it("오류 본문이 계약 밖이면 INTERNAL + 한국어 일반 문구(상태 코드만 덧붙임 — 영문 상태 문구는 토스트에 나가지 않는다)", async () => {

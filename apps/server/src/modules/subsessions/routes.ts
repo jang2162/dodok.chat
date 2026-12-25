@@ -28,7 +28,7 @@ const Params = z.object({ id: Id });
  */
 export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: SubsessionRouteContext): void {
   fastify.post(
-    "/api/v1/conversations/:id/subsessions",
+    "/api/v1/orgs/:orgSlug/conversations/:id/subsessions",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request, reply) => {
       const user = sessionUser(request);
@@ -47,7 +47,7 @@ export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: Subsessi
   );
 
   fastify.post(
-    "/api/v1/conversations/:id/close-subsession",
+    "/api/v1/orgs/:orgSlug/conversations/:id/close-subsession",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);

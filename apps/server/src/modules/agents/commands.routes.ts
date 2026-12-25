@@ -62,7 +62,7 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
 
   /** 그 대화에서 부를 수 있는 에이전트 — 채널 멤버 + 그 대화의 초대 */
   fastify.get(
-    "/api/v1/conversations/:id/agent-commands",
+    "/api/v1/orgs/:orgSlug/conversations/:id/agent-commands",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     async (request) => {
       const { id } = parseParams(Params, request.params);
@@ -79,7 +79,7 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
 
   /** 새 세션 창(대화가 아직 없다) — 그 채널의 에이전트 멤버 */
   fastify.get(
-    "/api/v1/channels/:id/agent-commands",
+    "/api/v1/orgs/:orgSlug/channels/:id/agent-commands",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     async (request) => {
       const { id } = parseParams(Params, request.params);

@@ -128,7 +128,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
 
   /** 그 사람이 주소를 볼 수 있는 Gateway 만 — member 는 자기 것, admin 이상은 모두 */
   fastify.get(
-    "/api/v1/gateways",
+    "/api/v1/orgs/:orgSlug/gateways",
     session,
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
@@ -139,7 +139,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   );
 
   fastify.post(
-    "/api/v1/gateways",
+    "/api/v1/orgs/:orgSlug/gateways",
     session,
     inSection(ctx.db, async (request, reply) => {
       const { user, actor } = actorOf(request);
@@ -157,7 +157,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   );
 
   fastify.patch(
-    "/api/v1/gateways/:id",
+    "/api/v1/orgs/:orgSlug/gateways/:id",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -191,7 +191,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
    * 자리에서 어댑터에 켜진 설정을 넣어 접속을 시작한다(꺼 둔 Gateway 면 꺼진 채)
    */
   fastify.post(
-    "/api/v1/gateways/:id/approve",
+    "/api/v1/orgs/:orgSlug/gateways/:id/approve",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -210,7 +210,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   );
 
   fastify.delete(
-    "/api/v1/gateways/:id",
+    "/api/v1/orgs/:orgSlug/gateways/:id",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -231,7 +231,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
 
   /** 업데이트 확인 대화상자의 「진행 중인 런 N개가 끊깁니다」(원격 업데이트 스펙 U6) — 그 Gateway 의 주인·admin 이상 */
   fastify.get(
-    "/api/v1/gateways/:id/update",
+    "/api/v1/orgs/:orgSlug/gateways/:id/update",
     session,
     inSection(ctx.db, async (request): Promise<GatewayUpdatePreview> => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -247,7 +247,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
    * 플러그인의 거절은 409 와 그 사유, 받아들여지면 202 — 상한 5분
    */
   fastify.post(
-    "/api/v1/gateways/:id/update",
+    "/api/v1/orgs/:orgSlug/gateways/:id/update",
     session,
     inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -307,7 +307,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   );
 
   fastify.get(
-    "/api/v1/gateways/:id/bridge-tokens",
+    "/api/v1/orgs/:orgSlug/gateways/:id/bridge-tokens",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -318,7 +318,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
 
   // 승인 전에도 발급된다 — 플러그인은 브리지로 이 서버에 붙는 쪽이라 위험이 없고, 주인이 미리 준비할 수 있게(스펙 5.4)
   fastify.post(
-    "/api/v1/gateways/:id/bridge-tokens",
+    "/api/v1/orgs/:orgSlug/gateways/:id/bridge-tokens",
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -341,7 +341,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기할 수 있는 사람(그 Gateway 의 주인·admin 이상). 폐기한 토큰만(아니면 409) */
   fastify.post(
-    "/api/v1/gateways/:id/bridge-tokens/:tokenId/hide",
+    "/api/v1/orgs/:orgSlug/gateways/:id/bridge-tokens/:tokenId/hide",
     session,
     inSection(ctx.db, async (request) => {
       const { id, tokenId } = parseParams(TokenParams, request.params);
@@ -353,7 +353,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
 
   /** 그 Gateway 의 폐기한 토큰 모두 지우기 */
   fastify.post(
-    "/api/v1/gateways/:id/bridge-tokens/hide-inactive",
+    "/api/v1/orgs/:orgSlug/gateways/:id/bridge-tokens/hide-inactive",
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
@@ -363,7 +363,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   );
 
   fastify.delete(
-    "/api/v1/gateways/:id/bridge-tokens/:tokenId",
+    "/api/v1/orgs/:orgSlug/gateways/:id/bridge-tokens/:tokenId",
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id, tokenId } = parseParams(TokenParams, request.params);

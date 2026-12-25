@@ -1,5 +1,6 @@
 import type { FastifyRequest } from "fastify";
 import { apiError } from "../../http/errors";
+import { withoutOrg } from "../../http/org-scope";
 import { ipPrefix } from "./ip";
 import type { Limits } from "./limits";
 import { KeyedLimiter } from "./ratelimit";
@@ -44,13 +45,13 @@ export function createRestLimits(deps: {
 
 /**
  * REST 레이트리밋 사건. key 는 라우트 패턴(`/api/v1/channels/:id`) — 실제 URL 을 넣으면 id 마다 줄이 생기고 줄마다 unacked
- * 재계산이 돈다. 같은 줄의 폭주는 OpsService 가 묶는다(호출자 스로틀 없음)
+ * 재계산이 돈다. 새 주소와 옛 주소는 한 줄로 묶는다. 같은 줄의 폭주는 OpsService 가 묶는다(호출자 스로틀 없음)
  */
 export function recordRateLimit(ops: Pick<OpsService, "record">, request: FastifyRequest): void {
   // 기록을 기다리지 않는다 — 막는 판정이 기록에 매이면 await 하나를 빠뜨렸을 때 요청이 그냥 지나간다. record 는 던지지 않는다
   void ops.record({
     kind: "ratelimit",
-    key: `rest:${request.routeOptions.url ?? "unknown"}`,
+    key: `rest:${withoutOrg(request.routeOptions.url ?? "unknown")}`,
     severity: "info",
     detail: { ipPrefix: ipPrefix(request.ip) },
   });

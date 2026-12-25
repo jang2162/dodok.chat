@@ -26,7 +26,7 @@ const region = (name: string) => screen.findByRole("region", { name });
 /** 패널 아래 저장 막대 — 바뀐 칸이 있을 때만 있다 */
 const saveBar = () => screen.getByRole("region", { name: "저장하지 않은 변경" });
 const saveBarButton = () => within(saveBar()).getByRole("button", { name: /^저장/ });
-const channelUrl = `/api/v1/channels/${CH}`;
+const channelUrl = `/api/v1/orgs/default/channels/${CH}`;
 const apiErr = (status: number, code: string, message: string) => json(status, { code, message });
 
 let toastError: MockInstance<typeof toast.error>;
@@ -136,9 +136,9 @@ describe("패널", () => {
   const ch2Server = () =>
     stubSettingsServer({
       override: ({ method, url }) =>
-        method === "GET" && url === `/api/v1/channels/${CH2}`
+        method === "GET" && url === `/api/v1/orgs/default/channels/${CH2}`
           ? json(200, { channel: channelOf(CH2, { name: "random" }) })
-          : method === "GET" && url === `/api/v1/channels/${CH2}/members`
+          : method === "GET" && url === `/api/v1/orgs/default/channels/${CH2}/members`
             ? json(200, { members: [] })
             : undefined,
     });
@@ -263,7 +263,7 @@ describe("기본", () => {
       await within(screen.getByTestId("channel-header")).findByRole("heading", { name: /dev-talk/ }),
     ).toBeInTheDocument();
     expect(server.count("GET", channelUrl)).toBe(detailGets);
-    expect(server.count("GET", "/api/v1/channels")).toBe(1);
+    expect(server.count("GET", "/api/v1/orgs/default/channels")).toBe(1);
     expect(toastError).not.toHaveBeenCalled();
   });
 
@@ -812,9 +812,9 @@ describe("떠날 때 확인", () => {
   it("고친 채 「설정 닫기」·다른 채널로 가도 묻는다 — 바뀐 것이 없으면 묻지 않는다", async () => {
     stubSettingsServer({
       override: ({ method, url }) =>
-        method === "GET" && url === `/api/v1/channels/${CH2}`
+        method === "GET" && url === `/api/v1/orgs/default/channels/${CH2}`
           ? json(200, { channel: channelOf(CH2, { name: "random" }) })
-          : method === "GET" && url === `/api/v1/channels/${CH2}/members`
+          : method === "GET" && url === `/api/v1/orgs/default/channels/${CH2}/members`
             ? json(200, { members: [] })
             : undefined,
     });
@@ -855,7 +855,7 @@ describe("떠날 때 확인", () => {
     stubSettingsServer({
       channelList: () => [channelOf(CH, { name: "general" }), channelOf(CH2, { name: "random" })],
       override: ({ method, url }) =>
-        method === "GET" && url === `/api/v1/channels/${CH2}`
+        method === "GET" && url === `/api/v1/orgs/default/channels/${CH2}`
           ? json(200, { channel: channelOf(CH2, { name: "random" }) })
           : undefined,
     });

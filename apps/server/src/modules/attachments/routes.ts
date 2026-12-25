@@ -182,7 +182,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
     };
 
     scope.post(
-      "/api/v1/attachments",
+      "/api/v1/orgs/:orgSlug/attachments",
       { onRequest: [session, uploadLimit, storage], bodyLimit: ATTACHMENT_LIMITS.userFileMaxBytes },
       async (request) => {
         const { channelId } = parseQuery(UploadQuery, request.query);
@@ -210,7 +210,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
     // 파일함 목록 — 정적 경로라 :id 보다 먼저 맞는다. 채널을 고르면 그 채널을 먼저 판정한다: 못 읽는 채널은 빈 목록이 아니라 없는 채널과 같은
     // 404 다(파일함 스펙 4.1)
     scope.get(
-      "/api/v1/attachments",
+      "/api/v1/orgs/:orgSlug/attachments",
       { onRequest: session },
       inSection(ctx.db, async (request) => {
         const query = parseQuery(FileListQuery, request.query);
@@ -220,7 +220,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       }),
     );
 
-    scope.get("/api/v1/attachments/:id", { onRequest: session }, async (request, reply) => {
+    scope.get("/api/v1/orgs/:orgSlug/attachments/:id", { onRequest: session }, async (request, reply) => {
       const { id } = parseParams(IdParams, request.params);
       const { download } = parseQuery(DownloadQuery, request.query);
       const user = sessionUser(request);

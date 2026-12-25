@@ -45,7 +45,7 @@ const notFound = () => apiError("NOT_FOUND", "agent not found in this conversati
 export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: AgentSettingsRouteContext): void {
   /** threadRootId 를 주면 컨텍스트 % 만 그 스레드 세션의 것이다(S9) — 값은 대화의 것 */
   fastify.get(
-    "/api/v1/conversations/:id/agent-settings",
+    "/api/v1/orgs/:orgSlug/conversations/:id/agent-settings",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
@@ -73,7 +73,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
    * 새 세션 창(대화가 아직 없다)의 권한 상한 — 상태 줄에 오르는 에이전트마다, 그 채널을 읽을 수 있는 누구에게나. 남의 DM 은 404
    */
   fastify.get(
-    "/api/v1/channels/:id/agent-ceilings",
+    "/api/v1/orgs/:orgSlug/channels/:id/agent-ceilings",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
@@ -90,7 +90,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
 
   /** 보낸 필드만 바꾼다. 다음 실행부터(S6). 성공하면 그 채널 룸에 conversation.agent_settings */
   fastify.patch(
-    "/api/v1/conversations/:id/agent-settings/:agentId",
+    "/api/v1/orgs/:orgSlug/conversations/:id/agent-settings/:agentId",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const { id, agentId } = parseParams(AgentParams, request.params);

@@ -3,5 +3,3 @@
  * 서버의 id 는 PostgreSQL 로 옮길 때(0.3.0) 바꾼다
  */
 export const DEFAULT_ORG_ID = "00000000-0000-7000-8000-000000000001";
-/** 주소의 조직 이름. 지금은 이것만 받는다 */
-export const DEFAULT_ORG_SLUG = "default";

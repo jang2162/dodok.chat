@@ -82,7 +82,7 @@ describe("에이전트 만들기 — 프로젝트 상세", () => {
     expect(dialog).toHaveTextContent("프로젝트dodok · 내 저장소들/dodok");
     expect(within(dialog).queryByRole("radio", { name: "맥북" })).toBeNull();
     expect(within(dialog).queryByRole("combobox", { name: "프로젝트" })).toBeNull();
-    expect(server.count("GET", "/api/v1/agents/discover?provider=runner")).toBe(0);
+    expect(server.count("GET", "/api/v1/orgs/default/agents/discover?provider=runner")).toBe(0);
   });
 
   it("못 쓰는 프로그램은 흐리게 사유와 함께", async () => {

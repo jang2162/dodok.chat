@@ -178,7 +178,7 @@ describe("createSubscriptions", () => {
     // 세션 타임라인은 구독이 만들지 않는다 — 그 세션의 쿼리가 REST 로 받는다
     expect(getTimeline(queryClient, CH, CH)).toBeUndefined();
     // queued 런은 쌓인 텍스트가 없다 — 재생하지 않는다
-    expect(calls).toEqual([`/api/v1/runs/${RUN}/events?afterSeq=0`]);
+    expect(calls).toEqual([`/api/v1/orgs/default/runs/${RUN}/events?afterSeq=0`]);
     expect(fake.sentOf("run.events.replay")).toEqual([]);
     expect(useRunStore.getState().runs[RUN]).toMatchObject({ text: "안녕", lastEventSeq: 2 });
     expect(useRunStore.getState().runs[RUN2]?.state.status).toBe("queued");
@@ -197,7 +197,7 @@ describe("createSubscriptions", () => {
     await subs.enter(CH);
 
     await waitFor(() => expect(result.current.ready).toBe(true));
-    expect(calls).toEqual([`/api/v1/conversations/${B}/messages?limit=200`]);
+    expect(calls).toEqual([`/api/v1/orgs/default/conversations/${B}/messages?limit=200`]);
     expect(result.current.timeline?.items.map((m) => m.seq)).toEqual([5, 9]);
     // 다른 세션(채널의 「이전 대화」)은 받지 않았다
     expect(getTimeline(queryClient, CH, CH)).toBeUndefined();
@@ -248,7 +248,7 @@ describe("createSubscriptions", () => {
     expect(getTimeline(queryClient, CH, B)).toBeUndefined();
     expect(getThread(queryClient, CH, B, inB(2).id)).toBeUndefined();
     await waitFor(() => expect(result.current.timeline?.items.map((m) => m.seq)).toEqual([1, 250]));
-    expect(calls).toEqual([`/api/v1/conversations/${CH}/messages?limit=200`]);
+    expect(calls).toEqual([`/api/v1/orgs/default/conversations/${CH}/messages?limit=200`]);
     expect(getChannelSeq(queryClient, CH)).toBe(250);
     expect(seqs(queryClient, CH2, CH2)).toEqual([1]);
     // 채널 경로 이어 받기(옛 MAX_PAGES)는 없다 — 구독은 한 번
@@ -555,7 +555,7 @@ describe("재진입 때 보이는 세션의 최신 한 쪽으로 가진 메시�
     await waitFor(() => expect(view.result.current.timeline).toBeDefined());
     return view;
   }
-  const latest = (id: string) => `/api/v1/conversations/${id}/messages?limit=200`;
+  const latest = (id: string) => `/api/v1/orgs/default/conversations/${id}/messages?limit=200`;
 
   it("떠난 사이 다른 탭이 누른 카드 — 재진입하면 결과 줄·consumed 가 맞는다", async () => {
     const { fake, queryClient, subs } = setup();
@@ -751,8 +751,8 @@ describe("restFetchPage", () => {
     await restFetchPage(CH, { beforeSeq: 9, limit: 50 });
 
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
-      `/api/v1/conversations/${CH}/messages?limit=200&afterSeq=5`,
-      `/api/v1/conversations/${CH}/messages?limit=50&beforeSeq=9`,
+      `/api/v1/orgs/default/conversations/${CH}/messages?limit=200&afterSeq=5`,
+      `/api/v1/orgs/default/conversations/${CH}/messages?limit=50&beforeSeq=9`,
     ]);
   });
 });

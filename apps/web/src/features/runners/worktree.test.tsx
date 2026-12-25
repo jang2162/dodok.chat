@@ -51,7 +51,7 @@ function serve(
   } = {},
 ) {
   const server = stubRunners(opts, async (input) =>
-    String(input) === "/api/v1/agents"
+    String(input) === "/api/v1/orgs/default/agents"
       ? json(200, { agents: [] })
       : json(404, { code: "NOT_FOUND", message: "x" }),
   );
@@ -61,7 +61,7 @@ function serve(
     const url = String(input);
     const method = init?.method ?? "GET";
     const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
-    const made = /^\/api\/v1\/runner-projects\/([^/]+)\/worktrees$/.exec(url);
+    const made = /^\/api\/v1\/orgs\/default\/runner-projects\/([^/]+)\/worktrees$/.exec(url);
     if (method === "POST" && made) {
       hits.push({ method, url, body });
       const b = body as Record<string, unknown>;
@@ -78,7 +78,7 @@ function serve(
       server.projects.push(project);
       return json(201, { project });
     }
-    const archived = /^\/api\/v1\/runner-projects\/([^/]+)\/archive$/.exec(url);
+    const archived = /^\/api\/v1\/orgs\/default\/runner-projects\/([^/]+)\/archive$/.exec(url);
     if (method === "POST" && archived) {
       hits.push({ method, url, body });
       const custom = opts.archive?.(archived[1] ?? "", (body ?? {}) as Record<string, unknown>);
@@ -137,7 +137,7 @@ describe("워크트리 만들기 대화상자", () => {
     expect(server.hits).toEqual([
       {
         method: "POST",
-        url: `/api/v1/runner-projects/${projectId(1)}/worktrees`,
+        url: `/api/v1/orgs/default/runner-projects/${projectId(1)}/worktrees`,
         body: {
           label: "Feat Login",
           branch: "dodok/feat-login",
@@ -316,7 +316,7 @@ describe("워크트리 보관", () => {
     await waitFor(() =>
       expect(server.hits).toContainEqual({
         method: "POST",
-        url: `/api/v1/runner-projects/${projectId(2)}/archive`,
+        url: `/api/v1/orgs/default/runner-projects/${projectId(2)}/archive`,
         body: { keepFolder: true },
       }),
     );

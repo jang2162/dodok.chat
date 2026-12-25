@@ -65,7 +65,8 @@ function stubWithPeople(
   const server = stubSettingsServer({
     ...opts,
     override: (call) => {
-      if (call.method === "GET" && call.url === "/api/v1/people") return json(200, { people: PEOPLE });
+      if (call.method === "GET" && call.url === "/api/v1/orgs/default/people")
+        return json(200, { people: PEOPLE });
       const failed = call.method === "POST" ? opts.fail?.(call) : undefined;
       if (failed) return failed;
       if (call.method === "POST" && call.url === membersUrl && call.body?.memberType === "user") {
@@ -384,7 +385,7 @@ describe("제거 실패·초점·목록 상태", () => {
     stubSettingsServer({
       members: members(),
       override: async ({ method, url }) => {
-        if (method !== "GET" || url !== "/api/v1/agents") return undefined;
+        if (method !== "GET" || url !== "/api/v1/orgs/default/agents") return undefined;
         await agentsGate.opened;
         return fail ? apiErr(500, "INTERNAL", "에이전트를 불러오지 못했다") : undefined;
       },

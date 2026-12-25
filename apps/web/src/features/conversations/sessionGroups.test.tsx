@@ -67,7 +67,7 @@ function stubServer({
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
-      if (url === `/api/v1/channels/${CH}/session-layout`) {
+      if (url === `/api/v1/orgs/default/channels/${CH}/session-layout`) {
         if (method === "PUT") {
           state.layout = JSON.parse(String(init?.body)) as SessionLayout;
           puts.push(state.layout);
@@ -80,7 +80,7 @@ function stubServer({
           conversations: state.conversations.filter((c) => placed.has(c.id)),
         });
       }
-      const list = /^\/api\/v1\/channels\/[^/]+\/conversations\?(.*)$/.exec(url);
+      const list = /^\/api\/v1\/orgs\/default\/channels\/[^/]+\/conversations\?(.*)$/.exec(url);
       if (list) {
         const params = new URLSearchParams(list[1]);
         const parentId = params.get("parentId");
@@ -103,10 +103,10 @@ function stubServer({
           ...(next < rows.length ? { nextCursor: String(next) } : {}),
         });
       }
-      const one = /^\/api\/v1\/conversations\/([^/?]+)$/.exec(url);
+      const one = /^\/api\/v1\/orgs\/default\/conversations\/([^/?]+)$/.exec(url);
       const found = one && state.conversations.find((c) => c.id === one[1]);
       if (found) return json(200, { conversation: found });
-      if (url === `/api/v1/channels/${CH}`) return json(200, { channel: channelOf(CH) });
+      if (url === `/api/v1/orgs/default/channels/${CH}`) return json(200, { channel: channelOf(CH) });
       return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: url });
     }),
   );

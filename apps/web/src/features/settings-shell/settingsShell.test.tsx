@@ -28,8 +28,9 @@ function stubShell({ role = "owner", unacked = { warn: 0, error: 0 } } = {}) {
         ? json(401, { code: "UNAUTHORIZED", message: "x" })
         : // 내 계정 탭이 표시 이름 칸을 그린다 — ME 에는 표시 이름이 없다
           json(200, { ...ME, user: { ...ME.user, displayName: "주인" }, role });
-    if (url === "/api/v1/ops/status") return json(200, { ...OPS_STATUS_OK, unacked });
-    if (url === "/api/v1/channels") return json(200, { channels: [channelOf("a", { name: "general" })] });
+    if (url === "/api/v1/orgs/default/ops/status") return json(200, { ...OPS_STATUS_OK, unacked });
+    if (url === "/api/v1/orgs/default/channels")
+      return json(200, { channels: [channelOf("a", { name: "general" })] });
     return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
   });
   vi.stubGlobal("fetch", fetch);

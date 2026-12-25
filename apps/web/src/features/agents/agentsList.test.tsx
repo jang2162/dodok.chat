@@ -163,9 +163,9 @@ describe("에이전트 상세", () => {
     await waitFor(() => expect(sw).not.toBeChecked());
     expect(sw).toBeEnabled();
     expect(server.bodies("PATCH")).toEqual([{ enabled: false }]);
-    expect(server.count("PATCH", `/api/v1/agents/${agent.id}`)).toBe(1);
+    expect(server.count("PATCH", `/api/v1/orgs/default/agents/${agent.id}`)).toBe(1);
     expect(qc.getQueryData<Agent[]>(qk.agents)?.[0]?.enabled).toBe(false);
-    expect(server.count("GET", "/api/v1/agents")).toBe(1);
+    expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(1);
   });
 
   it("사용 토글이 실패하면 스위치는 그대로이고 전역 토스트가 서버 message 를 알린다", async () => {
@@ -232,7 +232,7 @@ describe("에이전트 상세", () => {
     void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
     renderPage(qc, "owner", agentPath(agent));
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("권한이 없습니다", { id: "forbidden" }));
-    expect(server.count("GET", "/api/v1/agents")).toBe(2);
+    expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(2);
     expect((await inDetail()).getByText("@dev")).toBeInTheDocument();
     expect(screen.queryByText("불러오지 못했습니다")).not.toBeInTheDocument();
   });
@@ -265,7 +265,7 @@ describe("메모(OpenClaw 에이전트의 basePrompt — 에이전트에게 전�
     await userEvent.click(screen.getByRole("button", { name: "저장" }));
     expect(await screen.findByText("메모 없음")).toBeInTheDocument();
     expect(server.bodies("PATCH")).toEqual([{ basePrompt: "새 프롬프트" }, { basePrompt: null }]);
-    expect(server.count("GET", "/api/v1/agents")).toBe(1);
+    expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(1);
   });
 
   it("취소하면 요청 없이 닫힌다", async () => {
@@ -293,6 +293,6 @@ describe("member 가 보는 에이전트 화면(팀 스펙 2·6장)", () => {
     expect(screen.getByText("기존 프롬프트")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "@dev 메모 편집" })).toBeNull();
     expect(screen.getByText("관리자만 변경할 수 있습니다")).toBeInTheDocument();
-    expect(server.count("GET", "/api/v1/agents/discover")).toBe(0);
+    expect(server.count("GET", "/api/v1/orgs/default/agents/discover")).toBe(0);
   });
 });

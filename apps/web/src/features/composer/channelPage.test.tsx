@@ -129,9 +129,10 @@ function renderWithAgentMessage({ thread = false, main = false } = {}) {
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
-      if (url === "/api/v1/agents") return json(200, { agents: [DEV] });
-      if (url === `/api/v1/channels/${CH}/members`) return json(200, { members: [memberOf(DEV.id)] });
-      if (url.startsWith(`/api/v1/conversations/${CH}/threads/`))
+      if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV] });
+      if (url === `/api/v1/orgs/default/channels/${CH}/members`)
+        return json(200, { members: [memberOf(DEV.id)] });
+      if (url.startsWith(`/api/v1/orgs/default/conversations/${CH}/threads/`))
         return json(200, { root: ROOT, messages: [ROOT, agentMsg], hasMore: false });
       return shellGet(input, init) ?? json(404, {});
     }),

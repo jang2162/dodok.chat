@@ -27,7 +27,7 @@ const timelineOf = (items: Message[], over: Partial<Timeline> = {}): Timeline =>
   lastSeq: items.at(-1)?.seq ?? 0,
   ...over,
 });
-const url = (q: string) => `/api/v1/conversations/${CH}/messages?${q}`;
+const url = (q: string) => `/api/v1/orgs/default/conversations/${CH}/messages?${q}`;
 
 let restore: () => void;
 let routes: Map<string, () => Response | Promise<Response>>;

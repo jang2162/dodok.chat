@@ -13,13 +13,13 @@ export type SidebarRouteContext = { auth: Auth; db: Db; bus: ServerBus; workspac
 /** 사이드바 개인 섹션(사이드바 섹션 스펙 B4) — 누구나, 자기 것만. 남의 배치를 읽는 길은 없다 */
 export function registerSidebarRoutes(fastify: FastifyInstance, ctx: SidebarRouteContext): void {
   fastify.get(
-    "/api/v1/me/sidebar",
+    "/api/v1/orgs/:orgSlug/sidebar",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => getSidebarLayout(ctx.db, sessionUser(request).id)),
   );
 
   fastify.put(
-    "/api/v1/me/sidebar",
+    "/api/v1/orgs/:orgSlug/sidebar",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => {
       const body = parseBody(SidebarLayout, request.body);

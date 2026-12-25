@@ -228,7 +228,11 @@ describe("수정", () => {
 
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "메시지 수정" })).toBeNull());
     expect(requests.filter((r) => r.method === "PATCH")).toEqual([
-      { method: "PATCH", url: `/api/v1/messages/${m.id}`, body: { bodyMd: `<@a:${AGENT}> 보고 부탁 지금` } },
+      {
+        method: "PATCH",
+        url: `/api/v1/orgs/default/messages/${m.id}`,
+        body: { bodyMd: `<@a:${AGENT}> 보고 부탁 지금` },
+      },
     ]);
     expect(screen.getByText(/보고 부탁 지금/)).toBeInTheDocument();
     expect(screen.getByText("(수정됨)")).toBeInTheDocument();
@@ -366,7 +370,7 @@ describe("삭제", () => {
 
     expect(await screen.findByText("삭제된 메시지입니다")).toBeInTheDocument();
     expect(requests.filter((r) => r.method === "DELETE").map((r) => r.url)).toEqual([
-      `/api/v1/messages/${m.id}`,
+      `/api/v1/orgs/default/messages/${m.id}`,
     ]);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByText("지울 글")).toBeNull();

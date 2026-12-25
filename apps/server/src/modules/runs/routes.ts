@@ -36,7 +36,7 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
   };
 
   fastify.get(
-    "/api/v1/channels/:id/runs",
+    "/api/v1/orgs/:orgSlug/channels/:id/runs",
     auth,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(IdParams, request.params);
@@ -48,7 +48,7 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
   );
 
   fastify.get(
-    "/api/v1/runs/:id",
+    "/api/v1/orgs/:orgSlug/runs/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(IdParams, request.params);
@@ -57,7 +57,7 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
   );
 
   fastify.get(
-    "/api/v1/runs/:id/events",
+    "/api/v1/orgs/:orgSlug/runs/:id/events",
     auth,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(IdParams, request.params);

@@ -101,19 +101,22 @@ function stubServer({ members = [] as Array<{ type: "user" | "agent"; id: string
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
-      if (url === "/api/v1/people") return json(200, { people: [OWNER_P, MIA_P] });
-      if (url === "/api/v1/agents") return json(200, { agents: [DEV] });
-      if (url === "/api/v1/channels")
+      if (url === "/api/v1/orgs/default/people") return json(200, { people: [OWNER_P, MIA_P] });
+      if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV] });
+      if (url === "/api/v1/orgs/default/channels")
         return json(200, {
           channels: [channelOf(CH, { name: "기획" }), channelOf(CH2, { name: "random" })],
         });
-      if (url === "/api/v1/dms") return json(200, { dms: [dmOf(dmChannelOf(DM, ME.user.id, AGENT), DEV)] });
-      if (url === "/api/v1/directs") return json(200, { directs: [LONE_D, ONE_D] });
-      if (url === `/api/v1/channels/${DM}`) return json(200, { channel: dmChannelOf(DM, ME.user.id, AGENT) });
-      if (url === `/api/v1/channels/${LONE}`) return json(200, { channel: LONE_D.channel });
-      if (url === `/api/v1/channels/${ONE}`) return json(200, { channel: ONE_D.channel });
-      if (url === `/api/v1/channels/${CH}`) return json(200, { channel: channelOf(CH, { name: "기획" }) });
-      if (url === `/api/v1/channels/${CH}/members`)
+      if (url === "/api/v1/orgs/default/dms")
+        return json(200, { dms: [dmOf(dmChannelOf(DM, ME.user.id, AGENT), DEV)] });
+      if (url === "/api/v1/orgs/default/directs") return json(200, { directs: [LONE_D, ONE_D] });
+      if (url === `/api/v1/orgs/default/channels/${DM}`)
+        return json(200, { channel: dmChannelOf(DM, ME.user.id, AGENT) });
+      if (url === `/api/v1/orgs/default/channels/${LONE}`) return json(200, { channel: LONE_D.channel });
+      if (url === `/api/v1/orgs/default/channels/${ONE}`) return json(200, { channel: ONE_D.channel });
+      if (url === `/api/v1/orgs/default/channels/${CH}`)
+        return json(200, { channel: channelOf(CH, { name: "기획" }) });
+      if (url === `/api/v1/orgs/default/channels/${CH}/members`)
         return json(200, {
           members: members.map((m) => ({
             id: `m-${m.id}`,
@@ -125,7 +128,7 @@ function stubServer({ members = [] as Array<{ type: "user" | "agent"; id: string
             joinedAt: "2026-11-01T00:00:00.000Z",
           })),
         });
-      if (url.startsWith("/api/v1/attachments?") || url === "/api/v1/attachments") {
+      if (url.startsWith("/api/v1/orgs/default/attachments?") || url === "/api/v1/orgs/default/attachments") {
         const u = new URL(url, "http://x");
         filesCalls.push(u);
         return files(u);

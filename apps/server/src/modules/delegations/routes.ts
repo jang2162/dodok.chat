@@ -30,7 +30,7 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
    * 위임은 없는 위임과 같이 404, 보관한 채널은 CHANNEL_ARCHIVED, 닫힌 대화는 CONVERSATION_CLOSED. 이미 정리로 넘어간 위임은 그대로 200
    */
   fastify.post(
-    "/api/v1/delegations/:id/gather-now",
+    "/api/v1/orgs/:orgSlug/delegations/:id/gather-now",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(DelegationParams, request.params);

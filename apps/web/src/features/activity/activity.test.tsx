@@ -118,9 +118,10 @@ function stubServer({ runs = [], agents = [DEV], events = [], override }: Server
     const forced = override?.(method, url);
     if (forced) return forced;
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/agents") return json(200, { agents });
-    if (/^\/api\/v1\/channels\/[^/]+\/runs(\?|$)/.test(url)) return json(200, { runs: state.runs });
-    const m = /^\/api\/v1\/runs\/([^/]+)\/events(\?|$)/.exec(url);
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents });
+    if (/^\/api\/v1\/orgs\/default\/channels\/[^/]+\/runs(\?|$)/.test(url))
+      return json(200, { runs: state.runs });
+    const m = /^\/api\/v1\/orgs\/default\/runs\/([^/]+)\/events(\?|$)/.exec(url);
     if (m?.[1]) return json(200, { events: Array.isArray(events) ? events : (events[m[1]] ?? []) });
     return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
   });
@@ -1057,7 +1058,7 @@ it("처음엔 가장 최근 런만 펼치고, 접힌 카드는 이벤트를 부�
   const aside = await panel();
   await within(aside).findByText("Read");
   const eventCalls = (id: string) =>
-    calls.filter((c) => c === `GET /api/v1/runs/${id}/events?subagents=1`).length;
+    calls.filter((c) => c === `GET /api/v1/orgs/default/runs/${id}/events?subagents=1`).length;
   expect(openRuns(aside)).toEqual([RUN2]);
   expect(eventCalls(RUN2)).toBe(1);
   expect(eventCalls(RUN)).toBe(0);
@@ -1371,8 +1372,8 @@ it("런 목록은 한 번에 50개까지 받는다", async () => {
   const { calls } = stubServer({ runs: [runOf(RUN)], events: TOOL_EVENTS });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   await within(await panel()).findByText("Read");
-  expect(calls).toContain(`GET /api/v1/channels/${CH}/runs?limit=50`);
-  expect(calls).toContain(`GET /api/v1/runs/${RUN}/events?subagents=1`);
+  expect(calls).toContain(`GET /api/v1/orgs/default/channels/${CH}/runs?limit=50`);
+  expect(calls).toContain(`GET /api/v1/orgs/default/runs/${RUN}/events?subagents=1`);
 });
 
 /**
@@ -1464,9 +1465,9 @@ it("채널을 옮기면 선택도 목록도 옮겨 간 채널 것으로 새로 �
   const { aside, end, router } = await endingRun(
     {
       override: (method, url) =>
-        method === "GET" && url.startsWith(`/api/v1/channels/${CH2}/runs`)
+        method === "GET" && url.startsWith(`/api/v1/orgs/default/channels/${CH2}/runs`)
           ? json(200, { runs: [runOf(OTHER_CH_RUN, { channelId: CH2 })] })
-          : method === "GET" && url.startsWith(`/api/v1/runs/${OTHER_CH_RUN}/events`)
+          : method === "GET" && url.startsWith(`/api/v1/orgs/default/runs/${OTHER_CH_RUN}/events`)
             ? json(200, {
                 events: [
                   runEvent({

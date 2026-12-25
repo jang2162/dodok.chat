@@ -55,7 +55,10 @@ function stubChildren(rows: Conversation[]) {
     vi.fn<typeof globalThis.fetch>(async (input) => {
       const url = String(input);
       gets.push(url);
-      if (url.startsWith(`/api/v1/channels/${CH}/conversations?`) && url.includes(`parentId=${PARENT}`))
+      if (
+        url.startsWith(`/api/v1/orgs/default/channels/${CH}/conversations?`) &&
+        url.includes(`parentId=${PARENT}`)
+      )
         return json(200, { conversations: rows });
       return json(404, { code: "NOT_FOUND", message: "x" });
     }),

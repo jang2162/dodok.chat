@@ -26,12 +26,12 @@ const article = () => within(screen.getByRole("article"));
 function stubList(list: AutomationSummary[], { hold = false } = {}) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
     const url = String(input);
-    if (url !== "/api/v1/automations") return json(404, { code: "NOT_FOUND", message: url });
+    if (url !== "/api/v1/orgs/default/automations") return json(404, { code: "NOT_FOUND", message: url });
     if (hold) await new Promise(() => {});
     return json(200, list);
   });
   vi.stubGlobal("fetch", fetch);
-  return () => fetch.mock.calls.filter((c) => String(c[0]) === "/api/v1/automations").length;
+  return () => fetch.mock.calls.filter((c) => String(c[0]) === "/api/v1/orgs/default/automations").length;
 }
 
 function memberClient() {
@@ -92,7 +92,7 @@ describe("자동화 작성자", () => {
       "fetch",
       vi.fn<typeof globalThis.fetch>(async (input) => {
         const url = String(input);
-        if (url !== "/api/v1/automations") return json(404, { code: "NOT_FOUND", message: url });
+        if (url !== "/api/v1/orgs/default/automations") return json(404, { code: "NOT_FOUND", message: url });
         await gate;
         return json(200, [renamed]);
       }),

@@ -305,7 +305,7 @@ describe("작업 디렉터리 밖 접근 허용", () => {
     }).handle;
     // 막혔을 때 무엇이 막았는지 가르는 앱 설정 — 주지 않으면 그 요청은 실패한다(받지 못한 채의 글)
     return (method: string, url: string, body: unknown) => {
-      if (settings && method === "GET" && url === `/api/v1/runners/${runnerId(1)}/settings`) {
+      if (settings && method === "GET" && url === `/api/v1/orgs/default/runners/${runnerId(1)}/settings`) {
         const claude = DEFAULT_RUNNER_SETTINGS.programs.claude;
         return json(200, {
           version: 1,
@@ -324,7 +324,7 @@ describe("작업 디렉터리 밖 접근 허용", () => {
           connected,
         });
       }
-      if (url.startsWith("/api/v1/runners/") && url.endsWith("/settings"))
+      if (url.startsWith("/api/v1/orgs/default/runners/") && url.endsWith("/settings"))
         return json(500, { code: "INTERNAL", message: "no settings in this test" });
       return routes(method, url, body);
     };
@@ -456,7 +456,7 @@ describe("에이전트 만들기 — 「새 워크트리」 지름길 [워크트
         routes.projects.push(project);
         return json(201, { project });
       }
-      if (method === "POST" && url === "/api/v1/agents") {
+      if (method === "POST" && url === "/api/v1/orgs/default/agents") {
         hits.push({ method, url, body });
         const status = opts.agentStatus ?? 201;
         return status === 201
@@ -472,7 +472,7 @@ describe("에이전트 만들기 — 「새 워크트리」 지름길 [워크트
       }
       const hit = routes.handle(method, url, body);
       if (hit) return hit;
-      if (url === "/api/v1/agents") return json(200, { agents: [] });
+      if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [] });
       return json(404, { code: "NOT_FOUND", message: "x" });
     };
     vi.stubGlobal("fetch", vi.fn(fetch));
@@ -497,8 +497,8 @@ describe("에이전트 만들기 — 「새 워크트리」 지름길 [워크트
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(hits.map((h) => h.url)).toEqual([
-      `/api/v1/runner-projects/${projectOf(1).id}/worktrees`,
-      "/api/v1/agents",
+      `/api/v1/orgs/default/runner-projects/${projectOf(1).id}/worktrees`,
+      "/api/v1/orgs/default/agents",
     ]);
     expect(hits[0]?.body).toEqual({
       label: "feat",
@@ -518,7 +518,7 @@ describe("에이전트 만들기 — 「새 워크트리」 지름길 [워크트
     expect(await within(dialog).findByText(/워크트리는 만들었지만/)).toBeInTheDocument();
     expect(routes.projects.some((p) => p.id === projectOf(77).id)).toBe(true);
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
-    await waitFor(() => expect(hits.filter((h) => h.url === "/api/v1/agents")).toHaveLength(2));
+    await waitFor(() => expect(hits.filter((h) => h.url === "/api/v1/orgs/default/agents")).toHaveLength(2));
     expect(hits.filter((h) => h.url.endsWith("/worktrees"))).toHaveLength(1);
     expect(hits.at(-1)?.body).toMatchObject({ runnerProjectId: projectOf(77).id });
   });
@@ -582,7 +582,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
       const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
-      if (method === "POST" && url === "/api/v1/agents") {
+      if (method === "POST" && url === "/api/v1/orgs/default/agents") {
         hits.push({ method, url, body });
         return json(201, {
           agent: makeAgent({
@@ -595,7 +595,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
       }
       const hit = routes.handle(method, url, body);
       if (hit) return hit;
-      if (url === "/api/v1/agents") return json(200, { agents: [] });
+      if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [] });
       return json(404, { code: "NOT_FOUND", message: "x" });
     };
     vi.stubGlobal("fetch", vi.fn(fetch));
@@ -755,7 +755,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
           const url = String(input);
           const method = init?.method ?? "GET";
           const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
-          if (method === "POST" && url === "/api/v1/agents") {
+          if (method === "POST" && url === "/api/v1/orgs/default/agents") {
             hits.push({ method, url, body });
             return json(201, {
               agent: makeAgent({
@@ -768,7 +768,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
           }
           const hit = routes.handle(method, url, body);
           if (hit) return hit;
-          if (url === "/api/v1/agents") return json(200, { agents: [] });
+          if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [] });
           return json(404, { code: "NOT_FOUND", message: "x" });
         }),
       );

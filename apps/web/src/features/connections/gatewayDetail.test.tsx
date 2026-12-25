@@ -172,8 +172,9 @@ describe("연결의 주인·승인(2단계)", () => {
     // 화면에 그린 주소를 함께 보낸다 — 서버는 그 주소일 때만 승인한다(리뷰 M1)
     await waitFor(() =>
       expect(
-        server.calls.find((c) => c.method === "POST" && c.url === `/api/v1/gateways/${GATEWAY_ID}/approve`)
-          ?.body,
+        server.calls.find(
+          (c) => c.method === "POST" && c.url === `/api/v1/orgs/default/gateways/${GATEWAY_ID}/approve`,
+        )?.body,
       ).toEqual({ url: "wss://gateway.example.com" }),
     );
     // admin 은 남의 Gateway 도 관리한다 — 플러그인·브리지 토큰
@@ -195,19 +196,19 @@ describe("연결의 주인·승인(2단계)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof globalThis.fetch>(async (input, init) =>
-        init?.method === "POST" && String(input) === `/api/v1/gateways/${GATEWAY_ID}/approve`
+        init?.method === "POST" && String(input) === `/api/v1/orgs/default/gateways/${GATEWAY_ID}/approve`
           ? json(409, { code: "CONFLICT", message: "gateway url changed — review it again" })
           : base(input, init),
       ),
     );
     renderConnection(ADMIN, undefined, gatewayDetailPath(GATEWAY_ID));
     const approval = within(await detail()).getByRole("group", { name: "승인 대기" });
-    await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBe(1));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBe(1));
     await userEvent.click(within(approval).getByRole("button", { name: "사무실 승인" }));
     expect(await within(approval).findByRole("alert")).toHaveTextContent(
       "주소가 변경되었습니다. 다시 확인하세요.",
     );
-    await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBe(2));
+    await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/setup/status")).toBe(2));
   });
 
   it("member's new gateway shows pending approval — 플러그인·브리지 토큰은 미리 준비할 수 있고, 승인 단추는 없다", async () => {
@@ -296,8 +297,10 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText(/진행 중인 실행 2개가 끊깁니다/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "업데이트" }));
-    await waitFor(() => expect(server.count("POST", `/api/v1/gateways/${GATEWAY_ID}/update`)).toBe(1));
-    expect(server.count("GET", `/api/v1/gateways/${GATEWAY_ID}/update`)).toBe(1);
+    await waitFor(() =>
+      expect(server.count("POST", `/api/v1/orgs/default/gateways/${GATEWAY_ID}/update`)).toBe(1),
+    );
+    expect(server.count("GET", `/api/v1/orgs/default/gateways/${GATEWAY_ID}/update`)).toBe(1);
   });
 
   it("같은 빌드면 단추가 없다, 끈 Gateway·옛 플러그인은 안내만", async () => {

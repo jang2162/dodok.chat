@@ -53,7 +53,7 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     await userEvent.type(opsName, "Ops");
 
     // 트리에서 상세로 들어올 때 받은 목록까지 — 등록은 응답으로 캐시를 고치고 다시 받지 않는다
-    const listed = server.count("GET", "/api/v1/agents");
+    const listed = server.count("GET", "/api/v1/orgs/default/agents");
     await userEvent.click(within(dialog).getByRole("button", { name: "2개 등록" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.bodies("POST")).toEqual([
@@ -74,7 +74,7 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     ]);
     expect(within(screen.getByTestId("gateway-detail")).getByText("@fin-bot")).toBeInTheDocument();
     expect(within(screen.getByTestId("gateway-detail")).getByText("@ops")).toBeInTheDocument();
-    expect(server.count("GET", "/api/v1/agents")).toBe(listed);
+    expect(server.count("GET", "/api/v1/orgs/default/agents")).toBe(listed);
     expect(toastError).not.toHaveBeenCalled();
   });
 

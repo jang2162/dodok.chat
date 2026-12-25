@@ -11,7 +11,7 @@ export type ReadRouteContext = { auth: Auth; db: Db; workspaceId: string };
 /** 사용자 id 는 세션에서만 온다 — 누구나 자기 현황만 받는다(읽지 않음 스펙 「권한」 장) */
 export function registerReadRoutes(fastify: FastifyInstance, ctx: ReadRouteContext): void {
   fastify.get(
-    "/api/v1/me/unread",
+    "/api/v1/orgs/:orgSlug/unread",
     { preHandler: [requireSession(ctx)] },
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);

@@ -1,3 +1,4 @@
+import { apiUrl } from "@/api/http";
 import {
   type ChannelMember,
   ComponentsV1,
@@ -108,16 +109,16 @@ function stubServer({
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
       calls.push({ method, url, ...(body === undefined ? {} : { body }) });
       if (url === "/api/v1/auth/me") return json(200, { ...ME, role });
-      if (url === `/api/v1/channels/${CH}` && method === "GET")
+      if (url === `/api/v1/orgs/default/channels/${CH}` && method === "GET")
         return json(200, {
           channel: channelOf(CH, { sessionPolicy: state.policy, ...(archived ? { archivedAt: at(0) } : {}) }),
         });
-      if (url === `/api/v1/channels/${CH}` && method === "PATCH") {
+      if (url === `/api/v1/orgs/default/channels/${CH}` && method === "PATCH") {
         state.policy = (body as { sessionPolicy: SessionPolicy }).sessionPolicy;
         return json(200, { channel: channelOf(CH, { sessionPolicy: state.policy }) });
       }
-      if (url === `/api/v1/channels/${CH}/members`) return json(200, { members: state.members });
-      const list = /^\/api\/v1\/channels\/[^/]+\/conversations\?(.*)$/.exec(url);
+      if (url === `/api/v1/orgs/default/channels/${CH}/members`) return json(200, { members: state.members });
+      const list = /^\/api\/v1\/orgs\/default\/channels\/[^/]+\/conversations\?(.*)$/.exec(url);
       if (list) {
         const params = new URLSearchParams(list[1]);
         const status = params.get("status");
@@ -138,17 +139,17 @@ function stubServer({
         return json(200, { conversations: rows });
       }
       // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 지운 세션은 목록 응답에서 빠진다
-      if (method === "POST" && url === `/api/v1/channels/${CH}/conversations/hide-inactive`) {
+      if (method === "POST" && url === `/api/v1/orgs/default/channels/${CH}/conversations/hide-inactive`) {
         const before = state.conversations.length;
         state.conversations = state.conversations.filter((c) => c.closedAt === undefined);
         return json(200, { hidden: before - state.conversations.length });
       }
-      const hide = /^\/api\/v1\/conversations\/([^/?]+)\/hide$/.exec(url);
+      const hide = /^\/api\/v1\/orgs\/default\/conversations\/([^/?]+)\/hide$/.exec(url);
       if (method === "POST" && hide) {
         state.conversations = state.conversations.filter((c) => c.id !== hide[1]);
         return json(200, { ok: true });
       }
-      const one = /^\/api\/v1\/conversations\/([^/?]+)$/.exec(url);
+      const one = /^\/api\/v1\/orgs\/default\/conversations\/([^/?]+)$/.exec(url);
       if (one) {
         const i = state.conversations.findIndex((c) => c.id === one[1]);
         if (i < 0) return json(404, { code: "NOT_FOUND", message: "conversation not found" });
@@ -172,7 +173,7 @@ function stubServer({
         }
         return json(200, { conversation: state.conversations[i] });
       }
-      const manager = /^\/api\/v1\/channels\/[^/]+\/session-managers\/([^/]+)$/.exec(url);
+      const manager = /^\/api\/v1\/orgs\/default\/channels\/[^/]+\/session-managers\/([^/]+)$/.exec(url);
       if (manager?.[1]) {
         const member = userMember(manager[1], method === "PUT" ? "manager" : "member");
         state.members = [...state.members.filter((m) => m.memberId !== member.memberId), member];
@@ -185,7 +186,7 @@ function stubServer({
     calls,
     state,
     writes: () => calls.filter((c) => c.method !== "GET"),
-    gets: (path: string) => calls.filter((c) => c.method === "GET" && c.url === `/api/v1${path}`).length,
+    gets: (path: string) => calls.filter((c) => c.method === "GET" && c.url === apiUrl(path)).length,
   };
 }
 
@@ -394,7 +395,9 @@ describe("세션 목록 칸", () => {
     await userEvent.click(within(await pane()).getByRole("button", { name: "회고 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(async () => expect(await itemTitles()).toEqual(["옛일"]));
-    expect(server.writes()).toEqual([{ method: "POST", url: `/api/v1/conversations/${B}/hide` }]);
+    expect(server.writes()).toEqual([
+      { method: "POST", url: `/api/v1/orgs/default/conversations/${B}/hide` },
+    ]);
     await waitFor(async () =>
       expect(within(await pane()).getByRole("button", { name: "옛일 목록에서 제거" })).toHaveFocus(),
     );
@@ -414,7 +417,7 @@ describe("세션 목록 칸", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
     expect(await within(await pane()).findByText("닫힌 세션이 없습니다")).toBeInTheDocument();
     expect(server.writes()).toEqual([
-      { method: "POST", url: `/api/v1/channels/${CH}/conversations/hide-inactive` },
+      { method: "POST", url: `/api/v1/orgs/default/channels/${CH}/conversations/hide-inactive` },
     ]);
   });
 
@@ -570,7 +573,8 @@ describe("세션 목록 칸", () => {
     await waitFor(async () => expect(await itemTitles()).toEqual(["본 세션", "다른 세션"]));
     const listGets = () =>
       server.calls.filter(
-        (c) => c.method === "GET" && c.url === `/api/v1/channels/${CH}/conversations?status=open`,
+        (c) =>
+          c.method === "GET" && c.url === `/api/v1/orgs/default/channels/${CH}/conversations?status=open`,
       ).length;
     const before = listGets();
     for (const seq of [7, 8, 9])
@@ -806,7 +810,7 @@ describe("채널 설정 「세션」 칸", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof globalThis.fetch>(async (input, init) =>
-        String(input) === "/api/v1/people" ? json(200, { people }) : inner(input, init),
+        String(input) === "/api/v1/orgs/default/people" ? json(200, { people }) : inner(input, init),
       ),
     );
     renderRoute(`/c/${CH}/s/${A}/settings`);
@@ -818,7 +822,11 @@ describe("채널 설정 「세션」 칸", () => {
     await userEvent.click(managersOnly);
     await waitFor(() => expect(managersOnly).toHaveAttribute("aria-checked", "true"));
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/channels/${CH}`, body: { sessionPolicy: { create: "managers" } } },
+      {
+        method: "PATCH",
+        url: `/api/v1/orgs/default/channels/${CH}`,
+        body: { sessionPolicy: { create: "managers" } },
+      },
     ]);
 
     expect(within(region).getByText("세션 관리자가 없습니다")).toBeInTheDocument();
@@ -836,8 +844,8 @@ describe("채널 설정 「세션」 칸", () => {
     await userEvent.click(within(list).getByRole("button", { name: "@mia · 미아 세션 관리자 해제" }));
     await waitFor(() => expect(within(region).getByText("세션 관리자가 없습니다")).toBeInTheDocument());
     expect(server.writes().slice(1)).toEqual([
-      { method: "PUT", url: `/api/v1/channels/${CH}/session-managers/mia` },
-      { method: "DELETE", url: `/api/v1/channels/${CH}/session-managers/mia` },
+      { method: "PUT", url: `/api/v1/orgs/default/channels/${CH}/session-managers/mia` },
+      { method: "DELETE", url: `/api/v1/orgs/default/channels/${CH}/session-managers/mia` },
     ]);
   });
 
@@ -891,7 +899,7 @@ describe("머리의 세션 제목", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { title: "배포 준비" } },
+      { method: "PATCH", url: `/api/v1/orgs/default/conversations/${A}`, body: { title: "배포 준비" } },
     ]);
     const renamed = await within(await header()).findByRole("button", { name: "배포 준비" });
     await waitFor(() => expect(renamed).toHaveFocus());
@@ -919,7 +927,7 @@ describe("닫기·다시 열기", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     const notice = await screen.findByTestId("conversation-closed");
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { closed: true } },
+      { method: "PATCH", url: `/api/v1/orgs/default/conversations/${A}`, body: { closed: true } },
     ]);
     expect(notice).toHaveTextContent("닫힌 세션입니다");
     await waitFor(() => expect(within(notice).getByText("닫힌 세션입니다")).toHaveFocus());
@@ -930,7 +938,7 @@ describe("닫기·다시 열기", () => {
     expect(await screen.findByRole("textbox", { name: "메시지 입력" })).toBeInTheDocument();
     expect(server.writes().at(-1)).toEqual({
       method: "PATCH",
-      url: `/api/v1/conversations/${A}`,
+      url: `/api/v1/orgs/default/conversations/${A}`,
       body: { closed: false },
     });
     expect(screen.queryByTestId("conversation-closed")).toBeNull();
@@ -949,8 +957,12 @@ describe("닫기·다시 열기", () => {
     await userEvent.click(again);
     await screen.findByTestId("conversation-closed");
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { closed: true } },
-      { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { closed: true, cascade: true } },
+      { method: "PATCH", url: `/api/v1/orgs/default/conversations/${A}`, body: { closed: true } },
+      {
+        method: "PATCH",
+        url: `/api/v1/orgs/default/conversations/${A}`,
+        body: { closed: true, cascade: true },
+      },
     ]);
   });
 

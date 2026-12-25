@@ -1,4 +1,5 @@
-import { ApiError, ATTACHMENT_LIMITS, Attachment, isImageMime } from "@dodok/shared";
+import { ATTACHMENT_LIMITS, Attachment, isImageMime } from "@dodok/shared";
+import { apiUrl, parseApiError } from "@/api/http";
 import { CHANNEL_ARCHIVED_TEXT } from "@/api/formErrors";
 import { DM_READ_ONLY_TEXT, dmReadOnlyReasonOf } from "@/features/dms/queries";
 
@@ -47,7 +48,7 @@ export function uploadAttachment(
 ): { promise: Promise<Attachment>; abort(): void } {
   const xhr = makeXhr();
   const promise = new Promise<Attachment>((resolve, reject) => {
-    xhr.open("POST", `/api/v1/attachments?channelId=${encodeURIComponent(channelId)}`);
+    xhr.open("POST", apiUrl(`/attachments?channelId=${encodeURIComponent(channelId)}`));
     // 브라우저가 형식을 모르면 `type` 이 빈 문자열이다 — 빈 헤더 대신 일반 바이너리로 보내고 판별은 서버가 한다
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.setRequestHeader("x-dodok-file-name", encodeURIComponent(file.name));
@@ -60,18 +61,17 @@ export function uploadAttachment(
         return parsed.success ? resolve(parsed.data) : reject(new Error(UPLOAD_FAILED));
       }
       if (xhr.status === 507) return reject(new Error(DISK_FULL));
-      const body = ApiError.safeParse(safeJson(xhr.responseText));
-      const maxBytes = body.success ? maxBytesOf(body.data.details) : undefined;
+      const error = parseApiError(safeJson(xhr.responseText));
+      const maxBytes = error ? maxBytesOf(error.details) : undefined;
       if (xhr.status === 413)
         return reject(new Error(sizeText(maxBytes ?? ATTACHMENT_LIMITS.userFileMaxBytes)));
       if (xhr.status === 400 && maxBytes !== undefined) return reject(new Error(sizeText(maxBytes)));
-      if (body.success && body.data.code === "CHANNEL_ARCHIVED")
-        return reject(new Error(CHANNEL_ARCHIVED_TEXT));
-      if (body.success && body.data.code === "DM_READ_ONLY") {
-        const text = DM_READ_ONLY_TEXT[dmReadOnlyReasonOf(body.data.details)];
+      if (error?.code === "CHANNEL_ARCHIVED") return reject(new Error(CHANNEL_ARCHIVED_TEXT));
+      if (error?.code === "DM_READ_ONLY") {
+        const text = DM_READ_ONLY_TEXT[dmReadOnlyReasonOf(error.details)];
         return reject(Object.assign(new Error(text), { name: DM_READ_ONLY_ERROR }));
       }
-      reject(new Error(body.success && xhr.status === 400 ? body.data.message : UPLOAD_FAILED));
+      reject(new Error(error && xhr.status === 400 ? error.message : UPLOAD_FAILED));
     };
     xhr.onerror = () => reject(new Error(UPLOAD_FAILED));
     xhr.onabort = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));

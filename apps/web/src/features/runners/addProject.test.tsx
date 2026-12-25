@@ -68,12 +68,12 @@ describe("프로젝트 추가 — 둘러보기", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "확인하고 추가" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.calls.find((c) => c.method === "POST")).toMatchObject({
-      url: `/api/v1/runners/${runnerId(1)}/projects`,
+      url: `/api/v1/orgs/default/runners/${runnerId(1)}/projects`,
       body: { rootId: "src", relPath: "dodok" },
     });
     expect(fsCalls(server).map((c) => c.url)).toEqual([
-      `/api/v1/runners/${runnerId(1)}/fs?rootId=src&relPath=`,
-      `/api/v1/runners/${runnerId(1)}/fs?rootId=src&relPath=dodok`,
+      `/api/v1/orgs/default/runners/${runnerId(1)}/fs?rootId=src&relPath=`,
+      `/api/v1/orgs/default/runners/${runnerId(1)}/fs?rootId=src&relPath=dodok`,
     ]);
     expect(await screen.findByRole("listitem", { name: /^dodok \(/ })).toBeInTheDocument();
   });
@@ -203,7 +203,7 @@ describe("프로젝트 추가 — 둘러보기 경계", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: /a&b #50%\+/ }));
     await within(dialog).findByText("하위 디렉터리가 없습니다");
     expect(fsCalls(server).at(-1)?.url).toBe(
-      `/api/v1/runners/${runnerId(1)}/fs?rootId=src&relPath=a%26b%20%2350%25%2B`,
+      `/api/v1/orgs/default/runners/${runnerId(1)}/fs?rootId=src&relPath=a%26b%20%2350%25%2B`,
     );
   });
 

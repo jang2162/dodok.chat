@@ -158,6 +158,7 @@ src/
 │                 AutomationName(trim 1~40)·AutomationBodyMd(1~4000, 공백만이면 거절)·CreateAutomationBody(kind 로 가른다)·UpdateAutomationBody·AutomationWarning
 │                 (agent_not_in_channel·agent_disabled·unknown_handle·channel_archived, handle 은 문구에 쓴 그대로)·AutomationSummary(토큰 원문 없음 — tokenPrefix 6자)·
 │                 AutomationCreated({ automation, webhookUrl? } — 원문은 만들기·재발급 응답에만)·AutomationPosted({ messageId } — 「지금 실행」·웹훅 202)
+├─ orgs/          조직 주소와 오류의 짝 — orgPath(옛 뒷부분 → 조직 주소)·legacyPath·problemOf(ErrorCode → code·reason)·apiErrorOfProblem(그 반대). 서버와 웹이 같은 표를 쓴다
 ├─ session-key.ts Phase 4 ①. 세션 키를 만들고 푸는 **유일한** 자리(서버·어댑터·플러그인이 따로 조립·정규식을 두지 않는다 — 두면 모양이 조용히 갈라진다).
 │                 `dodokSessionKey(agentId, conversationId, rootId?)` → `agent:<agentId>:dodok:channel:<conversationId>[:thread:<rootId>]`(두 번째 값은 채널이 아니라 대화 id, conversationId·rootId 소문자 —
 │                 코어가 dodok 키를 통째로 소문자로 접는다, agentId 가 규칙 밖이거나 rootId 가 빈 문자열이면 던진다) · `parseDodokSessionKey`(우리 모양이 아니면 undefined) ·
@@ -349,6 +350,9 @@ src/
 │  │                      (믿는 주소에서 온 연결의 X-Forwarded-For 를 오른쪽부터 믿는 주소를 건너뛰어 읽는다, IPv4-mapped 도 같은 IPv4)
 │  │                      레이트리밋·요청 로그·wire·러너 소켓·Better Auth 세션 IP 가 모두 이 판정 하나를 쓴다 — Better Auth 에는 auth/routes.ts betterAuthHeaders 가 들어온 같은 이름을 버리고
 │  │                      내부 헤더 `x-dodok-client-ip`(auth/index.ts CLIENT_IP_HEADER)에 request.ip 만 실어 넘긴다. 클라이언트 IP 를 읽는 자리를 새로 만들면 request.ip·clientAddressOf 를 쓴다 — 헤더를 직접 읽으면 꾸민 X-Forwarded-For 가 통한다.
+│  ├─ org-scope.ts        조직 주소(`/api/v1/orgs/:orgSlug/…`)의 문 — 조직 확인(로그인 전 401, `default` 가 아니면 404), 새 오류 모양(application/problem+json, 표는 shared `orgs/`),
+│  │                      같은 처리기를 옛 주소(`/api/v1/…`)에도 거는 훅(`Deprecation`·`Link`, 1.0.0 에서 지운다). 새 라우트는 `config: { orgOnly: true }` 로 조직 주소에만 연다.
+│  │                      이 문서의 `/api/v1/channels` 같은 조직 리소스 주소는 옛 주소로 적혀 있다 — 새 주소는 shared `orgPath` 가 정한다
 │  ├─ web-static.ts       registerWebStatic — DODOK_WEB_DIR 이 있으면 빌드된 웹을 낸다: GET "/*" 하나(Fastify 가 HEAD 도 연다), BACKEND_PREFIXES 는
 │  │                      callNotFound(지금의 JSON 404), /assets/* 는 있는 파일만 immutable·없으면 404, 나머지는 파일 아니면 index.html(no-cache),
 │  │                      미리 압축한 .br·.gz(Accept-Encoding·Vary)·ETag 304, 디코드한 경로의 ..·백슬래시·NUL·밖을 가리키는 링크는 없는 파일.
@@ -973,7 +977,7 @@ src/
 │     └─ sidebarSheet.tsx  좁은 화면 시트 열기 컨텍스트 + 지금 화면의 메뉴 버튼(초점 복귀 대상). admin 이상이고 확인 안 한 warn·error 가 있으면 메뉴 버튼에 빨간 점과
 │                          「채널 목록 열기 (확인 안 한 운영 사건 N)」(member 이거나 넓은 화면이면 ops API 를 부르지 않는다)
 ├─ api/
-│  ├─ http.ts              같은 출처 REST(`/api/v1`) — 인증은 httpOnly 쿠키, 토큰을 다루지 않는다. ApiRequestError(서버 봉투의 `details` 까지 — 폼은 formErrors.ts `detailField` 로 칸을 가른다)·NetworkError
+│  ├─ http.ts              같은 출처 REST(짧은 경로 → `apiUrl` 이 조직 주소로) — 인증은 httpOnly 쿠키, 토큰을 다루지 않는다. ApiRequestError(서버 봉투의 `details` 까지 — 폼은 formErrors.ts `detailField` 로 칸을 가른다)·NetworkError
 │  ├─ queries.ts           쿼리 키 `qk` 와 공용 훅(me·channels·channel·members·agents·adapter, 보관한 채널 archivedChannels(`GET /channels?archived=1` — 키를 `channels` 밖에 둬 사이드바 목록 무효화에 끌려가지 않고 오프라인 사본에도 없다)). 운영 키 opsStatus·opsRuns(days)·opsEvents(severity)·opsEventsAll,
 │  │                       스레드 키 thread(ch, root)·threads(ch — 무효화 앞머리)·threadsAll·recentThreads(채널 → 마지막으로 연 루트) 도 여기. useCachedMe — me 캐시를 관찰자 없이 캐시 구독으로 읽는다(useIsOwner 는 그 `role === "owner"`, useRole·useCanManage(admin 이상 — 관리 동작을 보일지), 가입 폼의 「지금 로그인한 계정」 줄).
 │  │                       팀: usePeople(`GET /people` — 작성자·@ 후보, 비활성 멤버도 deactivatedAt 과 함께, 키 people), 멤버 표·대기 초대는 키 앞머리 `team`(teamMembers·invites).

@@ -257,8 +257,8 @@ describe("에이전트 제거 확인", () => {
       // 채널·멤버만 — 세션 목록(`/conversations?…`)은 셸 기본이 답한다
       override: ({ method, url }) => {
         if (method !== "GET") return undefined;
-        if (url === `/api/v1/channels/${CH2}/members`) return json(200, { members: [] });
-        if (url === `/api/v1/channels/${CH2}`)
+        if (url === `/api/v1/orgs/default/channels/${CH2}/members`) return json(200, { members: [] });
+        if (url === `/api/v1/orgs/default/channels/${CH2}`)
           return json(200, { channel: channelOf(CH2, { name: "random" }) });
         return undefined;
       },

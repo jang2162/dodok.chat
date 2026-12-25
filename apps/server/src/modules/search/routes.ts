@@ -33,7 +33,7 @@ export function registerSearchRoutes(fastify: FastifyInstance, ctx: SearchRouteC
     throw apiError("RATE_LIMITED", "검색 요청이 너무 많습니다");
   };
   fastify.get(
-    "/api/v1/search",
+    "/api/v1/orgs/:orgSlug/search",
     { preHandler: [requirePolicy(ctx, authorizeRead), searchLimit] },
     inSection(ctx.db, async (request) => {
       const query = parseQuery(SearchQuery, request.query);

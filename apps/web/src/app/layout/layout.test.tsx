@@ -59,7 +59,7 @@ function renderWithAdapter(ui: ReactNode, gateways: OpenClawGatewayStatus[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof fetch>(async (input) =>
-      String(input) === "/api/v1/adapter/status"
+      String(input) === "/api/v1/orgs/default/adapter/status"
         ? json(200, {
             ...adapterStatusBody(ADAPTER_OK),
             statuses: [{ provider: "openclaw", gateways }],
@@ -442,11 +442,12 @@ describe("AppShell", () => {
       vi.fn<typeof fetch>(async (input, init) => {
         const url = String(input);
         if (url === "/api/v1/auth/me") return json(200, ME);
-        if (url === "/api/v1/channels") return json(200, { channels });
-        const m = /^\/api\/v1\/channels\/([^/]+)$/.exec(url);
+        if (url === "/api/v1/orgs/default/channels") return json(200, { channels });
+        const m = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)$/.exec(url);
         const channel = channels.find((c) => c.id === m?.[1]);
         if (channel) return json(200, { channel });
-        if (url === "/api/v1/conversations/a") return json(200, { conversation: conversationOf("a") });
+        if (url === "/api/v1/orgs/default/conversations/a")
+          return json(200, { conversation: conversationOf("a") });
         return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
       }),
     );
@@ -535,7 +536,7 @@ describe("AppShell", () => {
       vi.fn<typeof fetch>(async (input, init) => {
         const url = String(input);
         if (url === "/api/v1/auth/me") return json(200, ME);
-        if (url === "/api/v1/channels") return json(200, { channels });
+        if (url === "/api/v1/orgs/default/channels") return json(200, { channels });
         return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
       }),
     );
@@ -710,8 +711,8 @@ describe("사이드바·패널 너비(UI 시안 04)", () => {
       vi.fn<typeof fetch>(async (input, init) => {
         const url = String(input);
         if (url === "/api/v1/auth/me") return json(200, ME);
-        if (url === "/api/v1/channels") return json(200, { channels });
-        if (url === "/api/v1/channels/a") return json(200, { channel: channels[0] });
+        if (url === "/api/v1/orgs/default/channels") return json(200, { channels });
+        if (url === "/api/v1/orgs/default/channels/a") return json(200, { channel: channels[0] });
         return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
       }),
     );
@@ -942,7 +943,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
     const conversationId = over.conversationId ?? CONV;
     const dev: Agent = { ...DEV, ...over.dev };
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
-      String(input) === "/api/v1/directs" && over.openDirect
+      String(input) === "/api/v1/orgs/default/directs" && over.openDirect
         ? over.openDirect()
         : new Response(null, { status: 204 }),
     );
@@ -1110,7 +1111,8 @@ describe("참여자 단추 [UI 시안 03]", () => {
       expect(
         fetch.mock.calls.some(
           ([url, init]) =>
-            String(url) === `/api/v1/conversations/${CONV}/agents/${GUEST.id}` && init?.method === "DELETE",
+            String(url) === `/api/v1/orgs/default/conversations/${CONV}/agents/${GUEST.id}` &&
+            init?.method === "DELETE",
         ),
       ).toBe(true),
     );
@@ -1218,7 +1220,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
 
   const posts = (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) =>
     fetch.mock.calls
-      .filter(([url, init]) => String(url) === "/api/v1/directs" && init?.method === "POST")
+      .filter(([url, init]) => String(url) === "/api/v1/orgs/default/directs" && init?.method === "POST")
       .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
 
   it("사람 DM — 여는 동안 다시 눌러도 요청은 한 번, 목록은 성공한 뒤 닫히고 그 대화로 간다", async () => {

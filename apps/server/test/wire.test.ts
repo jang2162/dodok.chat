@@ -127,7 +127,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     await app.close();
   });
 
-  it("(a) 토큰 없음·무효 토큰은 UNAUTHORIZED, 프로토콜이 다르면 토큰보다 먼저 PROTOCOL_MISMATCH", async () => {
+  it("(a) 토큰 없음·무효 토큰은 UNAUTHORIZED, 프로토콜이 다르면 토큰보다 먼저 PROTOCOL_MISMATCH, 다른 조직은 NOT_FOUND", async () => {
     const cases = [
       { auth: { protocol: WIRE_PROTOCOL }, code: "UNAUTHORIZED" },
       { auth: { token: "not-a-session", protocol: WIRE_PROTOCOL }, code: "UNAUTHORIZED" },
@@ -135,6 +135,9 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       { auth: { token, protocol: 99 }, code: "PROTOCOL_MISMATCH" },
       { auth: { protocol: 99 }, code: "PROTOCOL_MISMATCH" },
       { auth: { token }, code: "PROTOCOL_MISMATCH" },
+      { auth: { token, protocol: WIRE_PROTOCOL, org: "other" }, code: "NOT_FOUND" },
+      { auth: { token, protocol: WIRE_PROTOCOL, org: 1 }, code: "NOT_FOUND" },
+      { auth: { protocol: WIRE_PROTOCOL, org: "other" }, code: "UNAUTHORIZED" },
     ];
     for (const { auth, code } of cases) {
       const socket = openWire(app, auth);
@@ -150,6 +153,15 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const serverSocket = app.io.sockets.sockets.get(socket.id as string);
     expect(serverSocket?.data.userId).toBe(app.ownerUserId);
     expect(serverSocket?.rooms.has(`org:${app.workspaceId}:user:${app.ownerUserId}`)).toBe(true);
+  });
+
+  it("(a) 조직 이름을 실어도 기본 조직이면 붙는다", async () => {
+    const socket = openWire(app, { token, protocol: WIRE_PROTOCOL, org: "default" });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once("connect", resolve);
+      socket.once("connect_error", reject);
+    });
   });
 
   it("(a) 접속하면 조직 룸에 들어간다", async () => {

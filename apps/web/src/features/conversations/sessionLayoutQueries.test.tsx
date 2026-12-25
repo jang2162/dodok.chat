@@ -61,7 +61,7 @@ beforeEach(() => {
     "fetch",
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
-      const id = /^\/api\/v1\/channels\/([^/]+)\/session-layout$/.exec(url)?.[1];
+      const id = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/session-layout$/.exec(url)?.[1];
       if (id === undefined) return json(404, { code: "NOT_FOUND", message: url });
       if ((init?.method ?? "GET") === "GET") {
         gets.push(id);

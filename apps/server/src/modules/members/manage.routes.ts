@@ -40,7 +40,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
   const owner = { preHandler: requireRole(ctx, "owner") };
 
   fastify.get(
-    "/api/v1/people",
+    "/api/v1/orgs/:orgSlug/people",
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async (request) => ({
       people: await listPeople(ctx.db, sessionUser(request).workspaceId),

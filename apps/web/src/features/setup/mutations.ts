@@ -1,5 +1,4 @@
 import {
-  ApiError,
   type ApproveGatewayBody,
   type CreateGatewayBody,
   type DeleteGatewayResult,
@@ -10,7 +9,7 @@ import {
 } from "@dodok/shared";
 import { type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
-import { ApiRequestError, NetworkError, api } from "@/api/http";
+import { ApiRequestError, api, apiUrl, NetworkError, parseApiError } from "@/api/http";
 import { qk } from "@/api/queries";
 
 /**
@@ -210,7 +209,7 @@ async function downloadPackedFile(path: string, fallbackName: string): Promise<v
   let res: Response;
   let blob: Blob;
   try {
-    res = await fetch(`/api/v1${path}`, { credentials: "same-origin" });
+    res = await fetch(apiUrl(path), { credentials: "same-origin" });
     blob = await res.blob();
   } catch (e) {
     throw new NetworkError(e);
@@ -222,8 +221,8 @@ async function downloadPackedFile(path: string, fallbackName: string): Promise<v
     } catch {
       body = undefined;
     }
-    const parsed = ApiError.safeParse(body);
-    if (parsed.success) throw new ApiRequestError(res.status, parsed.data.code, parsed.data.message);
+    const error = parseApiError(body);
+    if (error) throw new ApiRequestError(res.status, error.code, error.message);
     throw new ApiRequestError(res.status, "INTERNAL", `파일을 받지 못했습니다 (${res.status})`);
   }
   const url = URL.createObjectURL(blob);

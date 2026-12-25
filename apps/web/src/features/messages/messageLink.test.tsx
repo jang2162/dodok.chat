@@ -50,8 +50,9 @@ beforeEach(() => {
   fetchMock = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/agents") return json(200, { agents: [DEV] });
-    if (url === "/api/v1/channels") return json(200, { channels: [channelOf(CH, { name: "general" })] });
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV] });
+    if (url === "/api/v1/orgs/default/channels")
+      return json(200, { channels: [channelOf(CH, { name: "general" })] });
     const r = routes.get(url);
     if (r) return r();
     if (url.startsWith("/api/v1/messages/"))
@@ -167,7 +168,7 @@ describe("링크 복사", () => {
 describe("?m= 주소로 들어오기", () => {
   it("받아 둔 페이지의 메시지 — 그 메시지를 강조하고 주소에서 m 을 지운다", async () => {
     const target = msg(80);
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
     const { router } = renderRoute(`/c/${CH}/s/${CH}?m=${target.id}`, subscribedClient());
     await waitFor(() =>
       expect(screen.getByText("본문 80").closest("[data-index]")).toHaveAttribute("data-highlighted", "true"),
@@ -178,8 +179,8 @@ describe("?m= 주소로 들어오기", () => {
 
   it("아직 안 받은 오래된 페이지의 메시지 — around 로 받아 그 자리에 간다", async () => {
     const target = msg(10);
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
-    routes.set(`/api/v1/conversations/${CH}/messages?limit=50&around=10`, () =>
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/conversations/${CH}/messages?limit=50&around=10`, () =>
       json(200, { messages: range(1, 20), hasMore: false, hasMoreAfter: true }),
     );
     renderRoute(`/c/${CH}/s/${CH}?m=${target.id}`, subscribedClient());
@@ -187,7 +188,7 @@ describe("?m= 주소로 들어오기", () => {
       expect(screen.getByText("본문 10").closest("[data-index]")).toHaveAttribute("data-highlighted", "true"),
     );
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain(
-      `/api/v1/conversations/${CH}/messages?limit=50&around=10`,
+      `/api/v1/orgs/default/conversations/${CH}/messages?limit=50&around=10`,
     );
   });
 
@@ -198,7 +199,7 @@ describe("?m= 주소로 들어오기", () => {
       ...t!,
       items: t!.items.map((m) => (m.id === also.id ? also : m)),
     }));
-    routes.set(`/api/v1/messages/${also.id}`, () => json(200, viewOf(also)));
+    routes.set(`/api/v1/orgs/default/messages/${also.id}`, () => json(200, viewOf(also)));
     const { router } = renderRoute(`/c/${CH}/s/${CH}?m=${also.id}`, qc);
     await waitFor(() =>
       expect(screen.getByText("채널에도 보낸 답글").closest("[data-index]")).toHaveAttribute(
@@ -215,21 +216,23 @@ describe("?m= 주소로 들어오기", () => {
     const reply = msg(133, { threadRootId: ROOT.id, bodyMd: "찾던 답글" });
     const qc = subscribedClient();
     qc.setQueryData<Timeline>(qk.timeline(CH, CH), (t) => ({ ...t!, items: [ROOT, ...t!.items] }));
-    routes.set(`/api/v1/messages/${reply.id}`, () => json(200, viewOf(reply)));
+    routes.set(`/api/v1/orgs/default/messages/${reply.id}`, () => json(200, viewOf(reply)));
     const replies = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, i) =>
         msg(from + i, { threadRootId: ROOT.id, bodyMd: `답글 ${from + i}` }),
       );
-    routes.set(`/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?limit=50`, () =>
+    routes.set(`/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?limit=50`, () =>
       json(200, { root: ROOT, messages: replies(200, 249), hasMore: true }),
     );
-    routes.set(`/api/v1/conversations/${CH}/threads/${ROOT.id}/messages?limit=50&around=133`, () =>
-      json(200, {
-        root: ROOT,
-        messages: [...replies(110, 132), reply, ...replies(134, 150)],
-        hasMore: true,
-        hasMoreAfter: true,
-      }),
+    routes.set(
+      `/api/v1/orgs/default/conversations/${CH}/threads/${ROOT.id}/messages?limit=50&around=133`,
+      () =>
+        json(200, {
+          root: ROOT,
+          messages: [...replies(110, 132), reply, ...replies(134, 150)],
+          hasMore: true,
+          hasMoreAfter: true,
+        }),
     );
     const { router } = renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}?m=${reply.id}`, qc);
     const panel = await screen.findByTestId("thread-panel");
@@ -246,8 +249,8 @@ describe("?m= 주소로 들어오기", () => {
   it("주소의 대화와 응답이 다르면 응답의 대화로", async () => {
     const SIDE = uid(9_001);
     const target = msg(12, { conversationId: SIDE, bodyMd: "곁 세션 글" });
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
-    routes.set(`/api/v1/conversations/${SIDE}`, () =>
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/conversations/${SIDE}`, () =>
       json(200, { conversation: conversationOf(CH, { id: SIDE, title: "곁" }) }),
     );
     const { router } = renderRoute(`/c/${CH}/s/${CH}?m=${target.id}`, subscribedClient());

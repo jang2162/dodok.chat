@@ -19,10 +19,10 @@ export const LIMITS = {
   avatarUploadPerMin: 10,
   /** 초대·재설정 링크 발급 — 사용자당 분당(둘이 한 버킷, 팀 스펙 7장) */
   inviteIssuePerMin: 20,
-  /** GET /api/v1/search — 사용자당 분당(REST 상한 위에 한 번 더, 스레드·검색 스펙 5.2) */
+  /** GET /api/v1/orgs/:orgSlug/search — 사용자당 분당(REST 상한 위에 한 번 더, 스레드·검색 스펙 5.2) */
   searchPerMin: 60,
   /**
-   * GET /api/v1/runners/:id/fs(디렉터리 둘러보기) — 사용자당 분당(REST 상한 위에 한 번 더, 러너 일반화 스펙 6장). 요청마다 사람
+   * GET /api/v1/orgs/:orgSlug/runners/:id/fs(디렉터리 둘러보기) — 사용자당 분당(REST 상한 위에 한 번 더, 러너 일반화 스펙 6장). 요청마다 사람
    * 머신의 러너에 fs.list 를 묻는다
    */
   runnerBrowsePerMin: 60,

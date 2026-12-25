@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 const ID = runnerId(1);
-const BASE = `/api/v1/runners/${ID}`;
+const BASE = `/api/v1/orgs/default/runners/${ID}`;
 
 type View = {
   version: number;

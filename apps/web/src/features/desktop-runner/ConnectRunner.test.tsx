@@ -88,7 +88,8 @@ function connectAfterIssue() {
     "fetch",
     vi.fn<typeof fetch>(async (input, init) => {
       const r = await base(input, init);
-      if (String(input) !== "/api/v1/setup/runner-tokens" || (init?.method ?? "GET") !== "GET") return r;
+      if (String(input) !== "/api/v1/orgs/default/setup/runner-tokens" || (init?.method ?? "GET") !== "GET")
+        return r;
       const body = (await r.json()) as { tokens: Array<{ connected: boolean }> };
       return new Response(JSON.stringify({ tokens: body.tokens.map((t) => ({ ...t, connected: true })) }), {
         status: 200,
@@ -98,7 +99,7 @@ function connectAfterIssue() {
 }
 
 /** 연결에서 발급하는 토큰(`stubSetupServer` 의 8번)의 폐기 주소 */
-const revokeUrl = `/api/v1/setup/runner-tokens/${tokenId(8)}`;
+const revokeUrl = `/api/v1/orgs/default/setup/runner-tokens/${tokenId(8)}`;
 const renderScreen = () => renderConnection(OWNER, undefined, THIS_COMPUTER_PATH);
 const connectButton = () => screen.findByRole("button", { name: "연결" });
 
@@ -127,7 +128,7 @@ describe("기존 러너", () => {
     expect(screen.queryByRole("button", { name: "연결" })).toBeNull();
     expect(screen.getByRole("button", { name: "다시 시작" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "로그 보기" })).toBeInTheDocument();
-    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(0);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens")).toBe(0);
     expect(tauri.argsOf("runner_connect")).toEqual([]);
   });
 
@@ -147,7 +148,7 @@ describe("기존 러너", () => {
     await waitFor(() =>
       expect(tauri.argsOf("runner_service")).toContainEqual({ action: "install", configPath: DEFAULT_PATH }),
     );
-    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(0);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens")).toBe(0);
     expect(await screen.findByText("이미 연결되어 있습니다")).toBeInTheDocument();
   });
 
@@ -204,7 +205,7 @@ describe("기존 러너", () => {
     const [args] = tauri.argsOf("runner_connect");
     expect(args).toMatchObject({ token: RAW_RUNNER_TOKEN, configPath: newPath });
     expect(args).not.toHaveProperty("replace");
-    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens")).toBe(1);
   });
 
   it("이 서버의 설정인데 토큰이 폐기됐으면 「다시 연결」 — 새 토큰으로 replace 해 그 설정에 다시 붙인다", async () => {
@@ -232,7 +233,7 @@ describe("기존 러너", () => {
       configPath: DEFAULT_PATH,
       replace: true,
     });
-    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens")).toBe(1);
     await waitFor(() => expect(router.state.location.pathname).toBe(runnerDetailPath(tokenId(8))));
   });
 
@@ -269,7 +270,9 @@ describe("연결", () => {
     expect(await screen.findByText("Node v24.21.0: /opt/homebrew/bin/node")).toBeInTheDocument();
     await userEvent.click(await connectButton());
     await waitFor(() => expect(tauri.argsOf("runner_connect")).toHaveLength(1));
-    const post = server.calls.find((c) => c.method === "POST" && c.url === "/api/v1/setup/runner-tokens");
+    const post = server.calls.find(
+      (c) => c.method === "POST" && c.url === "/api/v1/orgs/default/setup/runner-tokens",
+    );
     expect(post?.body).toEqual({ label: "h".repeat(60) });
     expect(tauri.argsOf("runner_connect")[0]).toEqual({
       token: RAW_RUNNER_TOKEN,
@@ -361,7 +364,7 @@ describe("연결", () => {
     expect(tauri.argsOf("runner_check")).toHaveLength(2);
     expect(screen.getByText("서비스 등록(launchctl bootstrap)에 실패했습니다(코드 1)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "연결" })).toBeNull();
-    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens")).toBe(1);
     // 설정·토큰 파일이 이미 그 토큰을 쓴다 — 폐기하지 않는다
     expect(server.count("DELETE", revokeUrl)).toBe(0);
   });
@@ -379,7 +382,7 @@ describe("연결", () => {
     await userEvent.click(await connectButton());
     expect(await screen.findByText(/설정 파일이 이미 있습니다/)).toHaveAttribute("role", "alert");
     await waitFor(() => expect(server.count("DELETE", revokeUrl)).toBe(1));
-    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+    expect(server.count("POST", "/api/v1/orgs/default/setup/runner-tokens")).toBe(1);
   });
 
   it.each(["install", "token", "setup"] as const)(

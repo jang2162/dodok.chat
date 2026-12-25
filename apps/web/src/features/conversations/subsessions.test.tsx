@@ -163,7 +163,7 @@ describe("서브세션 닫기", () => {
     expect(server.writes()).toEqual([
       {
         method: "POST",
-        url: `/api/v1/conversations/${SUB}/close-subsession`,
+        url: `/api/v1/orgs/default/conversations/${SUB}/close-subsession`,
         body: { result: "타임아웃 3건 — 재시도 필요" },
       },
     ]);
@@ -408,7 +408,7 @@ describe("서브세션 열기", () => {
     expect(server.writes()).toEqual([
       {
         method: "POST",
-        url: `/api/v1/conversations/${PARENT}/subsessions`,
+        url: `/api/v1/orgs/default/conversations/${PARENT}/subsessions`,
         body: {
           originMessageId: origin.id,
           targets: [

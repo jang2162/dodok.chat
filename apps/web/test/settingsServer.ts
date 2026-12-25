@@ -74,13 +74,13 @@ export function stubSettingsServer(
     agents: opts.agents ?? [DEV_AGENT, FIN_AGENT],
   };
   const calls: Call[] = [];
-  const base = `/api/v1/channels/${CH}`;
+  const base = `/api/v1/orgs/default/channels/${CH}`;
 
   function handle({ method, url, body }: Call): Reply {
     if (url === "/api/v1/auth/me") return json(200, opts.me ?? ME);
-    if (method === "GET" && url === "/api/v1/channels")
+    if (method === "GET" && url === "/api/v1/orgs/default/channels")
       return json(200, { channels: opts.channelList?.() ?? [state.channel] });
-    if (method === "GET" && url === "/api/v1/agents") return json(200, { agents: state.agents });
+    if (method === "GET" && url === "/api/v1/orgs/default/agents") return json(200, { agents: state.agents });
     if (method === "GET" && url === base) return json(200, { channel: state.channel });
     if (method === "PATCH" && url === base) {
       const next: Record<string, unknown> = { ...state.channel, ...body };
@@ -151,7 +151,7 @@ export const members = (...agents: Array<[id: string, autoRespond?: boolean]>) =
   memberOf("user", OWNER),
   ...agents.map(([id, autoRespond = false]) => memberOf("agent", id, { autoRespond })),
 ];
-export const membersUrl = `/api/v1/channels/${CH}/members`;
+export const membersUrl = `/api/v1/orgs/default/channels/${CH}/members`;
 export const memberUrl = (agentId: string) => `${membersUrl}/${agentId}`;
 
 export async function membersSection() {

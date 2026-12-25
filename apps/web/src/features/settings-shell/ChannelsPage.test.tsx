@@ -23,20 +23,20 @@ beforeEach(() => {
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, { ...ME, role });
-      if (url === "/api/v1/channels?archived=1") return json(200, { channels: archived });
-      if (url === "/api/v1/channels/hide-inactive" && init?.method === "POST") {
+      if (url === "/api/v1/orgs/default/channels?archived=1") return json(200, { channels: archived });
+      if (url === "/api/v1/orgs/default/channels/hide-inactive" && init?.method === "POST") {
         hides.push("all");
         const hidden = archived.length;
         archived = [];
         return json(200, { hidden });
       }
-      const h = /^\/api\/v1\/channels\/([^/]+)\/hide$/.exec(url);
+      const h = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/hide$/.exec(url);
       if (h?.[1] && init?.method === "POST") {
         hides.push(h[1]);
         archived = archived.filter((c) => c.id !== h[1]);
         return json(200, { ok: true });
       }
-      const m = /^\/api\/v1\/channels\/([^/]+)\/unarchive$/.exec(url);
+      const m = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/unarchive$/.exec(url);
       if (m?.[1] && init?.method === "POST") {
         posts.push(m[1]);
         const found = archived.find((c) => c.id === m[1]);

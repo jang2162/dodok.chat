@@ -121,7 +121,7 @@ describe("member", () => {
       runner: { tokenId: runnerId(1), label: "맥북", revoked: false },
     });
     const server = stubRunners({}, async (input) =>
-      String(input) === "/api/v1/agents" ? json(200, { agents: [coder] }) : json(404, {}),
+      String(input) === "/api/v1/orgs/default/agents" ? json(200, { agents: [coder] }) : json(404, {}),
     );
     vi.stubGlobal("fetch", vi.fn(server.fetch));
     renderRunnersPage("member", undefined, runnerPath());
@@ -198,7 +198,7 @@ describe("연결의 주인(2단계)", () => {
         projects: [projectOf(1, { label: "dodok", relPath: "dodok" })],
       },
       async (input) =>
-        String(input) === "/api/v1/connections"
+        String(input) === "/api/v1/orgs/default/connections"
           ? json(200, {
               gateways: [],
               runners: [
@@ -267,7 +267,7 @@ describe("프로젝트 상세", () => {
       { runners: [runnerOf(1, { label: "맥북" })], projects: [projectOf(1, { label: "dodok" })] },
       // admin 은 러너 상세에서 설치 안내·토큰도 부른다 — 이 시험이 주지 않는 경로는 404
       async (input) =>
-        String(input) === "/api/v1/agents"
+        String(input) === "/api/v1/orgs/default/agents"
           ? json(200, { agents: [] })
           : json(404, { code: "NOT_FOUND", message: "x" }),
     );
@@ -292,7 +292,7 @@ describe("프로젝트 상세", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-        fail && String(input) === "/api/v1/runners" && (init?.method ?? "GET") === "GET"
+        fail && String(input) === "/api/v1/orgs/default/runners" && (init?.method ?? "GET") === "GET"
           ? json(500, { code: "INTERNAL", message: "boom" })
           : server.fetch(input, init),
       ),
@@ -334,7 +334,7 @@ describe("러너 상세의 「봇」 묶음(러너 봇 스펙 B11)", () => {
       runnerAgent: { projectId: null, disallowedTools: [] },
     });
     const server = stubRunners({ runners: [runnerOf(1, { label: "맥북" })] }, async (input) =>
-      String(input) === "/api/v1/agents" ? json(200, { agents: [rev, legacy] }) : json(404, {}),
+      String(input) === "/api/v1/orgs/default/agents" ? json(200, { agents: [rev, legacy] }) : json(404, {}),
     );
     vi.stubGlobal("fetch", vi.fn(server.fetch));
     renderRunnersPage("admin");
@@ -397,7 +397,7 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
     expect(dialog).toHaveTextContent("러너를 0.9.0 버전으로 업데이트할까요?");
     await userEvent.click(within(dialog).getByRole("button", { name: "업데이트" }));
     expect(await within(box).findByText("업데이트 중…")).toBeInTheDocument();
-    expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/update`)).toBe(1);
+    expect(server.count("POST", `/api/v1/orgs/default/runners/${tokenId(1)}/update`)).toBe(1);
     expect(await headButton()).toBeDisabled();
   });
 
@@ -518,7 +518,7 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
     release();
     // 서버는 새 프로세스가 붙은 뒤에 답한다 — 「곧 다시 붙습니다」가 아니다
     await waitFor(() => expect(success).toHaveBeenCalledWith("다시 시작했습니다"));
-    expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/restart`)).toBe(1);
+    expect(server.count("POST", `/api/v1/orgs/default/runners/${tokenId(1)}/restart`)).toBe(1);
   });
 
   it("실패면 받은 글을 그 자리에 보인다(설정 검사 실패)", async () => {
@@ -589,7 +589,7 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     expect(await restartButton()).toBeDisabled();
     expect(await detail()).toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
-    expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/restart`)).toBe(0);
+    expect(server.count("POST", `/api/v1/orgs/default/runners/${tokenId(1)}/restart`)).toBe(0);
   });
 
   it("끊긴 러너는 꺼진 단추", async () => {
@@ -612,12 +612,12 @@ describe("업데이트 대기(러너 봇 2부 스펙 T16)", () => {
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         const method = init?.method ?? "GET";
-        if (method === "DELETE" && url === `/api/v1/runners/${runnerId(1)}/update-queue`) {
+        if (method === "DELETE" && url === `/api/v1/orgs/default/runners/${runnerId(1)}/update-queue`) {
           calls.push(`${method} ${url}`);
           queued = false;
           return new Response(null, { status: 204 });
         }
-        if (method === "GET" && url === "/api/v1/runners")
+        if (method === "GET" && url === "/api/v1/orgs/default/runners")
           return json(200, {
             runners: [
               runnerOf(1, {
@@ -634,7 +634,9 @@ describe("업데이트 대기(러너 봇 2부 스펙 T16)", () => {
     const box = await within(runner).findByTestId("update-queued");
     expect(box).toHaveTextContent("실행이 끝나면 업데이트합니다");
     await userEvent.click(within(box).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(calls).toEqual([`DELETE /api/v1/runners/${runnerId(1)}/update-queue`]));
+    await waitFor(() =>
+      expect(calls).toEqual([`DELETE /api/v1/orgs/default/runners/${runnerId(1)}/update-queue`]),
+    );
     await waitFor(() => expect(within(runner).queryByTestId("update-queued")).toBeNull());
   });
 

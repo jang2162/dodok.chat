@@ -30,7 +30,7 @@ export const HOME_GATEWAY: OpenClawGatewayStatus = {
 };
 /** OpenClaw 찾기 주소 — Gateway 를 고른다(멀티 Gateway 스펙 「에이전트 API」 절) */
 export const discoverUrl = (gatewayId: string = TEST_GATEWAY.id) =>
-  `/api/v1/agents/discover?provider=openclaw&gatewayId=${gatewayId}`;
+  `/api/v1/orgs/default/agents/discover?provider=openclaw&gatewayId=${gatewayId}`;
 const GATEWAY_OF = (id: string | undefined) =>
   [TEST_GATEWAY, HOME_GATEWAY].find((g) => g.id === id) ?? TEST_GATEWAY;
 
@@ -135,22 +135,25 @@ export function stubServer(
     const method = init?.method ?? "GET";
     const body: Body | undefined = init?.body === undefined ? undefined : JSON.parse(String(init.body));
     calls.push({ method, url, body });
-    if (method === "GET" && url === "/api/v1/agents") return (opts.list ?? ((f) => f()))(listDefault);
-    if (method === "GET" && url === "/api/v1/adapter/status") {
+    if (method === "GET" && url === "/api/v1/orgs/default/agents")
+      return (opts.list ?? ((f) => f()))(listDefault);
+    if (method === "GET" && url === "/api/v1/orgs/default/adapter/status") {
       return json(200, { ...adapterStatusBody(ADAPTER_OK), statuses: [{ provider: "openclaw", gateways }] });
     }
-    const discover = /^\/api\/v1\/agents\/discover\?provider=openclaw&gatewayId=([^&]+)$/.exec(url);
+    const discover = /^\/api\/v1\/orgs\/default\/agents\/discover\?provider=openclaw&gatewayId=([^&]+)$/.exec(
+      url,
+    );
     if (method === "GET" && discover?.[1])
       return (opts.discover ?? (() => json(200, { agents: [] })))(discover[1]);
     const runner = opts.runners?.(method, url, body);
     if (runner) return runner;
-    if (method === "POST" && url === "/api/v1/agents")
+    if (method === "POST" && url === "/api/v1/orgs/default/agents")
       return (opts.create ?? ((b, f) => f(b)))(body ?? {}, createDefault);
-    const moved = /^\/api\/v1\/agents\/([^/]+)\/gateway$/.exec(url);
+    const moved = /^\/api\/v1\/orgs\/default\/agents\/([^/]+)\/gateway$/.exec(url);
     if (method === "PUT" && moved?.[1])
       return (opts.move ?? ((i, b, f) => f(i, b)))(moved[1], body ?? {}, moveDefault);
     // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 줄은 hiddenAt 과 함께 목록에 남는다(작성자 풀이)
-    if (method === "POST" && url === "/api/v1/agents/hide-inactive") {
+    if (method === "POST" && url === "/api/v1/orgs/default/agents/hide-inactive") {
       let hidden = 0;
       state.forEach((a, i) => {
         if (a.archivedAt && !a.hiddenAt) {
@@ -160,7 +163,7 @@ export function stubServer(
       });
       return json(200, { hidden });
     }
-    const hid = /^\/api\/v1\/agents\/([^/]+)\/hide$/.exec(url)?.[1];
+    const hid = /^\/api\/v1\/orgs\/default\/agents\/([^/]+)\/hide$/.exec(url)?.[1];
     if (method === "POST" && hid) {
       const i = state.findIndex((a) => a.id === hid);
       const current = state[i];
@@ -168,15 +171,15 @@ export function stubServer(
       state[i] = { ...current, hiddenAt: ARCHIVED_AT };
       return json(200, { ok: true });
     }
-    const restored = /^\/api\/v1\/agents\/([^/]+)\/restore$/.exec(url);
+    const restored = /^\/api\/v1\/orgs\/default\/agents\/([^/]+)\/restore$/.exec(url);
     if (method === "POST" && restored?.[1])
       return (opts.restore ?? ((i, f) => f(i)))(restored[1], restoreDefault);
-    const m = /^\/api\/v1\/agents\/([^/]+)$/.exec(url);
+    const m = /^\/api\/v1\/orgs\/default\/agents\/([^/]+)$/.exec(url);
     if (method === "PATCH" && m?.[1])
       return (opts.patch ?? ((i, b, f) => f(i, b)))(m[1], body ?? {}, patchDefault);
     if (method === "DELETE" && m?.[1]) return (opts.archive ?? ((i, f) => f(i)))(m[1], archiveDefault);
     // owner 의 「연결」 트리·Gateway 상세가 부르는 연결 설정 — wire Gateway 목록과 같은 Gateway, 토큰 없음
-    if (method === "GET" && url === "/api/v1/setup/status")
+    if (method === "GET" && url === "/api/v1/orgs/default/setup/status")
       return json(200, {
         server: { version: "0.1.0" },
         bridge: { publicUrl: "wss://chat.example.com/bridge" },
@@ -191,12 +194,13 @@ export function stubServer(
         ),
         runners: { list: [], runnerFile: { available: false } },
       });
-    if (method === "GET" && /^\/api\/v1\/gateways\/[^/]+\/bridge-tokens$/.test(url))
+    if (method === "GET" && /^\/api\/v1\/orgs\/default\/gateways\/[^/]+\/bridge-tokens$/.test(url))
       return json(200, { tokens: [] });
-    if (method === "GET" && url === "/api/v1/setup/runner-tokens") return json(200, { tokens: [] });
+    if (method === "GET" && url === "/api/v1/orgs/default/setup/runner-tokens")
+      return json(200, { tokens: [] });
     // 「연결」 트리(admin 이상)의 러너 목록·프로젝트 — 러너 REST 를 주지 않은 시험은 러너가 없다
-    if (method === "GET" && url === "/api/v1/runners") return json(200, { runners: [] });
-    if (method === "GET" && /^\/api\/v1\/runners\/[^/]+\/projects$/.test(url))
+    if (method === "GET" && url === "/api/v1/orgs/default/runners") return json(200, { runners: [] });
+    if (method === "GET" && /^\/api\/v1\/orgs\/default\/runners\/[^/]+\/projects$/.test(url))
       return json(200, { projects: [] });
     const shell = shellGet(input, init);
     if (shell) return shell;

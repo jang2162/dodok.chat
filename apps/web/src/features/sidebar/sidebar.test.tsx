@@ -51,11 +51,11 @@ function stubServer(
     const url = String(input);
     const method = init?.method ?? "GET";
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (method === "GET" && url === "/api/v1/channels")
+    if (method === "GET" && url === "/api/v1/orgs/default/channels")
       return json(200, { channels: opts.channels ?? [GENERAL, RANDOM, DEVCH, LOBBY] });
-    if (method === "GET" && url === "/api/v1/dms") return json(200, { dms: opts.dms ?? [] });
-    if (method === "GET" && url === "/api/v1/me/sidebar") return json(200, layout);
-    if (method === "PUT" && url === "/api/v1/me/sidebar") {
+    if (method === "GET" && url === "/api/v1/orgs/default/dms") return json(200, { dms: opts.dms ?? [] });
+    if (method === "GET" && url === "/api/v1/orgs/default/sidebar") return json(200, layout);
+    if (method === "PUT" && url === "/api/v1/orgs/default/sidebar") {
       const body = JSON.parse(String(init?.body)) as SidebarLayout;
       puts.push(body);
       if (opts.put) return opts.put(body);
@@ -130,7 +130,7 @@ describe("사이드바 개인 섹션 — 그리기", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof globalThis.fetch>(async (input, init) =>
-        String(input) === "/api/v1/me/sidebar"
+        String(input) === "/api/v1/orgs/default/sidebar"
           ? json(500, { code: "INTERNAL", message: "x" })
           : fetch(input, init),
       ),

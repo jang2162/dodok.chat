@@ -47,8 +47,9 @@ function stubServer(
     if (url === "/api/v1/auth/me") return json(200, me);
     if (url === "/api/v1/me" && init?.method === "PATCH" && patchMe) return patchMe(body);
     if (url === "/api/v1/me/password" && password) return password(body);
-    if (url === "/api/v1/me/status" && init?.method === "PUT" && status) return status(body);
-    if (url === "/api/v1/me/avatar" && avatar) return avatar(body);
+    if (url === "/api/v1/orgs/default/profile/status" && init?.method === "PUT" && status)
+      return status(body);
+    if (url === "/api/v1/orgs/default/profile/avatar" && avatar) return avatar(body);
     const shell = shellGet(input, init);
     if (shell) return shell;
     throw new Error(`예상 밖 요청 ${init?.method ?? "GET"} ${url}`);
@@ -240,9 +241,11 @@ describe("AccountPage", () => {
       await userEvent.selectOptions(p.getByLabelText("상태 만료"), "1h");
       await userEvent.click(p.getByRole("button", { name: "상태 저장" }));
       await waitFor(() =>
-        expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/me/status")).toBe(true),
+        expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/orgs/default/profile/status")).toBe(
+          true,
+        ),
       );
-      const call = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/me/status");
+      const call = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/orgs/default/profile/status");
       const body = JSON.parse(String(call?.[1]?.body)) as { mode: string; modeUntil: string };
       expect(body.mode).toBe("busy");
       expect(Math.abs(Date.parse(body.modeUntil) - Date.now() - 3_600_000)).toBeLessThan(10_000);
@@ -261,9 +264,11 @@ describe("AccountPage", () => {
       await userEvent.type(p.getByLabelText("상태 메시지"), "집중");
       await userEvent.click(p.getByRole("button", { name: "상태 저장" }));
       await waitFor(() =>
-        expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/me/status")).toBe(true),
+        expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/orgs/default/profile/status")).toBe(
+          true,
+        ),
       );
-      const call = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/me/status");
+      const call = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/orgs/default/profile/status");
       expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ mode: "dnd", modeUntil: until });
     });
 
@@ -289,9 +294,11 @@ describe("AccountPage", () => {
       await userEvent.click(p.getByRole("checkbox", { name: "도구 승인 요청은 계속 받기" }));
       await userEvent.click(p.getByRole("button", { name: "상태 저장" }));
       await waitFor(() =>
-        expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/me/status")).toBe(true),
+        expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/orgs/default/profile/status")).toBe(
+          true,
+        ),
       );
-      const call = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/me/status");
+      const call = fetch.mock.calls.find(([url]) => String(url) === "/api/v1/orgs/default/profile/status");
       expect(JSON.parse(String(call?.[1]?.body))).toEqual({
         mode: "auto",
         modeUntil: null,

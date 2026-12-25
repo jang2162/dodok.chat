@@ -63,7 +63,7 @@ beforeEach(() => {
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
-      if (url.startsWith(`/api/v1/runs/${RUN}/events`)) {
+      if (url.startsWith(`/api/v1/orgs/default/runs/${RUN}/events`)) {
         if (rest.status !== 200) return json(rest.status, { code: "NOT_FOUND", message: "x" });
         // 서버처럼 — 청하지 않으면 안의 활동을 뺀다
         const all = url.includes("subagents=1");

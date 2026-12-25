@@ -156,11 +156,11 @@ compose 만 읽는 값: `DODOK_HTTP_PORT`, `DODOK_PROXY_NETWORK`, `DODOK_ENV_FIL
 
 ### API 주소와 부르는 쪽
 
-`/api/v1` 아래에 145개가 있다(메서드와 주소의 짝).
+`/api/v1` 아래에 147개가 있다(메서드와 주소의 짝).
 
 | 묶음 | 수 | 부르는 쪽 | 새 주소 |
 | --- | --- | --- | --- |
-| 조직 리소스 | 114 | 웹 | `/api/v1/orgs/{orgSlug}/…` |
+| 조직 리소스 | 116 | 웹 | `/api/v1/orgs/{orgSlug}/…` |
 | 로그인 `auth/*` | 3 | 웹, 데스크톱 앱(`auth/me` 로 서버를 알아본다) | 없음 |
 | 멤버 `members/*`, 초대 `invites/*`, 내 이름과 비밀번호, 개인 토큰 `me/tokens` | 18 | 웹 | 없음. core 가 대신할 것이다 |
 | 푸시 `push/*` | 6 | 웹, 서비스 워커 | 없음. 기기는 사람의 것이다 |
@@ -342,14 +342,15 @@ export type Org = {
 
 ### 새 주소와 옛 주소
 
-조직 리소스 114개를 `/api/v1/orgs/{orgSlug}/…` 에 두고 뒷부분은 지금과 같게 한다. `me/` 로 시작하는 여섯만 이름을 바꾼다. `me` 와 `members` 는 core 의 예약 이름이다.
+조직 리소스 116개를 `/api/v1/orgs/{orgSlug}/…` 에 두고 뒷부분은 지금과 같게 한다. `me/` 로 시작하는 여섯만 이름을 바꾼다. 아바타 그림의 주소(`avatarUrl`)는 DB 에 적힌 값이라 1.0.0 까지 옛 주소다. `me` 와 `members` 는 core 의 예약 이름이다.
 
 | 지금 | 새 주소의 뒷부분 |
 | --- | --- |
 | `me/avatar`, `me/status` | `profile/avatar`, `profile/status` |
 | `me/sidebar`, `me/unread` | `sidebar`, `unread` |
 
-- 라우트의 등록을 상대 주소로 바꾸고 같은 플러그인을 두 앞부분에 붙인다. 조직 확인은 새 앞부분의 `preHandler` 하나다. 로그인하지 않았으면 401 이 먼저이고, `default` 가 아니면 404 다.
+- 라우트는 새 주소로만 등록하고, `http/org-scope.ts` 의 훅이 같은 처리기를 옛 주소에도 건다. 두 번 등록하지 않는 까닭은 레이트리밋처럼 라우트가 쥔 상태가 둘로 갈리지 않게 하기 위해서다. 조직 확인은 본문을 받기 전(`onRequest`)이다. 로그인하지 않았으면 401 이 먼저이고, `default` 가 아니면 404 다.
+- 0.2.0 뒤에 만드는 라우트는 `config: { orgOnly: true }` 로 조직 주소에만 연다. 옛 주소의 수(116)를 고정한 시험이 빠뜨린 것을 잡는다.
 - 옛 주소는 언제나 기본 조직이다. `Deprecation` 과 `Link` 를 붙인다. 없애는 날이 정해지지 않아 `Sunset` 은 없다.
 - 성공 본문은 두 주소가 같다. 오류만 다르다.
 
@@ -432,7 +433,7 @@ mintage-stamp 의 `sqlite-import/` 방식을 따른다. 원본은 읽기만 하�
 | `(board_id, number)` 가 유일 | `(org_id, board_id, number)` |
 | 「모든 조회가 그것으로 거른다」 | `org.run` 안에서만 부르고, 표를 만드는 마이그레이션에서 `core.enable_tenant_rls` 까지 부른다. 격리 시험에 표를 더한다 |
 | `GET /api/v1/channels/:id/board` | `GET /api/v1/orgs/{orgSlug}/channels/{id}/board`. 나머지도 `boards`, `board-items`, `board-questions` 를 조직 아래에 둔다. core 의 예약 이름과 겹치지 않는다 |
-| 옛 주소에도 여는가 | 열지 않는다. 옛 주소의 라우트 수를 고정한 시험이 막는다 |
+| 옛 주소에도 여는가 | 열지 않는다. 라우트에 `config: { orgOnly: true }` 를 준다. 옛 주소의 수를 고정한 시험이 빠뜨린 것을 잡는다 |
 | 목록 | `{ data, nextCursor }`. 오류는 처음부터 새 모양 |
 | 둘러보기와 다시 읽기 | 조직의 서비스 묶음 안에 둔다. 하루 실행 한도에 함께 센다 |
 | 러너가 저장소를 읽는 새 요청 | 새 능력을 알린 러너에만 보낸다. 서버를 먼저 올린다 |
@@ -491,7 +492,7 @@ mintage-stamp 의 `sqlite-import/` 방식을 따른다. 원본은 읽기만 하�
 - **하는 일:** 「새 주소와 옛 주소」. 웹이 새 주소를 쓴다. 첨부 링크만 옛 주소다. 데스크톱 앱이 두 첨부 주소를 알아본다.
 - **파일:** `apps/server/src/modules/*/routes.ts` 와 `*.routes.ts`, 새 `http/org-scope.ts`, `http/problem.ts`, `apps/web/src/api/http.ts`, `features/setup/mutations.ts`, `features/attachments/upload.ts`, `apps/web/src/realtime/wire.ts`, `packages/shared/src/wire/`, `apps/desktop/src-tauri/src/window.rs`, 새 `apps/server/test/orgs.test.ts`
 - **위험:** 정적 주소와 `:id` 의 순서, 본문을 받기 전의 검사(`onRequest`)가 앞부분을 바꾸며 달라지는 것.
-- **검증:** 라우트를 모두 뽑아 새 주소가 114개이고 옛 주소와 짝이 맞는지 본다. 하나씩 `other` 로 불러 404, 로그인 없이 불러 401. 두 주소의 성공 본문이 같다. 화면 컴포넌트는 고친 것이 없다.
+- **검증:** 라우트를 모두 뽑아 새 주소가 116개이고 옛 주소와 짝이 맞는지 본다. 하나씩 `other` 로 불러 404, 로그인 없이 불러 401. 두 주소의 성공 본문이 같다. 화면 컴포넌트는 고친 것이 없다.
 
 **여기까지가 0.2.0 이다.**
 
@@ -543,7 +544,7 @@ mintage-stamp 의 `sqlite-import/` 방식을 따른다. 원본은 읽기만 하�
 
 ### 1.0.0
 
-옛 주소, SQLite 를 읽는 코드와 `better-sqlite3`, 옛 환경 변수의 안내, 아바타의 옛 주소를 지운다. `/runner`, `/bridge`, `/hooks`, `/mcp`, 로그인, 설치 파일의 주소는 남는다. 두 첨부 주소를 아는 데스크톱 판이 나간 뒤에 낸다. 0.1.x 와 0.2.x 는 0.3.x 를 거쳐 올린다.
+옛 주소, SQLite 를 읽는 코드와 `better-sqlite3`, 옛 환경 변수의 안내, 아바타의 옛 주소를 지운다. 옛 주소를 부르는 개발 스크립트(`wire-cli`, `compat-loop`, `check-deploy.sh`)와 문서의 주소도 함께 바꾼다. `/runner`, `/bridge`, `/hooks`, `/mcp`, 로그인, 설치 파일의 주소는 남는다. 두 첨부 주소를 아는 데스크톱 판이 나간 뒤에 낸다. 0.1.x 와 0.2.x 는 0.3.x 를 거쳐 올린다.
 
 ## 운영 중인 자료를 올리고 되돌리기
 

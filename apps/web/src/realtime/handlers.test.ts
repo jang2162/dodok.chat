@@ -943,7 +943,7 @@ describe("런 이벤트", () => {
       const calls = stubRunEvents(() => [inner(3), inner(4)]);
       fake.serverEmit("run.state", { run: runState({ status: "done" }), resync: true });
       await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2, 3, 4]));
-      expect(calls).toEqual([`/api/v1/runs/${RUN}/events?subagents=1&afterSeq=2`]);
+      expect(calls).toEqual([`/api/v1/orgs/default/runs/${RUN}/events?subagents=1&afterSeq=2`]);
       expect(useRunStore.getState().runs[RUN]).toBeUndefined();
     });
 
@@ -1263,7 +1263,7 @@ describe("런 이벤트", () => {
       answers[0]?.([textDelta(1, "a"), textDelta(2, "b"), textDelta(3, "c")]);
       await entering;
       expect(view()).toMatchObject({ text: "abcd", lastEventSeq: 9 });
-      expect(calls).toEqual([`/api/v1/runs/${RUN}/events?afterSeq=0`]);
+      expect(calls).toEqual([`/api/v1/orgs/default/runs/${RUN}/events?afterSeq=0`]);
       expect(fake.sentOf("run.events.replay")).toEqual([]);
     });
 
@@ -1342,7 +1342,7 @@ describe("런 이벤트", () => {
       // 서버가 막힌 소켓에 3·4 를 버렸다
       fake.serverEmit("run.state", { run: runState(), resync: true });
       await vi.waitFor(() => expect(answers).toHaveLength(2));
-      expect(calls[1]).toBe(`/api/v1/runs/${RUN}/events?afterSeq=0`);
+      expect(calls[1]).toBe(`/api/v1/orgs/default/runs/${RUN}/events?afterSeq=0`);
       answers[1]?.([1, 2, 3, 4].map((n) => textDelta(n, String(n))));
       await vi.waitFor(() => expect(view()?.text).toBe("1234"));
       fake.serverEmit("run.event", { event: textDelta(5, "5") });
@@ -1404,7 +1404,7 @@ describe("런 이벤트", () => {
       fake.serverEmit("run.event", { event: textDelta(1, "안") });
       fake.serverEmit("run.state", { run: runState(), resync: true });
       await vi.waitFor(() => expect(view()?.text).toBe("안녕"));
-      expect(calls).toEqual([`/api/v1/runs/${RUN}/events?afterSeq=1`]);
+      expect(calls).toEqual([`/api/v1/orgs/default/runs/${RUN}/events?afterSeq=1`]);
       expect(fake.sentOf("run.events.replay")).toEqual([]);
     });
   });

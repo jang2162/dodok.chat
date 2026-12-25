@@ -4,7 +4,12 @@ import type { ApiError, ControlResult } from "@dodok/shared";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import { sql } from "drizzle-orm";
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import Fastify, {
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+} from "fastify";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Server } from "socket.io";
@@ -18,7 +23,8 @@ import { createDb, type Db, type DbOrTx } from "./db/client";
 import { workspaces } from "./db/schema.sqlite";
 import { type AgentTokenGuard, requireAgentToken } from "./http/agent-token";
 import { clientAddressOf, fastifyTrustProxy, parseTrustProxy } from "./http/client-address";
-import { HttpError, httpStatusToErrorCode } from "./http/errors";
+import { apiError, HttpError, httpStatusToErrorCode } from "./http/errors";
+import { isOrgRequest, registerOrgScope, sendProblem } from "./http/org-scope";
 import { allowedOrigins } from "./http/origins";
 import { registerWebStatic } from "./http/web-static";
 import { fastifyRequestIdOptions, registerCore } from "@sillplate/http/fastify";
@@ -271,25 +277,34 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     await fastify.register(cookie);
     // 라우트가 config.rateLimit 로 켠 곳에만 건다(/api/v1/auth/local)
     await fastify.register(rateLimit, { global: false });
-    fastify.setErrorHandler((error, _req, reply) => {
+    // 새 주소(조직)는 application/problem+json, 옛 주소와 러너·플러그인·앱이 읽는 답은 { code, message } 그대로
+    const sendError = (request: FastifyRequest, reply: FastifyReply, error: HttpError) =>
+      isOrgRequest(request)
+        ? sendProblem(request, reply, error)
+        : reply.status(error.status).send(error.body);
+    fastify.setErrorHandler((error, request, reply) => {
       if (error instanceof HttpError) {
         // INTERNAL HttpError(저장값 계약 위반 등)는 서버 버그다 — 원인(cause)과 함께 남긴다
         if (error.body.code === "INTERNAL")
           logger.error({ err: error, cause: error.cause }, "internal error");
-        return reply.status(error.status).send(error.body);
+        return sendError(request, reply, error);
       }
       // Fastify 자체 4xx(잘못된 JSON·미지원 content-type·404·429)는 클라이언트 오류다 — 500 으로 바꾸지 않는다(리뷰 sc-t1 지적 1)
       const { statusCode, message } = error as { statusCode?: unknown; message?: unknown };
       const status = typeof statusCode === "number" ? statusCode : 500;
       if (status >= 400 && status < 500) {
         logger.warn({ err: error, status }, "client error");
-        return reply.status(status).send({
-          code: httpStatusToErrorCode(status),
-          message: typeof message === "string" ? message : "bad request",
-        });
+        return sendError(
+          request,
+          reply,
+          new HttpError(status, {
+            code: httpStatusToErrorCode(status),
+            message: typeof message === "string" ? message : "bad request",
+          }),
+        );
       }
       logger.error({ err: error }, "unhandled");
-      return reply.status(500).send({ code: "INTERNAL", message: "internal error" });
+      return sendError(request, reply, apiError("INTERNAL", "internal error"));
     });
     fastify.addHook("onRequest", (request, reply, done) => {
       reply.header("X-Request-Id", request.id);
@@ -598,6 +613,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     disk = monitor;
     await monitor.ready;
 
+    // 라우트보다 먼저 — 이 뒤에 등록하는 조직 주소에 조직 확인과 옛 주소가 붙는다
+    registerOrgScope(fastify, { auth, db, workspaceId });
     const secureCookie = new URL(config.PUBLIC_URL).protocol === "https:";
     // 로그인·me/password(비밀번호 추측)와 초대 조회·수락·재설정(폭주)은 버킷이 따로다 — 한쪽이 차도 다른 쪽은 된다
     const loginLimit = createIpLimit(fastify, { perMin: limits.localLoginPerMin, ops });

@@ -50,8 +50,9 @@ beforeEach(() => {
   fetchMock = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     if (url === "/api/v1/auth/me") return json(200, ME);
-    if (url === "/api/v1/agents") return json(200, { agents: [DEV] });
-    if (url === "/api/v1/channels") return json(200, { channels: [channelOf(CH, { name: "general" })] });
+    if (url === "/api/v1/orgs/default/agents") return json(200, { agents: [DEV] });
+    if (url === "/api/v1/orgs/default/channels")
+      return json(200, { channels: [channelOf(CH, { name: "general" })] });
     const r = routes.get(url);
     if (r) return r();
     if (url.startsWith("/api/v1/messages/"))
@@ -104,7 +105,7 @@ describe("보낸 글의 인용 카드", () => {
       ...msg(80, { bodyMd: `**스키마** 변경안 <@a:${AGENT}>\n\n---\n둘째 줄\n셋째 줄` }),
       authorId: ME.user.id,
     };
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
     const { router } = renderRoute(`/c/${CH}/s/${CH}`, withLinkPost(`이거 봐 [글](${linkTo(target)}).`));
     const [card] = await waitFor(() => {
       const found = cards();
@@ -125,7 +126,7 @@ describe("보낸 글의 인용 카드", () => {
       ...msg(80, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
       authorId: ME.user.id,
     };
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
     renderRoute(`/c/${CH}/s/${CH}`, withLinkPost(`이거 봐 [글](${linkTo(target)}).`));
     const [card] = await waitFor(() => {
       const found = cards();
@@ -138,7 +139,7 @@ describe("보낸 글의 인용 카드", () => {
 
   it("카드를 띄운 뒤 그 글이 고쳐지거나 지워지면(wire message.updated) 카드가 새 본문·「삭제된 메시지입니다」로 바뀐다 — 다시 받지 않는다", async () => {
     const target: Message = { ...msg(80, { bodyMd: "옛 본문 첫 줄\n옛 둘째 줄" }), authorId: ME.user.id };
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
     const qc = withLinkPost(`이거 봐 ${linkTo(target)}`);
     const fake = createFakeSocket();
     fake.onAck("channel.unsubscribe", () => ({ ok: true, data: null }));
@@ -153,7 +154,8 @@ describe("보낸 글의 인용 카드", () => {
     renderRoute(`/c/${CH}/s/${CH}`, qc);
     await waitFor(() => expect(cards()[0]).toHaveTextContent("옛 본문 첫 줄"));
     const fetched = () =>
-      fetchMock.mock.calls.filter((c) => String(c[0]) === `/api/v1/messages/${target.id}`).length;
+      fetchMock.mock.calls.filter((c) => String(c[0]) === `/api/v1/orgs/default/messages/${target.id}`)
+        .length;
     expect(fetched()).toBe(1);
 
     act(() =>
@@ -175,7 +177,7 @@ describe("보낸 글의 인용 카드", () => {
 
   it("이 탭에서 지운 글(DELETE 응답 — applyMessageResult)도 그 자리의 카드를 「삭제된 메시지입니다」로", async () => {
     const target: Message = { ...msg(80, { bodyMd: "옛 본문" }), authorId: ME.user.id };
-    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    routes.set(`/api/v1/orgs/default/messages/${target.id}`, () => json(200, viewOf(target)));
     const qc = withLinkPost(`이거 봐 ${linkTo(target)}`);
     renderRoute(`/c/${CH}/s/${CH}`, qc);
     await waitFor(() => expect(cards()[0]).toHaveTextContent("옛 본문"));
@@ -194,9 +196,11 @@ describe("보낸 글의 인용 카드", () => {
 
   it("링크가 넷이면 카드 셋", async () => {
     const targets = [81, 82, 83, 84].map((n) => msg(n));
-    for (const m of targets) routes.set(`/api/v1/messages/${m.id}`, () => json(200, viewOf(m)));
+    for (const m of targets) routes.set(`/api/v1/orgs/default/messages/${m.id}`, () => json(200, viewOf(m)));
     renderRoute(`/c/${CH}/s/${CH}`, withLinkPost(targets.map(linkTo).join(" ")));
     await waitFor(() => expect(cards()).toHaveLength(3));
-    expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain(`/api/v1/messages/${targets[3]!.id}`);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain(
+      `/api/v1/orgs/default/messages/${targets[3]!.id}`,
+    );
   });
 });

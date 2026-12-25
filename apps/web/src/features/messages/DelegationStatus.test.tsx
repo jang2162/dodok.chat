@@ -143,7 +143,9 @@ describe("DelegationStatus", () => {
     release();
     await waitFor(() => expect(screen.queryByRole("button", { name: "받은 결과로 정리" })).toBeNull());
     expect(screen.getByRole("status")).toHaveTextContent("직접 정리함 · @dev 정리 중");
-    expect(calls).toEqual([{ method: "POST", url: `/api/v1/delegations/${delegated.id}/gather-now` }]);
+    expect(calls).toEqual([
+      { method: "POST", url: `/api/v1/orgs/default/delegations/${delegated.id}/gather-now` },
+    ]);
   });
 
   it("[서브세션] 「받은 결과로 정리」는 모으는 중일 때만, 글을 쓸 수 없는 자리(닫힌 세션)에는 없다", () => {
