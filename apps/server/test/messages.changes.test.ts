@@ -206,14 +206,14 @@ describe("pendingMessageChangesFor", () => {
 });
 
 describe("스레드 소식 — 지운 답글", () => {
-  it("recent 에는 「(삭제된 메시지)」 한 줄로, newReplies 에서는 뺀다. 새 답글이 모두 지워진 스레드는 싣지 않는다", () => {
+  it("recent 에는 「(삭제된 메시지)」 한 줄로, newReplies 에서는 뺀다. 새 답글이 모두 지워진 스레드는 싣지 않는다", async () => {
     const c = setup();
     const root = post(c, { when: 0, bodyMd: "루트" });
     post(c, { when: 2, threadRootId: root, bodyMd: "남은 답" });
     post(c, { when: 3, threadRootId: root, deletedAt: 4 });
     const gone = post(c, { when: 0, deletedAt: 1 });
     post(c, { when: 5, threadRootId: gone, deletedAt: 6 });
-    const out = pendingThreadUpdatesFor(c.db, { conversationId: c.conversationId, since: at(1) });
+    const out = await pendingThreadUpdatesFor(c.db, { conversationId: c.conversationId, since: at(1) });
     expect(out.updates.map((u) => [u.rootId, u.newReplies, u.recent.map((m) => m.text)])).toEqual([
       [root, 1, ["남은 답", "(삭제된 메시지)"]],
     ]);
@@ -221,11 +221,12 @@ describe("스레드 소식 — 지운 답글", () => {
     expect(out.latestAt).toEqual(at(5));
   });
 
-  it("지운 루트의 발췌는 「(삭제된 메시지)」", () => {
+  it("지운 루트의 발췌는 「(삭제된 메시지)」", async () => {
     const c = setup();
     const root = post(c, { when: 0, deletedAt: 1 });
     post(c, { when: 2, threadRootId: root, bodyMd: "답" });
-    const [u] = pendingThreadUpdatesFor(c.db, { conversationId: c.conversationId, since: at(1) }).updates;
+    const [u] = (await pendingThreadUpdatesFor(c.db, { conversationId: c.conversationId, since: at(1) }))
+      .updates;
     expect(u?.rootExcerpt).toBe("(삭제된 메시지)");
   });
 });

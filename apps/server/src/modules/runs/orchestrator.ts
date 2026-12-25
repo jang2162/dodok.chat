@@ -1145,7 +1145,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const threadUpdates =
         threadUpdatesSince === undefined
           ? undefined
-          : pendingThreadUpdatesFor(db, {
+          : await pendingThreadUpdatesFor(db, {
               conversationId: run.conversationId,
               since: threadUpdatesSince.since,
             });
@@ -1245,7 +1245,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       if (threadUpdates !== undefined && threadUpdatesSince !== undefined) {
         const threadCursor =
           threadUpdates.latestAt ?? (threadUpdatesSince.since === null ? now() : undefined);
-        if (threadCursor !== undefined) advanceThreadRepliesCursor(db, session.id, threadCursor);
+        if (threadCursor !== undefined) await advanceThreadRepliesCursor(db, session.id, threadCursor);
       }
       // 고침·지움 커서도 같은 자리. 고른 런은 이번 런을 만든 시각(builtAt)으로 — 그 전의 변경은 전부 실렸거나(밀린 것은 omitted 로 셌다)
       // 최근 대화에 새 본문으로 갔다. 실은 것의 가장 늦은 시각으로만 올리면 전달 커서 뒤에 쓰고 고친 글(이번 런이 새 본문으로 받았다)이

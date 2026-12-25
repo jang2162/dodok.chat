@@ -498,14 +498,14 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { conversationId } = newChannel();
     const a = post(conversationId, mia.id, `<@u:${bob.id}> 하나`);
     const b = post(conversationId, mia.id, `<@u:${bob.id}> 둘`);
-    const count = () =>
-      unreadFor(app.db, app.workspaceId, bob.id).find((u) => u.conversationId === conversationId);
-    expect(count()).toMatchObject({ unread: true, mentions: 2 });
+    const count = async () =>
+      (await unreadFor(app.db, app.workspaceId, bob.id)).find((u) => u.conversationId === conversationId);
+    expect(await count()).toMatchObject({ unread: true, mentions: 2 });
     expect((await del(a.id, mia.headers)).statusCode).toBe(200);
-    expect(count()).toMatchObject({ unread: true, mentions: 1 });
+    expect(await count()).toMatchObject({ unread: true, mentions: 1 });
     // 안 읽은 글이 모두 지워지면 굵게도 풀린다
     expect((await del(b.id, mia.headers)).statusCode).toBe(200);
-    expect(count()).toMatchObject({ unread: false, mentions: 0 });
+    expect(await count()).toMatchObject({ unread: false, mentions: 0 });
   });
 
   it("트리거 글을 지우면 줄 선 런은 aborted, 도는 런은 그대로", async () => {

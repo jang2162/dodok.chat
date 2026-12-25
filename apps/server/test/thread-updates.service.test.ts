@@ -70,25 +70,25 @@ function post(c: Ctx, p: Post = {}): string {
 }
 const reply = (c: Ctx, root: string, sec: number, over: Post = {}) =>
   post(c, { threadRootId: root, when: at(sec), bodyMd: `답 ${sec}`, ...over });
-const pending = (c: Ctx, since: Date | null, conversationId = c.conversationId) =>
+const pending = async (c: Ctx, since: Date | null, conversationId = c.conversationId) =>
   pendingThreadUpdatesFor(c.db, { conversationId, since });
 
 describe("pendingThreadUpdatesFor", () => {
-  it("since 가 null 이면 빈 결과", () => {
+  it("since 가 null 이면 빈 결과", async () => {
     const c = setup();
     const root = post(c);
     reply(c, root, 5);
-    expect(pending(c, null)).toEqual({ updates: [] });
+    expect(await pending(c, null)).toEqual({ updates: [] });
   });
 
-  it("커서 뒤 답글만, 배열은 마지막 활동 오름차순(오래된 것부터 읽히게)", () => {
+  it("커서 뒤 답글만, 배열은 마지막 활동 오름차순(오래된 것부터 읽히게)", async () => {
     const c = setup();
     const a = post(c, { bodyMd: "스레드 A" });
     const b = post(c, { bodyMd: "스레드 B" });
     reply(c, a, 1);
     reply(c, a, 5);
     reply(c, b, 3);
-    const out = pending(c, at(2));
+    const out = await pending(c, at(2));
     expect(out.updates.map((u) => u.rootId)).toEqual([b, a]);
     const ua = out.updates[1];
     expect(ua?.newReplies).toBe(1);
@@ -99,19 +99,19 @@ describe("pendingThreadUpdatesFor", () => {
     for (const u of out.updates) expect(InboundThreadUpdate.safeParse(u).success).toBe(true);
   });
 
-  it("since 와 같은 시각의 답글은 뺀다 — 이후만", () => {
+  it("since 와 같은 시각의 답글은 뺀다 — 이후만", async () => {
     const c = setup();
     const root = post(c);
     reply(c, root, 5);
-    expect(pending(c, at(5)).updates).toEqual([]);
+    expect((await pending(c, at(5))).updates).toEqual([]);
   });
 
-  it("스레드 6개면 가장 오래된 1개가 밀려 omitted=1, latestAt 은 밀린 것까지 포함한 최댓값", () => {
+  it("스레드 6개면 가장 오래된 1개가 밀려 omitted=1, latestAt 은 밀린 것까지 포함한 최댓값", async () => {
     const c = setup();
     const roots = Array.from({ length: 6 }, () => post(c));
     // 첫 루트가 가장 늦게 활동한다 — 가장 오래된 활동은 둘째 루트
     roots.forEach((r, i) => reply(c, r, i === 0 ? 100 : 10 + i));
-    const out = pending(c, at(0));
+    const out = await pending(c, at(0));
     expect(out.updates).toHaveLength(5);
     expect(out.omitted).toBe(1);
     expect(out.updates.map((u) => u.rootId)).not.toContain(roots[1]);
@@ -119,52 +119,52 @@ describe("pendingThreadUpdatesFor", () => {
     expect(out.latestAt).toEqual(at(100));
   });
 
-  it("스레드가 밀려도 latestAt 은 고려한 답글 전체의 최댓값 — 밀린 스레드(활동이 가장 오래됨)는 최댓값을 바꾸지 않는다", () => {
+  it("스레드가 밀려도 latestAt 은 고려한 답글 전체의 최댓값 — 밀린 스레드(활동이 가장 오래됨)는 최댓값을 바꾸지 않는다", async () => {
     const c = setup();
     const roots = Array.from({ length: 6 }, () => post(c));
     roots.forEach((r, i) => reply(c, r, 10 + i));
-    const out = pending(c, at(0));
+    const out = await pending(c, at(0));
     expect(out.omitted).toBe(1);
     expect(out.updates.map((u) => u.rootId)).not.toContain(roots[0]);
     expect(out.latestAt).toEqual(at(15));
   });
 
-  it("스레드당 새 답글 5개면 recent 는 마지막 3개, newReplies=5", () => {
+  it("스레드당 새 답글 5개면 recent 는 마지막 3개, newReplies=5", async () => {
     const c = setup();
     const root = post(c);
     for (let s = 1; s <= 5; s++) reply(c, root, s);
-    const [u] = pending(c, at(0)).updates;
+    const [u] = (await pending(c, at(0))).updates;
     expect(u?.newReplies).toBe(5);
     expect(u?.recent.map((m) => m.text)).toEqual(["답 3", "답 4", "답 5"]);
   });
 
-  it("다른 대화의 답글은 싣지 않는다 — 같은 채널의 다른 세션", () => {
+  it("다른 대화의 답글은 싣지 않는다 — 같은 채널의 다른 세션", async () => {
     const c = setup();
     const other = seedConversation(c.db, c.channelId, { createdBy: c.userId, createdAt: T0 });
     const otherRoot = post(c, { conversationId: other });
     reply(c, otherRoot, 5, { conversationId: other });
-    expect(pending(c, at(0))).toEqual({ updates: [] });
-    expect(pending(c, at(0), other).updates.map((u) => u.rootId)).toEqual([otherRoot]);
+    expect(await pending(c, at(0))).toEqual({ updates: [] });
+    expect((await pending(c, at(0), other)).updates.map((u) => u.rootId)).toEqual([otherRoot]);
   });
 
-  it("normal 만 — 스레드 안 system 답글은 세지도 싣지도 않는다", () => {
+  it("normal 만 — 스레드 안 system 답글은 세지도 싣지도 않는다", async () => {
     const c = setup();
     const root = post(c);
     reply(c, root, 3);
     reply(c, root, 5, { authorType: "system" });
-    const out = pending(c, at(0));
+    const out = await pending(c, at(0));
     expect(out.updates[0]?.newReplies).toBe(1);
     expect(out.updates[0]?.recent.map((m) => m.text)).toEqual(["답 3"]);
     expect(out.latestAt).toEqual(at(3));
   });
 
-  it("최상위 글은 스레드 소식이 아니다", () => {
+  it("최상위 글은 스레드 소식이 아니다", async () => {
     const c = setup();
     post(c, { when: at(5) });
-    expect(pending(c, at(0))).toEqual({ updates: [] });
+    expect(await pending(c, at(0))).toEqual({ updates: [] });
   });
 
-  it("첨부만 있는 답글은 자리표시", () => {
+  it("첨부만 있는 답글은 자리표시", async () => {
     const c = setup();
     const root = post(c);
     const img: Attachment = {
@@ -176,33 +176,33 @@ describe("pendingThreadUpdatesFor", () => {
       size: 1,
     };
     reply(c, root, 5, { bodyMd: "", attachments: [img] });
-    expect(pending(c, at(0)).updates[0]?.recent[0]?.text).toBe("[이미지 1장]");
+    expect((await pending(c, at(0))).updates[0]?.recent[0]?.text).toBe("[이미지 1장]");
   });
 
-  it("답글 본문은 300자에서 자른다 — 서러게이트 쌍을 가르지 않는다", () => {
+  it("답글 본문은 300자에서 자른다 — 서러게이트 쌍을 가르지 않는다", async () => {
     const c = setup();
     const root = post(c);
     reply(c, root, 5, { bodyMd: "가".repeat(400) });
     reply(c, root, 6, { bodyMd: `${"가".repeat(299)}😀끝` });
-    const recent = pending(c, at(0)).updates[0]?.recent ?? [];
+    const recent = (await pending(c, at(0))).updates[0]?.recent ?? [];
     expect(recent[0]?.text).toBe("가".repeat(300));
     expect(recent[1]?.text).toBe("가".repeat(299));
   });
 
-  it("루트 발췌는 60자 이내", () => {
+  it("루트 발췌는 60자 이내", async () => {
     const c = setup();
     const root = post(c, { bodyMd: "루".repeat(200) });
     reply(c, root, 5);
-    const ex = pending(c, at(0)).updates[0]?.rootExcerpt ?? "";
+    const ex = (await pending(c, at(0))).updates[0]?.rootExcerpt ?? "";
     expect(ex.length).toBeLessThanOrEqual(60);
     expect(ex.startsWith("루루루")).toBe(true);
   });
 
-  it("이 에이전트 자신의 답글도 싣는다 — 작성자는 가리지 않는다", () => {
+  it("이 에이전트 자신의 답글도 싣는다 — 작성자는 가리지 않는다", async () => {
     const c = setup();
     const root = post(c);
     reply(c, root, 5, { authorType: "agent", authorId: c.agentId, bodyMd: "제가 잘못 말했습니다" });
-    const m = pending(c, at(0)).updates[0]?.recent[0];
+    const m = (await pending(c, at(0))).updates[0]?.recent[0];
     expect(m?.author).toMatchObject({ type: "agent", handle: "dev" });
     expect(m?.text).toBe("제가 잘못 말했습니다");
   });
@@ -240,23 +240,23 @@ describe("스레드 답글 커서", () => {
     );
   });
 
-  it("advanceThreadRepliesCursor 는 뒤로 가지 않고, null 이면 채운다", () => {
+  it("advanceThreadRepliesCursor 는 뒤로 가지 않고, null 이면 채운다", async () => {
     const c = setup();
     const { session } = ensureSession(c.db, new FakeAdapter(), {
       conversationId: c.conversationId,
       agentId: c.agentId,
     });
     const seen = (db: Db) => getSessionRow(db, session.id)?.threadRepliesSeenAt;
-    c.db
+    await c.db
       .update(agentSessions)
       .set({ threadRepliesSeenAt: null })
       .where(eq(agentSessions.id, session.id))
       .run();
-    advanceThreadRepliesCursor(c.db, session.id, at(10));
+    await advanceThreadRepliesCursor(c.db, session.id, at(10));
     expect(seen(c.db)).toEqual(at(10));
-    advanceThreadRepliesCursor(c.db, session.id, at(5));
+    await advanceThreadRepliesCursor(c.db, session.id, at(5));
     expect(seen(c.db)).toEqual(at(10));
-    advanceThreadRepliesCursor(c.db, session.id, at(20));
+    await advanceThreadRepliesCursor(c.db, session.id, at(20));
     expect(seen(c.db)).toEqual(at(20));
   });
 });

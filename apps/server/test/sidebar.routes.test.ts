@@ -18,15 +18,15 @@ const layoutOf = (items: string[][]): SidebarLayout => ({
 });
 
 describe("store — getSidebarLayout·saveSidebarLayout", () => {
-  it("행이 없으면 빈 배치, 저장하면 그대로 읽는다 — DB 에 없는 채널 id 만 걷는다", () => {
+  it("행이 없으면 빈 배치, 저장하면 그대로 읽는다 — DB 에 없는 채널 id 만 걷는다", async () => {
     const db = newTestDb();
     const { workspaceId, userId } = seedWorkspace(db);
-    expect(getSidebarLayout(db, userId)).toEqual({ sections: [] });
+    expect(await getSidebarLayout(db, userId)).toEqual({ sections: [] });
     const real = createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [] }).id;
     const gone = uuid();
-    const saved = saveSidebarLayout(db, userId, layoutOf([[gone, real]]));
+    const saved = await saveSidebarLayout(db, userId, layoutOf([[gone, real]]));
     expect(saved.sections[0]?.items).toEqual([real]);
-    expect(getSidebarLayout(db, userId)).toEqual(saved);
+    expect(await getSidebarLayout(db, userId)).toEqual(saved);
   });
 });
 
@@ -172,7 +172,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
       [b, a],
       [d, c],
     ]);
-    expect(itemsOf(getSidebarLayout(app.db, app.ownerUserId))).toEqual([
+    expect(itemsOf(await getSidebarLayout(app.db, app.ownerUserId))).toEqual([
       [b, a],
       [d, c],
     ]);

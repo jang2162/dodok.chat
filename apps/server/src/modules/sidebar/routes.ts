@@ -24,7 +24,7 @@ export function registerSidebarRoutes(fastify: FastifyInstance, ctx: SidebarRout
     inSection(ctx.db, async (request) => {
       const body = parseBody(SidebarLayout, request.body);
       const me = sessionUser(request);
-      const layout = saveSidebarLayout(ctx.db, me.id, body);
+      const layout = await saveSidebarLayout(ctx.db, me.id, body);
       // 본인의 다른 탭·기기(보낸 탭도 받는다 — 걷은 배치로 맞춘다)
       ctx.bus.emit("me.sidebar", { userId: me.id, layout });
       return layout;

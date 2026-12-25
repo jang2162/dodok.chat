@@ -75,7 +75,7 @@ describe("GET /api/v1/me/unread", () => {
   });
 
   it("다른 사용자의 읽음 위치가 섞이지 않는다 — admin 이 읽어도 member 의 응답은 그대로", async () => {
-    markRead(app.db, app.workspaceId, admin.id, conversationId, 2, new Date());
+    await markRead(app.db, app.workspaceId, admin.id, conversationId, 2, new Date());
     expect(mine((await get(admin.token)).json())).toMatchObject({ lastReadSeq: 2, unread: false });
     expect(mine((await get(member.token)).json())).toMatchObject({ lastReadSeq: 0, unread: true });
   });

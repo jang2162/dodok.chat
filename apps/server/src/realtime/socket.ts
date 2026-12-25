@@ -318,7 +318,14 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       if (res.data.message.threadRootId === undefined) {
         try {
           const { channelId, conversationId, seq } = res.data.message;
-          const lastReadSeq = markRead(ctx.db, ctx.workspaceId, userId, conversationId, seq, new Date());
+          const lastReadSeq = await markRead(
+            ctx.db,
+            ctx.workspaceId,
+            userId,
+            conversationId,
+            seq,
+            new Date(),
+          );
           ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
         } catch (err) {
           ctx.logger.warn({ err, messageId: res.data.message.id }, "author read mark failed");
@@ -336,7 +343,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       if (limited("conversation.read")) return reply(ack, RATE_LIMITED);
       const res = await settle(ctx.logger, "conversation.read", async () => {
         const { conversationId, seq } = parsePayload(ConversationRead, raw);
-        const lastReadSeq = markRead(ctx.db, ctx.workspaceId, userId, conversationId, seq, new Date());
+        const lastReadSeq = await markRead(ctx.db, ctx.workspaceId, userId, conversationId, seq, new Date());
         const channelId = getConversation(ctx.db, conversationId, ctx.workspaceId)?.channelId;
         if (channelId) ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
         return { lastReadSeq };

@@ -740,7 +740,7 @@ describe("멤버 비활성화·다시 활성화", () => {
           bodyMd: "hi",
           clientMsgId,
         });
-      markRead(app.db, app.workspaceId, target.id, conversationId, 2, new Date());
+      await markRead(app.db, app.workspaceId, target.id, conversationId, 2, new Date());
       const pick = (body: unknown) =>
         (body as { conversations: { conversationId: string }[] }).conversations.find(
           (c) => c.conversationId === conversationId,

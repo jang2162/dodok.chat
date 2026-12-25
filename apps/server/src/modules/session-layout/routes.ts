@@ -35,7 +35,7 @@ export function registerSessionLayoutRoutes(fastify: FastifyInstance, ctx: Sessi
       const body = parseBody(SessionLayout, request.body);
       const me = sessionUser(request);
       loadReadableChannel(ctx.db, id, me.workspaceId, me.id);
-      const layout = saveSessionLayout(ctx.db, me.id, id, body);
+      const layout = await saveSessionLayout(ctx.db, me.id, id, body);
       // 본인의 다른 탭·기기(보낸 탭도 받는다 — 걷은 배치로 맞춘다)
       ctx.bus.emit("me.sessionLayout", { userId: me.id, channelId: id, layout });
       return layout;

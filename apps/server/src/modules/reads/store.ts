@@ -15,15 +15,15 @@ const MENTIONS_CAP = 99;
  * 읽음 행을 쓰거나 깎은 값(그 대화의 끝)을 돌려주지 않는다.
  * 보관한 채널·닫힌 대화도 받는다 — 읽기는 막지 않는다
  */
-export function markRead(
+export async function markRead(
   db: DbOrTx,
   workspaceId: string,
   userId: string,
   conversationId: string,
   seq: number,
   now: Date,
-): number {
-  const conversation = db
+): Promise<number> {
+  const conversation = await db
     .select({ lastSeq: conversations.lastSeq })
     .from(conversations)
     .innerJoin(channels, eq(channels.id, conversations.channelId))
@@ -36,7 +36,7 @@ export function markRead(
     )
     .get();
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-  const row = db
+  const row = await db
     .insert(conversationReads)
     .values({ userId, conversationId, lastReadSeq: Math.min(seq, conversation.lastSeq), updatedAt: now })
     .onConflictDoUpdate({
@@ -72,8 +72,12 @@ type UnreadRow = {
  * 앞머리만 써 그 대화를 처음부터 훑는다. 다시 재려면 마이그레이션을 다 적용한 DB 에서 이 질의 앞에 EXPLAIN QUERY PLAN 을 붙여
  * SEARCH m USING INDEX 줄 둘의 `seq>?` 를 본다
  */
-export function unreadFor(db: DbOrTx, workspaceId: string, userId: string): ConversationUnread[] {
-  const rows = db.all<UnreadRow>(sql`
+export async function unreadFor(
+  db: DbOrTx,
+  workspaceId: string,
+  userId: string,
+): Promise<ConversationUnread[]> {
+  const rows = await db.all<UnreadRow>(sql`
     SELECT v.id AS conversationId, v.channel_id AS channelId,
       COALESCE(r.last_read_seq, 0) AS lastReadSeq,
       v.last_seq AS latestSeq,
@@ -100,13 +104,14 @@ export function unreadFor(db: DbOrTx, workspaceId: string, userId: string): Conv
 }
 
 /** 보관하지 않은, 그 사용자가 읽을 수 있는 채널 id — 스냅숏의 `channels`(대화가 없는 채널도 든다, shared UnreadSnapshot 주석) */
-export function listedChannelIds(db: DbOrTx, workspaceId: string, userId: string): string[] {
-  return db
-    .select({ id: channels.id })
-    .from(channels)
-    .where(
-      and(eq(channels.workspaceId, workspaceId), isNull(channels.archivedAt), readableChannelSql(userId)),
-    )
-    .all()
-    .map((r) => r.id);
+export async function listedChannelIds(db: DbOrTx, workspaceId: string, userId: string): Promise<string[]> {
+  return (
+    await db
+      .select({ id: channels.id })
+      .from(channels)
+      .where(
+        and(eq(channels.workspaceId, workspaceId), isNull(channels.archivedAt), readableChannelSql(userId)),
+      )
+      .all()
+  ).map((r) => r.id);
 }

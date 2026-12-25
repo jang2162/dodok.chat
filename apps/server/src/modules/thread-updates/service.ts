@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import {
   INBOUND_THREAD_UPDATES_MAX,
   type InboundThreadUpdate,
@@ -27,7 +28,10 @@ export type PendingThreadUpdates = { updates: InboundThreadUpdate[]; omitted?: n
  * 마지막 답글 오름차순(오래된 것부터 읽히게). 밖으로 밀린 스레드는 omitted 로 센다. latestAt 은 고려한 답글 전체(밀린 스레드의
  * 것까지)의 가장 늦은 시각 — 밀린 것도 「외 N개」로 알렸으니 send 가 받아들여지면 커서를 이 시각으로 올린다
  */
-export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery): PendingThreadUpdates {
+export async function pendingThreadUpdatesFor(
+  db: DbOrTx,
+  q: PendingThreadUpdatesQuery,
+): Promise<PendingThreadUpdates> {
   if (q.since === null) return { updates: [] };
   const scope = and(
     eq(messages.conversationId, q.conversationId),
@@ -37,7 +41,7 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
   );
   const lastAt = sql<number>`max(${messages.createdAt})`;
   // 지운 답글은 새 답글 수에 세지 않는다(메시지 수정·삭제 스펙 5.5) — recent 에는 「(삭제된 메시지)」 한 줄로 남는다
-  const all = db
+  const all = await db
     .select({
       rootId: messages.threadRootId,
       count: sql<number>`count(*) filter (where ${messages.deletedAt} is null)`,
@@ -58,43 +62,49 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
     .slice(0, INBOUND_THREAD_UPDATES_MAX)
     .flatMap((t) => (t.rootId ? [{ ...t, rootId: t.rootId }] : []));
   const recentOf = new Map(
-    picked.map((t) => [
-      t.rootId,
-      db
+    await mapAsync(
+      picked,
+      async (t) =>
+        [
+          t.rootId,
+          (
+            await db
+              .select({
+                authorType: messages.authorType,
+                authorId: messages.authorId,
+                bodyMd: messages.bodyMd,
+                attachments: messages.attachments,
+                createdAt: messages.createdAt,
+                deletedAt: messages.deletedAt,
+              })
+              .from(messages)
+              .where(and(scope, eq(messages.threadRootId, t.rootId)))
+              .orderBy(desc(messages.seq))
+              .limit(THREAD_UPDATE_REPLIES_MAX)
+              .all()
+          ).reverse(),
+        ] as const,
+    ),
+  );
+  const roots = new Map(
+    (
+      await db
         .select({
-          authorType: messages.authorType,
-          authorId: messages.authorId,
+          id: messages.id,
+          channelId: messages.channelId,
           bodyMd: messages.bodyMd,
-          attachments: messages.attachments,
-          createdAt: messages.createdAt,
+          mentions: messages.mentions,
           deletedAt: messages.deletedAt,
         })
         .from(messages)
-        .where(and(scope, eq(messages.threadRootId, t.rootId)))
-        .orderBy(desc(messages.seq))
-        .limit(THREAD_UPDATE_REPLIES_MAX)
+        .where(
+          inArray(
+            messages.id,
+            picked.map((t) => t.rootId),
+          ),
+        )
         .all()
-        .reverse(),
-    ]),
-  );
-  const roots = new Map(
-    db
-      .select({
-        id: messages.id,
-        channelId: messages.channelId,
-        bodyMd: messages.bodyMd,
-        mentions: messages.mentions,
-        deletedAt: messages.deletedAt,
-      })
-      .from(messages)
-      .where(
-        inArray(
-          messages.id,
-          picked.map((t) => t.rootId),
-        ),
-      )
-      .all()
-      .map((r) => [r.id, r]),
+    ).map((r) => [r.id, r]),
   );
   const channelId = [...roots.values()][0]?.channelId;
   const renderable =
@@ -140,8 +150,9 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
 }
 
 /** 세션의 스레드 답글 커서를 올린다 — 뒤로 가지 않는다. null 이던 행은 to 로 채운다 */
-export function advanceThreadRepliesCursor(db: DbOrTx, sessionRowId: string, to: Date): void {
-  db.update(agentSessions)
+export async function advanceThreadRepliesCursor(db: DbOrTx, sessionRowId: string, to: Date): Promise<void> {
+  await db
+    .update(agentSessions)
     .set({ threadRepliesSeenAt: to })
     .where(
       and(
