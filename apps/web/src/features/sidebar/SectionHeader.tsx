@@ -22,6 +22,7 @@ export function SectionHeader({
       {...rest}
       group={section}
       noun="섹션"
+      removeNote="섹션만 삭제되고, 안의 채널과 대화는 그대로 남습니다."
       onCollapse={(collapsed) => update((l) => setCollapsed(l, section.id, collapsed))}
       onRename={(name) => update((l) => renameSection(l, section.id, name))}
       onMove={(index) => update((l) => moveSection(l, section.id, index))}

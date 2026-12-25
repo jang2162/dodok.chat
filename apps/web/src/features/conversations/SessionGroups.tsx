@@ -17,7 +17,7 @@ import {
   useBaseZone,
   useSectionDnd,
 } from "@/features/grouping/dnd";
-import { GroupHeader, GroupNameDialog } from "@/features/grouping/GroupHeader";
+import { GROUP_CREATE_ATTR, GroupHeader, GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { addGroup, type Group, moveGroup, patchGroup, removeGroup } from "@/features/grouping/groups";
 import { useAnyConversationUnread } from "@/features/reads/useUnread";
 import { cn } from "@/lib/utils";
@@ -181,6 +181,7 @@ function GroupBlock({
         unread={unread}
         listId={listId}
         noun="그룹"
+        removeNote="그룹만 삭제되고, 안의 세션은 그대로 남습니다."
         roomy
         dnd={dnd}
         onCollapse={(collapsed) => setGroups((gs) => patchGroup(gs, group.id, { collapsed }))}
@@ -210,6 +211,7 @@ export function CreateGroupButton({ channelId, inSheet }: { channelId: string; i
         color="neutral"
         buttonStyle="plain"
         aria-label="그룹 만들기"
+        {...{ [GROUP_CREATE_ATTR]: "그룹" }}
         disabled={layout.groups.length >= SESSION_LAYOUT_LIMITS.groups}
         onClick={() => setOpen(true)}
         className={cn("ml-auto text-ui-muted", inSheet && "h-11 min-w-11")}

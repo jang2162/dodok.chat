@@ -12,6 +12,7 @@ import { DmLink } from "@/features/dms/DmSection";
 import { useDms } from "@/features/dms/queries";
 import { useUnread } from "@/features/reads/useUnread";
 import { ItemsContext, SectionsContext, useSectionDnd } from "@/features/grouping/dnd";
+import { GROUP_CREATE_ATTR } from "@/features/grouping/GroupHeader";
 import { addSection } from "./layout";
 import { newSectionId, SidebarRow } from "./MoveToSectionMenu";
 import { useSidebarLayout, useUpdateSidebar } from "./queries";
@@ -149,6 +150,7 @@ export function CreateSectionButton() {
         size="sm"
         color="neutral"
         buttonStyle="plain"
+        {...{ [GROUP_CREATE_ATTR]: "섹션" }}
         disabled={!layout || layout.sections.length >= SIDEBAR_LIMITS.sections}
         onClick={() => setOpen(true)}
         className="justify-start px-2 font-normal text-ui-muted"

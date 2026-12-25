@@ -461,12 +461,44 @@ describe("대기 중인 초대", () => {
     expect(items[0]).toHaveTextContent("멤버");
     expect(items[0]).toHaveTextContent(localDay(invites[0]!.expiresAt));
     await userEvent.click(within(items[0]!).getByRole("button", { name: /폐기/ }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `‘${invites[0]!.prefix}…’ 초대를 폐기할까요?`,
+    });
+    expect(dialog).toHaveTextContent("받은 사람이 이 초대 링크로 가입할 수 없게 되며, 되돌릴 수 없습니다.");
+    expect(server.writes()).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "폐기" }));
     await waitFor(() =>
       expect(server.writes()).toEqual([
         { method: "DELETE", url: `/api/v1/invites/${invites[0]!.id}`, body: undefined },
       ]),
     );
     await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(1));
+    // 초점은 이웃 줄의 「폐기」로, 마지막 줄까지 없으면 「초대」로
+    const last = within(region).getByRole("button", { name: /폐기/ });
+    await waitFor(() => expect(last).toHaveFocus());
+    await userEvent.click(last);
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
+    );
+    await within(region).findByText("대기 중인 초대가 없습니다");
+    await waitFor(() => expect(screen.getByRole("button", { name: "초대" })).toHaveFocus());
+  });
+
+  it("폐기 확인의 취소와 Esc 는 아무것도 바꾸지 않고 초점이 「폐기」로 돌아온다", async () => {
+    const server = stubMembersServer({ invites: [inviteOf(1, "member")] });
+    renderRoute("/settings/members");
+    const button = await within(await pending()).findByRole("button", { name: /폐기/ });
+    for (const cancel of [
+      () => userEvent.click(screen.getByRole("button", { name: "취소" })),
+      () => userEvent.keyboard("{Escape}"),
+    ]) {
+      await userEvent.click(button);
+      await screen.findByRole("alertdialog");
+      await cancel();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => expect(button).toHaveFocus());
+    }
+    expect(server.writes()).toEqual([]);
   });
 
   it("admin 은 admin 초대를 폐기하지 못한다(버튼 없음)", async () => {

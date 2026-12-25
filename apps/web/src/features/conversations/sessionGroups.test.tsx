@@ -436,8 +436,40 @@ describe("세션 고정과 그룹 — 메뉴", () => {
     await user.type(input, "로그인{Enter}");
     await waitFor(() => expect(rows("로그인")).toEqual([3]));
     await menu("로그인", "삭제");
+    const dialog = await screen.findByRole("alertdialog", { name: "‘로그인’ 그룹을 삭제할까요?" });
+    expect(dialog).toHaveTextContent("그룹만 삭제되고, 안의 세션은 그대로 남습니다.");
+    expect(server.state.layout.groups.map((g) => g.name)).toEqual(["문서", "로그인"]);
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     await waitFor(() => expect(rows("기타")).toEqual([1, 3, 4]));
     expect(server.state.layout.groups.map((g) => g.name)).toEqual(["문서"]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "문서" })).toHaveFocus());
+  });
+
+  it("그룹 「삭제」의 취소와 Esc 는 그대로 두고 초점이 「⋯」로, 마지막 그룹을 지우면 「그룹 만들기」로", async () => {
+    const user = userEvent.setup();
+    const server = stubServer({ conversations: convs(3), layout: layoutOf([], [group(G1, "문서", [2])]) });
+    open({ inSheet: true });
+    await waitFor(() => expect(rows("문서")).toEqual([2]));
+    const ask = async () => {
+      await openMenu(user, screen.getByRole("button", { name: "문서 그룹 메뉴" }));
+      await user.click(await screen.findByRole("menuitem", { name: "삭제" }));
+      return screen.findByRole("alertdialog");
+    };
+    for (const cancel of [
+      () => user.click(screen.getByRole("button", { name: "취소" })),
+      () => user.keyboard("{Escape}"),
+    ]) {
+      await ask();
+      await cancel();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => expect(screen.getByRole("button", { name: "문서 그룹 메뉴" })).toHaveFocus());
+    }
+    expect(server.puts).toEqual([]);
+    expect(rows("문서")).toEqual([2]);
+    await user.click(within(await ask()).getByRole("button", { name: "삭제" }));
+    await waitFor(() => expect(zone("문서")).toBeNull());
+    expect(all()).toEqual([1, 2, 3]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "그룹 만들기" })).toHaveFocus());
   });
 });
 
