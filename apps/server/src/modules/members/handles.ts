@@ -20,5 +20,5 @@ export async function assertHandleFree(db: DbOrTx, workspaceId: string, handle: 
     .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle)))
     .get();
   if (person || agent)
-    throw apiError("CONFLICT", `handle @${handle} 는 이미 쓰이고 있다`, { field: "handle" });
+    throw apiError("CONFLICT", `이미 사용 중인 핸들입니다: @${handle}`, { field: "handle" });
 }

@@ -311,7 +311,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 그룹 DM 의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다(사람 간 DM 결정 7) — 역할은 보지 않는다. 시킨 사람이 비었으면
         // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)
         if (channel?.kind === "direct" && approval.requestedBy !== userId)
-          throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
+          throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
         if (approval.status !== "pending") throw apiError("CONFLICT", "approval is already resolved");
         if (Date.parse(approval.expiresAt) <= now().getTime()) {
           throw apiError("CONFLICT", "approval has expired");
@@ -324,7 +324,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 검사와 쓰기가 한 구역이라 두 결정이 겹쳐도 먼저 쓴 쪽만 pending 을 본다
         if (approval.kind === "dodok_control") {
           if (approval.requestedBy !== userId) {
-            throw apiError("FORBIDDEN", "이 확인은 그 일을 시킨 사람만 할 수 있다");
+            throw apiError("FORBIDDEN", "이 확인은 요청한 사람만 할 수 있습니다");
           }
           const marked = await store.markApproval(db, approvalId, {
             status: decision === "deny" ? "denied" : "allowed",

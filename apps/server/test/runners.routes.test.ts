@@ -627,7 +627,7 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
     same.runner.disconnect();
     await same.runner.reconnect();
     expect(await summary(same.id)).toMatchObject({
-      update: { state: "failed", message: "다시 붙었지만 판이 그대로입니다(0.8.0)" },
+      update: { state: "failed", message: "다시 연결되었지만 버전이 그대로입니다(0.8.0)" },
     });
   });
 
@@ -678,7 +678,7 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
     expect(await summary(id)).toMatchObject({ latestVersion: null });
     const res = await update(id);
     expect(res.statusCode).toBe(503);
-    expect(res.json()).toMatchObject({ message: expect.stringContaining("최신 판을 알 수 없습니다") });
+    expect(res.json()).toMatchObject({ message: expect.stringContaining("최신 버전을 알 수 없습니다") });
     expect(runner.updateRequests).toEqual([]);
   });
 
@@ -697,7 +697,7 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
       message: expect.stringContaining("npm i -g @dodok/runner@latest"),
     });
     const current = await connected({ runnerVersion: "0.9.0" });
-    expect((await update(current.id)).json()).toMatchObject({ message: "이미 최신 판입니다" });
+    expect((await update(current.id)).json()).toMatchObject({ message: "이미 최신 버전입니다" });
     for (const r of [off, old, current]) expect(r.runner.updateRequests).toEqual([]);
   });
 
@@ -821,7 +821,7 @@ describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 �
     expect(res.statusCode, res.body).toBe(409);
     expect(res.json()).toMatchObject({
       code: "CONFLICT",
-      message: "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+      message: "다시 시작하지 못해 현재 러너로 다시 연결했습니다. 그 컴퓨터의 러너 로그를 확인하세요",
       details: { reason: "failed" },
     });
     await vi.waitFor(() => expect(runner.helloCount).toBe(2));
@@ -842,7 +842,7 @@ describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 �
       expect(res.statusCode, res.body).toBe(504);
       expect(res.json()).toMatchObject({
         code: "TIMEOUT",
-        message: "다시 시작을 요청했지만 아직 다시 붙지 않았습니다",
+        message: "다시 시작을 요청했지만 아직 다시 연결되지 않았습니다",
       });
     } finally {
       adapter.nextHello = nextHello;

@@ -28,7 +28,7 @@ export type AcceptDeps = {
 };
 
 /** 무효의 까닭은 가르지 않는다 — 쓰임·만료·폐기·없음·종류 다름 모두 이 한 문구 */
-export const inviteNotFound = () => apiError("NOT_FOUND", "초대가 만료됐거나 이미 쓰였습니다");
+export const inviteNotFound = () => apiError("NOT_FOUND", "초대가 만료되었거나 이미 사용되었습니다");
 
 /**
  * users_ws_email 유일 인덱스는 대소문자를 가른다 — 넣기·찾기 전에 모두 이것을 지난다.
@@ -52,7 +52,7 @@ async function assertEmailUnused(db: DbOrTx, workspaceId: string, email: string)
     .get();
   if (!taken) return;
   if ((await membershipOf(db, workspaceId, taken.id))?.deactivatedAt)
-    throw apiError("MEMBER_DEACTIVATED", "비활성 멤버입니다 — 다시 활성화하세요", { userId: taken.id });
+    throw apiError("MEMBER_DEACTIVATED", "비활성 멤버입니다. 다시 활성화하세요", { userId: taken.id });
   throw emailConflict();
 }
 
@@ -121,7 +121,7 @@ function internal(deps: AcceptDeps, err: unknown, what: string, ids: Record<stri
     },
     what,
   );
-  return apiError("INTERNAL", "요청을 마치지 못했다");
+  return apiError("INTERNAL", "요청을 완료하지 못했습니다");
 }
 
 export async function acceptInvite(

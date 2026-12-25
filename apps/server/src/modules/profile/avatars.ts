@@ -43,16 +43,16 @@ export const avatarLocks = createBlobLocks();
 /** 조건 — png·jpeg·webp(바이트로 판별), 256KB 이하, 정사각형, 한 변 64~512px. 어기면 VALIDATION(문구에 어긴 조건) */
 export function checkAvatar(bytes: Uint8Array): AvatarExt {
   if (bytes.byteLength > AVATAR_MAX_BYTES)
-    throw apiError("VALIDATION", `아바타는 ${AVATAR_MAX_BYTES / 1024}KB 이하여야 한다`, {
+    throw apiError("VALIDATION", `아바타는 ${AVATAR_MAX_BYTES / 1024}KB 이하여야 합니다`, {
       maxBytes: AVATAR_MAX_BYTES,
     });
   const found = sniff(bytes);
   const ext = found.kind === "image" ? EXT_OF[found.mime] : undefined;
   if (!ext || found.width === undefined || found.height === undefined)
-    throw apiError("VALIDATION", "아바타 형식은 png·jpeg·webp 만 받는다");
-  if (found.width !== found.height) throw apiError("VALIDATION", "아바타는 정사각형이어야 한다");
+    throw apiError("VALIDATION", "아바타는 PNG, JPEG, WebP만 사용할 수 있습니다");
+  if (found.width !== found.height) throw apiError("VALIDATION", "아바타는 정사각형이어야 합니다");
   if (found.width < AVATAR_MIN_PX || found.width > AVATAR_MAX_PX)
-    throw apiError("VALIDATION", `아바타 한 변은 ${AVATAR_MIN_PX}~${AVATAR_MAX_PX}px 이어야 한다`);
+    throw apiError("VALIDATION", `아바타 한 변은 ${AVATAR_MIN_PX}~${AVATAR_MAX_PX}px이어야 합니다`);
   return ext;
 }
 

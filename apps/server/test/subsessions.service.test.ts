@@ -674,7 +674,7 @@ describe("closing", () => {
     }
     expect(err?.body).toMatchObject({
       code: "CONFLICT",
-      message: "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요",
+      message: "본 세션이 닫혀 있습니다. 본 세션을 먼저 다시 여세요",
     });
     expect(await codeOf(reopen(sub))).toBe("CONFLICT");
     expect((await t.conv(sub)).closedAt).toBeDefined();

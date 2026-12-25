@@ -181,7 +181,9 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
         body: expect.objectContaining({
           code: "VALIDATION",
           details: {
-            issues: [{ path: "blocks.0.items.0.id", message: "id 로 constructor·__proto__ 는 쓸 수 없다" }],
+            issues: [
+              { path: "blocks.0.items.0.id", message: "id로 constructor와 __proto__는 사용할 수 없습니다" },
+            ],
           },
         }),
       }),

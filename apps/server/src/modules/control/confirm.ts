@@ -170,7 +170,7 @@ async function originText(
   requestedBy: string,
 ): Promise<string> {
   const handleOf = await mentionHandleOf(db, workspaceId);
-  const lines = [`시킨 사람: @${(await userHandle(db, requestedBy)) ?? "알 수 없음"}`];
+  const lines = [`요청한 사람: @${(await userHandle(db, requestedBy)) ?? "알 수 없음"}`];
   let run = await getRun(db, runId);
   const relay: string[] = [];
   for (let hop = 0; run && hop < ORIGIN_HOPS_MAX; hop++) {
@@ -195,7 +195,7 @@ async function originText(
       // 릴레이의 시킨 사람은 글에 실린 앞 런의 값이다(runs/orchestrator.ts requesterOf) — 끝난 런의 이름으로 온 글(늦은 정본, 또는
       // 연결이 옛 런 id 를 단 글)이면 시킨 사람이 그 일을 시키지 않았을 수 있다
       if (run?.endedAt !== undefined && Date.parse(message.createdAt) > Date.parse(run.endedAt)) {
-        lines.push(`주의: ${handle} 의 글은 그 런이 끝난 뒤에 왔습니다 — 직접 시킨 일인지 확인하세요`);
+        lines.push(`주의: ${handle} 의 글은 그 실행이 끝난 뒤에 왔습니다. 직접 요청한 일인지 확인하세요`);
       }
       continue;
     }

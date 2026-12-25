@@ -124,7 +124,7 @@ export function createRouter(deps: RouterDeps): Router {
       case "max_turns":
         return `릴레이 한도(${channel.relayPolicy.maxRelayTurns}턴)에 도달했습니다. ${CONTINUE_HINT}`;
       case "repeat":
-        return `같은 내용의 릴레이가 반복되어 멈췄습니다. ${CONTINUE_HINT}`;
+        return `같은 내용의 릴레이가 반복되어 중지했습니다. ${CONTINUE_HINT}`;
       case "pair_not_allowed": {
         const list = targets.join(", ");
         return `@${from} ${josa(from, "은", "는")} ${list} ${josa(list, "을", "를")} 부를 수 없습니다(허용 목록 밖)`;
@@ -284,7 +284,7 @@ export function createRouter(deps: RouterDeps): Router {
                 conversationId: message.conversationId,
                 ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
                 kind: "info",
-                bodyMd: `@${await handleOf(byId, plan.agentId)} 는 이 요청에 답하지 않았습니다 — ${DIRECT_RUN_BLOCK_REASON[block]}`,
+                bodyMd: `@${await handleOf(byId, plan.agentId)}는 이 요청에 답하지 않았습니다. ${DIRECT_RUN_BLOCK_REASON[block]}`,
                 systemMeta: { kind: "info" },
               });
               gateBlocked.push({ agentId: plan.agentId, reason: "dm_access" });

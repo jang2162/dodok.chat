@@ -370,7 +370,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
 
     expect(limit).toMatchObject({
       kind: "system",
-      bodyMd: "같은 내용의 릴레이가 반복되어 멈췄습니다. 계속하려면 사람이 멘션하거나 이어가기를 누르세요.",
+      bodyMd: "같은 내용의 릴레이가 반복되어 중지했습니다. 계속하려면 사람이 멘션하거나 이어가기를 누르세요.",
       systemMeta: {
         kind: "relay_limit",
         relay: { fromAgentId: dev.id, toAgentId: fin.id, sourceRunId: devSecond.id, rootMessageId: human.id },
@@ -547,7 +547,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     );
     expect(blocked).toMatchObject({
       conversationId: human.conversationId,
-      bodyMd: "@dev 는 이 요청에 답하지 않았습니다 — 시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다",
+      bodyMd: "@dev는 이 요청에 답하지 않았습니다. 요청한 사람이 이 에이전트의 DM 허용 범위 밖입니다",
       systemMeta: { kind: "info" },
     });
     expect((await listRunsRest(live, group.id)).map((r) => r.agentId).sort()).toEqual(

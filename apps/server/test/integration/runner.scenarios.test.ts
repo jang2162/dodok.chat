@@ -418,7 +418,7 @@ describe("러너 통합 시나리오", () => {
 
   const ruleNotices = (log: WireLog) =>
     log.created.filter(
-      (m) => m.systemMeta?.kind === "info" && m.bodyMd.startsWith("채널 규칙이나 에이전트 지시가 바뀌어"),
+      (m) => m.systemMeta?.kind === "info" && m.bodyMd.startsWith("채널 규칙이나 에이전트 지시가 변경되어"),
     );
 
   const patchPrompt = async (channelId: string, prompt: string) =>
@@ -443,7 +443,7 @@ describe("러너 통합 시나리오", () => {
     expect(b?.deliver.sessionKey).toBe(a?.deliver.sessionKey);
     const notices = ruleNotices(log);
     expect(notices.map((m) => m.bodyMd)).toEqual([
-      "채널 규칙이나 에이전트 지시가 바뀌어 @coder 이 앞 작업 맥락(도구 결과·긴 작업)을 이어 가지 않습니다 — 채널의 최근 글은 그대로 봅니다",
+      "채널 규칙이나 에이전트 지시가 변경되어 @coder 가 이전 작업의 맥락(도구 결과, 긴 작업)을 이어 가지 않습니다. 채널의 최근 메시지는 그대로 봅니다",
     ]);
     expect(notices[0]?.threadRootId).toBeUndefined();
   });

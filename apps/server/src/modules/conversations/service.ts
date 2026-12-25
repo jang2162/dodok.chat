@@ -106,7 +106,7 @@ export async function resolveSendConversation(
   const channel = await getChannel(tx, input.channelId);
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   if ((input.conversationId === undefined) === (input.newConversation === undefined))
-    throw apiError("VALIDATION", "conversationId 와 newConversation 가운데 정확히 하나가 있어야 한다");
+    throw apiError("VALIDATION", "conversationId와 newConversation 중 하나만 있어야 합니다");
   if (input.conversationId !== undefined) {
     // 남의 DM 의 대화는 없는 대화와 같다 — 읽을 수 있는 다른 채널의 대화만 VALIDATION(auth/channel-access.ts)
     const conversation = await getReadableConversation(
@@ -116,11 +116,11 @@ export async function resolveSendConversation(
       input.userId,
     );
     if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-    if (conversation.channelId !== channel.id) throw apiError("VALIDATION", "다른 채널의 세션이다");
+    if (conversation.channelId !== channel.id) throw apiError("VALIDATION", "다른 채널의 세션입니다");
     return { conversationId: conversation.id };
   }
   if (input.threadRootId !== undefined)
-    throw apiError("VALIDATION", "threadRootId 는 이 대화의 루트 메시지여야 한다");
+    throw apiError("VALIDATION", "threadRootId는 이 대화의 루트 메시지여야 합니다");
   await assertHasSessions(tx, channel);
   // direct 에는 세션 관리자가 없고 참여자 누구나 세션을 다룬다(사람 간 DM 계획 판정 PH5) — 접근 판정을 지난 사람을 관리자처럼 친다
   authorizeConversationCreate(
@@ -145,7 +145,7 @@ export async function resolveSendConversation(
  */
 async function assertHasSessions(db: DbOrTx, channel: { id: string; kind: string }): Promise<void> {
   if (channel.kind === "direct" && !(await directHasAgents(db, channel.id)))
-    throw apiError("VALIDATION", "이 대화에는 세션이 없다");
+    throw apiError("VALIDATION", "이 대화에는 세션이 없습니다");
 }
 
 /**
@@ -355,7 +355,7 @@ export async function setConversationClosed(
 const depthOf = (c: Conversation) => c.subsession?.depth ?? 0;
 
 /** 닫힌 조상 아래 서브세션을 다시 열 때 */
-export const PARENT_CLOSED_REOPEN = "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요";
+export const PARENT_CLOSED_REOPEN = "본 세션이 닫혀 있습니다. 본 세션을 먼저 다시 여세요";
 
 /** 조상(부모·그 위) 가운데 닫힌 것이 있나 — 중첩 상한 단계까지만 올라간다(행이 망가져 고리가 생겨도 끝난다) */
 async function hasClosedAncestor(db: DbOrTx, c: Conversation): Promise<boolean> {
@@ -401,7 +401,7 @@ export async function closeOpenDescendants(
         await createSystemMessage(db, bus, {
           conversationId: child.id,
           kind: "info",
-          bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
+          bodyMd: "본 세션이 닫혀 이 서브세션도 닫았습니다",
           systemMeta: { kind: "info" },
         });
         const closedChild = await getConversation(db, child.id);
@@ -457,7 +457,7 @@ export async function listConversations(
   let after: SQL | undefined;
   if (q.cursor !== undefined) {
     const m = CURSOR.exec(q.cursor);
-    if (!m) throw apiError("VALIDATION", "cursor 가 틀렸다");
+    if (!m) throw apiError("VALIDATION", "cursor가 올바르지 않습니다");
     const at = Number(m[1]);
     const id = m[2] as string;
     after = or(lt(activity, at), and(eq(activity, at), lt(conversations.id, id)));

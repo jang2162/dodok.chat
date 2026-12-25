@@ -223,7 +223,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
         kind: "relay_limit",
         channelId: setup.channel.id,
         title: "dodok",
-        body: "#relay의 에이전트 대화가 한도에 닿았습니다",
+        body: "#relay의 에이전트 대화가 한도에 도달했습니다",
         url: `/c/${setup.channel.id}/s/${await sessionOf(setup.channel.id)}`,
         tag: `relay:${await sessionOf(setup.channel.id)}`,
       },

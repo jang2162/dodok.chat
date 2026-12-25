@@ -906,7 +906,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
         kind: "info",
-        bodyMd: `채널 규칙이나 에이전트 지시가 바뀌어 @${handle} 이 앞 작업 맥락(도구 결과·긴 작업)을 이어 가지 않습니다 — 채널의 최근 글은 그대로 봅니다`,
+        bodyMd: `채널 규칙이나 에이전트 지시가 변경되어 @${handle} ${josa(handle, "이", "가")} 이전 작업의 맥락(도구 결과, 긴 작업)을 이어 가지 않습니다. 채널의 최근 메시지는 그대로 봅니다`,
         systemMeta: { kind: "info" },
       });
     } catch (err) {
@@ -2196,7 +2196,7 @@ function runErrorBody(
     case "DROPPED:bot-loop-protection":
       return `@${handle} ${josa(handle, "이", "가")} 봇 루프 보호로 메시지를 받지 않았습니다`;
     case PLUGIN_OUTDATED:
-      return `@${handle} ${josa(handle, "이", "가")} 스레드에서 답하지 못했습니다 — 플러그인을 새로 설치해야 합니다(설정 → 연결)`;
+      return `@${handle} ${josa(handle, "이", "가")} 스레드에서 답하지 못했습니다. 플러그인을 새로 설치해야 합니다(설정 → 연결)`;
     case INVALID_AGENT_ID:
       return `@${handle} 실행이 실패했습니다: ${INVALID_AGENT_ID_REASON}`;
     case PROVIDER_AUTH:
@@ -2204,7 +2204,7 @@ function runErrorBody(
     case RUNNER_CEILING: {
       // 항목 이름은 러너가 보낸 글이다 — RunnerCeilingItem 밖이면 싣지 않는다(카드에 아무 글이나 오르지 않게)
       const item = RunnerCeilingItem.safeParse(message);
-      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${item.success ? `(${item.data})` : ""} — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요`;
+      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${item.success ? `(${item.data})` : ""}. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;
     }
     case "ADAPTER_ERROR:VALIDATION":
       // 능력 bots 가 없는 러너에 봇 런을, botMcp 가 없는 러너에 MCP 봇 런을 보내지 않았다(러너 봇 스펙 B7·2부 T5) — 정해진 글일 때만 싣는다

@@ -276,11 +276,13 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     await syncChannelPrompt(failing, p);
     await Promise.all([...plainArrived, dmArrived]);
     expect(notices("mia")).toEqual([
-      "DM 의 지시를 Gateway 에 반영하지 못했다: gateway down",
-      `#${p.name} 채널 프롬프트를 Gateway 에 반영하지 못했다: gateway down`,
+      "DM의 지시를 Gateway에 적용하지 못했습니다: gateway down",
+      `#${p.name} 채널 프롬프트를 Gateway에 적용하지 못했습니다: gateway down`,
     ]);
     for (const who of ["owner", "admin", "member"] as const)
-      expect(notices(who)).toEqual([`#${p.name} 채널 프롬프트를 Gateway 에 반영하지 못했다: gateway down`]);
+      expect(notices(who)).toEqual([
+        `#${p.name} 채널 프롬프트를 Gateway에 적용하지 못했습니다: gateway down`,
+      ]);
     // 페이로드에 받을 사람 id 가 실리지 않는다 — 팬아웃이 룸을 고르는 데만 쓴다
     expect(seen.mia.find((e) => e.event === "system.notice")?.payload).not.toHaveProperty("userId");
   });
@@ -543,9 +545,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     await syncChannelPrompt(failing, z.channel);
     await syncChannelPrompt(failing, p);
     await Promise.all(plainArrived);
-    const plainNotice = `#${p.name} 채널 프롬프트를 Gateway 에 반영하지 못했다: gateway down`;
+    const plainNotice = `#${p.name} 채널 프롬프트를 Gateway에 적용하지 못했습니다: gateway down`;
     for (const who of PARTICIPANTS)
-      expect(notices(who)).toEqual(["DM 의 설정을 Gateway 에 반영하지 못했다: gateway down", plainNotice]);
+      expect(notices(who)).toEqual(["DM의 설정을 Gateway에 적용하지 못했습니다: gateway down", plainNotice]);
     for (const who of ["owner", "admin"] as const) expect(notices(who)).toEqual([plainNotice]);
     // 모르는 kind 의 이름(#zzz 가 아닌 원래 이름)이 아무에게도 가지 않는다
     for (const who of WHO) expect(notices(who).some((m) => m.includes(z.channel.name))).toBe(false);

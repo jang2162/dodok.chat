@@ -446,7 +446,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
         approvalId: (await stored(a))?.id ?? "",
         decision: "allow-once",
       }),
-    ).toEqual({ ok: false, error: { code: "FORBIDDEN", message: "승인·거절은 admin 이상만 할 수 있다" } });
+    ).toEqual({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "관리자 이상만 승인하거나 거절할 수 있습니다" },
+    });
     expect(adapter.calls.resolveApproval).toHaveLength(before);
     expect((await stored(a))?.status).toBe("pending");
   });

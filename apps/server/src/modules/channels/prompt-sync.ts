@@ -73,7 +73,7 @@ async function failureNotices(
 ): Promise<{ level: "warn"; message: string; userId?: string }[]> {
   if (channel.kind === "channel")
     return [
-      { level: "warn", message: `#${channel.name} 채널 프롬프트를 Gateway 에 반영하지 못했다: ${reason}` },
+      { level: "warn", message: `#${channel.name} 채널 프롬프트를 Gateway에 적용하지 못했습니다: ${reason}` },
     ];
   if (channel.kind === "dm")
     return channel.dmOwnerId === null
@@ -81,7 +81,7 @@ async function failureNotices(
       : [
           {
             level: "warn",
-            message: `DM 의 지시를 Gateway 에 반영하지 못했다: ${reason}`,
+            message: `DM의 지시를 Gateway에 적용하지 못했습니다: ${reason}`,
             userId: channel.dmOwnerId,
           },
         ];
@@ -91,7 +91,7 @@ async function failureNotices(
       .filter((p) => p.type === "user")
       .map((p) => ({
         level: "warn",
-        message: `DM 의 설정을 Gateway 에 반영하지 못했다: ${reason}`,
+        message: `DM의 설정을 Gateway에 적용하지 못했습니다: ${reason}`,
         userId: p.id,
       }));
   return [];

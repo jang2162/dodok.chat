@@ -42,7 +42,7 @@ export const HistoryQuery = z
     limit: z.coerce.number().int().min(1).max(MESSAGE_PAGE_MAX).default(50),
   })
   .refine((q) => q.around === undefined || (q.beforeSeq === undefined && q.afterSeq === undefined), {
-    message: "around 는 beforeSeq·afterSeq 와 함께 쓸 수 없다",
+    message: "around는 beforeSeq, afterSeq와 함께 사용할 수 없습니다",
   });
 
 /**

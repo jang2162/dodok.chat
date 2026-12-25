@@ -274,8 +274,11 @@ describe("러너 백그라운드 작업 — 서버", () => {
     expect(result).toEqual({ ok: false, reason: "limit" });
     await ctx.log.until(
       () =>
-        systemIn(ctx.log, reply.id, "백그라운드 작업이 끝났지만 오늘 런 한도로 이어서 답하지 못했습니다")
-          .length === 1,
+        systemIn(
+          ctx.log,
+          reply.id,
+          "백그라운드 작업이 끝났지만 오늘 실행 한도에 도달해 이어서 답하지 못했습니다",
+        ).length === 1,
       "한도 거절 알림",
     );
     // 그 스레드의 시스템 글은 거절 글 하나 — 관문의 run_limit 알림이 따로 붙지 않는다(운영 사건은 남는다)

@@ -572,7 +572,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
         conversationId: message.conversationId,
         threadRootId: message.id,
       }),
-    ).toMatchObject({ ok: false, error: { code: "VALIDATION", message: "DM 에는 스레드가 없다" } });
+    ).toMatchObject({ ok: false, error: { code: "VALIDATION", message: "DM에는 스레드가 없습니다" } });
   });
 
   it("DM 에는 채널 dailyRunLimit 을 걸지 않는다 — DB 에 있어도 무시, 워크스페이스 상한만 세고 run_limit key 에 그 DM id 가 없다", async () => {

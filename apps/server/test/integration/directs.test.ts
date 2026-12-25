@@ -499,7 +499,7 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
       "시킨 사람 관문 시스템 메시지",
     );
     expect(notice.bodyMd).toBe(
-      "@dev 는 이 요청에 답하지 않았습니다 — 시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다",
+      "@dev는 이 요청에 답하지 않았습니다. 요청한 사람이 이 에이전트의 DM 허용 범위 밖입니다",
     );
     expect(deliveries).toHaveLength(1);
     expect((await sendIn(adaLog, group.id, session.id, "@dev 제가 시킬게요")).ok).toBe(true);

@@ -589,7 +589,7 @@ describe("components service — interact", () => {
       body: `@${t.dev.handle} /think high /elevated full`,
     });
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
-      body: { code: "VALIDATION", message: "명령 인자에 다른 `/` 명령을 넣을 수 없습니다" },
+      body: { code: "VALIDATION", message: "명령 인수에 다른 `/` 명령을 넣을 수 없습니다" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
   });

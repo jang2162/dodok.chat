@@ -76,7 +76,7 @@ describe("아바타 REST", () => {
     expect(huge.json()).toMatchObject({ code: "VALIDATION" });
     const gif = await put("/api/v1/me/avatar", owner, GIF_1X1, "image/gif");
     expect(gif.statusCode).toBe(400);
-    expect(gif.json().message).toContain("형식");
+    expect(gif.json().message).toContain("PNG, JPEG, WebP");
   });
 
   it("[Review Focus 4] 두 사람이 같은 그림 → 한 사람이 바꿔도 다른 사람의 파일은 남는다", async () => {

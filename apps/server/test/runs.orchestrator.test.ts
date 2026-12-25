@@ -2670,7 +2670,7 @@ describe("orchestrator", () => {
       expect(systemMessages(t.db)).toEqual([
         expect.objectContaining({
           threadRootId: root.id,
-          bodyMd: "@dev 가 스레드에서 답하지 못했습니다 — 플러그인을 새로 설치해야 합니다(설정 → 연결)",
+          bodyMd: "@dev 가 스레드에서 답하지 못했습니다. 플러그인을 새로 설치해야 합니다(설정 → 연결)",
           systemMeta: { kind: "run_error", runId: run.id },
           components: expect.objectContaining({
             blocks: [expect.objectContaining({ items: [expect.objectContaining({ id: "retry_run" })] })],
@@ -2901,7 +2901,7 @@ describe("orchestrator", () => {
     expect(systemMessages(t.db)).toEqual([
       expect.objectContaining({
         bodyMd:
-          "@dev 실행이 실패했습니다: OpenClaw 에이전트 id 가 세션 키 규칙(영문·숫자·_·-)에 맞지 않습니다 — 올바른 id 로 에이전트를 다시 등록하세요",
+          "@dev 실행이 실패했습니다: OpenClaw 에이전트 id 가 세션 키 규칙(영문, 숫자, _, -)에 맞지 않습니다. 올바른 id로 에이전트를 다시 등록하세요",
         systemMeta: { kind: "run_error", runId: run.id },
       }),
     ]);
@@ -3433,7 +3433,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     expect(t.adapter.calls.send).toHaveLength(0);
     expect(await t.runOf(run.id)).toMatchObject({
       status: "error",
-      error: { code: "VALIDATION", message: "명령 인자에 다른 `/` 명령을 넣을 수 없습니다" },
+      error: { code: "VALIDATION", message: "명령 인수에 다른 `/` 명령을 넣을 수 없습니다" },
     });
     await t.orch.stop();
   });

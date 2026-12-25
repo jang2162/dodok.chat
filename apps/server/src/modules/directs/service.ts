@@ -127,7 +127,7 @@ export async function findOrCreateDirect(
 }
 
 /** 403 의 막은 에이전트 — 누가 막혔는지는 싣지 않는다(남의 역할이 드러나지 않게, 사람 간 DM 스펙 5.1) */
-const blocked = (agentId: string) => apiError("FORBIDDEN", "이 에이전트와 DM 을 열 수 없다", { agentId });
+const blocked = (agentId: string) => apiError("FORBIDDEN", "이 에이전트와 DM을 열 수 없습니다", { agentId });
 
 /**
  * POST /directs — 꼴(VALIDATION) → 이미 있는 묶음이면 허용 검사 없이 그 채널(읽기 전용이어도 — 기록은 계속 읽는다) → 새로 만들 때만
@@ -140,14 +140,14 @@ export async function openDirect(
 ): Promise<{ channel: ChannelRecord; created: boolean }> {
   const { userIds, agentIds } = input;
   const others = userIds.length + agentIds.length;
-  if (others === 0) throw apiError("VALIDATION", "상대를 한 명 이상 골라야 한다");
+  if (others === 0) throw apiError("VALIDATION", "상대를 한 명 이상 선택하세요");
   if (others + 1 > DIRECT_MAX_PARTICIPANTS)
-    throw apiError("VALIDATION", `참여자는 나를 포함해 ${DIRECT_MAX_PARTICIPANTS}명까지다`);
+    throw apiError("VALIDATION", `참여자는 나를 포함해 ${DIRECT_MAX_PARTICIPANTS}명까지입니다`);
   if (new Set(userIds).size !== userIds.length || new Set(agentIds).size !== agentIds.length)
-    throw apiError("VALIDATION", "같은 상대를 두 번 골랐다");
-  if (userIds.includes(input.userId)) throw apiError("VALIDATION", "나 자신은 상대가 아니다");
+    throw apiError("VALIDATION", "같은 상대를 두 번 선택했습니다");
+  if (userIds.includes(input.userId)) throw apiError("VALIDATION", "나 자신은 상대로 선택할 수 없습니다");
   if (userIds.length === 0 && agentIds.length === 1)
-    throw apiError("VALIDATION", "에이전트 하나와의 DM 은 POST /dms 로 연다");
+    throw apiError("VALIDATION", "에이전트 하나와의 DM은 POST /dms로 여세요");
 
   const participants = { userIds: [input.userId, ...userIds], agentIds };
   const existing = await findDirect(db, input.workspaceId, directKey(participants));
@@ -206,8 +206,8 @@ export type DirectRunBlock = "no_requester" | "dm_not_allowed";
  * 같은 말로 한다(사람 간 DM 계획 Global Constraints 의 문구)
  */
 export const DIRECT_RUN_BLOCK_REASON: Record<DirectRunBlock, string> = {
-  dm_not_allowed: "시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다",
-  no_requester: "시킨 사람이 없습니다",
+  dm_not_allowed: "요청한 사람이 이 에이전트의 DM 허용 범위 밖입니다",
+  no_requester: "요청한 사람이 없습니다",
 };
 
 /**

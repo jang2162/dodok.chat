@@ -373,7 +373,10 @@ export async function addMember(
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     if (input.memberType === "user") {
       if (input.promptOverride !== undefined || input.autoRespond || (input.aliases?.length ?? 0) > 0) {
-        throw apiError("VALIDATION", "promptOverride·autoRespond·aliases 는 에이전트 멤버만 가진다");
+        throw apiError(
+          "VALIDATION",
+          "promptOverride, autoRespond, aliases는 에이전트 멤버에만 지정할 수 있습니다",
+        );
       }
       const user = await tx
         .select({ id: users.id })
@@ -404,7 +407,7 @@ export async function addMember(
         ),
       )
       .get();
-    if (existing) throw apiError("CONFLICT", "이미 채널 멤버다");
+    if (existing) throw apiError("CONFLICT", "이미 채널 멤버입니다");
     const row = await tx
       .insert(channelMembers)
       .values({

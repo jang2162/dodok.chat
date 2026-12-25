@@ -88,7 +88,7 @@ export async function changeRole(
     await assertRole(tx, workspaceId, actorId, "owner");
     const current = await roleOf(tx, workspaceId, userId);
     if (!current) throw apiError("NOT_FOUND", "member not found");
-    if (current === "owner") throw apiError("FORBIDDEN", "owner 의 역할은 바꿀 수 없다");
+    if (current === "owner") throw apiError("FORBIDDEN", "소유자의 역할은 변경할 수 없습니다");
     await tx
       .update(memberships)
       .set({ role })
@@ -206,7 +206,7 @@ export async function deactivateMember(
         },
         "member deactivate failed",
       );
-      throw apiError("INTERNAL", "요청을 마치지 못했다");
+      throw apiError("INTERNAL", "요청을 완료하지 못했습니다");
     }
     if (changed) await emitMemberChannels(deps, userId);
   });
@@ -266,7 +266,7 @@ export async function hideMember(
 export async function hideInactiveMembers(db: DbOrTx, workspaceId: string, actorId: string): Promise<number> {
   const actor = await roleOf(db, workspaceId, actorId);
   const roles: TeamRole[] = actor === "owner" ? ["admin", "member"] : actor === "admin" ? ["member"] : [];
-  if (roles.length === 0) throw apiError("FORBIDDEN", "admin 이상만 비활성 멤버를 지울 수 있다");
+  if (roles.length === 0) throw apiError("FORBIDDEN", "관리자 이상만 비활성 멤버를 삭제할 수 있습니다");
   return hideAllInactive(
     db,
     memberships,
@@ -293,12 +293,12 @@ async function emitMemberChannels(deps: Pick<MemberStateDeps, "db" | "bus">, use
 /** 비활성화·다시 활성화 권한 — owner 는 대상이 될 수 없고, admin 대상은 owner 만, member 대상은 admin 이상 */
 function assertCanManage(actor: TeamRole | undefined, target: TeamRole | undefined): void {
   if (!target) throw apiError("NOT_FOUND", "member not found");
-  if (target === "owner") throw apiError("FORBIDDEN", "owner 는 비활성화할 수 없다");
+  if (target === "owner") throw apiError("FORBIDDEN", "소유자는 비활성화할 수 없습니다");
   const min: TeamRole = target === "admin" ? "owner" : "admin";
   if (!roleAtLeast(actor, min)) {
     throw apiError(
       "FORBIDDEN",
-      min === "owner" ? "admin 은 owner 만 비활성화할 수 있다" : "admin 이상만 비활성화할 수 있다",
+      min === "owner" ? "관리자는 소유자만 비활성화할 수 있습니다" : "관리자 이상만 비활성화할 수 있습니다",
     );
   }
 }

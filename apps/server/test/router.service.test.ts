@@ -227,7 +227,8 @@ describe("router service", () => {
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages()).toEqual([
       expect.objectContaining({
-        bodyMd: "같은 내용의 릴레이가 반복되어 멈췄습니다. 계속하려면 사람이 멘션하거나 이어가기를 누르세요.",
+        bodyMd:
+          "같은 내용의 릴레이가 반복되어 중지했습니다. 계속하려면 사람이 멘션하거나 이어가기를 누르세요.",
         systemMeta: {
           kind: "relay_limit",
           relay: { fromAgentId: t.dev.id, toAgentId: t.fin.id, sourceRunId: again.id, rootMessageId: root },
@@ -294,7 +295,7 @@ describe("router service", () => {
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages().map((m) => [m.bodyMd, m.systemMeta])).toEqual([
       [
-        "이 채널의 오늘 런 한도(1)에 도달했습니다 — 내일 0시에 풀립니다",
+        "이 채널의 오늘 실행 한도(1)에 도달했습니다. 내일 0시부터 다시 실행할 수 있습니다",
         { kind: "run_limit", limit: { scope: "channel", limit: 1 } },
       ],
     ]);
@@ -317,7 +318,7 @@ describe("router service", () => {
       expect.arrayContaining([mention.id, plain.id]),
     );
     expect(t.systemMessages().map((m) => m.bodyMd)).toEqual([
-      "오늘 런 한도(1)에 도달했습니다 — 내일 0시에 풀립니다",
+      "오늘 실행 한도(1)에 도달했습니다. 내일 0시부터 다시 실행할 수 있습니다",
     ]);
   });
 

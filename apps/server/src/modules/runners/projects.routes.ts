@@ -387,16 +387,16 @@ export async function updateTarget(
   if (support === "unsupported")
     throw apiError(
       "CONFLICT",
-      "이 러너 판은 원격 업데이트를 지원하지 않습니다 — 그 머신에서 npm i -g @dodok/runner@latest",
+      "이 러너 버전은 원격 업데이트를 지원하지 않습니다. 그 컴퓨터에서 npm i -g @dodok/runner@latest를 실행하세요",
       { reason: "unsupported" },
     );
   if (support === "off")
     throw apiError("CONFLICT", "이 머신에서 원격 업데이트를 껐습니다", { reason: "disabled" });
   const latest = await released(() => ctx.latest.get());
   if (latest === null)
-    throw apiError("ADAPTER_UNAVAILABLE", "최신 판을 알 수 없습니다 — npm 레지스트리에 닿지 않습니다");
+    throw apiError("ADAPTER_UNAVAILABLE", "npm 레지스트리에 연결할 수 없어 최신 버전을 알 수 없습니다");
   if (!(compareVersions(latest, hello.runnerVersion) > 0))
-    throw apiError("CONFLICT", "이미 최신 판입니다", { reason: "invalid_version" });
+    throw apiError("CONFLICT", "이미 최신 버전입니다", { reason: "invalid_version" });
   return { from: hello.runnerVersion, latest };
 }
 
@@ -533,7 +533,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       if (runnerRestartSupport((c) => ctx.runners?.hasCapability(id, c) ?? false) === "unsupported")
         throw apiError(
           "CONFLICT",
-          "이 러너 판은 원격 다시 시작을 지원하지 않습니다 — 러너를 업데이트하세요",
+          "이 러너 버전은 원격 다시 시작을 지원하지 않습니다. 러너를 업데이트하세요",
           {
             reason: "unsupported",
           },
@@ -556,12 +556,12 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       // ok 는 러너가 다시 띄우기 전에 보낸다 — 그 뒤의 실패는 ack 로 오지 않으므로 다시 붙은 프로세스로 가른다. bootId 를 싣지 않는 러너는
       // 가를 수 없어 다시 붙으면 성공으로 본다(능력 remoteRestart 를 내는 러너는 늘 싣는다)
       const next = await released(() => runners.nextHello(id, RUNNER_RESTART_RECONNECT_TIMEOUT_MS));
-      if (!next) throw apiError("TIMEOUT", "다시 시작을 요청했지만 아직 다시 붙지 않았습니다");
+      if (!next) throw apiError("TIMEOUT", "다시 시작을 요청했지만 아직 다시 연결되지 않았습니다");
       if (before !== null && next.bootId === before) {
         ctx.logger.warn({ runnerId: id }, "runner remote restart failed — the same process reconnected");
         throw apiError(
           "CONFLICT",
-          "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+          "다시 시작하지 못해 현재 러너로 다시 연결했습니다. 그 컴퓨터의 러너 로그를 확인하세요",
           { reason: "failed" },
         );
       }
@@ -764,7 +764,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       if (first)
         throw apiError(
           "VALIDATION",
-          `옮길 러너의 설정이 이 프로젝트의 에이전트를 허용하지 않습니다(${first.item})`,
+          `이동할 러너의 설정이 이 프로젝트의 에이전트를 허용하지 않습니다(${first.item})`,
           {
             field: "runnerId",
             agentIds: misses.map((m) => m.agentId),

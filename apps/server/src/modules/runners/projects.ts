@@ -28,7 +28,7 @@ export const RUNNER_PROJECT_LABEL_MAX = 64;
 function cleanLabel(label: string): string {
   const trimmed = label.trim();
   if (trimmed === "" || trimmed.length > RUNNER_PROJECT_LABEL_MAX)
-    throw apiError("VALIDATION", `라벨은 1~${RUNNER_PROJECT_LABEL_MAX}자여야 한다`, { field: "label" });
+    throw apiError("VALIDATION", `라벨은 1~${RUNNER_PROJECT_LABEL_MAX}자여야 합니다`, { field: "label" });
   return trimmed;
 }
 
@@ -92,7 +92,7 @@ export async function createProject(
         ),
       )
       .get();
-    if (taken) throw apiError("CONFLICT", "같은 자리의 프로젝트가 이미 있다", { projectId: taken.id });
+    if (taken) throw apiError("CONFLICT", "같은 위치의 프로젝트가 이미 있습니다", { projectId: taken.id });
     // 워크트리 — 러너를 기다리는 사이 부모가 보관됐으면 행을 만들지 않는다(W9). 러너에 만든 폴더는 다시 만들 때 받아들이기(W13)로 이어진다
     if (input.parentProjectId !== undefined) {
       const parent = await tx
@@ -190,7 +190,7 @@ export async function renameProject(
 /** 보관한 부모에는 워크트리를 만들지 않는다 — 러너를 기다리는 사이 보관된 경우도 */
 export const WORKTREE_PARENT_ARCHIVED = "보관한 프로젝트에는 워크트리를 만들 수 없습니다";
 /** 보관(폴더 정리)을 기다리는 워크트리 — 그동안 그 프로젝트의 에이전트 만들기·되살리기를 막는다 */
-export const WORKTREE_ARCHIVING = "워크트리를 보관하는 중입니다 — 잠시 뒤 다시 시도하세요";
+export const WORKTREE_ARCHIVING = "워크트리를 보관하는 중입니다. 잠시 뒤 다시 시도하세요";
 
 /**
  * 러너가 폴더를 지우는 동안의 워크트리 id(이 프로세스 안). W11 은 러너에 묻기 전에만 보므로, 그 사이 에이전트가 생기거나 되살아나면
@@ -269,7 +269,7 @@ export async function archiveProject(
 /** 워크트리는 옮기지 않는다(400 — 스펙 2장), 보관 안 된 워크트리가 있는 부모도 옮기지 않는다(409 — W9) */
 export async function assertMovable(db: DbOrTx, project: RunnerProjectRow): Promise<void> {
   if (project.parentProjectId !== null)
-    throw apiError("VALIDATION", "워크트리는 다른 러너로 옮길 수 없습니다", { field: "runnerId" });
+    throw apiError("VALIDATION", "워크트리는 다른 러너로 이동할 수 없습니다", { field: "runnerId" });
   await assertNoActiveWorktrees(db, project.id);
 }
 
@@ -309,7 +309,9 @@ export async function moveProject(
       )
       .get();
     if (taken)
-      throw apiError("CONFLICT", "옮길 러너에 같은 자리의 프로젝트가 이미 있다", { projectId: taken.id });
+      throw apiError("CONFLICT", "이동할 러너에 같은 위치의 프로젝트가 이미 있습니다", {
+        projectId: taken.id,
+      });
     const moved = await tx
       .update(runnerProjects)
       .set({ runnerTokenId: input.runnerTokenId })
@@ -445,7 +447,7 @@ const CREATE_FAILURE: Record<string, string> = {
   target_exists: "그 위치에 이미 파일이 있습니다",
   outside_root: "러너의 허용 루트 밖입니다",
   root_missing: "러너가 그 루트를 알리지 않습니다",
-  branch_in_use: "그 브랜치는 다른 워크트리가 쓰고 있습니다",
+  branch_in_use: "그 브랜치는 다른 워크트리에서 사용 중입니다",
   invalid_branch: "브랜치 이름이 올바르지 않습니다",
   git_failed: "git 이 실패했습니다",
 };
@@ -475,7 +477,7 @@ export async function createWorktreeProject(
     ["location", input.location?.relPath],
   ] as const) {
     if (value !== undefined && CONTROL_CHARS.test(value))
-      throw apiError("VALIDATION", "제어 문자는 쓸 수 없습니다", { field });
+      throw apiError("VALIDATION", "제어 문자는 사용할 수 없습니다", { field });
   }
   const parent = await getProject(db, input.workspaceId, input.parentId);
   if (!parent) throw apiError("NOT_FOUND", "runner project not found");
@@ -514,7 +516,8 @@ export async function createWorktreeProject(
       )
       .get();
   const existing = await taken();
-  if (existing) throw apiError("CONFLICT", "같은 자리의 프로젝트가 이미 있다", { projectId: existing.id });
+  if (existing)
+    throw apiError("CONFLICT", "같은 위치의 프로젝트가 이미 있습니다", { projectId: existing.id });
   const result = await ask(() =>
     runners.worktreeCreate(parent.runnerTokenId, {
       repo: { rootId: parent.rootId, relPath: parent.relPath },

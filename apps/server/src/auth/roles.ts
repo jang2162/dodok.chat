@@ -66,9 +66,9 @@ export function requireSession(ctx: GuardContext) {
   return async (request: FastifyRequest, _reply: FastifyReply): Promise<void> => {
     const token = sessionTokenOf(request);
     const session = token ? await verifySessionToken(ctx.auth, token) : null;
-    if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
+    if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
     const role = await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, session.userId));
-    if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아니다");
+    if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아닙니다");
     request.user = { id: session.userId, workspaceId: ctx.workspaceId, role, sessionId: session.sessionId };
     request.server.restLimits?.rest(request, session.userId);
   };
@@ -102,7 +102,7 @@ export function sessionUser(request: FastifyRequest): {
   role: TeamRole;
   sessionId: string;
 } {
-  if (!request.user) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
+  if (!request.user) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
   return request.user;
 }
 

@@ -113,7 +113,7 @@ const FIXED_RUNNER_FIELDS = ["program", "runnerProjectId"] as const;
 function assertNoFixedRunnerFields(body: unknown): void {
   if (typeof body !== "object" || body === null) return;
   const field = FIXED_RUNNER_FIELDS.find((key) => Object.hasOwn(body, key));
-  if (field) throw apiError("VALIDATION", `러너 에이전트의 ${field} 는 고칠 수 없습니다`, { field });
+  if (field) throw apiError("VALIDATION", `러너 에이전트의 ${field}는 수정할 수 없습니다`, { field });
 }
 
 const AgentParams = z.object({ id: Id });

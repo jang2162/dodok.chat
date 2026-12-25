@@ -33,7 +33,7 @@ export async function changePassword(
   const ok = stored
     ? await released(() => ctx.password.verify({ hash: stored, password: body.current }))
     : false;
-  if (!ok) throw apiError("VALIDATION", "현재 비밀번호가 맞지 않는다", { field: "current" });
+  if (!ok) throw apiError("VALIDATION", "현재 비밀번호가 맞지 않습니다", { field: "current" });
   const hash = await released(() => ctx.password.hash(body.next));
   await adapter.updatePassword(userId, hash);
   const others = (await adapter.listSessions(userId)).filter((s) => s.token !== keepSessionToken);

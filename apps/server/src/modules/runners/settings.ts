@@ -111,7 +111,7 @@ export async function saveRunnerSettings(
       if (added)
         throw apiError(
           "VALIDATION",
-          "이 러너는 머신 천장에 루트가 있어 천장 루트 안에서만 고를 수 있습니다",
+          "이 러너는 보안 제한에 루트가 있어 그 루트 안에서만 선택할 수 있습니다",
           {
             reason: "ceiling_roots",
           },

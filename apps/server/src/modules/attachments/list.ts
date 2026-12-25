@@ -56,7 +56,7 @@ export async function listFiles(
   if (q.q !== undefined) {
     // 이름은 NFC 로 저장한다 — NFD 로 온 검색어(macOS 조합형)도 같은 꼴로. NUL 은 LIKE 패턴을 거기서 잘라 더 넓게 찾는다
     const needle = q.q.normalize("NFC");
-    if (needle.includes("\u0000")) throw apiError("VALIDATION", "q 에 NUL 문자를 쓸 수 없다");
+    if (needle.includes("\u0000")) throw apiError("VALIDATION", "q에 NUL 문자를 사용할 수 없습니다");
     where.push(sql`a.name LIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`);
   }
   const after = q.cursor === undefined ? sql`1` : afterCursor(decodeCursor(q.cursor));
@@ -96,10 +96,10 @@ function decodeCursor(raw: string): FileCursor {
   try {
     value = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
   } catch {
-    throw apiError("VALIDATION", "cursor 가 올바르지 않다");
+    throw apiError("VALIDATION", "cursor가 올바르지 않습니다");
   }
   const parsed = FileCursor.safeParse(value);
-  if (!parsed.success) throw apiError("VALIDATION", "cursor 가 올바르지 않다");
+  if (!parsed.success) throw apiError("VALIDATION", "cursor가 올바르지 않습니다");
   return parsed.data;
 }
 

@@ -962,13 +962,13 @@ describe("fakeRunnerScript", () => {
 
     const refused = await runRunnerScript("@coder 제어 프롬프트", null, {
       ok: false,
-      error: { code: "FORBIDDEN", message: "이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)" },
+      error: { code: "FORBIDDEN", message: "이 일은 admin 이상만 할 수 있습니다(요청한 사람: @mia, member)" },
     });
     expect(refused.calls.filter((c) => c.kind === "control")).toEqual([
       { kind: "control", tool: "set_channel_prompt", args: { channelId: CH, prompt: RUNNER_CONTROL_PROMPT } },
     ]);
     expect(refused.streamed).toMatch(
-      /^채널 프롬프트를 바꾸지 못했습니다\(FORBIDDEN\) — 「이 일은 admin 이상만 할 수 있습니다\(시킨 사람: @mia, member\)」/,
+      /^채널 프롬프트를 바꾸지 못했습니다\(FORBIDDEN\) — 「이 일은 admin 이상만 할 수 있습니다\(요청한 사람: @mia, member\)」/,
     );
   });
 

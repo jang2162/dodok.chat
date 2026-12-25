@@ -116,7 +116,7 @@ const service = z.object({
       .string()
       .refine(
         (s) => /^mailto:\S+$/.test(s) || /^https:\/\/\S+$/.test(s),
-        "mailto: 또는 https:// 로 시작해야 한다",
+        "mailto: 또는 https://로 시작해야 합니다",
       )
       .default("mailto:dodok@localhost"),
     {

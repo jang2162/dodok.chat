@@ -542,7 +542,7 @@ describe("제어 서비스", () => {
         "메모: 새 메모",
       );
       expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: null })).toBe(
-        "메모: (지움)",
+        "메모: (삭제)",
       );
       // 러너 에이전트의 basePrompt 는 check 가 카드 전에 VALIDATION 으로 막는다 — 요약은 그 앞을 지나도 같은 이름을 쓴다
       const { agent: coder } = await createRunnerAgentForTest(app.db, {
@@ -724,7 +724,7 @@ describe("제어 서비스", () => {
         .all()
         .at(-1);
       expect(notice?.bodyMd).toBe(
-        `@${ownerHandle} ${josa(ownerHandle, "이", "가")} MCP 로 채널 프롬프트를 바꿨습니다`,
+        `@${ownerHandle} ${josa(ownerHandle, "이", "가")} MCP 로 채널 프롬프트를 변경했습니다`,
       );
       const event = app.db
         .select()
@@ -1219,7 +1219,7 @@ describe("러너 제어 도구", () => {
     ) as { project: { id: string; runnerId: string; relPath: string } };
     expect(added.project).toMatchObject({ runnerId: a.id, relPath: "via-bot" });
     expect(cards(on.run.id).at(-1)).toMatchObject({ status: "allowed", toolName: "create_runner_project" });
-    expect(cards(on.run.id).at(-1)?.title).toContain("러너 프로젝트(src/via-bot)를 더하려 합니다");
+    expect(cards(on.run.id).at(-1)?.title).toContain("러너 프로젝트(src/via-bot)를 추가하려 합니다");
     const renamed = expectOk(
       await write(on.principal, on.run.id, "update_runner_project", {
         projectId: added.project.id,

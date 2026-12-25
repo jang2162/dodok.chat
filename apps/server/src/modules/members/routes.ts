@@ -102,7 +102,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const { role } = parseBody(IssueInviteBody, request.body);
       const me = sessionUser(request);
       if (role === "admin" && me.role !== "owner")
-        throw apiError("FORBIDDEN", "admin 초대는 owner 만 할 수 있다");
+        throw apiError("FORBIDDEN", "관리자 초대는 소유자만 할 수 있습니다");
       const { invite, token } = await issueInvite(ctx.db, {
         workspaceId: ctx.workspaceId,
         role,
@@ -132,7 +132,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const pending = await getPendingInvite(ctx.db, ctx.workspaceId, id, at);
       if (!pending) throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
       if (pending.role === "admin" && me.role !== "owner")
-        throw apiError("FORBIDDEN", "admin 초대는 owner 만 폐기할 수 있다");
+        throw apiError("FORBIDDEN", "관리자 초대는 소유자만 폐기할 수 있습니다");
       if (!(await revokeInvite(ctx.db, ctx.workspaceId, id, at)))
         throw apiError("NOT_FOUND", "대기 중인 초대를 찾을 수 없습니다");
       ctx.logger.info({ inviteId: id, by: me.id }, "invite revoked");
@@ -152,8 +152,8 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
         throw apiError(
           "FORBIDDEN",
           target === "owner"
-            ? "owner 는 재설정 링크를 받을 수 없다"
-            : "admin 은 member 의 재설정 링크만 만들 수 있다",
+            ? "소유자는 재설정 링크를 받을 수 없습니다"
+            : "관리자는 멤버의 재설정 링크만 만들 수 있습니다",
         );
       const { invite, token } = await issueResetLink(ctx.db, {
         workspaceId: ctx.workspaceId,
@@ -229,10 +229,11 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     { onRequest: ctx.loginLimit, preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request, reply) => {
       const me = sessionUser(request);
-      if (me.role === "owner") throw apiError("FORBIDDEN", "owner 비밀번호는 로컬 토큰이다 — .env 로 바꾼다");
+      if (me.role === "owner")
+        throw apiError("FORBIDDEN", "소유자의 비밀번호는 로컬 토큰입니다. .env에서 변경하세요");
       const body = parseBody(ChangePasswordBody, request.body);
       const keep = sessionTokenOf(request);
-      if (!keep) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
+      if (!keep) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
       await changePassword(ctx.auth, me.id, keep, body, ctx.disconnectSessions);
       // 본인이 바꿨으면 관리자가 앞서 낸 재설정 링크로 다시 바꾸지 못하게 한다
       await revokePendingResetLinks(ctx.db, {

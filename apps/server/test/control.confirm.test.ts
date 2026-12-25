@@ -103,7 +103,7 @@ describe("확인 카드", () => {
       channelId: channel.id,
       toolName: "update_channel",
       allowedDecisions: ["allow-once", "deny"],
-      title: `@${agent.handle} ${josa(agent.handle, "이", "가")} #${channel.name} 의 이름·주제를 바꾸려 합니다`,
+      title: `@${agent.handle} ${josa(agent.handle, "이", "가")} #${channel.name}의 이름과 주제를 변경하려 합니다`,
       description: "이름: 새이름",
     });
     expect(Date.parse(card.expiresAt) - Date.parse(card.createdAt)).toBe(600_000);
@@ -131,7 +131,7 @@ describe("확인 카드", () => {
       .at(-1);
     expect(notice?.bodyMd).toMatch(
       new RegExp(
-        `^@${ownerHandle} 의 요청으로 @${agent.handle} ${josa(agent.handle, "이", "가")} 채널 이름·주제를 바꿨습니다$`,
+        `^@${ownerHandle}의 요청으로 @${agent.handle} ${josa(agent.handle, "이", "가")} 채널 이름과 주제를 변경했습니다$`,
       ),
     );
     const event = app.db
@@ -187,7 +187,7 @@ describe("확인 카드", () => {
     const card = await cardOf(app, run.id);
     expect(await decide(ada.token, card.id, "allow-once")).toEqual({
       ok: false,
-      error: { code: "FORBIDDEN", message: "이 확인은 그 일을 시킨 사람만 할 수 있다" },
+      error: { code: "FORBIDDEN", message: "이 확인은 요청한 사람만 할 수 있습니다" },
     });
     expect(await decide(ownerToken, card.id, "allow-always")).toMatchObject({
       ok: false,
@@ -321,8 +321,8 @@ describe("확인 카드", () => {
     );
     const card = await cardOf(app, second.id);
     expect(card.detail?.split("\n")).toEqual([
-      "시킨 사람: @mia",
-      `주의: @${a.handle} 의 글은 그 런이 끝난 뒤에 왔습니다 — 직접 시킨 일인지 확인하세요`,
+      "요청한 사람: @mia",
+      `주의: @${a.handle} 의 글은 그 실행이 끝난 뒤에 왔습니다. 직접 요청한 일인지 확인하세요`,
       `시작한 글: @mia · #${channel.name} · ${origin.seq}번째 글 「@${a.handle} 채널 주제 좀 정리해 줘」`,
       `릴레이: @${a.handle}`,
     ]);
@@ -379,7 +379,7 @@ describe("확인 카드", () => {
     );
     const card = await cardOf(app, second.id);
     expect(card.detail?.split("\n")).toEqual([
-      "시킨 사람: @mia",
+      "요청한 사람: @mia",
       `시작한 글: @mia · #${channel.name} · ${origin.seq}번째 글 「@${a.handle} 주제 정리 부탁」`,
       `릴레이: @${a.handle}`,
     ]);
@@ -432,7 +432,7 @@ describe("확인 카드", () => {
       .run();
     expect(
       await socket.emitWithAck("approval.resolve", { approvalId: card.id, decision: "allow-once" } as never),
-    ).toEqual({ ok: false, error: { code: "FORBIDDEN", message: "워크스페이스 멤버가 아니다" } });
+    ).toEqual({ ok: false, error: { code: "FORBIDDEN", message: "워크스페이스 멤버가 아닙니다" } });
     expect(app.db.select().from(approvals).where(eq(approvals.id, card.id)).get()?.status).toBe("pending");
     expect(call.settled()).toBe(false);
     expect((await getChannel(app.db, channel.id))?.topic).toBeUndefined();
@@ -510,7 +510,7 @@ describe("확인 카드", () => {
         run,
         app.control.call(principal, "update_channel", { channelId: channel.id, name: "x-새" }),
       );
-      expect(noticesIn(a)).toEqual([expect.stringContaining("채널 이름·주제를 바꿨습니다")]);
+      expect(noticesIn(a)).toEqual([expect.stringContaining("채널 이름과 주제를 변경했습니다")]);
       expect(noticesIn(b)).toEqual([]);
     });
 
@@ -520,7 +520,7 @@ describe("확인 카드", () => {
       const older = await seedConversation(app.db, y.id, { title: "옛", createdAt: ago(60_000) });
       const recent = await seedConversation(app.db, y.id, { title: "새" });
       await allowed(run, app.control.call(principal, "update_channel", { channelId: y.id, name: "y-새" }));
-      expect(noticesIn(recent)).toEqual([expect.stringContaining("채널 이름·주제를 바꿨습니다")]);
+      expect(noticesIn(recent)).toEqual([expect.stringContaining("채널 이름과 주제를 변경했습니다")]);
       expect(noticesIn(older)).toEqual([]);
       expect(noticesIn(await channelConversation(app.db, x.id))).toEqual([]);
 

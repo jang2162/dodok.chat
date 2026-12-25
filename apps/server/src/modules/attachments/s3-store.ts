@@ -141,7 +141,7 @@ export function createS3BlobStore(
       }
       // Node 에서 Body 는 http.IncomingMessage(Readable) — destroy 하면 그 응답 소켓을 놓는다
       const stream = out.Body as Readable | undefined;
-      if (!stream || typeof stream.pipe !== "function") throw new Error("S3 GetObject 실패: 본문이 없다");
+      if (!stream || typeof stream.pipe !== "function") throw new Error("S3 GetObject 실패: 본문이 없습니다");
       return { size: out.ContentLength ?? -1, stream, close: () => stream.destroy() };
     },
     async remove(sha) {
@@ -191,7 +191,7 @@ export function createS3BlobStore(
         await s3.send(new HeadBucketCommand({ Bucket }));
       } catch (err) {
         throw new BlobStoreCheckError(
-          `설정 오류: 첨부 저장소(S3)에 닿을 수 없다 — HeadBucket ${describe(err)}. S3_ENDPOINT·S3_REGION·S3_BUCKET·키를 확인한다`,
+          `설정 오류: 첨부 저장소(S3)에 연결할 수 없습니다. HeadBucket ${describe(err)}. S3_ENDPOINT, S3_REGION, S3_BUCKET, 키를 확인하세요`,
         );
       }
     },

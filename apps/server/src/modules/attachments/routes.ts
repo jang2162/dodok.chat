@@ -89,7 +89,7 @@ function contentTypeHint(request: FastifyRequest): string | undefined {
 
 function bodyBytes(request: FastifyRequest): Buffer {
   const bytes = request.body;
-  if (!Buffer.isBuffer(bytes)) throw apiError("VALIDATION", "빈 파일이다"); // 본문 없는 POST
+  if (!Buffer.isBuffer(bytes)) throw apiError("VALIDATION", "빈 파일입니다"); // 본문 없는 POST
   return bytes;
 }
 
@@ -178,7 +178,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
     // 디스크 검사도 본문을 받기 전에(최대 20 MiB 를 받고 버리지 않게), 인증·업로드 상한 **뒤에** 둔다 — 인증 전이면 누구에게나
     // 디스크 상태를 알려 주고, 상한 앞이면 507 을 받고 곧바로 다시 보내는 클라이언트가 상한을 소모하지 않고 되풀이한다
     const storage = async (): Promise<void> => {
-      if (ctx.diskFull?.()) throw apiError("INSUFFICIENT_STORAGE", "서버 디스크 여유가 부족합니다");
+      if (ctx.diskFull?.()) throw apiError("INSUFFICIENT_STORAGE", "서버의 디스크 공간이 부족합니다");
     };
 
     scope.post(
@@ -244,7 +244,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
     const gatewayIdOf = (request: FastifyRequest): string => {
       const gatewayId = (verified.get(request) as { gatewayId?: unknown } | undefined)?.gatewayId;
       // 인증 훅이 통과시킨 요청에는 늘 있다 — 없으면 배선 버그라 거절로 떨어진다
-      if (typeof gatewayId !== "string") throw apiError("UNAUTHORIZED", "bridge 토큰이 틀렸다");
+      if (typeof gatewayId !== "string") throw apiError("UNAUTHORIZED", "bridge 토큰이 맞지 않습니다");
       return gatewayId;
     };
     const agentPaths: AgentPath[] = [
@@ -260,7 +260,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       const tokenIdOf = (request: FastifyRequest): string => {
         const tokenId = (verified.get(request) as { tokenId?: unknown } | undefined)?.tokenId;
         // 인증 훅이 통과시킨 요청에는 늘 있다 — 없으면 배선 버그라 거절로 떨어진다
-        if (typeof tokenId !== "string") throw apiError("UNAUTHORIZED", "runner 토큰이 틀렸다");
+        if (typeof tokenId !== "string") throw apiError("UNAUTHORIZED", "runner 토큰이 맞지 않습니다");
         return tokenId;
       };
       agentPaths.push({
@@ -286,7 +286,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
         async (request) => {
           // 첨부는 그 대화의 채널로 묶는다(채널 세션 계획 판정 PS2)
           const conversationId = Id.safeParse(request.headers[H.conversationId]);
-          if (!conversationId.success) throw apiError("VALIDATION", `${H.conversationId} 헤더가 필요하다`);
+          if (!conversationId.success) throw apiError("VALIDATION", `${H.conversationId} 헤더가 필요합니다`);
           const conversation = await ctx.db.section(() =>
             getConversation(ctx.db, conversationId.data, ctx.workspaceId),
           );

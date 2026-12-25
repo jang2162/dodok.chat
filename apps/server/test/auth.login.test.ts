@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 const PASSWORD = "correct-horse-battery";
-const WRONG_LOGIN = { code: "UNAUTHORIZED", message: "이메일 또는 비밀번호가 맞지 않는다" };
+const WRONG_LOGIN = { code: "UNAUTHORIZED", message: "이메일 또는 비밀번호가 맞지 않습니다" };
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 const local = (a: App, payload: Record<string, unknown>) =>
@@ -142,7 +142,7 @@ describe("POST /api/v1/auth/local 두 모양", () => {
     // 토큰 모양은 지금 문구 그대로
     expect((await local(app, { token: "wrong-token-xxxx" })).json()).toEqual({
       code: "UNAUTHORIZED",
-      message: "토큰이 맞지 않는다",
+      message: "토큰이 맞지 않습니다",
     });
   });
 

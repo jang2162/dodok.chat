@@ -88,7 +88,7 @@ const BLOCKED_TEXT: Record<string, string> = {
   pair_not_allowed: "허용하지 않은 짝",
   repeat: "같은 글 반복",
   disabled: "꺼진 에이전트",
-  run_limit: "일일 런 한도",
+  run_limit: "일일 실행 한도",
   dm_access: "DM 접근 불가",
   not_member: "이 세션의 에이전트가 아님",
   open_failed: "서브세션을 열지 못함",
@@ -207,7 +207,7 @@ export function createDelegationService(deps: {
       return { handle, state: "blocked", ...(reason ? { reason } : {}) };
     }
     const run = await getRun(db, m.runId);
-    if (!run) return { handle, state: "error", reason: "런을 찾을 수 없음" };
+    if (!run) return { handle, state: "error", reason: "실행을 찾을 수 없음" };
     if (!(await runSettled(run.id))) {
       return {
         handle,

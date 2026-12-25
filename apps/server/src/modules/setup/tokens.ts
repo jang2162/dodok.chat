@@ -54,7 +54,7 @@ export async function issueBridgeToken(
   now = new Date(),
 ): Promise<{ token: string; record: BridgeTokenRecord }> {
   const input = IssueBridgeTokenInput.safeParse({ label });
-  if (!input.success) throw apiError("VALIDATION", "라벨은 1~60자여야 한다");
+  if (!input.success) throw apiError("VALIDATION", "라벨은 1~60자여야 합니다");
   const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const row: Row = {
     id: uuidv7(),

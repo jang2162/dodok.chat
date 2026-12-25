@@ -129,7 +129,7 @@ export function createRunGate(deps: {
         conversationId,
         ...(threadRootId === undefined ? {} : { threadRootId }),
         kind: "run_limit",
-        bodyMd: `${prefix}오늘 런 한도(${hit.limit})에 도달했습니다 — 내일 0시에 풀립니다`,
+        bodyMd: `${prefix}오늘 실행 한도(${hit.limit})에 도달했습니다. 내일 0시부터 다시 실행할 수 있습니다`,
         systemMeta: { kind: "run_limit", limit: hit },
         createdAt: at,
       });

@@ -768,7 +768,7 @@ export type EditMessageInput = { messageId: string; userId: string; bodyMd: stri
  */
 function assertChangeable(message: Message): void {
   if (message.kind !== "normal" || message.components !== undefined)
-    throw apiError("VALIDATION", "카드·시스템 글은 고치거나 지울 수 없다");
+    throw apiError("VALIDATION", "카드와 시스템 메시지는 수정하거나 삭제할 수 없습니다");
 }
 
 /**
@@ -812,12 +812,12 @@ export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInpu
   const updated = await db.tx(async (tx) => {
     const { message } = await readableForChange(tx, input.messageId, input.userId);
     assertChangeable(message);
-    if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 글만 고칠 수 있다");
-    if (message.deletedAt !== undefined) throw apiError("CONFLICT", "지운 글은 고칠 수 없다");
-    if (!canEditMessage(message, input.userId)) throw apiError("FORBIDDEN", "자기 글만 고칠 수 있다");
+    if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 메시지만 수정할 수 있습니다");
+    if (message.deletedAt !== undefined) throw apiError("CONFLICT", "삭제한 메시지는 수정할 수 없습니다");
+    if (!canEditMessage(message, input.userId)) throw apiError("FORBIDDEN", "내 메시지만 수정할 수 있습니다");
     await assertMessageWritable(tx, message);
     if (input.bodyMd.trim() === "" && message.attachments.length === 0)
-      throw apiError("VALIDATION", "본문이나 첨부 중 하나는 있어야 한다", { field: "bodyMd" });
+      throw apiError("VALIDATION", "본문이나 첨부 중 하나는 있어야 합니다", { field: "bodyMd" });
     const { bodyMd, mentions } = await userMentions(
       tx,
       { channelId: message.channelId, conversationId: message.conversationId },
@@ -869,12 +869,12 @@ export async function deleteMessage(
       const { message, channel } = await readableForChange(tx, input.messageId, input.userId);
       assertChangeable(message);
       if (message.authorType !== "user" && message.authorType !== "agent")
-        throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
+        throw apiError("VALIDATION", "사람과 에이전트가 쓴 메시지만 삭제할 수 있습니다");
       // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
       if (
         await tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get()
       )
-        throw apiError("VALIDATION", "위임 글은 지울 수 없다");
+        throw apiError("VALIDATION", "위임 메시지는 삭제할 수 없습니다");
       // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
       if (
         await tx
@@ -883,10 +883,10 @@ export async function deleteMessage(
           .where(eq(conversations.originMessageId, message.id))
           .get()
       )
-        throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
-      if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
+        throw apiError("VALIDATION", "서브세션을 연 메시지는 삭제할 수 없습니다");
+      if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 삭제한 메시지입니다");
       if (!(await canDeleteMessage(tx, message, channel, input.userId)))
-        throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
+        throw apiError("FORBIDDEN", "이 메시지를 삭제할 수 없습니다");
       await assertMessageWritable(tx, message);
       const now = new Date();
       await tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
@@ -903,7 +903,7 @@ export async function deleteMessage(
         .where(and(eq(messages.id, message.id), isNull(messages.deletedAt)))
         .returning()
         .get();
-      if (!row) throw apiError("CONFLICT", "이미 지운 글이다");
+      if (!row) throw apiError("CONFLICT", "이미 삭제한 메시지입니다");
       const deleted = rowToMessage(row);
       const queued = (
         await tx
@@ -1338,13 +1338,13 @@ async function storeMessage(
   // 스레드는 일반 채널과 direct 에만 — 에이전트 DM 에는 없다(에이전트 DM 스펙 결정 7, 세션이 이미 주제를 가른다). 모르는 kind 도 막는다
   if (threadRootId !== undefined) {
     const kind = await channelKind(tx, channelId);
-    if (kind !== "channel" && kind !== "direct") throw apiError("VALIDATION", "DM 에는 스레드가 없다");
+    if (kind !== "channel" && kind !== "direct") throw apiError("VALIDATION", "DM에는 스레드가 없습니다");
   }
   if (
     threadRootId !== undefined &&
     (await getThreadRoot(tx, channelId, threadRootId))?.conversationId !== conversationId
   ) {
-    throw apiError("VALIDATION", "threadRootId 는 이 대화의 루트 메시지여야 한다");
+    throw apiError("VALIDATION", "threadRootId는 이 대화의 루트 메시지여야 합니다");
   }
   const seq = await allocateSeq(tx, channelId);
   const row = await tx
@@ -1393,7 +1393,7 @@ function componentFields(
   if (input === undefined) return { components: null, componentState: null };
   const parsed = ComponentsV1.safeParse(input);
   if (!parsed.success) {
-    throw apiError("VALIDATION", "components 가 계약을 어긴다", {
+    throw apiError("VALIDATION", "components의 형식이 올바르지 않습니다", {
       issues: parsed.error.issues.map((i) => ({ path: i.path.map(String).join("."), message: i.message })),
     });
   }

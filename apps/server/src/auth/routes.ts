@@ -36,7 +36,7 @@ export type AuthRouteContext = {
 };
 
 /** 이메일 모양 로그인 실패는 까닭(없는 이메일·틀린 비밀번호·owner 이메일·membership 없음)을 가르지 않는다 */
-const WRONG_LOGIN = "이메일 또는 비밀번호가 맞지 않는다";
+const WRONG_LOGIN = "이메일 또는 비밀번호가 맞지 않습니다";
 /** 비밀번호가 맞은 비활성 멤버 — 웹 로그인 화면이 이 문구를 그대로 보인다 */
 const DEACTIVATED_LOGIN = "비활성화된 계정입니다. 관리자에게 문의하세요.";
 
@@ -98,10 +98,10 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
 
   fastify.post("/api/v1/auth/local", { onRequest: ctx.loginLimit }, async (request, reply) => {
     const body = LocalLoginBody.safeParse(request.body);
-    if (!body.success) throw apiError("VALIDATION", "token 또는 email·password 가 필요하다");
+    if (!body.success) throw apiError("VALIDATION", "token 또는 email과 password가 필요합니다");
     const signed =
       "token" in body.data
-        ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않는다")
+        ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않습니다")
         : await signInMember(ctx, request, body.data.email, body.data.password);
     setSessionCookie(reply, signed.token, ctx.secureCookie);
     return { sessionToken: signed.token, user: await ctx.db.section(() => loadUser(ctx.db, signed.user.id)) };
@@ -219,7 +219,7 @@ export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; n
 export async function loadUser(db: Db, id: string): Promise<User> {
   const row = await db.select().from(users).where(eq(users.id, id)).get();
   // Better Auth 세션은 있는데 users 행이 없으면 dodok 사용자가 아니다
-  if (!row) throw apiError("UNAUTHORIZED", "사용자를 찾을 수 없다");
+  if (!row) throw apiError("UNAUTHORIZED", "사용자를 찾을 수 없습니다");
   return {
     id: row.id,
     workspaceId: row.workspaceId,

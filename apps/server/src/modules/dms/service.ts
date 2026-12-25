@@ -81,14 +81,14 @@ export async function assertDmWritable(
  * (사람 간 DM 스펙 4.3)·모르는 kind 는 VALIDATION. 못 읽는 사람은 이보다 먼저 접근 판정이 404 로 막는다 — 이것은 읽는 사람에게만 닿는다
  */
 export function assertNotDm(channel: Pick<Channel, "kind">): void {
-  if (channel.kind !== "channel") throw apiError("VALIDATION", "DM 에서는 채널 관리를 할 수 없다");
+  if (channel.kind !== "channel") throw apiError("VALIDATION", "DM에서는 채널을 관리할 수 없습니다");
 }
 
 /** DM 의 PATCH /channels/:id 는 prompt(「이 DM 의 지시」)만 받는다 — 다른 키가 하나라도 있으면 통째로 VALIDATION(계획 판정 PD9) */
 export function assertDmPatchBody(body: unknown): void {
   const keys = typeof body === "object" && body !== null ? Object.keys(body) : [];
   if (keys.some((key) => key !== "prompt"))
-    throw apiError("VALIDATION", "DM 에서는 지시(prompt)만 바꿀 수 있다", { allowed: ["prompt"] });
+    throw apiError("VALIDATION", "DM에서는 지시(prompt)만 변경할 수 있습니다", { allowed: ["prompt"] });
 }
 
 /**
@@ -185,7 +185,7 @@ export async function openDm(
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   const existing = await findDm(db, input.workspaceId, input.userId, agent.id);
   if (existing) return { channel: existing, created: false };
-  if (!canStartDm(agent, input.role)) throw apiError("FORBIDDEN", "이 에이전트와 DM 을 열 수 없다");
+  if (!canStartDm(agent, input.role)) throw apiError("FORBIDDEN", "이 에이전트와 DM을 열 수 없습니다");
   return findOrCreateDm(db, { workspaceId: input.workspaceId, ownerId: input.userId, agentId: agent.id });
 }
 

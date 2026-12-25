@@ -118,7 +118,7 @@ describe("보관·되살리기 REST", () => {
     const res = await restore(agent.id);
     expect(res.statusCode).toBe(409);
     expect((res.json() as { message: string }).message).toBe(
-      "워크트리를 보관해 폴더가 없습니다 — 에이전트를 되살릴 수 없습니다",
+      "워크트리를 보관해 폴더가 없으므로 에이전트를 복원할 수 없습니다",
     );
   });
 

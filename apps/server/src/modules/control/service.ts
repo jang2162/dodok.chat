@@ -294,7 +294,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       const bodyMd =
         agent === undefined
           ? `@${who} ${josa(who, "이", "가")} MCP 로 ${done}`
-          : `@${who} 의 요청으로 @${agent} ${josa(agent, "이", "가")} ${done}`;
+          : `@${who}의 요청으로 @${agent} ${josa(agent, "이", "가")} ${done}`;
       const conversationId = await changeNoticeConversation(p, channelId);
       if (conversationId === undefined) return;
       await createSystemMessage(db, deps.bus, {

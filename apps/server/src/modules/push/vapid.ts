@@ -20,7 +20,7 @@ export function loadVapidKeys(opts: { dataDir: string; publicKey?: string; priva
     const parsed = Keys.safeParse(safeJson(raw));
     if (!parsed.success)
       throw new Error(
-        `${path}: VAPID 키 파일이 망가졌다 — 지우면 새로 만들지만 모든 푸시 구독이 무효가 된다`,
+        `${path}: VAPID 키 파일이 손상되었습니다. 삭제하면 새로 만들지만 모든 푸시 구독이 무효가 됩니다`,
       );
     return parsed.data;
   }

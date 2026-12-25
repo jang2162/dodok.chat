@@ -35,7 +35,7 @@ import type { WireClient } from "./helpers/wire";
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 20_000 });
 
 const CEILING_CARD = (item: string) =>
-  `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}) — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요`;
+  `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}). 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;
 
 describe("러너 런타임 — run.start.agent·지시·천장 카드·run.session", () => {
   let live: LiveApp;
@@ -175,7 +175,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     expect((await log.terminal(fourth.id)).status).toBe("done");
     expect(startOf(runner, fourth.id).providerSessionId).toBe(thirdStart.providerSessionId);
     const notices = log.created.filter(
-      (m) => m.systemMeta?.kind === "info" && m.bodyMd.startsWith("채널 규칙이나 에이전트 지시가 바뀌어"),
+      (m) => m.systemMeta?.kind === "info" && m.bodyMd.startsWith("채널 규칙이나 에이전트 지시가 변경되어"),
     );
     expect(notices).toHaveLength(1);
   });
@@ -314,7 +314,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       "항목 밖 카드",
     );
     expect(oddCard.bodyMd).toBe(
-      "@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다 — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요",
+      "@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요",
     );
 
     refuse = null;
@@ -516,7 +516,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     expect((await log.terminal(fourth.id)).status).toBe("done");
     expect(startOf(runner, fourth.id).providerSessionId).toBe("thread_codex_2");
     const notices = log.created.filter(
-      (m) => m.systemMeta?.kind === "info" && m.bodyMd.startsWith("채널 규칙이나 에이전트 지시가 바뀌어"),
+      (m) => m.systemMeta?.kind === "info" && m.bodyMd.startsWith("채널 규칙이나 에이전트 지시가 변경되어"),
     );
     expect(notices).toHaveLength(1);
   });

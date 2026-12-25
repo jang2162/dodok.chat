@@ -198,12 +198,12 @@ describe("역할 정책(auth/policies.ts)", () => {
 
   it("남의 연결 거절 문구는 주인을 함께 말한다", () => {
     expect(() => authorizeConnectionManage({ role: "member", ownsConnection: false })).toThrow(
-      "그 연결의 주인·admin 이상만 쓸 수 있다",
+      "연결 소유자와 관리자 이상만 사용할 수 있습니다",
     );
   });
 
   it("거절 문구는 REST requireRole 과 같다", () => {
-    expect(() => authorizeChannelArchive("member")).toThrow("admin 이상만 쓸 수 있다");
-    expect(() => authorizeRead(undefined)).toThrow("member 이상만 쓸 수 있다");
+    expect(() => authorizeChannelArchive("member")).toThrow("관리자 이상만 사용할 수 있습니다");
+    expect(() => authorizeRead(undefined)).toThrow("멤버 이상만 사용할 수 있습니다");
   });
 });

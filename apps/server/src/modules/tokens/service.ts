@@ -45,7 +45,7 @@ export async function issuePersonalToken(
   now = new Date(),
 ): Promise<PersonalTokenIssued> {
   const input = PersonalTokenCreate.safeParse({ label });
-  if (!input.success) throw apiError("VALIDATION", "이름은 1~40자여야 한다", { field: "label" });
+  if (!input.success) throw apiError("VALIDATION", "이름은 1~40자여야 합니다", { field: "label" });
   const raw = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const row: Row = {
     id: uuidv7(),
@@ -68,7 +68,10 @@ export async function issuePersonalToken(
           .get()
       )?.n ?? 0;
     if (active >= PERSONAL_TOKENS_MAX)
-      throw apiError("CONFLICT", `토큰은 ${PERSONAL_TOKENS_MAX}개까지 — 쓰지 않는 것을 폐기한 뒤 만든다`);
+      throw apiError(
+        "CONFLICT",
+        `토큰은 ${PERSONAL_TOKENS_MAX}개까지 만들 수 있습니다. 사용하지 않는 토큰을 폐기한 뒤 다시 시도하세요`,
+      );
     await tx.insert(personalTokens).values(row).run();
   });
   return { token: toSummary(row), raw };

@@ -130,7 +130,7 @@ dodok_plugin_install() {
   dodok_tgz="$dodok_dir/dodok-openclaw-plugin.tgz"
 
   if [ "$dodok_source" = npm ]; then
-    dodok_npm_unreachable="npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요(같은 명령의 bash 앞에 DODOK_PLUGIN_SOURCE=server 를 붙여 다시 돌립니다)."
+    dodok_npm_unreachable="npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요(같은 명령의 bash 앞에 DODOK_PLUGIN_SOURCE=server 를 붙여 다시 돌립니다)."
     # 3n. 이 Gateway 판에 깔 수 있는 판인가 — 판을 박았으므로 OpenClaw 의 판 맞추기 대신 여기서 잰다(D6)
     dodok_oc_version="$(openclaw --version </dev/null 2>/dev/null)" ||
       dodok_fail "openclaw --version 을 읽지 못했습니다 — 이 Gateway 판을 알 수 없어 멈춥니다."

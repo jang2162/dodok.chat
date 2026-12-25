@@ -308,9 +308,13 @@ async function assertFreeOnGateway(
     )
     .get();
   if (taken) {
-    throw apiError("CONFLICT", `providerAgentId ${input.providerAgentId} 는 그 Gateway 에 이미 등록돼 있다`, {
-      field: "providerAgentId",
-    });
+    throw apiError(
+      "CONFLICT",
+      `providerAgentId ${input.providerAgentId}는 이 Gateway에 이미 등록되어 있습니다`,
+      {
+        field: "providerAgentId",
+      },
+    );
   }
 }
 
@@ -467,8 +471,8 @@ function botToStore(incoming: RunnerBotDefinition, stored: RunnerBotDefinition |
       throw apiError(
         "VALIDATION",
         merged.reason === "moved"
-          ? `MCP 서버 ${merged.server} — 주소나 명령을 바꾸면 비밀값을 다시 적으세요(${merged.key})`
-          : `MCP 서버 ${merged.server} 의 ${merged.key} 값을 다시 적으세요`,
+          ? `MCP 서버 ${merged.server}: 주소나 명령을 변경하면 비밀값을 다시 입력하세요(${merged.key})`
+          : `MCP 서버 ${merged.server}의 ${merged.key} 값을 다시 입력하세요`,
         { field: "bot" },
       );
     servers = merged.servers;
@@ -732,7 +736,7 @@ export async function archiveAgent(
 }
 
 /** 프로젝트가 없는 러너 에이전트(0031 이 보관)를 되살리려 할 때 — 화면 문구와 같다 */
-export const RUNNER_AGENT_WITHOUT_PROJECT = "프로젝트가 없어 되살릴 수 없습니다 — 새로 만드세요";
+export const RUNNER_AGENT_WITHOUT_PROJECT = "프로젝트가 없어 복원할 수 없습니다. 새로 만드세요";
 
 /**
  * 되살리기 — archived_at 을 비운다. 살아 있으면 그대로. 핸들은 보관 중에도 이 에이전트 몫이라 겹칠 수 없다.
@@ -741,7 +745,7 @@ export const RUNNER_AGENT_WITHOUT_PROJECT = "프로젝트가 없어 되살릴 �
  */
 /** 보관한 워크트리의 에이전트 되살리기(W11) */
 export const RUNNER_AGENT_ARCHIVED_WORKTREE =
-  "워크트리를 보관해 폴더가 없습니다 — 에이전트를 되살릴 수 없습니다";
+  "워크트리를 보관해 폴더가 없으므로 에이전트를 복원할 수 없습니다";
 
 export async function restoreAgent(
   db: Db,

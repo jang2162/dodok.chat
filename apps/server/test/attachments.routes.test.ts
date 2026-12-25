@@ -194,7 +194,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     // Fastify 의 일반 문구가 아니라 첨부 서비스의 문구·상한
     expect(r.json()).toEqual({
       code: "VALIDATION",
-      message: "크기 상한을 넘는다",
+      message: "최대 크기를 넘었습니다",
       details: { maxBytes: 20971520 },
     });
     // 본문 상한(20 MiB)은 지나고 판별 뒤 이미지 상한이 막는다
@@ -204,7 +204,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     expect(img.statusCode).toBe(400);
     expect(img.json()).toEqual({
       code: "VALIDATION",
-      message: "크기 상한을 넘는다",
+      message: "최대 크기를 넘었습니다",
       details: { maxBytes: 5242880 },
     });
   });
@@ -557,7 +557,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     expect(r.statusCode).toBe(413);
     expect(r.json()).toEqual({
       code: "VALIDATION",
-      message: "크기 상한을 넘는다",
+      message: "최대 크기를 넘었습니다",
       details: { maxBytes: ATTACHMENT_LIMITS.agentFileMaxBytes },
     });
   });

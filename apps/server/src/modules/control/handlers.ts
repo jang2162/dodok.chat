@@ -518,15 +518,15 @@ export const HANDLERS: Handlers = {
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
     wording: async (ctx, input) => ({
-      want: `${await name(ctx, input.channelId)} 의 이름·주제를 바꾸려 합니다`,
-      done: "채널 이름·주제를 바꿨습니다",
+      want: `${await name(ctx, input.channelId)}의 이름과 주제를 변경하려 합니다`,
+      done: "채널 이름과 주제를 변경했습니다",
     }),
     summary: async (_ctx, input) =>
       [
         input.name === undefined ? undefined : `이름: ${input.name}`,
         input.topic === undefined
           ? undefined
-          : `주제: ${input.topic === null ? "(지움)" : clip(input.topic)}`,
+          : `주제: ${input.topic === null ? "(삭제)" : clip(input.topic)}`,
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
@@ -543,12 +543,12 @@ export const HANDLERS: Handlers = {
     wording: async (ctx, input) =>
       input.prompt === null
         ? {
-            want: `${await name(ctx, input.channelId)} 의 채널 프롬프트를 지우려 합니다`,
-            done: "채널 프롬프트를 지웠습니다",
+            want: `${await name(ctx, input.channelId)}의 채널 프롬프트를 삭제하려 합니다`,
+            done: "채널 프롬프트를 삭제했습니다",
           }
         : {
-            want: `${await name(ctx, input.channelId)} 의 채널 프롬프트를 바꾸려 합니다`,
-            done: "채널 프롬프트를 바꿨습니다",
+            want: `${await name(ctx, input.channelId)}의 채널 프롬프트를 변경하려 합니다`,
+            done: "채널 프롬프트를 변경했습니다",
           },
     summary: async (_ctx, input) =>
       input.prompt === null ? undefined : `새 채널 프롬프트: ${clip(input.prompt)}`,
@@ -573,13 +573,13 @@ export const HANDLERS: Handlers = {
     wording: async (ctx, input) => {
       const handle = await agentHandle(ctx, input.agentId);
       return {
-        want: `${await name(ctx, input.channelId)} 에 @${handle} ${eul(handle)} 넣으려 합니다`,
-        done: `@${handle} ${eul(handle)} 채널에 넣었습니다`,
+        want: `${await name(ctx, input.channelId)}에 @${handle} ${eul(handle)} 추가하려 합니다`,
+        done: `@${handle} ${eul(handle)} 채널에 추가했습니다`,
       };
     },
     summary: async (_ctx, input) =>
       [
-        input.autoRespond === true ? "자동 응답: 켬" : undefined,
+        input.autoRespond === true ? "자동 응답: 켜짐" : undefined,
         input.promptOverride === undefined ? undefined : `채널별 프롬프트: ${clip(input.promptOverride)}`,
         input.aliases.length === 0 ? undefined : `별칭: ${input.aliases.join(", ")}`,
       ]
@@ -609,8 +609,8 @@ export const HANDLERS: Handlers = {
     wording: async (ctx, input) => {
       const handle = await agentHandle(ctx, input.agentId);
       return {
-        want: `${await name(ctx, input.channelId)} 에서 @${handle} ${eul(handle)} 빼려 합니다`,
-        done: `@${handle} ${eul(handle)} 채널에서 뺐습니다`,
+        want: `${await name(ctx, input.channelId)}에서 @${handle} ${eul(handle)} 내보내려 합니다`,
+        done: `@${handle} ${eul(handle)} 채널에서 내보냈습니다`,
       };
     },
     run: async (ctx, input) => ({
@@ -629,16 +629,16 @@ export const HANDLERS: Handlers = {
     wording: async (ctx, input) => {
       const handle = await agentHandle(ctx, input.agentId);
       return {
-        want: `${await name(ctx, input.channelId)} 에서 @${handle} 의 채널 설정을 바꾸려 합니다`,
-        done: `@${handle} 의 채널 설정을 바꿨습니다`,
+        want: `${await name(ctx, input.channelId)}에서 @${handle}의 채널 설정을 변경하려 합니다`,
+        done: `@${handle}의 채널 설정을 변경했습니다`,
       };
     },
     summary: async (_ctx, input) =>
       [
-        input.autoRespond === undefined ? undefined : `자동 응답: ${input.autoRespond ? "켬" : "끔"}`,
+        input.autoRespond === undefined ? undefined : `자동 응답: ${input.autoRespond ? "켜짐" : "꺼짐"}`,
         input.promptOverride === undefined
           ? undefined
-          : `채널별 프롬프트: ${input.promptOverride === null ? "(지움)" : clip(input.promptOverride)}`,
+          : `채널별 프롬프트: ${input.promptOverride === null ? "(삭제)" : clip(input.promptOverride)}`,
         input.aliases === undefined ? undefined : `별칭: ${input.aliases.join(", ") || "(없음)"}`,
       ]
         .filter((line) => line !== undefined)
@@ -654,8 +654,8 @@ export const HANDLERS: Handlers = {
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
     wording: async (ctx, input) => ({
-      want: `${await name(ctx, input.channelId)} 의 릴레이 정책을 바꾸려 합니다`,
-      done: "릴레이 정책을 바꿨습니다",
+      want: `${await name(ctx, input.channelId)}의 릴레이 정책을 변경하려 합니다`,
+      done: "릴레이 정책을 변경했습니다",
     }),
     summary: async (_ctx, input) => relayPolicyText(input.relayPolicy),
     // 일일 한도는 그대로 둔다 — REST PATCH 의 relayPolicy 는 통째로 바꾸므로 지금 값과 합쳐 넘긴다
@@ -675,13 +675,13 @@ export const HANDLERS: Handlers = {
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
     wording: async (ctx, input) => ({
-      want: `${await name(ctx, input.channelId)} 의 일일 런 한도를 바꾸려 합니다`,
-      done: "채널 일일 런 한도를 바꿨습니다",
+      want: `${await name(ctx, input.channelId)}의 일일 실행 한도를 변경하려 합니다`,
+      done: "채널 일일 실행 한도를 변경했습니다",
     }),
     summary: async (_ctx, input) =>
       input.dailyRunLimit === null
-        ? "일일 런 한도: 없음(워크스페이스 한도만)"
-        : `일일 런 한도: ${input.dailyRunLimit}`,
+        ? "일일 실행 한도: 없음(워크스페이스 한도만)"
+        : `일일 실행 한도: ${input.dailyRunLimit}`,
     run: async (ctx, input) => {
       const { dailyRunLimit: _old, ...rest } = (await channelOf(ctx, input.channelId)).relayPolicy;
       return {
@@ -713,8 +713,8 @@ export const HANDLERS: Handlers = {
     },
     channelId: (input) => input.channelId,
     wording: async (ctx, input) => ({
-      want: `${await name(ctx, input.channelId)} 의 보관을 풀려 합니다`,
-      done: "채널 보관을 풀었습니다",
+      want: `${await name(ctx, input.channelId)}의 보관을 해제하려 합니다`,
+      done: "채널 보관을 해제했습니다",
     }),
     run: async (ctx, input) => ({
       channel: await unarchiveChannelAndNotify(ctx.channels, input.channelId, ctx.workspaceId),
@@ -743,21 +743,21 @@ export const HANDLERS: Handlers = {
     wording: async (ctx, input) => {
       const handle = await agentHandle(ctx, input.agentId);
       return {
-        want: `에이전트 @${handle} 의 설정을 바꾸려 합니다`,
-        done: `에이전트 @${handle} 의 설정을 바꿨습니다`,
+        want: `에이전트 @${handle}의 설정을 변경하려 합니다`,
+        done: `에이전트 @${handle}의 설정을 변경했습니다`,
       };
     },
     summary: async (ctx, input) =>
       [
         input.handle === undefined ? undefined : `핸들: @${input.handle}`,
         input.name === undefined ? undefined : `이름: ${input.name}`,
-        input.avatarUrl === undefined ? undefined : `아바타: ${input.avatarUrl ?? "(지움)"}`,
+        input.avatarUrl === undefined ? undefined : `아바타: ${input.avatarUrl ?? "(삭제)"}`,
         input.basePrompt === undefined
           ? undefined
-          : `${await basePromptLabel(ctx, input.agentId)}: ${input.basePrompt === null ? "(지움)" : clip(input.basePrompt)}`,
+          : `${await basePromptLabel(ctx, input.agentId)}: ${input.basePrompt === null ? "(삭제)" : clip(input.basePrompt)}`,
         input.runTimeoutMinutes === undefined
           ? undefined
-          : `런 상한: ${input.runTimeoutMinutes === null ? "없음" : `${input.runTimeoutMinutes}분`}`,
+          : `실행 시간 제한: ${input.runTimeoutMinutes === null ? "없음" : `${input.runTimeoutMinutes}분`}`,
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
@@ -977,8 +977,8 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   create_runner_project: {
     authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async (_ctx, input) => ({
-      want: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 더하려 합니다`,
-      done: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 더했습니다`,
+      want: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 추가하려 합니다`,
+      done: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 추가했습니다`,
     }),
     summary: async (_ctx, input) => (input.label === undefined ? undefined : `이름: ${clip(input.label)}`),
     run: async (ctx, input, p) => {
@@ -995,8 +995,8 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     wording: async (ctx, input) => {
       const label = (await getProject(ctx.db, ctx.workspaceId, input.projectId))?.label ?? "?";
       return {
-        want: `러너 프로젝트 ${label} 의 이름을 바꾸려 합니다`,
-        done: `러너 프로젝트 ${label} 의 이름을 바꿨습니다`,
+        want: `러너 프로젝트 ${label}의 이름을 변경하려 합니다`,
+        done: `러너 프로젝트 ${label}의 이름을 변경했습니다`,
       };
     },
     summary: async (_ctx, input) => `새 이름: ${clip(input.label)}`,
@@ -1113,8 +1113,8 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     wording: async (ctx, input) => {
       const handle = await agentHandle(ctx, input.agentId);
       return {
-        want: `@${handle} 의 새 세션 시작값을 바꾸려 합니다`,
-        done: `@${handle} 의 새 세션 시작값을 바꿨습니다`,
+        want: `@${handle}의 새 세션 시작값을 변경하려 합니다`,
+        done: `@${handle}의 새 세션 시작값을 변경했습니다`,
       };
     },
     summary: async (_ctx, input) =>
@@ -1124,7 +1124,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
           : `모델: ${input.sessionDefaults.model ?? "기본"}`,
         input.sessionDefaults.effort === undefined
           ? undefined
-          : `노력치: ${input.sessionDefaults.effort ?? "기본"}`,
+          : `추론 강도: ${input.sessionDefaults.effort ?? "기본"}`,
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
@@ -1147,7 +1147,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       if (!ops.runners?.runnerInfo(tokenId)) throw apiError("ADAPTER_UNAVAILABLE", "runner is not connected");
       const support = runnerSupport((c) => ops.runners?.hasCapability(tokenId, c) ?? false);
       if (support === "unsupported")
-        throw apiError("CONFLICT", "이 러너 판은 원격 업데이트를 지원하지 않습니다", {
+        throw apiError("CONFLICT", "이 러너 버전은 원격 업데이트를 지원하지 않습니다", {
           reason: "unsupported",
         });
       if (support === "off")
@@ -1155,7 +1155,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
     authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async () => ({
-      want: "이 러너를 최신 판으로 업데이트하려 합니다(런이 모두 끝나면)",
+      want: "이 러너를 최신 버전으로 업데이트하려 합니다(실행이 모두 끝나면)",
       done: "러너 업데이트를 예약했습니다",
     }),
     run: async (ctx, _input, p) => {

@@ -710,7 +710,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, who.id)))
       .run();
   const blockedBody = (handle: string, why: "dm" | "none") =>
-    `@${handle} 는 이 요청에 답하지 않았습니다 — ${why === "dm" ? "시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다" : "시킨 사람이 없습니다"}`;
+    `@${handle}는 이 요청에 답하지 않았습니다. ${why === "dm" ? "요청한 사람이 이 에이전트의 DM 허용 범위 밖입니다" : "요청한 사람이 없습니다"}`;
   /** 에이전트가 있는 그룹 DM 의 첫 세션 — 첫 글을 보내 세션을 만든다 */
   async function groupSession(
     who: Person,
@@ -872,7 +872,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     }
   });
 
-  it("시킨 사람이 없는 릴레이(앞 런이 끝난 뒤 저장된 정본) — 런 없이 「시킨 사람이 없습니다」", async () => {
+  it("시킨 사람이 없는 릴레이(앞 런이 끝난 뒤 저장된 정본) — 런 없이 「요청한 사람이 없습니다」", async () => {
     const mia = await person();
     const jun = await person();
     const dev = await agentWith("everyone");
@@ -925,7 +925,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       });
     expect(await press()).toMatchObject({
       ok: false,
-      error: { code: "FORBIDDEN", message: "시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다" },
+      error: { code: "FORBIDDEN", message: "요청한 사람이 이 에이전트의 DM 허용 범위 밖입니다" },
     });
     expect(runsOf(group.id)).toEqual([]);
     await rest(owner, "PATCH", `/api/v1/agents/${dev.id}`, { dmAccess: "everyone" });
@@ -934,7 +934,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(runsOf(group.id)[0]).toMatchObject({ triggerKind: "interaction", requestedBy: jun.id });
   });
 
-  it("시킨 사람이 없는 그룹 DM 런의 「다시 실행」은 FORBIDDEN 이고 문구는 라우터 시스템 메시지와 같은 사유(시킨 사람이 없습니다) — 런 없음", async () => {
+  it("시킨 사람이 없는 그룹 DM 런의 「다시 실행」은 FORBIDDEN 이고 문구는 라우터 시스템 메시지와 같은 사유(요청한 사람이 없습니다) — 런 없음", async () => {
     const mia = await person();
     const jun = await person();
     const dev = await agentWith("everyone");
@@ -973,7 +973,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     });
     expect(res).toMatchObject({
       ok: false,
-      error: { code: "FORBIDDEN", message: "시킨 사람이 없습니다", details: { agentId: dev.id } },
+      error: { code: "FORBIDDEN", message: "요청한 사람이 없습니다", details: { agentId: dev.id } },
     });
     expect(runsOf(group.id).map((r) => r.id)).toEqual([run.id]);
   });

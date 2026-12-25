@@ -255,13 +255,13 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       if (!row.enabled || row.approvedAt === null)
         throw apiError("CONFLICT", "꺼 두었거나 승인 전인 Gateway 입니다");
       const plugin = ctx.gateways.gatewaySetupDetails().find((d) => d.id === id)?.bridge.plugin ?? null;
-      if (!plugin) throw apiError("ADAPTER_UNAVAILABLE", "플러그인이 붙어 있지 않습니다");
+      if (!plugin) throw apiError("ADAPTER_UNAVAILABLE", "플러그인이 연결되어 있지 않습니다");
       if (plugin.remoteUpdate !== "on")
         throw apiError(
           "CONFLICT",
           plugin.remoteUpdate === "off"
             ? "이 Gateway 에서 원격 업데이트를 껐습니다"
-            : "이 플러그인 판은 원격 업데이트를 지원하지 않습니다 — 설치 한 줄을 그 호스트에서 돌리세요",
+            : "이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. 그 호스트에서 설치 명령을 실행하세요",
           { reason: plugin.remoteUpdate === "off" ? "disabled" : "unsupported" },
         );
       let payload: PluginUpdate;
@@ -271,7 +271,9 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         if (!release || !gate.installable)
           throw apiError("CONFLICT", gate.reason ?? PLUGIN_NPM_NONE_MESSAGE, { reason: "unsupported" });
         if (!(compareVersions(release.version, plugin.version) > 0))
-          throw apiError("CONFLICT", `이미 최신 판입니다(${plugin.version})`, { reason: "invalid_version" });
+          throw apiError("CONFLICT", `이미 최신 버전입니다(${plugin.version})`, {
+            reason: "invalid_version",
+          });
         payload = { npm: { version: release.version, integrity: release.integrity } };
       } else {
         const file = ctx.pluginFile;

@@ -216,14 +216,14 @@ describe("targetsForMessage — 시스템 메시지(스펙 5.2 셋째 줄)", () 
       [
         ALICE,
         "relay_limit",
-        "#프로젝트의 에이전트 대화가 한도에 닿았습니다",
+        "#프로젝트의 에이전트 대화가 한도에 도달했습니다",
         `/c/${CH}/s/${CONV}`,
         `relay:${CONV}`,
       ],
       [
         BOB,
         "relay_limit",
-        "#프로젝트의 에이전트 대화가 한도에 닿았습니다",
+        "#프로젝트의 에이전트 대화가 한도에 도달했습니다",
         `/c/${CH}/s/${CONV}`,
         `relay:${CONV}`,
       ],
@@ -332,8 +332,8 @@ describe("targetsForMessage — 스레드(스펙 4.2 푸시)", () => {
       L,
     );
     expect(t.map((x) => [x.payload.body, x.payload.url])).toEqual([
-      ["#프로젝트 스레드의 에이전트 대화가 한도에 닿았습니다", `/c/${CH}/s/${CONV}/t/${ROOT}`],
-      ["#프로젝트 스레드의 에이전트 대화가 한도에 닿았습니다", `/c/${CH}/s/${CONV}/t/${ROOT}`],
+      ["#프로젝트 스레드의 에이전트 대화가 한도에 도달했습니다", `/c/${CH}/s/${CONV}/t/${ROOT}`],
+      ["#프로젝트 스레드의 에이전트 대화가 한도에 도달했습니다", `/c/${CH}/s/${CONV}/t/${ROOT}`],
     ]);
     for (const x of t) expect(PushPayload.safeParse(x.payload).success).toBe(true);
   });

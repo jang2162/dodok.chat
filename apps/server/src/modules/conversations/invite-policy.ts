@@ -38,10 +38,10 @@ export async function assertInviteSeat(
       return;
     case "direct":
       if (!(await directHasAgents(db, channel.id)))
-        throw apiError("VALIDATION", "사람끼리의 DM 에는 에이전트를 초대할 수 없다");
+        throw apiError("VALIDATION", "사람끼리의 DM에는 에이전트를 초대할 수 없습니다");
       return;
     default:
-      throw apiError("VALIDATION", "이 대화에는 에이전트를 초대할 수 없다");
+      throw apiError("VALIDATION", "이 대화에는 에이전트를 초대할 수 없습니다");
   }
 }
 
@@ -71,23 +71,25 @@ export async function assertInvitableAgent(
   if (inChannel)
     throw apiError(
       "VALIDATION",
-      channel.kind === "channel" ? "이미 이 채널의 에이전트다" : "이미 이 DM 의 에이전트다",
+      channel.kind === "channel" ? "이미 이 채널의 에이전트입니다" : "이미 이 DM의 에이전트입니다",
       { field: "agentId", agentId },
     );
   const invited = await listInvited(db, conversationId);
   if (invited.some((row) => row.agentId === agentId))
-    throw apiError("CONFLICT", "이미 이 세션에 초대한 에이전트다", { agentId });
+    throw apiError("CONFLICT", "이미 이 세션에 초대한 에이전트입니다", { agentId });
   if (invited.length >= MAX_INVITED_AGENTS)
-    throw apiError("VALIDATION", `한 세션에 초대는 ${MAX_INVITED_AGENTS}까지다`, { field: "agentId" });
+    throw apiError("VALIDATION", `한 세션에 ${MAX_INVITED_AGENTS}명까지 초대할 수 있습니다`, {
+      field: "agentId",
+    });
   if (channel.kind === "dm" && !canStartDm(agent, actor.role))
-    throw apiError("FORBIDDEN", "이 에이전트와 DM 을 열 수 없다", { agentId });
+    throw apiError("FORBIDDEN", "이 에이전트와 DM을 열 수 없습니다", { agentId });
   // 그룹 DM 은 열 때처럼 사람 참여자 전원(초대하는 사람 포함)의 허용을 본다 — 한 사람이 그 에이전트를 들일 수 있다고 다른 사람의 대화에
   // 들이지 않는다
   if (
     channel.kind === "direct" &&
     !everyoneMayDm(agent, await directHumanRoles(db, actor.workspaceId, channel.id))
   )
-    throw apiError("FORBIDDEN", "이 그룹 DM 의 사람 모두가 DM 을 열 수 있는 에이전트가 아니다", { agentId });
+    throw apiError("FORBIDDEN", "이 그룹 DM의 모든 사람이 DM을 열 수 있는 에이전트가 아닙니다", { agentId });
   return agent;
 }
 

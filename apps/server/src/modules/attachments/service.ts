@@ -65,7 +65,7 @@ export function toAttachment(row: Row): Attachment {
 
 /** 크기 상한을 넘는 업로드 — 서비스 검사(400)와 라우트 bodyLimit(Fastify 413, routes.ts 가 다시 씌운다)이 같은 문구·maxBytes 를 낸다 */
 export function sizeLimitError(maxBytes: number, status?: 413): HttpError {
-  const err = apiError("VALIDATION", "크기 상한을 넘는다", { maxBytes });
+  const err = apiError("VALIDATION", "최대 크기를 넘었습니다", { maxBytes });
   return status === undefined ? err : new HttpError(status, err.body);
 }
 
@@ -77,7 +77,7 @@ export async function uploadAttachment(
   // 사람 상한은 판별 종류에 따른다 — 판별 전에는 큰 쪽(파일)으로 먼저 막고, 이미지는 판별 뒤에 작은 상한으로(파일함 스펙 4.2)
   const max = user ? ATTACHMENT_LIMITS.userFileMaxBytes : ATTACHMENT_LIMITS.agentFileMaxBytes;
   if (input.bytes.length > max) throw sizeLimitError(max);
-  if (input.bytes.length === 0) throw apiError("VALIDATION", "빈 파일이다");
+  if (input.bytes.length === 0) throw apiError("VALIDATION", "빈 파일입니다");
   const s = sniff(input.bytes, input.mimeHint);
   if (user && s.kind === "image" && input.bytes.length > ATTACHMENT_LIMITS.userImageMaxBytes)
     throw sizeLimitError(ATTACHMENT_LIMITS.userImageMaxBytes);
@@ -123,7 +123,8 @@ export async function claimUserAttachments(
   tx: DbOrTx,
   input: { ids: string[]; channelId: string; userId: string },
 ): Promise<Attachment[]> {
-  if (new Set(input.ids).size !== input.ids.length) throw apiError("VALIDATION", "같은 첨부를 두 번 넣었다");
+  if (new Set(input.ids).size !== input.ids.length)
+    throw apiError("VALIDATION", "같은 첨부를 두 번 추가했습니다");
   const byId = await rowsInOrder(tx, input.ids);
   return input.ids.map((id) => {
     const r = byId.get(id);
@@ -134,7 +135,7 @@ export async function claimUserAttachments(
       r.channelId !== input.channelId ||
       r.messageId !== null
     )
-      throw apiError("VALIDATION", "쓸 수 없는 첨부다", { attachmentId: id });
+      throw apiError("VALIDATION", "사용할 수 없는 첨부입니다", { attachmentId: id });
     return toAttachment(r);
   });
 }

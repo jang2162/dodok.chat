@@ -206,7 +206,7 @@ describe("plugin-install.sh — npm 갈래(기본)", () => {
   it("레지스트리에 닿지 못하면 서버 빌드로 떨어지지 않고 그 문구로 멈춘다", () => {
     const res = run(npmScript(), npmEnv({ STUB_CURL_FAIL: "1" }));
     expect(res.status).not.toBe(0);
-    expect(res.stderr).toContain("npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요");
+    expect(res.stderr).toContain("npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요");
     expect(res.stderr).toContain("DODOK_PLUGIN_SOURCE=server");
     expect(logText()).not.toContain("/api/v1/setup/plugin.tgz");
     expect(openclawCalls()).toEqual(["openclaw --version"]);

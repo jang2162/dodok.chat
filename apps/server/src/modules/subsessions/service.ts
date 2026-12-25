@@ -515,7 +515,7 @@ export function createSubsessionService(deps: {
         if (originMessageId !== undefined) {
           const origin = await getMessage(db, originMessageId);
           if (origin?.conversationId !== parent.id)
-            throw apiError("VALIDATION", "originMessageId 는 이 세션의 글이어야 한다");
+            throw apiError("VALIDATION", "originMessageId는 이 세션의 메시지여야 합니다");
           // 스레드 답글에서 열면 앵커 글도 그 스레드에(스펙 「어디서 열 수 있나」)
           threadRootId = origin.threadRootId;
         }

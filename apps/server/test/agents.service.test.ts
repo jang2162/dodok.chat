@@ -446,7 +446,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
         );
         expect(e.body).toMatchObject({ code: "VALIDATION", details: { field: "bot" } });
         expect(String((e.body as { message?: unknown }).message)).toContain(
-          "주소나 명령을 바꾸면 비밀값을 다시 적으세요",
+          "주소나 명령을 변경하면 비밀값을 다시 입력하세요",
         );
       }
       expect(stored(db, agent.id)?.mcpServers).toEqual({ gh: GH, lin: LIN });
