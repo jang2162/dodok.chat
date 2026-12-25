@@ -130,6 +130,27 @@ describe("구역", () => {
     await late;
     expect(order).toEqual(["다른 구역 시작", "다른 구역 끝", "늦은 일"]);
   });
+  it("이어 도는 일은 먼저 와 있던 줄보다 앞선다", async () => {
+    const order: string[] = [];
+    let routed: Promise<unknown> | undefined;
+    const send = s.section(async () => {
+      order.push("저장");
+      await tick();
+      routed = s.follow(() => s.section(async () => void order.push("라우팅")));
+    });
+    const next = s.section(async () => void order.push("다음 글"));
+    await Promise.all([send, next]);
+    await routed;
+    expect(order).toEqual(["저장", "라우팅", "다음 글"]);
+  });
+  it("이어 도는 일이 구역을 열지 않고 멈춰 있어도 줄은 간다", async () => {
+    const order: string[] = [];
+    await s.section(async () => {
+      void s.follow(() => new Promise(() => {}));
+    });
+    await s.section(async () => void order.push("다음"));
+    expect(order).toEqual(["다음"]);
+  });
   it("idle 은 이미 선 일과 그 일이 새로 세운 일까지 기다린다", async () => {
     const done: number[] = [];
     void s.section(async () => {

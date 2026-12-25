@@ -147,7 +147,7 @@ export function disconnectSessions(io: WireServer, sessionIds: readonly string[]
   io.in(sessionIds.map(sessionRoom)).disconnectSockets(true);
 }
 
-/** 세션 행이 아직 있고 만료 전인가 — 동기(better-sqlite3). connection 에서 방 참가와 같은 구간에 본다 */
+/** 세션 행이 아직 있고 만료 전인가 — connection 이 방에 든 뒤에 본다 */
 export function sessionAlive(db: Db, sessionId: string, now: Date = new Date()): boolean {
   return !!db
     .select({ id: authSession.id })
@@ -158,7 +158,7 @@ export function sessionAlive(db: Db, sessionId: string, now: Date = new Date()):
 
 /**
  * 만료된 세션 행을 지우고 그 세션들의 열린 wire 소켓을 끊는다 — 소켓은 핸드셰이크·connection 에서만 세션을 보므로, REST 없이 wire 만
- * 쓰는 탭은 이것이 없으면 만료 뒤에도 산다. 지우기와 끊기를 한 동기 구간에 둔다(connection 의 sessionAlive 와 엇갈리지 않게).
+ * 쓰는 탭은 이것이 없으면 만료 뒤에도 산다. 지운 뒤에 끊는다(connection 은 방에 먼저 들고 확인한다).
  * REST 호출로 늘어난 세션은 expires_at 이 이미 뒤로 가 있어 걸리지 않는다. 앱이 SESSION_SWEEP_INTERVAL_MS 마다 부른다
  */
 export function sweepExpiredSessions(io: WireServer, db: Db, now: Date = new Date()): string[] {
@@ -227,19 +227,35 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
 
   io.on("connection", (socket) => {
     const { userId, sessionId } = socket.data;
-    // 미들웨어의 membership·세션 확인과 여기 사이에 await 가 있다 — 그 사이 비활성화됐거나 세션이 지워졌으면(재설정·비밀번호 변경)
-    // disconnectUser·disconnectSessions 가 아직 방에 없는 이 소켓을 못 본다. 확인과 방 참가를 같은 동기 구간에 둔다
-    // (members/service.ts deactivateMember·accept.ts resetPassword 도 쓰기 뒤 끊기를 한 구간에)
-    if (!roleOf(ctx.db, ctx.workspaceId, userId) || !sessionAlive(ctx.db, sessionId)) {
-      socket.disconnect(true);
-      return;
-    }
-    void socket.join(userRoom(userId));
-    void socket.join(sessionRoom(sessionId));
-    // 서버는 워크스페이스 하나만 섬긴다 — 접속한 소켓은 모두 그 워크스페이스 소속이다
-    void socket.join(workspaceRoom(ctx.workspaceId));
-    // 재접속 포함 — 웹은 통째로 바꾼다. 끊긴 동안 놓친 presence.changed 를 이것으로 맞춘다
-    if (ctx.presenceSnapshot) socket.emit("presence.snapshot", { entries: ctx.presenceSnapshot() });
+    // 미들웨어의 membership·세션 확인과 여기 사이에 다른 일이 돈다 — 그 사이 비활성화됐거나 세션이 지워졌으면(재설정·비밀번호 변경)
+    // disconnectUser·disconnectSessions 가 아직 방에 없는 이 소켓을 못 본다. 그래서 방에 먼저 들고 다시 확인한다: 지우기가 확인보다
+    // 먼저면 확인이 거르고, 나중이면 끊는 쪽이 방에서 찾는다(끊는 쪽은 쓴 뒤에 끊는다)
+    const admission = ctx.db.section(async () => {
+      try {
+        void socket.join([userRoom(userId), sessionRoom(sessionId)]);
+        if (!roleOf(ctx.db, ctx.workspaceId, userId) || !sessionAlive(ctx.db, sessionId)) {
+          socket.disconnect(true);
+          return false;
+        }
+        // 서버는 워크스페이스 하나만 섬긴다 — 접속한 소켓은 모두 그 워크스페이스 소속이다
+        void socket.join(workspaceRoom(ctx.workspaceId));
+        // 재접속 포함 — 웹은 통째로 바꾼다. 끊긴 동안 놓친 presence.changed 를 이것으로 맞춘다
+        if (ctx.presenceSnapshot) socket.emit("presence.snapshot", { entries: ctx.presenceSnapshot() });
+        return true;
+      } catch (err) {
+        ctx.logger.error({ err }, "wire admission failed");
+        socket.disconnect(true);
+        return false;
+      }
+    });
+    /** 처리기는 곧바로 붙이고(먼저 온 이벤트를 잃지 않게) 들어온 것이 확인된 뒤에 부른다. 확인에서 떨어진 소켓의 이벤트는 버린다 */
+    const on = (
+      event: keyof typeof WIRE_BUCKET | "channel.subscribe" | "channel.unsubscribe",
+      handler: (raw: unknown, ack: unknown) => void | Promise<void>,
+    ) =>
+      socket.on(event, async (raw: unknown, ack?: unknown) => {
+        if (await admission) await handler(raw, ack);
+      });
 
     const buckets: Record<keyof Limits["wire"], TokenBucket> = {
       heavy: new TokenBucket({ ...limits.wire.heavy, now }),
@@ -259,35 +275,43 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       return ctx.runs;
     };
 
-    socket.on("channel.subscribe", async (raw: unknown, ack: unknown) => {
-      const res = await settle(ctx.logger, "channel.subscribe", async () => {
-        const { channelId, lastSeq } = parsePayload(ChannelSubscribe, raw);
-        // workspaceId 를 꼭 넘긴다 — 빠뜨리면 다른 워크스페이스 채널도 구독된다. 남의 DM 은 룸에 들이지 않는다 — 채널 룸 팬아웃
-        // (메시지·런·세션)은 이 판정 하나가 지킨다(auth/channel-access.ts)
-        const channel = loadReadableChannel(ctx.db, channelId, ctx.workspaceId, userId);
-        // 룸에 먼저 들어간 뒤 읽는다 — 그 사이 메시지는 페이지와 이벤트에 겹칠 수는 있어도 빠지지 않는다
-        await socket.join(channelRoom(channel.id));
-        // 처음 구독은 이벤트만 — 세션의 첫 페이지는 대화 REST 로 받는다(채널 세션 계획 판정 PS5). lastSeq 재동기화는 끊긴 사이의
-        // 채널 전체(모든 세션·스레드 답글) — 웹이 conversationId·threadRootId 로 캐시를 나눈다
-        const page =
-          lastSeq === undefined
-            ? { messages: [], hasMore: false }
-            : listMessages(ctx.db, channel.id, { afterSeq: lastSeq, limit: MESSAGE_PAGE_MAX, scope: "all" });
-        return {
-          messages: page.messages,
-          hasMore: page.hasMore,
-          latestSeq: channelLastSeq(ctx.db, channel.id),
-          activeRuns: ctx.runs?.activeRuns(channel.id) ?? [],
-          pendingApprovals: ctx.runs?.pendingApprovals(channel.id) ?? [],
-          tasks: ctx.runs?.backgroundTasks(channel.id) ?? [],
-          // 끊긴 사이 옛 루트에 붙은 답글이면 그 루트의 새 요약 — 루트 message.updated 를 못 받았다
-          ...(lastSeq === undefined ? {} : { threadRoots: threadRootsOf(ctx.db, channel.id, page.messages) }),
-        };
-      });
+    on("channel.subscribe", async (raw: unknown, ack: unknown) => {
+      const res = await ctx.db.section(() =>
+        settle(ctx.logger, "channel.subscribe", async () => {
+          const { channelId, lastSeq } = parsePayload(ChannelSubscribe, raw);
+          // workspaceId 를 꼭 넘긴다 — 빠뜨리면 다른 워크스페이스 채널도 구독된다. 남의 DM 은 룸에 들이지 않는다 — 채널 룸 팬아웃
+          // (메시지·런·세션)은 이 판정 하나가 지킨다(auth/channel-access.ts)
+          const channel = loadReadableChannel(ctx.db, channelId, ctx.workspaceId, userId);
+          // 룸에 먼저 들어간 뒤 읽는다 — 그 사이 메시지는 페이지와 이벤트에 겹칠 수는 있어도 빠지지 않는다
+          await socket.join(channelRoom(channel.id));
+          // 처음 구독은 이벤트만 — 세션의 첫 페이지는 대화 REST 로 받는다(채널 세션 계획 판정 PS5). lastSeq 재동기화는 끊긴 사이의
+          // 채널 전체(모든 세션·스레드 답글) — 웹이 conversationId·threadRootId 로 캐시를 나눈다
+          const page =
+            lastSeq === undefined
+              ? { messages: [], hasMore: false }
+              : listMessages(ctx.db, channel.id, {
+                  afterSeq: lastSeq,
+                  limit: MESSAGE_PAGE_MAX,
+                  scope: "all",
+                });
+          return {
+            messages: page.messages,
+            hasMore: page.hasMore,
+            latestSeq: channelLastSeq(ctx.db, channel.id),
+            activeRuns: ctx.runs?.activeRuns(channel.id) ?? [],
+            pendingApprovals: ctx.runs?.pendingApprovals(channel.id) ?? [],
+            tasks: ctx.runs?.backgroundTasks(channel.id) ?? [],
+            // 끊긴 사이 옛 루트에 붙은 답글이면 그 루트의 새 요약 — 루트 message.updated 를 못 받았다
+            ...(lastSeq === undefined
+              ? {}
+              : { threadRoots: threadRootsOf(ctx.db, channel.id, page.messages) }),
+          };
+        }),
+      );
       reply(ack, res);
     });
 
-    socket.on("channel.unsubscribe", async (raw: unknown, ack: unknown) => {
+    on("channel.unsubscribe", async (raw: unknown, ack: unknown) => {
       const res = await settle(ctx.logger, "channel.unsubscribe", async () => {
         const { channelId } = parsePayload(ChannelUnsubscribe, raw);
         await socket.leave(channelRoom(channelId));
@@ -296,28 +320,61 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       reply(ack, res);
     });
 
-    socket.on("message.send", async (raw: unknown, ack: unknown) => {
+    on("message.send", async (raw: unknown, ack: unknown) => {
       // 저장·라우팅 전에 막는다 — 같은 clientMsgId 로 다시 보내면 그때 한 번 저장된다
       if (limited("message.send")) return reply(ack, RATE_LIMITED);
-      const res = await settle(ctx.logger, "message.send", async () => sendMessage(ctx, userId, raw));
-      reply(
-        ack,
-        res.ok
-          ? {
-              ok: true,
-              data: {
-                message: res.data.message,
-                ...(res.data.conversation ? { conversation: res.data.conversation } : {}),
-              },
-            }
-          : res,
-      );
-      // 멱등 재전송은 다시 라우팅하지 않는다(에이전트 런이 두 번 뜬다)
-      if (!res.ok || !res.data.created) return;
-      // 최상위를 보내면 작성자 읽음이 그 세션에서 그 seq 까지 오른다 — 스레드 답글은 세션 끝을 보지 않고도 쓸 수 있어 올리지 않는다
-      if (res.data.message.threadRootId === undefined) {
-        try {
-          const { channelId, conversationId, seq } = res.data.message;
+      // 저장·읽음이 한 구역이고 라우팅이 바로 잇는다 — 라우터가 이 글을 보기 전에 뒤의 글이 끼지 않는다
+      await ctx.db.section(async () => {
+        const res = await settle(ctx.logger, "message.send", async () => sendMessage(ctx, userId, raw));
+        reply(
+          ack,
+          res.ok
+            ? {
+                ok: true,
+                data: {
+                  message: res.data.message,
+                  ...(res.data.conversation ? { conversation: res.data.conversation } : {}),
+                },
+              }
+            : res,
+        );
+        // 멱등 재전송은 다시 라우팅하지 않는다(에이전트 런이 두 번 뜬다)
+        if (!res.ok || !res.data.created) return;
+        // 최상위를 보내면 작성자 읽음이 그 세션에서 그 seq 까지 오른다 — 스레드 답글은 세션 끝을 보지 않고도 쓸 수 있어 올리지 않는다
+        if (res.data.message.threadRootId === undefined) {
+          try {
+            const { channelId, conversationId, seq } = res.data.message;
+            const lastReadSeq = await markRead(
+              ctx.db,
+              ctx.workspaceId,
+              userId,
+              conversationId,
+              seq,
+              new Date(),
+            );
+            ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
+          } catch (err) {
+            ctx.logger.warn({ err, messageId: res.data.message.id }, "author read mark failed");
+          }
+        }
+        const { message } = res.data;
+        // 라우팅은 바로 이어 돈다. 여기서 기다리지 않는다 — 라우팅이 바깥 일에 걸려도 다른 사람의 글이 막히지 않게
+        void ctx.db.follow(async () => {
+          try {
+            await ctx.route(message);
+          } catch (err) {
+            ctx.logger.error({ err, messageId: message.id }, "route failed");
+          }
+        });
+      });
+    });
+
+    // 보관한 채널·닫힌 세션도 받는다 — 읽기는 막지 않으므로 assertChannelWritable·assertConversationWritable 을 쓰지 않는다
+    on("conversation.read", async (raw: unknown, ack: unknown) => {
+      if (limited("conversation.read")) return reply(ack, RATE_LIMITED);
+      const res = await ctx.db.section(() =>
+        settle(ctx.logger, "conversation.read", async () => {
+          const { conversationId, seq } = parsePayload(ConversationRead, raw);
           const lastReadSeq = await markRead(
             ctx.db,
             ctx.workspaceId,
@@ -326,42 +383,28 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
             seq,
             new Date(),
           );
-          ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
-        } catch (err) {
-          ctx.logger.warn({ err, messageId: res.data.message.id }, "author read mark failed");
-        }
-      }
-      try {
-        await ctx.route(res.data.message);
-      } catch (err) {
-        ctx.logger.error({ err, messageId: res.data.message.id }, "route failed");
-      }
-    });
-
-    // 보관한 채널·닫힌 세션도 받는다 — 읽기는 막지 않으므로 assertChannelWritable·assertConversationWritable 을 쓰지 않는다
-    socket.on("conversation.read", async (raw: unknown, ack: unknown) => {
-      if (limited("conversation.read")) return reply(ack, RATE_LIMITED);
-      const res = await settle(ctx.logger, "conversation.read", async () => {
-        const { conversationId, seq } = parsePayload(ConversationRead, raw);
-        const lastReadSeq = await markRead(ctx.db, ctx.workspaceId, userId, conversationId, seq, new Date());
-        const channelId = getConversation(ctx.db, conversationId, ctx.workspaceId)?.channelId;
-        if (channelId) ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
-        return { lastReadSeq };
-      });
+          const channelId = getConversation(ctx.db, conversationId, ctx.workspaceId)?.channelId;
+          if (channelId)
+            ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
+          return { lastReadSeq };
+        }),
+      );
       reply(ack, res);
     });
 
     // 보관한 채널·시스템 메시지·다른 워크스페이스 거절은 서비스가 한다(리액션 스펙 「오류 처리」 절). 상태가 바뀌었을 때만 message.updated
-    socket.on("reaction.set", async (raw: unknown, ack: unknown) => {
+    on("reaction.set", async (raw: unknown, ack: unknown) => {
       if (limited("reaction.set")) return reply(ack, RATE_LIMITED);
-      const res = await settle(ctx.logger, "reaction.set", async () => {
-        setReaction(ctx.db, ctx.bus, ctx.workspaceId, userId, parsePayload(ReactionSet, raw), new Date());
-        return null;
-      });
+      const res = await ctx.db.section(() =>
+        settle(ctx.logger, "reaction.set", async () => {
+          setReaction(ctx.db, ctx.bus, ctx.workspaceId, userId, parsePayload(ReactionSet, raw), new Date());
+          return null;
+        }),
+      );
       reply(ack, res);
     });
 
-    socket.on("typing", (raw: unknown) => {
+    on("typing", (raw: unknown) => {
       if (limited("typing")) return;
       const parsed = Typing.safeParse(raw);
       if (!parsed.success) return;
@@ -374,14 +417,14 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     });
 
     // 채널 id 가 이 워크스페이스 채널인지는 보지 않는다 — 거르기에만 쓰여 틀린 값은 「안 보고 있음」이 될 뿐이다
-    socket.on("presence.update", (raw: unknown) => {
+    on("presence.update", (raw: unknown) => {
       if (limited("presence.update")) return;
       const parsed = PresenceUpdate.safeParse(raw);
       if (parsed.success) ctx.presence?.set(socket.id, userId, parsed.data);
     });
     socket.on("disconnect", () => ctx.presence?.drop(socket.id));
 
-    socket.on("run.abort", async (raw: unknown, ack: unknown) => {
+    on("run.abort", async (raw: unknown, ack: unknown) => {
       if (limited("run.abort")) return reply(ack, RATE_LIMITED);
       const res = await settle(ctx.logger, "run.abort", async () => {
         const { runId } = parsePayload(RunAbort, raw);
@@ -392,7 +435,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     });
 
     // 백그라운드 작업 끄기 — 권한은 그 런의 중지와 같다(스펙 9장). 끈 결과는 러너의 tasks.update 로 tasks.updated 가 된다
-    socket.on("task.stop", async (raw: unknown, ack: unknown) => {
+    on("task.stop", async (raw: unknown, ack: unknown) => {
       if (limited("task.stop")) return reply(ack, RATE_LIMITED);
       const res = await settle(ctx.logger, "task.stop", async () => {
         const { runId, taskId } = parsePayload(TaskStop, raw);
@@ -402,16 +445,18 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       reply(ack, res);
     });
 
-    socket.on("run.events.replay", async (raw: unknown, ack: unknown) => {
+    on("run.events.replay", async (raw: unknown, ack: unknown) => {
       if (limited("run.events.replay")) return reply(ack, RATE_LIMITED);
-      const res = await settle(ctx.logger, "run.events.replay", () => {
-        const { runId, afterSeq } = parsePayload(RunEventsReplay, raw);
-        return runs().replay(runId, afterSeq, userId, socket.data.features.has("subagentAttribution"));
-      });
+      const res = await ctx.db.section(() =>
+        settle(ctx.logger, "run.events.replay", () => {
+          const { runId, afterSeq } = parsePayload(RunEventsReplay, raw);
+          return runs().replay(runId, afterSeq, userId, socket.data.features.has("subagentAttribution"));
+        }),
+      );
       reply(ack, res);
     });
 
-    socket.on("component.interact", async (raw: unknown, ack: unknown) => {
+    on("component.interact", async (raw: unknown, ack: unknown) => {
       if (limited("component.interact")) return reply(ack, RATE_LIMITED);
       const res = await settle(ctx.logger, "component.interact", () => {
         const input = parsePayload(ComponentInteract, raw);
@@ -420,32 +465,34 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       reply(ack, res);
     });
 
-    socket.on("approval.resolve", async (raw: unknown, ack: unknown) => {
+    on("approval.resolve", async (raw: unknown, ack: unknown) => {
       if (limited("approval.resolve")) return reply(ack, RATE_LIMITED);
       const res = await settle(ctx.logger, "approval.resolve", async () => {
         const { approvalId, decision } = parsePayload(ApprovalResolve, raw);
-        // 없는 승인과 남의 DM 의 승인은 역할 판정(403)보다 먼저 같은 404(승인 서비스와 같은 문구) — member 가 403·404 로 둘을 가르지
-        // 못하게(auth/channel-access.ts). 다른 워크스페이스의 승인은 승인 서비스가 지금처럼 거절한다
-        const approval = getApproval(ctx.db, approvalId);
-        const approvalChannel = approval && getChannel(ctx.db, approval.channelId, ctx.workspaceId);
-        if (!approval || (approvalChannel && !canReadChannel(ctx.db, { userId }, approvalChannel)))
-          throw apiError("NOT_FOUND", "approval not found");
-        // wire 에서 역할을 보는 이벤트는 이것 하나다(팀 스펙 「역할과 권한」). 역할은 이벤트마다 다시 읽는다.
-        // 확인 카드(dodok_control)는 그 일을 시킨 사람 본인이 결정한다 — 역할은 보지 않고, 본인인지는 승인 서비스가 본다(계획 판정 PC4).
-        // DM 의 승인은 종류와 무관하게 주인이 결정한다 — 볼 수 있는 사람이 주인뿐이라 member 주인도(에이전트 DM 계획 판정 PD7). 주인인지는
-        // 위 접근 판정이 이미 봤다(남은 NOT_FOUND). 그룹 DM(direct)의 승인은 종류와 무관하게 그 런을 시킨 사람만 — 역할은 보지 않고, 참여한
-        // admin 이어도 시킨 사람이 아니면 FORBIDDEN(사람 간 DM 결정 7 — 승인 서비스도 같은 판정을 한다). admin 이상이 결정하는 것은 일반
-        // 채널의 승인뿐이다 — 모르는 kind 는 아무도 결정하지 못한다(기본이 닫힘, 사람 간 DM 스펙 4.2)
-        const role = roleOf(ctx.db, ctx.workspaceId, userId);
-        if (approvalChannel?.kind === "direct") {
-          if (!role || approval.requestedBy !== userId)
-            throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
-        } else if (approval.kind === "dodok_control" || approvalChannel?.kind === "dm") {
-          if (!role) throw apiError("FORBIDDEN", "워크스페이스 멤버가 아니다");
-        } else if (approvalChannel !== undefined && approvalChannel.kind !== "channel") {
-          throw apiError("FORBIDDEN", "이 승인은 결정할 수 없다");
-        } else if (!roleAtLeast(role, "admin"))
-          throw apiError("FORBIDDEN", "승인·거절은 admin 이상만 할 수 있다");
+        await ctx.db.section(async () => {
+          // 없는 승인과 남의 DM 의 승인은 역할 판정(403)보다 먼저 같은 404(승인 서비스와 같은 문구) — member 가 403·404 로 둘을 가르지
+          // 못하게(auth/channel-access.ts). 다른 워크스페이스의 승인은 승인 서비스가 지금처럼 거절한다
+          const approval = getApproval(ctx.db, approvalId);
+          const approvalChannel = approval && getChannel(ctx.db, approval.channelId, ctx.workspaceId);
+          if (!approval || (approvalChannel && !canReadChannel(ctx.db, { userId }, approvalChannel)))
+            throw apiError("NOT_FOUND", "approval not found");
+          // wire 에서 역할을 보는 이벤트는 이것 하나다(팀 스펙 「역할과 권한」). 역할은 이벤트마다 다시 읽는다.
+          // 확인 카드(dodok_control)는 그 일을 시킨 사람 본인이 결정한다 — 역할은 보지 않고, 본인인지는 승인 서비스가 본다(계획 판정 PC4).
+          // DM 의 승인은 종류와 무관하게 주인이 결정한다 — 볼 수 있는 사람이 주인뿐이라 member 주인도(에이전트 DM 계획 판정 PD7). 주인인지는
+          // 위 접근 판정이 이미 봤다(남은 NOT_FOUND). 그룹 DM(direct)의 승인은 종류와 무관하게 그 런을 시킨 사람만 — 역할은 보지 않고, 참여한
+          // admin 이어도 시킨 사람이 아니면 FORBIDDEN(사람 간 DM 결정 7 — 승인 서비스도 같은 판정을 한다). admin 이상이 결정하는 것은 일반
+          // 채널의 승인뿐이다 — 모르는 kind 는 아무도 결정하지 못한다(기본이 닫힘, 사람 간 DM 스펙 4.2)
+          const role = roleOf(ctx.db, ctx.workspaceId, userId);
+          if (approvalChannel?.kind === "direct") {
+            if (!role || approval.requestedBy !== userId)
+              throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
+          } else if (approval.kind === "dodok_control" || approvalChannel?.kind === "dm") {
+            if (!role) throw apiError("FORBIDDEN", "워크스페이스 멤버가 아니다");
+          } else if (approvalChannel !== undefined && approvalChannel.kind !== "channel") {
+            throw apiError("FORBIDDEN", "이 승인은 결정할 수 없다");
+          } else if (!roleAtLeast(role, "admin"))
+            throw apiError("FORBIDDEN", "승인·거절은 admin 이상만 할 수 있다");
+        });
         await runs().resolveApproval({ approvalId, decision, userId });
         return null;
       });

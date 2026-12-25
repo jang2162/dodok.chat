@@ -24,6 +24,11 @@ export type Sections = {
   tx<T>(work: () => Promise<T>): Promise<T>;
   /** 저장된 뒤에 할 일(소켓으로 보내기) — 되돌리면 하지 않는다. 트랜잭션 밖이면 바로 한다. 순서는 저장된 순서와 같다 */
   afterCommit(work: () => void): void;
+  /**
+   * 지금 구역에 바로 이어 돌 일을 띄운다 — `work` 가 곧바로 여는 구역은 줄의 맨 앞에 선다. 사이에 아무도 끼지 않으면서도, `work` 가 구역
+   * 밖에서 오래 걸릴 때 줄을 막지 않는다. 지금 구역 안에서 그 결과를 기다리지 않는다(서로 기다린다)
+   */
+  follow<T>(work: () => T): T;
   /** 구역 안에서 시작하지만 그 구역에 들지 않는 일 — 기다리지 않고 띄우는 일(`void send()`)이 남의 구역에 섞이지 않게 */
   detached<T>(work: () => T): T;
   /** 문장 하나를 지금 보내도 되는가 — 열린 구역 안이면 참 */
@@ -40,8 +45,9 @@ export type Sections = {
  */
 export function createSections(sqlite: Database): Sections {
   const current = new AsyncLocalStorage<Scope | undefined>();
-  let tail: Promise<void> = Promise.resolve();
-  let waiting = 0;
+  const line: (() => void)[] = [];
+  let busy = false;
+  let first = false;
   let slow: ((entered: Error) => void) | undefined;
 
   const openScope = (): Scope | undefined => {
@@ -52,13 +58,10 @@ export function createSections(sqlite: Database): Sections {
   async function section<T>(work: () => Promise<T>): Promise<T> {
     if (openScope()) return work();
     const entered = new Error("slow section");
-    const before = tail;
-    let release!: () => void;
-    tail = new Promise((resolve) => {
-      release = resolve;
-    });
-    waiting++;
-    await before;
+    if (busy) {
+      const ahead = first;
+      await new Promise<void>((resolve) => (ahead ? line.unshift(resolve) : line.push(resolve)));
+    } else busy = true;
     const scope: Scope = { open: true, depth: 0, after: [] };
     const watch = realSetTimeout(() => slow?.(entered), SLOW_SECTION_MS);
     watch.unref?.();
@@ -67,8 +70,10 @@ export function createSections(sqlite: Database): Sections {
     } finally {
       realClearTimeout(watch);
       scope.open = false;
-      waiting--;
-      release();
+      // 줄이 있으면 자리를 넘긴다(busy 는 그대로) — 풀었다 다시 잡으면 그 틈에 온 일이 새치기한다
+      const next = line.shift();
+      if (next) next();
+      else busy = false;
     }
   }
 
@@ -105,11 +110,19 @@ export function createSections(sqlite: Database): Sections {
       if (scope && scope.depth > 0) scope.after.push(work);
       else work();
     },
+    follow(work) {
+      first = true;
+      try {
+        return current.run(undefined, work);
+      } finally {
+        first = false;
+      }
+    },
     detached: (work) => current.run(undefined, work),
     inside: () => openScope() !== undefined,
     async idle() {
       do await current.run(undefined, () => section(async () => {}));
-      while (waiting > 0);
+      while (busy);
     },
     onSlow(report) {
       slow = report;
