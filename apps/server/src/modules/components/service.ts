@@ -49,27 +49,39 @@ type Checked = {
  * 검사·저장·소비는 한 동기 트랜잭션이라 같은 아이템을 동시에 눌러도 한 번만 통과한다.
  * 버스로 내보내는 Message 에는 상호작용 기록을 붙이지 않는다 — 붙이는 것은 wire 팬아웃(realtime/events.ts)이다.
  */
-export async function interact(deps: InteractDeps, input: InteractInput): Promise<{ interactionId: string }> {
+export function interact(deps: InteractDeps, input: InteractInput): Promise<{ interactionId: string }> {
+  return deps.db.section(() => interactInSection(deps, input));
+}
+
+async function interactInSection(
+  deps: InteractDeps,
+  input: InteractInput,
+): Promise<{ interactionId: string }> {
   const { db, bus } = deps;
   const now = deps.now?.() ?? new Date();
 
   // 관문은 저장·소비 전에 본다 — 막히면 버튼이 살아 있어 한도가 풀린 뒤 다시 누른다(Review Focus 5).
   // 검사를 먼저 한 번 돌려 누를 수 없는 아이템(만료·소비·대상 없음)은 한도보다 그 사유로 거절한다
-  const pre = checkInteraction(db, deps.workspaceId, input, now);
+  const pre = await checkInteraction(db, deps.workspaceId, input, now);
   if (deps.gate.check(pre.message.conversationId, threadOf(pre.target, pre.message))) {
     throw apiError("RUN_LIMIT", "daily run limit reached");
   }
 
-  const result = db.transaction((tx) => {
-    const { message, checked, target } = checkInteraction(tx, deps.workspaceId, input, now);
+  const result = await db.tx(async (tx) => {
+    const { message, checked, target } = await checkInteraction(tx, deps.workspaceId, input, now);
     const components = message.components;
     const state = message.componentState;
     if (!components || !state) throw apiError("INTERNAL", "validated component without state");
-    const user = tx.select({ handle: users.handle }).from(users).where(eq(users.id, input.userId)).get();
+    const user = await tx
+      .select({ handle: users.handle })
+      .from(users)
+      .where(eq(users.id, input.userId))
+      .get();
     if (!user) throw apiError("NOT_FOUND", "user not found");
 
     const interactionId = uuidv7();
-    tx.insert(componentInteractions)
+    await tx
+      .insert(componentInteractions)
       .values({
         id: interactionId,
         messageId: message.id,
@@ -99,7 +111,7 @@ export async function interact(deps: InteractDeps, input: InteractInput): Promis
     const { run } = target;
     // 명령 런은 트리거 글을 다시 풀어 같은 명령을 보낸다(에이전트 명령 스펙 5.1) — retryTarget 이 풀리는지 이미 봤다
     const command =
-      run.triggerKind === "command" ? retryCommand(deps.db, run, target.triggerMessage) : undefined;
+      run.triggerKind === "command" ? await retryCommand(deps.db, run, target.triggerMessage) : undefined;
     await deps.gate.enqueue(
       {
         agentId: run.agentId,
@@ -113,7 +125,7 @@ export async function interact(deps: InteractDeps, input: InteractInput): Promis
         ...(command === undefined ? {} : { command }),
       },
       run.triggerKind === "gather"
-        ? { gather: gatherTriggerOf(deps.db, run), requestedBy: getRunRequestedBy(deps.db, run.id) }
+        ? { gather: await gatherTriggerOf(deps.db, run), requestedBy: getRunRequestedBy(deps.db, run.id) }
         : { message: target.triggerMessage, requestedBy: getRunRequestedBy(deps.db, run.id) },
     );
     return { interactionId };
@@ -150,7 +162,12 @@ function withThread(threadRootId: string | undefined): { threadRootId?: string }
  * 먼저 409 CHANNEL_ARCHIVED, 닫힌 세션의 카드는 409 CONVERSATION_CLOSED 다(계획 판정 PC1·채널 세션 스펙 「세션 만들기·닫기」 절) — 저장·소비 전이라 보관
  * 해제하거나 다시 열면 같은 카드를 다시 누른다
  */
-function checkInteraction(tx: DbOrTx, workspaceId: string, input: InteractInput, now: Date): Checked {
+async function checkInteraction(
+  tx: DbOrTx,
+  workspaceId: string,
+  input: InteractInput,
+  now: Date,
+): Promise<Checked> {
   const message = getMessage(tx, input.messageId);
   const channel = message && getChannel(tx, message.channelId, workspaceId);
   // 남의 DM 의 카드는 없는 메시지와 같다(auth/channel-access.ts)
@@ -168,8 +185,8 @@ function checkInteraction(tx: DbOrTx, workspaceId: string, input: InteractInput,
     now,
   });
   if (!checked.ok) throw apiError(checked.error.code, checked.error.message, checked.error.details);
-  const target = targetOf(tx, message, input.itemId);
-  assertDirectRequester(tx, message.channelId, target, input.userId);
+  const target = await targetOf(tx, message, input.itemId);
+  await assertDirectRequester(tx, message.channelId, target, input.userId);
   return { message, checked, target };
 }
 
@@ -178,7 +195,12 @@ function checkInteraction(tx: DbOrTx, workspaceId: string, input: InteractInput,
  * (orchestrator 가 저장할 값과 같다). 라우터를 거치지 않는 길이라 여기서 저장·소비 전에 FORBIDDEN 으로 막는다 — 버튼이 살아 있어
  * 허용 범위가 돌아오면 다시 누른다. 디스패치도 같은 관문을 다시 본다
  */
-function assertDirectRequester(tx: DbOrTx, channelId: string, target: Target, userId: string): void {
+async function assertDirectRequester(
+  tx: DbOrTx,
+  channelId: string,
+  target: Target,
+  userId: string,
+): Promise<void> {
   const requestedBy = target.triggerKind === "retry" ? getRunRequestedBy(tx, target.run.id) : userId;
   const block = directRunBlock(tx, { channelId, agentId: target.agentId, requestedBy });
   if (block !== null)
@@ -189,9 +211,9 @@ function assertDirectRequester(tx: DbOrTx, channelId: string, target: Target, us
  * 시스템 메시지의 continue_relay → systemMeta.relay.toAgentId, retry_run → systemMeta.runId 의 런을 쓴 에이전트,
  * 그 밖 → 컴포넌트를 쓴 에이전트(메시지 runId 의 런, 없으면 작성자)
  */
-function targetOf(tx: DbOrTx, message: Message, itemId: string): Target {
-  const target = resolveTarget(tx, message, itemId);
-  assertDeliverable(
+async function targetOf(tx: DbOrTx, message: Message, itemId: string): Promise<Target> {
+  const target = await resolveTarget(tx, message, itemId);
+  await assertDeliverable(
     tx,
     { channelId: message.channelId, conversationId: message.conversationId },
     target.agentId,
@@ -199,7 +221,7 @@ function targetOf(tx: DbOrTx, message: Message, itemId: string): Target {
   return target;
 }
 
-function resolveTarget(tx: DbOrTx, message: Message, itemId: string): Target {
+async function resolveTarget(tx: DbOrTx, message: Message, itemId: string): Promise<Target> {
   if (message.authorType === "system") {
     if (itemId === RETRY_RUN_ITEM) return retryTarget(tx, message);
     const relay = message.systemMeta?.relay;
@@ -215,7 +237,7 @@ function resolveTarget(tx: DbOrTx, message: Message, itemId: string): Target {
 }
 
 /** 다시 실행은 error 로 끝난, 트리거 메시지가 있는 런만 — 1회용 버튼 소비가 「한 번만」을 맡는다 */
-function retryTarget(tx: DbOrTx, message: Message): Target {
+async function retryTarget(tx: DbOrTx, message: Message): Promise<Target> {
   const runId = message.systemMeta?.runId;
   const run = runId === undefined ? undefined : getRun(tx, runId);
   if (!run || run.status !== "error" || run.triggerMessageId === undefined) {
@@ -232,8 +254,8 @@ function retryTarget(tx: DbOrTx, message: Message): Target {
       throw apiError("VALIDATION", "relay pair is not allowed");
     }
   }
-  if (run.triggerKind === "command") retryCommand(tx, run, triggerMessage);
-  if (run.triggerKind === "gather") gatherTriggerOf(tx, run);
+  if (run.triggerKind === "command") await retryCommand(tx, run, triggerMessage);
+  if (run.triggerKind === "gather") await gatherTriggerOf(tx, run);
   return { agentId: run.agentId, triggerKind: "retry", run, triggerMessage };
 }
 
@@ -241,7 +263,7 @@ function retryTarget(tx: DbOrTx, message: Message): Target {
  * 정리 런의 다시 실행은 위임 기록에 남은 같은 결과 본문을 다시 보낸다(위임 모아 받기 스펙 「깨우기」 — 결과는 대화 글이 아니다). 위임 id
  * = 위임 글 M = 런의 triggerMessageId. 본문이 없으면 다시 실행할 수 없다
  */
-function gatherTriggerOf(tx: DbOrTx, run: Run) {
+async function gatherTriggerOf(tx: DbOrTx, run: Run) {
   const id = run.triggerMessageId;
   const text = id === undefined ? null : (getDelegation(tx, id)?.resultText ?? null);
   if (id === undefined || text === null) throw apiError("VALIDATION", "run is not retryable");
@@ -252,7 +274,7 @@ function gatherTriggerOf(tx: DbOrTx, run: Run) {
  * 명령 런의 트리거 글을 다시 푼 명령 — 그 에이전트의 명령으로 풀리지 않으면(글이 바뀌었다) 다시 실행할 수 없다. 라우터를 거치지
  * 않는 길이라 checkCommand 를 한 번 더 부른다(재리뷰 N7) — 막히면 VALIDATION
  */
-function retryCommand(tx: DbOrTx, run: Run, triggerMessage: Message) {
+async function retryCommand(tx: DbOrTx, run: Run, triggerMessage: Message) {
   const channel = getChannel(tx, run.channelId);
   const parsed = channel ? commandOfMessage(channel, triggerMessage) : null;
   if (parsed === null || parsed.agentId !== run.agentId) throw apiError("VALIDATION", "run is not retryable");
@@ -267,11 +289,11 @@ function retryCommand(tx: DbOrTx, run: Run, triggerMessage: Message) {
  * 저장·소비 전에 던지므로 버튼은 살아 있고, 대상을 되살리면 다시 누를 수 있다. 보관한 에이전트는 채널 멤버 조회에서 빠지므로 먼저
  * 가른다 — 사람에게 「삭제된 에이전트입니다」로 보인다
  */
-function assertDeliverable(
+async function assertDeliverable(
   tx: DbOrTx,
   session: { channelId: string; conversationId: string },
   agentId: string,
-): void {
+): Promise<void> {
   const agent = getAgent(tx, agentId);
   if (agent && agent.archivedAt !== null) {
     throw apiError("AGENT_ARCHIVED", "삭제된 에이전트입니다", { agentId });

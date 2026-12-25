@@ -1,3 +1,4 @@
+import { filterAsync, mapAsync } from "../../async";
 import {
   type Agent,
   CLAUDE_BUILTIN_ALLOWED,
@@ -85,9 +86,9 @@ export function createRouter(deps: RouterDeps): Router {
   const { db, bus, logger } = deps;
   const now = deps.now ?? (() => new Date());
 
-  function channelAgents(agentIds: string[]): Agent[] {
+  async function channelAgents(agentIds: string[]): Promise<Agent[]> {
     if (agentIds.length === 0) return [];
-    return db.select().from(agents).where(inArray(agents.id, agentIds)).all().map(rowToAgent);
+    return (await db.select().from(agents).where(inArray(agents.id, agentIds)).all()).map(rowToAgent);
   }
 
   /**
@@ -105,7 +106,7 @@ export function createRouter(deps: RouterDeps): Router {
     return agent;
   }
 
-  function skillAliasesOf(agent: Agent): ReadonlySet<string> | undefined {
+  async function skillAliasesOf(agent: Agent): Promise<ReadonlySet<string> | undefined> {
     try {
       return deps.skillAliases?.(agent);
     } catch (err) {
@@ -114,7 +115,7 @@ export function createRouter(deps: RouterDeps): Router {
     }
   }
 
-  function handleOf(byId: Map<string, Agent>, agentId: string): string {
+  async function handleOf(byId: Map<string, Agent>, agentId: string): Promise<string> {
     return byId.get(agentId)?.handle ?? getAgent(db, agentId)?.handle ?? "unknown";
   }
 
@@ -136,7 +137,7 @@ export function createRouter(deps: RouterDeps): Router {
   }
 
   /** 알림은 막힌 멘션이 있던 곳(그 대화 또는 스레드)에 남긴다(스펙 2.1) */
-  function announceBlocked(
+  async function announceBlocked(
     channel: ChannelRecord,
     sourceRun: Run,
     blocked: Blocked[],
@@ -146,11 +147,11 @@ export function createRouter(deps: RouterDeps): Router {
   ) {
     const groups = new Map<BlockedReason, Blocked[]>();
     for (const b of blocked) groups.set(b.reason, [...(groups.get(b.reason) ?? []), b]);
-    const from = handleOf(byId, sourceRun.agentId);
+    const from = await handleOf(byId, sourceRun.agentId);
     for (const [reason, items] of groups) {
       const kind = SYSTEM_KIND[reason];
       const first = items[0] as Blocked;
-      const targets = items.map((b) => `@${handleOf(byId, b.agentId)}`);
+      const targets = await mapAsync(items, async (b) => `@${await handleOf(byId, b.agentId)}`);
       createSystemMessage(db, bus, {
         conversationId,
         ...(threadRootId === undefined ? {} : { threadRootId }),
@@ -169,7 +170,7 @@ export function createRouter(deps: RouterDeps): Router {
     }
   }
 
-  function suppressed(sourceRun: Run, agentId: string): boolean {
+  async function suppressed(sourceRun: Run, agentId: string): Promise<boolean> {
     try {
       return deps.delegations?.suppressesRelay(sourceRun, agentId) ?? false;
     } catch (err) {
@@ -182,7 +183,10 @@ export function createRouter(deps: RouterDeps): Router {
    * 서브세션 안에서는 그 서브세션의 참여자(맡은·맡긴 에이전트)만 자동 응답한다(서브세션 스펙 「서브세션 안」) — 채널 자동 응답자가
    * 맡은 일에 끼어들지 않게. 멘션으로 부른 비참여 에이전트는 그대로 런이 서되 참여자로 더하지 않는다(계획 Task 5 판단)
    */
-  function isolateAutoRespond(members: ChannelMember[], conversationId: string): ChannelMember[] {
+  async function isolateAutoRespond(
+    members: ChannelMember[],
+    conversationId: string,
+  ): Promise<ChannelMember[]> {
     if (getConversation(db, conversationId)?.subsession === undefined) return members;
     const participants = new Set(subsessionAgentIds(db, conversationId));
     return members.map((m) =>
@@ -194,113 +198,125 @@ export function createRouter(deps: RouterDeps): Router {
 
   return {
     async routeMessage(message) {
-      if (message.kind !== "normal") return;
-      const channel = getChannel(db, message.channelId);
-      if (!channel) {
-        logger.warn({ messageId: message.id, channelId: message.channelId }, "route: channel not found");
-        return;
-      }
-
-      let sourceRun: Run | undefined;
-      if (message.authorType === "agent") {
-        sourceRun = message.runId === undefined ? undefined : store.getRun(db, message.runId);
-        if (!sourceRun) {
-          // 런 없이 저장된 에이전트 메시지는 릴레이하지 않는다(계약 5.2 규칙 2)
-          logger.warn(
-            { messageId: message.id, runId: message.runId },
-            "route: agent message without run — no relay",
-          );
+      return db.section(async () => {
+        if (message.kind !== "normal") return;
+        const channel = getChannel(db, message.channelId);
+        if (!channel) {
+          logger.warn({ messageId: message.id, channelId: message.channelId }, "route: channel not found");
           return;
         }
-      }
 
-      // 스레드 답글이면 루트 — 멘션 없는 답글의 응답자를 루트 작성자로 정한다(결정 4). 저장 경로가 루트임을 이미 검증했다
-      const threadRoot =
-        message.threadRootId === undefined ? undefined : getThreadRoot(db, channel.id, message.threadRootId);
-
-      // 이 세션에서 부를 수 있는 에이전트 = 채널 멤버 + 그 대화의 초대(세션 에이전트 초대 스펙 5.2). 자동 응답은 members 만 본다(I5)
-      const members = isolateAutoRespond(listMembers(db, channel.id), message.conversationId);
-      const sessionKey = { channelId: channel.id, conversationId: message.conversationId };
-      const agentList = channelAgents(sessionAgentIds(db, sessionKey));
-      const aliasAgent = aliasCheckAgent(message, channel, agentList);
-      const skillAliases = aliasAgent === undefined ? undefined : skillAliasesOf(aliasAgent);
-      const at = now();
-      const decision = decideRuns({
-        message,
-        channel,
-        members,
-        agents: agentList,
-        invitedAgentIds: invitedAgentIds(db, message.conversationId),
-        ...(sourceRun ? { sourceRun } : {}),
-        ...(threadRoot ? { threadRoot } : {}),
-        chainHashes: sourceRun ? store.chainHashes(db, sourceRun.rootMessageId) : new Set(),
-        now: at,
-        ...(deps.supportsCommands === undefined ? {} : { supportsCommands: deps.supportsCommands }),
-        ...(skillAliases === undefined ? {} : { commandSkillAliases: skillAliases }),
-      });
-
-      // 막은 명령·옛 판(에이전트 명령 C4·C7) — 런 없이 그 자리에 시스템 줄 하나. 사람 글은 남는다
-      if (decision.notice !== undefined) {
-        createSystemMessage(db, bus, {
-          conversationId: message.conversationId,
-          ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
-          kind: "info",
-          bodyMd: decision.notice.text,
-          systemMeta: { kind: "info" },
-        });
-      }
-
-      // 그룹 DM 은 런마다 시킨 사람이 그 에이전트의 dmAccess 를 지금 통과하는지 본다(사람 간 DM 스펙 6.3) — 막히면 런을 만들지 않고 그
-      // 자리(스레드면 그 스레드)에 시스템 메시지 하나. 대화는 계속 쓴다. 시킨 사람은 오케스트레이터가 저장할 값과 같게 넘긴다
-      // 에이전트 DM 도 같은 관문을 지난다 — 그 세션에 초대한 에이전트를 주인이 지금 부를 수 있는지(세션 에이전트 초대 I15, 주인의 역할로 본다)
-      const requestedBy =
-        channel.kind === "direct" || channel.kind === "dm" ? requesterOf(db, { message }) : undefined;
-      const byId = new Map(agentList.map((a) => [a.id, a]));
-      // 열린 위임의 위임자를 부른 멘션은 런을 만들지 않는다 — 결과는 모아서 한 번에 간다(스펙 「깨우기」). 시스템 카드도 남기지 않는다
-      // 한도에 막힌 멘션도 같다 — 남기면 그 글이 위임자를 막힌 구성원으로 둔 새 위임이 되어 곧바로 이 에이전트를 다시 깨운다
-      const keep = (agentId: string) => !(sourceRun && deps.delegations && suppressed(sourceRun, agentId));
-      const plans = decision.runs.filter((plan) => keep(plan.agentId));
-      const blocked = decision.blocked.filter((b) => keep(b.agentId));
-      const started: Run[] = [];
-      const gateBlocked: { agentId: string; reason: string }[] = [];
-      // 관문이 막으면(null) 알림은 관문이 이미 남겼다 — 여기서는 넘어간다
-      for (const plan of plans) {
-        if (requestedBy !== undefined) {
-          const block = directRunBlock(db, { channelId: channel.id, agentId: plan.agentId, requestedBy });
-          if (block !== null) {
-            createSystemMessage(db, bus, {
-              conversationId: message.conversationId,
-              ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
-              kind: "info",
-              bodyMd: `@${handleOf(byId, plan.agentId)} 는 이 요청에 답하지 않았습니다 — ${DIRECT_RUN_BLOCK_REASON[block]}`,
-              systemMeta: { kind: "info" },
-            });
-            gateBlocked.push({ agentId: plan.agentId, reason: "dm_access" });
-            continue;
+        let sourceRun: Run | undefined;
+        if (message.authorType === "agent") {
+          sourceRun = message.runId === undefined ? undefined : store.getRun(db, message.runId);
+          if (!sourceRun) {
+            // 런 없이 저장된 에이전트 메시지는 릴레이하지 않는다(계약 5.2 규칙 2)
+            logger.warn(
+              { messageId: message.id, runId: message.runId },
+              "route: agent message without run — no relay",
+            );
+            return;
           }
         }
-        try {
-          const run = await deps.enqueue(
-            { ...plan, channelId: channel.id, conversationId: message.conversationId },
-            requestedBy === undefined ? { message } : { message, requestedBy },
-          );
-          if (run) started.push(run);
-          else gateBlocked.push({ agentId: plan.agentId, reason: "run_limit" });
-        } catch (err) {
-          logger.error({ err, messageId: message.id, agentId: plan.agentId }, "route: enqueue failed");
-        }
-      }
-      if (sourceRun && deps.delegations) {
-        deps.delegations.onRouted({
+
+        // 스레드 답글이면 루트 — 멘션 없는 답글의 응답자를 루트 작성자로 정한다(결정 4). 저장 경로가 루트임을 이미 검증했다
+        const threadRoot =
+          message.threadRootId === undefined
+            ? undefined
+            : getThreadRoot(db, channel.id, message.threadRootId);
+
+        // 이 세션에서 부를 수 있는 에이전트 = 채널 멤버 + 그 대화의 초대(세션 에이전트 초대 스펙 5.2). 자동 응답은 members 만 본다(I5)
+        const members = await isolateAutoRespond(listMembers(db, channel.id), message.conversationId);
+        const sessionKey = { channelId: channel.id, conversationId: message.conversationId };
+        const agentList = await channelAgents(sessionAgentIds(db, sessionKey));
+        const aliasAgent = aliasCheckAgent(message, channel, agentList);
+        const skillAliases = aliasAgent === undefined ? undefined : await skillAliasesOf(aliasAgent);
+        const at = now();
+        const decision = await decideRuns({
           message,
-          sourceRun,
-          runs: started,
-          blocked: [...gateBlocked, ...blocked.map((b) => ({ agentId: b.agentId, reason: b.reason }))],
+          channel,
+          members,
+          agents: agentList,
+          invitedAgentIds: invitedAgentIds(db, message.conversationId),
+          ...(sourceRun ? { sourceRun } : {}),
+          ...(threadRoot ? { threadRoot } : {}),
+          chainHashes: sourceRun ? store.chainHashes(db, sourceRun.rootMessageId) : new Set(),
+          now: at,
+          ...(deps.supportsCommands === undefined ? {} : { supportsCommands: deps.supportsCommands }),
+          ...(skillAliases === undefined ? {} : { commandSkillAliases: skillAliases }),
         });
-      }
-      if (sourceRun && blocked.length > 0) {
-        announceBlocked(channel, sourceRun, blocked, byId, message.conversationId, message.threadRootId);
-      }
+
+        // 막은 명령·옛 판(에이전트 명령 C4·C7) — 런 없이 그 자리에 시스템 줄 하나. 사람 글은 남는다
+        if (decision.notice !== undefined) {
+          createSystemMessage(db, bus, {
+            conversationId: message.conversationId,
+            ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
+            kind: "info",
+            bodyMd: decision.notice.text,
+            systemMeta: { kind: "info" },
+          });
+        }
+
+        // 그룹 DM 은 런마다 시킨 사람이 그 에이전트의 dmAccess 를 지금 통과하는지 본다(사람 간 DM 스펙 6.3) — 막히면 런을 만들지 않고 그
+        // 자리(스레드면 그 스레드)에 시스템 메시지 하나. 대화는 계속 쓴다. 시킨 사람은 오케스트레이터가 저장할 값과 같게 넘긴다
+        // 에이전트 DM 도 같은 관문을 지난다 — 그 세션에 초대한 에이전트를 주인이 지금 부를 수 있는지(세션 에이전트 초대 I15, 주인의 역할로 본다)
+        const requestedBy =
+          channel.kind === "direct" || channel.kind === "dm" ? requesterOf(db, { message }) : undefined;
+        const byId = new Map(agentList.map((a) => [a.id, a]));
+        // 열린 위임의 위임자를 부른 멘션은 런을 만들지 않는다 — 결과는 모아서 한 번에 간다(스펙 「깨우기」). 시스템 카드도 남기지 않는다
+        // 한도에 막힌 멘션도 같다 — 남기면 그 글이 위임자를 막힌 구성원으로 둔 새 위임이 되어 곧바로 이 에이전트를 다시 깨운다
+        const keep = async (agentId: string) =>
+          !(sourceRun && deps.delegations && (await suppressed(sourceRun, agentId)));
+        const plans = await filterAsync(decision.runs, async (plan) => keep(plan.agentId));
+        const blocked = await filterAsync(decision.blocked, async (b) => keep(b.agentId));
+        const started: Run[] = [];
+        const gateBlocked: { agentId: string; reason: string }[] = [];
+        // 관문이 막으면(null) 알림은 관문이 이미 남겼다 — 여기서는 넘어간다
+        for (const plan of plans) {
+          if (requestedBy !== undefined) {
+            const block = directRunBlock(db, { channelId: channel.id, agentId: plan.agentId, requestedBy });
+            if (block !== null) {
+              createSystemMessage(db, bus, {
+                conversationId: message.conversationId,
+                ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
+                kind: "info",
+                bodyMd: `@${await handleOf(byId, plan.agentId)} 는 이 요청에 답하지 않았습니다 — ${DIRECT_RUN_BLOCK_REASON[block]}`,
+                systemMeta: { kind: "info" },
+              });
+              gateBlocked.push({ agentId: plan.agentId, reason: "dm_access" });
+              continue;
+            }
+          }
+          try {
+            const run = await deps.enqueue(
+              { ...plan, channelId: channel.id, conversationId: message.conversationId },
+              requestedBy === undefined ? { message } : { message, requestedBy },
+            );
+            if (run) started.push(run);
+            else gateBlocked.push({ agentId: plan.agentId, reason: "run_limit" });
+          } catch (err) {
+            logger.error({ err, messageId: message.id, agentId: plan.agentId }, "route: enqueue failed");
+          }
+        }
+        if (sourceRun && deps.delegations) {
+          deps.delegations.onRouted({
+            message,
+            sourceRun,
+            runs: started,
+            blocked: [...gateBlocked, ...blocked.map((b) => ({ agentId: b.agentId, reason: b.reason }))],
+          });
+        }
+        if (sourceRun && blocked.length > 0) {
+          await announceBlocked(
+            channel,
+            sourceRun,
+            blocked,
+            byId,
+            message.conversationId,
+            message.threadRootId,
+          );
+        }
+      });
     },
   };
 }

@@ -135,11 +135,11 @@ export function blockedCommandReason(
   return verdict.ok ? undefined : verdict.message;
 }
 
-export function decideRuns(input: RoutingInput): {
+export async function decideRuns(input: RoutingInput): Promise<{
   runs: RunPlan[];
   blocked: Blocked[];
   notice?: RoutingNotice;
-} {
+}> {
   const { message, channel, members, agents, sourceRun } = input;
   const agentById = new Map(agents.map((a) => [a.id, a]));
   const agentMembers = members.filter((m) => m.memberType === "agent");

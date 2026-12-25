@@ -119,8 +119,8 @@ const automationMsg = (agents: string[], extra: Partial<Message> = {}): Message 
 });
 
 describe("decideRuns — 자동화 메시지(결정 6: 멘션으로만)", () => {
-  it("멘션된 활성 에이전트마다 mention 런, depth 0, root = 메시지", () => {
-    const r = decideRuns(input({ message: automationMsg([A, B]) }));
+  it("멘션된 활성 에이전트마다 mention 런, depth 0, root = 메시지", async () => {
+    const r = await decideRuns(input({ message: automationMsg([A, B]) }));
     expect(r).toEqual({
       runs: [
         { agentId: A, triggerKind: "mention", rootMessageId: ID(30), relayDepth: 0 },
@@ -129,14 +129,14 @@ describe("decideRuns — 자동화 메시지(결정 6: 멘션으로만)", () => 
       blocked: [],
     });
   });
-  it("멘션이 없으면 자동 응답 에이전트가 있어도 런 없음", () => {
-    const r = decideRuns(
+  it("멘션이 없으면 자동 응답 에이전트가 있어도 런 없음", async () => {
+    const r = await decideRuns(
       input({ message: automationMsg([]), members: [member(A, { autoRespond: true }), member(B)] }),
     );
     expect(r).toEqual({ runs: [], blocked: [] });
   });
-  it("멘션된 에이전트가 꺼졌거나 채널 밖이면 런 없음 — 자동 응답으로 넘어가지 않는다", () => {
-    const r = decideRuns(
+  it("멘션된 에이전트가 꺼졌거나 채널 밖이면 런 없음 — 자동 응답으로 넘어가지 않는다", async () => {
+    const r = await decideRuns(
       input({
         message: automationMsg([A, C]),
         members: [member(A), member(B, { autoRespond: true })],
@@ -145,31 +145,33 @@ describe("decideRuns — 자동화 메시지(결정 6: 멘션으로만)", () => 
     );
     expect(r).toEqual({ runs: [], blocked: [] });
   });
-  it("멘션 일부만 활성이면 그것만, 중복은 한 번", () => {
-    const r = decideRuns(input({ message: automationMsg([A, A, C]) }));
+  it("멘션 일부만 활성이면 그것만, 중복은 한 번", async () => {
+    const r = await decideRuns(input({ message: automationMsg([A, A, C]) }));
     expect(r.runs.map((x) => x.agentId)).toEqual([A]);
   });
-  it("스레드 루트가 에이전트 글이어도 스레드 응답자로 넘어가지 않는다", () => {
+  it("스레드 루트가 에이전트 글이어도 스레드 응답자로 넘어가지 않는다", async () => {
     const root = agentMsg(A, []);
-    const r = decideRuns(input({ message: automationMsg([], { threadRootId: root.id }), threadRoot: root }));
+    const r = await decideRuns(
+      input({ message: automationMsg([], { threadRootId: root.id }), threadRoot: root }),
+    );
     expect(r.runs).toEqual([]);
   });
 });
 
 describe("decideRuns — 사람 메시지", () => {
-  it("멘션된 활성 에이전트마다 mention 런, depth 0, root = 메시지", () => {
-    const r = decideRuns(input({ message: userMsg([A, B]) }));
+  it("멘션된 활성 에이전트마다 mention 런, depth 0, root = 메시지", async () => {
+    const r = await decideRuns(input({ message: userMsg([A, B]) }));
     expect(r.blocked).toEqual([]);
     expect(r.runs).toEqual([
       { agentId: A, triggerKind: "mention", rootMessageId: ID(30), relayDepth: 0 },
       { agentId: B, triggerKind: "mention", rootMessageId: ID(30), relayDepth: 0 },
     ]);
   });
-  it("보관한 에이전트는 켜져 있어도 멘션·자동 응답 대상이 아니다(계획 판정 PS2)", () => {
+  it("보관한 에이전트는 켜져 있어도 멘션·자동 응답 대상이 아니다(계획 판정 PS2)", async () => {
     const archived = { ...agent(A, "a"), archivedAt: NOW };
-    const mention = decideRuns(input({ message: userMsg([A]), agents: [archived, agent(B, "b")] }));
+    const mention = await decideRuns(input({ message: userMsg([A]), agents: [archived, agent(B, "b")] }));
     expect(mention.runs).toEqual([]);
-    const auto = decideRuns(
+    const auto = await decideRuns(
       input({
         message: userMsg([]),
         members: [member(A, { autoRespond: true })],
@@ -178,17 +180,17 @@ describe("decideRuns — 사람 메시지", () => {
     );
     expect(auto.runs).toEqual([]);
   });
-  it("비활성·비소속 에이전트는 조용히 제외", () => {
-    const r = decideRuns(
+  it("비활성·비소속 에이전트는 조용히 제외", async () => {
+    const r = await decideRuns(
       input({ message: userMsg([A, B, C]), agents: [agent(A, "a", false), agent(B, "b"), agent(C, "c")] }),
     );
     expect(r.runs.map((x) => x.agentId)).toEqual([B]);
   });
-  it("중복 멘션은 한 번만", () => {
-    expect(decideRuns(input({ message: userMsg([A, A]) })).runs).toHaveLength(1);
+  it("중복 멘션은 한 번만", async () => {
+    expect((await decideRuns(input({ message: userMsg([A, A]) }))).runs).toHaveLength(1);
   });
-  it("멘션 없음 → autoRespond 에이전트 1개 (joinedAt 가장 이른 것)", () => {
-    const r = decideRuns(
+  it("멘션 없음 → autoRespond 에이전트 1개 (joinedAt 가장 이른 것)", async () => {
+    const r = await decideRuns(
       input({
         members: [
           member(A, { autoRespond: true, joinedAt: "2026-09-14T10:00:00+09:00" }),
@@ -200,11 +202,11 @@ describe("decideRuns — 사람 메시지", () => {
       { agentId: B, triggerKind: "auto_respond", rootMessageId: ID(30), relayDepth: 0 },
     ]);
   });
-  it("멘션 없음 + autoRespond 없음 → 런 없음", () => {
-    expect(decideRuns(input({})).runs).toEqual([]);
+  it("멘션 없음 + autoRespond 없음 → 런 없음", async () => {
+    expect((await decideRuns(input({}))).runs).toEqual([]);
   });
-  it("joinedAt은 시각(오프셋 포함)으로 비교한다, 문자열 비교가 아니라", () => {
-    const r = decideRuns(
+  it("joinedAt은 시각(오프셋 포함)으로 비교한다, 문자열 비교가 아니라", async () => {
+    const r = await decideRuns(
       input({
         members: [
           member(A, { autoRespond: true, joinedAt: "2026-09-14T10:00:00+09:00" }), // 01:00Z
@@ -216,8 +218,8 @@ describe("decideRuns — 사람 메시지", () => {
       { agentId: A, triggerKind: "auto_respond", rootMessageId: ID(30), relayDepth: 0 },
     ]);
   });
-  it("멘션이 전부 비활성이면 autoRespond로 폴백하지 않는다", () => {
-    const r = decideRuns(
+  it("멘션이 전부 비활성이면 autoRespond로 폴백하지 않는다", async () => {
+    const r = await decideRuns(
       input({
         message: userMsg([A]),
         agents: [agent(A, "a", false), agent(B, "b")],
@@ -229,11 +231,11 @@ describe("decideRuns — 사람 메시지", () => {
 });
 
 describe("decideRuns — 에이전트 메시지(릴레이)", () => {
-  it("sourceRun이 없으면 릴레이하지 않는다", () => {
-    expect(decideRuns(input({ message: agentMsg(A, [B]) })).runs).toEqual([]);
+  it("sourceRun이 없으면 릴레이하지 않는다", async () => {
+    expect((await decideRuns(input({ message: agentMsg(A, [B]) }))).runs).toEqual([]);
   });
-  it("자기 멘션 제외, depth+1, root는 sourceRun의 root, relayHash 포함", () => {
-    const r = decideRuns(input({ message: agentMsg(A, [A, B], "B야 봐줘"), sourceRun: run(A, 0) }));
+  it("자기 멘션 제외, depth+1, root는 sourceRun의 root, relayHash 포함", async () => {
+    const r = await decideRuns(input({ message: agentMsg(A, [A, B], "B야 봐줘"), sourceRun: run(A, 0) }));
     expect(r.runs).toEqual([
       {
         agentId: B,
@@ -244,8 +246,8 @@ describe("decideRuns — 에이전트 메시지(릴레이)", () => {
       },
     ]);
   });
-  it("autoRespond는 에이전트 메시지에 적용되지 않는다", () => {
-    const r = decideRuns(
+  it("autoRespond는 에이전트 메시지에 적용되지 않는다", async () => {
+    const r = await decideRuns(
       input({
         message: agentMsg(A, []),
         sourceRun: run(A, 0),
@@ -254,8 +256,8 @@ describe("decideRuns — 에이전트 메시지(릴레이)", () => {
     );
     expect(r.runs).toEqual([]);
   });
-  it("pair_not_allowed", () => {
-    const r = decideRuns(
+  it("pair_not_allowed", async () => {
+    const r = await decideRuns(
       input({
         message: agentMsg(A, [B]),
         sourceRun: run(A, 0),
@@ -265,23 +267,23 @@ describe("decideRuns — 에이전트 메시지(릴레이)", () => {
     expect(r.runs).toEqual([]);
     expect(r.blocked).toEqual([{ agentId: B, reason: "pair_not_allowed" }]);
   });
-  it("max_turns: depth 4에서 5로 넘어가면 차단, 3→4는 허용", () => {
-    expect(decideRuns(input({ message: agentMsg(A, [B]), sourceRun: run(A, 4) })).blocked).toEqual([
+  it("max_turns: depth 4에서 5로 넘어가면 차단, 3→4는 허용", async () => {
+    expect((await decideRuns(input({ message: agentMsg(A, [B]), sourceRun: run(A, 4) }))).blocked).toEqual([
       { agentId: B, reason: "max_turns" },
     ]);
-    expect(decideRuns(input({ message: agentMsg(A, [B]), sourceRun: run(A, 3) })).runs[0]?.relayDepth).toBe(
-      4,
-    );
+    expect(
+      (await decideRuns(input({ message: agentMsg(A, [B]), sourceRun: run(A, 3) }))).runs[0]?.relayDepth,
+    ).toBe(4);
   });
-  it("repeat: 체인에 같은 해시가 있으면 차단", () => {
+  it("repeat: 체인에 같은 해시가 있으면 차단", async () => {
     const h = computeRelayHash(A, B, "reply");
-    const r = decideRuns(
+    const r = await decideRuns(
       input({ message: agentMsg(A, [B], "reply"), sourceRun: run(A, 0), chainHashes: new Set([h]) }),
     );
     expect(r.blocked).toEqual([{ agentId: B, reason: "repeat" }]);
   });
-  it("disabled: 비활성 대상은 blocked로 알린다", () => {
-    const r = decideRuns(
+  it("disabled: 비활성 대상은 blocked로 알린다", async () => {
+    const r = await decideRuns(
       input({
         message: agentMsg(A, [B]),
         sourceRun: run(A, 0),
@@ -312,15 +314,17 @@ const rootMsg = (authorType: "user" | "agent", authorId: string): Message => ({
 const inThread = (m: Message): Message => ({ ...m, threadRootId: ROOT });
 
 describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
-  it("사람 답글의 멘션 → 에이전트마다 그 스레드의 mention 런", () => {
-    const r = decideRuns(input({ message: inThread(userMsg([A, B])), threadRoot: rootMsg("user", USER) }));
+  it("사람 답글의 멘션 → 에이전트마다 그 스레드의 mention 런", async () => {
+    const r = await decideRuns(
+      input({ message: inThread(userMsg([A, B])), threadRoot: rootMsg("user", USER) }),
+    );
     expect(r.runs).toEqual([
       { agentId: A, triggerKind: "mention", rootMessageId: ID(30), relayDepth: 0, threadRootId: ROOT },
       { agentId: B, triggerKind: "mention", rootMessageId: ID(30), relayDepth: 0, threadRootId: ROOT },
     ]);
   });
-  it("멘션 없음 + 루트가 에이전트 메시지 → 그 에이전트(자동 응답 에이전트보다 먼저)", () => {
-    const r = decideRuns(
+  it("멘션 없음 + 루트가 에이전트 메시지 → 그 에이전트(자동 응답 에이전트보다 먼저)", async () => {
+    const r = await decideRuns(
       input({
         message: inThread(userMsg([])),
         threadRoot: rootMsg("agent", B),
@@ -331,7 +335,7 @@ describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
       { agentId: B, triggerKind: "auto_respond", rootMessageId: ID(30), relayDepth: 0, threadRootId: ROOT },
     ]);
   });
-  it("멘션 없음 + 루트 에이전트가 비활성·비소속 → 채널 자동 응답 에이전트", () => {
+  it("멘션 없음 + 루트 에이전트가 비활성·비소속 → 채널 자동 응답 에이전트", async () => {
     for (const setup of [
       {
         agents: [agent(A, "a"), agent(B, "b", false)],
@@ -339,7 +343,7 @@ describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
       },
       { agents: [agent(A, "a"), agent(B, "b")], members: [member(A, { autoRespond: true })] },
     ]) {
-      const r = decideRuns(
+      const r = await decideRuns(
         input({ message: inThread(userMsg([])), threadRoot: rootMsg("agent", B), ...setup }),
       );
       expect(r.runs).toEqual([
@@ -347,8 +351,8 @@ describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
       ]);
     }
   });
-  it("멘션 없음 + 사람 루트 → 채널 자동 응답 에이전트, 없으면 런 없음", () => {
-    const withAuto = decideRuns(
+  it("멘션 없음 + 사람 루트 → 채널 자동 응답 에이전트, 없으면 런 없음", async () => {
+    const withAuto = await decideRuns(
       input({
         message: inThread(userMsg([])),
         threadRoot: rootMsg("user", USER),
@@ -359,11 +363,11 @@ describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
       { agentId: B, triggerKind: "auto_respond", rootMessageId: ID(30), relayDepth: 0, threadRootId: ROOT },
     ]);
     expect(
-      decideRuns(input({ message: inThread(userMsg([])), threadRoot: rootMsg("user", USER) })).runs,
+      (await decideRuns(input({ message: inThread(userMsg([])), threadRoot: rootMsg("user", USER) }))).runs,
     ).toEqual([]);
   });
-  it("멘션이 전부 비활성이면 루트 에이전트로도 폴백하지 않는다", () => {
-    const r = decideRuns(
+  it("멘션이 전부 비활성이면 루트 에이전트로도 폴백하지 않는다", async () => {
+    const r = await decideRuns(
       input({
         message: inThread(userMsg([C])),
         threadRoot: rootMsg("agent", A),
@@ -371,8 +375,8 @@ describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
     );
     expect(r.runs).toEqual([]);
   });
-  it("에이전트 답글의 멘션은 같은 스레드의 릴레이", () => {
-    const r = decideRuns(
+  it("에이전트 답글의 멘션은 같은 스레드의 릴레이", async () => {
+    const r = await decideRuns(
       input({ message: inThread(agentMsg(A, [B], "B야")), sourceRun: { ...run(A, 0), threadRootId: ROOT } }),
     );
     expect(r.runs).toEqual([
@@ -386,8 +390,8 @@ describe("decideRuns — 스레드 답글(스펙 2.2)", () => {
       },
     ]);
   });
-  it("최상위 메시지의 런에는 threadRootId 가 없다", () => {
-    const r = decideRuns(input({ message: userMsg([A]) }));
+  it("최상위 메시지의 런에는 threadRootId 가 없다", async () => {
+    const r = await decideRuns(input({ message: userMsg([A]) }));
     expect(r.runs[0]).not.toHaveProperty("threadRootId");
   });
 });
@@ -402,21 +406,21 @@ describe("decideRuns — 세션에 초대한 에이전트", () => {
       ...partial,
     });
 
-  it("그 세션에서 초대한 에이전트를 멘션하면 mention 런", () => {
-    expect(decideRuns(invited({ message: userMsg([G]) })).runs).toEqual([
+  it("그 세션에서 초대한 에이전트를 멘션하면 mention 런", async () => {
+    expect((await decideRuns(invited({ message: userMsg([G]) }))).runs).toEqual([
       { agentId: G, triggerKind: "mention", rootMessageId: ID(30), relayDepth: 0 },
     ]);
   });
 
-  it("초대가 없는 다른 세션의 같은 멘션은 런이 없다 [Review Focus 1]", () => {
-    const r = decideRuns(
+  it("초대가 없는 다른 세션의 같은 멘션은 런이 없다 [Review Focus 1]", async () => {
+    const r = await decideRuns(
       input({ message: userMsg([G]), agents: [agent(A, "a"), agent(B, "b"), agent(G, "g")] }),
     );
     expect(r).toEqual({ runs: [], blocked: [] });
   });
 
-  it("초대한 에이전트의 글이 루트인 스레드에 멘션 없이 답하면 그 에이전트가 답한다(I10)", () => {
-    const r = decideRuns(
+  it("초대한 에이전트의 글이 루트인 스레드에 멘션 없이 답하면 그 에이전트가 답한다(I10)", async () => {
+    const r = await decideRuns(
       invited({
         message: { ...userMsg([]), threadRootId: ROOT },
         threadRoot: rootMsg("agent", G),
@@ -428,50 +432,55 @@ describe("decideRuns — 세션에 초대한 에이전트", () => {
     ]);
   });
 
-  it("채널 자동 응답은 초대한 에이전트로 가지 않는다(I5)", () => {
-    expect(decideRuns(invited({ message: userMsg([]) })).runs).toEqual([]);
-    const r = decideRuns(
+  it("채널 자동 응답은 초대한 에이전트로 가지 않는다(I5)", async () => {
+    expect((await decideRuns(invited({ message: userMsg([]) }))).runs).toEqual([]);
+    const r = await decideRuns(
       invited({ message: userMsg([]), members: [member(A, { autoRespond: true }), member(B)] }),
     );
     expect(r.runs.map((p) => p.agentId)).toEqual([A]);
   });
 
-  it("허용 목록 채널에서 초대한 에이전트가 낀 쌍은 양방향 통과, 무관한 막힌 쌍은 여전히 pair_not_allowed [Review Focus 5]", () => {
+  it("허용 목록 채널에서 초대한 에이전트가 낀 쌍은 양방향 통과, 무관한 막힌 쌍은 여전히 pair_not_allowed [Review Focus 5]", async () => {
     const policy = channel({ allowPairs: [{ from: A, to: B }] });
-    const toGuest = decideRuns(invited({ message: agentMsg(A, [G]), sourceRun: run(A, 0), channel: policy }));
+    const toGuest = await decideRuns(
+      invited({ message: agentMsg(A, [G]), sourceRun: run(A, 0), channel: policy }),
+    );
     expect(toGuest.blocked).toEqual([]);
     expect(toGuest.runs.map((p) => [p.agentId, p.triggerKind])).toEqual([[G, "relay"]]);
-    const fromGuest = decideRuns(
+    const fromGuest = await decideRuns(
       invited({ message: agentMsg(G, [A]), sourceRun: run(G, 0), channel: policy }),
     );
     expect(fromGuest.blocked).toEqual([]);
     expect(fromGuest.runs.map((p) => p.agentId)).toEqual([A]);
-    const unrelated = decideRuns(
+    const unrelated = await decideRuns(
       invited({ message: agentMsg(B, [A]), sourceRun: run(B, 0), channel: policy }),
     );
     expect(unrelated).toEqual({ runs: [], blocked: [{ agentId: A, reason: "pair_not_allowed" }] });
   });
 
-  it("턴 한도·반복 차단은 초대한 에이전트에도 걸린다(I11)", () => {
+  it("턴 한도·반복 차단은 초대한 에이전트에도 걸린다(I11)", async () => {
     const policy = channel({ allowPairs: [{ from: A, to: B }] });
     expect(
-      decideRuns(invited({ message: agentMsg(A, [G]), sourceRun: run(A, 4), channel: policy })).blocked,
+      (await decideRuns(invited({ message: agentMsg(A, [G]), sourceRun: run(A, 4), channel: policy })))
+        .blocked,
     ).toEqual([{ agentId: G, reason: "max_turns" }]);
     const h = computeRelayHash(A, G, "reply");
     expect(
-      decideRuns(
-        invited({
-          message: agentMsg(A, [G]),
-          sourceRun: run(A, 0),
-          channel: policy,
-          chainHashes: new Set([h]),
-        }),
+      (
+        await decideRuns(
+          invited({
+            message: agentMsg(A, [G]),
+            sourceRun: run(A, 0),
+            channel: policy,
+            chainHashes: new Set([h]),
+          }),
+        )
       ).blocked,
     ).toEqual([{ agentId: G, reason: "repeat" }]);
   });
 
-  it("꺼진 초대 에이전트는 멘션해도 런이 없다", () => {
-    const r = decideRuns(
+  it("꺼진 초대 에이전트는 멘션해도 런이 없다", async () => {
+    const r = await decideRuns(
       invited({ message: userMsg([G]), agents: [agent(A, "a"), agent(B, "b"), agent(G, "g", false)] }),
     );
     expect(r.runs).toEqual([]);
@@ -496,8 +505,8 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
     program: "claude",
   });
 
-  it("command mention creates one command run", () => {
-    const r = decideRuns(input({ message: userMsg([A], `<@a:${A}> /status`) }));
+  it("command mention creates one command run", async () => {
+    const r = await decideRuns(input({ message: userMsg([A], `<@a:${A}> /status`) }));
     expect(r).toEqual({
       runs: [
         {
@@ -512,34 +521,34 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
     });
   });
 
-  it("two mentions with slash → normal mention runs", () => {
-    const r = decideRuns(input({ message: userMsg([A, B], `<@a:${A}> <@a:${B}> /status`) }));
+  it("two mentions with slash → normal mention runs", async () => {
+    const r = await decideRuns(input({ message: userMsg([A, B], `<@a:${A}> <@a:${B}> /status`) }));
     expect(r.runs.map((p) => p.triggerKind)).toEqual(["mention", "mention"]);
     expect(r.notice).toBeUndefined();
   });
 
-  it("첨부가 있으면 명령이 아니다", () => {
+  it("첨부가 있으면 명령이 아니다", async () => {
     const msg = { ...userMsg([A], `<@a:${A}> /status`), attachments: [{ id: ID(60) }] } as unknown as Message;
-    expect(decideRuns(input({ message: msg })).runs[0]?.triggerKind).toBe("mention");
+    expect((await decideRuns(input({ message: msg }))).runs[0]?.triggerKind).toBe("mention");
   });
 
-  it("blocked command → no run + system line text", () => {
-    const r = decideRuns(input({ message: userMsg([A], `<@a:${A}> /restart`) }));
+  it("blocked command → no run + system line text", async () => {
+    const r = await decideRuns(input({ message: userMsg([A], `<@a:${A}> /restart`) }));
     expect(r).toEqual({
       runs: [],
       blocked: [],
       notice: { agentId: A, text: "이 명령은 dodok 에서 쓸 수 없습니다" },
     });
-    const runner = decideRuns(
+    const runner = await decideRuns(
       input({ message: userMsg([A], `<@a:${A}> /model opus`), agents: [runnerAgent(A, "a"), agent(B, "b")] }),
     );
     expect(runner.notice).toEqual({ agentId: A, text: "모델은 작성기 칩에서 바꾸세요" });
   });
 
-  it("러너 내장은 허용 목록 — 막는 내장·목록 밖 이름은 막고, 사람 명령·스킬 별칭은 넘긴다", () => {
+  it("러너 내장은 허용 목록 — 막는 내장·목록 밖 이름은 막고, 사람 명령·스킬 별칭은 넘긴다", async () => {
     const agents = [runnerAgent(A, "a"), agent(B, "b")];
     const aliases = new Set(["my-skill"]);
-    const decide = (name: string, commandSkillAliases?: ReadonlySet<string>) =>
+    const decide = async (name: string, commandSkillAliases?: ReadonlySet<string>) =>
       decideRuns(
         input({
           message: userMsg([A], `<@a:${A}> /${name}`),
@@ -548,21 +557,21 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
         }),
       );
     for (const name of ["insights", "heapdump", "recap", "nope"]) {
-      expect(decide(name, aliases)).toEqual({
+      expect(await decide(name, aliases)).toEqual({
         runs: [],
         blocked: [],
         notice: { agentId: A, text: "이 명령은 dodok 에서 쓸 수 없습니다" },
       });
     }
     // 별칭 목록을 몰라도 막는 내장
-    expect(decide("insights").notice?.text).toBe("이 명령은 dodok 에서 쓸 수 없습니다");
+    expect((await decide("insights")).notice?.text).toBe("이 명령은 dodok 에서 쓸 수 없습니다");
     for (const name of ["compact", "context", "user:x", "my-skill"]) {
-      expect(decide(name, aliases).runs.map((p) => p.command?.name)).toEqual([name]);
+      expect((await decide(name, aliases)).runs.map((p) => p.command?.name)).toEqual([name]);
     }
   });
 
-  it("인자에 멘션이 있으면 명령이 아니다 — 멘션 모두가 런을 받는다", () => {
-    const r = decideRuns(input({ message: userMsg([A, B], `<@a:${A}> /compact <@a:${B}>`) }));
+  it("인자에 멘션이 있으면 명령이 아니다 — 멘션 모두가 런을 받는다", async () => {
+    const r = await decideRuns(input({ message: userMsg([A, B], `<@a:${A}> /compact <@a:${B}>`) }));
     expect(r.runs.map((p) => [p.agentId, p.triggerKind])).toEqual([
       [A, "mention"],
       [B, "mention"],
@@ -570,8 +579,8 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
     expect(r.notice).toBeUndefined();
   });
 
-  it("old runner without commands capability → C7 line", () => {
-    const r = decideRuns(
+  it("old runner without commands capability → C7 line", async () => {
+    const r = await decideRuns(
       input({
         message: userMsg([A], `<@a:${A}> /compact`),
         agents: [runnerAgent(A, "a"), agent(B, "b")],
@@ -585,15 +594,15 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
     });
   });
 
-  it("@dev /stop → use_stop line", () => {
-    const r = decideRuns(input({ message: userMsg([A], `<@a:${A}> /stop`) }));
+  it("@dev /stop → use_stop line", async () => {
+    const r = await decideRuns(input({ message: userMsg([A], `<@a:${A}> /stop`) }));
     expect(r.notice).toEqual({ agentId: A, text: "중지는 `/stop` 만 쓰세요" });
     expect(r.runs).toEqual([]);
   });
 
-  it("1:1 에이전트 DM 은 맨 앞 /이름", () => {
+  it("1:1 에이전트 DM 은 맨 앞 /이름", async () => {
     const dm = { ...channel(), kind: "dm" as const, dmOwnerId: USER, dmAgentId: A };
-    const r = decideRuns(
+    const r = await decideRuns(
       input({
         channel: dm,
         members: [member(A, { autoRespond: true })],
@@ -611,19 +620,19 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
       },
     ]);
     // 일반 채널의 맨 앞 /status 는 평범한 글(자동 응답)
-    const plain = decideRuns(
+    const plain = await decideRuns(
       input({ message: userMsg([], "/status"), members: [member(A, { autoRespond: true })] }),
     );
     expect(plain.runs[0]?.triggerKind).toBe("auto_respond");
   });
 
-  it("relay from command run is suppressed", () => {
+  it("relay from command run is suppressed", async () => {
     const source = { ...run(A, 0), triggerKind: "command" as const };
-    const r = decideRuns(input({ message: agentMsg(A, [B], `<@a:${B}> 봐 줘`), sourceRun: source }));
+    const r = await decideRuns(input({ message: agentMsg(A, [B], `<@a:${B}> 봐 줘`), sourceRun: source }));
     expect(r).toEqual({ runs: [], blocked: [] });
     // 대조 — 멘션 런의 답은 릴레이한다
     expect(
-      decideRuns(input({ message: agentMsg(A, [B], `<@a:${B}> 봐 줘`), sourceRun: run(A, 0) })).runs,
+      (await decideRuns(input({ message: agentMsg(A, [B], `<@a:${B}> 봐 줘`), sourceRun: run(A, 0) }))).runs,
     ).toHaveLength(1);
   });
 });
