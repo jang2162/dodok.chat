@@ -103,7 +103,7 @@ const STOP_SETTLE_MS = 50;
 // 토큰을 폐기하면 그 세션을 끊는다. 다시 붙으면 같은 토큰의 두 러너가 서로를 끝없이 밀어낸다(리뷰 I2)
 const SERVER_DISCONNECT = "io server disconnect";
 const SERVER_DISCONNECT_MESSAGE =
-  "서버가 이 러너 연결을 끊었습니다 — 같은 토큰으로 다른 러너가 붙었거나 토큰이 폐기됐습니다";
+  "서버가 이 러너의 연결을 해제했습니다. 같은 토큰으로 다른 러너가 연결되었거나 토큰이 폐기되었습니다";
 
 /**
  * 드라이버가 받을 백그라운드 훅 자리 — 드라이버는 연결보다 먼저 만들어지므로(main) 자리를 먼저 넘기고 연결이 bind 로 잇는다. 잇기 전의
@@ -692,7 +692,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         // hello 거절은 판본 불일치뿐이다(최종 리뷰 M3) — 다른 코드는 파싱에서 떨어져 아래 catch 가 백오프로 다시 붙는다
         if (!result.ok) {
           fatal(
-            `서버가 러너를 거절했습니다(${result.code}: ${result.message}) — 서버와 러너 판본을 맞추세요`,
+            `서버가 러너를 거절했습니다(${result.code}: ${result.message}). 서버와 러너의 버전을 맞추세요`,
           );
           return;
         }
@@ -747,7 +747,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     if (error.message === "UNAUTHORIZED") {
       fatal(
         "서버가 러너 토큰을 거절했습니다(UNAUTHORIZED) — 토큰이 틀렸거나 폐기됐습니다. " +
-          "새 토큰을 발급해 tokenFile 에 두고 다시 띄우세요",
+          "새 토큰을 발급해 tokenFile에 저장하고 다시 실행하세요",
       );
       return;
     }
@@ -771,7 +771,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       return;
     }
     // 전송 끊김(transport close·ping timeout 등 — 서버 재시작·네트워크·덮개 닫힘)은 다시 붙는다
-    logger.warn(`dodok-runner: 서버와 끊겼습니다(${reason}) — 도는 런을 멈췄습니다`);
+    logger.warn(`dodok-runner: 서버와 연결이 끊겨(${reason}) 실행 중인 작업을 중지했습니다`);
     scheduleReconnect(`disconnect ${reason}`);
   });
 
@@ -857,7 +857,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     );
     if ("busy" in submitted) {
       ack({ runId, admission: "dispatch" });
-      emit.error("CONFLICT", "같은 세션의 런이 이미 돌고 있습니다");
+      emit.error("CONFLICT", "같은 세션에서 이미 실행 중입니다");
       return;
     }
     ack({ runId, admission: "dispatch", ...submitted });
@@ -998,7 +998,11 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     const reply = typeof ack === "function" ? ack : () => {};
     const parsed = RunnerUpdate.safeParse(payload);
     if (!parsed.success)
-      return reply({ ok: false, reason: "invalid_version", message: "정확한 판(예: 0.9.0)만 받습니다" });
+      return reply({
+        ok: false,
+        reason: "invalid_version",
+        message: "정확한 버전(예: 0.9.0)만 사용할 수 있습니다",
+      });
     const selfUpdate = opts.selfUpdate;
     if (!selfUpdate)
       return reply({
@@ -1021,12 +1025,12 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         }),
       {
         ready:
-          `dodok-runner: ${version} 을 설치했습니다 — 새 판으로 다시 띄웁니다. ` +
-          "터미널에서 띄웠으면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
+          `dodok-runner: ${version}을 설치했습니다. 새 버전으로 다시 시작합니다. ` +
+          "터미널에서 실행했다면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
         refused: "dodok-runner: 원격 업데이트를 하지 않았습니다",
         failLog: "dodok-runner: 원격 업데이트 실패",
         failed: "원격 업데이트 중 오류가 났습니다",
-        reconnect: "dodok-runner: 새 판을 띄우지 못했습니다 — 지금 판으로 다시 붙습니다",
+        reconnect: "dodok-runner: 새 버전을 시작하지 못해 현재 버전으로 다시 연결합니다",
       },
     );
   });
@@ -1052,12 +1056,12 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       (beforeRestart) => selfRestart({ busy: () => scheduler.size() > 0, beforeRestart }),
       {
         ready:
-          "dodok-runner: 설정 파일을 검사했습니다 — 같은 인자로 다시 시작합니다. " +
-          "터미널에서 띄웠으면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
+          "dodok-runner: 설정 파일을 검사했습니다. 같은 인수로 다시 시작합니다. " +
+          "터미널에서 실행했다면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
         refused: "dodok-runner: 다시 시작하지 않았습니다",
         failLog: "dodok-runner: 다시 시작 실패",
         failed: "다시 시작 중 오류가 났습니다",
-        reconnect: "dodok-runner: 다시 띄우지 못했습니다 — 지금 프로세스로 다시 붙습니다",
+        reconnect: "dodok-runner: 다시 시작하지 못해 현재 프로세스로 다시 연결합니다",
       },
     );
   });

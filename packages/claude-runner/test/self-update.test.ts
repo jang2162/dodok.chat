@@ -186,7 +186,7 @@ describe("selfUpdate", () => {
     const { opts, calls } = harness({ env: { DODOK_RUNNER_SERVICE: "launchd" }, uid: 501 });
     const pending = selfUpdate(opts);
     const result = expect(pending).rejects.toThrow(
-      /60초 안에 이 러너를 끝내지 않았습니다 — 새 판\(0\.9\.0\)은 깔렸으니 다음 다시 시작 때 새 판으로 뜹니다.*dodok-runner service restart/,
+      /60초 안에 이 러너를 종료하지 않았습니다 — 새 버전\(0\.9\.0\)을 설치했습니다. 다음에 다시 시작할 때 적용됩니다.*dodok-runner service restart/,
     );
     await vi.advanceTimersByTimeAsync(SERVICE_RESTART_TIMEOUT_MS);
     await result;
@@ -205,7 +205,7 @@ describe("selfUpdate", () => {
     });
     // 시계를 돌리지 않는다 — 60초를 기다리면 이 await 가 풀리지 않는다
     await expect(selfUpdate(opts)).rejects.toThrow(
-      /restart dodok-runner\)에 실패했습니다\(exit 5\).*다음 다시 시작 때 새 판으로 뜹니다.*dodok-runner service restart/,
+      /restart dodok-runner\)에 실패했습니다\(exit 5\).*다음에 다시 시작할 때 적용됩니다.*dodok-runner service restart/,
     );
     expect(calls.order).toEqual(["npm install", "check", "beforeRestart", "restart"]);
     expect(calls.exit).toEqual([]);
@@ -297,9 +297,9 @@ describe("selfUpdate", () => {
     expect(result).toMatchObject({ ok: false, reason: "failed" });
     const message = result.ok === false ? (result.message ?? "") : "";
     expect(message).toContain(
-      "새 판(0.9.0) 검사에 실패했습니다 — dodok-runner: <경로>: 옛 agents 키는 받지 않습니다",
+      "새 버전(0.9.0) 검사에 실패했습니다 — dodok-runner: <경로>: 옛 agents 키는 받지 않습니다",
     );
-    expect(message).toContain("0.8.0 로 되돌렸습니다");
+    expect(message).toContain("0.8.0으로 되돌렸습니다");
     expect(message).not.toContain("/h/");
     expect(message.length).toBeLessThanOrEqual(400);
     // 되돌리기 npm 에도 비밀 env 는 가지 않는다
@@ -324,7 +324,7 @@ describe("selfUpdate", () => {
     const result = await selfUpdate(opts);
     expect(result).toMatchObject({ ok: false, reason: "failed" });
     expect(result.ok === false && result.message).toBe(
-      "새 판(0.9.0) 검사에 실패했습니다 · 0.8.0 로 되돌리지 못했습니다 — 그 머신에서 npm i -g @dodok/runner@0.8.0 을 돌려 보세요",
+      "새 버전(0.9.0) 검사에 실패했습니다 · 0.8.0으로 되돌리지 못했습니다. 그 컴퓨터에서 npm i -g @dodok/runner@0.8.0을 실행해 보세요",
     );
     expect(calls.spawn).toEqual([]);
   });

@@ -80,11 +80,11 @@ export const MessageSend = z
     invitedAgentIds: z.array(Id).max(MAX_INVITED_AGENTS).optional(),
   })
   .refine((v) => v.bodyMd.trim() !== "" || (v.attachments?.length ?? 0) > 0, {
-    message: "본문이나 첨부 중 하나는 있어야 한다",
+    message: "본문이나 첨부 중 하나는 있어야 합니다",
     path: ["bodyMd"],
   })
   .refine((v) => (v.conversationId === undefined) !== (v.newConversation === undefined), {
-    message: "conversationId 와 newConversation 가운데 정확히 하나가 있어야 한다",
+    message: "conversationId와 newConversation 중 하나만 있어야 합니다",
     path: ["conversationId"],
   })
   .refine((v) => v.agentSettings === undefined || v.newConversation !== undefined, {
@@ -95,7 +95,7 @@ export const MessageSend = z
     (v) =>
       v.agentSettings === undefined ||
       new Set(v.agentSettings.map((s) => s.agentId)).size === v.agentSettings.length,
-    { message: "agentSettings 의 agentId 가 겹친다", path: ["agentSettings"] },
+    { message: "agentSettings의 agentId가 중복되었습니다", path: ["agentSettings"] },
   )
   .refine((v) => v.invitedAgentIds === undefined || v.newConversation !== undefined, {
     message: "invitedAgentIds 는 newConversation 과 함께일 때만",
@@ -103,7 +103,7 @@ export const MessageSend = z
   })
   .refine(
     (v) => v.invitedAgentIds === undefined || new Set(v.invitedAgentIds).size === v.invitedAgentIds.length,
-    { message: "invitedAgentIds 가 겹친다", path: ["invitedAgentIds"] },
+    { message: "invitedAgentIds가 중복되었습니다", path: ["invitedAgentIds"] },
   );
 export type MessageSend = z.infer<typeof MessageSend>;
 

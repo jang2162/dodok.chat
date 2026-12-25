@@ -137,7 +137,7 @@ export function RunnerTokenList({
         title={`‘${target?.label ?? ""}’ 러너 토큰을 폐기할까요?`}
         description={
           target && connectedIds.has(target.id)
-            ? "연결된 러너가 바로 끊기고 그 러너의 에이전트가 중지됩니다."
+            ? "러너의 연결이 바로 해제되고 그 러너의 에이전트가 중지됩니다."
             : "되돌릴 수 없습니다."
         }
         confirmLabel="폐기"

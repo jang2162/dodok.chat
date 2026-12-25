@@ -310,7 +310,7 @@ describe("연결", () => {
         return {
           configPath: DEFAULT_PATH,
           steps: [
-            { name: "install", ok: true, output: "이미 설치돼 있습니다 — 0.18.0" },
+            { name: "install", ok: true, output: "이미 설치되어 있습니다: 0.18.0" },
             { name: "token", ok: true, output: "" },
             { name: "setup", ok: true, output: "" },
             {
@@ -375,7 +375,7 @@ describe("연결", () => {
       if (cmd === "machine_info") return MAC;
       if (cmd === "runner_check") return CHECK;
       if (cmd === "runner_connect")
-        throw { code: "failed", message: "설정 파일이 이미 있습니다 — 바꾸려면 replace 로 다시 부르세요" };
+        throw { code: "failed", message: "설정 파일이 이미 있습니다. 교체하려면 replace로 다시 호출하세요" };
       return null;
     });
     renderScreen();

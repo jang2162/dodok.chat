@@ -589,7 +589,7 @@ describe("startRunnerConnection", () => {
     await waitFor(() => fatal.length === 1);
     expect(fatal).toEqual([2]);
     expect(logs.join("\n")).toMatch(/PROTOCOL_MISMATCH/);
-    expect(logs.join("\n")).toMatch(/판본/);
+    expect(logs.join("\n")).toMatch(/버전/);
     await new Promise((r) => setTimeout(r, 80));
     expect(server.hellos).toHaveLength(1);
   });
@@ -629,7 +629,7 @@ describe("startRunnerConnection", () => {
     expect(fatal).toEqual([2]);
     const errors = logs.filter(([level]) => level === "error").map(([, m]) => m);
     expect(errors[0]).toMatch(/PROTOCOL_MISMATCH/);
-    expect(errors[0]).toMatch(/판본/);
+    expect(errors[0]).toMatch(/버전/);
     expect(server.hellos).toHaveLength(1);
   });
 
@@ -681,7 +681,7 @@ describe("startRunnerConnection", () => {
     expect(fatal).toEqual([2]);
     expect(fake.calls[0]!.interrupts).toBe(1);
     expect(logs.join("\n")).toContain(
-      "서버가 이 러너 연결을 끊었습니다 — 같은 토큰으로 다른 러너가 붙었거나 토큰이 폐기됐습니다",
+      "서버가 이 러너의 연결을 해제했습니다. 같은 토큰으로 다른 러너가 연결되었거나 토큰이 폐기되었습니다",
     );
     await new Promise((r) => setTimeout(r, 100));
     expect(server.hellos).toHaveLength(1);
@@ -1904,7 +1904,7 @@ describe("원격 업데이트 — runner.update(원격 업데이트 스펙 U1·U
     const { server, fake } = await setup({
       selfUpdate: async (r) => {
         seen.push(r.busy());
-        return { ok: false, reason: "busy", message: "런이 끝난 뒤 다시 시도하세요" };
+        return { ok: false, reason: "busy", message: "실행이 끝난 뒤 다시 시도하세요" };
       },
     });
     await waitFor(() => server.hellos.length === 1);
@@ -1964,7 +1964,7 @@ describe("원격 업데이트 — runner.update(원격 업데이트 스펙 U1·U
     await waitFor(() => server.sockets[0]!.disconnected);
     await new Promise((r) => setTimeout(r, 120));
     expect(server.hellos).toHaveLength(1);
-    expect(logs.join("\n")).toContain("새 판으로 다시 띄웁니다");
+    expect(logs.join("\n")).toContain("새 버전으로 다시 시작합니다");
   });
 
   // 리뷰 M1 — 연결을 닫은 뒤 다시 띄우기가 던지면 산 프로세스가 영영 붙지 않는다
@@ -1981,7 +1981,7 @@ describe("원격 업데이트 — runner.update(원격 업데이트 스펙 U1·U
     await waitFor(() => server.hellos.length === 1);
     expect(await askUpdate(server.sockets[0]!, "0.9.0")).toEqual({ ok: true });
     await waitFor(() => server.hellos.length === 2);
-    expect(logs.join("\n")).toContain("지금 판으로 다시 붙습니다");
+    expect(logs.join("\n")).toContain("현재 버전으로 다시 연결합니다");
     expect(await askUpdate(server.sockets.at(-1)!, "0.9.0")).toEqual({
       ok: false,
       reason: "busy",
@@ -2142,7 +2142,7 @@ describe("원격 다시 시작 — runner.restart(러너 다시 시작 스펙 4.
     await waitFor(() => server.hellos.length === 2);
     expect(server.hellos[1]!.bootId).toBeDefined();
     expect(server.hellos[1]!.bootId).toBe(server.hellos[0]!.bootId);
-    expect(logs.join("\n")).toContain("지금 프로세스로 다시 붙습니다");
+    expect(logs.join("\n")).toContain("현재 프로세스로 다시 연결합니다");
     expect(await askRestart(server.sockets.at(-1)!)).toEqual({ ok: false, reason: "busy", message: "둘째" });
   });
 

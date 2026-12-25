@@ -99,7 +99,7 @@ export const WORKTREE_CREATE_REASON: Record<string, string> = {
   outside_root: "러너의 허용 루트 밖입니다. 루트 안의 위치를 선택하세요.",
   root_missing: "러너에 이 루트가 없습니다. 러너의 실행 설정에서 루트를 확인하세요.",
   branch_in_use: "다른 워크트리에서 사용 중인 브랜치입니다. 다른 브랜치를 입력하세요.",
-  invalid_branch: "브랜치 이름이 올바르지 않습니다. 공백과 ~^:?*[는 쓸 수 없고 -로 시작할 수 없습니다.",
+  invalid_branch: "브랜치 이름이 올바르지 않습니다. 공백과 ~^:?*[는 사용할 수 없고 -로 시작할 수 없습니다.",
   git_failed: "git이 실패했습니다",
   runner_outdated: WORKTREE_LOCK.outdated,
   runner_offline: WORKTREE_LOCK.offline,

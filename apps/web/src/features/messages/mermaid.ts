@@ -30,7 +30,10 @@ export type MermaidRenderer = (source: string, dark: boolean, anyway?: boolean) 
  */
 const drawError = (error: unknown) => {
   const { name, message } = (error ?? {}) as Partial<Error>;
-  return new MermaidError(name === "TypeError" ? "load" : "draw", message ?? "그리지 못했다");
+  return new MermaidError(
+    name === "TypeError" ? "load" : "draw",
+    message ?? "다이어그램을 표시하지 못했습니다",
+  );
 };
 
 /** 제한 시간을 두고, 멈춤 표시를 적으며 그린다 */
@@ -39,7 +42,13 @@ async function drawWithin(frame: MermaidFrame, source: string, dark: boolean, ke
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLate = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new MermaidError(watch.frozen() ? "stuck" : "load", "그리는 데 너무 오래 걸린다")),
+      () =>
+        reject(
+          new MermaidError(
+            watch.frozen() ? "stuck" : "load",
+            "다이어그램을 표시하는 데 시간이 너무 오래 걸립니다",
+          ),
+        ),
       MERMAID_DRAW_MS,
     );
   });
@@ -101,7 +110,8 @@ export function createMermaidRenderer(open: () => Promise<MermaidFrame>): Mermai
     const queue = (): Promise<string> => {
       const turn = tail.then(() => {
         const state = stuckState(key, pardoned);
-        if (state === "stuck") throw new MermaidError("stuck", "지난번에 그리다 화면이 멈췄다");
+        if (state === "stuck")
+          throw new MermaidError("stuck", "이전에 이 다이어그램을 표시하다가 화면이 멈췄습니다");
         return state === "clear" ? draw(source, dark, key) : undefined;
       });
       tail = turn.catch(() => {});

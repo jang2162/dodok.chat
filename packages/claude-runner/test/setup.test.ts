@@ -194,7 +194,7 @@ describe("runSetupWizard", () => {
   it("권한 상한 선택지 — auto·bypassPermissions 는 끝에, 기본(빈 입력)은 여전히 default", async () => {
     const w = wizard(["https://chat.example.com", TOKEN, "y", "", "", "", "", ""]);
     expect((await w.run).status).toBe("saved");
-    const start = w.printed.indexOf("권한 상한:");
+    const start = w.printed.indexOf("최대 권한:");
     expect(w.printed.slice(start + 1, start + 6)).toEqual([
       "  1) default — 편집·명령마다 승인",
       "  2) acceptEdits — 편집은 바로, 명령은 승인",
@@ -214,11 +214,11 @@ describe("runSetupWizard", () => {
   ] as const)("%s 를 고르면 경고를 보이고 y 확인을 받는다 — 아니면 다시 묻는다", async (answer, mode) => {
     const w = wizard(["https://chat.example.com", TOKEN, "y", "", "", "", answer, "", answer, "y", ""]);
     expect((await w.run).status).toBe("saved");
-    const warning = "승인 카드 없이 실행됩니다 — 이 상한을 연 사람이 책임집니다";
+    const warning = "승인 카드 없이 실행됩니다. 이 권한을 허용한 사람에게 책임이 있습니다";
     expect(w.printed.filter((line) => line === warning)).toHaveLength(2);
     const questions = w.asked.map((a) => a.question);
     expect(questions.filter((q) => q === "선택 [1]: ")).toHaveLength(2);
-    expect(questions.filter((q) => q === "이 상한으로 할까요? (y/N) ")).toHaveLength(2);
+    expect(questions.filter((q) => q === "이 권한으로 설정할까요? (y/N) ")).toHaveLength(2);
     expect(JSON.parse(readFileSync(configPath, "utf8")).ceiling.programs.claude.maxPermissionMode).toBe(mode);
   });
 
@@ -343,7 +343,7 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
       "선택 [3]: ",
       "저장하고 시작할까요? (Y/n) ",
     ]);
-    expect(s.printed).toContain("루트 gone (~/gone): 디렉터리가 없어 뺍니다.");
+    expect(s.printed).toContain("루트 gone (~/gone): 디렉터리가 없어 제거합니다.");
     expect(s.printed).toContain("로그인: 전용 로그인(~/.claude-alt)");
     expect(seen).toEqual([{ executable: "/opt/claude", configDir: join(home, ".claude-alt") }]);
     // 옛 모양 파일은 새 모양으로 — 머신 값은 그대로, 옛 값 전체(보안 칸 기본값 포함)는 ceiling 에
@@ -426,7 +426,7 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
       confirmOverwrite: true,
     });
     expect((await w.run).status).toBe("saved");
-    expect(w.printed).toContain("지금 설정을 읽지 못해 처음부터 묻습니다.");
+    expect(w.printed).toContain("현재 설정을 읽지 못해 처음부터 묻습니다.");
     expect(w.asked[1]!.question).toBe("서버 주소: ");
   });
 });
@@ -488,7 +488,7 @@ describe("runTokenCommand", () => {
     const env = run([TOKEN]);
     expect(await env.result).toEqual({
       status: "error",
-      message: "이 설정은 tokenFile 을 쓰지 않습니다 — 토큰을 둔 env DODOK_RUNNER_TOKEN 을 바꾸세요",
+      message: "이 설정은 tokenFile을 사용하지 않습니다. 토큰을 둔 env DODOK_RUNNER_TOKEN을 변경하세요",
     });
     expect(env.asked).toEqual([]);
     expect(existsSync(join(home, ".dodok-runner", "token"))).toBe(false);
@@ -705,7 +705,7 @@ describe("runNonInteractiveSetup", () => {
     const before = `${JSON.stringify({ serverUrl: "https://old.example", tokenFile: "~/.dodok-runner/token" })}\n`;
     writeFileSync(configPath, before, { mode: 0o600 });
     expect(run()).toEqual({ status: "error", message: NON_INTERACTIVE_EXISTS_MESSAGE });
-    expect(NON_INTERACTIVE_EXISTS_MESSAGE).toBe("설정 파일이 이미 있습니다 — 바꾸려면 --replace");
+    expect(NON_INTERACTIVE_EXISTS_MESSAGE).toBe("설정 파일이 이미 있습니다. 교체하려면 --replace");
     expect(readFileSync(configPath, "utf8")).toBe(before);
 
     // --replace 면 바꾸고 옛 파일은 .bak — 묻지 않는 머신 값(보안 천장 등)은 그대로 둔다
@@ -755,7 +755,7 @@ describe("runNonInteractiveSetup", () => {
     writeFileSync(configPath, "{ broken", { mode: 0o600 });
     expect(run({ replace: true })).toEqual({ status: "saved" });
     expect(warned).toEqual([
-      `dodok-runner: 지금 설정을 읽지 못해 새로 썼습니다 — 옛 파일은 ${configPath}.bak`,
+      `dodok-runner: 현재 설정을 읽지 못해 새로 저장했습니다. 이전 파일은 ${configPath}.bak`,
     ]);
     expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
       serverUrl: SERVER,

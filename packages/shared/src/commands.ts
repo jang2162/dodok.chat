@@ -59,7 +59,7 @@ const USE_CHIPS: CommandVerdict = {
 const NESTED: CommandVerdict = {
   ok: false,
   reason: "blocked",
-  message: "명령 인자에 다른 `/` 명령을 넣을 수 없습니다",
+  message: "명령 인수에 다른 `/` 명령을 넣을 수 없습니다",
 };
 
 /**

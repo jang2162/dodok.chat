@@ -132,7 +132,7 @@ describe("loadRunnerConfig", () => {
         agents: [{ id: "coder", name: "코더", workdir: "~/src/my-repo", model: "sonnet" }],
       }),
     );
-    expect(e.message).toBe("에이전트는 이제 앱에서 만듭니다 — 설정에서 agents 를 지우고 roots 를 적으세요");
+    expect(e.message).toBe("에이전트는 이제 앱에서 만듭니다. 설정에서 agents를 삭제하고 roots를 입력하세요");
     expect(LEGACY_AGENTS_MESSAGE).toBe(e.message);
   });
 

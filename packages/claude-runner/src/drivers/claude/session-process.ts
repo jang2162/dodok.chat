@@ -22,7 +22,7 @@ import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
 export const SELF_TURN_WAIT_MS = 10_000;
 
 /** 프로세스가 끝나 끝 알림을 받지 못한 서브에이전트의 SUBAGENT_ERROR */
-const PROCESS_EXITED = { message: "세션이 끝나 서브에이전트가 멈췄습니다", code: "process_exited" };
+const PROCESS_EXITED = { message: "세션이 끝나 서브에이전트가 중지되었습니다", code: "process_exited" };
 
 // 훅 계약은 프로그램 공통(driver.ts) — 연결이 채운다
 export type { BackgroundHooks, FollowupRun } from "../../driver";

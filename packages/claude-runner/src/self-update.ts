@@ -15,9 +15,9 @@ import { launchedNodePath, SERVICE_ENV, SERVICE_NAME_ENV, serviceRestartCommand 
 
 export const RUNNER_PACKAGE = "@dodok/runner";
 export const DISABLED_MESSAGE = "이 머신의 러너 설정에서 원격 업데이트를 껐습니다(remoteUpdate: false)";
-export const BUSY_MESSAGE = "런이 끝난 뒤 다시 시도하세요";
+export const BUSY_MESSAGE = "실행이 끝난 뒤 다시 시도하세요";
 export const UNSUPPORTED_MESSAGE = "이 설치 방식은 원격 업데이트를 지원하지 않습니다";
-export const INVALID_VERSION_MESSAGE = "정확한 판(예: 0.9.0)만 받습니다";
+export const INVALID_VERSION_MESSAGE = "정확한 버전(예: 0.9.0)만 사용할 수 있습니다";
 /** 새 판 검사(설정만 읽고 끝나는 모드)의 상한 */
 export const CHECK_TIMEOUT_MS = 20_000;
 /** 새 판 검사의 인자 — main.ts 가 이 플래그면 설정만 읽고 0/1 로 끝난다 */
@@ -221,7 +221,7 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<RunnerUpdateR
     return {
       ok: false,
       reason: "invalid_version",
-      message: `지금 판(${opts.currentVersion})보다 높은 판만 설치합니다`,
+      message: `현재 버전(${opts.currentVersion})보다 높은 버전만 설치합니다`,
     };
   if (opts.busy()) return { ok: false, reason: "busy", message: BUSY_MESSAGE };
 
@@ -250,7 +250,7 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<RunnerUpdateR
       return {
         ok: false,
         reason: "failed",
-        message: `npm 설치에 실패했습니다${code ? `(${code})` : ""} — 그 머신에서 npm i -g ${RUNNER_PACKAGE}@${opts.version} 을 돌려 보세요`,
+        message: `npm 설치에 실패했습니다${code ? `(${code})` : ""}. 그 컴퓨터에서 npm i -g ${RUNNER_PACKAGE}@${opts.version}을 실행해 보세요`,
       };
     }
   }
@@ -279,15 +279,19 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<RunnerUpdateR
     }
     const snippet = maskedSnippet(output);
     const message =
-      `새 판(${opts.version}) 검사에 실패했습니다${snippet ? ` — ${snippet}` : ""}` +
+      `새 버전(${opts.version}) 검사에 실패했습니다${snippet ? ` — ${snippet}` : ""}` +
       (reverted
-        ? ` · ${opts.currentVersion} 로 되돌렸습니다`
-        : ` · ${opts.currentVersion} 로 되돌리지 못했습니다 — 그 머신에서 npm i -g ${RUNNER_PACKAGE}@${opts.currentVersion} 을 돌려 보세요`);
+        ? ` · ${opts.currentVersion}으로 되돌렸습니다`
+        : ` · ${opts.currentVersion}으로 되돌리지 못했습니다. 그 컴퓨터에서 npm i -g ${RUNNER_PACKAGE}@${opts.currentVersion}을 실행해 보세요`);
     // ack 의 message 상한(400자)
     return { ok: false, reason: "failed", message: message.slice(0, 400) };
   }
 
-  return relaunch(opts, entryArgs, `새 판(${opts.version})은 깔렸으니 다음 다시 시작 때 새 판으로 뜹니다`);
+  return relaunch(
+    opts,
+    entryArgs,
+    `새 버전(${opts.version})을 설치했습니다. 다음에 다시 시작할 때 적용됩니다`,
+  );
 }
 
 /** 다시 띄우기에 쓰는 것 — 업데이트(selfUpdate)와 다시 시작(selfRestart)이 함께 쓴다 */
@@ -326,7 +330,7 @@ export async function selfRestart(opts: RelaunchOptions): Promise<RunnerUpdateRe
       message: `설정 파일 검사에 실패했습니다${snippet ? ` — ${snippet}` : ""}`.slice(0, 400),
     };
   }
-  return relaunch(opts, entryArgs, "설정은 다음 다시 시작 때 반영됩니다");
+  return relaunch(opts, entryArgs, "설정은 다음에 다시 시작할 때 적용됩니다");
 }
 
 /**
@@ -380,9 +384,9 @@ async function restartByService(
   clearTimeout(timer);
   const why =
     outcome === "timeout"
-      ? `서비스 다시 시작(${shown})이 ${SERVICE_RESTART_TIMEOUT_MS / 1000}초 안에 이 러너를 끝내지 않았습니다`
+      ? `서비스 다시 시작(${shown})이 ${SERVICE_RESTART_TIMEOUT_MS / 1000}초 안에 이 러너를 종료하지 않았습니다`
       : `서비스 다시 시작(${shown})에 실패했습니다(${outcome instanceof Error ? outcome.message : String(outcome)})`;
   throw new Error(
-    `${why} — ${afterwards}. ` + "지금 바꾸려면 그 머신에서 dodok-runner service restart 를 돌려 보세요",
+    `${why} — ${afterwards}. ` + "지금 적용하려면 그 컴퓨터에서 dodok-runner service restart를 실행하세요",
   );
 }

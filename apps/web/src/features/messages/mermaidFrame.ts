@@ -40,7 +40,7 @@ export async function openMermaidFrame(): Promise<MermaidFrame> {
   const draw = frame.contentWindow?.dodokMermaidDraw;
   if (!draw) {
     remove();
-    throw new Error("Mermaid 를 불러오지 못했다");
+    throw new Error("Mermaid를 불러오지 못했습니다");
   }
   const broken = new Promise<never>((_, reject) => {
     frame.addEventListener("load", () => reject(new Error("그리는 틀이 바뀌었다")), { once: true });

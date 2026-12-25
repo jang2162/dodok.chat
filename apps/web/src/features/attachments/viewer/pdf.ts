@@ -71,7 +71,7 @@ export async function openPdf(data: ArrayBuffer, signal: AbortSignal): Promise<P
       task.promise.then(resolve, (error: unknown) =>
         reject(error instanceof pdfjs.PasswordException ? new PdfLocked() : new PdfBroken(String(error))),
       );
-      port.addEventListener("error", () => reject(new Error("PDF 워커를 불러오지 못했다")), listening);
+      port.addEventListener("error", () => reject(new Error("PDF 워커를 불러오지 못했습니다")), listening);
       signal.addEventListener("abort", () => reject(aborted()), listening);
     });
     return { pageCount: doc.numPages, page: async (n) => toPage(await doc.getPage(n)), close };

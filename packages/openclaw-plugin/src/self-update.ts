@@ -43,9 +43,9 @@ export const UPDATE_DIR_NAME = "dodok-update";
 export const DISABLED_MESSAGE =
   "이 Gateway 의 dodok 채널 설정에서 원격 업데이트를 껐습니다(channels.dodok.remoteUpdate: false)";
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
-export const LAUNCH_FAILED_MESSAGE = "업데이트 스크립트를 띄우지 못했습니다 — Gateway 는 그대로입니다";
+export const LAUNCH_FAILED_MESSAGE = "업데이트 스크립트를 시작하지 못했습니다. Gateway 는 그대로입니다";
 export const NOT_SERVICE_MESSAGE =
-  "이 Gateway 는 서비스(systemd·launchd)로 깔려 있지 않아 원격 업데이트를 할 수 없습니다 — 설치 한 줄을 그 호스트에서 돌리세요";
+  "이 Gateway 는 서비스(systemd·launchd)로 설치되어 있지 않아 원격 업데이트를 할 수 없습니다. 그 호스트에서 설치 명령을 실행하세요";
 /** 앞 업데이트의 잠금 파일이 이보다 오래됐으면 죽은 것으로 본다 — 서버 상한(5분)보다 길게 */
 export const LOCK_STALE_MS = 10 * 60_000;
 /**
@@ -285,7 +285,7 @@ export type Fetcher = (
   body?: ReadableStream<Uint8Array> | null;
 }>;
 
-export const NPM_UNREACHABLE_MESSAGE = "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요";
+export const NPM_UNREACHABLE_MESSAGE = "npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요";
 export const NPM_INTEGRITY_MESSAGE =
   "받은 파일이 서버가 알려 준 무결성과 다릅니다 — 설치하지 않았습니다(Gateway 는 그대로)";
 export const NPM_TARBALL_HOST_MESSAGE = "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다";
@@ -296,7 +296,7 @@ const NPM_TGZ_NAME = "dodok-openclaw-plugin.tgz";
  */
 export const NPM_TGZ_MAX_BYTES = 16 * 1024 * 1024;
 export const npmTooLargeMessage = (maxBytes: number) =>
-  `npm 에서 받은 파일이 상한(${Math.round(maxBytes / 1024)} KiB)을 넘습니다 — 설치하지 않았습니다(Gateway 는 그대로)`;
+  `npm에서 받은 파일이 최대 크기(${Math.round(maxBytes / 1024)} KiB)을 넘습니다 — 설치하지 않았습니다(Gateway 는 그대로)`;
 
 class TooLargeError extends Error {}
 
@@ -353,7 +353,7 @@ export async function fetchNpmPluginTgz(input: {
       dist?: { tarball?: unknown };
     };
     if (parsed.version !== input.version)
-      return { ok: false, message: `${NPM_UNREACHABLE_MESSAGE}(메타의 판이 다름)` };
+      return { ok: false, message: `${NPM_UNREACHABLE_MESSAGE}(메타의 버전이 다름)` };
     tarball = parsed.dist?.tarball;
     if (!isRegistryTarball(tarball)) return { ok: false, message: NPM_TARBALL_HOST_MESSAGE };
     const response = await get(tarball, { headers: {}, signal, redirect: "error" });
@@ -511,9 +511,13 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
       !RemoteUpdateVersion.safeParse(opts.npm.version).success ||
       !NpmIntegrity.safeParse(opts.npm.integrity).success
     )
-      return { ok: false, reason: "invalid_version", message: "npm 판·무결성 꼴이 아닙니다" };
+      return {
+        ok: false,
+        reason: "invalid_version",
+        message: "npm 버전이나 무결성 값의 형식이 올바르지 않습니다",
+      };
   } else if (!Sha256Hex.safeParse(opts.sha256).success)
-    return { ok: false, reason: "invalid_version", message: "sha256 꼴이 아닙니다" };
+    return { ok: false, reason: "invalid_version", message: "sha256 형식이 올바르지 않습니다" };
   const now = (opts.now ?? Date.now)();
   const exists = opts.exists ?? existsSync;
   const paths = updatePaths(opts.stateDir);
@@ -532,7 +536,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST")
       return { ok: false, reason: "busy", message: ALREADY_UPDATING_MESSAGE };
-    return { ok: false, reason: "failed", message: "업데이트 자리(상태 디렉터리)를 만들지 못했습니다" };
+    return { ok: false, reason: "failed", message: "업데이트 위치(상태 디렉터리)를 만들지 못했습니다" };
   }
   let tmpDir: string | undefined;
   try {

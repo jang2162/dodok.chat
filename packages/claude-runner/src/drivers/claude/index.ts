@@ -256,7 +256,7 @@ export function createClaudeDriver(opts: ClaudeDriverOptions): ProgramDriver {
       const version =
         chosen.cli === "installed" ? await readVersion(chosen.path, env) : opts.claudeCodeVersion;
       chosenVersion = version;
-      const choice = `${chosen.cli === "installed" ? "설치본" : "내장"} ${version ?? "(판 모름)"}`;
+      const choice = `${chosen.cli === "installed" ? "설치본" : "내장"} ${version ?? "(버전 알 수 없음)"}`;
       if (choice !== lastChoice) opts.logger?.info(`dodok-runner: Claude Code ${choice}`);
       lastChoice = choice;
       const list = await listModels(chosen, ceiling.configDir, env);

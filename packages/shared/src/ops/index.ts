@@ -65,7 +65,7 @@ export type OpsSettings = z.infer<typeof OpsSettings>;
 export const OpsSettingsPatch = z
   .object({ dailyRunLimit: DailyRunLimit.optional(), timeZone: TimeZoneName.optional() })
   .refine((patch) => patch.dailyRunLimit !== undefined || patch.timeZone !== undefined, {
-    message: "dailyRunLimit 이나 timeZone 가운데 하나는 있어야 한다",
+    message: "dailyRunLimit이나 timeZone 중 하나는 있어야 합니다",
   });
 export type OpsSettingsPatch = z.infer<typeof OpsSettingsPatch>;
 

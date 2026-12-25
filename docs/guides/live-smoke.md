@@ -887,7 +887,7 @@ CLI 작업 디렉터리(`cwd`)는 홈 밖에 둔다 — `HOME`·`CLAUDE_CONFIG_D
 }
 ```
 
-옛 꼴(작업 디렉터리를 러너 설정의 `agents` 에 적던 판)은 러너가 `dodok-runner: 에이전트는 이제 앱에서 만듭니다 — 설정에서 agents 를 지우고 roots 를 적으세요` 로 거절하고 exit 1 이다(서버에 붙지 않는다).
+옛 꼴(작업 디렉터리를 러너 설정의 `agents` 에 적던 판)은 러너가 `dodok-runner: 에이전트는 이제 앱에서 만듭니다. 설정에서 agents를 삭제하고 roots를 입력하세요` 로 거절하고 exit 1 이다(서버에 붙지 않는다).
 
 **CLI 감싸개.** 러너의 env 허용 목록(`packages/claude-runner/src/drivers/claude/run.ts` 의 `ENV_ALLOWLIST`)은 `ANTHROPIC_*` 를 CLI 로 넘기지 않는다(ADR 0007 「함정」 — 러너 env 가 CLI 로 새지 않게). 그래서 가짜 API 주소는 러너가 아니라 **CLI 를 감싼 셸 조각**에 얹고, 러너 설정의 `programs.claude.executable` 로 그 감싸개를 가리킨다 — 러너는 그 파일을 `pathToClaudeCodeExecutable` 로 띄우고, 붙을 때 `--version` 도 그 파일로 부른다(감싸개가 그대로 넘긴다). **감싸개 없이는 이 설정의 CLI 가 로컬 주소로 가지 않는다** — `executable` 을 빼면 러너가 `PATH` 의 실제 `claude` 를 고르므로 스크래치 `PATH` 에 `claude` 를 두지 않는다(위 `env -i` 의 `PATH`). 기록 줄의 `cwd` 가 CLI 가 뜬 디렉터리다(합격 기준 1). `REAL` 은 이 머신에 설치된 `claude` 의 실제 파일이다(`command -v claude` — 네이티브 설치면 `~/.local/bin/claude`).
 
