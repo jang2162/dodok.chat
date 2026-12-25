@@ -4,13 +4,14 @@ import { eq } from "drizzle-orm";
 import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createAdapterRegistry } from "../src/adapters/registry";
+import { createAdapterRegistry, scopeRegistry } from "../src/adapters/registry";
 import type { Db } from "../src/db/client";
 import { messages, opsEvents, runs } from "../src/db/schema.sqlite";
 import { buildOpsStatus, type OpsStatusContext } from "../src/modules/ops/status";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { sendUserMessage } from "../src/modules/messages/service";
 import { insertRun, listOpenRuns, updateRun } from "../src/modules/runs/store";
+import { createOrgs } from "../src/orgs";
 import { ServerBus } from "../src/realtime/bus";
 import { createServices, type Services } from "../src/wiring";
 import { newTestDb } from "./helpers/db";
@@ -117,6 +118,24 @@ describe("한 서버의 두 조직", () => {
     expect((await listOpenRuns(db, { workspaceId: b.workspaceId })).map((r) => r.id)).toEqual([theirs.id]);
     expect(a.states.map((s) => s.id)).toEqual([mine.id]);
     expect(b.states).toEqual([]);
+  });
+
+  it("함께 쓰는 어댑터의 이벤트는 그 연결을 가진 조직만 받는다 — 연결 없는 것은 모두 받는다", () => {
+    const adapter = new FakeAdapter();
+    const shared = createAdapterRegistry([adapter]);
+    const seen: string[] = [];
+    scopeRegistry(shared, (id) => id === "conn-a").onEvent((e) => seen.push(`a:${e.kind}`));
+    scopeRegistry(shared, (id) => id === "conn-b").onEvent((e) => seen.push(`b:${e.kind}`));
+    const runId = uuid();
+    adapter.emit({ kind: "run_signal", runId, connectionId: "conn-a", signal: { kind: "gateway_started" } });
+    adapter.emit({ kind: "setup" });
+    expect(seen).toEqual(["a:run_signal", "a:setup", "b:setup"]);
+  });
+
+  it("없는 조직의 묶음을 찾으면 던진다 — 기본 조직의 것을 대신 주지 않는다", () => {
+    const orgs = createOrgs(a.workspaceId);
+    expect(() => orgs.get(b.workspaceId)).toThrow(/no such org/);
+    expect(() => orgs.default).toThrow(/no such org/);
   });
 
   it("한 조직에 온 글은 다른 조직에 글도 런도 만들지 않는다", async () => {

@@ -39,3 +39,21 @@ export function createAdapterRegistry(adapters: AgentAdapter[]): AdapterRegistry
     },
   };
 }
+
+/**
+ * 한 조직이 보는 레지스트리 — 연결 id 가 실린 이벤트는 그 조직의 연결에서 온 것만 넘긴다. 연결 id 가 없는 것(상태·설정)은 모두 받는다.
+ * 어댑터는 서버에 하나라 조직들이 함께 듣는다
+ */
+export function scopeRegistry(
+  registry: AdapterRegistry,
+  owns: (connectionId: string) => boolean,
+): AdapterRegistry {
+  return {
+    ...registry,
+    onEvent: (handler) =>
+      registry.onEvent((e, from) => {
+        const connectionId = "connectionId" in e ? e.connectionId : undefined;
+        if (connectionId == null || owns(connectionId)) handler(e, from);
+      }),
+  };
+}
