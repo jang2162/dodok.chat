@@ -121,8 +121,19 @@ pub fn nav_decision(url: &Url, server: Option<&str>) -> Nav {
     }
 }
 
-/// The server's attachment files. A same-origin new window on them is a download, not a page.
-const ATTACHMENTS_PATH: &str = "/api/v1/attachments/";
+/// Whether `path` is one of the server's attachment files. A same-origin new window on them is
+/// a download, not a page. Two addresses: the web still links the first one (0.1.0 knows no
+/// other) and moves to the second, `/api/v1/orgs/{org}/attachments/…`, in server 1.0.0.
+fn is_attachment(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/api/v1/") else {
+        return false;
+    };
+    let resource = match rest.strip_prefix("orgs/") {
+        Some(org) => org.split_once('/').map_or("", |(_slug, resource)| resource),
+        None => rest,
+    };
+    resource.starts_with("attachments/")
+}
 
 /// What the main window does with a link that asks for a new window (`target=_blank`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,7 +153,7 @@ pub fn new_window_decision(url: &Url, server: Option<&str>) -> NewWindow {
     if let Some(server) = server {
         if server::same_origin(url, server) {
             // A blob page would replace the web app; download it instead.
-            if url.scheme() == "blob" || url.path().starts_with(ATTACHMENTS_PATH) {
+            if url.scheme() == "blob" || is_attachment(url.path()) {
                 return NewWindow::Download;
             }
             return NewWindow::Navigate;
@@ -529,6 +540,14 @@ mod tests {
         assert_eq!(
             decide("https://dodok.example.com/api/v1/attachments/a1/content"),
             NewWindow::Download
+        );
+        assert_eq!(
+            decide("https://dodok.example.com/api/v1/orgs/default/attachments/a1?download=1"),
+            NewWindow::Download
+        );
+        assert_eq!(
+            decide("https://dodok.example.com/api/v1/orgs/attachments/a1"),
+            NewWindow::Navigate
         );
         assert_eq!(
             decide("blob:https://dodok.example.com/5b1e"),
