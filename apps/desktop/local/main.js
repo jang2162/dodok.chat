@@ -80,6 +80,7 @@ function fillSettings(view) {
   $("shortcut-keys").dataset.default = view.defaultShortcut;
   $("autostart-on").checked = view.autostart;
   $("update-check-on").checked = view.updateCheck;
+  $("update-channel").value = view.updateChannel;
 }
 
 async function showSettings() {
@@ -104,6 +105,7 @@ async function saveSettings() {
       shortcut: $("shortcut-on").checked ? $("shortcut-keys").value : null,
       autostart: $("autostart-on").checked,
       updateCheck: $("update-check-on").checked,
+      updateChannel: $("update-channel").value,
     });
     fillSettings(view);
     $("settings-ok").textContent = "저장했어요.";

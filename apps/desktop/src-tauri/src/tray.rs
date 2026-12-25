@@ -19,6 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Error as UpdateError, Update, UpdaterExt};
 
+use crate::channel::{self, Channel, Found, ListError};
 use crate::commands::types::ServiceState;
 use crate::{shortcut, window};
 
@@ -319,10 +320,13 @@ impl UpdateBusy {
     }
 }
 
+/// An update and its package.
+type Package = (Update, Vec<u8>);
+
 /// A downloaded update (its signature checked) the person put off: the next click on the menu
 /// item asks about the install right away instead of downloading again.
 #[derive(Default)]
-pub struct Downloaded(Mutex<Option<(Update, Vec<u8>)>>);
+pub struct Downloaded(Mutex<Option<Found<Package>>>);
 
 /// `endpoint` only in the tests; the app asks the address in `tauri.conf.json`.
 async fn find_update_at<R: Runtime>(
@@ -344,8 +348,52 @@ async fn find_update_at<R: Runtime>(
     builder.build()?.check().await
 }
 
-async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, UpdateError> {
-    find_update_at(app, None, UPDATE_STALL_TIMEOUT).await
+/// Why a check ended without an answer.
+#[derive(Debug)]
+enum CheckError {
+    /// The preview channel's release list.
+    List(ListError),
+    Update(UpdateError),
+}
+
+impl CheckError {
+    fn hint(&self) -> &'static str {
+        match self {
+            CheckError::List(ListError::Unreachable(_)) => NETWORK_HINT,
+            CheckError::List(ListError::Refused(_)) => LATER_HINT,
+            CheckError::Update(e) => update_failure_hint(e),
+        }
+    }
+
+    fn for_log(&self) -> String {
+        match self {
+            CheckError::List(ListError::Unreachable(e) | ListError::Refused(e)) => e.clone(),
+            CheckError::Update(e) => update_error_for_log(e),
+        }
+    }
+}
+
+/// The channel is read here, right before the check. A preview page without a desktop release
+/// falls back to the stable address.
+async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Found<Update>>, CheckError> {
+    let channel = current_channel(app);
+    let endpoint = match channel {
+        Channel::Stable => None,
+        Channel::Preview => tauri::async_runtime::spawn_blocking(|| {
+            channel::preview_manifest(channel::RELEASES_API, UPDATE_CHECK_TIMEOUT)
+        })
+        .await
+        .map_err(|e| CheckError::List(ListError::Refused(e.to_string())))?
+        .map_err(CheckError::List)?,
+    };
+    let update = find_update_at(app, endpoint, UPDATE_STALL_TIMEOUT)
+        .await
+        .map_err(CheckError::Update)?;
+    Ok(update.map(|item| Found { channel, item }))
+}
+
+fn current_channel<R: Runtime>(app: &AppHandle<R>) -> Channel {
+    shortcut::load(app).update_channel
 }
 
 /// What the person can do about a failed check, download or install. The error's own words go to
@@ -380,12 +428,13 @@ pub fn update_failure_hint(error: &UpdateError) -> &'static str {
             "앱 파일을 되돌리지 못했습니다. 릴리스 페이지(github.com/jang2162/dodok.chat/releases)에서 받아 다시 설치하세요."
         }
         UpdateError::AuthenticationFailed => "관리자 확인이 취소됐습니다. 다시 시도하세요.",
-        UpdateError::Reqwest(_) | UpdateError::Network(_) => {
-            "네트워크를 확인하고 다시 시도하세요."
-        }
-        _ => "잠시 뒤 다시 시도하세요.",
+        UpdateError::Reqwest(_) | UpdateError::Network(_) => NETWORK_HINT,
+        _ => LATER_HINT,
     }
 }
+
+const NETWORK_HINT: &str = "네트워크를 확인하고 다시 시도하세요.";
+const LATER_HINT: &str = "잠시 뒤 다시 시도하세요.";
 
 const MOVE_APP_HINT: &str = "앱을 「응용 프로그램」 폴더로 옮겨 다시 연 뒤 시도하세요.";
 
@@ -399,11 +448,8 @@ fn update_error_for_log(error: &UpdateError) -> String {
     }
 }
 
-fn log_update_error(step: &str, error: &UpdateError) {
-    eprintln!(
-        "dodok: update {step} failed: {}",
-        update_error_for_log(error)
-    );
+fn log_update_error(step: &str, error: &CheckError) {
+    eprintln!("dodok: update {step} failed: {}", error.for_log());
 }
 
 fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
@@ -421,19 +467,64 @@ pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(UPDATE_STARTUP_DELAY);
-        if !shortcut::load(&app).update_check {
-            return;
+        if shortcut::load(&app).update_check && app.state::<UpdateBusy>().begin() {
+            tauri::async_runtime::block_on(check_quietly(&app));
         }
-        if !app.state::<UpdateBusy>().begin() {
-            return;
-        }
-        match tauri::async_runtime::block_on(find_update(&app)) {
-            Ok(Some(update)) => set_update_text(&app, update_label(Some(&update.version))),
-            Ok(None) => {}
-            Err(e) => log_update_error("check", &e),
-        }
-        app.state::<UpdateBusy>().end();
     });
+}
+
+/// Checks and only renames the menu item. The caller took `UpdateBusy`; it is given back here. A
+/// channel picked during the check starts it over.
+async fn check_quietly<R: Runtime>(app: &AppHandle<R>) {
+    loop {
+        let channel = current_channel(app);
+        let found = match find_update(app).await {
+            Ok(found) => found.map(|found| found.item.version),
+            Err(e) => {
+                log_update_error("check", &e);
+                None
+            }
+        };
+        set_update_text(app, update_label(found.as_deref()));
+        app.state::<UpdateBusy>().end();
+        if channel == current_channel(app) || !app.state::<UpdateBusy>().begin() {
+            return;
+        }
+    }
+}
+
+/// The person picked another channel: what was downloaded on the old one is dropped, and the new
+/// one is checked quietly. A check or a download still running notices by itself (`still_wanted`).
+pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
+    *app.state::<Downloaded>().0.lock().unwrap() = None;
+    if !app.state::<UpdateBusy>().begin() {
+        return;
+    }
+    set_update_text(app, update_label(None));
+    recheck(app);
+}
+
+/// The caller holds `UpdateBusy`.
+fn recheck<R: Runtime>(app: &AppHandle<R>) {
+    if !update_allowed() {
+        app.state::<UpdateBusy>().end();
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { check_quietly(&app).await });
+}
+
+/// `None` when the person picked another channel since: that one is checked instead.
+fn still_wanted<R: Runtime, T>(app: &AppHandle<R>, found: Found<T>) -> Option<Found<T>> {
+    let channel = current_channel(app);
+    match found.on(channel) {
+        Some(item) => Some(Found { channel, item }),
+        None => {
+            set_update_text(app, update_label(None));
+            recheck(app);
+            None
+        }
+    }
 }
 
 fn tell<R: Runtime>(app: &AppHandle<R>, kind: MessageDialogKind, message: String) {
@@ -475,13 +566,14 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
     }
     let app = app.clone();
     let downloaded = app.state::<Downloaded>().0.lock().unwrap().take();
-    if let Some((update, bytes)) = downloaded {
-        ask_install(app, update, bytes);
+    if let Some(found) = downloaded {
+        ask_install(app, found);
         return;
     }
     tauri::async_runtime::spawn(async move {
         match find_update(&app).await {
-            Ok(Some(update)) => {
+            Ok(Some(found)) => {
+                let update = &found.item;
                 set_update_text(&app, update_label(Some(&update.version)));
                 let message = format!(
                     "새 판 {} 이 있습니다(지금 {}). 받을까요? 다 받으면 설치하기 전에 다시 묻습니다.",
@@ -490,8 +582,8 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
                 let answer = app.clone();
                 ask(&app, message, "받기", move |yes| {
                     if yes {
-                        tauri::async_runtime::spawn(download(answer, update));
-                    } else {
+                        tauri::async_runtime::spawn(download(answer, found));
+                    } else if still_wanted(&answer, found).is_some() {
                         answer.state::<UpdateBusy>().end();
                     }
                 });
@@ -509,38 +601,59 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-fn fail<R: Runtime>(app: &AppHandle<R>, step: &str, what: &str, error: &UpdateError) {
+fn fail<R: Runtime>(app: &AppHandle<R>, step: &str, what: &str, error: &CheckError) {
     log_update_error(step, error);
     tell(
         app,
         MessageDialogKind::Error,
-        format!("{what} — {}", update_failure_hint(error)),
+        format!("{what} — {}", error.hint()),
     );
     app.state::<UpdateBusy>().end();
 }
 
 /// Downloads and checks the signature against the key the app carries.
-async fn download<R: Runtime>(app: AppHandle<R>, update: Update) {
-    match update.download(|_, _| {}, || {}).await {
-        Ok(bytes) => ask_install(app, update, bytes),
-        Err(e) => fail(&app, "download", "업데이트를 받지 못했습니다", &e),
+async fn download<R: Runtime>(app: AppHandle<R>, found: Found<Update>) {
+    let Some(Found { channel, item }) = still_wanted(&app, found) else {
+        return;
+    };
+    match item.download(|_, _| {}, || {}).await {
+        Ok(bytes) => ask_install(
+            app,
+            Found {
+                channel,
+                item: (item, bytes),
+            },
+        ),
+        Err(e) => fail(
+            &app,
+            "download",
+            "업데이트를 받지 못했습니다",
+            &CheckError::Update(e),
+        ),
     }
 }
 
 /// The restart asks nothing of the page (no `beforeunload`), so the person is asked here, when
 /// the download is done and not minutes before.
-fn ask_install<R: Runtime>(app: AppHandle<R>, update: Update, bytes: Vec<u8>) {
+fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
+    let Some(found) = still_wanted(&app, found) else {
+        return;
+    };
     let message = format!(
         "새 판 {} 을 설치하고 다시 시작할까요? 쓰던 글처럼 저장하지 않은 것은 사라집니다.",
-        update.version
+        found.item.0.version
     );
     let answer = app.clone();
     ask(&app, message, "설치하고 다시 시작", move |yes| {
+        let Some(found) = still_wanted(&answer, found) else {
+            return;
+        };
         if yes {
+            let (update, bytes) = found.item;
             install(&answer, &update, bytes);
         } else {
-            set_update_text(&answer, downloaded_label(&update.version));
-            *answer.state::<Downloaded>().0.lock().unwrap() = Some((update, bytes));
+            set_update_text(&answer, downloaded_label(&found.item.0.version));
+            *answer.state::<Downloaded>().0.lock().unwrap() = Some(found);
             answer.state::<UpdateBusy>().end();
         }
     });
@@ -550,7 +663,12 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, update: Update, bytes: Vec<u8>) {
 fn install<R: Runtime>(app: &AppHandle<R>, update: &Update, bytes: Vec<u8>) {
     match update.install(bytes) {
         Ok(()) => window::restart_shown(app),
-        Err(e) => fail(app, "install", "업데이트를 설치하지 못했습니다", &e),
+        Err(e) => fail(
+            app,
+            "install",
+            "업데이트를 설치하지 못했습니다",
+            &CheckError::Update(e),
+        ),
     }
 }
 
@@ -757,6 +875,40 @@ mod tests {
             }
         });
         endpoint
+    }
+
+    /// It reads no settings file: the mock app has the real app's identifier.
+    #[test]
+    fn another_channel_drops_the_downloaded_update() {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .manage(UpdateBusy::default())
+            .manage(Downloaded::default())
+            .build(crate::context())
+            .unwrap();
+        let handle = app.handle();
+        let update = tauri::async_runtime::block_on(find_update_at(
+            handle,
+            Some(stalling_server()),
+            UPDATE_STALL_TIMEOUT,
+        ))
+        .unwrap()
+        .unwrap();
+        *app.state::<Downloaded>().0.lock().unwrap() = Some(Found {
+            channel: Channel::Preview,
+            item: (update, Vec::new()),
+        });
+        channel_changed(handle);
+        assert!(app.state::<Downloaded>().0.lock().unwrap().is_none());
+        // A debug build does not check, and the next click may.
+        assert!(app.state::<UpdateBusy>().begin());
+    }
+
+    #[test]
+    fn the_release_list_says_what_to_do() {
+        let hint = |e| CheckError::List(e).hint();
+        assert_eq!(hint(ListError::Unreachable("dns".into())), NETWORK_HINT);
+        assert_eq!(hint(ListError::Refused("403".into())), LATER_HINT);
     }
 
     #[test]

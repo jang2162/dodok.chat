@@ -14,6 +14,7 @@ pub use names::{ALL_COMMANDS, LOCAL_COMMANDS, REMOTE_COMMANDS};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, Runtime, Webview};
 
+use crate::channel::Channel;
 use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
 use crate::{notify as notifications, server, tray};
@@ -141,8 +142,9 @@ pub fn get_settings<R: Runtime>(
     Ok(shortcut::view(&app))
 }
 
-/// Saves the global shortcut (`null`: none), autostart and the update check at launch. A shortcut that cannot be read or that
-/// another app holds is refused with a sentence the screen shows.
+/// Saves the global shortcut (`null`: none), autostart, the update check at launch and the update
+/// channel. A shortcut that cannot be read or that another app holds is refused with a sentence
+/// the screen shows. Another channel drops what was found on the old one and checks again.
 #[tauri::command]
 pub fn set_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -150,9 +152,16 @@ pub fn set_settings<R: Runtime>(
     shortcut: Option<String>,
     autostart: bool,
     update_check: bool,
+    update_channel: Channel,
 ) -> Result<SettingsView, CommandError> {
     ensure_local(&webview)?;
-    shortcut::update(&app, shortcut, autostart, update_check).map_err(CommandError::invalid_input)
+    let before = shortcut::load(&app).update_channel;
+    let view = shortcut::update(&app, shortcut, autostart, update_check, update_channel)
+        .map_err(CommandError::invalid_input)?;
+    if view.update_channel != before {
+        tray::channel_changed(&app);
+    }
+    Ok(view)
 }
 
 /// The unread count on the Dock badge: 0 clears it, more than 99 shows 99.

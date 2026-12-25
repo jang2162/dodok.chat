@@ -1,6 +1,6 @@
 //! The app's own settings (`settings.json` in the app config directory, beside `server.json`):
 //! the global shortcut that brings the window forward from any app, and starting at login hidden
-//! in the tray (spec 6.5), and whether the app looks for updates by itself. The bundled screen changes them (`?settings=1`, the tray's 「앱 설정…」).
+//! in the tray (spec 6.5), whether the app looks for updates by itself and on which channel. The bundled screen changes them (`?settings=1`, the tray's 「앱 설정…」).
 
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
+use crate::channel::Channel;
 use crate::window;
 
 /// The argument the login item starts the app with: no window, just the tray.
@@ -45,6 +46,8 @@ pub struct Settings {
     /// 「업데이트 확인…」 works either way.
     #[serde(default = "on")]
     pub update_check: bool,
+    #[serde(default)]
+    pub update_channel: Channel,
 }
 
 impl Default for Settings {
@@ -53,6 +56,7 @@ impl Default for Settings {
             shortcut: default_shortcut(),
             autostart: None,
             update_check: true,
+            update_channel: Channel::Stable,
         }
     }
 }
@@ -65,6 +69,7 @@ pub struct SettingsView {
     pub default_shortcut: String,
     pub autostart: bool,
     pub update_check: bool,
+    pub update_channel: Channel,
 }
 
 /// The settings in `text` (the file's contents); defaults for a missing or broken file.
@@ -300,6 +305,7 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
         default_shortcut: DEFAULT_SHORTCUT.to_string(),
         autostart: autostart_enabled(app),
         update_check: settings.update_check,
+        update_channel: settings.update_channel,
     }
 }
 
@@ -310,6 +316,7 @@ pub fn update<R: Runtime>(
     shortcut: Option<String>,
     autostart: bool,
     update_check: bool,
+    update_channel: Channel,
 ) -> Result<SettingsView, String> {
     let shortcut = shortcut
         .map(|s| s.trim().to_string())
@@ -332,6 +339,7 @@ pub fn update<R: Runtime>(
     settings.shortcut = shortcut;
     settings.autostart = Some(autostart);
     settings.update_check = update_check;
+    settings.update_channel = update_channel;
     save(app, &settings).map_err(|e| format!("설정을 저장하지 못했어요 — {e}"))?;
     Ok(view(app))
 }
@@ -372,6 +380,21 @@ mod tests {
         let off = parse(Some(r#"{"updateCheck":false}"#));
         assert!(!off.update_check);
         assert!(!parse(Some(&serde_json::to_string(&off).unwrap())).update_check);
+    }
+
+    #[test]
+    fn the_channel_is_stable_unless_preview_is_saved() {
+        assert_eq!(Settings::default().update_channel, Channel::Stable);
+        // A file from before this setting.
+        let old = parse(Some(r#"{"shortcut":null,"updateCheck":false}"#));
+        assert_eq!(old.update_channel, Channel::Stable);
+        // An unknown value takes nothing else with it.
+        let odd = parse(Some(r#"{"shortcut":null,"updateChannel":"nightly"}"#));
+        assert_eq!((odd.update_channel, odd.shortcut), (Channel::Stable, None));
+        let preview = parse(Some(r#"{"updateChannel":"preview"}"#));
+        assert_eq!(preview.update_channel, Channel::Preview);
+        let round = serde_json::to_string(&preview).unwrap();
+        assert_eq!(parse(Some(&round)), preview);
     }
 
     #[test]

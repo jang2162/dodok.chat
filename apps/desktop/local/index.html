@@ -95,6 +95,24 @@
       .check input {
         width: auto;
       }
+      .choice {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 12px 0 4px;
+      }
+      .choice label {
+        margin: 0;
+      }
+      select {
+        font: inherit;
+        padding: 6px 10px;
+        border: 1px solid var(--ui-control);
+        border-radius: 6px;
+        background: var(--ui-card);
+        color: inherit;
+      }
       .ok {
         color: var(--ui-muted);
         font-size: 14px;
@@ -215,6 +233,17 @@
             <input id="update-check-on" type="checkbox" />
             앱을 켤 때 업데이트 확인(받지는 않고 트레이 메뉴에 알려요)
           </label>
+          <div class="choice">
+            <label for="update-channel">업데이트 채널</label>
+            <select id="update-channel" aria-describedby="update-channel-note">
+              <option value="stable">정식</option>
+              <option value="preview">시험</option>
+            </select>
+          </div>
+          <p class="muted" id="update-channel-note">
+            시험을 선택하면 출시 전 버전도 받습니다. 정식으로 바꾸면 더 높은 정식 버전이 나올 때까지 지금 버전을
+            사용합니다.
+          </p>
           <div class="error" id="settings-error" role="alert"></div>
           <div class="ok" id="settings-ok" role="status"></div>
           <div class="row">
