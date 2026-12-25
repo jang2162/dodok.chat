@@ -28,7 +28,8 @@ export const BROWSE_RATE_LIMITED = "잠시 뒤 다시 시도하세요. 둘러보
 /** 둘러보기 줄의 이름이 `RunnerRelPath` 를 못 지난다(\·NUL 이 든 이름 — macOS·Linux 에서는 쓸 수 있다) */
 export const UNUSABLE_NAME = "사용할 수 없는 문자(\\ 등)가 있습니다. 디렉터리 이름을 변경하세요.";
 /** 열린 대화상자의 러너가 붙어 있지만 루트를 하나도 알리지 않는다 */
-export const NO_ROOTS = "사용할 수 있는 루트가 없습니다. 러너 상세의 실행 설정에서 루트를 추가하거나 확인하세요.";
+export const NO_ROOTS =
+  "사용할 수 있는 루트가 없습니다. 러너 상세의 실행 설정에서 루트를 추가하거나 확인하세요.";
 
 /** 고른 자리 — `git` 은 둘러보기에서 고른 디렉터리만 안다(직접 입력·루트 자신은 모른다) */
 type Picked = { rootId: string; relPath: string; git?: boolean };
