@@ -830,7 +830,8 @@ describe("러너 통합 시나리오", () => {
       headers: live.auth.headers,
     });
     expect(res.statusCode).toBe(204);
-    expect(await live.app.db.select().from(opsEvents)).toEqual([
+    // 이 러너의 key 만 본다 — 느린 머신에서는 가짜 Gateway 의 첫 접속이 300ms 를 넘겨 그쪽 사건이 따로 남는다
+    expect(await live.app.db.select().from(opsEvents).where(eq(opsEvents.key, issued.record.id))).toEqual([
       expect.objectContaining({ id: other?.id, kind: "gateway_down", resolvedAt: null }),
     ]);
   });
