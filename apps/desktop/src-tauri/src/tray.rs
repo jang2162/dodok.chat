@@ -285,7 +285,11 @@ pub fn update_checks_allowed(debug: bool, asked: bool) -> bool {
     !debug || asked
 }
 
-fn update_allowed() -> bool {
+fn update_allowed<R: Runtime>(_app: &AppHandle<R>) -> bool {
+    #[cfg(test)]
+    if tests::stage(_app).is_some() {
+        return true;
+    }
     update_checks_allowed(
         cfg!(debug_assertions),
         std::env::var("DODOK_DESKTOP_UPDATE_CHECK").is_ok_and(|value| value == "1"),
@@ -377,6 +381,10 @@ impl CheckError {
 /// falls back to the stable address.
 async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Found<Update>>, CheckError> {
     let channel = current_channel(app);
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        return stage.find(app, channel).await;
+    }
     let endpoint = match channel {
         Channel::Stable => None,
         Channel::Preview => tauri::async_runtime::spawn_blocking(|| {
@@ -393,6 +401,10 @@ async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Found<Upda
 }
 
 fn current_channel<R: Runtime>(app: &AppHandle<R>) -> Channel {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        return stage.channel();
+    }
     shortcut::load(app).update_channel
 }
 
@@ -453,6 +465,10 @@ fn log_update_error(step: &str, error: &CheckError) {
 }
 
 fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        return stage.menu(text);
+    }
     if let Some(items) = app.try_state::<TrayItems<R>>() {
         let _ = items.update.set_text(text);
     }
@@ -461,7 +477,7 @@ fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
 /// The quiet check at launch: release builds only, and nothing but the menu item changes. The
 /// setting is read after the delay, so turning it off in the meantime counts too.
 pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
-    if !update_allowed() {
+    if !update_allowed(app) {
         return;
     }
     let app = app.clone();
@@ -500,34 +516,64 @@ pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
     if !app.state::<UpdateBusy>().begin() {
         return;
     }
-    set_update_text(app, update_label(None));
-    recheck(app);
+    recheck(app, false);
 }
 
-/// The caller holds `UpdateBusy`.
-fn recheck<R: Runtime>(app: &AppHandle<R>) {
-    if !update_allowed() {
+/// Checks the channel the person is on now. `asked`: the person waits for an answer, so the result
+/// is told; otherwise only the menu item changes. The caller holds `UpdateBusy`.
+fn recheck<R: Runtime>(app: &AppHandle<R>, asked: bool) {
+    set_update_text(app, update_label(None));
+    if !update_allowed(app) {
         app.state::<UpdateBusy>().end();
         return;
     }
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { check_quietly(&app).await });
+    if asked {
+        tauri::async_runtime::spawn(check_asked(app));
+    } else {
+        tauri::async_runtime::spawn(async move { check_quietly(&app).await });
+    }
 }
 
-/// `None` when the person picked another channel since: that one is checked instead.
-fn still_wanted<R: Runtime, T>(app: &AppHandle<R>, found: Found<T>) -> Option<Found<T>> {
+/// Ends a check, download or install that found nothing or failed on `channel`, and tells the
+/// result. When the person picked another channel meanwhile, that one is checked instead.
+/// `UpdateBusy` is given back before the comparison: a channel picked after it checks by itself.
+fn finish<R: Runtime>(
+    app: &AppHandle<R>,
+    channel: Channel,
+    kind: MessageDialogKind,
+    message: String,
+) {
+    app.state::<UpdateBusy>().end();
+    if channel == current_channel(app) {
+        tell(app, kind, message);
+    } else if app.state::<UpdateBusy>().begin() {
+        recheck(app, true);
+    }
+}
+
+/// `None` when the person picked another channel since: that one is checked instead (`asked`:
+/// see `recheck`).
+fn still_wanted<R: Runtime, T>(
+    app: &AppHandle<R>,
+    found: Found<T>,
+    asked: bool,
+) -> Option<Found<T>> {
     let channel = current_channel(app);
     match found.on(channel) {
         Some(item) => Some(Found { channel, item }),
         None => {
-            set_update_text(app, update_label(None));
-            recheck(app);
+            recheck(app, asked);
             None
         }
     }
 }
 
 fn tell<R: Runtime>(app: &AppHandle<R>, kind: MessageDialogKind, message: String) {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        return stage.dialog(message);
+    }
     app.dialog()
         .message(message)
         .title("dodok 업데이트")
@@ -541,6 +587,15 @@ fn ask<R: Runtime>(
     yes: &str,
     answer: impl FnOnce(bool) + Send + 'static,
 ) {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        stage.dialog(message);
+        // No answer left: the dialog stays open.
+        if let Some(yes) = stage.next_answer() {
+            answer(yes);
+        }
+        return;
+    }
     app.dialog()
         .message(message)
         .title("dodok 업데이트")
@@ -553,7 +608,7 @@ fn ask<R: Runtime>(
 
 /// 「업데이트 확인…」: checks, asks, downloads, asks again, installs and restarts.
 pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
-    if !update_allowed() {
+    if !update_allowed(app) {
         tell(
             app,
             MessageDialogKind::Info,
@@ -570,53 +625,68 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
         ask_install(app, found);
         return;
     }
-    tauri::async_runtime::spawn(async move {
-        match find_update(&app).await {
-            Ok(Some(found)) => {
-                let update = &found.item;
-                set_update_text(&app, update_label(Some(&update.version)));
-                let message = format!(
-                    "새 버전 {}이 있습니다(현재 {}). 다운로드할까요? 설치하기 전에 다시 묻습니다.",
-                    update.version, update.current_version
-                );
-                let answer = app.clone();
-                ask(&app, message, "다운로드", move |yes| {
-                    if yes {
-                        tauri::async_runtime::spawn(download(answer, found));
-                    } else if still_wanted(&answer, found).is_some() {
-                        answer.state::<UpdateBusy>().end();
-                    }
-                });
-            }
-            Ok(None) => {
-                tell(
-                    &app,
-                    MessageDialogKind::Info,
-                    format!("최신 버전입니다({}).", app.package_info().version),
-                );
-                app.state::<UpdateBusy>().end();
-            }
-            Err(e) => fail(&app, "check", "업데이트를 확인하지 못했습니다", &e),
-        }
-    });
+    tauri::async_runtime::spawn(check_asked(app));
 }
 
-fn fail<R: Runtime>(app: &AppHandle<R>, step: &str, what: &str, error: &CheckError) {
+/// The caller took `UpdateBusy`.
+async fn check_asked<R: Runtime>(app: AppHandle<R>) {
+    let channel = current_channel(&app);
+    match find_update(&app).await {
+        Ok(Some(found)) => {
+            let Some(found) = still_wanted(&app, found, true) else {
+                return;
+            };
+            let update = &found.item;
+            set_update_text(&app, update_label(Some(&update.version)));
+            let message = format!(
+                "새 버전 {}이 있습니다(현재 {}). 다운로드할까요? 설치하기 전에 다시 묻습니다.",
+                update.version, update.current_version
+            );
+            let answer = app.clone();
+            ask(&app, message, "다운로드", move |yes| {
+                if yes {
+                    tauri::async_runtime::spawn(download(answer, found));
+                } else if still_wanted(&answer, found, false).is_some() {
+                    answer.state::<UpdateBusy>().end();
+                }
+            });
+        }
+        Ok(None) => finish(
+            &app,
+            channel,
+            MessageDialogKind::Info,
+            format!("최신 버전입니다({}).", app.package_info().version),
+        ),
+        Err(e) => fail(&app, channel, "check", "업데이트를 확인하지 못했습니다", &e),
+    }
+}
+
+fn fail<R: Runtime>(
+    app: &AppHandle<R>,
+    channel: Channel,
+    step: &str,
+    what: &str,
+    error: &CheckError,
+) {
     log_update_error(step, error);
-    tell(
-        app,
-        MessageDialogKind::Error,
-        format!("{what} — {}", error.hint()),
-    );
-    app.state::<UpdateBusy>().end();
+    let message = format!("{what} — {}", error.hint());
+    finish(app, channel, MessageDialogKind::Error, message);
+}
+
+async fn fetch<R: Runtime>(_app: &AppHandle<R>, update: &Update) -> Result<Vec<u8>, UpdateError> {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(_app) {
+        return stage.download(_app);
+    }
+    update.download(|_, _| {}, || {}).await
 }
 
 /// Downloads and checks the signature against the key the app carries.
 async fn download<R: Runtime>(app: AppHandle<R>, found: Found<Update>) {
-    let Some(Found { channel, item }) = still_wanted(&app, found) else {
+    let Some(Found { channel, item }) = still_wanted(&app, found, true) else {
         return;
     };
-    match item.download(|_, _| {}, || {}).await {
+    match fetch(&app, &item).await {
         Ok(bytes) => ask_install(
             app,
             Found {
@@ -626,6 +696,7 @@ async fn download<R: Runtime>(app: AppHandle<R>, found: Found<Update>) {
         ),
         Err(e) => fail(
             &app,
+            channel,
             "download",
             "업데이트를 다운로드하지 못했습니다",
             &CheckError::Update(e),
@@ -636,7 +707,7 @@ async fn download<R: Runtime>(app: AppHandle<R>, found: Found<Update>) {
 /// The restart asks nothing of the page (no `beforeunload`), so the person is asked here, when
 /// the download is done and not minutes before.
 fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
-    let Some(found) = still_wanted(&app, found) else {
+    let Some(found) = still_wanted(&app, found, true) else {
         return;
     };
     let message = format!(
@@ -645,12 +716,12 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
     );
     let answer = app.clone();
     ask(&app, message, "설치하고 다시 시작", move |yes| {
-        let Some(found) = still_wanted(&answer, found) else {
+        let Some(found) = still_wanted(&answer, found, yes) else {
             return;
         };
         if yes {
             let (update, bytes) = found.item;
-            install(&answer, &update, bytes);
+            install(&answer, found.channel, &update, bytes);
         } else {
             set_update_text(&answer, downloaded_label(&found.item.0.version));
             *answer.state::<Downloaded>().0.lock().unwrap() = Some(found);
@@ -660,11 +731,12 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
 }
 
 /// On Windows the installer ends the app itself.
-fn install<R: Runtime>(app: &AppHandle<R>, update: &Update, bytes: Vec<u8>) {
+fn install<R: Runtime>(app: &AppHandle<R>, channel: Channel, update: &Update, bytes: Vec<u8>) {
     match update.install(bytes) {
         Ok(()) => window::restart_shown(app),
         Err(e) => fail(
             app,
+            channel,
             "install",
             "업데이트를 설치하지 못했습니다",
             &CheckError::Update(e),
@@ -839,6 +911,10 @@ mod tests {
 
     /// Answers `latest.json`, then sends the start of the package and goes silent.
     fn stalling_server() -> Url {
+        server("99.0.0")
+    }
+
+    fn server(version: &'static str) -> Url {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -855,7 +931,7 @@ mod tests {
                 {}
                 if request.contains("latest.json") {
                     let body = serde_json::json!({
-                        "version": "99.0.0",
+                        "version": version,
                         "url": format!("{base}/package"),
                         "signature": "x",
                     })
@@ -938,5 +1014,207 @@ mod tests {
         });
         let ended = result.recv_timeout(Duration::from_secs(10));
         assert_eq!(ended, Ok((true, "start".len())));
+    }
+
+    /// Stands in for the settings file, the two release addresses, the package, the menu and the
+    /// dialogs, so the update flow runs as it is. The mock app has the real app's identifier: its
+    /// settings file must not be read.
+    pub(super) struct Stage {
+        channel: Mutex<Channel>,
+        stable: Offer,
+        preview: Offer,
+        /// `false`: the download fails.
+        package: bool,
+        /// The step during which the person picks the preview channel.
+        switch: Mutex<Option<Step>>,
+        answers: Mutex<Vec<bool>>,
+        menu: Mutex<String>,
+        dialogs: Mutex<Vec<String>>,
+    }
+
+    #[derive(Clone, Copy)]
+    enum Offer {
+        Version(&'static str),
+        Latest,
+        Broken,
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Step {
+        Check,
+        Download,
+    }
+
+    pub(super) fn stage<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::State<'_, Stage>> {
+        app.try_state::<Stage>()
+    }
+
+    impl Stage {
+        pub(super) fn channel(&self) -> Channel {
+            *self.channel.lock().unwrap()
+        }
+
+        pub(super) async fn find<R: Runtime>(
+            &self,
+            app: &AppHandle<R>,
+            channel: Channel,
+        ) -> Result<Option<Found<Update>>, CheckError> {
+            let offer = match channel {
+                Channel::Stable => self.stable,
+                Channel::Preview => self.preview,
+            };
+            let found = match offer {
+                Offer::Version(version) => {
+                    find_update_at(app, Some(server(version)), UPDATE_STALL_TIMEOUT)
+                        .await
+                        .map_err(CheckError::Update)
+                }
+                Offer::Latest => Ok(None),
+                Offer::Broken => Err(CheckError::Update(UpdateError::Network("503".into()))),
+            };
+            self.switch_during(app, Step::Check);
+            Ok(found?.map(|item| Found { channel, item }))
+        }
+
+        pub(super) fn download<R: Runtime>(
+            &self,
+            app: &AppHandle<R>,
+        ) -> Result<Vec<u8>, UpdateError> {
+            self.switch_during(app, Step::Download);
+            if self.package {
+                Ok(Vec::new())
+            } else {
+                Err(UpdateError::Network("503".into()))
+            }
+        }
+
+        fn switch_during<R: Runtime>(&self, app: &AppHandle<R>, step: Step) {
+            let due = self.switch.lock().unwrap().take_if(|s| *s == step);
+            if due.is_some() {
+                *self.channel.lock().unwrap() = Channel::Preview;
+                channel_changed(app);
+            }
+        }
+
+        pub(super) fn menu(&self, text: String) {
+            *self.menu.lock().unwrap() = text;
+        }
+
+        pub(super) fn dialog(&self, message: String) {
+            self.dialogs.lock().unwrap().push(message);
+        }
+
+        pub(super) fn next_answer(&self) -> Option<bool> {
+            self.answers.lock().unwrap().pop()
+        }
+    }
+
+    /// Clicks 「업데이트 확인…」 on the stable channel, says yes to the first `yes` questions and
+    /// picks the preview channel during `step`. Returns the dialogs and the menu item once nothing
+    /// changes any more, and whether the next click may start.
+    fn click_and_switch(
+        step: Step,
+        yes: usize,
+        stable: Offer,
+        preview: Offer,
+        package: bool,
+    ) -> (Vec<String>, String, bool) {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .manage(UpdateBusy::default())
+            .manage(Downloaded::default())
+            .manage(Stage {
+                channel: Mutex::new(Channel::Stable),
+                stable,
+                preview,
+                package,
+                switch: Mutex::new(Some(step)),
+                answers: Mutex::new(vec![true; yes]),
+                menu: Mutex::new(update_label(None)),
+                dialogs: Mutex::default(),
+            })
+            .build(crate::context())
+            .unwrap();
+        check_update_now(app.handle());
+        let stage = app.state::<Stage>();
+        let seen = || {
+            (
+                stage.dialogs.lock().unwrap().clone(),
+                stage.menu.lock().unwrap().clone(),
+            )
+        };
+        let mut last = seen();
+        let mut quiet = 0;
+        for _ in 0..200 {
+            std::thread::sleep(Duration::from_millis(50));
+            let now = seen();
+            quiet = if now == last { quiet + 1 } else { 0 };
+            last = now;
+            if quiet == 20 && stage.switch.lock().unwrap().is_none() {
+                break;
+            }
+        }
+        let free = app.state::<UpdateBusy>().begin();
+        (last.0, last.1, free)
+    }
+
+    fn offers(dialog: &str, version: &str) -> bool {
+        dialog.starts_with(&format!("새 버전 {version}이 있습니다"))
+    }
+
+    #[test]
+    fn a_channel_picked_during_a_check_gets_its_own_answer() {
+        let old = [Offer::Latest, Offer::Broken, Offer::Version("98.0.0")];
+        for stable in old {
+            let (dialogs, menu, _) =
+                click_and_switch(Step::Check, 0, stable, Offer::Version("99.0.0"), true);
+            assert_eq!(dialogs.len(), 1, "{dialogs:?}");
+            assert!(offers(&dialogs[0], "99.0.0"), "{dialogs:?}");
+            assert_eq!(menu, update_label(Some("99.0.0")));
+        }
+        for stable in old {
+            let (dialogs, menu, free) =
+                click_and_switch(Step::Check, 0, stable, Offer::Latest, true);
+            assert_eq!(dialogs.len(), 1, "{dialogs:?}");
+            assert!(dialogs[0].starts_with("최신 버전입니다"), "{dialogs:?}");
+            assert_eq!(menu, update_label(None));
+            assert!(free);
+        }
+    }
+
+    #[test]
+    fn a_channel_picked_during_a_download_gets_its_own_answer() {
+        for package in [true, false] {
+            let old = Offer::Version("98.0.0");
+            let (dialogs, menu, _) =
+                click_and_switch(Step::Download, 1, old, Offer::Version("99.0.0"), package);
+            assert_eq!(dialogs.len(), 2, "{dialogs:?}");
+            assert!(offers(&dialogs[0], "98.0.0"), "{dialogs:?}");
+            assert!(offers(&dialogs[1], "99.0.0"), "{dialogs:?}");
+            assert_eq!(menu, update_label(Some("99.0.0")));
+
+            let (dialogs, menu, free) =
+                click_and_switch(Step::Download, 1, old, Offer::Latest, package);
+            assert_eq!(dialogs.len(), 2, "{dialogs:?}");
+            assert!(dialogs[1].starts_with("최신 버전입니다"), "{dialogs:?}");
+            assert_eq!(menu, update_label(None));
+            assert!(free);
+        }
+    }
+
+    /// The error belongs to the channel the person is on now.
+    #[test]
+    fn a_failure_on_the_new_channel_is_told() {
+        let (dialogs, menu, free) = click_and_switch(
+            Step::Download,
+            1,
+            Offer::Version("98.0.0"),
+            Offer::Broken,
+            false,
+        );
+        assert_eq!(dialogs.len(), 2, "{dialogs:?}");
+        assert!(dialogs[1].starts_with("업데이트를 확인하지 못했습니다"));
+        assert_eq!(menu, update_label(None));
+        assert!(free);
     }
 }
