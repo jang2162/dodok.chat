@@ -73,6 +73,8 @@ for bad in 'now --keep 0' 'now --keep x' 'now --kep 3' 'restore 없는것' 'rest
 done
 ok '틀린 인자는 거절한다'
 if docker exec -u 1000:1000 -e PGHOST=127.0.0.1 -e PGUSER=postgres -e PGDATABASE=dodok -e PGPORT=1 "$name" sh /backup.sh now >/dev/null 2>&1; then die '닿지 않는 DB 를 백업했다'; fi
+if docker exec -u 1000:1000 -e PGHOST=127.0.0.1 -e PGUSER=postgres -e PGDATABASE=dodok -e PGPORT=1 "$name" sh /backup.sh before-deploy >/dev/null 2>&1; then die '닿지 않는 DB 를 새 설치로 읽었다'; fi
+ok '배포 전에 DB 에 닿지 못하면 새 설치로 읽지 않고 멈춘다'
 [ "$(backups partial)" = 0 ] && [ "$(backups '^20')" = 3 ] && ok '실패한 백업은 아무것도 남기지 않는다' || die '실패한 백업이 남았다'
 
 line="$(run now)"

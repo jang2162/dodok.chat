@@ -184,7 +184,9 @@ configs:
         prune '' "$$keep"
         ;;
       before-deploy)
-        if [ "$$(psql -XAtc "SELECT to_regclass('public.messages') IS NOT NULL")" != t ]; then
+        # 접속 실패를 새 설치로 읽으면 백업 없이 마이그레이션으로 넘어간다
+        has=$$(psql -XAtc "SELECT to_regclass('public.messages') IS NOT NULL") || fail "DB에 연결하지 못했습니다. POSTGRES_PASSWORD를 바꿨으면 처음 값으로 되돌리세요"
+        if [ "$$has" != t ]; then
           echo '백업할 것이 없습니다(새 설치)'
           exit 0
         fi
