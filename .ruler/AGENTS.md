@@ -52,7 +52,7 @@ CI: `.github/workflows/ci.yml` — `main` 푸시·PR 마다 잡 셋. check 는 `
 - 에이전트 연결: OpenClaw Gateway 여럿(설정 → 「연결」 탭에서 추가 — 연결마다 주인이 있어 member 도 자기 연결을 붙이고, member 의 Gateway 는 admin 승인 뒤 접속한다. 플러그인은 발급 대화상자의 설치 한 줄로 깔고 /bridge 로 붙는다)과 러너(dodok-runner — 실행 설정은 러너 상세 「실행 설정」에서, 머신 천장은 선택, 로그인은 기본이 그 머신의 평소 claude 로그인, 프로젝트·러너 에이전트는 앱에서). 제어 MCP(바깥 /mcp + 채널 안 에이전트의 제어 도구 — 쓰기는 시킨 사람의 확인 카드).
 - 팀·운영: owner·admin·member, 초대·재설정 링크, 멤버 비활성화, 채널·에이전트 보관, 런 한도·「다시 실행」·운영 사건·레이트리밋(설정 → 운영).
 - 알림: PWA 설치·오프라인 사본·웹 푸시, 서버의 APNs·FCM 통로(앱 쪽 토큰 등록은 아직 없다), 데스크톱 앱의 네이티브 알림(서버가 그 사람의 wire 로 보낸 `me.notify`).
-- 데스크톱 앱(Tauri 2, 0.1.0 릴리스됨 — 사람 확인 전): 서버 주소 화면, 트레이·배지·전역 단축키·자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결(macOS·Linux), 앱 자체 업데이트.
+- 데스크톱 앱(Tauri 2, 0.2.0 릴리스됨 — macOS 는 주인이 시험 버전으로 써 봤고, Windows·Linux 는 확인 전): 서버 주소 화면, 트레이·배지·전역 단축키·자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결(macOS·Linux), 앱 자체 업데이트(채널 「정식」·「시험」).
 - 배포: 루트 Dockerfile·compose.yaml 앱 컨테이너 하나(HTTPS 는 각 서버의 프록시) — 로컬 검증(scripts/check-deploy.sh)까지.
 - 문서: README·docs/manual/(쓰는 사람 — 영어 원본 `README.md`·`docs/manual/en/` 을 고치면 같은 커밋에서 `README.ko.md`·`docs/manual/ko/` 도 맞춘다)·docs/guides/web-behavior.md(화면 동작의 자세한 정본)·docs/guides/agent-guide.md(에이전트가 받는 것)·docs/guides/docker-deploy.md(설치·운영)·docs/guides/live-smoke.md(실연 절차·런 0회 하네스).
 - 로컬 dev Gateway 는 스크래치에 설치한 openclaw CLI(`--dev`)로 돌린다 — 글로벌 설치 금지, 원격 Gateway 호스트는 사람이 만진다(live-smoke 「전제」·「원격 Gateway 에서 같은 절차를 돌릴 때 다른 점」).

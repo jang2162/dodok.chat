@@ -1,6 +1,6 @@
 # dodok.chat — 에이전트 네이티브 메신저 개발 계획서
 
-작성일: 2026-09-14 · 상태(2026-12-18) — 실사용 순서(8장 「다음 순서 — 실사용」)에서 쓰면서 나온 기능으로 채널 세션·에이전트 DM·러너 일반화와 러너 평소 claude 로그인·플러그인 설치 한 줄·프로필·접속 상태·「연결」 탭 통합(연결의 주인·Gateway 승인)·사람 간 DM·파일함을 끝냈다. 다음은 같은 순서 ① 의 실제 서버 배포·웹 확인(사람 몫 — 로컬 검증까지는 끝), ② 의 쓰면서 나온 수정·기능(기본 메신저 로드맵 `docs/superpowers/specs/2026-11-02-messenger-basics-roadmap.md` 은 A 메시지 수정·삭제까지 끝, 2026-12-17)과 ③ 앱(데스크톱은 0.1.0 릴리스 — 사람 확인 전, 2026-12-21)이고, 남은 것은 8장 「이월」.
+작성일: 2026-09-14 · 상태(2026-12-18) — 실사용 순서(8장 「다음 순서 — 실사용」)에서 쓰면서 나온 기능으로 채널 세션·에이전트 DM·러너 일반화와 러너 평소 claude 로그인·플러그인 설치 한 줄·프로필·접속 상태·「연결」 탭 통합(연결의 주인·Gateway 승인)·사람 간 DM·파일함을 끝냈다. 다음은 같은 순서 ① 의 실제 서버 배포·웹 확인(사람 몫 — 로컬 검증까지는 끝), ② 의 쓰면서 나온 수정·기능(기본 메신저 로드맵 `docs/superpowers/specs/2026-11-02-messenger-basics-roadmap.md` 은 A 메시지 수정·삭제까지 끝, 2026-12-17)과 ③ 앱(데스크톱은 0.2.0 릴리스, 2026-12-26)이고, 남은 것은 8장 「이월」.
 
 지난 변경 이력은 `docs/superpowers/reports/2026-12-20-plan-history-report.md` 에 있다. 이 문서에는 지금의 결정과 남은 일만 둔다.
 
@@ -420,7 +420,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 첨부 파일 보기(PDF·텍스트를 내려받지 않고 창에서 읽는다 — 작성기 칩·메시지·카드·파일함) → **구현 완료**(2026-12-20 — 실기기·데스크톱 앱 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`, 사용 `docs/guides/web-behavior.md` 「파일 보기」 절. 남은 것은 아래 「이월」 의 「첨부 파일 보기」.
    - 서브에이전트 보기(러너 에이전트가 띄운 서브에이전트의 활동을 작성기 위 알약·오른쪽 패널·활동 탭에서 실시간으로 보고, 끝난 뒤에도 다시 본다) → **구현·브라우저 확인까지**(2026-12-22 — 러너 0.20.0 배포와 실제 CLI 실연 전) — 스펙 `docs/superpowers/specs/2026-12-21-subagent-view-design.md`, 계획 `docs/superpowers/plans/2026-12-21-subagent-view.md`, 사용 `docs/guides/web-behavior.md` 「서브에이전트 보기」 절. 남은 것은 아래 「이월」 의 「서브에이전트 보기」.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
-   - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **0.1.0 릴리스**(2026-12-21 `desktop-v0.1.0`, 러너 0.19.0 도 npm 에 나갔다 — 사람 확인 전) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
+   - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **0.2.0 릴리스**(2026-12-26 `desktop-v0.2.0`. 시험 버전 `desktop-v0.2.0-preview.1` 을 주인이 macOS 에서 써 보고 냈다. 첫 릴리스는 2026-12-21 `desktop-v0.1.0`, 러너 0.19.0 도 그때 npm 에 나갔다) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
 
 ### 이월 — 남은 문제(이월 정리 뒤 시점, 2026-11-01)
 
