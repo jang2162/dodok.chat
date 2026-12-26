@@ -191,7 +191,7 @@ describe("buildQueryOptions", () => {
     expect(supportsThinkingDisplay("2.1.282")).toBe(false);
     expect(supportsThinkingDisplay("1.9.999")).toBe(false);
     expect(supportsThinkingDisplay(undefined)).toBe(false);
-    expect(supportsThinkingDisplay("(판 모름)")).toBe(false);
+    expect(supportsThinkingDisplay("(버전 알 수 없음)")).toBe(false);
   });
 
   it("bypassPermissions 일 때만 allowDangerouslySkipPermissions — auto 는 SDK 에 그대로 넘긴다 [채널 UI·권한 모드 스펙 1장]", () => {

@@ -41,7 +41,7 @@ async function pendingFiles(pool: pg.Pool, dir: string): Promise<MigrationMeta[]
   const skipped = files.filter((f) => f.folderMillis < last && !applied.has(f.folderMillis));
   if (skipped.length > 0) {
     throw new MigrationError(
-      `적용하지 않은 마이그레이션이 이미 적용한 것보다 앞에 있습니다(when: ${skipped.map((f) => f.folderMillis).join(", ")}). drizzle-pg/meta/_journal.json 에서 when 을 가장 늦은 값으로 바꾸세요.`,
+      `적용하지 않은 마이그레이션이 이미 적용한 것보다 앞에 있습니다(when: ${skipped.map((f) => f.folderMillis).join(", ")}). drizzle-pg/meta/_journal.json에서 when을 가장 늦은 값으로 변경하세요.`,
     );
   }
   return files.filter((f) => f.folderMillis > last);

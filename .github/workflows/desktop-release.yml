@@ -545,7 +545,8 @@ jobs:
   # desktop-latest 는 처음 한 번 만들고 태그를 옮기지 않는다 — 바뀌는 것은 그 릴리스의 latest.json 하나다.
   # 잡을 따로 두는 까닭: 두 태그가 겹쳐 돌 때 이 잡만 한 줄로 세우고(concurrency — 기다리던 옛 실행은 새 실행에 밀려 취소될 수
   # 있다, 판 릴리스는 이미 공개됐으니 이 잡만 다시 돌리면 된다), 실패해도 「Re-run failed jobs」 로 이 잡만 다시 돈다.
-  # prerelease 판(0.2.0-beta.1 꼴)은 건너뛴다 — 안정판을 쓰는 사람에게 업데이트로 가지 않게
+  # 시험 버전(0.2.0-preview.1 꼴)은 건너뛴다 — 「정식」 채널을 쓰는 사람에게 업데이트로 가지 않게. 「시험」 채널의 앱은
+  # 릴리스 목록에서 그 판 릴리스의 latest.json 을 스스로 찾는다(apps/desktop/src-tauri/src/channel.rs)
   updater:
     needs: [version, publish]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v') && needs.version.outputs.prerelease == 'false'

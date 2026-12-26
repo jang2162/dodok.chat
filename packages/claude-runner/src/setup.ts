@@ -126,11 +126,11 @@ export async function detectClaudeForSetup(opts: {
   let cli: string;
   if (chosen.cli === "installed") {
     const version = await (opts.readVersion ?? readClaudeVersion)(chosen.path, opts.env);
-    cli = `설치본 ${version ?? "(판 모름)"} (${chosen.path})`;
+    cli = `설치본 ${version ?? "(버전 알 수 없음)"} (${chosen.path})`;
   } else if (chosen.cli === "bundled") {
     cli = `내장 ${opts.bundledVersion}`;
   } else {
-    cli = `쓸 수 없음 — ${chosen.reason}`;
+    cli = `사용할 수 없음 — ${chosen.reason}`;
   }
   const { dir } = resolveClaudeConfigDir(ceiling, opts.env);
   const home = opts.env.HOME || homedir();
@@ -163,7 +163,7 @@ const PERMISSION_CHOICES: { mode: RunnerPermissionMode; label: string }[] = [
 ];
 /** 승인 카드 없이 도는 상한 — 이 상한을 열면 그 러너의 에이전트가 사람에게 묻지 않고 쓰기 도구를 쓸 수 있다 */
 const NO_APPROVAL_MODES: ReadonlySet<RunnerPermissionMode> = new Set(["auto", "bypassPermissions"]);
-const NO_APPROVAL_WARNING = "승인 카드 없이 실행됩니다 — 이 상한을 연 사람이 책임집니다";
+const NO_APPROVAL_WARNING = "승인 카드 없이 실행됩니다. 이 권한을 허용한 사람에게 책임이 있습니다";
 
 /** 라벨에서 루트 id — RunnerRootId([a-z0-9-]{1,32}) 꼴로 줄이고 겹치면 -2, -3… 을 붙인다 */
 export function rootIdFromLabel(label: string, taken: ReadonlySet<string>): string {
@@ -324,12 +324,12 @@ async function askToken(p: Prompter, question: string, keep: boolean): Promise<s
   for (;;) {
     const token = (await p.ask(question, { hidden: true })).trim();
     if (token || keep) return token;
-    p.print("토큰을 넣으세요.");
+    p.print("토큰을 입력하세요.");
   }
 }
 
 /** 지금 설정을 못 읽었을 때 — 마법사와 질문 없는 설정(--replace)이 같은 말로 알린다 */
-const UNREADABLE_CONFIG = "지금 설정을 읽지 못해";
+const UNREADABLE_CONFIG = "현재 설정을 읽지 못해";
 
 export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
   const { prompter: p, configPath, home, cwd } = opts;
@@ -339,7 +339,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
       if (opts.confirmOverwrite) {
         const answer = await p.ask("설정 파일이 이미 있습니다. 덮어쓸까요? (y/N) ");
         if (!isYes(answer, false)) {
-          p.print("설정을 그대로 둡니다.");
+          p.print("설정을 변경하지 않습니다.");
           return { status: "kept" };
         }
       }
@@ -348,8 +348,8 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     }
     p.print(
       prev
-        ? "dodok-runner 설정을 다시 만듭니다. [ ] 안은 지금 값 — Enter 면 그대로. (Ctrl-C 로 그만두기)"
-        : "dodok-runner 설정을 만듭니다. (Ctrl-C 로 그만두기)",
+        ? "dodok-runner 설정을 다시 만듭니다. [ ] 안은 현재 값입니다. Enter를 누르면 그대로 둡니다. (Ctrl-C로 취소)"
+        : "dodok-runner 설정을 만듭니다. (Ctrl-C로 취소)",
     );
 
     // 1. 서버 주소 — 설정 스키마와 같은 규칙으로 본다
@@ -362,7 +362,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
         serverUrl = answer;
         break;
       }
-      p.print("http:// 또는 https:// 로 시작하는 주소를 넣으세요.");
+      p.print("http:// 또는 https:// 로 시작하는 주소를 입력하세요.");
     }
 
     // 2. 러너 토큰 — 화면에 찍지 않는다. 지금 설정의 tokenFile 은 자리를 그대로 쓰고, 읽히는 토큰이 있으면 Enter 로 둔다
@@ -375,7 +375,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     // 지금 설정에 천장이 있으면(옛 모양 포함) 기본이 「둔다」 — Enter 로 조용히 풀리지 않게
     const prevCeiling = prev?.ceiling;
     p.print(
-      "보안 제한 — 앱에서 정하는 루트·권한을 이 머신에서 더 좁힙니다. 없으면 앱 설정이 그대로 쓰입니다.",
+      "보안 제한: 앱에서 정하는 루트와 권한을 이 컴퓨터에서 더 좁힙니다. 없으면 앱 설정을 그대로 사용합니다.",
     );
     const useCeiling = isYes(
       await p.ask(prevCeiling ? "보안 제한을 둘까요? (Y/n) " : "보안 제한을 둘까요? (y/N) "),
@@ -390,7 +390,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     for (const r of useCeiling ? prevRoots : []) {
       const label = r.label ?? (basename(expandHome(r.path, home)) || r.id);
       if (!isDirectory(expandHome(r.path, home))) {
-        p.print(`루트 ${label} (${r.path}): 디렉터리가 없어 뺍니다.`);
+        p.print(`루트 ${label} (${r.path}): 디렉터리가 없어 제거합니다.`);
         continue;
       }
       if (isYes(await p.ask(`루트 ${label} (${r.path}) 를 그대로 둘까요? (Y/n) `), true)) roots.push(r);
@@ -405,7 +405,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
         const answer = (await p.ask(`루트 경로 [${cwd}]: `)).trim();
         path = expandPath(answer || cwd, home, cwd);
         if (isDirectory(path)) break;
-        p.print("있는 디렉터리를 넣으세요.");
+        p.print("있는 디렉터리를 입력하세요.");
       }
       const fallbackLabel = (basename(path) || "root").slice(0, 64);
       const label = ((await p.ask(`라벨 [${fallbackLabel}]: `)).trim() || fallbackLabel).slice(0, 64);
@@ -427,7 +427,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     p.print(`Claude Code: ${claude.cli}`);
     p.print(
       claude.loggedIn
-        ? `로그인: ${prevClaude?.configDir === undefined ? "평소 claude 로그인을 씁니다" : `전용 로그인(${prevClaude.configDir})`}`
+        ? `로그인: ${prevClaude?.configDir === undefined ? "평소 claude 로그인을 사용합니다" : `전용 로그인(${prevClaude.configDir})`}`
         : "로그인: 없음 — claude 를 열어 /login 하세요",
     );
 
@@ -439,7 +439,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
       ) + 1;
     let maxPermissionMode: RunnerPermissionMode = "default";
     if (useCeiling) {
-      p.print("권한 상한:");
+      p.print("최대 권한:");
       PERMISSION_CHOICES.forEach((c, i) => p.print(`  ${i + 1}) ${c.label}`));
     }
     while (useCeiling) {
@@ -447,12 +447,12 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
       const byNumber = /^\d+$/.test(answer) ? PERMISSION_CHOICES[Number(answer) - 1] : undefined;
       const chosen = PERMISSION_CHOICES.find((c) => c.mode === answer) ?? byNumber;
       if (!chosen) {
-        p.print(`1~${PERMISSION_CHOICES.length} 중에서 고르세요.`);
+        p.print(`1~${PERMISSION_CHOICES.length} 중에서 선택하세요.`);
         continue;
       }
       if (NO_APPROVAL_MODES.has(chosen.mode)) {
         p.print(NO_APPROVAL_WARNING);
-        if (!isYes(await p.ask("이 상한으로 할까요? (y/N) "), false)) continue;
+        if (!isYes(await p.ask("이 권한으로 설정할까요? (y/N) "), false)) continue;
       }
       maxPermissionMode = chosen.mode;
       break;
@@ -511,7 +511,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
   } catch (error) {
     if (error instanceof SetupAborted) {
       p.print("");
-      p.print("설정을 만들지 않고 끝냅니다.");
+      p.print("설정을 만들지 않고 종료합니다.");
       return { status: "aborted" };
     }
     throw error;
@@ -520,7 +520,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
   }
 }
 
-export const NON_INTERACTIVE_EXISTS_MESSAGE = "설정 파일이 이미 있습니다 — 바꾸려면 --replace";
+export const NON_INTERACTIVE_EXISTS_MESSAGE = "설정 파일이 이미 있습니다. 교체하려면 --replace";
 
 /**
  * `dodok-runner setup --non-interactive --server <url> [--config] [--replace]` — 데스크톱 앱이 부르는 질문 없는 설정(데스크톱 앱 스펙
@@ -578,7 +578,7 @@ export function runNonInteractiveSetup(opts: {
   }
   if (unreadable)
     (opts.warn ?? ((line: string) => void process.stderr.write(`${line}\n`)))(
-      `dodok-runner: ${UNREADABLE_CONFIG} 새로 썼습니다 — 옛 파일은 ${configPath}.bak`,
+      `dodok-runner: ${UNREADABLE_CONFIG} 새로 저장했습니다. 이전 파일은 ${configPath}.bak`,
     );
   return { status: "saved" };
 }
@@ -609,17 +609,17 @@ export async function runTokenCommand(opts: {
     if (config.machine.tokenFile === undefined) {
       return {
         status: "error",
-        message: "이 설정은 tokenFile 을 쓰지 않습니다 — 토큰을 둔 env DODOK_RUNNER_TOKEN 을 바꾸세요",
+        message: "이 설정은 tokenFile을 사용하지 않습니다. 토큰을 둔 env DODOK_RUNNER_TOKEN을 변경하세요",
       };
     }
     const token = await askToken(p, "새 러너 토큰: ", false);
     writeTokenFile(expandHome(config.machine.tokenFile, home), token);
-    p.print(`토큰을 바꿨습니다: ${config.machine.tokenFile} — 러너를 다시 시작하세요(dodok-runner)`);
+    p.print(`토큰을 변경했습니다: ${config.machine.tokenFile}. 러너를 다시 시작하세요(dodok-runner)`);
     return { status: "saved" };
   } catch (error) {
     if (error instanceof SetupAborted) {
       p.print("");
-      p.print("토큰을 바꾸지 않고 끝냅니다.");
+      p.print("토큰을 변경하지 않고 종료합니다.");
       return { status: "aborted" };
     }
     throw error;

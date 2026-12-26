@@ -11,7 +11,7 @@ export type AgentSessionRow = typeof agentSessions.$inferSelect;
 
 /** 저장된 providerAgentId 가 세션 키 규칙 밖일 때의 사유 — 런 경로(run_error 카드)가 쓴다 */
 export const INVALID_AGENT_ID_REASON =
-  "OpenClaw 에이전트 id 가 세션 키 규칙(영문·숫자·_·-)에 맞지 않습니다 — 올바른 id 로 에이전트를 다시 등록하세요";
+  "OpenClaw 에이전트 id 가 세션 키 규칙(영문, 숫자, _, -)에 맞지 않습니다. 올바른 id로 에이전트를 다시 등록하세요";
 
 /** threadRootId 가 있으면 그 스레드의 하위 세션(ADR 0006), 없으면 대화 세션 */
 export type EnsureSessionInput = {

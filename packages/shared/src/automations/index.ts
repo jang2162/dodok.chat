@@ -34,7 +34,7 @@ export const AutomationBodyMd = z
   .string()
   .min(1)
   .max(4000)
-  .refine((s) => s.trim() !== "", { error: "문구가 비어 있다" });
+  .refine((s) => s.trim() !== "", { error: "문구가 비어 있습니다" });
 
 /** POST /api/v1/automations 본문 */
 export const CreateAutomationBody = z.discriminatedUnion("kind", [

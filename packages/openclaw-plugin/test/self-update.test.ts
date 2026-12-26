@@ -445,11 +445,16 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
       "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다",
       1,
     ],
-    ["메타 404", { metaStatus: 404 }, "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요", 1],
+    [
+      "메타 404",
+      { metaStatus: 404 },
+      "npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요",
+      1,
+    ],
     [
       "tarball 500",
       { tgzStatus: 500 },
-      "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요",
+      "npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요",
       2,
     ],
   ] as const)("%s — 실패 문구, 파일을 남기지 않는다", async (_name, over, message, fetches) => {
@@ -530,7 +535,7 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
       });
       expect(result).toEqual({
         ok: false,
-        message: expect.stringContaining("npm 레지스트리에 닿지 못했습니다"),
+        message: expect.stringContaining("npm 레지스트리에 연결하지 못했습니다"),
       });
     }
   });

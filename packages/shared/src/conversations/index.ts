@@ -48,7 +48,7 @@ const PATCH_FIELDS = {
   permissionMode: RunnerPermissionMode.nullable().optional(),
 };
 const hasField = (v: Record<string, unknown>) => Object.keys(PATCH_FIELDS).some((k) => v[k] !== undefined);
-const NEEDS_FIELD = { message: "model·effort·permissionMode 가운데 하나는 있어야 한다" };
+const NEEDS_FIELD = { message: "model, effort, permissionMode 중 하나는 있어야 합니다" };
 
 /** PATCH /conversations/:id/agent-settings/:agentId — 보낸 필드만 바꾼다. null 은 「기본」으로 되돌린다 */
 export const AgentSettingsPatch = z.object(PATCH_FIELDS).refine(hasField, NEEDS_FIELD);

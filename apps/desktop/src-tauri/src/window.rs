@@ -415,7 +415,7 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         WebviewUrl::External(local_url(&[("settings", "1")])),
     )
     .title("dodok 설정")
-    .inner_size(460.0, 480.0)
+    .inner_size(460.0, 560.0)
     .min_inner_size(360.0, 360.0)
     .focused(!background())
     .on_navigation(move |url| match settings_nav_decision(url) {

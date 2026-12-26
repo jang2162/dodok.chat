@@ -12,11 +12,59 @@ export type ThreadOpener = { rootId: string; el: HTMLElement };
  */
 export const ThreadOpenerContext = createContext<RefObject<ThreadOpener | null> | null>(null);
 
-/** 링크의 onClick — 누른 요소를 그 스레드를 연 자리로 적는다(Enter 도 click 이다) */
-export function useNoteThreadOpener(rootId: string): (e: MouseEvent<HTMLElement>) => void {
-  const ref = useContext(ThreadOpenerContext);
+/**
+ * 링크의 onClick — 누른 요소를 그 스레드를 연 자리로 적는다(Enter 도 click 이다). `reply` 면(「스레드에서 답하기」) 답글 칸이 초점을
+ * 받는다. 쓰던 채널 작성기를 떠나는 것은 `ui/leaveEditor` 가 맡는다.
+ * 새 탭·새 창으로 여는 누름은 이 화면을 바꾸지 않으므로 두고 간다
+ */
+export function useNoteThreadOpener(
+  rootId: string,
+  { reply = false }: { reply?: boolean } = {},
+): (e: MouseEvent<HTMLElement>) => void {
+  const note = useOpenThreadFrom(rootId, { reply });
   return (e) => {
-    if (ref) ref.current = { rootId, el: e.currentTarget };
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    note(e.currentTarget);
+  };
+}
+
+/** `useNoteThreadOpener` 의 링크 아닌 것 — 메뉴 항목처럼 스스로 옮겨 가는 자리가 제 단추를 적는다 */
+export function useOpenThreadFrom(
+  rootId: string,
+  { reply = false }: { reply?: boolean } = {},
+): (el: HTMLElement) => void {
+  const ref = useContext(ThreadOpenerContext);
+  return (el) => {
+    if (ref) ref.current = { rootId, el };
+    wantedReply = undefined;
+    if (!reply) return;
+    const focusBox = replyBoxes.get(rootId);
+    if (focusBox) focusBox();
+    else wantedReply = rootId;
+  };
+}
+
+/** 그려져 있는 답글 칸(루트 id → 초점 주기)과, 아직 그려지지 않아 기다리는 루트 */
+const replyBoxes = new Map<string, () => void>();
+let wantedReply: string | undefined;
+
+/** 답글 칸이 그려지는 동안 사람이 다른 입력 칸으로 옮겨 쓰기 시작했는가 — 그러면 초점을 뺏지 않는다 */
+const writingElsewhere = () =>
+  document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') ?? false;
+
+/**
+ * 답글 칸을 등록한다 — 그 스레드를 「스레드에서 답하기」 로 열어 기다리는 중이면 초점을 준다. 같은 틱의 끝에 준다: 개발 모드
+ * (StrictMode)는 막 그린 편집기를 한 번 떼었다 붙여, 곧바로 준 초점은 사라진다
+ */
+export function registerReplyBox(rootId: string, focus: () => void): () => void {
+  replyBoxes.set(rootId, focus);
+  queueMicrotask(() => {
+    if (wantedReply !== rootId || replyBoxes.get(rootId) !== focus) return;
+    wantedReply = undefined;
+    if (!writingElsewhere()) focus();
+  });
+  return () => {
+    if (replyBoxes.get(rootId) === focus) replyBoxes.delete(rootId);
   };
 }
 

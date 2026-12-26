@@ -112,7 +112,7 @@ export function TokenList({
       : {
           title: `‘${target?.token.label ?? ""}’ 토큰을 폐기할까요?`,
           description: connected
-            ? "연결된 플러그인이 바로 끊기고 에이전트가 중지됩니다."
+            ? "플러그인의 연결이 바로 해제되고 에이전트가 중지됩니다."
             : "되돌릴 수 없습니다.",
           confirmLabel: "폐기",
         };

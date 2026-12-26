@@ -545,7 +545,7 @@ describe("openMermaidFrame", () => {
     expect(doc.scripts).toHaveLength(1);
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin");
     expect(frame).not.toBeVisible();
-    await expect(opening).rejects.toThrow("Mermaid 를 불러오지 못했다");
+    await expect(opening).rejects.toThrow("Mermaid를 불러오지 못했습니다");
     expect(document.querySelector("iframe")).toBeNull();
   });
 

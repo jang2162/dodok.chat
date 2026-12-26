@@ -34,11 +34,11 @@ x-app: &app
 x-env: &env
   # 없으면 서버가 부팅하지 못하는 값 — 빠지면 이미지를 빌드하거나 옛 컨테이너를 내리기 전에 compose 가 멈춘다. 치환이 읽는 파일은
   # .env 라, DODOK_ENV_FILE 로 다른 파일을 줄 때는 --env-file 로도 같은 파일을 준다
-  PUBLIC_URL: ${PUBLIC_URL:?.env 에 PUBLIC_URL 이 없다(0.2.0 전 이름은 APP_ORIGIN)}
-  LOCAL_AUTH_TOKEN: ${LOCAL_AUTH_TOKEN:?.env 에 LOCAL_AUTH_TOKEN 이 없다}
-  AUTH_SECRET: ${AUTH_SECRET:?.env 에 AUTH_SECRET 이 없다(0.2.0 전 이름은 BETTER_AUTH_SECRET)}
-  SECRET_ENCRYPTION_KEYS: ${SECRET_ENCRYPTION_KEYS:?.env 에 SECRET_ENCRYPTION_KEYS 가 없다. 0.3.0 에서 생겼다. docs/guides/docker-deploy.md 「0.3.0 으로 올리기」}
-  PGPASSWORD: &password ${POSTGRES_PASSWORD:?.env 에 POSTGRES_PASSWORD 가 없다. 0.3.0 에서 생겼다. docs/guides/docker-deploy.md 「0.3.0 으로 올리기」}
+  PUBLIC_URL: ${PUBLIC_URL:?.env에 PUBLIC_URL이 없습니다(0.2.0 이전 이름은 APP_ORIGIN)}
+  LOCAL_AUTH_TOKEN: ${LOCAL_AUTH_TOKEN:?.env에 LOCAL_AUTH_TOKEN이 없습니다}
+  AUTH_SECRET: ${AUTH_SECRET:?.env에 AUTH_SECRET이 없습니다(0.2.0 이전 이름은 BETTER_AUTH_SECRET)}
+  SECRET_ENCRYPTION_KEYS: ${SECRET_ENCRYPTION_KEYS:?.env에 SECRET_ENCRYPTION_KEYS가 없습니다. 0.3.0부터 필요합니다. docs/guides/docker-deploy.md의 ‘0.3.0 으로 올리기’를 보세요}
+  PGPASSWORD: &password ${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD가 없습니다. 0.3.0부터 필요합니다. docs/guides/docker-deploy.md의 ‘0.3.0 으로 올리기’를 보세요}
   HOST: 0.0.0.0
   PORT: "3000"
   DODOK_DATA_DIR: /data
@@ -178,8 +178,8 @@ configs:
       case "$${1:-}" in
       now)
         keep=7
-        if [ "$${2:-}" = --keep ]; then keep="$${3:-}"; elif [ $$# -gt 1 ]; then fail "모르는 옵션입니다: $$2"; fi
-        case "$$keep" in '' | *[!0-9]* | 0) fail "--keep에는 1 이상의 정수를 적으세요" ;; esac
+        if [ "$${2:-}" = --keep ]; then keep="$${3:-}"; elif [ $$# -gt 1 ]; then fail "알 수 없는 옵션입니다: $$2"; fi
+        case "$$keep" in '' | *[!0-9]* | 0) fail "--keep에는 1 이상의 정수를 입력하세요" ;; esac
         make ''
         prune '' "$$keep"
         ;;
@@ -193,16 +193,16 @@ configs:
         ;;
       restore)
         from="$$root/$${2:-}"
-        [ -n "$${2:-}" ] && [ -f "$$from/dodok.dump" ] || fail "백업 이름을 적으세요. 있는 것: $$(cd "$$root" 2>/dev/null && ls -d */ 2>/dev/null | tr -d / | tr '\n' ' ')"
+        [ -n "$${2:-}" ] && [ -f "$$from/dodok.dump" ] || fail "백업 이름을 입력하세요. 백업 목록: $$(cd "$$root" 2>/dev/null && ls -d */ 2>/dev/null | tr -d / | tr '\n' ' ')"
         busy=$$(admin -Atc "SELECT count(*) FROM pg_stat_activity WHERE datname = '$$PGDATABASE'")
-        [ "$$busy" = 0 ] || fail "서버가 DB를 쓰고 있습니다. 먼저 docker compose stop app을 실행하세요"
+        [ "$$busy" = 0 ] || fail "서버가 DB를 사용하고 있습니다. 먼저 docker compose stop app을 실행하세요"
         # 덤프는 역할을 담지 않는다. 없으면 권한을 되돌리다 실패한다. 로그인과 비밀번호는 다음 up 의 grant 가 맞춘다
         for role in 'app_owner NOLOGIN' 'app_user NOLOGIN' 'app_system NOLOGIN BYPASSRLS' 'dodok_app NOLOGIN'; do
           if [ "$$(admin -Atc "SELECT count(*) FROM pg_roles WHERE rolname = '$${role%% *}'")" = 0 ]; then admin -c "CREATE ROLE $$role"; fi
         done
         # 새 DB 에 다 넣은 뒤 이름을 바꾼다. 도중에 실패하면 지금 DB 는 그대로다
         admin -c 'DROP DATABASE IF EXISTS dodok_restoring' -c 'CREATE DATABASE dodok_restoring'
-        pg_restore --exit-on-error -d dodok_restoring "$$from/dodok.dump" || fail "백업을 풀지 못했습니다. 지금 DB는 그대로입니다"
+        pg_restore --exit-on-error -d dodok_restoring "$$from/dodok.dump" || fail "백업을 복원하지 못했습니다. 현재 DB는 그대로입니다"
         old="dodok_before_restore_$$(date -u +%Y%m%d%H%M%S)"
         admin -c "ALTER DATABASE $$PGDATABASE RENAME TO $$old" -c "ALTER DATABASE dodok_restoring RENAME TO $$PGDATABASE"
         if [ -d "$$from/orgs" ]; then mkdir -p /data/orgs; cp -R "$$from/orgs/." /data/orgs/; fi
@@ -211,7 +211,7 @@ configs:
         echo "이전 DB는 $$old로 남아 있습니다. 확인한 뒤 삭제하세요: docker compose exec postgres dropdb -U postgres $$old"
         ;;
       *)
-        fail '쓰는 법: now [--keep 개수] | restore <백업 이름>'
+        fail '사용법: now [--keep 개수] | restore <백업 이름>'
         ;;
       esac
 

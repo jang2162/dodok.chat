@@ -76,7 +76,7 @@ export function createWorkerEngine(): Promise<HighlightEngine> {
       }
       const mine = worker;
       mine.addEventListener("error", () => {
-        if (mine === worker) fail(new Error("코드를 칠하는 워커를 불러오지 못했다"));
+        if (mine === worker) fail(new Error("코드 강조 워커를 불러오지 못했습니다"));
       });
       mine.addEventListener("message", ({ data }: MessageEvent<CodeReply>) => {
         if (mine === worker) receive(data);

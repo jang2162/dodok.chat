@@ -63,17 +63,17 @@ export async function importState(pg: Pg, file: string): Promise<ImportState> {
 
 /** 이대로 뜨면 옛 자료나 빈 자료를 지금 것으로 보이게 되는 상태면 할 일을 담아 던진다 */
 export function assertUsable(state: ImportState, file: string): void {
-  const start = `PostgreSQL을 백업(pg_dump)한 뒤 비우고, ${markerOf(file)}을 삭제하고 migrate를 다시 실행하세요.`;
+  const start = `PostgreSQL을 백업(pg_dump)한 뒤 비우고, ${markerOf(file)} 파일을 삭제하고 migrate를 다시 실행하세요.`;
   if (state === "stale") {
     throw new SqliteImportError(
-      `${file}이 PostgreSQL로 가져온 뒤에 변경됐습니다. 이전 버전의 서버가 저장한 데이터가 더 있습니다. 이전 서버를 중지하고 migrate를 다시 실행하세요(다시 배포하면 됩니다).`,
+      `SQLite 파일이 PostgreSQL로 가져온 뒤에 변경됐습니다: ${file}\n이전 버전의 서버가 저장한 데이터가 더 있습니다. 이전 서버를 중지하고 migrate를 다시 실행하세요(다시 배포하면 됩니다).`,
     );
   }
   if (state === "conflict") {
     throw new SqliteImportError(
-      `${file}이 PostgreSQL로 가져온 뒤에 변경됐고, 새 버전의 서버도 PostgreSQL에 데이터를 저장했을 수 있습니다. 한쪽만 쓸 수 있습니다.\n` +
-        "PostgreSQL의 데이터를 쓰려면: SQLite 파일을 다른 폴더로 옮기세요.\n" +
-        `SQLite의 데이터를 쓰려면: ${start}`,
+      `SQLite 파일이 PostgreSQL로 가져온 뒤에 변경됐습니다: ${file}\n새 버전의 서버도 PostgreSQL에 데이터를 저장했을 수 있습니다. 한쪽만 사용할 수 있습니다.\n` +
+        "PostgreSQL의 데이터를 사용하려면: SQLite 파일을 다른 폴더로 이동하세요.\n" +
+        `SQLite의 데이터를 사용하려면: ${start}`,
     );
   }
   if (state === "lost") {
@@ -189,12 +189,12 @@ export async function importSqlite(
     const check = source.check();
     assertImportable(check);
     for (const { column, count } of check.replaced)
-      log(`${column}: 저장할 수 없는 글자(NUL 등)를 바꿔 넣은 값 ${count}개`);
+      log(`${column}: 저장할 수 없는 문자(NUL 등)를 바꿔서 저장한 값 ${count}개`);
     await withSystem(
       pg.db,
       async (trx: Trx) => {
         if (opts.replace) {
-          log("앞서 가져온 데이터를 비우고 다시 가져옵니다.");
+          log("이전에 가져온 데이터를 삭제하고 다시 가져옵니다.");
           for (const spec of TABLES.toReversed()) await query(trx, `DELETE FROM ${nameOf(spec)}`);
           await query(trx, "DELETE FROM public.sqlite_import");
         }
@@ -202,7 +202,7 @@ export async function importSqlite(
           const { rows } = await query(trx, `SELECT 1 FROM ${nameOf(spec)} LIMIT 1`);
           if (rows.length > 0) {
             throw new SqliteImportError(
-              `${REFUSED} PostgreSQL의 ${spec.name}에 이미 데이터가 있습니다. 빈 DB를 연결하거나, PostgreSQL의 데이터를 쓰려면 SQLite 파일을 다른 폴더로 옮기세요.`,
+              `${REFUSED} PostgreSQL의 ${spec.name}에 이미 데이터가 있습니다. 빈 DB를 연결하거나, PostgreSQL의 데이터를 사용하려면 SQLite 파일을 다른 폴더로 이동하세요.`,
             );
           }
         }

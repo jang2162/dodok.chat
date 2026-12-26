@@ -851,9 +851,10 @@ dependencies = [
 
 [[package]]
 name = "dodok-desktop"
-version = "0.1.0"
+version = "0.2.0-preview.1"
 dependencies = [
  "libc",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

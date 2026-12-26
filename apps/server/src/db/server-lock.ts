@@ -10,7 +10,7 @@ const LOCK = "hashtextextended('dodok-server:serve', 0)";
 export class ServerLockError extends Error {
   override name = "ServerLockError";
   constructor() {
-    super("같은 DB로 실행 중인 dodok 서버가 있습니다. 먼저 실행한 서버를 멈춘 뒤 다시 시작하세요.");
+    super("같은 DB로 실행 중인 dodok 서버가 있습니다. 먼저 실행한 서버를 중지한 뒤 다시 시작하세요.");
   }
 }
 
@@ -59,7 +59,7 @@ export async function acquireServerLock(
   async function again(): Promise<void> {
     const mine = await lingering();
     if (await tryLock()) return;
-    if (mine) throw new Error("끊긴 연결이 아직 잠금을 쥐고 있다");
+    if (mine) throw new Error("끊긴 연결이 아직 잠금을 유지하고 있습니다");
     if (!released) opts.onLost(new ServerLockError());
   }
   function relock(): void {

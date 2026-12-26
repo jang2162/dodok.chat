@@ -64,7 +64,7 @@ export async function one<T>(rows: PromiseLike<T[]>): Promise<T | undefined> {
 /** 꼭 있는 한 줄 — 넣은 줄이나, 같은 구역에서 방금 읽은 줄을 고친 결과 */
 export async function sole<T>(rows: PromiseLike<T[]>): Promise<T> {
   const row = (await rows)[0];
-  if (row === undefined) throw new Error("돌려받을 줄이 없다");
+  if (row === undefined) throw new Error("반환된 행이 없습니다");
   return row;
 }
 

@@ -496,13 +496,13 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           const role = await roleOf(ctx.db, ctx.workspaceId, userId);
           if (approvalChannel?.kind === "direct") {
             if (!role || approval.requestedBy !== userId)
-              throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
+              throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
           } else if (approval.kind === "dodok_control" || approvalChannel?.kind === "dm") {
-            if (!role) throw apiError("FORBIDDEN", "워크스페이스 멤버가 아니다");
+            if (!role) throw apiError("FORBIDDEN", "워크스페이스 멤버가 아닙니다");
           } else if (approvalChannel !== undefined && approvalChannel.kind !== "channel") {
-            throw apiError("FORBIDDEN", "이 승인은 결정할 수 없다");
+            throw apiError("FORBIDDEN", "이 승인은 결정할 수 없습니다");
           } else if (!roleAtLeast(role, "admin"))
-            throw apiError("FORBIDDEN", "승인·거절은 admin 이상만 할 수 있다");
+            throw apiError("FORBIDDEN", "관리자 이상만 승인하거나 거절할 수 있습니다");
         });
         await runs().resolveApproval({ approvalId, decision, userId });
         return null;
@@ -599,7 +599,7 @@ async function sendMessage(
               runners: ctx.runners ?? null,
             },
             () =>
-              apiError("VALIDATION", "agentSettings 의 에이전트가 이 채널의 러너 에이전트가 아니다", {
+              apiError("VALIDATION", "agentSettings의 에이전트가 이 채널의 러너 에이전트가 아닙니다", {
                 field: "agentSettings",
               }),
           );

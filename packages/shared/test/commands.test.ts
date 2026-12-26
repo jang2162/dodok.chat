@@ -196,7 +196,7 @@ describe("checkCommand", () => {
   });
 
   it("openclaw 인자 속 `/` 토큰·줄바꿈은 막는다 — Gateway 가 본문 어디서든 지시어를 뽑는다", () => {
-    const nested = { ok: false, reason: "blocked", message: "명령 인자에 다른 `/` 명령을 넣을 수 없습니다" };
+    const nested = { ok: false, reason: "blocked", message: "명령 인수에 다른 `/` 명령을 넣을 수 없습니다" };
     expect(checkCommand("openclaw", "think", "high /elevated full")).toEqual(nested);
     expect(checkCommand("openclaw", "verbose", "on /model x -g")).toEqual(nested);
     expect(checkCommand("openclaw", "fast", "on /exec host=gateway")).toEqual(nested);

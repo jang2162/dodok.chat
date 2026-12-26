@@ -49,15 +49,15 @@ const BUNDLE_SHA256 = computeBundleSha256(import.meta.url);
 
 const USAGE = [
   `사용법: dodok-runner [--config <경로>]  (기본 ${DEFAULT_CONFIG_PATH})`,
-  "        dodok-runner --check-config [--config <경로>]  설정만 읽고 끝난다(이상 없으면 0)",
-  "        dodok-runner setup [--config <경로>]  설정을 터미널에서 다시 만든다(지금 값이 기본값)",
+  "        dodok-runner --check-config [--config <경로>]  설정만 검사합니다(정상이면 0)",
+  "        dodok-runner setup [--config <경로>]  터미널에서 설정을 다시 만듭니다(현재 값이 기본값)",
   "        dodok-runner setup --non-interactive --server <주소> [--config <경로>] [--replace]",
-  "                     묻지 않고 설정을 쓴다 — 토큰은 설정 옆 token 파일에 먼저 둔다(있는 설정은 --replace 로만 바꾼다)",
-  "        dodok-runner token [--config <경로>]  토큰만 바꾼다(다시 발급했을 때)",
+  "                     묻지 않고 설정을 저장합니다. 토큰은 설정 옆 token 파일에 먼저 두세요(있는 설정은 --replace로만 교체합니다)",
+  "        dodok-runner token [--config <경로>]  토큰만 변경합니다(재발급했을 때)",
   "        dodok-runner service <install|uninstall|start|stop|restart|status|logs [-f]> [--config <경로>]",
-  "                     OS 서비스(macOS launchd · Linux systemd)로 띄운다 — 터미널을 닫아도·재부팅 뒤에도 돈다",
+  "                     OS 서비스(macOS launchd · Linux systemd)로 실행합니다. 터미널을 닫거나 재부팅해도 계속 실행됩니다",
   "        dodok-runner service status --json [--config <경로>]  상태를 JSON 한 줄로",
-  "설정 파일이 없으면 터미널에서 실행할 때 설정을 묻는다.",
+  "설정 파일이 없으면 터미널에서 실행할 때 설정을 묻습니다.",
 ].join("\n");
 
 const stamp = () => new Date().toISOString();
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
     const { killed, dropped } = await cleanupLeftoverClis({ stateDir, onError });
     if (killed + dropped > 0)
       logger.info(
-        `dodok-runner: 앞 러너가 남긴 Claude Code 프로세스 ${killed}개를 껐습니다` +
+        `dodok-runner: 이전 러너가 남긴 Claude Code 프로세스 ${killed}개를 종료했습니다` +
           (dropped > 0 ? ` — 이미 끝났거나 다른 프로세스가 된 기록 ${dropped}개는 지웠습니다` : ""),
       );
     cliProcesses = createCliProcessRegistry({ stateDir, onError });
@@ -309,7 +309,9 @@ async function main(): Promise<void> {
     stopping = true;
     // 런 대기(STOP_WAIT_MS)·전송 비우기(~1초) 뒤 CLI 대기(STOP_WAIT_MS) — 모두 상한까지 가면 그 합이다
     const maxMs = STOP_WAIT_MS + 1000 + (cliProcesses ? STOP_WAIT_MS : 0);
-    logger.info(`dodok-runner: ${signal} — 도는 런을 멈추고 끝냅니다(최대 약 ${Math.ceil(maxMs / 1000)}초)`);
+    logger.info(
+      `dodok-runner: ${signal} — 실행 중인 작업을 중지하고 종료합니다(최대 약 ${Math.ceil(maxMs / 1000)}초)`,
+    );
     // stop 이 도는 런마다 interrupt 를 걸고 그 런이 final 을 낼 때까지 기다린다(리뷰 M5). 러너가 끝나면 CLI 의
     // stdin 이 닫혀 CLI 도 끝난다. 닫은 CLI 가 끝나기까지도 기다린다 — 러너가 먼저 끝나면 끝나는 중인 CLI 가 기록에 남는다(다음
     // 시작이 확인하고 지운다). CLI 는 SIGTERM 을 받으면 자기 백그라운드 셸을 정리한다(drivers/claude/cli-processes.ts)

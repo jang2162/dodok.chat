@@ -19,7 +19,7 @@ export const DB_USAGE = `  migrate       PostgreSQL을 최신 스키마로 올�
                 DB 모드와 남은 마이그레이션을 표시합니다
   sqlite check  이전 버전의 SQLite 데이터를 가져올 수 있는지 검사합니다. 아무것도 저장하지 않습니다
   grant-app-login <로그인>
-                서버 전용 DB 로그인에 필요한 권한을 줍니다. migrate와 같은 DB 계정으로 실행하세요.
+                서버 전용 DB 로그인에 필요한 권한을 부여합니다. migrate와 같은 DB 계정으로 실행하세요.
                 DATABASE_URL에 비밀번호가 없으면 로그인을 만들고 비밀번호를 PGPASSWORD로 맞춥니다`;
 
 const IMPORT_STATE: Record<ImportState, string> = {
@@ -27,7 +27,7 @@ const IMPORT_STATE: Record<ImportState, string> = {
   pending: "가져오기 전",
   done: "가져옴",
   stale: "가져온 뒤 SQLite가 변경됨. migrate를 다시 실행하세요",
-  conflict: "새 서버를 시작한 뒤 SQLite가 변경됨. 한쪽을 골라야 합니다",
+  conflict: "새 서버를 시작한 뒤 SQLite가 변경됨. 한쪽을 선택해야 합니다",
   lost: "가져온 적이 있지만 이 DB에 기록 없음",
 };
 
@@ -72,7 +72,7 @@ export async function runDbCommand(
       // 주소에 비밀번호가 있으면 서버의 주소도 따로 있는 설치라 로그인을 건드리지 않는다
       const password = new URL(config.database.url).password === "" ? env.PGPASSWORD : undefined;
       await withPg(config, { limits: false }, (pg) => grantAppLogin(pg, login, password || undefined));
-      io.out(`권한을 주었습니다: ${login}`);
+      io.out(`권한을 부여했습니다: ${login}`);
       return 0;
     }
   } catch (err) {
@@ -103,7 +103,7 @@ function status(config: ServerConfig, io: CliIo): Promise<number> {
   return withPg(config, {}, async (pg) => {
     const result = await pgMigrationStatus(pg, { sqliteFile: config.dbPath });
     const names = (list: { name: string }[]) => list.map((e) => e.name).join(", ") || "없음";
-    io.out(`DB 모드: ${(await getDbMode(pg.pool)) ?? "미정(마이그레이션 전)"}`);
+    io.out(`DB 모드: ${(await getDbMode(pg.pool)) ?? "없음(마이그레이션 전)"}`);
     io.out(`core 적용: ${names(result.applied)}`);
     io.out(`core 남음: ${names(result.pending)}`);
     if (result.ahead.length > 0)
@@ -119,7 +119,7 @@ function status(config: ServerConfig, io: CliIo): Promise<number> {
 /** PostgreSQL 에 연결하지 않는다 — 옮기기 전에 서버를 멈추지 않고 미리 볼 수 있다 */
 async function sqliteCheck(file: string, io: CliIo): Promise<number> {
   if (!existsSync(file)) {
-    io.out(`${file}이 없습니다. 가져올 데이터가 없습니다.`);
+    io.out(`가져올 데이터가 없습니다. 파일이 없습니다: ${file}`);
     return 0;
   }
   const source = await SqliteSource.open(file);
@@ -128,7 +128,7 @@ async function sqliteCheck(file: string, io: CliIo): Promise<number> {
     assertImportable(check);
     for (const line of formatDigests(check.digests)) io.out(line);
     for (const { column, count } of check.replaced)
-      io.out(`${column}: 저장할 수 없는 글자(NUL 등)를 바꿔 넣을 값 ${count}개`);
+      io.out(`${column}: 저장할 수 없는 문자(NUL 등)를 바꿔서 저장할 값 ${count}개`);
     io.out("가져올 수 있습니다.");
     return 0;
   } finally {

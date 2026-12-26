@@ -17,6 +17,6 @@ export function assertSpace(dir: string, needed: number, what: string, free: Fre
   const left = free(dir);
   if (left >= needed + MARGIN) return;
   throw new SqliteImportError(
-    `${what} 자리가 모자랍니다. ${dir}에 ${mib(needed + MARGIN)}가 필요한데 ${mib(left)}가 남았습니다. 자리를 만든 뒤 다시 실행하세요. 이전 버전의 데이터는 그대로 있습니다.`,
+    `${what} 필요: ${mib(needed + MARGIN)}, 남음: ${mib(left)}, 위치: ${dir}. 공간을 확보한 뒤 다시 실행하세요. 이전 버전의 데이터는 그대로 있습니다.`,
   );
 }

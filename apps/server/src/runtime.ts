@@ -13,7 +13,7 @@ function folder(env: NodeJS.ProcessEnv, name: string, source: string): string {
   const fromEnv = env[name];
   if (fromEnv) return fromEnv;
   // 번들에서는 import.meta.url 기준 상대 경로가 바뀐다
-  if (isBundled()) throw new Error(`설정 오류: 운영 번들에는 ${name} 가 필요하다(이미지가 준다)`);
+  if (isBundled()) throw new Error(`설정 오류: 운영 번들에는 ${name} 변수가 필요합니다(이미지가 설정합니다)`);
   return fileURLToPath(new URL(source, import.meta.url));
 }
 
@@ -63,7 +63,7 @@ export function unwritableDataPath(paths: {
 
 export function dataDirErrorMessage(u: UnwritablePath): string {
   return (
-    `설정 오류: DODOK_DATA_DIR 에 쓸 수 없다: ${u.path} (${u.code}) — 컨테이너면 볼륨 소유자를 1000:1000 으로: ` +
+    `설정 오류: DODOK_DATA_DIR에 쓸 수 없습니다: ${u.path} (${u.code}). 컨테이너라면 볼륨 소유자를 1000:1000으로 변경하세요: ` +
     "docker compose run --rm -u 0 app chown -R 1000:1000 /data"
   );
 }

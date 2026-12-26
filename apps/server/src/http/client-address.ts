@@ -16,23 +16,23 @@ export function parseTrustProxy(raw: string | undefined): TrustProxy {
   if (value === "" || value === "false") return { kind: "none" };
   if (value === "true") {
     throw new Error(
-      "TRUST_PROXY=true 는 받지 않는다 — 프록시 주소를 IP·CIDR 로(예: 172.18.0.5/32). 모두 믿으면 아무나 X-Forwarded-For 를 꾸민다",
+      "TRUST_PROXY=true는 사용할 수 없습니다. 프록시 주소를 IP나 CIDR로 입력하세요(예: 172.18.0.5/32). 모두 믿으면 누구나 X-Forwarded-For를 꾸밀 수 있습니다",
     );
   }
   const entries = value.split(",").map((e) => e.trim());
   for (const entry of entries) {
     if (entry === "" || NAMED_RANGES.has(entry))
-      throw new Error(`TRUST_PROXY 의 「${entry}」 는 IP·CIDR 가 아니다`);
+      throw new Error(`TRUST_PROXY의 ‘${entry}’는 IP나 CIDR이 아닙니다`);
     try {
       // /0 은 여기서 「invalid range」 로 던진다
       proxyaddr.compile([entry]);
     } catch {
-      throw new Error(`TRUST_PROXY 의 「${entry}」 는 IP·CIDR 가 아니다`);
+      throw new Error(`TRUST_PROXY의 ‘${entry}’는 IP나 CIDR이 아닙니다`);
     }
   }
   if (trustsEveryone(entries)) {
     throw new Error(
-      `TRUST_PROXY 가 모든 주소를 믿는다(${entries.join(",")}) — 아무나 X-Forwarded-For 를 꾸민다. 프록시 주소를 /32 로`,
+      `TRUST_PROXY가 모든 주소를 믿습니다(${entries.join(",")}). 누구나 X-Forwarded-For를 꾸밀 수 있으니 프록시 주소를 /32로 입력하세요`,
     );
   }
   return { kind: "list", entries };

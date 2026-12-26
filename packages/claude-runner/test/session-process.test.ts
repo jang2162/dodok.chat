@@ -1191,7 +1191,7 @@ describe("세션 프로세스 — 서브에이전트 활동을 훅으로(서브�
   const exited = {
     type: "SUBAGENT_ERROR",
     runId: RUN_1,
-    message: "세션이 끝나 서브에이전트가 멈췄습니다",
+    message: "세션이 끝나 서브에이전트가 중지되었습니다",
     code: "process_exited",
   };
 

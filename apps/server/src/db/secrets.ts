@@ -15,7 +15,7 @@ export function useSecretKeys(keys: string): void {
 }
 
 function current(): SecretBox {
-  if (!box) throw new Error("비밀값의 키가 없다 — useSecretKeys 를 먼저 부른다");
+  if (!box) throw new Error("비밀값의 키가 없습니다. useSecretKeys를 먼저 호출하세요");
   return box;
 }
 

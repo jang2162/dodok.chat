@@ -13,7 +13,7 @@ export function assertTrigramSupport(sqlite: Pick<Database.Database, "exec">): v
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(
-      `SQLite FTS5 trigram 을 쓸 수 없다 — better-sqlite3 가 번들한 SQLite 를 확인하라(${reason})`,
+      `SQLite FTS5 trigram을 사용할 수 없습니다. better-sqlite3에 포함된 SQLite를 확인하세요(${reason})`,
       {
         cause: err,
       },

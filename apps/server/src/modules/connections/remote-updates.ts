@@ -105,7 +105,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         }
         const failed: Entry = {
           state: "failed",
-          message: `다시 붙었지만 판이 그대로입니다(${live.runnerVersion})`,
+          message: `다시 연결되었지만 버전이 그대로입니다(${live.runnerVersion})`,
           at: now(),
         };
         entries.set(key, failed);

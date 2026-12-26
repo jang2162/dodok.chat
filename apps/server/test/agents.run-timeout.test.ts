@@ -68,10 +68,10 @@ describe("에이전트 런 상한", () => {
       (async () => HANDLERS.update_agent.check?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 }))(),
     ).resolves.not.toThrow();
     expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 })).toBe(
-      "런 상한: 60분",
+      "실행 시간 제한: 60분",
     );
     expect(await HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: null })).toBe(
-      "런 상한: 없음",
+      "실행 시간 제한: 없음",
     );
   });
 });

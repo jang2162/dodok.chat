@@ -1,19 +1,11 @@
 import { type FocusEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { owns } from "@/ui/leaveEditor";
 
 /** 손을 뗀 뒤 click 을 기다리는 시간 — 누른 채 밖으로 끌면 click 이 오지 않는다 */
 const CLICK_WAIT_MS = 500;
 
 /** 접으면 사라지는 단추를 감싼 요소에 붙인다 */
 export const UNFOLDED_ONLY = { "data-unfolded-only": "" } as const;
-
-/** `target` 이 `root` 안이거나, `root` 안 단추가 연 팝오버(포털이라 DOM 으로는 밖이다) 안인가 */
-function owns(root: Element, target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  if (root.contains(target)) return true;
-  return Array.from(root.querySelectorAll("[aria-controls]")).some((trigger) =>
-    document.getElementById(trigger.getAttribute("aria-controls") ?? "")?.contains(target),
-  );
-}
 
 /** 초점이 아직 작성기의 것인가. 잠긴 단추(보낸 뒤의 「보내기」)에 남은 초점은 치지 않는다 — 브라우저가 `blur` 없이 거둔다 */
 const keepsFocus = (box: Element, target: EventTarget | null) =>

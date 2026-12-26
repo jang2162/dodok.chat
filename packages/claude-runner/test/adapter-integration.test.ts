@@ -707,7 +707,7 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
     const b = startRunner(server, fakeB);
     await waitFor(() => a.fatal.length === 1, "앞 러너 종료");
     expect(a.fatal).toEqual([2]);
-    expect(a.logs.join("\n")).toMatch(/같은 토큰으로 다른 러너가 붙었거나/);
+    expect(a.logs.join("\n")).toMatch(/같은 토큰으로 다른 러너가 연결되었거나/);
     await waitFor(() => b.conn.connected && server.adapter.status().runners.connected === 1, "뒤 러너");
     // 뒤 러너가 그 에이전트를 받는다 — 런이 뒤 러너로 간다
     fakeB.script(...script.textTurn("msg_1", ["뒤 러너"]));

@@ -1,5 +1,6 @@
 import { Button, Cell, Column, NativeSelect, Row, Table, TableBody, TableHeader } from "@develma/ui";
 import type { Invite, MemberRow, TeamRole } from "@dodok/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { qk, useCachedMe, useRole } from "@/api/queries";
@@ -24,6 +25,7 @@ const dateOf = (iso: string) => DATE.format(new Date(iso));
 export function MembersPage() {
   const role = useRole();
   const heading = useRef<HTMLHeadingElement>(null);
+  const inviteButton = useRef<HTMLButtonElement>(null);
   const manager = role === "owner" || role === "admin" ? role : undefined;
   return (
     <section data-testid="page-members" className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6">
@@ -31,12 +33,12 @@ export function MembersPage() {
         <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
           멤버
         </h1>
-        {manager && <InviteDialog viewerRole={manager} />}
+        {manager && <InviteDialog viewerRole={manager} triggerRef={inviteButton} />}
       </header>
       {manager ? (
         <>
           <MembersTable viewerRole={manager} headingRef={heading} />
-          <PendingInvites viewerRole={manager} />
+          <PendingInvites viewerRole={manager} inviteButton={inviteButton} />
         </>
       ) : (
         <p className="text-sm text-ui-muted">권한이 없습니다. 관리자만 볼 수 있습니다.</p>
@@ -348,11 +350,41 @@ function RoleCell({ member, viewerRole }: { member: MemberRow; viewerRole: "owne
   );
 }
 
-/** 대기 중인(유효한) 초대 — 역할·만료·원문 앞 8자, 「폐기」. admin 은 member 초대만 폐기한다(서버가 막는다) */
-function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
+/**
+ * 대기 중인(유효한) 초대 — 역할·만료·원문 앞 8자, 「폐기」(확인을 거친다). admin 은 member 초대만 폐기한다(서버가 막는다).
+ * 폐기한 줄은 목록에서 빠진다 — 초점은 아래 줄의 「폐기」, 없으면 위 줄, 그것도 없으면 「초대」로
+ */
+function PendingInvites({
+  viewerRole,
+  inviteButton,
+}: {
+  viewerRole: "owner" | "admin";
+  inviteButton: RefObject<HTMLButtonElement | null>;
+}) {
+  const qc = useQueryClient();
   const invites = useInvites();
   const revoke = useRevokeInvite();
   const id = useId();
+  const [target, setTarget] = useState<Invite>();
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const revokeButtons = useRef(new Map<string, HTMLButtonElement>());
+
+  function confirm() {
+    if (!target) return;
+    const ids = (invites.data ?? []).map((i) => i.id).filter((i) => revokeButtons.current.has(i));
+    const at = ids.indexOf(target.id);
+    const neighbour = ids[at + 1] ?? ids[at - 1];
+    revoke.mutate(target.id, {
+      onSettled: () => {
+        // 실패해도 이미 쓰였거나 폐기된 초대면 다시 받은 목록에 없다. 줄이 남았으면 누른 버튼으로 돌아간다
+        const left = qc.getQueryData<Invite[]>(qk.invites)?.some((i) => i.id === target.id);
+        if (!left)
+          returnFocus.current = (neighbour && revokeButtons.current.get(neighbour)) || inviteButton.current;
+        setTarget(undefined);
+      },
+    });
+  }
+
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h2 id={id} className="text-base font-semibold">
@@ -384,8 +416,15 @@ function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
                     color="neutral"
                     buttonStyle="plain"
                     aria-label={`${invite.prefix} 초대 폐기`}
-                    disabled={revoke.isPending && revoke.variables === invite.id}
-                    onClick={() => revoke.mutate(invite.id)}
+                    disabled={revoke.isPending}
+                    ref={(el) => {
+                      if (el) revokeButtons.current.set(invite.id, el);
+                      else revokeButtons.current.delete(invite.id);
+                    }}
+                    onClick={(e) => {
+                      returnFocus.current = e.currentTarget as HTMLElement;
+                      setTarget(invite);
+                    }}
                   >
                     폐기
                   </Button>
@@ -395,6 +434,20 @@ function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={target !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setTarget(undefined);
+        }}
+        title={`‘${target?.prefix ?? ""}…’ 초대를 폐기할까요?`}
+        description="받은 사람이 이 초대 링크로 가입할 수 없게 되며, 되돌릴 수 없습니다."
+        confirmLabel="폐기"
+        pendingLabel="폐기하는 중…"
+        pending={revoke.isPending}
+        destructive
+        returnFocus={returnFocus}
+        onConfirm={confirm}
+      />
     </section>
   );
 }

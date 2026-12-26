@@ -18,7 +18,7 @@ const WhatwgUrl = (
  * 글자와 달라진다)
  */
 export const GatewayUrl = z
-  .url({ protocol: /^wss?$/, error: "ws:// 또는 wss:// 주소여야 한다" })
+  .url({ protocol: /^wss?$/, error: "ws:// 또는 wss:// 주소여야 합니다" })
   // 사용자 정보는 문자열 모양이 아니라 접속하는 쪽과 같은 WHATWG 파서로 가른다 — wss:/u:p@h·wss:u:p@h·wss:\u:p@h 도 파서는
   // wss://u:p@h/ 로 읽는다. 파싱이 안 되는 값은 z.url 이 이미 거절했으므로 여기서는 통과시킨다(zod 4 는 실패해도 refine 을 부른다)
   .refine(
@@ -30,7 +30,7 @@ export const GatewayUrl = z
         return true;
       }
     },
-    { error: "주소에 사용자 정보를 넣을 수 없다" },
+    { error: "주소에 사용자 정보를 넣을 수 없습니다" },
   );
 export type GatewayUrl = z.infer<typeof GatewayUrl>;
 

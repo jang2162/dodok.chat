@@ -235,9 +235,57 @@ describe("사이드바 개인 섹션 — 메뉴", () => {
     await waitFor(() => expect(server.puts.at(-1)?.sections.map((s) => s.name)).toEqual(["회사", "개인"]));
 
     await choose(user, "회사 섹션 메뉴", "삭제");
+    await user.click(
+      within(await screen.findByRole("alertdialog", { name: "‘회사’ 섹션을 삭제할까요?" })).getByRole(
+        "button",
+        { name: "삭제" },
+      ),
+    );
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "회사" })).toBeNull());
     expect(linkNames(await nav("채널"))).toEqual(["general", "random", "dev", "lobby"]);
     expect(server.current().sections.map((s) => s.name)).toEqual(["개인"]);
+  });
+
+  it("섹션 「삭제」는 확인을 거친다 — 취소와 Esc 는 저장하지 않고 초점이 「⋯」로 돌아온다", async () => {
+    const user = userEvent.setup();
+    const server = stubServer({ layout: { sections: [section(S1, "업무", [GENERAL.id])] } });
+    renderRoute(`/c/${RANDOM.id}`);
+    await nav("업무");
+    for (const cancel of [
+      () => user.click(screen.getByRole("button", { name: "취소" })),
+      () => user.keyboard("{Escape}"),
+    ]) {
+      await choose(user, "업무 섹션 메뉴", "삭제");
+      const dialog = await screen.findByRole("alertdialog", { name: "‘업무’ 섹션을 삭제할까요?" });
+      expect(dialog).toHaveTextContent("섹션만 삭제되고, 안의 채널과 대화는 그대로 남습니다.");
+      await cancel();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => expect(screen.getByRole("button", { name: "업무 섹션 메뉴" })).toHaveFocus());
+    }
+    expect(server.puts).toEqual([]);
+    expect(linkNames(await nav("업무"))).toEqual(["general"]);
+  });
+
+  it("섹션을 삭제한 뒤 초점 — 다음 섹션, 없으면 앞 섹션, 하나도 없으면 「섹션 만들기」", async () => {
+    const user = userEvent.setup();
+    stubServer({
+      layout: {
+        sections: [section(S1, "업무", []), section(S2, "개인", []), section(uid(9_003), "기록", [])],
+      },
+    });
+    renderRoute(`/c/${RANDOM.id}`);
+    await nav("업무");
+    for (const [name, next] of [
+      ["개인", "기록"],
+      ["기록", "업무"],
+      ["업무", "섹션 만들기"],
+    ] as const) {
+      await choose(user, `${name} 섹션 메뉴`, "삭제");
+      await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "삭제" }));
+      await waitFor(() => expect(screen.queryByRole("navigation", { name })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => expect(screen.getByRole("button", { name: next })).toHaveFocus());
+    }
   });
 });
 

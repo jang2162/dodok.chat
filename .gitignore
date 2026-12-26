@@ -133,6 +133,7 @@ dist/
 /docs/guideline/github-release/macos/tauri/00-bundler.md
 /docs/guideline/github-release/macos/tauri/01-updater.md
 /docs/guideline/github-release/macos/tauri/02-app-update.md
+/docs/guideline/github-release/macos/tauri/03-channels.md
 /docs/guideline/github-release/macos/tauri/SETUP.md
 /docs/guideline/github-release/npm/00-trusted-publishing.md
 /docs/guideline/github-release/npm/01-manifest.md

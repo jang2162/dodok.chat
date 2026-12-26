@@ -166,7 +166,7 @@ export async function targetsForMessage(m: Message, l: TriggerLookups): Promise<
   if (m.kind === "system") {
     if (m.systemMeta?.kind !== "relay_limit") return [];
     const place = await placeOf(l, m);
-    const body = `${place.label}의 에이전트 대화가 한도에 닿았습니다`;
+    const body = `${place.label}의 에이전트 대화가 한도에 도달했습니다`;
     // 릴레이 사슬은 세션 안에서만 이어진다 — 세션마다 따로 바꿔 끼운다(uuid 라 80자 안)
     return (await l.humanMembers(m.channelId)).map((userId) => ({
       userId,

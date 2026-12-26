@@ -126,7 +126,9 @@ describe("옮길 때의 파일", () => {
     const dir = dataDir();
     link.fail = "EXDEV";
     const { db, config, run } = await migrate(dir, {}, () => 1024);
-    await expect(run()).rejects.toThrow(/첨부를 복사할 자리가 모자랍니다[\s\S]*이전 버전의 데이터는 그대로/);
+    await expect(run()).rejects.toThrow(
+      /첨부를 복사할 디스크 공간이 부족합니다[\s\S]*이전 버전의 데이터는 그대로/,
+    );
     expect(await importState(db.pg, config.dbPath)).toBe("pending");
     expect((await db.pg.pool.query("SELECT count(*)::int AS n FROM public.messages")).rows[0].n).toBe(0);
   });
@@ -135,7 +137,7 @@ describe("옮길 때의 파일", () => {
     const dir = dataDir();
     const before = tree(dir);
     await expect(SqliteSource.open(join(dir, "dodok.sqlite"), () => 1024)).rejects.toThrow(
-      /자리가 모자랍니다/,
+      /디스크 공간이 부족합니다/,
     );
     expect(tree(dir)).toEqual(before);
   });

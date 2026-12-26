@@ -75,7 +75,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
    */
   const assertTarget = async (tx: DbOrTx, channelId: string, userId: string): Promise<void> => {
     if ((await loadReadableChannel(tx, channelId, ctx.workspaceId, userId)).kind !== "channel")
-      throw apiError("VALIDATION", "자동화는 DM 에 게시할 수 없다", { field: "channelId" });
+      throw apiError("VALIDATION", "자동화는 DM에 게시할 수 없습니다", { field: "channelId" });
     await assertChannelWritable(tx, channelId, ctx.workspaceId);
   };
 
@@ -139,7 +139,9 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
       const row = await ctx.db.tx(async (tx) => {
         const before = await requireAutomation(tx, id);
         if (patch.schedule !== undefined && before.kind !== "schedule")
-          throw apiError("VALIDATION", "schedule 은 예약 자동화에만 줄 수 있다", { field: "schedule" });
+          throw apiError("VALIDATION", "schedule은 예약 자동화에만 지정할 수 있습니다", {
+            field: "schedule",
+          });
         if (patch.channelId !== undefined && patch.channelId !== before.channelId)
           await assertTarget(tx, patch.channelId, userId);
         const after = await updateAutomation(tx, ctx.workspaceId, id, {
@@ -183,7 +185,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
       const token = issueWebhookToken();
       const row = await ctx.db.tx(async (tx) => {
         if ((await requireAutomation(tx, id)).kind !== "webhook")
-          throw apiError("VALIDATION", "예약 자동화에는 웹훅 토큰이 없다");
+          throw apiError("VALIDATION", "예약 자동화에는 웹훅 토큰이 없습니다");
         return updateAutomation(tx, ctx.workspaceId, id, {
           tokenHash: token.hash,
           tokenPrefix: token.prefix,

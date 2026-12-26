@@ -85,7 +85,7 @@ export async function searchMessages(
   // 모두 이 값을 쓴다
   q = { ...q, q: q.q.normalize("NFC") };
   // PostgreSQL 의 글자는 NUL 을 담지 못해 DB 오류(500)가 된다
-  if (q.q.includes("\u0000")) throw apiError("VALIDATION", "검색어에 NUL 문자를 쓸 수 없다");
+  if (q.q.includes("\u0000")) throw apiError("VALIDATION", "검색어에 NUL 문자를 사용할 수 없습니다");
   const where = [sql`m.kind = 'normal'`, readableChannels(workspaceId, reader), ...filters(q)];
   const mentions = await mentionDirectory(db, workspaceId, reader, q.channelId);
   const needles = expandHandles(q.q, mentions, await workspaceHandles(db, { workspaceId }, q.q));
@@ -268,10 +268,10 @@ function decodeCursor(raw: string): MatchCursor {
   try {
     value = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
   } catch {
-    throw apiError("VALIDATION", "cursor 가 올바르지 않다");
+    throw apiError("VALIDATION", "cursor가 올바르지 않습니다");
   }
   const parsed = MatchCursor.safeParse(value);
-  if (!parsed.success) throw apiError("VALIDATION", "cursor 가 올바르지 않다");
+  if (!parsed.success) throw apiError("VALIDATION", "cursor가 올바르지 않습니다");
   return parsed.data;
 }
 

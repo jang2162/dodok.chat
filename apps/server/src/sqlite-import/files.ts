@@ -61,12 +61,12 @@ export function createRelocator(config: ServerConfig, orgId: string, free?: Free
       if (existsSync(from)) copyPrivateTree(from, join(gatewaysDirOf(config, orgId), id));
     }
     log(
-      `파일: 첨부 ${refs.attachments.length}개, 사진 ${refs.avatars.length}개, Gateway ${refs.gateways.length}개를 조직 폴더로 이었습니다.`,
+      `파일: 첨부 ${refs.attachments.length}개, 사진 ${refs.avatars.length}개, Gateway ${refs.gateways.length}개를 조직 폴더에 연결했습니다.`,
     );
     // 이전 서버에서도 열리지 않던 것이다. 멈추면 고칠 방법이 없어 올릴 수 없게 된다
     if (missing.length > 0)
       log(
-        `주의: DB에는 있는데 파일이 없는 것 ${missing.length}개. 이전 버전에서도 열 수 없던 파일입니다: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? " …" : ""}`,
+        `주의: DB에 기록된 파일 ${missing.length}개가 없습니다. 이전 버전에서도 열 수 없던 파일입니다: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? " …" : ""}`,
       );
   };
 }
@@ -91,7 +91,7 @@ function moveAll(moves: Move[], free: FreeBytes | undefined): string[] {
   }
   if (toCopy[0]) {
     const needed = toCopy.reduce((sum, m) => sum + m.size, 0);
-    assertSpace(dirname(toCopy[0].to), needed, "첨부를 복사할", free);
+    assertSpace(dirname(toCopy[0].to), needed, "첨부를 복사할 디스크 공간이 부족합니다.", free);
     for (const move of toCopy) copyWhole(move);
   }
   return missing;
@@ -103,7 +103,7 @@ function copyWhole({ from, to, sha }: Move): void {
   try {
     copyFileSync(from, tmp);
     if (createHash("sha256").update(readFileSync(tmp)).digest("hex") !== sha)
-      throw new SqliteImportError(`파일을 복사했는데 내용이 이름과 다릅니다: ${from}`);
+      throw new SqliteImportError(`복사한 파일의 내용이 원본과 다릅니다: ${from}`);
     renameSync(tmp, to);
   } catch (err) {
     rmSync(tmp, { force: true });

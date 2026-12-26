@@ -61,7 +61,7 @@ async function save(url, button, errorBox) {
   button.disabled = true;
   errorBox.textContent = "";
   const label = button.textContent;
-  button.textContent = "확인하는 중…";
+  button.textContent = "확인 중…";
   try {
     await invoke("set_server", { url });
     // The window is on its way to the server (or the app restarts).
@@ -80,6 +80,7 @@ function fillSettings(view) {
   $("shortcut-keys").dataset.default = view.defaultShortcut;
   $("autostart-on").checked = view.autostart;
   $("update-check-on").checked = view.updateCheck;
+  $("update-channel").value = view.updateChannel;
 }
 
 async function showSettings() {
@@ -104,9 +105,10 @@ async function saveSettings() {
       shortcut: $("shortcut-on").checked ? $("shortcut-keys").value : null,
       autostart: $("autostart-on").checked,
       updateCheck: $("update-check-on").checked,
+      updateChannel: $("update-channel").value,
     });
     fillSettings(view);
-    $("settings-ok").textContent = "저장했어요.";
+    $("settings-ok").textContent = "저장했습니다";
   } catch (err) {
     $("settings-error").textContent = errorText(err);
   } finally {

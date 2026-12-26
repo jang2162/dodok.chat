@@ -16,7 +16,7 @@ export const ItemId = z
   .string()
   .regex(ITEM_ID_RE)
   .refine((id) => !isReservedItemId(id), {
-    message: "id 로 constructor·__proto__ 는 쓸 수 없다",
+    message: "id로 constructor와 __proto__는 사용할 수 없습니다",
   });
 /**
  * 저장된 행을 읽을 때의 id — 두 이름도 받는다. 거절 전에 저장된 카드가 있을 수 있고,

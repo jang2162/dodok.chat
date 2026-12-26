@@ -74,7 +74,7 @@ export async function dndState(
 
 function assertFuture(iso: string | null | undefined, field: string, now: Date): void {
   if (iso != null && new Date(iso).getTime() <= now.getTime())
-    throw apiError("VALIDATION", "만료 시각은 지금보다 뒤여야 한다", { field });
+    throw apiError("VALIDATION", "만료 시각은 현재보다 뒤여야 합니다", { field });
 }
 
 /**
@@ -94,7 +94,7 @@ export async function updateMyStatus(
       const mode = body.mode ?? before.mode;
       const modeUntil = body.modeUntil ?? null;
       if (mode === "auto" && modeUntil !== null)
-        throw apiError("VALIDATION", "자동 상태에는 만료를 걸 수 없다", { field: "modeUntil" });
+        throw apiError("VALIDATION", "자동 상태에는 만료 시각을 지정할 수 없습니다", { field: "modeUntil" });
       assertFuture(modeUntil, "modeUntil", now);
       set.statusMode = mode;
       set.statusModeUntil = modeUntil === null ? null : new Date(modeUntil);

@@ -268,7 +268,7 @@ describe("runServiceCommand — launchd", () => {
     expect(plist).toContain(`<string>/opt/node/bin/node</string>\n    <string>${ENTRY}</string>\n  </array>`);
     expect(plist).toContain("<key>PATH</key><string>/opt/node/bin:/usr/bin:/bin</string>");
     expect(logPathFromPlist(plist)).toBe(`${HOME}/.dodok-runner/logs/runner.log`);
-    expect(h.out.join("\n")).toContain("코드 2 로 끝납니다");
+    expect(h.out.join("\n")).toContain("코드 2로 종료됩니다");
   });
 
   it("install — 다른 설정 자리면 --config 절대 경로, 로그는 그 설정 옆", async () => {
@@ -310,7 +310,7 @@ describe("runServiceCommand — launchd", () => {
     const h = harness({ files: { [PLIST]: hand }, respond: launchd(RUNNING) });
     expect(await h.run("install")).toBe(0);
     expect(h.files.get(`${PLIST}.bak`)).toBe(hand);
-    expect(h.out[0]).toBe(`손으로 쓴 서비스 파일을 덮습니다 — 옛 파일은 ${PLIST}.bak`);
+    expect(h.out[0]).toBe(`직접 작성한 서비스 파일을 덮어씁니다. 이전 파일은 ${PLIST}.bak`);
     expect(h.files.get(PLIST)).toContain("dodok-runner service install 이 만든 파일");
   });
 
@@ -450,7 +450,7 @@ describe("runServiceCommand — systemd", () => {
     const h = harness({ platform: "linux", files: { [UNIT]: "[Service]\nExecStart=/x\n" } });
     expect(await h.run("install")).toBe(0);
     expect(h.files.get(`${UNIT}.bak`)).toBe("[Service]\nExecStart=/x\n");
-    expect(h.out[0]).toBe(`손으로 쓴 서비스 파일을 덮습니다 — 옛 파일은 ${UNIT}.bak`);
+    expect(h.out[0]).toBe(`직접 작성한 서비스 파일을 덮어씁니다. 이전 파일은 ${UNIT}.bak`);
 
     const again = harness({ platform: "linux", files: { [UNIT]: h.files.get(UNIT)! } });
     expect(await again.run("install")).toBe(0);
@@ -483,7 +483,7 @@ describe("runServiceCommand — systemd", () => {
       ),
     });
     expect(await h.run("status")).toBe(0);
-    expect(h.out).toContain("상태: 멈춤(failed/failed)");
+    expect(h.out).toContain("상태: 중지됨(failed/failed)");
     expect(h.out).toContain(`마지막 종료 코드: 2 — ${EXIT_2_HINT}`);
   });
 });
@@ -506,7 +506,7 @@ describe("설정 경로별 서비스 이름 — 기본 자리가 아니면 해�
       `launchctl enable gui/501/${label}`,
       `launchctl bootstrap gui/501 ${OTHER_PLIST}`,
     ]);
-    expect(h.out[0]).toBe(`서비스를 등록하고 띄웠습니다 — launchd ${label} (${OTHER_PLIST})`);
+    expect(h.out[0]).toBe(`서비스를 등록하고 시작했습니다 — launchd ${label} (${OTHER_PLIST})`);
 
     const s = harness({ platform: "linux" });
     expect(await s.run("install", OTHER)).toBe(0);
@@ -633,7 +633,7 @@ describe("설정 경로별 서비스 이름 — 기본 자리가 아니면 해�
     expect(await h.run("install")).toBe(1);
     expect(h.err).toEqual([`dodok-runner: ${takenByMessage(OTHER)}`]);
     expect(takenByMessage(OTHER)).toBe(
-      "이 서비스 이름은 다른 설정(/srv/r2/config.json)이 쓰고 있습니다 — 그 서비스를 먼저 지우거나 --config 로 다른 설정을 쓰세요",
+      "이 서비스 이름은 다른 설정(/srv/r2/config.json)에서 사용 중입니다. 그 서비스를 먼저 해제하거나 --config로 다른 설정을 사용하세요",
     );
     expect(h.files.get(PLIST)).toBe(before);
     expect(h.files.has(`${PLIST}.bak`)).toBe(false);
@@ -663,7 +663,7 @@ describe("설정 경로별 서비스 이름 — 기본 자리가 아니면 해�
     expect(h.files.get(PLIST)).toContain(
       "<key>DODOK_RUNNER_SERVICE_NAME</key><string>chat.dodok.runner</string>",
     );
-    expect(h.out.join("\n")).toContain("손으로 쓴 서비스 파일을 덮습니다");
+    expect(h.out.join("\n")).toContain("직접 작성한 서비스 파일을 덮어씁니다");
 
     const handUnit = `[Service]\nExecStart=/usr/bin/node ${ENTRY} --config ${OTHER}\n`;
     const s = harness({ platform: "linux", files: { [UNIT]: handUnit } });

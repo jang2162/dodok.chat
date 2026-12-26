@@ -356,7 +356,7 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
     await vi.waitFor(async () => expect(await t.runsOf(t.dev.id, t.dmA)).toHaveLength(1));
     expect(await t.runsOf(t.guest.id)).toEqual([]);
     expect(
-      (await t.systemLines(t.dmA)).some((l) => l.startsWith("@guest 는 이 요청에 답하지 않았습니다")),
+      (await t.systemLines(t.dmA)).some((l) => l.startsWith("@guest는 이 요청에 답하지 않았습니다")),
     ).toBe(true);
   });
 });

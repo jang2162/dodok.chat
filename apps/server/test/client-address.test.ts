@@ -56,7 +56,7 @@ describe("parseTrustProxy", () => {
       // ::ffff:0:0/96 만 빼고 IPv6 전부 — IPv4 는 안 믿어도 IPv6 클라이언트는 모두 꾸민다
       allIPv6ButMapped().join(","),
     ]) {
-      expect(() => parseTrustProxy(raw), raw).toThrow(/TRUST_PROXY 가 모든 주소를 믿는다/);
+      expect(() => parseTrustProxy(raw), raw).toThrow(/TRUST_PROXY가 모든 주소를 믿습니다/);
     }
   });
 

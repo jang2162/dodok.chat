@@ -57,7 +57,7 @@ export function requireAgentToken(opts: {
       // 검증 오류(저장소 등)는 통과가 아니라 거절이다(fail-closed) — 원인만 남기고 토큰은 싣지 않는다.
       // 플러그인·러너 잘못이 아니라 실패로 세지 않는다(핸드셰이크와 같다)
       request.log.error({ err }, `${path} token verification failed`);
-      throw apiError("UNAUTHORIZED", `${path} 토큰이 틀렸다`);
+      throw apiError("UNAUTHORIZED", `${path} 토큰이 맞지 않습니다`);
     }
     // 확인을 기다리는 사이 같은 주소의 다른 시도가 상한을 채웠을 수 있다
     if (guard.isBlocked(address, at)) throw apiError("RATE_LIMITED", "인증 실패가 너무 많습니다");
@@ -68,12 +68,12 @@ export function requireAgentToken(opts: {
           { reason: `token mismatch from ${ipPrefix(address)}`, route },
           `${path} connection rejected`,
         );
-        throw apiError("UNAUTHORIZED", `${path} 토큰이 틀렸다`);
+        throw apiError("UNAUTHORIZED", `${path} 토큰이 맞지 않습니다`);
       }
       verified?.set(request, result);
       return;
     }
     if (guard.fail(address, at)) onBlocked(address, path);
-    throw apiError("UNAUTHORIZED", `${path} 토큰이 틀렸다`);
+    throw apiError("UNAUTHORIZED", `${path} 토큰이 맞지 않습니다`);
   };
 }

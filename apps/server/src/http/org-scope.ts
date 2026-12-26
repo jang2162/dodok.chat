@@ -96,7 +96,7 @@ export function registerOrgScope(
     `${ORGS}:orgSlug/*`,
     { onRequest: async (request, reply) => void (await session(request, reply)) },
     async () => {
-      throw apiError("NOT_FOUND", "없는 주소입니다");
+      throw apiError("NOT_FOUND", "찾을 수 없는 주소입니다");
     },
   );
 

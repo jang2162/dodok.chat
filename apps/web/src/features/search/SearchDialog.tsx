@@ -1,7 +1,8 @@
-import { NativeSelect, SearchInput, TextInput } from "@develma/ui";
+import { DatePicker, IconButton, NativeSelect, SearchInput } from "@develma/ui";
 import type { SearchHit } from "@dodok/shared";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { XIcon } from "lucide-react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { useChannels } from "@/api/queries";
 import { useDms } from "@/features/dms/queries";
 import { requestJump } from "@/features/messages/jumpTarget";
@@ -53,16 +54,23 @@ export function SearchDialog({
   );
 }
 
+type DateValue = NonNullable<ComponentProps<typeof DatePicker>["value"]>;
+
 /** 검색어·필터·결과. 결과를 누르면 그 자리로 가며(`requestJump` → 목록이 around 로 받는다) 대화상자를 닫는다 */
 function SearchPanel({ onDone }: { onDone: () => void }) {
   const [input, setInput] = useState("");
-  const [filters, setFilters] = useState<SearchFilters>({});
+  const [choice, setChoice] = useState<Omit<SearchFilters, "from" | "to">>({});
+  // 날짜 칸은 네이티브(`type="date"`)가 아니다 — Safari 는 빈 칸에 오늘을 흐리게 그려 기간을 고른 것처럼 보인다
+  const [from, setFrom] = useState<DateValue | null>(null);
+  const [to, setTo] = useState<DateValue | null>(null);
+  const range = useRef<HTMLDivElement>(null);
+  const filters: SearchFilters = { ...choice, from: from?.toString(), to: to?.toString() };
   const search = useSearch(input, filters);
   const channels = useChannels().data ?? [];
   // 내 DM 도 거를 수 있게 — 이름은 결과 줄(SearchResults)과 같은 「DM · <에이전트 이름>」
   const dms = useDms().data ?? [];
   const navigate = useNavigate();
-  const set = (patch: SearchFilters) => setFilters((f) => ({ ...f, ...patch }));
+  const set = (patch: typeof choice) => setChoice((f) => ({ ...f, ...patch }));
   // 짧으면 옛 결과를 곧바로 숨긴다 — 결과는 디바운스된 검색어로 그리므로 기다리면 안내와 옛 결과가 겹친다
   const tooShort = searchLength(input) < SEARCH_MIN_CHARS;
   const short = input.trim() !== "" && tooShort;
@@ -118,19 +126,25 @@ function SearchPanel({ onDone }: { onDone: () => void }) {
           <option value="agent">에이전트</option>
           <option value="automation">자동화</option>
         </NativeSelect>
-        <TextInput
-          type="date"
-          aria-label="시작 날짜"
-          value={filters.from ?? ""}
-          onChange={(e) => set({ from: e.target.value || undefined })}
-        />
-        <span aria-hidden>~</span>
-        <TextInput
-          type="date"
-          aria-label="끝 날짜"
-          value={filters.to ?? ""}
-          onChange={(e) => set({ to: e.target.value || undefined })}
-        />
+        <div ref={range} className="flex flex-wrap items-center gap-2">
+          <DatePicker aria-label="시작 날짜" value={from} onChange={setFrom} />
+          <span aria-hidden>~</span>
+          <DatePicker aria-label="끝 날짜" value={to} onChange={setTo} />
+          {/* 날짜 칸은 일부만 지우면 앞의 날짜가 남고 달력에도 지우는 단추가 없다 */}
+          {(from ?? to) !== null && (
+            <IconButton
+              label="기간 지우기"
+              icon={<XIcon />}
+              buttonStyle="plain"
+              onClick={() => {
+                setFrom(null);
+                setTo(null);
+                // 누른 단추가 사라진다
+                range.current?.querySelector<HTMLElement>('[role="spinbutton"]')?.focus();
+              }}
+            />
+          )}
+        </div>
       </div>
       <div className="-mx-2">
         {short && <p className="px-2 py-1 text-sm text-ui-muted">2글자 이상 입력하세요</p>}

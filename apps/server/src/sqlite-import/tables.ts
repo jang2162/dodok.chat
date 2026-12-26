@@ -45,7 +45,7 @@ const KINDS: Record<string, Kind> = {
 
 function kindOf(column: PgColumn): Kind {
   const kind = KINDS[column.getSQLType()];
-  if (!kind) throw new Error(`옮길 줄 모르는 열의 형이다: ${column.getSQLType()}`);
+  if (!kind) throw new Error(`지원하지 않는 열 타입입니다: ${column.getSQLType()}`);
   return kind;
 }
 
@@ -63,7 +63,7 @@ const SECRETS = new Map<PgColumn, SecretField>([
 function specOf(table: PgTable): TableSpec {
   const { name, columns, primaryKeys, foreignKeys } = pgConfig(table);
   const old = sqliteTables.get(name);
-  if (!old) throw new Error(`SQLite 에 없는 테이블이다: ${name}`);
+  if (!old) throw new Error(`SQLite에 없는 테이블입니다: ${name}`);
   const specs = columns.map((column): ColumnSpec => {
     const kind = kindOf(column);
     const secret = SECRETS.get(column);
@@ -76,7 +76,7 @@ function specOf(table: PgTable): TableSpec {
     if (column.name === "org_id") return { ...spec, from: null };
     // 반응의 순서 — SQLite 에서는 넣은 순서인 rowid 가 정했다
     if (name === "message_reactions" && column.name === "position") return { ...spec, from: "rowid" };
-    if (!old.has(column.name)) throw new Error(`SQLite 에 없는 열이다: ${name}.${column.name}`);
+    if (!old.has(column.name)) throw new Error(`SQLite에 없는 열입니다: ${name}.${column.name}`);
     // PostgreSQL 의 uuid 는 소문자로 나온다
     return { ...spec, from: kind === "uuid" ? `lower(${quote(column.name)})` : quote(column.name) };
   });
@@ -182,7 +182,7 @@ export function convertPlain(raw: unknown, column: ColumnSpec): Converted | stri
     }
     return { value: raw, canonical: String(raw), replaced: false };
   }
-  if (typeof raw !== "string") return "글자가 아닙니다";
+  if (typeof raw !== "string") return "텍스트가 아닙니다";
   if (kind === "uuid") {
     return UUID.test(raw) ? { value: raw, canonical: raw, replaced: false } : "UUID가 아닙니다";
   }

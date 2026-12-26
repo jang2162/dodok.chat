@@ -113,7 +113,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
       // Bearer 가 아예 없으면 맞혀 보는 시도가 아니라 실패로 세지 않고 401(requireOwnerOrToken 과 같다) — 쿠키만 든 GET 이
       // 핸드셰이크·첨부와 같은 공용 실패 카운터를 채워 맞는 러너 토큰까지 429 로 막지 않게
       preHandler: async (request) => {
-        if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "러너 토큰이 필요하다");
+        if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "러너 토큰이 필요합니다");
         await selfToken(request);
       },
     },

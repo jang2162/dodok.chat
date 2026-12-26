@@ -46,18 +46,18 @@ export const SUBAGENT_LOST_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 /** 추가 응답을 막은 사유의 문구(설계 원문) — 「백그라운드 작업이 끝났지만 <사유> 이어서 답하지 못했습니다」 */
 type RefusalReason = Exclude<RunnerFollowupResult, { ok: true }>["reason"];
 const REFUSAL_TEXT: Record<RefusalReason, string | null> = {
-  limit: "오늘 런 한도로",
-  archived: "채널이 보관돼",
+  limit: "오늘 실행 한도에 도달해",
+  archived: "채널이 보관되어",
   inactive: "에이전트가 꺼져",
   closed: "세션이 닫혀",
   unknown: null,
 };
 export const followupRefusedText = (why: string): string =>
   `백그라운드 작업이 끝났지만 ${why} 이어서 답하지 못했습니다`;
-export const BACKGROUND_LOST_TEXT = "백그라운드 작업이 끝나지 못했습니다 — 러너가 다시 시작됐습니다";
+export const BACKGROUND_LOST_TEXT = "러너가 다시 시작되어 백그라운드 작업을 완료하지 못했습니다";
 
 /** 러너가 다시 시작돼 끝을 알 수 없게 된 서브에이전트의 SUBAGENT_ERROR */
-export const SUBAGENT_LOST_TEXT = "러너가 다시 시작됐습니다";
+export const SUBAGENT_LOST_TEXT = "러너가 다시 시작되었습니다";
 export const SUBAGENT_LOST_CODE = "runner_restarted";
 
 /** 러너 어댑터의 백그라운드 몫 — 레지스트리의 러너 어댑터에서 고른다(없으면 null) */

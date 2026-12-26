@@ -3,17 +3,34 @@ import { RevealButton } from "@/ui/reveal-button";
 import { Field } from "@/ui/field";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
+import { useAfterClose } from "@/ui/useAfterClose";
 
 import type { useSectionDnd } from "./dnd";
 import type { Group } from "./groups";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
+/** 묶음을 만드는 버튼에 붙인다 — 마지막 묶음을 지우면 초점이 여기로 온다. 값은 머리의 `noun` 과 같다 */
+export const GROUP_CREATE_ATTR = "data-group-create";
+
+/** 이 묶음을 지운 뒤 초점이 갈 자리 — 다음 묶음의 머리, 없으면 앞, 그것도 없으면 만들기 버튼 */
+function focusAfterRemove(handle: HTMLElement | null, noun: string): HTMLElement | null {
+  // 사이드바와 세션 목록은 한 화면에 함께 있다 — 만들기 버튼까지 든 가장 가까운 조상 안에서만 찾는다
+  const create = `[${GROUP_CREATE_ATTR}="${noun}"]`;
+  let root = handle?.parentElement ?? null;
+  while (root && !root.querySelector(create)) root = root.parentElement;
+  if (!handle || !root) return null;
+  const handles = [...root.querySelectorAll<HTMLElement>(`[data-group-handle="${noun}"]`)];
+  const at = handles.indexOf(handle);
+  return handles[at + 1] ?? handles[at - 1] ?? root.querySelector<HTMLElement>(create);
+}
+
 /**
  * 묶음 머리(사이드바 개인 섹션·세션 그룹) — 이름(누르면 접기·펴기), 접혔을 때 안 읽은 것이 있으면 점, 「⋯」(이름 바꾸기·위로·아래로·
- * 지우기). 저장은 부르는 쪽이 한다
+ * 지우기 — 확인을 거친다). 저장은 부르는 쪽이 한다
  */
 export function GroupHeader({
   group,
@@ -22,6 +39,7 @@ export function GroupHeader({
   unread,
   listId,
   noun,
+  removeNote,
   dnd,
   roomy = false,
   onCollapse,
@@ -38,6 +56,8 @@ export function GroupHeader({
   listId: string;
   /** 「섹션」·「그룹」 — 메뉴와 대화상자의 이름 */
   noun: string;
+  /** 지우기 확인의 본문 — 무엇이 없어지고 무엇이 남는지 */
+  removeNote: string;
   /** 끌어다 놓기 — 머리 전체가 마우스·터치 손잡이이자 항목을 놓는 자리, 키보드는 이름 단추에서 스페이스 */
   dnd: Pick<ReturnType<typeof useSectionDnd>, "headerRef" | "headerProps" | "handleRef" | "handleProps">;
   /** 터치 화면에서 누르는 자리를 44px 로(세션 그룹) — 사이드바는 줄 높이가 촘촘해 쓰지 않는다 */
@@ -48,6 +68,10 @@ export function GroupHeader({
   onRemove: () => void;
 }) {
   const [renaming, setRenaming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const handle = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const afterClose = useAfterClose(removing);
   const Chevron = group.collapsed ? ChevronRightIcon : ChevronDownIcon;
   const showDot = group.collapsed && unread;
   return (
@@ -57,8 +81,12 @@ export function GroupHeader({
       className="group/section flex touch-manipulation items-center gap-1 rounded-ui pt-2 pr-1 pl-1 data-over:bg-ui-hover data-over:ring-1 data-over:ring-ui-focus"
     >
       <button
-        ref={dnd.handleRef}
+        ref={(el) => {
+          handle.current = el;
+          dnd.handleRef(el);
+        }}
         {...dnd.handleProps}
+        data-group-handle={noun}
         type="button"
         aria-expanded={!group.collapsed}
         aria-controls={listId}
@@ -102,7 +130,14 @@ export function GroupHeader({
           아래로 이동
         </AppMenuItem>
         <MenuSeparator />
-        <AppMenuItem color="danger" onSelect={() => onRemove()}>
+        <AppMenuItem
+          color="danger"
+          onSelect={() => {
+            // 메뉴가 닫히며 초점이 「⋯」로 돌아온 뒤다
+            returnFocus.current = document.activeElement as HTMLElement | null;
+            setRemoving(true);
+          }}
+        >
           삭제
         </AppMenuItem>
       </AppMenu>
@@ -113,6 +148,25 @@ export function GroupHeader({
         submitLabel="저장"
         initial={group.name}
         onSubmit={onRename}
+      />
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={`‘${group.name}’ ${noun}을 삭제할까요?`}
+        description={removeNote}
+        confirmLabel="삭제"
+        destructive
+        returnFocus={returnFocus}
+        onConfirm={() => {
+          // 지우면 이 머리가 대화상자와 함께 사라진다 — 닫힌 뒤에 초점부터 옮기고 지운다
+          const next = focusAfterRemove(handle.current, noun);
+          returnFocus.current = next;
+          afterClose(() => {
+            next?.focus();
+            onRemove();
+          });
+          setRemoving(false);
+        }}
       />
     </div>
   );

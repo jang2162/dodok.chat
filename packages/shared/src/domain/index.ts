@@ -317,7 +317,7 @@ export const ConversationPatch = z
     cascade: z.boolean().optional(),
   })
   .refine((p) => p.title !== undefined || p.closed !== undefined, {
-    message: "title 이나 closed 가운데 하나는 있어야 한다",
+    message: "title이나 closed 중 하나는 있어야 합니다",
   });
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
 

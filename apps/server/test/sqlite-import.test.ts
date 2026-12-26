@@ -351,7 +351,7 @@ describe("옮길 수 없는 자료는 살필 때 걸린다", () => {
       /mentions_json.*JSON이 아닙니다/,
     ],
     ["너무 큰 수", "UPDATE channels SET last_seq = 3000000000", /last_seq.*너무 큰 수/],
-    ["글자 자리의 바이트", "UPDATE channels SET topic = x'00ff'", /topic.*글자가 아닙니다/],
+    ["글자 자리의 바이트", "UPDATE channels SET topic = x'00ff'", /topic.*텍스트가 아닙니다/],
     [
       "없는 부모",
       "UPDATE messages SET channel_id = '00000000-0000-7000-8000-00000000dead' WHERE seq = 1",

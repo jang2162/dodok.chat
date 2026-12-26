@@ -1,5 +1,5 @@
 /**
- * Phase 3 ③ 계획 태스크 2 — 런 관문(일일 런 한도)과 「다시 실행」. 실제 서버 + 가짜 Gateway·플러그인 + wire 클라이언트.
+ * Phase 3 ③ 계획 태스크 2 — 런 관문(일일 실행 한도)과 「다시 실행」. 실제 서버 + 가짜 Gateway·플러그인 + wire 클라이언트.
  *
  * 다시 실행은 run_error 시스템 메시지의 1회용 버튼(`retry_run`)이다 — `component.interact` 의 소비 트랜잭션이
  * 「한 번만·두 탭 동시」를 맡고, 한도에 막히면 상호작용을 저장·소비하지 않고 `RUN_LIMIT` 으로 거절한다(Review Focus 5).
@@ -35,7 +35,8 @@ const RETRY_COMPONENTS = {
 };
 /** 버튼이 붙는 실패 — bot-loop-protection 은 다시 보내도 같은 사유로 떨어지므로 버튼이 없다 */
 const TEST_DROP = "test-drop";
-const WORKSPACE_LIMIT_BODY = (n: number) => `오늘 런 한도(${n})에 도달했습니다 — 내일 0시에 풀립니다`;
+const WORKSPACE_LIMIT_BODY = (n: number) =>
+  `오늘 실행 한도(${n})에 도달했습니다. 내일 0시부터 다시 실행할 수 있습니다`;
 
 describe("런 관문·다시 실행", () => {
   let live: LiveApp;

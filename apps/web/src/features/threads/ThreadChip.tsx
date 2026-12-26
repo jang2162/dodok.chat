@@ -150,7 +150,7 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
  */
 export function ReplyInThread({ message }: { message: Message }) {
   const rootId = threadRootOf(message);
-  const noteOpener = useNoteThreadOpener(rootId);
+  const noteOpener = useNoteThreadOpener(rootId, { reply: true });
   const search = useThreadOpenSearch();
   return (
     <IconTooltip label="스레드에서 답하기">

@@ -34,7 +34,12 @@ export function hasFieldOutside(body: unknown, allowed: ReadonlySet<string>): bo
 /** min 에 못 미치면 403 FORBIDDEN. 문구는 REST 의 requireRole 과 같다 */
 export function requireAtLeast(role: TeamRole | undefined, min: TeamRole): void {
   if (!roleAtLeast(role, min))
-    throw apiError("FORBIDDEN", min === "owner" ? "owner 만 쓸 수 있다" : `${min} 이상만 쓸 수 있다`);
+    throw apiError(
+      "FORBIDDEN",
+      min === "owner"
+        ? "소유자만 사용할 수 있습니다"
+        : `${min === "admin" ? "관리자" : "멤버"} 이상만 사용할 수 있습니다`,
+    );
 }
 
 /** 본문에 allowed 밖 필드가 있으면 admin 이상 — 없으면 멤버면 된다 */
@@ -107,7 +112,7 @@ export function authorizeConversationCreate(
 ): void {
   requireAtLeast(role, "member");
   if (policy.create === "members" || isManager || roleAtLeast(role, "admin")) return;
-  throw apiError("FORBIDDEN", "이 채널은 세션 관리자만 새 세션을 만들 수 있다");
+  throw apiError("FORBIDDEN", "이 채널은 세션 관리자만 새 세션을 만들 수 있습니다");
 }
 
 /** PATCH /conversations/:id — 제목·닫기·다시 열기. 만든 사람(자기 세션), 세션 관리자, admin 이상 */
@@ -117,7 +122,7 @@ export function authorizeConversationManage(
 ): void {
   requireAtLeast(role, "member");
   if (actor.isCreator || actor.isManager || roleAtLeast(role, "admin")) return;
-  throw apiError("FORBIDDEN", "만든 사람·세션 관리자·admin 이상만 이 세션을 바꿀 수 있다");
+  throw apiError("FORBIDDEN", "만든 사람, 세션 관리자, 관리자 이상만 이 세션을 변경할 수 있습니다");
 }
 
 /**
@@ -143,9 +148,12 @@ export function authorizeSessionSettings(input: {
     !input.ownsConnection &&
     !roleAtLeast(input.role, "admin")
   )
-    throw apiError("FORBIDDEN", "러너 주인·admin 만 default 보다 높은 권한 모드를 고를 수 있다");
+    throw apiError(
+      "FORBIDDEN",
+      "러너 소유자와 관리자 이상만 default보다 높은 권한 모드를 선택할 수 있습니다",
+    );
   if (input.ceiling !== null && permissionModeRank(mode) > permissionModeRank(input.ceiling))
-    throw apiError("VALIDATION", `러너 상한(${input.ceiling}) 위의 권한 모드입니다`, {
+    throw apiError("VALIDATION", `러너의 최대 권한(${input.ceiling})보다 높은 권한 모드입니다`, {
       field: "permissionMode",
     });
 }
@@ -166,14 +174,14 @@ export type ConnectionActor = { role: TeamRole | undefined; ownsConnection: bool
 function requireConnection(actor: ConnectionActor): void {
   requireAtLeast(actor.role, "member");
   if (actor.ownsConnection || roleAtLeast(actor.role, "admin")) return;
-  throw apiError("FORBIDDEN", "그 연결의 주인·admin 이상만 쓸 수 있다");
+  throw apiError("FORBIDDEN", "연결 소유자와 관리자 이상만 사용할 수 있습니다");
 }
 
 /** 두 연결 사이로 옮기기 — admin 이상, 또는 두 쪽이 다 자기 연결인 member(5.2 — 남의 Gateway·컴퓨터에 일을 떠넘기지 못하게) */
 function requireBothOwned(role: TeamRole | undefined, ownsBoth: boolean): void {
   requireAtLeast(role, "member");
   if (ownsBoth || roleAtLeast(role, "admin")) return;
-  throw apiError("FORBIDDEN", "두 연결의 주인·admin 이상만 옮길 수 있다");
+  throw apiError("FORBIDDEN", "두 연결의 소유자와 관리자 이상만 이동할 수 있습니다");
 }
 
 /** POST /gateways·POST /setup/runner-tokens — 멤버면 누구나(member 의 Gateway 는 승인 대기로 만들어진다) */
@@ -203,7 +211,7 @@ export function canApproveGateway(role: TeamRole | undefined): boolean {
 
 /** POST /gateways/:id/approve(admin 이상) */
 export function authorizeGatewayApprove(role: TeamRole | undefined): void {
-  if (!canApproveGateway(role)) throw apiError("FORBIDDEN", "admin 이상만 쓸 수 있다");
+  if (!canApproveGateway(role)) throw apiError("FORBIDDEN", "관리자 이상만 사용할 수 있습니다");
 }
 
 // ── 에이전트 ─────────────────────────────────────────────────

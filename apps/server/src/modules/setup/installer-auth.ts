@@ -23,7 +23,7 @@ export function requireOwnerOrToken(
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const session = sessionTokenOf(request);
     if (session && (await verifySessionToken(ctx.auth, session))) return owner(request, reply);
-    if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
+    if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
     await token(request);
   };
 }

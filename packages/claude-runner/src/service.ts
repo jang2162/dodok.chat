@@ -39,15 +39,15 @@ export const SERVICE_ENV = "DODOK_RUNNER_SERVICE";
 export const SERVICE_NAME_ENV = "DODOK_RUNNER_SERVICE_NAME";
 
 export const UNSUPPORTED_OS_MESSAGE = "dodok-runner service 는 macOS(launchd)·Linux(systemd)에서만 됩니다";
-export const NOT_REGISTERED = "서비스로 등록돼 있지 않습니다";
+export const NOT_REGISTERED = "서비스로 등록되어 있지 않습니다";
 export const NOT_INSTALLED_MESSAGE = `${NOT_REGISTERED} — 먼저 dodok-runner service install`;
 export const NO_CONFIG_MESSAGE =
-  "설정 파일이 없습니다 — 먼저 터미널에서 dodok-runner 를 띄워 설정을 만드세요(서비스로 뜬 러너는 설정을 묻지 못합니다)";
+  "설정 파일이 없습니다 — 먼저 터미널에서 dodok-runner를 실행해 설정을 만드세요(서비스로 실행한 러너는 설정을 묻지 못합니다)";
 export const ENV_TOKEN_MESSAGE =
-  "서비스에는 env DODOK_RUNNER_TOKEN 을 넘기지 않습니다 — 설정에 tokenFile 을 적고 토큰을 그 파일(0600)에 두세요(dodok-runner setup 이 그렇게 만듭니다)";
+  "서비스에는 env DODOK_RUNNER_TOKEN 을 넘기지 않습니다 — 설정에 tokenFile을 입력하고 토큰을 그 파일(0600)에 두세요(dodok-runner setup 이 그렇게 만듭니다)";
 /** install 이 만든 파일의 표지 — 없으면 손으로 쓴 파일이라 덮기 전에 .bak 으로 남긴다 */
 export const GENERATED_MARK = "dodok-runner service install 이 만든 파일";
-export const EXIT_2_HINT = "토큰이나 판본 문제 — 로그 마지막 줄을 보세요";
+export const EXIT_2_HINT = "토큰이나 버전 문제입니다. 로그의 마지막 줄을 확인하세요";
 
 export function serviceKindFor(platform: NodeJS.Platform): ServiceKind | null {
   if (platform === "darwin") return "launchd";
@@ -122,7 +122,7 @@ export function serviceNamesOnDisk(
 }
 
 export const takenByMessage = (other: string) =>
-  `이 서비스 이름은 다른 설정(${other})이 쓰고 있습니다 — 그 서비스를 먼저 지우거나 --config 로 다른 설정을 쓰세요`;
+  `이 서비스 이름은 다른 설정(${other})에서 사용 중입니다. 그 서비스를 먼저 해제하거나 --config로 다른 설정을 사용하세요`;
 
 /** env 로 받은 서비스 이름 — 라벨·유닛에 쓰는 글자만. 아니면(손으로 쓴 서비스 파일 등) 옛 이름으로 */
 const SERVICE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -409,7 +409,7 @@ function preflight(opts: ServiceOptions, deps: ServiceDeps): boolean {
 }
 
 const TERMINAL_NOTE =
-  "터미널에서 같은 설정의 러너가 돌고 있으면 끄세요 — 같은 토큰이면 서비스 쪽이 붙고 터미널 쪽은 코드 2 로 끝납니다";
+  "터미널에서 같은 설정의 러너를 실행 중이면 종료하세요. 같은 토큰이면 서비스만 연결되고 터미널의 러너는 코드 2로 종료됩니다";
 
 /** 손으로 쓴(표지 없는) 서비스 파일은 덮기 전에 <경로>.bak 으로 남기고 알린다 */
 function backupHandWritten(deps: ServiceDeps, path: string): void {
@@ -417,7 +417,7 @@ function backupHandWritten(deps: ServiceDeps, path: string): void {
   const text = deps.readFile(path);
   if (text.includes(GENERATED_MARK)) return;
   deps.writeFile(`${path}.bak`, text);
-  deps.out(`손으로 쓴 서비스 파일을 덮습니다 — 옛 파일은 ${path}.bak`);
+  deps.out(`직접 작성한 서비스 파일을 덮어씁니다. 이전 파일은 ${path}.bak`);
 }
 
 function fail(deps: ServiceDeps, what: string, r: CmdResult): number {
@@ -474,7 +474,7 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       const before = await state();
       if (before.loaded) {
         const out = await deps.run("launchctl", ["bootout", target]);
-        if (out.code !== 0) return fail(deps, "기존 서비스 내리기(launchctl bootout)", out);
+        if (out.code !== 0) return fail(deps, "기존 서비스 해제(launchctl bootout)", out);
       }
       backupHandWritten(deps, plistPath);
       deps.writeFile(
@@ -491,9 +491,9 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       const r = await bootstrap();
       if (r.code !== 0) return fail(deps, "서비스 등록(launchctl bootstrap)", r);
       deps.out(
-        `서비스를 ${before.loaded || installed ? "다시 " : ""}등록하고 띄웠습니다 — launchd ${label} (${plistPath})`,
+        `서비스를 ${before.loaded || installed ? "다시 " : ""}등록하고 시작했습니다 — launchd ${label} (${plistPath})`,
       );
-      deps.out(`로그: ${log} — dodok-runner service logs -f 로 「연결됨」을 보세요`);
+      deps.out(`로그: ${log} — dodok-runner service logs -f 로 「연결됨」을 확인하세요`);
       deps.out(TERMINAL_NOTE);
       return 0;
     }
@@ -505,7 +505,7 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       }
       if (s.loaded) {
         const r = await deps.run("launchctl", ["bootout", target]);
-        if (r.code !== 0) return fail(deps, "서비스 내리기(launchctl bootout)", r);
+        if (r.code !== 0) return fail(deps, "서비스 해제(launchctl bootout)", r);
       }
       const log = logPath();
       if (installed) deps.remove(plistPath);
@@ -521,8 +521,8 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       const s = await state();
       if (!s.loaded) {
         const r = await bootstrap();
-        if (r.code !== 0) return fail(deps, "서비스 올리기(launchctl bootstrap)", r);
-        deps.out("서비스를 띄웠습니다");
+        if (r.code !== 0) return fail(deps, "서비스 시작(launchctl bootstrap)", r);
+        deps.out("서비스를 시작했습니다");
         return 0;
       }
       if (action === "start" && s.running) {
@@ -547,16 +547,18 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       }
       // SIGTERM — Ctrl+C 와 같은 정상 종료라 KeepAlive(Crashed)가 다시 띄우지 않는다. 다음 로그인에는 다시 뜬다
       const r = await deps.run("launchctl", ["kill", "TERM", target]);
-      if (r.code !== 0) return fail(deps, "서비스 멈추기(launchctl kill TERM)", r);
-      deps.out("멈추는 중 — 도는 런을 멈추고 끝냅니다(최대 약 11초)");
+      if (r.code !== 0) return fail(deps, "서비스 중지(launchctl kill TERM)", r);
+      deps.out("중지 중입니다. 실행 중인 작업을 중지하고 종료합니다(최대 약 11초)");
       for (let waited = 0; waited < 35_000; waited += 500) {
         await deps.sleep(500);
         if (!(await state()).running) {
-          deps.out("멈췄습니다 — 다음 로그인에 다시 뜹니다(dodok-runner service start 로 지금 띄웁니다)");
+          deps.out(
+            "중지했습니다. 다음에 로그인하면 다시 시작합니다(지금 시작하려면 dodok-runner service start)",
+          );
           return 0;
         }
       }
-      deps.err("dodok-runner: 아직 끝나지 않았습니다 — dodok-runner service status 로 다시 보세요");
+      deps.err("dodok-runner: 아직 끝나지 않았습니다 — dodok-runner service status 로 다시 확인하세요");
       return 1;
     }
     case "status": {
@@ -575,9 +577,9 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
         return 1;
       }
       deps.out(
-        `등록: 예 — launchd ${label} (${plistPath})${s.loaded ? "" : " · 올라가 있지 않음(start 로 띄웁니다)"}`,
+        `등록: 예 — launchd ${label} (${plistPath})${s.loaded ? "" : " · 시작되지 않음(start로 시작합니다)"}`,
       );
-      deps.out(`상태: ${s.running ? `실행 중${s.pid ? ` (pid ${s.pid})` : ""}` : "멈춤"}`);
+      deps.out(`상태: ${s.running ? `실행 중${s.pid ? ` (pid ${s.pid})` : ""}` : "중지됨"}`);
       if (s.lastExit !== null)
         deps.out(`마지막 종료 코드: ${s.lastExit}${s.lastExit === 2 ? ` — ${EXIT_2_HINT}` : ""}`);
       deps.out(`로그: ${logPath()}`);
@@ -641,14 +643,14 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
         if (r.code !== 0) return fail(deps, "서비스 다시 시작(systemctl --user restart)", r);
       }
       deps.out(
-        `서비스를 ${installed ? "다시 " : ""}등록하고 띄웠습니다 — systemd 사용자 서비스 ${unit} (${unitPath})`,
+        `서비스를 ${installed ? "다시 " : ""}등록하고 시작했습니다 — systemd 사용자 서비스 ${unit} (${unitPath})`,
       );
       const linger = await deps.run("loginctl", ["enable-linger", deps.user]);
       if (linger.code !== 0)
         deps.out(
-          `로그아웃하면 러너도 멈춥니다 — 계속 돌게 하려면 sudo loginctl enable-linger ${deps.user} 를 한 번 돌리세요`,
+          `로그아웃하면 러너도 중지됩니다. 계속 실행하려면 sudo loginctl enable-linger ${deps.user}를 한 번 실행하세요`,
         );
-      deps.out(`로그: ${journal} — dodok-runner service logs -f 로 「연결됨」을 보세요`);
+      deps.out(`로그: ${journal} — dodok-runner service logs -f 로 「연결됨」을 확인하세요`);
       deps.out(TERMINAL_NOTE);
       return 0;
     }
@@ -658,7 +660,7 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
         return 0;
       }
       const r = await ctl("disable", "--now", unit);
-      if (r.code !== 0) return fail(deps, "서비스 내리기(systemctl --user disable --now)", r);
+      if (r.code !== 0) return fail(deps, "서비스 해제(systemctl --user disable --now)", r);
       deps.remove(unitPath);
       await ctl("daemon-reload");
       deps.out("서비스를 해제했습니다 — 설정·토큰·로그(journal)는 그대로 둡니다");
@@ -668,12 +670,12 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
     case "stop":
     case "restart": {
       if (!needInstalled()) return 1;
-      if (action === "stop") deps.out("멈추는 중 — 도는 런을 멈추고 끝냅니다(최대 약 11초)");
+      if (action === "stop") deps.out("중지 중입니다. 실행 중인 작업을 중지하고 종료합니다(최대 약 11초)");
       const r = await ctl(action, unit);
       if (r.code !== 0) return fail(deps, `systemctl --user ${action}`, r);
       deps.out(
         action === "stop"
-          ? "멈췄습니다 — 다음 로그인(linger 면 다음 부팅)에 다시 뜹니다"
+          ? "중지했습니다. 다음에 로그인하면(linger면 부팅하면) 다시 시작합니다"
           : action === "restart"
             ? "서비스를 다시 시작했습니다"
             : "서비스를 시작했습니다",
@@ -715,7 +717,7 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
         });
       deps.out(`등록: 예 — systemd 사용자 서비스 ${unit} (${unitPath})`);
       deps.out(
-        `상태: ${p.ActiveState === "active" ? `실행 중${pid > 0 ? ` (pid ${pid})` : ""}` : `멈춤(${p.ActiveState ?? "알 수 없음"}${p.SubState ? `/${p.SubState}` : ""})`}`,
+        `상태: ${p.ActiveState === "active" ? `실행 중${pid > 0 ? ` (pid ${pid})` : ""}` : `중지됨(${p.ActiveState ?? "알 수 없음"}${p.SubState ? `/${p.SubState}` : ""})`}`,
       );
       // ExecMainCode 1 = 스스로 끝남(CLD_EXITED) — 그때만 ExecMainStatus 가 종료 코드다
       if (p.ActiveState !== "active" && p.ExecMainCode === "1" && p.ExecMainStatus !== undefined) {
@@ -745,8 +747,9 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
 export const SERVICE_HINT_NOT_REGISTERED =
   "백그라운드로 두려면: dodok-runner service install (재부팅 뒤 자동 시작)";
 export const SERVICE_HINT_STOPPED =
-  "서비스가 꺼져 있습니다 — 켜려면 Ctrl+C 로 이 러너를 끄고 dodok-runner service start";
-export const SERVICE_HINT_RUNNING = "서비스로 도는 러너가 있습니다 — 둘을 함께 띄우면 하나가 끊깁니다";
+  "서비스가 꺼져 있습니다. 켜려면 Ctrl+C로 이 러너를 종료하고 dodok-runner service start";
+export const SERVICE_HINT_RUNNING =
+  "서비스로 실행 중인 러너가 있습니다. 둘을 함께 실행하면 하나의 연결이 끊깁니다";
 export const SERVICE_HINT_TIMEOUT_MS = 3000;
 
 export type ServiceHint = { level: "info" | "warn"; text: string };

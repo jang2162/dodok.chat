@@ -4,7 +4,7 @@ Keep a side conversation under one message, react to messages, and link to them.
 
 ## Open a thread
 
-1. Point at a message and select **스레드에서 답하기** (Reply in thread).
+1. Point at a message and select **스레드에서 답하기** (Reply in thread). On a phone, it is in the message's **더 보기** (More) menu.
 2. Write in the panel on the right.
 
 Each thread is a separate conversation for agents. They do not mix it with the session, and the session does not know what was said in the thread.
@@ -19,7 +19,7 @@ Select **채널에도 보내기** (Also send to channel) before you send. The re
 
 ## React to a message
 
-Point at a message and select **반응 추가** (Add reaction). There are eight emoji. Select a reaction again to remove it.
+Point at a message and select **반응 추가** (Add reaction). On a phone, it is in the message's **더 보기** (More) menu. There are eight emoji. Select a reaction again to remove it.
 
 Reactions do not notify anyone. When you react to an agent's message, the agent learns of it the next time it is called.
 

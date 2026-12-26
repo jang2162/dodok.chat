@@ -2,7 +2,7 @@ import { Button, Radio, RadioGroup } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { TeamRole } from "@dodok/shared";
 import { UserPlusIcon } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type RefObject, useState } from "react";
 import { formError } from "@/api/formErrors";
 
 import { IssuedLink, ONCE } from "./IssuedLink";
@@ -13,7 +13,14 @@ import { AppDialog, DialogActions } from "@/ui/app-dialog";
  * 「초대」(팀 스펙 6장) — 역할을 고르고(owner 만, admin 은 member 고정) 링크를 만든다 → 링크를 한 번만 보인다.
  * 발급 중·링크가 보이는 동안은 닫지 않는다(Esc·바깥 클릭·X 없음) — 링크는 「복사했습니다」로만 버린다
  */
-export function InviteDialog({ viewerRole }: { viewerRole: TeamRole }) {
+export function InviteDialog({
+  viewerRole,
+  triggerRef,
+}: {
+  viewerRole: TeamRole;
+  /** 마지막 대기 초대를 폐기하면 초점이 오는 자리 */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<"admin" | "member">("member");
   const [url, setUrl] = useState<string>();
@@ -51,7 +58,7 @@ export function InviteDialog({ viewerRole }: { viewerRole: TeamRole }) {
       open={open}
       onOpenChange={onOpenChange}
       trigger={
-        <Button size="sm">
+        <Button size="sm" {...(triggerRef ? { ref: triggerRef } : {})}>
           <UserPlusIcon />
           초대
         </Button>

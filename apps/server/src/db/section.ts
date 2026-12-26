@@ -40,7 +40,7 @@ const current = new AsyncLocalStorage<Scope | undefined>();
 export async function released<T>(work: () => Promise<T> | T, opts: { next?: boolean } = {}): Promise<T> {
   const scope = current.getStore();
   if (!scope?.open) return work();
-  if (scope.depth > 0) throw new Error("트랜잭션 안에서 바깥 일을 기다릴 수 없다");
+  if (scope.depth > 0) throw new Error("트랜잭션 안에서 외부 작업을 기다릴 수 없습니다");
   await scope.flush();
   const outside = async () => await work();
   const started = opts.next ? scope.follow(outside) : current.run(undefined, outside);
@@ -134,7 +134,7 @@ export function createSections(open: () => Promise<TenantTx>): Sections {
 
   async function send(scope: Scope, query: QueryConfig | string, values?: unknown[]): Promise<QueryResult> {
     if (scope.broken !== undefined)
-      throw new Error("앞의 DB 오류로 되돌려질 구역에 문장을 더 보냈다", { cause: scope.broken });
+      throw new Error("이전 DB 오류로 되돌릴 구역에 문장을 더 보냈습니다", { cause: scope.broken });
     scope.tx ??= open();
     try {
       return await (await scope.tx).query(query, values);
@@ -290,7 +290,7 @@ export function createSections(open: () => Promise<TenantTx>): Sections {
     detached: (work) => current.run(undefined, work),
     async query(query, values) {
       const scope = openScope();
-      if (!scope) throw new Error("구역 밖에서 질의했다 — db.section 안에서 부른다");
+      if (!scope) throw new Error("구역 밖에서 질의했습니다. db.section 안에서 호출하세요");
       return queued(scope, query, values);
     },
     async commit() {

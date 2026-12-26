@@ -55,7 +55,7 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
     // 상한을 넘는 본문은 Fastify 413 이 아니라 다른 조건과 같은 400 VALIDATION
     scope.setErrorHandler((error) => {
       if ((error as { code?: unknown }).code === "FST_ERR_CTP_BODY_TOO_LARGE")
-        throw apiError("VALIDATION", `아바타는 ${AVATAR_MAX_BYTES / 1024}KB 이하여야 한다`, {
+        throw apiError("VALIDATION", `아바타는 ${AVATAR_MAX_BYTES / 1024}KB 이하여야 합니다`, {
           maxBytes: AVATAR_MAX_BYTES,
         });
       throw error;
@@ -76,7 +76,7 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
       throw apiError("RATE_LIMITED", "아바타 업로드가 너무 많습니다");
     };
     const bytesOf = (request: FastifyRequest): Buffer => {
-      if (!Buffer.isBuffer(request.body)) throw apiError("VALIDATION", "아바타 본문이 비었다");
+      if (!Buffer.isBuffer(request.body)) throw apiError("VALIDATION", "아바타 이미지가 비어 있습니다");
       return request.body;
     };
     const upload = { onRequest: [session, uploadLimit], bodyLimit: AVATAR_MAX_BYTES };

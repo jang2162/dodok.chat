@@ -8,6 +8,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { EDITOR_BOX } from "@/ui/leaveEditor";
 import { toast } from "@/ui/toast";
 import { useAgents } from "@/api/queries";
 import { useComposerAttachments } from "@/features/attachments/useComposerAttachments";
@@ -17,6 +18,7 @@ import { abortErrorMessage } from "@/features/runs/abortError";
 import { selectScopeRuns, TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { emitAck, useWireStatus, type WireSocket } from "@/realtime/wire";
 import { useDmView } from "@/features/dms/context";
+import { registerReplyBox } from "@/features/threads/threadOpener";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useConversationClosed } from "@/features/conversations/closed";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
@@ -83,9 +85,9 @@ function droppedFiles(dt: DataTransfer | null): { files: File[]; folders: number
   return { files, folders };
 }
 
-/** ProseMirror 요소 — 입력 영역 높이 제한, 자리표시(Placeholder 의 data-placeholder), 목록·코드·인용·멘션 모양 */
+/** 손가락 화면에서는 16px — iOS Safari 는 그보다 작은 입력 칸에 초점이 가면 화면을 확대한다. ProseMirror 요소 — 입력 영역 높이 제한, 자리표시(Placeholder 의 data-placeholder), 목록·코드·인용·멘션 모양 */
 const EDITOR_CLASS = [
-  "max-h-[40vh] min-h-6 overflow-y-auto py-1 text-[15px] leading-normal break-words outline-none",
+  "max-h-[40vh] min-h-6 overflow-y-auto py-1 text-[15px] leading-normal [@media(pointer:coarse)]:text-base break-words outline-none",
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left",
   "[&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-ui-muted",
   "[&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
@@ -125,10 +127,13 @@ export function Composer({
   channelId,
   conversationId,
   threadRootId,
+  loading = false,
 }: {
   channelId: string;
   conversationId: string;
   threadRootId?: string;
+  /** 스레드를 아직 받는 중 — 쓸 수는 있고 보내지는 않는다(없는 스레드일 수 있고, 실패해도 보일 목록이 없다) */
+  loading?: boolean;
 }) {
   const { socket } = useWire();
   const qc = useQueryClient();
@@ -352,6 +357,15 @@ export function Composer({
       }
     };
   }, [editor, draftKey, drafts, carriedFrom, chooseAlso]);
+  // 「스레드에서 답하기」 — 남은 초안을 꺼낸 뒤(위 효과) 그 끝에서 이어 쓴다. 다음 프레임으로 미루지 않는다(그사이 친 글자를 잃는다)
+  useEffect(() => {
+    if (threadRootId === undefined) return;
+    return registerReplyBox(threadRootId, () => {
+      if (editor.isDestroyed) return;
+      if (!editor.isFocused) editor.commands.setTextSelection(editor.state.doc.content.size);
+      editor.view.focus();
+    });
+  }, [editor, threadRootId]);
   // 프로필 패널의 「멘션」(프로필 스펙 3.1) — 세션 작성기(스레드 답글 작성기 말고)에 `@핸들` 칩과 빈칸을 넣는다
   useEffect(() => {
     if (threadRootId !== undefined) return;
@@ -436,7 +450,7 @@ export function Composer({
       return;
     }
     // 명령이 아니면 메시지 — 올리기가 끝나지 않았거나 오류 칩이 있으면 보내지 않는다(입력·칩은 그대로)
-    if (blocked) return;
+    if (blocked || loading) return;
     const bodyMd = toBodyMd(doc);
     if (!bodyMd && attachments.ready.length === 0) return;
     // 막는 명령(에이전트 명령 C4·C10)은 보내지 않고 작성기 아래에 사유 — 서버도 막는다. 입력은 그대로 둔다
@@ -488,6 +502,7 @@ export function Composer({
     <div className="@container px-4 pb-4 max-md:pb-2">
       <div
         {...boxProps}
+        {...EDITOR_BOX}
         data-testid="composer-box"
         data-folded={folded || undefined}
         className={cn(
@@ -610,7 +625,7 @@ export function Composer({
             icon={<SendHorizontalIcon />}
             className="ml-auto shrink-0"
             aria-describedby={blocked ? hintId : undefined}
-            disabled={!!blocked || (empty && attachments.ready.length === 0)}
+            disabled={!!blocked || loading || (empty && attachments.ready.length === 0)}
             onClick={() => live.current.submit()}
           />
         </div>

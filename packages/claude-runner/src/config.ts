@@ -11,15 +11,15 @@ import { z } from "zod";
 
 /** 옛 설정(에이전트를 이 파일에 적던 판)의 agents 키 — 스키마 오류보다 먼저 이 문구로 거절한다 */
 export const LEGACY_AGENTS_MESSAGE =
-  "에이전트는 이제 앱에서 만듭니다 — 설정에서 agents 를 지우고 roots 를 적으세요";
+  "에이전트는 이제 앱에서 만듭니다. 설정에서 agents를 삭제하고 roots를 입력하세요";
 
 /** 새 모양(ceiling)과 옛 최상위 roots 를 함께 적은 파일 — 어느 쪽이 천장인지 모호해 거절한다 */
 export const MIXED_SHAPES_MESSAGE =
-  "설정 파일 오류 — ceiling 과 옛 최상위 roots 를 함께 둘 수 없습니다(옛 값을 ceiling 아래로 옮기세요)";
+  "설정 파일 오류 — ceiling 과 옛 최상위 roots 를 함께 둘 수 없습니다(이전 값을 ceiling 아래로 이동하세요)";
 
 /** 옛 모양 파일 — 시작할 때 한 번 남기는 안내 */
 export const LEGACY_CEILING_NOTICE =
-  "이 설정 파일은 보안 제한으로 읽습니다 — 앱에서 설정을 고치려면 dodok-runner setup 으로 새 모양을 만들거나 ceiling 아래로 옮기세요";
+  "이 설정 파일은 보안 제한으로 읽습니다 — 앱에서 설정을 수정하려면 dodok-runner setup으로 새로 만들거나 ceiling 아래로 이동하세요";
 
 const Root = z.strictObject({
   id: RunnerRootId,

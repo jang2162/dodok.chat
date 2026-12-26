@@ -1,10 +1,18 @@
 import { Badge } from "@develma/ui";
-import { findMessageLinks, type Message } from "@dodok/shared";
+import { findMessageLinks, type Message, type ReactionEmoji } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMe } from "@/api/queries";
 import { BotIcon, CornerDownRightIcon, EllipsisIcon } from "lucide-react";
-import { type MouseEvent, type PointerEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "@/ui/toast";
 import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
@@ -18,7 +26,11 @@ import { DelegationStatus } from "./DelegationStatus";
 import { SubsessionAnchor } from "./SubsessionAnchor";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useConversationClosed } from "@/features/conversations/closed";
-import { OpenSubsessionButton, useSubsessionOpenable } from "@/features/conversations/OpenSubsessionDialog";
+import {
+  OpenSubsessionButton,
+  OpenSubsessionDialog,
+  useSubsessionOpenable,
+} from "@/features/conversations/OpenSubsessionDialog";
 import { useDmView } from "@/features/dms/context";
 import { WithPresence } from "@/features/presence/PresenceDot";
 import { useOpenProfile } from "@/features/profile/openProfile";
@@ -27,8 +39,9 @@ import { ReactionPicker } from "@/features/reactions/ReactionPicker";
 import { useSetReaction } from "@/features/reactions/useSetReaction";
 import { threadRootOf } from "@/features/threads/queries";
 import { ReplyInThread, ThreadChip } from "@/features/threads/ThreadChip";
-import { useNoteThreadOpener, useThreadOpenSearch } from "@/features/threads/threadOpener";
+import { useNoteThreadOpener, useOpenThreadFrom, useThreadOpenSearch } from "@/features/threads/threadOpener";
 import { getThread, getTimeline } from "@/realtime/timelineCache";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
@@ -296,17 +309,23 @@ function MessageMenu({
   deletable,
   onEdit,
   className,
+  trigger: given,
+  children,
 }: {
   message: Message;
   editable: boolean;
   deletable: boolean;
   onEdit: () => void;
   className?: string;
+  trigger?: RefObject<HTMLButtonElement | null>;
+  /** 맨 앞에 더 둘 항목(좁은 화면 — `PhoneActions`) */
+  children?: ReactNode;
 }) {
   const { remove } = useMessageMutations(message);
   const { mention } = useAuthors();
   const [confirming, setConfirming] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const own = useRef<HTMLButtonElement>(null);
+  const trigger = given ?? own;
   return (
     <>
       <AppMenu
@@ -320,6 +339,7 @@ function MessageMenu({
           />
         }
       >
+        {children}
         {/* 복사는 누른 그 자리에서 — 브라우저가 누름 안에서만 클립보드를 준다 */}
         {message.bodyMd !== "" && (
           <AppMenuItem onAction={() => void copyMessageText(messageText(message.bodyMd, mention))}>
@@ -354,6 +374,81 @@ function MessageMenu({
         error={remove.isError ? formError(remove.error) : undefined}
         onConfirm={() => remove.mutate(undefined, { onSuccess: () => setConfirming(false) })}
       />
+    </>
+  );
+}
+
+/**
+ * 좁은 화면의 글 동작 — 마우스가 없어 늘 보이는 단추 넷이 이름과 시각을 덮으므로 「더 보기」 하나에 모은다. 하는 일은 넓은 화면의 단추와
+ * 같다. 할 수 없는 동작은 `undefined` 로 온다
+ */
+function PhoneActions({
+  message,
+  replyable,
+  onReact,
+  subsessionable,
+  ...menu
+}: {
+  message: Message;
+  replyable: boolean;
+  onReact: ((emoji: ReactionEmoji) => void) | undefined;
+  subsessionable: boolean;
+  editable: boolean;
+  deletable: boolean;
+  onEdit: () => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<"reaction" | "subsession">();
+  const navigate = useNavigate();
+  const rootId = threadRootOf(message);
+  const openFrom = useOpenThreadFrom(rootId, { reply: true });
+  const search = useThreadOpenSearch();
+  const { channelId, conversationId } = message;
+  const reply = () => {
+    if (trigger.current) openFrom(trigger.current);
+    void navigate({
+      to: "/c/$channelId/s/$conversationId/t/$rootId",
+      params: { channelId, conversationId, rootId },
+      search,
+    });
+  };
+  return (
+    <>
+      {onReact && (
+        <ReactionPicker
+          className={ACTION_SLOT[0]}
+          onPick={onReact}
+          from={{
+            open: open === "reaction",
+            onOpenChange: (next) => setOpen(next ? "reaction" : undefined),
+            opener: trigger,
+          }}
+        />
+      )}
+      <MessageMenu {...menu} message={message} trigger={trigger} className={ACTION_SLOT[0]}>
+        {replyable && (
+          <AppMenuItem returnFocus={false} onSelect={reply}>
+            스레드에서 답하기
+          </AppMenuItem>
+        )}
+        {onReact && (
+          <AppMenuItem returnFocus={false} onSelect={() => setOpen("reaction")}>
+            반응 추가
+          </AppMenuItem>
+        )}
+        {subsessionable && <AppMenuItem onSelect={() => setOpen("subsession")}>서브세션 열기</AppMenuItem>}
+      </MessageMenu>
+      {open === "subsession" && (
+        <OpenSubsessionDialog
+          channelId={channelId}
+          conversationId={conversationId}
+          originMessageId={message.id}
+          defaultBrief={message.bodyMd}
+          open
+          onOpenChange={(next) => setOpen(next ? "subsession" : undefined)}
+          returnFocus={trigger}
+        />
+      )}
     </>
   );
 }
@@ -429,6 +524,9 @@ export function MessageItem({
   const deletable = !archived && canDeleteInWeb(message, me ? { id: me, role: meData?.role } : undefined, dm);
   // 스레드 답하기 단추(오른쪽 끝) — 지운 글은 없다
   const replyable = !noThreads && !deleted;
+  const actions = Number(replyable) + Number(pickable) + Number(subsessionable) + Number(menuable);
+  // 좁은 화면은 메뉴 하나로 — 메뉴가 없는 글(시스템 글)은 스레드 단추 하나뿐이라 그대로
+  const compact = useIsNarrow() && menuable;
   const settled = useSettled();
   // 본문의 같은 앱 메시지 링크 — 본문 아래 인용 카드(메시지 링크 스펙, 최대 3). 보는 사람이 못 읽는 것은 카드가 그리지 않는다
   const linkedIds = useMemo(
@@ -458,9 +556,7 @@ export function MessageItem({
         className={cn(
           "min-w-0 flex-1",
           head && "pt-1",
-          !head &&
-            !editing &&
-            touchGutter(Number(replyable) + Number(pickable) + Number(subsessionable) + Number(menuable)),
+          !head && !editing && touchGutter(compact ? 1 : actions),
           // 마우스 기기에서는 행에 올리면 뜨는 동작 버튼(위 0.25rem + 단추 높이)이 코드 블록 머리의 「코드 복사」를 덮는다 — 그 높이만큼 내린다
           !head &&
             !editing &&
@@ -475,7 +571,7 @@ export function MessageItem({
             author={author}
             onOpen={openAuthor}
             onMention={mentionAuthor}
-            underActions={!editing && (replyable || pickable || subsessionable || menuable)}
+            underActions={!editing && actions > 0}
           >
             <MessageTime iso={message.createdAt} />
             {inThread && message.alsoInChannel && (
@@ -537,7 +633,18 @@ export function MessageItem({
         )}
       </div>
       {/* 고치는 동안에는 칸 위에 뜨는 동작 단추를 모두 걷는다 — 좁은 화면(hover:none)에서는 늘 보여 편집 칸의 글을 가린다 */}
-      {settled && !editing && (
+      {settled && !editing && compact && (
+        <PhoneActions
+          message={message}
+          replyable={replyable}
+          onReact={pickable ? (e) => setReaction(message.id, e, true) : undefined}
+          subsessionable={subsessionable}
+          editable={editable}
+          deletable={deletable}
+          onEdit={() => setEditing(true)}
+        />
+      )}
+      {settled && !editing && !compact && (
         <>
           {pickable && (
             <ReactionPicker

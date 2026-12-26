@@ -165,7 +165,7 @@ describe("러너 토큰", () => {
     const row = await within(block).findByRole("listitem", { name: "맥북" });
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
     const confirm = await screen.findByRole("alertdialog");
-    expect(confirm).toHaveTextContent("연결된 러너가 바로 끊기고 그 러너의 에이전트가 중지됩니다.");
+    expect(confirm).toHaveTextContent("러너의 연결이 바로 해제되고 그 러너의 에이전트가 중지됩니다.");
     expect(server.count("DELETE", `/api/v1/orgs/default/setup/runner-tokens/${tokenId(1)}`)).toBe(0);
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
     await waitFor(() =>

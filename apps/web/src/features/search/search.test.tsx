@@ -115,6 +115,20 @@ async function typeQuery(text: string) {
   return input;
 }
 
+/** 날짜 칸 하나(연·월·일 칸의 묶음) */
+const dateField = (dialog: HTMLElement, name: string) => within(dialog).getByRole("group", { name });
+/** 차례로 숫자를 친다 — 칸이 차면 다음 칸으로 넘어간다. 칸의 순서는 언어를 따른다 */
+async function typeDate(dialog: HTMLElement, name: string, yyyymmdd: string) {
+  const parts = { year: yyyymmdd.slice(0, 4), month: yyyymmdd.slice(4, 6), day: yyyymmdd.slice(6) };
+  const group = within(dateField(dialog, name));
+  for (const [type, digits] of Object.entries(parts)) {
+    const part = group.getAllByRole("spinbutton").find((p) => p.getAttribute("data-type") === type);
+    if (!part) throw new Error(`${type} 칸이 없다`);
+    await userEvent.click(part);
+    await userEvent.keyboard(digits);
+  }
+}
+
 describe("검색 대화상자 열기", () => {
   it("⌘K·Ctrl+K 로 열고 Esc 로 닫는다 — 검색어 칸에 초점", async () => {
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
@@ -278,8 +292,8 @@ describe("검색하기", () => {
     await waitFor(() => expect(searchCalls()).toHaveLength(1));
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "채널" }), "random");
     await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "작성자" }), "agent");
-    fireEvent.change(within(dialog).getByLabelText("시작 날짜"), { target: { value: "2026-09-01" } });
-    fireEvent.change(within(dialog).getByLabelText("끝 날짜"), { target: { value: "2026-09-20" } });
+    await typeDate(dialog, "시작 날짜", "20260901");
+    await typeDate(dialog, "끝 날짜", "20260920");
     await waitFor(() =>
       expect(params(searchCalls().at(-1)!)).toEqual({
         q: "배포",
@@ -289,6 +303,40 @@ describe("검색하기", () => {
         to: "2026-09-20",
       }),
     );
+  });
+
+  it("빈 날짜 칸은 날짜가 아니라 채울 자리를 보인다 — Safari 의 날짜 입력은 빈 칸에 오늘을 흐리게 보였다", async () => {
+    renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
+    const dialog = await openWith({ metaKey: true });
+    for (const name of ["시작 날짜", "끝 날짜"]) {
+      const parts = within(dateField(dialog, name)).getAllByRole("spinbutton");
+      expect(parts).toHaveLength(3);
+      for (const part of parts) {
+        expect(part).toHaveAttribute("data-placeholder");
+        expect(part.textContent).not.toMatch(/\d/);
+      }
+    }
+    expect(within(dialog).queryByRole("button", { name: "기간 지우기" })).toBeNull();
+  });
+
+  it("「기간 지우기」 — 두 날짜가 비고 요청에서 빠진다. 초점은 시작 날짜로", async () => {
+    renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
+    const dialog = await openWith({ metaKey: true });
+    await typeQuery("배포");
+    await typeDate(dialog, "시작 날짜", "20260901");
+    await waitFor(() => expect(params(searchCalls().at(-1)!)).toEqual({ q: "배포", from: "2026-09-01" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "기간 지우기" }));
+    // 앞서 받은 결과가 캐시에 있으면 다시 부르지 않는다 — 칸과 단추로 본다
+    const start = within(dateField(dialog, "시작 날짜"));
+    for (const part of start.getAllByRole("spinbutton")) expect(part).toHaveAttribute("data-placeholder");
+    expect(within(dialog).queryByRole("button", { name: "기간 지우기" })).toBeNull();
+    expect(start.getAllByRole("spinbutton")[0]).toHaveFocus();
+    await typeQuery("서버");
+    await waitFor(() => {
+      const last = params(searchCalls().at(-1)!);
+      expect(last.q).toContain("서버");
+      expect(last).not.toHaveProperty("from");
+    });
   });
 
   it("작성자 거르개 「자동화」 — authorType=automation 이 요청에 실린다", async () => {

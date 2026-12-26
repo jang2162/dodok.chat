@@ -144,7 +144,7 @@ export function registerWebStatic(
     // 조용히 꺼지면 모든 경로가 JSON 404 라 원인이 안 보인다
     opts.logger.error(
       { webDir: opts.webDir },
-      "DODOK_WEB_DIR 에 index.html 이 없다 — 웹을 내지 않는다(이미지면 웹 빌드 단계를 확인)",
+      "DODOK_WEB_DIR에 index.html이 없어 웹 화면을 제공하지 않습니다. 이미지라면 웹 빌드 단계를 확인하세요",
     );
     return { enabled: false };
   }

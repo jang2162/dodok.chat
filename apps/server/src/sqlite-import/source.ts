@@ -64,7 +64,7 @@ export class SqliteSource {
   static async open(file: string, free?: FreeBytes): Promise<SqliteSource> {
     const size = SUFFIXES.reduce((sum, x) => sum + (existsSync(file + x) ? statSync(file + x).size : 0), 0);
     // 사본만큼에, 옛 마이그레이션이 테이블을 다시 만들며 쓰는 만큼을 더한다
-    assertSpace(tmpdir(), size * 2, "SQLite 사본을 만들", free);
+    assertSpace(tmpdir(), size * 2, "SQLite 사본을 만들 디스크 공간이 부족합니다.", free);
     const dir = mkdtempSync(join(tmpdir(), "dodok-sqlite-"));
     try {
       const copy = join(dir, "dodok.sqlite");
@@ -229,6 +229,6 @@ function openCopy(copy: string): Database.Database {
   } catch (e) {
     db?.$client.close();
     if (e instanceof SqliteImportError) throw e;
-    return refuse(`파일을 열거나 마지막 스키마까지 올리지 못했습니다: ${reasonOf(e)}`);
+    return refuse(`파일을 열거나 최신 스키마로 업데이트하지 못했습니다: ${reasonOf(e)}`);
   }
 }
