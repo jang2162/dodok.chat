@@ -312,8 +312,8 @@ describe("다시 돌리거나 되돌렸을 때", () => {
     await markServed(db.pg);
     edit(file, "UPDATE channels SET topic = 'x'");
     const before = await total(db);
-    await expect(migratePg(db.pg, { sqliteFile: file })).rejects.toThrow(/한쪽만 쓸 수 있습니다/);
-    await expect(assertMigrated(db.pg, { sqliteFile: file })).rejects.toThrow(/한쪽만 쓸 수 있습니다/);
+    await expect(migratePg(db.pg, { sqliteFile: file })).rejects.toThrow(/한쪽만 사용할 수 있습니다/);
+    await expect(assertMigrated(db.pg, { sqliteFile: file })).rejects.toThrow(/한쪽만 사용할 수 있습니다/);
     expect(await total(db)).toBe(before);
   });
 

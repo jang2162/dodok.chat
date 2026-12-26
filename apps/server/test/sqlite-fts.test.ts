@@ -25,7 +25,7 @@ describe("assertTrigramSupport", () => {
     }
     expect(thrown).toBeInstanceOf(Error);
     expect((thrown as Error).message).toMatch(
-      /^SQLite FTS5 trigram 을 쓸 수 없다 — .*no such tokenizer: trigram/,
+      /^SQLite FTS5 trigram을 사용할 수 없습니다\. .*no such tokenizer: trigram/,
     );
     expect((thrown as Error).cause).toBe(original);
   });
