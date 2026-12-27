@@ -104,6 +104,7 @@ import { loadConfig } from "../src/config";
 import { createOrgDb, type DbOrTx, one } from "../src/db/client";
 import { openPg } from "../src/db/pg";
 import { migratePg } from "../src/db/pg-migrate";
+import { useSecretKeys } from "../src/db/secrets";
 import { DEFAULT_ORG_ID } from "../src/default-org";
 import { loose } from "./loose-db";
 import pg from "pg";
@@ -2962,6 +2963,8 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       SECRET_ENCRYPTION_KEYS: DEV_FAKE_SECRET_KEYS,
       ...opts.attachmentsEnv,
     });
+    // 앱을 만들기 전에 Gateway 행(암호문 토큰)을 넣는다
+    useSecretKeys(DEV_FAKE_SECRET_KEYS);
     const seedPg = openPg(config.database);
     const seedDb = loose(createOrgDb(seedPg, DEFAULT_ORG_ID));
     try {
