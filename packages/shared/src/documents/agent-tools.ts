@@ -66,7 +66,8 @@ export const AGENT_DOCUMENT_TOOLS = [
       "Pass content, or path to an .html or .md file in your working directory; relative image paths are embedded for you. " +
       "To revise, call read_document, change what was asked, and publish with documentId and baseVersion — the address stays. On CONFLICT someone else published first: read again, merge, retry. Say what changed in note. " +
       DOCUMENT_WRITING_GUIDE +
-      "Scripts, forms, and external images, fonts or stylesheets are removed. Do not include secrets: a person may share the document by link.",
+      "Scripts, forms, and external images, fonts or stylesheets are removed. Do not include secrets: a person may share the document by link. " +
+      "You cannot make a document public. If asked, say that a person does it with ‘공유’ at the top of the document.",
     input: AgentPublishDocumentInput,
   },
   { name: "read_document", description: READ_DOCUMENT_DESCRIPTION, input: ReadDocumentInput },
