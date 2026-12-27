@@ -809,7 +809,11 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
       });
       expect(hello).toEqual({
         ok: true,
-        data: { serverVersion: `${packageJson.version} (dev)`, protocol: BRIDGE_PROTOCOL },
+        data: {
+          serverVersion: `${packageJson.version} (dev)`,
+          protocol: BRIDGE_PROTOCOL,
+          features: ["documents"],
+        },
       });
       await vi.waitFor(() => expect(soleGateway(openclawOf(app)).bridge).toBe("connected"));
 

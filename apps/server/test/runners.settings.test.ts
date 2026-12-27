@@ -559,7 +559,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     }));
     expect(r.helloResult).toMatchObject({
       ok: true,
-      features: ["backgroundTasks", "runnerSettings", "subagentEvents"],
+      features: ["backgroundTasks", "runnerSettings", "subagentEvents", "documents"],
     });
     const first = (r.helloResult as { settings?: RunnerSettingsApply }).settings;
     expect(first?.version).toBe(1);
