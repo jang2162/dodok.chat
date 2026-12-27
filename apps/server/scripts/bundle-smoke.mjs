@@ -379,6 +379,43 @@ async function mcpLive(base, localToken) {
     !Array.isArray(call.body?.result?.content)
   )
     failures.push(`단계 1: /mcp tools/call list_channels 가 ${call.status} ${JSON.stringify(call.body)}`);
+  await documentLive({ base, mcp, session, raw: issued.body.raw });
+}
+
+// 문서 하나를 올려 읽는다 — 정리는 따로 묶은 워커(dist/documents-worker.js)가 해서, 부팅만으로는 그 파일이 있고 도는지 모른다
+async function documentLive({ base, mcp, session, raw }) {
+  const tool = async (name, args) => {
+    const r = await mcp(
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } },
+      raw,
+    );
+    const result = r.body?.result;
+    if (r.status !== 200 || !result || result.isError === true)
+      throw new Error(`${name} 이 ${r.status} ${JSON.stringify(r.body).slice(0, 300)}`);
+    return JSON.parse(result.content[0].text);
+  };
+  try {
+    const channels = Object.values(await tool("list_channels", {})).find(Array.isArray) ?? [];
+    const lists = await Promise.all(
+      channels.map((c) => tool("list_conversations", { channelId: c.id }).catch(() => ({}))),
+    );
+    const conversation = lists.flatMap((l) => Object.values(l).find(Array.isArray) ?? [])[0];
+    if (!conversation) throw new Error("표본에 대화가 없다");
+    const made = await tool("publish_document", {
+      conversationId: conversation.id,
+      title: "smoke",
+      format: "markdown",
+      content: "# smoke\n\n<script>1</script>",
+    });
+    const address = `${base}/api/v1/orgs/default/documents/${made.documentId}/versions/1/content`;
+    const page = await fetch(address, { headers: session });
+    const html = await page.text();
+    if (page.status !== 200 || !html.includes("<h1>smoke</h1>") || html.includes("<script"))
+      throw new Error(`내용이 ${page.status} ${html.slice(-200)}`);
+    if (!page.headers.get("content-security-policy")?.includes("sandbox")) throw new Error("CSP 가 없다");
+  } catch (e) {
+    failures.push(`단계 1: 문서 — ${e.message}`);
+  }
 }
 
 // 단계 3: 옛 백업 명령은 새 명령을 말하고 실패한다 — 조용히 옛 SQLite 를 복사하지 않는다. 진짜 백업은 scripts/test/backup.test.sh

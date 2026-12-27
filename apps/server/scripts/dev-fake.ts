@@ -92,7 +92,7 @@ import {
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { pluginDirCandidates, readPluginFile } from "../src/modules/setup/plugin-file";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { statfs as fsStatfs } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, posix, resolve } from "node:path";
@@ -685,6 +685,8 @@ export type DevFakeOptions = {
    * 임시 S3 호환 저장소로 S3 모드를 손으로 볼 때 쓴다
    */
   attachmentsEnv?: Record<string, string>;
+  /** 요청 한도 — 화면을 한꺼번에 찍는 스크립트가 올린다. 기본은 운영과 같다 */
+  limits?: AppDeps["limits"];
 };
 
 /** 셸 env 에서 dev:fake 가 운영 설정으로 넘기는 첨부 저장소 이름들 — 나머지 운영 env 는 읽지 않는다(머리 주석) */
@@ -1045,6 +1047,12 @@ const CHART_PNG: FakeFile = {
   bytes: makePng(480, 320, [30, 120, 200], { rgb: [240, 200, 60], every: 24 }),
 };
 const pdfFile = (name: string): FakeFile => ({ name, mime: "application/pdf", bytes: PDF_BYTES });
+/** 문서로 만들 본보기 — 꾸미지 않고 문서의 기본 스타일에만 기댄다 */
+const documentFile = (file: string, name: string, mime: string): FakeFile => ({
+  name,
+  mime,
+  bytes: readFileSync(new URL(`./dev-fake-documents/${file}`, import.meta.url)),
+});
 
 /**
  * 첨부 키워드 → 정본 글·첨부(첨부 스펙 8.4). 앞에 있을수록 먼저 고른다. 대본 글은 받은 글을 되받지 않는 고정 문구다 —
@@ -1052,6 +1060,21 @@ const pdfFile = (name: string): FakeFile => ({ name, mime: "application/pdf", by
  * 「카드에 이미지」의 카드는 `COMPONENT_CARDS` 가 고른다(「카드」보다 앞).
  */
 const ATTACHMENT_REPLIES: ReadonlyArray<readonly [keyword: string, reply: string, files: FakeFile[]]> = [
+  [
+    "문서 보고서",
+    "배송이 늦어진 이유를 정리했습니다.",
+    [documentFile("report.md", "배송-지연-조사.md", "text/markdown")],
+  ],
+  [
+    "문서 현황",
+    "12월 판매를 분야별로 정리했습니다.",
+    [documentFile("numbers.html", "12월-판매.html", "text/html")],
+  ],
+  [
+    "문서 시안",
+    "선물하기 화면을 네 개로 그렸습니다.",
+    [documentFile("mockup.html", "선물하기-화면.html", "text/html")],
+  ],
   ["카드에 이미지", "첨부를 가리킨 안내입니다", [CHART_PNG, pdfFile("월간 보고서.pdf")]],
   ["이미지 보여줘", "그래프입니다", [CHART_PNG]],
   ["보고서 줘", "보고서입니다", [pdfFile("report.pdf")]],
@@ -2976,6 +2999,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     }
     app = await createApp(config, {
       ...(opts.pushSend ? { pushSend: opts.pushSend } : {}),
+      ...(opts.limits ? { limits: opts.limits } : {}),
       statfs,
       disconnectEventMs: opts.disconnectEventMs ?? DISCONNECT_EVENT_MS,
       gatewayBackoff: DEV_FAKE_GATEWAY_BACKOFF,
