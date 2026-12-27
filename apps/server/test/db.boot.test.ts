@@ -22,6 +22,16 @@ const boot = async (url: string, deps: AppDeps = {}) => {
   return app;
 };
 
+/** 이 DB 의 서버 잠금을 쥔 연결들 */
+const lockHolders = async (app: App): Promise<number[]> =>
+  (
+    await rawSql<{ pid: number }>(
+      app.db,
+      `SELECT l.pid FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+       WHERE l.locktype = 'advisory' AND l.granted AND d.datname = current_database()`,
+    )
+  ).map((r) => r.pid);
+
 /** 서버가 쥔 잠금의 연결을 DB 가 끊는다 — DB 가 다시 뜬 것과 같다 */
 const cutLock = (app: App) =>
   rawSql(
@@ -69,6 +79,8 @@ describe("DB 가 끊겼을 때", () => {
     const lost = vi.fn();
     const app = await boot(url, { onServerLockLost: lost });
     const { headers } = await login(app);
+    const [before] = await lockHolders(app);
+    expect(before).toBeDefined();
     await rawSql(
       app.db,
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()",
@@ -80,13 +92,17 @@ describe("DB 가 끊겼을 때", () => {
         ).toBe(200),
       { timeout: 5_000 },
     );
+    // 요청은 잠금보다 먼저 돌아온다. 옛 연결이 치워지고 이 서버가 다시 묻기 전에 다른 서버를 띄우면 그 서버가 잠금을 가져간다
     await vi.waitFor(
-      async () =>
-        expect(await boot(url, { serverLockWaitMs: 0 }).catch((e) => e)).toBeInstanceOf(ServerLockError),
-      {
-        timeout: 5_000,
+      async () => {
+        const holders = await lockHolders(app);
+        expect(holders).toHaveLength(1);
+        expect(holders[0]).not.toBe(before);
       },
+      { timeout: 5_000 },
     );
+    // 한 번만 띄운다. 떠 버리면 여기서 실패하고, 그 앱은 afterEach 가 닫는다
+    await expect(boot(url, { serverLockWaitMs: 0 })).rejects.toThrow(ServerLockError);
     expect(lost).not.toHaveBeenCalled();
   });
 
