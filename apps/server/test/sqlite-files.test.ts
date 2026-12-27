@@ -9,9 +9,10 @@ import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from "vitest
 import { loadConfig } from "../src/config";
 import { migratePg } from "../src/db/pg-migrate";
 import { DEFAULT_ORG_ID } from "../src/default-org";
-import { copyS3Blobs, createS3BlobStore } from "../src/modules/attachments/s3-store";
+import { createS3BlobStore } from "../src/modules/attachments/s3-store";
 import { attachmentsPrefixOf } from "../src/org-files";
 import { createRelocator } from "../src/sqlite-import/files";
+import { startAdoptingBlobs } from "../src/sqlite-import/adopt-blobs";
 import { importState } from "../src/sqlite-import/import";
 import { SqliteSource } from "../src/sqlite-import/source";
 import { bootTestApp, login } from "./helpers/app";
@@ -60,6 +61,14 @@ const configOf = (dir: string, extra: Record<string, string | undefined> = {}) =
     DODOK_DATA_DIR: dir,
     ...extra,
   });
+
+/** 폴더 아래의 파일 — 상대 경로와 내용 */
+const files = (dir: string): Record<string, Buffer> =>
+  Object.fromEntries(
+    (fs.readdirSync(dir, { recursive: true }) as string[])
+      .filter((p) => fs.statSync(join(dir, p)).isFile())
+      .map((p) => [p, fs.readFileSync(join(dir, p))]),
+  );
 
 /** 폴더 아래의 파일 — 상대 경로와 내용의 해시 */
 function tree(dir: string, except = /^orgs\//): Record<string, string> {
@@ -226,13 +235,101 @@ describe("S3 의 첨부", () => {
     for (const s of shas)
       s3.objects.set(`내 봇/${key(s)}`, { bytes: Buffer.from(s), lastModified: new Date(0) });
     const to = attachmentsPrefixOf(cfg.prefix, DEFAULT_ORG_ID);
-    expect(await copyS3Blobs(cfg, to, [...shas, sha(99)], s3.client)).toEqual({
+    const store = createS3BlobStore({ ...cfg, prefix: to, oldPrefix: cfg.prefix }, s3.client);
+    const signal = new AbortController().signal;
+    expect(await store.adopt?.([...shas, sha(99)], signal)).toEqual({
       copied: 30,
       missing: [sha(99)],
     });
     expect(s3.objects.size).toBe(60);
     for (const s of shas) expect(s3.objects.get(to + key(s))?.bytes).toEqual(Buffer.from(s));
-    expect((await copyS3Blobs(cfg, to, shas, s3.client)).copied).toBe(0);
+    expect((await store.adopt?.(shas, signal))?.copied).toBe(0);
+  });
+
+  it("복사하기 전에도 옛 자리에서 읽고, 새로 쓰는 것과 지우는 것은 새 자리만 건드린다", async () => {
+    const s3 = memoryS3();
+    const to = attachmentsPrefixOf(cfg.prefix, DEFAULT_ORG_ID);
+    s3.objects.set(`내 봇/${key(sha(1))}`, { bytes: Buffer.from("옛"), lastModified: new Date(0) });
+    const store = createS3BlobStore({ ...cfg, prefix: to, oldPrefix: cfg.prefix }, s3.client);
+    expect((await store.open(sha(1)))?.size).toBe(Buffer.byteLength("옛"));
+    expect(await store.open(sha(2))).toBeUndefined();
+    await store.put(sha(3), Buffer.from("새"));
+    await store.remove(sha(1));
+    expect([...s3.objects.keys()].sort()).toEqual([to + key(sha(3)), `내 봇/${key(sha(1))}`].sort());
+  });
+
+  it("migrate 는 S3 에 닿지 못해도 끝나고, 서버가 뜬 뒤에 복사하고, 실패하면 다시 하고, 다 하면 더 부르지 않는다", async () => {
+    const dir = dataDir();
+    const url = await newDatabaseUrl();
+    const s3Env = {
+      STORAGE_DRIVER: "s3",
+      // 닿지 않는 주소 — migrate 가 부르면 실패한다
+      S3_ENDPOINT: "http://127.0.0.1:1",
+      S3_REGION: "us-east-1",
+      S3_BUCKET: MEMORY_S3_CONFIG.bucket,
+      S3_ACCESS_KEY_ID: "id",
+      S3_SECRET_ACCESS_KEY: "secret",
+      DODOK_S3_PREFIX: "내 봇/",
+    };
+    const config = configOf(dir, s3Env);
+    const admin = openPg({ url: adminUrlOf(url), poolMax: 2 }, { limits: false });
+    const lines: string[] = [];
+    await migratePg(
+      admin,
+      { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) },
+      (line) => lines.push(line),
+    );
+    const { rows } = await admin.pool.query<{ id: string; sha256: string }>(
+      "SELECT a.id, sha256 FROM public.attachments a JOIN public.channels c ON c.id = a.channel_id WHERE message_id IS NOT NULL AND c.kind = 'channel'",
+    );
+    const all = await admin.pool.query<{ n: number }>(
+      "SELECT count(DISTINCT sha256)::int AS n FROM public.attachments",
+    );
+    await admin.close();
+    expect(lines.join("\n")).toContain("서버가 시작된 뒤 새 위치로 복사합니다");
+
+    const s3 = memoryS3();
+    for (const [path, bytes] of Object.entries(files(join(FIXTURE, "attachments"))))
+      s3.objects.set(`내 봇/${path}`, { bytes, lastModified: new Date(0) });
+    const old = s3.objects.size;
+    const to = attachmentsPrefixOf("내 봇/", DEFAULT_ORG_ID);
+    const store = createS3BlobStore({ ...cfg, prefix: to, oldPrefix: "내 봇/" }, s3.client);
+    s3.fail.set("CopyObject", Object.assign(new Error("x"), { name: "SlowDown" }));
+    const env = {
+      ...s3Env,
+      DATABASE_URL: url,
+      DATABASE_POOL_MAX: "4",
+      DODOK_DATA_DIR: dir,
+      DODOK_DB_PATH: config.dbPath,
+    };
+    const app = await bootTestApp(env, { blobStore: store }, { gateway: false });
+    const { headers } = await login(app);
+    for (const { id, sha256 } of rows) {
+      const res = await app.fastify.inject({ method: "GET", url: `/api/v1/attachments/${id}`, headers });
+      expect(createHash("sha256").update(res.rawPayload).digest("hex")).toBe(sha256);
+    }
+    const adopting = startAdoptingBlobs({
+      db: app.db,
+      store,
+      sqliteFile: config.dbPath,
+      logger: app.logger,
+      retryMs: 20,
+    });
+    await vi.waitFor(() => expect(s3.count("CopyObject")).toBeGreaterThan(8));
+    const marker = () => fs.readFileSync(join(dir, "sqlite-import.json"), "utf8");
+    expect(marker()).not.toContain("blobsCopiedAt");
+    s3.fail.delete("CopyObject");
+    await vi.waitFor(() => expect(marker()).toContain("blobsCopiedAt"));
+    expect(marker()).toContain("importedAt");
+    expect([...s3.objects.keys()].filter((k) => k.startsWith(to))).toHaveLength(all.rows[0]?.n ?? -1);
+    expect(s3.objects.size).toBe(old + (all.rows[0]?.n ?? 0));
+    await adopting.close();
+    await app.close();
+
+    const calls = s3.calls.length;
+    const again = await bootTestApp(env, { blobStore: store }, { gateway: false });
+    await again.close();
+    expect(s3.calls.slice(calls)).not.toContain("HeadObject");
   });
 
   it("되돌린 0.2.0 의 정리는 새 키를 보지 않고, 새 서버의 정리는 옛 키를 보지 않는다", async () => {

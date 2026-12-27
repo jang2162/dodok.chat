@@ -264,7 +264,6 @@ services:
     environment:
       TRUST_PROXY: "$caddy_ip/32"
     networks:
-      default:
       proxy:
         aliases: [$name-app]
 networks:

@@ -6,7 +6,8 @@ import { createApp } from "./app";
 import { configCheck, loadConfig } from "./config";
 import { ServerLockError } from "./db/server-lock";
 import { DB_USAGE, runDbCommand } from "./db-cli";
-import { BlobStoreCheckError } from "./modules/attachments/blob-store";
+import { DEFAULT_ORG_ID } from "./default-org";
+import { BlobStoreCheckError, createBlobStore } from "./modules/attachments/blob-store";
 import { startRunState } from "./modules/ops/health";
 import { installProcessHandlers } from "./process-handlers";
 import { SqliteImportError } from "./sqlite-import/error";
@@ -31,6 +32,7 @@ export function enterSourceRoot(
 const USAGE = `사용법: dodok-server [명령]
   serve         서버를 시작합니다(기본)
   config check  설정을 검사하고, 비밀을 가린 최종 값을 보여 줍니다. 서버를 시작하거나 데이터를 열지 않습니다
+  storage check 첨부 저장소(S3)에 연결되는지 확인합니다. 아무것도 저장하지 않습니다
 ${DB_USAGE}`;
 
 /** 컨테이너의 `dodok-server` 이고 `node dist/main.js` 와 같다. 모르는 명령은 서버를 띄우지 않고 2 로 끝난다 */
@@ -43,6 +45,7 @@ async function run(argv: readonly string[]): Promise<void> {
     process.exitCode = exitCode;
     return;
   }
+  if (command === "storage check") return storageCheck();
   const code = await runDbCommand(argv, process.env, {
     out: (line) => console.log(line),
     err: (line) => console.error(line),
@@ -53,6 +56,23 @@ async function run(argv: readonly string[]): Promise<void> {
   }
   console.error(command === "--help" ? USAGE : `알 수 없는 명령입니다: ${command}\n${USAGE}`);
   process.exitCode = command === "--help" ? 0 : 2;
+}
+
+/** 서버와 같은 네트워크에서 부른다 — 배포 전에 새 컨테이너에서 S3 에 닿는지 본다(scripts/preflight.sh) */
+async function storageCheck(): Promise<void> {
+  try {
+    const config = loadConfig();
+    if (config.attachmentsStorage === "s3") await createBlobStore(config, DEFAULT_ORG_ID).check();
+    console.log(
+      config.attachmentsStorage === "s3"
+        ? "첨부 저장소(S3)에 연결했습니다."
+        : "첨부를 데이터 폴더에 저장합니다. 확인할 외부 저장소가 없습니다.",
+    );
+  } catch (err) {
+    if (!(err instanceof ConfigError || err instanceof BlobStoreCheckError)) throw err;
+    console.error(err.message);
+    process.exitCode = 1;
+  }
 }
 
 /** 고치는 법을 담은 부팅 오류 — 스택 없이 그 문구만 낸다 */

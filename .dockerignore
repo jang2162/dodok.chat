@@ -3,6 +3,8 @@
 .git
 **/node_modules
 **/dist
+# Rust 빌드 폴더(apps/desktop/src-tauri/target) — 몇 GB 라 빌드마다 Docker 의 디스크를 채운다
+**/target
 data
 **/.env
 **/.env.*

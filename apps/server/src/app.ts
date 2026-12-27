@@ -24,6 +24,7 @@ import { avatarsDirOf, gatewaysDirOf } from "./org-files";
 import { renewSecrets } from "./db/renew-secrets";
 import { useSecretKeys } from "./db/secrets";
 import { acquireServerLock } from "./db/server-lock";
+import { startAdoptingBlobs } from "./sqlite-import/adopt-blobs";
 import { markServed } from "./sqlite-import/import";
 import { workspaces } from "./db/schema";
 import { type AgentTokenGuard, requireAgentToken } from "./http/agent-token";
@@ -228,8 +229,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
     const blobStore = deps.blobStore ?? createBlobStore(config, DEFAULT_ORG_ID);
     await blobStore.check();
+    // 첨부와 같은 디스크나 버킷이라 위의 확인으로 충분하다. 폴더는 쓸 때 만든다
     const documentStore = deps.documentStore ?? createDocumentStore(config, DEFAULT_ORG_ID);
-    await documentStore.check();
     useSecretKeys(config.SECRET_ENCRYPTION_KEYS);
     // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다
     mkdirSync(config.DODOK_DATA_DIR, { recursive: true });
@@ -586,6 +587,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       deps.attachmentSweepIntervalMs ?? ATTACHMENT_SWEEP_INTERVAL_MS,
     );
     undo.push({ step: "attachments-sweep", run: () => sweeper.close() });
+    const adopting = startAdoptingBlobs({ db, store: blobStore, sqliteFile: config.dbPath, logger });
+    undo.push({ step: "attachments-adopt", run: () => adopting.close() });
     // 문서 — 첨부와 다른 폴더라 잠금도 정리도 따로다(org-files.ts documentsDirOf)
     const documentDeps = {
       db,

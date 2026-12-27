@@ -30,7 +30,7 @@ type Trx = Transaction<any>;
  */
 export type ImportState = "none" | "pending" | "done" | "stale" | "conflict" | "lost";
 
-const markerOf = (file: string): string => join(dirname(file), MARKER);
+export const markerOf = (file: string): string => join(dirname(file), MARKER);
 
 type ImportRecord = { files: string; digest: string; served: boolean };
 

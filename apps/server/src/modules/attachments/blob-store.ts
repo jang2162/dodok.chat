@@ -8,6 +8,7 @@ import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promi
 import { join } from "node:path";
 import type { ServerConfig } from "../../config";
 import { attachmentsDirOf, attachmentsPrefixOf, documentsDirOf, documentsPrefixOf } from "../../org-files";
+import type { S3StoreConfig } from "./s3-store";
 
 export type OpenedBlob = {
   size: number;
@@ -18,6 +19,9 @@ export type OpenedBlob = {
 
 /** 정리가 훑는 항목 — temp 는 로컬의 죽은 쓰기 잔재(`<sha>.<uuid>.tmp`), key 는 removeTemp 에 넘기는 그 이름 */
 export type BlobEntry = { sha: string; modifiedAt: Date; temp?: boolean; key: string };
+
+/** `missing` 은 옛 자리에도 없던 것 */
+export type AdoptResult = { copied: number; missing: string[] };
 
 export interface BlobStore {
   readonly kind: "fs" | "s3";
@@ -30,6 +34,8 @@ export interface BlobStore {
   removeTemp(key: string): Promise<void>;
   /** 정리용 — 로컬은 디렉터리 훑기(임시 파일 포함), S3 는 목록(prefix). 각 항목의 sha·수정 시각 */
   list(): AsyncIterable<BlobEntry>;
+  /** 0.3.0 앞의 자리에 있던 블롭을 지금 자리로 복사한다(S3 만 — 로컬은 migrate 가 잇는다). 여러 번 불러도 된다 */
+  adopt?(shas: readonly string[], signal: AbortSignal): Promise<AdoptResult>;
   /** 부팅 확인 — 로컬은 디렉터리 만들기, S3 는 HeadBucket */
   check(): Promise<void>;
 }
@@ -120,7 +126,7 @@ export function createLocalBlobStore(dir: string): BlobStore {
  * S3 저장소를 처음 쓸 때 읽는다 — local 모드 부팅은 S3 SDK 를 적재하지 않는다. 부를 쪽(createApp)이 동기로 받으므로 메서드마다 같은
  * 적재를 기다린다(번들에서는 esbuild 가 같은 파일 안의 지연 초기화로 바꾼다)
  */
-function lazyS3BlobStore(s3: NonNullable<ServerConfig["s3"]>): BlobStore {
+function lazyS3BlobStore(s3: S3StoreConfig): BlobStore {
   let loaded: Promise<BlobStore> | undefined;
   const real = () => (loaded ??= import("./s3-store").then((m) => m.createS3BlobStore(s3)));
   return {
@@ -132,22 +138,37 @@ function lazyS3BlobStore(s3: NonNullable<ServerConfig["s3"]>): BlobStore {
     async *list() {
       yield* (await real()).list();
     },
+    adopt: async (shas, signal) => (await real()).adopt?.(shas, signal) ?? { copied: 0, missing: [] },
     check: async () => (await real()).check(),
   };
 }
 
-/** 설정의 모드(S1)대로 고른다. 자리만 다르다 */
-function storeAt(config: ServerConfig, dir: string, prefixOf: (base: string) => string): BlobStore {
+/** 설정의 모드(S1)대로 고른다. 자리만 다르다. `oldPrefixOf` 는 0.3.0 앞에도 있던 것(첨부)에만 준다 */
+function storeAt(
+  config: ServerConfig,
+  dir: string,
+  prefixOf: (base: string) => string,
+  oldPrefixOf?: (base: string) => string,
+): BlobStore {
   if (config.attachmentsStorage === "s3") {
     if (!config.s3) throw new Error("설정 오류: STORAGE_DRIVER=s3인데 S3 설정이 없습니다");
-    return lazyS3BlobStore({ ...config.s3, prefix: prefixOf(config.s3.prefix) });
+    return lazyS3BlobStore({
+      ...config.s3,
+      prefix: prefixOf(config.s3.prefix),
+      ...(oldPrefixOf === undefined ? {} : { oldPrefix: oldPrefixOf(config.s3.prefix) }),
+    });
   }
   return createLocalBlobStore(dir);
 }
 
 /** 조직 하나의 첨부 저장소 */
 export const createBlobStore = (config: ServerConfig, orgId: string): BlobStore =>
-  storeAt(config, attachmentsDirOf(config, orgId), (base) => attachmentsPrefixOf(base, orgId));
+  storeAt(
+    config,
+    attachmentsDirOf(config, orgId),
+    (base) => attachmentsPrefixOf(base, orgId),
+    (base) => base,
+  );
 
 /** 조직 하나의 문서 저장소 — 첨부와 같은 디스크나 버킷의 다른 폴더(org-files.ts documentsDirOf) */
 export const createDocumentStore = (config: ServerConfig, orgId: string): BlobStore =>

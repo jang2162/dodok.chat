@@ -16,7 +16,10 @@ import {
 } from "@aws-sdk/client-s3";
 import type { Readable } from "node:stream";
 import type { S3Config } from "../../config";
-import { type BlobStore, BlobStoreCheckError } from "./blob-store";
+import { type AdoptResult, type BlobStore, BlobStoreCheckError } from "./blob-store";
+
+/** `oldPrefix` 는 0.3.0 앞의 앞부분 — 새 자리에 없으면 거기서 읽고, 뜬 뒤에 새 자리로 복사한다 */
+export type S3StoreConfig = S3Config & { oldPrefix?: string };
 
 const KEY_TAIL = /^([0-9a-f]{2})\/(\1[0-9a-f]{62})$/;
 
@@ -87,24 +90,28 @@ export function s3ClientConfig(
   };
 }
 
+/** 오류에 싣는 주소 — 경로와, 주소에 끼운 이름·비밀번호는 뺀다 */
+const addressOf = (cfg: S3Config): string =>
+  cfg.endpoint === undefined ? `AWS ${cfg.region}` : new URL(cfg.endpoint).origin;
+
 /** 한꺼번에 보내는 복사의 수 */
 const COPY_AT_ONCE = 8;
 
 /**
- * 블롭을 같은 버킷의 다른 앞부분으로 복사한다(0.3.0 으로 옮길 때). 저장소 안에서 복사하므로 내려받지 않는다. 옛 객체는 지우지 않는다.
+ * 블롭을 같은 버킷의 다른 앞부분으로 복사한다(0.3.0 앞의 것). 저장소 안에서 복사하므로 내려받지 않는다. 옛 객체는 지우지 않는다.
  * 이미 있는 것은 건너뛰고, 원본이 없는 것은 이름을 돌려준다
  */
-export async function copyS3Blobs(
-  cfg: S3Config,
+async function copyBlobs(
+  s3: S3Client,
+  Bucket: string,
+  fromPrefix: string,
   toPrefix: string,
-  shas: string[],
-  client?: S3Client,
-): Promise<{ copied: number; missing: string[] }> {
-  const s3 = client ?? new S3Client(s3ClientConfig(cfg));
-  const Bucket = cfg.bucket;
+  shas: readonly string[],
+  abortSignal: AbortSignal,
+): Promise<AdoptResult> {
   const has = async (Key: string): Promise<boolean> => {
     try {
-      await s3.send(new HeadObjectCommand({ Bucket, Key }));
+      await s3.send(new HeadObjectCommand({ Bucket, Key }), { abortSignal });
       return true;
     } catch (err) {
       if (isNotFound(err)) return false;
@@ -116,9 +123,10 @@ export async function copyS3Blobs(
   let copied = 0;
   const worker = async () => {
     for (let sha = waiting.pop(); sha !== undefined; sha = waiting.pop()) {
+      abortSignal.throwIfAborted();
       const tail = `${sha.slice(0, 2)}/${sha}`;
       if (await has(toPrefix + tail)) continue;
-      const from = cfg.prefix + tail;
+      const from = fromPrefix + tail;
       if (!(await has(from))) {
         missing.push(sha);
         continue;
@@ -126,7 +134,7 @@ export async function copyS3Blobs(
       try {
         // CopySource 는 URL 로 적는다 — 앞부분에 한글이나 빈칸이 있을 수 있다
         const CopySource = `${Bucket}/${from.split("/").map(encodeURIComponent).join("/")}`;
-        await s3.send(new CopyObjectCommand({ Bucket, Key: toPrefix + tail, CopySource }));
+        await s3.send(new CopyObjectCommand({ Bucket, Key: toPrefix + tail, CopySource }), { abortSignal });
       } catch (err) {
         throw new Error(`S3 CopyObject 실패: ${describe(err)}`);
       }
@@ -138,7 +146,7 @@ export async function copyS3Blobs(
 }
 
 export function createS3BlobStore(
-  cfg: S3Config,
+  cfg: S3StoreConfig,
   client?: S3Client,
   putTimeout: S3PutTimeout = {
     requestTimeout: S3_REQUEST_TIMEOUT_MS,
@@ -149,6 +157,15 @@ export function createS3BlobStore(
   const Bucket = cfg.bucket;
   const keyOf = (sha: string) => `${cfg.prefix}${sha.slice(0, 2)}/${sha}`;
   const fail = (op: string, err: unknown): Error => new Error(`S3 ${op} 실패: ${describe(err)}`);
+  const { oldPrefix } = cfg;
+  const get = async (Key: string): Promise<{ Body?: unknown; ContentLength?: number } | undefined> => {
+    try {
+      return await s3.send(new GetObjectCommand({ Bucket, Key }));
+    } catch (err) {
+      if (isNotFound(err)) return undefined;
+      throw fail("GetObject", err);
+    }
+  };
 
   return {
     kind: "s3",
@@ -183,13 +200,10 @@ export function createS3BlobStore(
       }
     },
     async open(sha) {
-      let out: { Body?: unknown; ContentLength?: number };
-      try {
-        out = await s3.send(new GetObjectCommand({ Bucket, Key: keyOf(sha) }));
-      } catch (err) {
-        if (isNotFound(err)) return undefined;
-        throw fail("GetObject", err);
-      }
+      const out =
+        (await get(keyOf(sha))) ??
+        (oldPrefix === undefined ? undefined : await get(`${oldPrefix}${sha.slice(0, 2)}/${sha}`));
+      if (!out) return undefined;
       // Node 에서 Body 는 http.IncomingMessage(Readable) — destroy 하면 그 응답 소켓을 놓는다
       const stream = out.Body as Readable | undefined;
       if (!stream || typeof stream.pipe !== "function") throw new Error("S3 GetObject 실패: 본문이 없습니다");
@@ -237,12 +251,23 @@ export function createS3BlobStore(
         ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined;
       } while (ContinuationToken !== undefined);
     },
+    ...(oldPrefix === undefined
+      ? {}
+      : {
+          adopt: (shas: readonly string[], signal: AbortSignal) =>
+            copyBlobs(s3, Bucket, oldPrefix, cfg.prefix, shas, signal),
+        }),
     async check() {
       try {
         await s3.send(new HeadBucketCommand({ Bucket }));
       } catch (err) {
+        // 상태 코드가 있으면 저장소까지는 갔다. 없으면 이 컨테이너에서 주소에 닿지 못한 것이다
+        const todo =
+          statusOf(err) === undefined
+            ? "이 컨테이너에서 주소에 연결하지 못했습니다. S3_ENDPOINT와, compose override 파일에서 app의 networks, extra_hosts, dns를 확인하세요"
+            : "S3_ENDPOINT, S3_REGION, S3_BUCKET, 키를 확인하세요";
         throw new BlobStoreCheckError(
-          `설정 오류: 첨부 저장소(S3)에 연결할 수 없습니다. HeadBucket ${describe(err)}. S3_ENDPOINT, S3_REGION, S3_BUCKET, 키를 확인하세요`,
+          `설정 오류: 첨부 저장소(S3)에 연결할 수 없습니다. 주소: ${addressOf(cfg)}. HeadBucket ${describe(err)}. ${todo}`,
         );
       }
     },

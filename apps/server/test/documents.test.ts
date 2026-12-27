@@ -321,6 +321,32 @@ describe.each(["local", "s3"] as const)("문서 — %s", (backend) => {
       expect((await get(`/${documentId}/versions/1/content`)).statusCode).toBe(200);
       expect(orphan.id).toBeTruthy();
     });
+    // 0.3.0 앞의 S3 첨부는 버킷의 맨 앞자리에 있고, 서버가 뜬 뒤 새 자리로 복사된다(sqlite-import/adopt-blobs.ts)
+    it.runIf(backend === "s3")("옛 첨부를 복사해도 문서와 섞이지 않는다", async () => {
+      const { documentId } = await publish();
+      const before = await names(docs);
+      const [doc] = before;
+      const old = "b".repeat(64);
+      const legacy = createS3BlobStore({ ...MEMORY_S3_CONFIG, prefix: "" }, s3!.client);
+      const adopting = createS3BlobStore(
+        { ...MEMORY_S3_CONFIG, prefix: attachmentsPrefixOf("", DEFAULT_ORG_ID), oldPrefix: "" },
+        s3!.client,
+      );
+      await legacy.put(old, Buffer.from("옛 첨부"));
+      const result = await adopting.adopt!([old, doc!], new AbortController().signal);
+      expect(result).toEqual({ copied: 1, missing: [doc] });
+      expect(await adopting.open(doc!)).toBeUndefined();
+      expect(await docs.open(old)).toBeUndefined();
+      expect(await names(docs)).toEqual(before);
+      age();
+      await sweepAttachments(
+        { db: app.db, store: adopting, locks: app.blobLocks },
+        { unboundTtlMs: 365 * 24 * 3600_000, fullScan: true },
+      );
+      await deps.files.sweep();
+      expect(await names(docs)).toEqual(before);
+      expect((await get(`/${documentId}/versions/1/content`)).statusCode).toBe(200);
+    });
     it("행이 없는 오래된 파일만 지운다", async () => {
       const before = await names(docs);
       await docs.put("a".repeat(64), Buffer.from("남은 것"));

@@ -17,7 +17,10 @@ fail() {
 label() { docker inspect -f "{{index .Config.Labels \"com.docker.compose.$2\"}}" "$1"; }
 # app 컨테이너의 id. `docker compose run` 이 남긴 일회용은 뺀다
 apps() { docker ps -aq --filter label=com.docker.compose.service=app --filter label=com.docker.compose.oneoff=False "$@"; }
-data_of() { docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$1"; }
+# <컨테이너> <폴더> 에 붙은 자리
+mount_of() { docker inspect -f "{{range .Mounts}}{{if eq .Destination \"$2\"}}{{.Source}}{{end}}{{end}}" "$1"; }
+# 바깥으로 나가는 길을 정하는 것들. 이름은 가나다순으로 나온다
+route_of() { docker inspect -f 'networks {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}· extra_hosts {{json .HostConfig.ExtraHosts}} · dns {{json .HostConfig.Dns}}' "$1"; }
 
 [ -f compose.yaml ] || fail '저장소 폴더(compose.yaml이 있는 곳)에서 실행하세요.'
 docker info >/dev/null 2>&1 || fail 'Docker에 연결하지 못했습니다.'
@@ -63,9 +66,10 @@ fi
 
 log=$(mktemp)
 probe=''
+server=''
 cleanup() {
   rm -f "$log"
-  if [ -n "$probe" ]; then docker rm -f "$probe" >/dev/null 2>&1 || true; fi
+  for id in $probe $server; do docker rm -f "$id" >/dev/null 2>&1 || true; done
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -119,8 +123,8 @@ code=0
 docker compose "$@" run --name "$probe" --no-deps -T migrate sh -c "$check" sh "$state" </dev/null 2>"$log" || code=$?
 grep -vE '^ *(Container|Image|Network|Volume|\[\+\]) ' "$log" >&2 || true
 
-if [ -n "$app" ] && [ "$(data_of "$app")" != "$(data_of "$probe")" ]; then
-  fail "새 버전이 지금 서버와 다른 데이터 폴더를 씁니다(지금: $(data_of "$app"), 새 버전: $(data_of "$probe")). override 파일에서 app의 /data를 바꿨으면 backup, migrate, grant에도 같은 volumes를 적으세요. Stack 이름이나 파일이 다르면 적어 실행하세요: $usage"
+if [ -n "$app" ] && [ "$(mount_of "$app" /data)" != "$(mount_of "$probe" /data)" ]; then
+  fail "새 버전이 지금 서버와 다른 데이터 폴더를 씁니다(지금: $(mount_of "$app" /data), 새 버전: $(mount_of "$probe" /data)). override 파일에서 app의 /data를 바꿨으면 backup, migrate, grant에도 같은 volumes를 적으세요. Stack 이름이나 파일이 다르면 적어 실행하세요: $usage"
 fi
 case $code in
 0) ;;
@@ -130,4 +134,22 @@ case $code in
 13) fail '지금 서버에는 데이터가 있지만 새 버전에서 보이지 않습니다. DODOK_DB_PATH와 override 파일을 확인하세요.' ;;
 *) fail "새 이미지로 검사를 실행하지 못했습니다(코드 $code). 위의 글을 확인하세요." ;;
 esac
+
+# 새 서버와 같은 네트워크에서 첨부 저장소(S3)에 닿는지 본다. override 는 app 의 네트워크만 바꿀 수 있어 위의 컨테이너로는 알 수 없다
+server="$name-preflight-app-$$"
+code=0
+docker compose "$@" run --name "$server" --no-deps -T app dodok-server storage check </dev/null >"$log" 2>&1 || code=$?
+grep -vE '^ *(Container|Image|Network|Volume|\[\+\]) ' "$log" >&2 || true
+if [ $code != 0 ] && grep -qi 'address already in use' "$log"; then
+  # 고정 주소를 지금 서버가 쓰고 있다. 막으면 배포할 수 없게 되므로 알리기만 한다
+  echo '주의: app에 고정 주소가 있어 서버가 떠 있는 동안에는 S3 연결을 미리 확인할 수 없습니다.'
+else
+  if [ -z "$(mount_of "$server" /var/run/postgresql)" ]; then
+    fail 'app에 DB 소켓 볼륨이 없습니다. override 파일에서 app의 volumes를 !override로 바꿨으면 dodok-pgsocket:/var/run/postgresql을 더하세요.'
+  fi
+  if [ -n "$app" ] && [ "$(route_of "$app")" != "$(route_of "$server")" ]; then
+    printf '주의: 새 버전의 app이 바깥에 연결하는 설정이 지금과 다릅니다. 의도한 것인지 확인하세요.\n  지금: %s\n  새 버전: %s\n' "$(route_of "$app")" "$(route_of "$server")"
+  fi
+  [ $code = 0 ] || fail '새 서버를 시작할 수 없습니다. 위의 글을 확인하세요.'
+fi
 echo '검사를 통과했습니다. 배포해도 됩니다.'

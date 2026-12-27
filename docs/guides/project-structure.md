@@ -242,7 +242,7 @@ src/
 │  ├─ secrets.ts          비밀값(Gateway 토큰, 봇의 MCP 헤더·환경 변수)을 잠그고 푼다. 열의 형이 부른다. 키를 바꾸면 `renew-secrets.ts` 가 부팅 때 다시 잠근다
 │  ├─ pg.ts               풀과 제한 시간
 │  └─ pg-migrate.ts       migrate·migrate status·grant-app-login 의 속
-├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
+├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. S3 의 첨부는 서버가 뜬 뒤 `adopt-blobs.ts` 가 새 키로 복사한다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
 ├─ auth/
 │  ├─ channel-access.ts   에이전트 DM. 채널 접근 판정의 유일한 자리 — canReadChannel(행 하나: DM 이면 주인만)·readableChannelSql(목록 WHERE 에 and — 결과를 뽑은 뒤 거르면
 │  │                      페이지·커서·개수가 남의 DM 을 센다)·assertChannelReadable(못 읽으면 없는 채널과 같은 404)·readableChannelSqlFor(제어 도구 주체 — 바깥 MCP 는 사람과 같은 범위,
