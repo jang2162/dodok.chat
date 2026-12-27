@@ -104,6 +104,8 @@ export function createPresenceHub(deps: {
       const timer = setTimeout(() => {
         db.later(
           async () => {
+            // 줄을 서는 사이 다시 붙었다 — 그 뒤 또 끊겼으면 새 유예가 따로 잰다
+            if (grace.get(row.id) !== timer) return;
             grace.delete(row.id);
             lastVisible.delete(row.id);
             await recomputeUser(row.id);

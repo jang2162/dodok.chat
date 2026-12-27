@@ -294,8 +294,12 @@ export function createBackgroundService(deps: {
     for (const entry of entries.values()) if (entry.connectionId === connectionId) entry.resynced = false;
     clearTimeout(resyncTimers.get(connectionId));
     const timer = setTimeout(() => {
-      resyncTimers.delete(connectionId);
-      queue("background resync failed", async () => expire(connectionId));
+      queue("background resync failed", async () => {
+        // 줄을 서는 사이 또 끊겼거나 닫혔다 — 작업은 살아 있을 수 있다. 다시 붙으면 처음부터 기다린다
+        if (resyncTimers.get(connectionId) !== timer) return;
+        resyncTimers.delete(connectionId);
+        await expire(connectionId);
+      });
     }, resyncMs);
     timer.unref?.();
     resyncTimers.set(connectionId, timer);
@@ -341,6 +345,8 @@ export function createBackgroundService(deps: {
       const listed = new Set<string>();
       const timer = setTimeout(() => {
         queue("closing lost subagents failed", async () => {
+          // 줄을 서는 사이 그 연결이 끊겼거나 닫혔다 — 새로 붙은 연결은 자기 타이머가 본다
+          if (attached.get(connectionId)?.timer !== timer) return;
           try {
             await closeLostSubagents(connectionId, new Date(connectedAt), listed);
           } finally {

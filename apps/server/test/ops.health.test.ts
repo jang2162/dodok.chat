@@ -23,7 +23,7 @@ import {
 import { createOpsService, type OpsService } from "../src/modules/ops/service";
 import { getGatewayRow } from "../src/modules/gateways/service";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb, breakDb } from "./helpers/db";
+import { newTestDb, breakDb, holdLine } from "./helpers/db";
 import { insertGateway } from "./helpers/gateways";
 import { openclawDetail } from "./helpers/openclaw";
 import { seedWorkspace } from "./helpers/seed";
@@ -198,6 +198,72 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     await db.idle();
     expect((await rowsOf("gateway_down"))[0]?.resolvedAt).not.toBeNull();
     watch.close();
+  });
+
+  describe("줄이 막힌 사이 타이머가 울린다 — 기록할 차례에 다시 본다", () => {
+    /** 끊긴 지 59초에 줄을 붙잡는다 */
+    async function heldBeforeDue() {
+      const { adapter, set } = setup();
+      const watch = await watchConnections(adapter, ops, undefined, db.later);
+      set({ gateway: "down", bridge: "down" });
+      await db.idle();
+      await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS - SEC);
+      return { adapter, set, watch, release: holdLine(db) };
+    }
+
+    it("다시 붙음이 먼저 줄을 섰으면 기록하지 않는다 — 붙어 있는데 열린 줄이 남지 않게", async () => {
+      const { set, watch, release } = await heldBeforeDue();
+      set({ gateway: "connected", bridge: "connected" });
+      vi.advanceTimersByTime(2 * SEC);
+      await release();
+      expect(await rows()).toEqual([]);
+      watch.close();
+    });
+
+    it("타이머가 먼저 줄을 섰으면 기록하고, 뒤따른 다시 붙음이 닫는다", async () => {
+      const { set, watch, release } = await heldBeforeDue();
+      vi.advanceTimersByTime(2 * SEC);
+      set({ gateway: "connected", bridge: "connected" });
+      await release();
+      expect((await rows()).map((r) => r.resolvedAt === null)).toEqual([false, false]);
+      watch.close();
+    });
+
+    it("붙었다 또 끊겼으면 앞 끊김의 타이머로 기록하지 않고 처음부터 다시 잰다", async () => {
+      const { set, watch, release } = await heldBeforeDue();
+      set({ gateway: "connected", bridge: "connected" });
+      set({ gateway: "down", bridge: "down" });
+      vi.advanceTimersByTime(2 * SEC);
+      await release();
+      expect(await rows()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS);
+      expect(await rows()).toHaveLength(2);
+      watch.close();
+    });
+
+    it("그사이 Gateway 를 끄거나 지웠으면 기록하지 않는다", async () => {
+      for (const off of ["disable", "remove"] as const) {
+        const { adapter, watch, release } = await heldBeforeDue();
+        if (off === "disable") adapter.upsertGateway({ ...GW, enabled: false });
+        else await adapter.removeGateway(GW.id);
+        adapter.emitStatus();
+        vi.advanceTimersByTime(2 * SEC);
+        await release();
+        expect(await rows(), off).toEqual([]);
+        watch.close();
+      }
+    });
+
+    it("그사이 감시를 닫았으면 기록하지 않고, 줄에 서 있던 끊김도 새로 재지 않는다", async () => {
+      const { set, watch, release } = await heldBeforeDue();
+      set({ gateway: "connected" });
+      set({ gateway: "down" });
+      vi.advanceTimersByTime(2 * SEC);
+      watch.close();
+      await release();
+      await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
+      expect(await rows()).toEqual([]);
+    });
   });
 });
 

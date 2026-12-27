@@ -8,7 +8,7 @@ import { createAgent, updateAgent } from "../src/modules/agents/service";
 import { createPresenceHub, openRunAgentIds } from "../src/modules/presence/hub";
 import { createPresence } from "../src/modules/push/presence";
 import { insertRun, updateRun } from "../src/modules/runs/store";
-import { newTestDb } from "./helpers/db";
+import { holdLine, newTestDb } from "./helpers/db";
 import { seedChannelWithAgent, seedWorkspace } from "./helpers/seed";
 
 // 접속 허브(프로필 스펙 3.3) — 바뀐 줄만 알리고, 재접속 유예 안에는 오프라인을 내지 않는다
@@ -92,6 +92,32 @@ describe("presence hub", () => {
     await db.idle();
     presence.drop("s1");
     await db.idle();
+    await vi.advanceTimersByTimeAsync(GRACE - 1);
+    expect(emitted).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(emitted.at(-1)).toEqual([{ kind: "user", id: alice, state: "offline" }]);
+  });
+
+  it("유예가 끝난 순간 다시 붙었다 또 끊기면 새 유예를 처음부터 센다", async () => {
+    const { db, alice, presence, hub, emitted } = await setup();
+    await hub.snapshot();
+    presence.set("s1", alice, { visible: true });
+    await db.idle();
+    presence.drop("s1");
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(GRACE - 1_000);
+    // 줄: 다시 붙음의 계산 → 또 끊김 → 앞 유예의 타이머 → 또 끊긴 것의 계산
+    const release = holdLine(db);
+    presence.set("s2", alice, { visible: true });
+    db.later(
+      async () => presence.drop("s2"),
+      (err) => {
+        throw err;
+      },
+    );
+    vi.advanceTimersByTime(2_000);
+    await release();
+    expect(emitted).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(GRACE - 1);
     expect(emitted).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2);
