@@ -72,14 +72,14 @@ importers:
         specifier: 1.32.3
         version: 1.32.3(zod@4.6.7)
       '@sillplate/config':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.1
+        version: 0.3.1
       '@sillplate/db':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.2.2
+        version: 0.2.2
       '@sillplate/http':
-        specifier: 0.2.1
-        version: 0.2.1(fastify@5.12.10)(hono@4.13.28)
+        specifier: 0.2.3
+        version: 0.2.3(fastify@5.12.10)(hono@4.13.28)
       better-auth:
         specifier: 1.7.32
         version: 1.7.32(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/react@19.3.0)(drizzle-kit@0.31.10)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(pg@8.23.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(vitest@4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.13.4)(jsdom@30.1.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@24.13.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)))
@@ -130,8 +130,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@sillplate/testing':
-        specifier: 0.1.2
-        version: 0.1.2(bare-buffer@3.7.4)
+        specifier: 0.1.4
+        version: 0.1.4(bare-buffer@3.7.4)
       '@types/better-sqlite3':
         specifier: 9.6.0
         version: 9.6.0
@@ -1862,6 +1862,9 @@ packages:
   '@fastify/proxy-addr@5.1.0':
     resolution: {integrity: sha512-INS+6gh91cLUjB+PVHfu1UqcB76Sqtpyp7bnL+FYojhjygvOPA9ctiD/JDKsyD9Xgu4hUhCSJBPig/w7duNajw==}
 
+  '@fastify/proxy-addr@5.1.3':
+    resolution: {integrity: sha512-ptgIgB+abBNTs5lsKNvFaKMCauPaTOE6ZIjxJr3FxCLehmYQQKYGg4srwwNICR9QQlFrYw59jWAo+i9GalVCaw==}
+
   '@fastify/rate-limit@11.3.1':
     resolution: {integrity: sha512-sn9/oDqwG910h3oHApKMCRSPEP7Md4AUpsR5oAUNR/RNjAUyLPMb6qwYu7CAEP8OxEPfz/3937M3glw0jwbY3g==}
 
@@ -3052,16 +3055,16 @@ packages:
   '@shikijs/vscode-textmate@10.0.2':
     resolution: {integrity: sha512-83yeghZ2xxin3Nj8z1NMd/NCuca+gsYXswywDy5bHvwlWL8tpTQmzGeUuHd9FC3E/SBEMvzJRwWEOz5gGes9Qg==}
 
-  '@sillplate/config@0.2.0':
-    resolution: {integrity: sha512-yYsY4fKuIffY3mCFZfz/i2HT2Yb24fkuPkyGxLhohgFVI15tFzgcWumeM6V6X2P3Wyc+oW/0fPGfOn9EBXAUNQ==}
+  '@sillplate/config@0.3.1':
+    resolution: {integrity: sha512-lPro+VPLkYZHRxZRzNN1/c2hqQvjEJtB5gBskMWpO5U0Y+J4s1Fajv0kbBCjWjzxgqeSOBZtb0uf4Gva5rMs1A==}
     engines: {node: '>=24'}
 
-  '@sillplate/db@0.2.0':
-    resolution: {integrity: sha512-bBIW/m5Sb3xzjnn+W5cRp9gFceut8oRHy1SwuyDQy0q0Xd2x2yY+N4JkErGM8f7CA6ol2h60EnSklKpNFqsTOA==}
+  '@sillplate/db@0.2.2':
+    resolution: {integrity: sha512-bSU+YYwOZc5OQ6+RWcMV0GbgObwcTOhpsE2aB88nyArtn2MH9CX4XpTW4n/epP1wr+GCB2/YDD0ImTKNoDNirQ==}
     engines: {node: '>=24'}
 
-  '@sillplate/http@0.2.1':
-    resolution: {integrity: sha512-6BCuzdP8qjvah0tzGEkAy/FQqy1QMSCnJcNQQssnWnRHJN5TUK3CLrl9oCpbuYiPEF59JcVNuudLpZhWUJj5vQ==}
+  '@sillplate/http@0.2.3':
+    resolution: {integrity: sha512-1j23EcRg+CoI66atBsICpIHfQOpEJKste94+8hTbM5F1AfcfTRpBE+QH2cuKaLrHh7mZSkdqT0LJJtbwm8SO1w==}
     engines: {node: '>=24'}
     peerDependencies:
       fastify: ^5.0.0
@@ -3072,8 +3075,8 @@ packages:
       hono:
         optional: true
 
-  '@sillplate/testing@0.1.2':
-    resolution: {integrity: sha512-urdU1YGgJhByyjV1qjdXgENVyRzHhmAT7J8Xzq2PU3w5uBwMejVHWYQajbXdEnc5WBERVkndTD9aR/NpCE4iyg==}
+  '@sillplate/testing@0.1.4':
+    resolution: {integrity: sha512-G6MTehS0t0R6PxZarWaEHxj9N6G7SamWqjqqdG1C5SdtcYPfo9dlZriOUOpQmvmTt8rZD1mu2iJYjluKZd3/wA==}
     engines: {node: '>=24'}
 
   '@silvia-odwyer/photon-node@0.3.4':
@@ -9170,6 +9173,11 @@ snapshots:
       '@fastify/forwarded': 3.0.2
       ipaddr.js: 2.5.0
 
+  '@fastify/proxy-addr@5.1.3':
+    dependencies:
+      '@fastify/forwarded': 3.0.2
+      ipaddr.js: 2.5.0
+
   '@fastify/rate-limit@11.3.1':
     dependencies:
       '@lukeed/ms': 2.0.2
@@ -10029,13 +10037,13 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.0.2': {}
 
-  '@sillplate/config@0.2.0':
+  '@sillplate/config@0.3.1':
     dependencies:
       zod: 4.6.7
 
-  '@sillplate/db@0.2.0':
+  '@sillplate/db@0.2.2':
     dependencies:
-      '@sillplate/config': 0.2.0
+      '@sillplate/config': 0.3.1
       '@types/pg': 8.23.1
       kysely: 0.29.9
       pg: 8.23.1
@@ -10043,14 +10051,15 @@ snapshots:
     transitivePeerDependencies:
       - pg-native
 
-  '@sillplate/http@0.2.1(fastify@5.12.10)(hono@4.13.28)':
+  '@sillplate/http@0.2.3(fastify@5.12.10)(hono@4.13.28)':
     dependencies:
+      '@fastify/proxy-addr': 5.1.3
       uuid: 14.0.3
     optionalDependencies:
       fastify: 5.12.10
       hono: 4.13.28
 
-  '@sillplate/testing@0.1.2(bare-buffer@3.7.4)':
+  '@sillplate/testing@0.1.4(bare-buffer@3.7.4)':
     dependencies:
       '@testcontainers/postgresql': 12.2.3(bare-buffer@3.7.4)
       '@types/pg': 8.23.1
