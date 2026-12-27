@@ -13,7 +13,7 @@
 #     0.1.0 의 표본이 든 볼륨을 먼저 만들어 migrate 가 그것을 옮기게 한다. 옮긴 자료가 보이는지, 백업이 되는지,
 #     HTTPS 로그인 쿠키 Secure·WebSocket 업그레이드·20 MiB 첨부·XFF 위조 거부·config 에 호스트 포트 없음을 잰 뒤 만든 것만 지운다(trap).
 #     개발용 .env 와 부딪히지 않게 임시 env 파일을 DODOK_ENV_FILE(앱 설정)과 --env-file(변수 치환)로 준다. 호스트 포트 하나(기본 127.0.0.1:8443, DODOK_CHECK_HTTPS_PORT)
-#     를 연다. 이미지는 compose 가 빌드한다(처음이면 몇 분).
+#     를 연다. 이미지는 compose 가 빌드한다(처음이면 몇 분). 앱 컨테이너의 메모리 한도는 DODOK_CHECK_MEMORY(기본 700m).
 #
 # 보지 않는 것 — 실제 도메인 인증서(로컬은 Caddy 내부 CA 라 -k), 바깥 프록시 자신의 접근 로그 가림(앱은 막을 수 없다 —
 # docs/guides/docker-deploy.md 「프록시 접근 로그」), 실기기 푸시, 브라우저에서 CSP 위반 0(헤더 글자만 본다)
@@ -257,9 +257,9 @@ services:
   migrate:
     build:
       args: { NODE_OPTIONS: "$build_node_options" }
-    mem_limit: 700m
+    mem_limit: ${DODOK_CHECK_MEMORY:-700m}
   app:
-    mem_limit: 700m
+    mem_limit: ${DODOK_CHECK_MEMORY:-700m}
     ports: !reset []
     environment:
       TRUST_PROXY: "$caddy_ip/32"
