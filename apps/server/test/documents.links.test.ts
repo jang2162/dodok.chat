@@ -54,8 +54,9 @@ describe("문서를 링크로 공개", () => {
     return (res.json() as DocumentDetail).link!.path!;
   };
   const open = async (path: string) => {
-    const [page, content] = [await call("GET", path), await call("GET", `${path}/content`)];
-    expect(page.statusCode).toBe(content.statusCode);
+    const page = await call("GET", path);
+    for (const part of ["content", "print"])
+      expect((await call("GET", `${path}/${part}`)).statusCode, part).toBe(page.statusCode);
     return page.statusCode;
   };
   const detail = async (headers: Headers) =>
@@ -142,7 +143,25 @@ describe("문서를 링크로 공개", () => {
     expect(content.headers["content-security-policy"]).toContain("sandbox allow-popups");
     expect(content.headers["content-security-policy"]).not.toContain("allow-scripts");
     expect(content.headers["content-security-policy"]).not.toContain("allow-same-origin");
-    for (const res of [page, content, await call("GET", "/p/none")]) {
+    // 인쇄용 — 문서만 있는 화면이라 주소를 퍼뜨려도 안내가 함께 있어야 한다
+    expect(page.body).toContain(`href="${path}/print"`);
+    const print = await call("GET", `${path}/print`);
+    expect(print.body).toContain(`<h1>글 ${n}</h1>`);
+    expect(print.body).toMatch(/월 \d+일 .*까지 공개\. .*비밀번호나 카드 번호를 입력하지 마세요/);
+    expect(print.body).not.toContain("<script");
+    expect(print.headers["content-security-policy"]).toBe(
+      content.headers["content-security-policy"]!.toString().replace(
+        "frame-ancestors 'self'",
+        "frame-ancestors 'none'",
+      ),
+    );
+    for (const res of [
+      page,
+      content,
+      print,
+      await call("GET", "/p/none"),
+      await call("GET", "/p/none/print"),
+    ]) {
       expect(res.headers["x-robots-tag"]).toBe("noindex, nofollow");
       expect(res.headers["cache-control"]).toBe("no-store");
       expect(res.headers["referrer-policy"]).toBe("no-referrer");

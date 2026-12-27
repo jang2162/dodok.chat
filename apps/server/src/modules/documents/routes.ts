@@ -30,7 +30,7 @@ import { publicDocument, publicPath, shareDocument, unshareDocument } from "./li
 import { messageSource, messageTitle } from "./message-source";
 import { DOCUMENT_HEADERS, documentEtag, documentPage } from "./page";
 import { readBlobText } from "./tools";
-import { GONE_PAGE, PUBLIC_HEADERS, publicPage } from "./public-page";
+import { GONE_PAGE, PUBLIC_HEADERS, PUBLIC_PRINT_HEADERS, publicPage, publicPrintPage } from "./public-page";
 import {
   cleanContent,
   deleteDocument,
@@ -155,12 +155,24 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
   fastify.get("/p/:token", publicOpts, async (request, reply) => {
     const found = await open(request);
     if (!found) return gone(reply);
-    const src = `${publicPath((request.params as { token: string }).token)}/content`;
+    const path = publicPath((request.params as { token: string }).token);
+    return reply.headers(PUBLIC_HEADERS).send(
+      publicPage({
+        title: found.version.title,
+        expiresAt: found.expiresAt,
+        timeZone: found.timeZone,
+        path,
+      }),
+    );
+  });
+  fastify.get("/p/:token/print", publicOpts, async (request, reply) => {
+    const found = await open(request);
+    if (!found) return gone(reply);
+    const { title } = found.version;
+    const clean = await (await cleanContent(ctx, found.version)).read();
     return reply
-      .headers(PUBLIC_HEADERS)
-      .send(
-        publicPage({ title: found.version.title, expiresAt: found.expiresAt, timeZone: found.timeZone, src }),
-      );
+      .headers(PUBLIC_PRINT_HEADERS)
+      .send(publicPrintPage({ title, expiresAt: found.expiresAt, timeZone: found.timeZone }, clean));
   });
   fastify.get("/p/:token/content", publicOpts, async (request, reply) => {
     // 주소창에 바로 넣으면 이름과 기간과 안내가 없는 문서만 보인다 — 껍데기로 보낸다. 이 머리를 보내지 않는 브라우저(옛 것, HTTPS 가 아닌
