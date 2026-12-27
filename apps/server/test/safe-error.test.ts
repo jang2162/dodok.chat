@@ -187,13 +187,23 @@ describe("DB 에 붙지 못한 서버", () => {
       "postgres://dodok_app:p4ss-not-logged@host-not-logged.invalid/dodok",
       "postgres://dodok_app:p4ss-not-logged@localhost:1/dodok?host=/not-logged",
     ];
-    const runs = urls.flatMap((url) =>
-      [[], ["migrate"], ["grant-app-login", "x"]].map(async (command) => ({
-        ...(await serve(url, command)),
-        name: `${urls.indexOf(url)} ${command.join(" ")}`,
+    const cases = urls.flatMap((url, i) =>
+      [[], ["migrate"], ["grant-app-login", "x"]].map((command) => ({
+        url,
+        command,
+        name: `${i} ${command.join(" ")}`,
       })),
     );
-    for (const { code, output, name } of await Promise.all(runs)) {
+    const runs: { code: number | null; output: string; name: string }[] = [];
+    // 프로세스마다 소스를 다시 옮겨 CPU 를 쓴다 — 한꺼번에 띄우면 코어가 적은 CI 에서 서로 늦춘다
+    for (let i = 0; i < cases.length; i += 4)
+      runs.push(
+        ...(await Promise.all(
+          cases.slice(i, i + 4).map(async (c) => ({ ...(await serve(c.url, c.command)), name: c.name })),
+        )),
+      );
+    expect(runs).toHaveLength(15);
+    for (const { code, output, name } of runs) {
       expect(code, name).toBe(1);
       expect(output.length, name).toBeGreaterThan(0);
       expect(output, name).not.toContain("not-logged");
@@ -202,5 +212,5 @@ describe("DB 에 붙지 못한 서버", () => {
       for (const secret of [testEnv.LOCAL_AUTH_TOKEN, testEnv.AUTH_SECRET])
         expect(output, name).not.toContain(secret);
     }
-  }, 30_000);
+  }, 120_000);
 });
