@@ -147,9 +147,10 @@ export function stubOpsServer(
       if (method === "PATCH" && url === "/api/v1/orgs/default/ops/settings") {
         if (opts.patch) return opts.patch(body);
         // 서버 실물: 준 키만 바꾸고 바꾼 뒤의 설정 전체(OpsSettings)를 돌려준다
-        const patch = body as { dailyRunLimit?: number | null; timeZone?: string };
+        const patch = body as { dailyRunLimit?: number | null; timeZone?: string; publicDocuments?: boolean };
         status = { ...status, ...patch };
-        return json(200, { dailyRunLimit: status.dailyRunLimit, timeZone: status.timeZone });
+        const { dailyRunLimit, timeZone, publicDocuments } = status;
+        return json(200, { dailyRunLimit, timeZone, publicDocuments });
       }
     }
     const shell = shellGet(input, init);

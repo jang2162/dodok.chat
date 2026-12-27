@@ -2,6 +2,7 @@ import { Button } from "@develma/ui";
 import { useCanManage } from "@/api/queries";
 import { EventList } from "./EventList";
 import { LimitForm } from "./LimitForm";
+import { PublicDocumentsForm } from "./PublicDocumentsForm";
 import { useOpsStatus } from "./queries";
 import { RunsTable } from "./RunsTable";
 import { StatusCard } from "./StatusCard";
@@ -17,6 +18,7 @@ function ManagerContent() {
           <RunsTable />
           <LimitForm status={status.data} />
           <TimeZoneForm status={status.data} />
+          <PublicDocumentsForm status={status.data} />
         </>
       ) : status.isError ? (
         <div className="flex flex-col items-start gap-3">

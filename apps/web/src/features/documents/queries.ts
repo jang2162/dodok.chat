@@ -1,4 +1,4 @@
-import type { DocumentDetail, DocumentList } from "@dodok/shared";
+import type { DocumentDetail, DocumentLinkBody, DocumentList } from "@dodok/shared";
 import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiUrl, ApiRequestError } from "@/api/http";
 
@@ -58,6 +58,22 @@ export function useDeleteDocument(id: string) {
     onSuccess: () => {
       // 글에 남은 카드가 바로 「볼 수 없습니다」 로 바뀐다
       qc.setQueryData(documentQuery(id).queryKey, null);
+      void qc.invalidateQueries({ queryKey: LISTS });
+    },
+  });
+}
+
+/** 링크로 공개하거나(본문) 멈춘다(null). 응답이 바뀐 상세다 */
+export function useShareDocument(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (share: DocumentLinkBody | null) =>
+      share === null
+        ? api<DocumentDetail>("DELETE", `/documents/${id}/link`)
+        : api<DocumentDetail>("PUT", `/documents/${id}/link`, share),
+    meta: { silent: true },
+    onSuccess: (doc) => {
+      qc.setQueryData(documentQuery(id).queryKey, doc);
       void qc.invalidateQueries({ queryKey: LISTS });
     },
   });

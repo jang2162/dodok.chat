@@ -65,6 +65,7 @@ export const OPS_STATUS_OK: OpsStatus = {
   runsToday: 0,
   dailyRunLimit: 300,
   timeZone: "Asia/Seoul",
+  publicDocuments: false,
   blockedToday: 0,
   unacked: { warn: 0, error: 0 },
 };

@@ -69,6 +69,12 @@ const TITLE: Record<OpsEventKind, (e: OpsEvent, nameOf: ChannelNameOf | undefine
   },
   control_change: (e) => {
     const tool = str(e.detail.tool);
+    // 문서의 공개도 이 종류로 온다(서버 documents/links.ts) — 사람이 화면에서 한 일이다
+    if (tool === "unshare_document") return "문서 공개 중지";
+    if (tool === "share_document")
+      return typeof e.detail.days === "number"
+        ? `문서를 링크로 공개 (${e.detail.days}일)`
+        : "공개 중인 문서의 버전 변경";
     return tool ? `제어 도구로 설정 변경 (${tool})` : "제어 도구로 설정 변경";
   },
   push_credentials_invalid: (e) => {

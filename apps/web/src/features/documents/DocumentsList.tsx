@@ -1,5 +1,5 @@
 import type { DocumentSummary } from "@dodok/shared";
-import { Button } from "@develma/ui";
+import { Badge, Button } from "@develma/ui";
 import { Link, useParams } from "@tanstack/react-router";
 import { FileTextIcon } from "lucide-react";
 import { useAuthors } from "@/features/messages/useAuthors";
@@ -73,6 +73,7 @@ export function DocumentsList({
             <span className="truncate text-sm font-medium">
               <bdi>{d.title}</bdi>
             </span>
+            {d.shared && <Badge>공개 중</Badge>}
           </span>
           <span className="truncate text-xs text-ui-muted">
             {[

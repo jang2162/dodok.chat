@@ -49,6 +49,8 @@ const docOf = (over: Partial<DocumentDetail> = {}): DocumentDetail => ({
   updatedAt: "2026-12-02T03:00:00.000Z",
   channelArchived: false,
   canDelete: false,
+  shared: false,
+  linkState: "not_allowed",
   versions: [version(2, { note: "표를 고침" }), version(1)],
   ...over,
 });
@@ -244,7 +246,7 @@ describe("글 속의 카드", () => {
 describe("파일함의 「문서」", () => {
   const listOf = (l: DocumentList) => () => json(200, l);
   const summary = (n: number, title: string) => {
-    const { canDelete: _, versions: __, ...s } = docOf({ id: uid(7_100 + n), title });
+    const { canDelete: _, versions: __, linkState: ___, ...s } = docOf({ id: uid(7_100 + n), title });
     return s;
   };
   it("쪽을 이어 받고, 누르면 대화 옆에 연다", async () => {
@@ -270,5 +272,79 @@ describe("파일함의 「문서」", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "이름 검색" }), "x");
     await userEvent.click(await screen.findByRole("button", { name: "필터 초기화" }));
     expect(await screen.findByText("문서가 없습니다")).toBeInTheDocument();
+  });
+});
+
+describe("문서 공유", () => {
+  const LINK = { version: 2, expiresAt: "2027-01-04T03:00:00.000Z", path: `/p/${"a".repeat(32)}` };
+  const PUT = `PUT ${API}/${DOC}/link`;
+  const open = async (over: Partial<DocumentDetail>, me: object = ME) => {
+    serve(docOf(over));
+    routes.set("GET /api/v1/auth/me", () => json(200, me));
+    renderRoute(`/d/${DOC}`);
+    await userEvent.click(await screen.findByRole("button", { name: "공유" }));
+    return screen.findByRole("dialog", { name: "문서 공유" });
+  };
+  const field = (dialog: HTMLElement, value: string) => within(dialog).findByDisplayValue(value);
+
+  it("켜기 전에 누가, 무엇을, 언제까지 보는지 적는다. 켜면 주소와 끄는 버튼이 나온다", async () => {
+    let sent: unknown;
+    routes.set(PUT, (init) => {
+      sent = JSON.parse(String(init?.body));
+      return json(200, docOf({ linkState: "available", shared: true, link: LINK }));
+    });
+    const dialog = await open({ linkState: "available" });
+    expect(await field(dialog, `${window.location.origin}/d/${DOC}`)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("링크를 아는 누구나 로그인 없이 이 문서를 볼 수 있습니다.");
+    expect(dialog).toHaveTextContent("대화와 다른 버전은 보이지 않습니다.");
+    expect(dialog).toHaveTextContent(/공개할 버전: 2 · \d+월 \d+일 .+까지/);
+    expect(
+      within(dialog)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["1일 동안", "7일 동안", "30일 동안"]);
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "공개 기간" }), "1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "링크로 공개" }));
+    expect(await field(dialog, window.location.origin + LINK.path)).toBeInTheDocument();
+    expect(sent).toEqual({ version: 2, days: 1 });
+    expect(within(dialog).getByRole("button", { name: "공개 중지" })).toBeInTheDocument();
+  });
+  it("새 버전이 있으면 알리고, 누르면 주소는 두고 버전만 바꾼다", async () => {
+    let sent: unknown;
+    routes.set(PUT, (init) => {
+      sent = JSON.parse(String(init?.body));
+      return json(200, docOf({ linkState: "available", shared: true, link: LINK }));
+    });
+    const dialog = await open({ linkState: "available", shared: true, link: { ...LINK, version: 1 } });
+    expect(dialog).toHaveTextContent("공개 중인 버전: 1 (최신 버전: 2)");
+    await userEvent.click(within(dialog).getByRole("button", { name: "최신 버전 공개" }));
+    await waitFor(() => expect(dialog).toHaveTextContent("공개 중인 버전: 2"));
+    expect(sent).toEqual({ version: 2 });
+  });
+  it("중지하면 다시 켜는 자리로 돌아간다. 실패하면 이유를 보인다", async () => {
+    const off = `DELETE ${API}/${DOC}/link`;
+    routes.set(off, () => json(500, { code: "INTERNAL", message: "x" }));
+    const dialog = await open({ linkState: "available", shared: true, link: LINK });
+    await userEvent.click(within(dialog).getByRole("button", { name: "공개 중지" }));
+    expect(await within(dialog).findByText(/공개를 변경하지 못했습니다/)).toBeInTheDocument();
+    routes.set(off, () => json(200, docOf({ linkState: "available" })));
+    await userEvent.click(within(dialog).getByRole("button", { name: "공개 중지" }));
+    expect(await within(dialog).findByRole("button", { name: "링크로 공개" })).toBeInTheDocument();
+  });
+  it.each([
+    ["off", "owner", "설정의 ‘운영’ 탭에서"],
+    ["off", "member", "관리자가 문서 공개를 허용하지 않았습니다."],
+    ["archived", "owner", "보관한 채널의 문서는 공개할 수 없습니다."],
+    ["not_allowed", "member", "문서를 요청한 사람과 관리자만 변경할 수 있습니다."],
+  ] as const)("켤 수 없으면 이유만 — %s, %s", async (linkState, role, text) => {
+    const dialog = await open({ linkState }, { ...ME, role });
+    await waitFor(() => expect(dialog).toHaveTextContent(text));
+    expect(within(dialog).queryByRole("button", { name: "링크로 공개" })).toBeNull();
+  });
+  it("켤 수 없는 사람에게도 공개 중인 것은 알리되 주소는 없다", async () => {
+    const { path: _, ...link } = LINK;
+    const dialog = await open({ linkState: "not_allowed", shared: true, link });
+    expect(dialog).toHaveTextContent("까지 누구나 볼 수 있습니다.");
+    expect(dialog).not.toHaveTextContent("/p/");
   });
 });

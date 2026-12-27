@@ -23,6 +23,7 @@ export function safeNotificationUrl(url: unknown): string {
 export const NAVIGATION_DENYLIST: RegExp[] = [
   /^\/api\//,
   /^\/socket\.io\//,
+  /^\/p\//, // 링크로 공개한 문서 — 서버의 쪽이고 오프라인 사본을 두지 않는다
   /^\/llms\.txt(\?|$)/,
   /^\/(health|ready)(\?|$)/,
 ];

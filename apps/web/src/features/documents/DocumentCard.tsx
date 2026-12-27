@@ -1,5 +1,5 @@
 import type { Message } from "@dodok/shared";
-import { Button } from "@develma/ui";
+import { Badge, Button } from "@develma/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { FileTextIcon } from "lucide-react";
 import { useDocument } from "./queries";
@@ -60,6 +60,7 @@ function DocumentCard({ id, message }: { id: string; message: Message }) {
           {DAY.format(new Date(doc.updatedAt))}
         </span>
       </span>
+      {doc.shared && <Badge>공개 중</Badge>}
     </button>
   );
 }

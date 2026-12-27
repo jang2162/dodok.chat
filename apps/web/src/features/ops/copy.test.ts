@@ -102,6 +102,12 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
       "제어 도구로 설정 변경 (set_channel_prompt)",
     );
     expect(eventText(eventOf(1, { kind: "control_change", detail: {} }))).toBe("제어 도구로 설정 변경");
+    // 문서의 공개는 사람이 화면에서 한 일이다
+    const shared = (detail: Record<string, string | number>) =>
+      eventText(eventOf(1, { kind: "control_change", detail }));
+    expect(shared({ tool: "share_document", version: 2, days: 7 })).toBe("문서를 링크로 공개 (7일)");
+    expect(shared({ tool: "share_document", version: 3 })).toBe("공개 중인 문서의 버전 변경");
+    expect(shared({ tool: "unshare_document" })).toBe("문서 공개 중지");
   });
 
   it("런 실패는 detail.code — 코드가 없으면 괄호 없이", () => {

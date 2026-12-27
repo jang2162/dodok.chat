@@ -249,6 +249,8 @@ describe("NAVIGATION_DENYLIST", () => {
 
   it("서버가 내는 경로는 쿼리가 붙어도 index.html 로 떨어지지 않는다", () => {
     for (const path of [
+      "/p/abc",
+      "/p/abc?x=1",
       "/llms.txt",
       "/llms.txt?x=1",
       "/llms.txt?",

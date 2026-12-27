@@ -681,6 +681,39 @@ describe("시간대 — 예약 자동화의 벽시계", () => {
   });
 });
 
+describe("문서를 링크로 공개 허용", () => {
+  const toggle = async () => within(await region("문서")).findByRole("switch", { name: "링크로 공개 허용" });
+  const patches = (server: ReturnType<typeof stubOpsServer>) =>
+    server.calls.filter((c) => c.method === "PATCH").map((c) => c.body);
+
+  it("기본은 꺼짐이고 켜는 것은 바로 된다", async () => {
+    const server = stubOpsServer({});
+    renderOps();
+    expect(await toggle()).not.toBeChecked();
+    await userEvent.click(await toggle());
+    await waitFor(async () => expect(await toggle()).toBeChecked());
+    expect(patches(server)).toEqual([{ publicDocuments: true }]);
+  });
+  it("끄면 공개 중인 링크가 끊기므로 묻는다", async () => {
+    const server = stubOpsServer({ status: opsStatusOf({ publicDocuments: true }) });
+    renderOps();
+    await userEvent.click(await toggle());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("공개 중인 링크가 모두 중지됩니다.");
+    expect(patches(server)).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await waitFor(async () => expect(await toggle()).not.toBeChecked());
+    expect(patches(server)).toEqual([{ publicDocuments: false }]);
+  });
+  it("저장하지 못하면 이유를 보인다", async () => {
+    stubOpsServer({ patch: () => json(500, { code: "INTERNAL", message: "x" }) });
+    renderOps();
+    await userEvent.click(await toggle());
+    expect(await within(await region("문서")).findByText(/저장하지 못했습니다/)).toBeInTheDocument();
+    expect(await toggle()).not.toBeChecked();
+  });
+});
+
 describe("최근 사건", () => {
   const FAILED = eventOf(1, { kind: "run_failed", severity: "warn", detail: { code: "TIMEOUT" }, count: 3 });
   const CRASH = eventOf(2, { kind: "crash_rejection", severity: "error", key: "process", detail: {} });

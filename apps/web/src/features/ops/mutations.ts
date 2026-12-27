@@ -37,6 +37,20 @@ export function useSaveTimeZone() {
   });
 }
 
+/** 문서를 링크로 공개할 수 있는가. 끄면 서버가 공개 중인 링크를 모두 지우므로 문서도 다시 받는다 */
+export function useSavePublicDocuments() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (publicDocuments: boolean) =>
+      api<OpsSettings>("PATCH", "/ops/settings", { publicDocuments } satisfies OpsSettingsPatch),
+    onSuccess: ({ publicDocuments }) => {
+      qc.setQueryData<OpsStatus>(qk.opsStatus, (prev) => prev && { ...prev, publicDocuments });
+      void qc.invalidateQueries({ queryKey: ["documents"] });
+    },
+    meta: { silent: true },
+  });
+}
+
 /** 워크스페이스 일일 런 상한 — null 은 무제한. 오류 문구는 폼이 그린다(`silent`) */
 export function useSaveRunLimit() {
   const qc = useQueryClient();

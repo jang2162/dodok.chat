@@ -1,7 +1,7 @@
 import type { DocumentDetail, DocumentRemovedKind } from "@dodok/shared";
 import { Button, IconButton } from "@develma/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, EllipsisIcon, HistoryIcon, Maximize2Icon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon, HistoryIcon, Maximize2Icon, Share2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { isDesktop } from "@/desktop/bridge";
 import { copyWithToast, SelectedField } from "@/features/messages/copyText";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { LinkButton, LinkIconButton } from "@/ui/link-button";
 import { documentContentUrl, useDeleteDocument, useDocument } from "./queries";
+import { ShareDialog } from "./ShareDialog";
 
 const WHEN = new Intl.DateTimeFormat("ko-KR", {
   month: "long",
@@ -105,6 +106,7 @@ export function DocumentView({
   const navigate = useNavigate();
   const remove = useDeleteDocument(id);
   const [deleting, setDeleting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   if (isPending)
     return (
       <p role="status" className="m-auto text-sm text-ui-muted">
@@ -188,6 +190,7 @@ export function DocumentView({
             </AppMenuItem>
           ))}
         </AppMenu>
+        <IconButton label="공유" size="sm" icon={<Share2Icon />} onClick={() => setSharing(true)} />
         {!full && (
           <LinkIconButton
             label="전체 화면"
@@ -235,6 +238,7 @@ export function DocumentView({
         </p>
       )}
       <DocumentFrame key={shown} doc={doc} version={shown} />
+      <ShareDialog doc={doc} open={sharing} onOpenChange={setSharing} />
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
