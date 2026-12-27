@@ -57,7 +57,9 @@ export function createAuth(db: Db, config: { AUTH_SECRET: string; PUBLIC_URL: st
           logger: {
             log: (level: "debug" | "info" | "warn" | "error", message: string, ...args: unknown[]) => {
               const err = args.find((a) => a instanceof Error);
-              logger[level](err ? { err } : {}, `better-auth: ${message}`);
+              // 질의 오류의 문구를 오류 없이 글자로만 넘기는 일이 있다. 그 뒤쪽이 넣던 값(세션 토큰, 이메일)이다
+              const text = message.startsWith("Failed query:") ? message.split("\nparams:")[0] : message;
+              logger[level](err ? { err } : {}, `better-auth: ${text}`);
             },
           },
         }

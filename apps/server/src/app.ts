@@ -88,6 +88,7 @@ import { type Services, sessionRecoverTargets } from "./wiring";
 
 import { createOrg, PUSH_DRAIN_TIMEOUT_MS } from "./org";
 import { DEFAULT_ORG_ID } from "./default-org";
+import { withoutDbAddress } from "./safe-error";
 import { createOrgs, type Orgs } from "./orgs";
 import { startAttachmentSweeper } from "./periodic";
 import { watchGatewayReconnecting } from "./modules/ops/reconnecting";
@@ -235,7 +236,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다
     mkdirSync(config.DODOK_DATA_DIR, { recursive: true });
     const pg = openPg(config.database, {
-      onError: (err) => logger.warn({ err }, "idle database connection failed"),
+      onError: (err) => logger.warn({ err: withoutDbAddress(err) }, "idle database connection failed"),
     });
     undo.push({ step: "db", run: () => pg.close() });
     await assertMigrated(pg, { sqliteFile: config.dbPath });
@@ -984,7 +985,7 @@ async function pingDb(db: Db, logger: Logger): Promise<boolean> {
     await db.pg.pool.query("SELECT 1");
     return true;
   } catch (err) {
-    logger.error({ err }, "healthz db check failed");
+    logger.error({ err: withoutDbAddress(err as Error) }, "healthz db check failed");
     return false;
   }
 }

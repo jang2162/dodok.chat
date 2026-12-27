@@ -6,6 +6,7 @@ import { openPg, type Pg } from "./db/pg";
 import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
 import { useSecretKeys } from "./db/secrets";
 import { DEFAULT_ORG_ID } from "./default-org";
+import { briefOf } from "./safe-error";
 import { SqliteImportError } from "./sqlite-import/error";
 import { createRelocator } from "./sqlite-import/files";
 import { assertImportable, formatDigests, type ImportState, importState } from "./sqlite-import/import";
@@ -79,24 +80,11 @@ export async function runDbCommand(
     // 앞의 넷은 고치는 법을 담고 비밀은 담지 않는다. 그 밖의 DB 오류에는 넣던 값이 들어 있을 수 있어 코드와 이름만 낸다
     const known = [ConfigError, MigrationError, MigrationPendingError, SqliteImportError];
     io.err(
-      known.some((type) => err instanceof type) ? (err as Error).message : `실패했습니다: ${brief(err)}`,
+      known.some((type) => err instanceof type) ? (err as Error).message : `실패했습니다: ${briefOf(err)}`,
     );
     return 1;
   }
   return undefined;
-}
-
-function brief(err: unknown): string {
-  const e = (err instanceof Error && err.cause instanceof Error ? err.cause : err) as {
-    code?: string;
-    table?: string;
-    constraint?: string;
-    message?: string;
-  };
-  // SQLSTATE 다섯 글자면 DB 가 낸 오류다
-  if (typeof e.code === "string" && /^[0-9A-Z]{5}$/.test(e.code))
-    return [`DB 오류 ${e.code}`, e.table, e.constraint].filter(Boolean).join(" · ");
-  return e.message ?? String(err);
 }
 
 function status(config: ServerConfig, io: CliIo): Promise<number> {

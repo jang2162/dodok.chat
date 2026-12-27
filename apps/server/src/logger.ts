@@ -1,7 +1,7 @@
 import { type FastifyReply, type FastifyRequest, LogController } from "fastify";
-import { DrizzleQueryError } from "drizzle-orm";
 import pino, { type DestinationStream, type Logger } from "pino";
 import { ipPrefix } from "./modules/ops/ip";
+import { withoutValues } from "./safe-error";
 
 // x-*-token 꼴 요청 헤더는 지금 쓰는 곳이 없다(브리지 토큰은 Authorization·핸드셰이크 auth 로 온다) — 토큰을 싣는
 // 헤더를 새로 만들면 이름을 여기에 적는다. pino redact 는 헤더 이름 와일드카드를 받지 못한다.
@@ -45,8 +45,25 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
       // cause 키(app.ts 오류 처리기·realtime/socket.ts 의 「internal error」 줄)도 같은 직렬화를 지난다 — 최상위 Buffer 가 든 cause 면
       // redact 가 걷다 던지고, 깊은 Buffer 는 그 키를 통째로 잃는다
       serializers: { err: serializeErr, cause: serializeErr },
+      // 문구 없이 오류만 실으면 pino 가 오류의 문구를 `msg` 에 옮긴다 — 직렬화기를 지나지 않으므로 그 전에 값을 뺀다
+      hooks: {
+        logMethod(args, method) {
+          args[0] = errorsWithoutValues(args[0]) as string;
+          method.apply(this, args);
+        },
+      },
     },
     destination,
+  );
+}
+
+/** 오류 하나이거나 이름을 붙여 실은 오류들. 이름은 가리지 않는다 */
+function errorsWithoutValues(first: unknown): unknown {
+  if (first instanceof Error) return withoutValues(first);
+  if (typeof first !== "object" || first === null) return first;
+  if (!Object.values(first).some((v) => v instanceof Error)) return first;
+  return Object.fromEntries(
+    Object.entries(first).map(([k, v]) => [k, v instanceof Error ? withoutValues(v) : v]),
   );
 }
 
@@ -57,37 +74,13 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
  * 밖의 키에는 Buffer 를 싣지 않는다. Fastify 는 이 로거의 직렬화기를 자기 기본보다 앞세운다(loggerInstance)
  */
 function serializeErr(err: Error): unknown {
-  const out: unknown = pino.stdSerializers.err(withoutValues(err));
+  const out: unknown = pino.stdSerializers.err(err instanceof Error ? withoutValues(err) : err);
   // 오류가 아니면 받은 값 그대로 온다 — 부른 쪽 객체를 고치지 않는다
   if (out === err || out === null || typeof out !== "object") return out;
   for (const [key, value] of Object.entries(out)) {
     if (Buffer.isBuffer(value)) delete (out as Record<string, unknown>)[key];
   }
   return out;
-}
-
-/**
- * Drizzle 의 질의 오류는 넣던 값을 문구와 속성에 모두 싣는다(글 본문, 토큰 해시, 이메일). 문장과 DB 가 낸 까닭의 코드·이름만 남긴다 — DB 의
- * detail 에도 값이 들어 있다
- */
-function withoutValues(err: Error): Error {
-  if (!(err instanceof DrizzleQueryError)) {
-    if (!(err?.cause instanceof DrizzleQueryError)) return err;
-    // 원래 오류는 고치지 않는다 — 부른 쪽이 아직 쥐고 있다
-    return Object.assign(Object.create(err) as Error, { cause: withoutValues(err.cause) });
-  }
-  const cause = err.cause as
-    | { code?: string; table?: string; constraint?: string; message?: string }
-    | undefined;
-  const why = [cause?.code, cause?.table, cause?.constraint].filter(Boolean).join(" ") || cause?.message;
-  const clean = new Error(`query failed (${why ?? "unknown"}): ${err.query}`);
-  clean.name = err.name;
-  if (err.stack)
-    clean.stack = `${clean.name}: ${clean.message}\n${err.stack
-      .split("\n")
-      .filter((l) => /^\s+at /.test(l))
-      .join("\n")}`;
-  return clean;
 }
 
 /** 앞 8자(dit_·drt_ + 4자) — 초대·재설정 목록의 prefix(원문 앞 8자, modules/members/tokens.ts)만큼만 보인다 */

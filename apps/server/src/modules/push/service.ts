@@ -9,6 +9,7 @@ import { type Db, type DbOrTx, one } from "../../db/client";
 import { agents, automations, channels, memberships, pushSubscriptions, runs, users } from "../../db/schema";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
+import { withoutValues } from "../../safe-error";
 import { channelParticipants, getChannel, isChannelArchived } from "../channels/service";
 import type { OpsService } from "../ops/service";
 import { deleteDeviceById, listDevices } from "./devices";
@@ -280,9 +281,9 @@ export function createPushDispatcher(deps: {
   };
 }
 
-/** 오류를 통째로 싣지 않는다 — 이름·메시지만, 상한까지 */
+/** 오류를 통째로 싣지 않는다 — 이름·메시지만, 상한까지. 글자로 풀면 로거가 오류인지 알 수 없으므로 값은 여기서 뺀다 */
 function shortReason(err: unknown): string {
-  const text = err instanceof Error ? `${err.name}: ${err.message}` : typeof err;
+  const text = err instanceof Error ? `${err.name}: ${withoutValues(err).message}` : typeof err;
   return text.length > REASON_MAX ? `${text.slice(0, REASON_MAX - 1)}…` : text;
 }
 

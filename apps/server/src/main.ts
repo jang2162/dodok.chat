@@ -10,6 +10,7 @@ import { DEFAULT_ORG_ID } from "./default-org";
 import { BlobStoreCheckError, createBlobStore } from "./modules/attachments/blob-store";
 import { startRunState } from "./modules/ops/health";
 import { installProcessHandlers } from "./process-handlers";
+import { withoutDbAddress } from "./safe-error";
 import { SqliteImportError } from "./sqlite-import/error";
 import { dataDirErrorMessage, isBundled, unwritableDataPath } from "./runtime";
 
@@ -123,4 +124,7 @@ async function serve(): Promise<void> {
 }
 
 enterSourceRoot(isBundled());
-await run(process.argv.slice(2));
+await run(process.argv.slice(2)).catch((err: unknown) => {
+  // Node 가 속성까지 콘솔에 찍는다
+  throw err instanceof Error ? withoutDbAddress(err) : err;
+});

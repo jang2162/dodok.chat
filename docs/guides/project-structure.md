@@ -219,6 +219,7 @@ src/
 │                         setup 상태 조립(Gateway 행 + 어댑터 gatewaySetupDetails)·`setup.status` 발행
 ├─ config.ts              env 를 `@sillplate/config` 스키마로 검증한 ServerConfig 와 `config check`. 설정 문서(docs/guides/configuration.md)를 이것에서 만든다. OpenClaw Gateway 는 env 가 아니라 DB(`modules/gateways/`)
 ├─ config-names.ts        0.2.0 이 바꾼 env 이름 — 옛 이름에 값이 있으면 새 이름을 알리고 멈춘다
+├─ safe-error.ts          DB 오류에서 넣던 값을 뺀다 — 로거, 콘솔, 명령이 함께 쓴다. 오류를 글자로 풀어 싣기 전에 부른다
 ├─ logger.ts              pino, 토큰·비밀 키 redact(DODOK_VAPID_PRIVATE_KEY·privateKey 포함, 깊이 0~3 의 token·`set-cookie` — 새 토큰 헤더를 만들면 이름을 이 파일에 적는다:
 │                         redact 는 헤더 이름 와일드카드를 받지 못한다). 사건 줄은 `event: "ops.<kind>"`(modules/ops/service.ts).
 │                         requestLogSerializer — Fastify 요청 로그의 req(원격 주소만 ipPrefix 로 가림, app.ts 가 Fastify 에 준 자식 로거의 serializers.req — Fastify 기본을 이긴다).
@@ -236,7 +237,7 @@ src/
 │  ├─ client.ts           조직 하나의 DB(`Db`). 질의는 모두 `db.section` 안에서 돈다 — 밖이면 던진다. 답이 하나면 `one`, 꼭 있으면 `sole`
 │  ├─ section.ts          구역 — 조직마다 한 줄, 구역 하나가 트랜잭션 하나. `released`(바깥 일을 기다리는 동안 비운다)·`follow`·`later`·`afterCommit`.
 │  │                      까닭은 `docs/superpowers/specs/2026-12-25-saas-readiness-design.md` 「동기에서 비동기로」
-│  ├─ tenant-tx.ts        core 의 `withTenant` 로 조직의 트랜잭션을 연다 — 이 앱은 `SET ROLE` 도 `app.org_id` 도 직접 쓰지 않는다
+│  ├─ tenant-tx.ts        core 의 `withTenantClient` 로 조직의 트랜잭션을 연다 — 이 앱은 `SET ROLE` 도 `app.org_id` 도 직접 쓰지 않는다
 │  ├─ server-lock.ts      한 DB 에 서버 하나(자문 잠금). DB 가 재시작하면 다시 잡고, 남이 잡았으면 스스로 내려간다
 │  ├─ storable.ts         PostgreSQL 이 받지 않는 글자(NUL·짝 없는 서로게이트)를 U+FFFD 로 바꾼다
 │  ├─ secrets.ts          비밀값(Gateway 토큰, 봇의 MCP 헤더·환경 변수)을 잠그고 푼다. 열의 형이 부른다. 키를 바꾸면 `renew-secrets.ts` 가 부팅 때 다시 잠근다
