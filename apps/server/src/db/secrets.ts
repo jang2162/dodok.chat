@@ -1,11 +1,11 @@
 import { createSecretBox, parseKeyring, type SecretBox } from "@sillplate/config";
 
 /**
- * 원문이 있어야 쓸 수 있어 해시로 둘 수 없는 비밀값을 암호문으로 저장한다 — Gateway 공유 토큰과 봇의 MCP 헤더·환경 변수. 열의 형
+ * 원문이 있어야 쓸 수 있어 해시로 둘 수 없는 비밀값을 암호문으로 저장한다 — Gateway 공유 토큰, 봇의 MCP 헤더·환경 변수, 문서의 공개 주소. 열의 형
  * (schema.ts 의 `secret`·`botDefinition`)이 저장할 때 잠그고 읽을 때 푼다. 그래서 쓰는 쪽이 잠그는 것을 빠뜨릴 수 없다.
  * 푼 값을 싣는 자리(API 응답·로그·사건·wire)는 지금까지처럼 따로 막는다
  */
-export type SecretField = "gateways.token" | "agents.runner_bot";
+export type SecretField = "gateways.token" | "agents.runner_bot" | "document_links.token";
 
 let box: SecretBox | undefined;
 

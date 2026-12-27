@@ -724,6 +724,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       attachments: blobStore,
       diskFull: () => monitor.current().level === "error",
+      ops,
+      publicLimit: createIpLimit(fastify, { perMin: limits.documentPublicPerMin, ops }),
     });
     registerAttachmentRoutes(fastify, {
       auth,

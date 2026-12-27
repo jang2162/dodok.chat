@@ -11,6 +11,7 @@ import { parseStored } from "../../http/validate";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { listMembers as listChannelMembers } from "../channels/service";
+import { removeLinksOfUser } from "../documents/links";
 import type { OpsService } from "../ops/service";
 import { revokeAllPersonalTokens } from "../tokens/service";
 
@@ -155,6 +156,7 @@ export async function deactivateMember(
         .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)));
       // 개인 토큰은 다시 활성화해도 되살리지 않는다 — 비활성 중에 새어 나간 토큰이 되살아나지 않게(새로 발급한다)
       await revokeAllPersonalTokens(tx, userId, now);
+      await removeLinksOfUser(tx, userId);
       await tx
         .update(invites)
         .set({ revokedAt: now })

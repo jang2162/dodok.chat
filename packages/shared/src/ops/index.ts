@@ -58,14 +58,23 @@ export type OpsEventsPage = z.infer<typeof OpsEventsPage>;
 const DailyRunLimit = z.int().min(1).max(10_000).nullable();
 
 /** 워크스페이스 운영 설정 — 저장된 키가 없으면 기본값(OPS_DEFAULT_DAILY_RUN_LIMIT·OPS_DEFAULT_TIME_ZONE)으로 채운 값 */
-export const OpsSettings = z.object({ dailyRunLimit: DailyRunLimit, timeZone: TimeZoneName });
+export const OpsSettings = z.object({
+  dailyRunLimit: DailyRunLimit,
+  timeZone: TimeZoneName,
+  /** 문서를 로그인 없이 보는 링크로 공개할 수 있는가. 기본은 꺼짐 */
+  publicDocuments: z.boolean(),
+});
 export type OpsSettings = z.infer<typeof OpsSettings>;
 
 /** PATCH /api/v1/ops/settings 본문 — 준 키만 바꾼다(하나 이상). 응답은 바꾼 뒤의 OpsSettings 전체 */
 export const OpsSettingsPatch = z
-  .object({ dailyRunLimit: DailyRunLimit.optional(), timeZone: TimeZoneName.optional() })
-  .refine((patch) => patch.dailyRunLimit !== undefined || patch.timeZone !== undefined, {
-    message: "dailyRunLimit이나 timeZone 중 하나는 있어야 합니다",
+  .object({
+    dailyRunLimit: DailyRunLimit.optional(),
+    timeZone: TimeZoneName.optional(),
+    publicDocuments: z.boolean().optional(),
+  })
+  .refine((patch) => Object.values(patch).some((v) => v !== undefined), {
+    message: "dailyRunLimit, timeZone, publicDocuments 중 하나는 있어야 합니다",
   });
 export type OpsSettingsPatch = z.infer<typeof OpsSettingsPatch>;
 
@@ -115,6 +124,7 @@ export const OpsStatus = z.object({
   gateways: z.array(OpsGatewayStatus), // 더한 차례 — Gateway 가 없으면 빈 목록
   runsToday: z.int().min(0),
   dailyRunLimit: z.int().nullable(), // null 은 무제한
+  publicDocuments: z.boolean(), // 문서를 링크로 공개할 수 있는가
   timeZone: TimeZoneName, // 워크스페이스 시간대(정규형) — 웹이 시간대 선택기·예약의 다음 실행 표기에 읽는다
   blockedToday: z.int().min(0), // 오늘 워크스페이스 상한으로 막힌 수 — 채널 한도 차단은 런 표의 행에
   unacked: OpsUnacked,

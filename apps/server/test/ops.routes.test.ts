@@ -220,11 +220,12 @@ describe("운영 API /api/v1/ops", () => {
     it("1~10000 과 null(무제한)을 저장하고 status 에 반영한다 — 응답은 바꾼 뒤의 설정 전체", async () => {
       const res = await call(owner, "PATCH", "/settings", { dailyRunLimit: 5 });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ dailyRunLimit: 5, timeZone: "Asia/Seoul" });
+      expect(res.json()).toEqual({ dailyRunLimit: 5, timeZone: "Asia/Seoul", publicDocuments: false });
       expect(await limitNow()).toBe(5);
       expect((await call(owner, "PATCH", "/settings", { dailyRunLimit: null })).json()).toEqual({
         dailyRunLimit: null,
         timeZone: "Asia/Seoul",
+        publicDocuments: false,
       });
       expect(await limitNow()).toBeNull();
       expect((await call(owner, "PATCH", "/settings", { dailyRunLimit: 10_000 })).statusCode).toBe(200);
@@ -290,8 +291,12 @@ describe("운영 API /api/v1/ops", () => {
       const off = await addAutomation(`꺼짐-${uuid()}`, { enabled: false, nextRunAt: null });
       const res = await call(owner, "PATCH", "/settings", { timeZone: "America/New_York" });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
-      expect(await settings()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
+      expect(res.json()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York", publicDocuments: false });
+      expect(await settings()).toEqual({
+        dailyRunLimit: 42,
+        timeZone: "America/New_York",
+        publicDocuments: false,
+      });
       // 웹은 운영 상태로 지금 시간대를 읽는다(시간대 선택기·자동화 다음 실행 표기) — 저장한 정규형 그대로
       expect(OpsStatus.parse((await call(owner, "GET", "/status")).json()).timeZone).toBe("America/New_York");
       const moved = (await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt;
@@ -304,8 +309,8 @@ describe("운영 API /api/v1/ops", () => {
     it("한도와 함께 보내면 둘 다 저장한다 — 시간대는 정규형으로", async () => {
       const res = await call(admin, "PATCH", "/settings", { dailyRunLimit: 8, timeZone: "asia/seoul" });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul" });
-      expect(await settings()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul" });
+      expect(res.json()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul", publicDocuments: false });
+      expect(await settings()).toEqual({ dailyRunLimit: 8, timeZone: "Asia/Seoul", publicDocuments: false });
     });
 
     it("모르는 이름·고정 오프셋은 400 VALIDATION — 같이 보낸 한도도, 예약 시각도 바꾸지 않는다", async () => {
@@ -321,7 +326,7 @@ describe("운영 API /api/v1/ops", () => {
         expect(res.statusCode, JSON.stringify(body)).toBe(400);
         expect(res.json().code).toBe("VALIDATION");
       }
-      expect(await settings()).toEqual({ dailyRunLimit: 11, timeZone: "Asia/Seoul" });
+      expect(await settings()).toEqual({ dailyRunLimit: 11, timeZone: "Asia/Seoul", publicDocuments: false });
       expect((await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt).toEqual(on.nextRunAt);
     });
 
@@ -345,8 +350,8 @@ describe("운영 API /api/v1/ops", () => {
         .where(eq(workspaces.id, app.workspaceId));
       const res = await call(owner, "PATCH", "/settings", { dailyRunLimit: 7 });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
-      expect(await settings()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
+      expect(res.json()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul", publicDocuments: false });
+      expect(await settings()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul", publicDocuments: false });
       expect((await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt).toEqual(on.nextRunAt);
     });
 

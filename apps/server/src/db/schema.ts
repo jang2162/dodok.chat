@@ -80,6 +80,11 @@ const gatewayToken = customType<{ data: string; driverData: string }>({
   toDriver: (plain) => seal(storable(plain), "gateways.token"),
   fromDriver: (stored) => unseal(stored, "gateways.token"),
 });
+const linkToken = customType<{ data: string; driverData: string }>({
+  dataType: () => 'text COLLATE "C"',
+  toDriver: (plain) => seal(storable(plain), "document_links.token"),
+  fromDriver: (stored) => unseal(stored, "document_links.token"),
+});
 /** 봇 정의 — MCP 서버의 헤더와 환경 변수 값만 암호문이다 */
 const botDefinition = customType<{ data: RunnerBotDefinition; driverData: unknown }>({
   dataType: () => "jsonb",
@@ -769,6 +774,31 @@ export const documentVersions = pgTable(
       columns: [t.workspaceId, t.documentId],
       foreignColumns: [documents.workspaceId, documents.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/** 링크로 공개한 문서 — 문서마다 하나이고 버전 하나에 묶인다. 주소는 해시로 찾고, 켤 수 있는 사람에게 다시 보여 줄 값은 암호문이다 */
+export const documentLinks = pgTable(
+  "document_links",
+  {
+    workspaceId: orgId(),
+    documentId: uuid("document_id").notNull(),
+    version: integer("version").notNull(),
+    tokenHash: str("token_hash").notNull(),
+    token: linkToken("token").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: ts("created_at").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.documentId] }),
+    uniqueIndex("document_links_token_hash").on(t.tokenHash),
+    foreignKey({
+      name: "document_links_version_fk", // 저절로 짓는 이름은 PostgreSQL 의 63자를 넘는다
+      columns: [t.workspaceId, t.documentId, t.version],
+      foreignColumns: [documentVersions.workspaceId, documentVersions.documentId, documentVersions.version],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 

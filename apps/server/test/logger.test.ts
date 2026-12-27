@@ -152,6 +152,13 @@ describe("[F2] err 의 Buffer 속성 — redact 가 걷다 던지지 않게 뗀�
   });
 });
 
+it.each([
+  ["/p/AbCdEfGhIjKlMnOpQrStUvWxYz012345", "/p/AbCdEf…"],
+  ["/p/AbCdEfGhIjKlMnOpQrStUvWxYz012345/content?x=1", "/p/AbCdEf…/content?x=1"],
+  ["/P/AbCdEfGhIjKlMnOpQrStUvWxYz012345", "/P/AbCdEf…"],
+  ["/p%2FAbCdEfGhIjKlMnOpQrStUvWxYz012345", "/p%2FAbCdEf…"],
+])("공개한 문서의 주소를 가린다 — %s", (url, expected) => expect(redactUrl(url)).toBe(expected));
+
 describe("요청 로그의 URL — 웹훅 토큰 가림", () => {
   // 실제 발급과 같은 꼴(whk_ + base64url 43자)
   const token = "whk_0BVMW_jJFOfn5uqEVJpO8zLEnAIEkj7oxYm5mdFpTls";

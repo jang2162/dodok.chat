@@ -421,14 +421,26 @@ describe("운영 설정(ops_json)", () => {
   it("키가 없으면 dailyRunLimit 300·timeZone Asia/Seoul", async () => {
     expect(OPS_DEFAULT_DAILY_RUN_LIMIT).toBe(300);
     expect(OPS_DEFAULT_TIME_ZONE).toBe("Asia/Seoul");
-    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({
+      dailyRunLimit: 300,
+      timeZone: SEOUL,
+      publicDocuments: false,
+    });
   });
 
   it("null 은 무제한, 숫자는 그대로 — 모르는 키는 설정에 싣지 않는다", async () => {
     await setRaw(JSON.stringify({ dailyRunLimit: null, future: "x" }));
-    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: null, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({
+      dailyRunLimit: null,
+      timeZone: SEOUL,
+      publicDocuments: false,
+    });
     await setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "America/New_York" }));
-    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 20, timeZone: "America/New_York" });
+    expect(await getOpsSettings(db, ws)).toEqual({
+      dailyRunLimit: 20,
+      timeZone: "America/New_York",
+      publicDocuments: false,
+    });
   });
 
   it("망가진 값(JSON 아님·범위 밖·배열·문자열 아닌 시간대)이면 {} 로 보고 warn", async () => {
@@ -440,7 +452,11 @@ describe("운영 설정(ops_json)", () => {
       JSON.stringify({ timeZone: 9 }),
     ]) {
       await setRaw(raw);
-      expect(await getOpsSettings(db, ws, logger)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+      expect(await getOpsSettings(db, ws, logger)).toEqual({
+        dailyRunLimit: 300,
+        timeZone: SEOUL,
+        publicDocuments: false,
+      });
     }
     expect(warnLines.filter((l) => l.level === 40 && l.msg === "ops settings unreadable")).toHaveLength(4);
   });
@@ -450,12 +466,14 @@ describe("운영 설정(ops_json)", () => {
     expect(await patchOpsSettings(db, ws, { dailyRunLimit: null })).toEqual({
       dailyRunLimit: null,
       timeZone: SEOUL,
+      publicDocuments: false,
     });
     expect((await patchOpsSettings(db, ws, { dailyRunLimit: 50 })).dailyRunLimit).toBe(50);
     expect(await storedRaw()).toEqual({ dailyRunLimit: 50, future: 1 });
     expect(await patchOpsSettings(db, ws, { timeZone: "America/New_York" })).toEqual({
       dailyRunLimit: 50,
       timeZone: "America/New_York",
+      publicDocuments: false,
     });
     expect(await storedRaw()).toEqual({ dailyRunLimit: 50, future: 1, timeZone: "America/New_York" });
   });
@@ -467,7 +485,11 @@ describe("운영 설정(ops_json)", () => {
     await expect(async () => patchOpsSettings(db, ws, { dailyRunLimit: 10_001 })).rejects.toThrow(
       expect.objectContaining({ status: 400 }),
     );
-    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({
+      dailyRunLimit: 300,
+      timeZone: SEOUL,
+      publicDocuments: false,
+    });
   });
 
   it("없는 시간대 이름이면 VALIDATION 으로 던지고 같이 준 한도도 저장하지 않는다", async () => {
@@ -476,13 +498,21 @@ describe("운영 설정(ops_json)", () => {
     ).rejects.toThrow(
       expect.objectContaining({ status: 400, body: expect.objectContaining({ code: "VALIDATION" }) }),
     );
-    expect(await getOpsSettings(db, ws)).toEqual({ dailyRunLimit: 300, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws)).toEqual({
+      dailyRunLimit: 300,
+      timeZone: SEOUL,
+      publicDocuments: false,
+    });
   });
 
   it("저장된 시간대가 Intl 이 모르는 이름이면 시간대만 기본값으로 읽고 warn — 한도는 그대로", async () => {
     const { logger, lines } = captureLogger();
     await setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "Mars/Base" }));
-    expect(await getOpsSettings(db, ws, logger)).toEqual({ dailyRunLimit: 20, timeZone: SEOUL });
+    expect(await getOpsSettings(db, ws, logger)).toEqual({
+      dailyRunLimit: 20,
+      timeZone: SEOUL,
+      publicDocuments: false,
+    });
     expect(lines.filter((l) => l.level === 40 && l.msg === "ops settings time zone unknown")).toHaveLength(1);
     // logger 없이 읽어도 던지지 않는다 — 스케줄러가 매 틱 읽는다
     expect((await getOpsSettings(db, ws)).timeZone).toBe(SEOUL);
@@ -496,6 +526,7 @@ describe("운영 설정(ops_json)", () => {
     expect(await patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({
       dailyRunLimit: 7,
       timeZone: SEOUL,
+      publicDocuments: false,
     });
     expect(await storedRaw()).toEqual({ dailyRunLimit: 7, timeZone: "Mars/Base" });
   });
@@ -512,6 +543,7 @@ describe("운영 설정(ops_json)", () => {
     expect(await patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({
       dailyRunLimit: 7,
       timeZone: SEOUL,
+      publicDocuments: false,
     });
   });
 });

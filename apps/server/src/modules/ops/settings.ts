@@ -16,6 +16,7 @@ import { assertTimeZone } from "../automations/schedule";
 const StoredOps = z.looseObject({
   dailyRunLimit: OpsSettingsPatch.shape.dailyRunLimit.optional(),
   timeZone: OpsSettingsPatch.shape.timeZone,
+  publicDocuments: OpsSettingsPatch.shape.publicDocuments,
 });
 type StoredOps = z.infer<typeof StoredOps>;
 
@@ -97,5 +98,6 @@ function toSettings(stored: StoredOps): OpsSettings {
   return {
     dailyRunLimit: stored.dailyRunLimit === undefined ? OPS_DEFAULT_DAILY_RUN_LIMIT : stored.dailyRunLimit,
     timeZone: stored.timeZone ?? OPS_DEFAULT_TIME_ZONE,
+    publicDocuments: stored.publicDocuments ?? false,
   };
 }

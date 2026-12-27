@@ -1,7 +1,7 @@
 import { eq, isNotNull, sql } from "drizzle-orm";
 import type { Logger } from "../logger";
 import type { Db } from "./client";
-import { agents, gateways } from "./schema";
+import { agents, documentLinks, gateways } from "./schema";
 import { mapBotSecrets, sealState, type SealState } from "./secrets";
 
 /**
@@ -37,6 +37,19 @@ export async function renewSecrets(db: Db, logger: Pick<Logger, "info" | "error"
       await db.update(agents).set({ runnerBot: bot }).where(eq(agents.id, id));
       renewed++;
     }
+  }
+  const links = await db
+    .select({
+      token: documentLinks.token,
+      stored: sql<string>`${documentLinks.token}`,
+      id: documentLinks.documentId,
+    })
+    .from(documentLinks);
+  // 못 푸는 주소는 알리지 않는다 — 링크는 해시로 계속 열리고, 화면이 다시 공개하라고 안내한다
+  for (const { id, token, stored } of links) {
+    if (sealState(stored, "document_links.token") !== "old-key") continue;
+    await db.update(documentLinks).set({ token }).where(eq(documentLinks.documentId, id));
+    renewed++;
   }
   if (renewed > 0) logger.info({ renewed }, "secrets re-encrypted with the first key");
   if (lost.gateways + lost.agents > 0)

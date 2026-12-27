@@ -38,6 +38,8 @@ export const DocumentSummary = z.object({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   channelArchived: z.boolean(),
+  /** 지금 링크로 공개 중인가 */
+  shared: z.boolean(),
 });
 export type DocumentSummary = z.infer<typeof DocumentSummary>;
 
@@ -53,11 +55,37 @@ export const DocumentVersion = z.object({
 });
 export type DocumentVersion = z.infer<typeof DocumentVersion>;
 
+/** 공개 기간(일) — 무기한은 없다 */
+export const DOCUMENT_LINK_DAYS = [1, 7, 30] as const;
+export type DocumentLinkDays = (typeof DOCUMENT_LINK_DAYS)[number];
+
+/** 지금 열리는 공개 링크 */
+export const DocumentLink = z.object({
+  /** 공개한 버전 — 새 버전을 올려도 바뀌지 않는다 */
+  version: z.int().min(1),
+  expiresAt: IsoDateTime,
+  /** 로그인 없이 여는 주소(오리진 없음) — 공개를 켤 수 있는 사람에게만 */
+  path: z.string().optional(),
+});
+export type DocumentLink = z.infer<typeof DocumentLink>;
+
+/** 이 사람이 공개를 켤 수 있는가 — 못 켜면 까닭. `off` 는 워크스페이스가 허용하지 않은 것 */
+export const DocumentLinkState = z.enum(["available", "not_allowed", "archived", "off"]);
+export type DocumentLinkState = z.infer<typeof DocumentLinkState>;
+
+/** PUT /documents/:id/link — `days` 를 주면 새 주소로 공개하고, 없으면 지금 링크가 보이는 버전만 바꾼다 */
+export const DocumentLinkBody = z
+  .object({ version: z.int().min(1), days: z.literal(DOCUMENT_LINK_DAYS).optional() })
+  .strict();
+export type DocumentLinkBody = z.infer<typeof DocumentLinkBody>;
+
 export const DocumentDetail = DocumentSummary.extend({
   /** 최신이 앞 */
   versions: z.array(DocumentVersion).min(1),
   /** 삭제할 수 있는가 — 문서를 요청한 사람과 관리자 */
   canDelete: z.boolean(),
+  link: DocumentLink.optional(),
+  linkState: DocumentLinkState,
 });
 export type DocumentDetail = z.infer<typeof DocumentDetail>;
 

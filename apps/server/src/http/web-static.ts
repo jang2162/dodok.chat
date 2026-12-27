@@ -36,6 +36,8 @@ export const BACKEND_PREFIXES = [
   "/bridge/",
   "/runner/",
   "/hooks/",
+  // 링크로 공개한 문서 — 앱을 싣지 않는 서버의 쪽이다
+  "/p/",
   "/mcp",
   // 끝 슬래시(/mcp/)·그 아래도 SPA 가 아니라 서버 404 JSON — 바깥 MCP 클라이언트에 주소를 잘못 넣었을 때 HTML 이 아니라 오류를 받게
   "/mcp/",

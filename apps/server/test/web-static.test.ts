@@ -147,7 +147,7 @@ describe("서버가 웹을 낸다(DODOK_WEB_DIR)", () => {
     expect(api.headers["content-type"]).toMatch(/^application\/json/);
     expect(api.body).not.toContain("<p>index</p>");
     expect(api.headers["content-security-policy"]).toBe(CADDY_CSP);
-    for (const url of ["/hooks/x", "/mcp", "/bridge/nope", "/runner/nope", "/socket.io/nope"]) {
+    for (const url of ["/hooks/x", "/p/x", "/mcp", "/bridge/nope", "/runner/nope", "/socket.io/nope"]) {
       const res = await get(url);
       expect(res.body, url).not.toContain("<p>index</p>");
       expect(res.statusCode, url).toBeGreaterThanOrEqual(400);

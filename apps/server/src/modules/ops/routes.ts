@@ -18,6 +18,7 @@ import { authorizeOpsRead } from "../../auth/policies";
 import { requirePolicy, requireRole } from "../../auth/roles";
 import { parseBody, parseQuery, parseStored } from "../../http/validate";
 import { rescheduleAll } from "../automations/scheduler";
+import { removeAllLinks } from "../documents/links";
 import type { OpsService } from "./service";
 import { getOpsSettings, patchOpsSettings } from "./settings";
 import { buildOpsStatus, type OpsStatusContext } from "./status";
@@ -93,6 +94,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
       const saved = await ctx.db.tx(async (tx) => {
         const before = (await getOpsSettings(tx, ctx.workspaceId)).timeZone;
         const settings = await patchOpsSettings(tx, ctx.workspaceId, patch);
+        if (patch.publicDocuments === false) await removeAllLinks(tx, ctx.workspaceId);
         if (settings.timeZone !== before)
           await rescheduleAll(tx, ctx.workspaceId, settings.timeZone, now(), request.log);
         return settings;

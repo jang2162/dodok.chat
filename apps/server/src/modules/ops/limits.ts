@@ -11,6 +11,8 @@ export const LIMITS = {
   invitePublicPerMin: 20,
   /** GET /llms.txt(로그인 없음) — IP 당 분당. 부팅 때 만든 평문이라 비싸지 않다 — 폭주 방어다 */
   llmsTxtPerMin: 30,
+  /** 공개한 문서 `/p/<토큰>`(로그인 없음) — IP 당 분당. 한 번 여는 데 둘(껍데기와 내용)을 쓴다. 주소를 맞혀 보는 것과 폭주를 막는다 */
+  documentPublicPerMin: 60,
   /** REST /api/v1/* — 사용자당 분당 */
   restPerMin: 300,
   /** 첨부 업로드 — 사용자당 분당(REST 상한 위에 한 번 더) */
@@ -73,6 +75,7 @@ export type Limits = {
   localLoginPerMin: number;
   invitePublicPerMin: number;
   llmsTxtPerMin: number;
+  documentPublicPerMin: number;
   restPerMin: number;
   uploadPerMin: number;
   avatarUploadPerMin: number;

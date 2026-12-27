@@ -6,7 +6,7 @@ import { ipPrefix } from "./modules/ops/ip";
 // x-*-token 꼴 요청 헤더는 지금 쓰는 곳이 없다(브리지 토큰은 Authorization·핸드셰이크 auth 로 온다) — 토큰을 싣는
 // 헤더를 새로 만들면 이름을 여기에 적는다. pino redact 는 헤더 이름 와일드카드를 받지 못한다.
 // 토큰을 URL 경로에 싣는 라우트를 새로 만들면 redactUrl 에 그 경로를 더한다 — Fastify 의 `incoming request` 줄이 req.url 을
-// info 로 남긴다(지금은 웹훅 /hooks/<token>). 서버가 함께 내는 웹 SPA 경로(초대 /join/<dit_…>·재설정 /reset/<drt_…>)도 같은 요청
+// info 로 남긴다(지금은 웹훅 /hooks/<token> 과 공개한 문서 /p/<토큰>). 서버가 함께 내는 웹 SPA 경로(초대 /join/<dit_…>·재설정 /reset/<drt_…>)도 같은 요청
 // 줄을 지나므로 웹 라우트에 토큰을 싣는 경로를 새로 만들어도 여기에 더한다. 앞단 리버스 프록시도 접근·오류 로그에 URI 를 원문으로 남긴다 — 앱이 막을 수
 // 없으니 docs/guides/docker-deploy.md 「프록시 접근 로그」의 Caddy 필터 조각에도 같은 경로를 더한다. 토큰 접두(whk_·dpt_·dit_·drt_)는
 // 쿼리 등에 잘못 실려 와도 두 자리가 모두 가린다 — 접두가 붙은 토큰을 새로 만들면 그 접두도 두 자리에 더한다
@@ -106,14 +106,18 @@ const HOOK_SHOWN = "whk_".length + 6;
  * 머신의 디렉터리 구조라 운영 로그에 남기지 않는다, 러너 일반화 스펙 6장)은 통째로 「…」. 다른 경로·쿼리는 그대로다
  */
 export function redactUrl(url: string): string {
-  return url
-    .replace(/(\/hooks\/)([^/?#]+)/gi, (_m, head: string, segment: string) =>
-      segment.length > HOOK_SHOWN ? `${head}${segment.slice(0, HOOK_SHOWN)}…` : `${head}${segment}`,
-    )
-    .replace(/whk_([\w-]{6})[\w-]+/g, "whk_$1…")
-    .replace(/dpt_([\w-]{6})[\w-]+/g, "dpt_$1…")
-    .replace(LINK_TOKEN, "$1…")
-    .replace(/\?[^#]*/, redactRelPath);
+  return (
+    url
+      .replace(/(\/hooks\/)([^/?#]+)/gi, (_m, head: string, segment: string) =>
+        segment.length > HOOK_SHOWN ? `${head}${segment.slice(0, HOOK_SHOWN)}…` : `${head}${segment}`,
+      )
+      // 공개한 문서의 주소 — 아는 것만으로 열린다. 앞 6자만
+      .replace(/(\/p(?:\/|%2f))([^/?#]{6})[^/?#]+/gi, "$1$2…")
+      .replace(/whk_([\w-]{6})[\w-]+/g, "whk_$1…")
+      .replace(/dpt_([\w-]{6})[\w-]+/g, "dpt_$1…")
+      .replace(LINK_TOKEN, "$1…")
+      .replace(/\?[^#]*/, redactRelPath)
+  );
 }
 
 /**

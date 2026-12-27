@@ -110,6 +110,7 @@ const SINCE_PG: ReadonlySet<unknown> = new Set([
   pgSchema.sqliteImport,
   pgSchema.documents,
   pgSchema.documentVersions,
+  pgSchema.documentLinks,
 ]);
 
 /**

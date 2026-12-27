@@ -108,7 +108,7 @@ describe("스키마의 규칙", () => {
   afterAll(() => db.drop());
 
   it("조직의 테이블은 모두 org_id(NOT NULL, 기본값 없음)와 강제된 정책을 갖는다", async () => {
-    expect(tenantTables).toHaveLength(34);
+    expect(tenantTables).toHaveLength(35);
     const { rows } = await db.pg.pool.query(`
       SELECT c.relname AS name, c.relrowsecurity AND c.relforcerowsecurity AS forced,
         (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
@@ -145,6 +145,7 @@ describe("스키마의 규칙", () => {
     expect(other.map((r) => r.name).toSorted()).toEqual([
       "automations_token_hash",
       "bridge_tokens_hash",
+      "document_links_token_hash",
       "invites_token_hash",
       "personal_tokens_hash",
       "runner_tokens_hash",

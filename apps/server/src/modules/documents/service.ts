@@ -14,7 +14,7 @@ import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { type ChannelReader, readableChannelSql } from "../../auth/channel-access";
 import { type Db, type DbOrTx, one } from "../../db/client";
-import { asUuid, channels, conversations, documents, documentVersions } from "../../db/schema";
+import { asUuid, channels, conversations, documentLinks, documents, documentVersions } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { assertChannelWritable, loadReadableChannel } from "../channels/service";
 import { getConversation } from "../conversations/store";
@@ -22,6 +22,7 @@ import { assertDmWritable } from "../dms/service";
 import { CLEAN_VERSION, type CleanDocument } from "./clean";
 import type { Cleaner } from "./cleaner";
 import type { DocumentFiles } from "./files";
+import { linkOf, sharedAmong } from "./links";
 
 /**
  * 문서(문서 스펙). 읽기 권한은 그 대화의 것 그대로다 — 못 읽는 사람에게는 이름도 버전도 없는 문서와 같은 404 이고, 목록은 SQL 에서 거른다
@@ -159,6 +160,8 @@ export async function publishDocument(
             and(
               eq(documentVersions.documentId, id),
               sql`${documentVersions.version} <= ${version - DOCUMENT_LIMITS.versionsMax}`,
+              // 공개한 버전은 남긴다 — 지우면 보낸 링크가 말없이 끊긴다
+              sql`NOT EXISTS (SELECT 1 FROM ${documentLinks} WHERE ${documentLinks.documentId} = ${documentVersions.documentId} AND ${documentLinks.version} = ${documentVersions.version})`,
             ),
           )
           .returning({ source: documentVersions.sourceSha256, clean: documentVersions.cleanSha256 });
@@ -189,6 +192,7 @@ const summaryColumns = {
   createdAt: documents.createdAt,
   updatedAt: documents.updatedAt,
   archivedAt: channels.archivedAt,
+  channelKind: channels.kind,
 };
 
 /** 읽을 수 있는 문서만 — 이 조건을 빼고 문서를 읽는 자리를 만들지 않는다 */
@@ -205,7 +209,7 @@ const summaries = (db: DbOrTx, viewer: Pick<DocumentViewer, "userId">, ...where:
     .where(and(readableChannelSql(viewer.userId), ...where));
 type SummaryRow = Awaited<ReturnType<typeof summaries>>[number];
 
-const toSummary = (r: SummaryRow): DocumentSummary => ({
+const toSummary = (r: SummaryRow, shared: boolean): DocumentSummary => ({
   id: r.id,
   channelId: r.channelId,
   conversationId: r.conversationId,
@@ -216,6 +220,7 @@ const toSummary = (r: SummaryRow): DocumentSummary => ({
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
   channelArchived: r.archivedAt !== null,
+  shared,
 });
 
 const Cursor = z.object({ at: z.int(), id: z.uuid() });
@@ -232,6 +237,7 @@ export async function listDocuments(
   db: DbOrTx,
   viewer: DocumentViewer,
   q: DocumentListQuery,
+  now = new Date(),
 ): Promise<DocumentList> {
   if (q.channelId) await loadReadableChannel(db, q.channelId, viewer.workspaceId, viewer.userId);
   const needle = q.q?.normalize("NFC");
@@ -252,8 +258,13 @@ export async function listDocuments(
     .limit(q.limit + 1);
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
+  const shared = await sharedAmong(
+    db,
+    page.map((r) => r.id),
+    now,
+  );
   return {
-    data: page.map(toSummary),
+    data: page.map((r) => toSummary(r, shared.has(r.id))),
     ...(rows.length > q.limit && last
       ? {
           nextCursor: Buffer.from(JSON.stringify({ at: last.updatedAt.getTime(), id: last.id })).toString(
@@ -264,24 +275,32 @@ export async function listDocuments(
   };
 }
 
-const mayManage = (viewer: DocumentViewer, requestedBy: string | null): boolean =>
+/** 삭제와 공개 — 요청한 사람과 관리자 */
+export const mayManage = (viewer: DocumentViewer, requestedBy: string | null): boolean =>
   viewer.role !== "member" || requestedBy === viewer.userId;
 
-async function readableRow(db: DbOrTx, viewer: DocumentViewer, id: string): Promise<SummaryRow> {
+export async function readableRow(db: DbOrTx, viewer: DocumentViewer, id: string): Promise<SummaryRow> {
   const row = await one(summaries(db, viewer, eq(documents.id, id)));
   if (!row) throw notFound(); // 못 읽는 것과 없는 것은 같은 답이다
   return row;
 }
 
-export async function getDocument(db: DbOrTx, viewer: DocumentViewer, id: string): Promise<DocumentDetail> {
+export async function getDocument(
+  db: DbOrTx,
+  viewer: DocumentViewer,
+  id: string,
+  now = new Date(),
+): Promise<DocumentDetail> {
   const row = await readableRow(db, viewer, id);
   const versions = await db
     .select()
     .from(documentVersions)
     .where(eq(documentVersions.documentId, id))
     .orderBy(desc(documentVersions.version));
+  const sharing = await linkOf(db, viewer, row, now);
   return {
-    ...toSummary(row),
+    ...toSummary(row, sharing.link !== undefined),
+    ...sharing,
     canDelete: mayManage(viewer, row.requestedBy),
     versions: versions.map((v) => ({
       version: v.version,
