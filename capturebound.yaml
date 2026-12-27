@@ -1,0 +1,14 @@
+# 이 앱의 화면을 Capturebound 에 올릴 때의 이름이다. 찍는 것은 apps/server/scripts/captures.ts 다
+profiles:
+  - { key: desktop-1440, viewport: { width: 1440, height: 900 }, scale: 1 }
+  - { key: mobile-390, viewport: { width: 390, height: 844 }, scale: 2 }
+screens:
+  - { key: login, name: 로그인, route: /login }
+  - { key: chat, name: 대화, route: "/c/:channel/s/:session" }
+  - { key: files, name: 파일함, route: /files }
+  - { key: document/panel, name: 대화 옆의 문서, route: "/c/:channel/s/:session/d/:document" }
+  - { key: document/full, name: 문서 전체 화면, route: "/d/:document" }
+  - { key: document/share, name: 문서 공유, route: "/d/:document" }
+  - { key: public/document, name: 링크로 공개한 문서, route: "/p/:token" }
+  - { key: public/gone, name: 열 수 없는 링크, route: "/p/:token" }
+  - { key: settings/operations, name: 설정의 운영, route: /settings/operations }

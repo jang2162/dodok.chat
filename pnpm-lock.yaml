@@ -11,6 +11,12 @@ importers:
       '@intellectronica/ruler':
         specifier: 0.3.44
         version: 0.3.44
+      capturebound:
+        specifier: 0.3.1
+        version: 0.3.1
+      capturebound-mcp:
+        specifier: 0.3.1
+        version: 0.3.1
       guideline-manage:
         specifier: 0.30.0
         version: 0.30.0
@@ -159,6 +165,9 @@ importers:
       pino-pretty:
         specifier: 13.1.3
         version: 13.1.3
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
       socket.io-client:
         specifier: 4.8.3
         version: 4.8.3
@@ -4264,6 +4273,16 @@ packages:
   caniuse-lite@1.0.30001810:
     resolution: {integrity: sha512-TITQPUkaz+aVk5GL6NhOdwk1aEaNTSDPsGFWrTuhKGtjTF70jL/Oht2W4c6rXUe5fu7Ie19VIahAXHIIiWWNeg==}
 
+  capturebound-mcp@0.3.1:
+    resolution: {integrity: sha512-xEZD36puB5Zg/2O5DbdQee6NcB7c01WR6SDbHGL0l3L056e4QThJcbxCqd8ImO1IYwltuEST0vYDVebIvw+jEw==}
+    engines: {node: '>=22.16.0'}
+    hasBin: true
+
+  capturebound@0.3.1:
+    resolution: {integrity: sha512-iwME8+OxhSa1Cca80DSLutTq82Btnoajlynp2CwFHZc0QPIQnCGA5sn+2Q1iMm/9r0XkALw2vbmHjJhJ1iBhbg==}
+    engines: {node: '>=22.16.0'}
+    hasBin: true
+
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
@@ -4328,6 +4347,10 @@ packages:
 
   commander@15.0.0:
     resolution: {integrity: sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg==}
+    engines: {node: '>=22.12.0'}
+
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
     engines: {node: '>=22.12.0'}
 
   commander@2.20.3:
@@ -6456,6 +6479,11 @@ packages:
   pkce-challenge@5.0.1:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
+
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   pngjs@5.0.0:
     resolution: {integrity: sha512-40QW5YalBNfQo5yRYmiw7Yz6TKKVr3h6970B2YE+3fQpsWcrbj1PzJgxeJ19DRQjhMbKPIuMY8rFaXc8moolVw==}
@@ -11220,6 +11248,19 @@ snapshots:
 
   caniuse-lite@1.0.30001810: {}
 
+  capturebound-mcp@0.3.1:
+    dependencies:
+      '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@cfworker/json-schema'
+      - supports-color
+
+  capturebound@0.3.1:
+    dependencies:
+      commander: 15.1.0
+      zod: 4.6.7
+
   ccount@2.0.1: {}
 
   chai@6.2.2: {}
@@ -11271,6 +11312,8 @@ snapshots:
   comma-separated-tokens@2.0.3: {}
 
   commander@15.0.0: {}
+
+  commander@15.1.0: {}
 
   commander@2.20.3: {}
 
@@ -13854,6 +13897,8 @@ snapshots:
       thread-stream: 4.2.0
 
   pkce-challenge@5.0.1: {}
+
+  playwright-core@1.66.1: {}
 
   pngjs@5.0.0: {}
 

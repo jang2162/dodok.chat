@@ -30,6 +30,9 @@ dist/
 # Claude Code 로컬 권한 설정 (세션마다 생성)
 .claude/settings.local.json
 
+# 화면 캡처(docs/guides/captures.md)와 받은 피드백
+/temp/
+
 # Playwright MCP 페이지 스냅샷과 스크린샷
 /.playwright-mcp/
 

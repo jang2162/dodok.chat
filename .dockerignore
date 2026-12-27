@@ -22,3 +22,4 @@ compose.override.yaml
 **/.DS_Store
 **/*.tgz
 .playwright-mcp
+temp

@@ -12,10 +12,13 @@
     "wire-cli": "tsx scripts/wire-cli.ts",
     "compat-loop": "node scripts/compat-loop.mts",
     "icons": "tsx scripts/build-icons.ts",
+    "captures": "pnpm -F @dodok/web build && pnpm -F @dodok/server exec tsx scripts/captures.ts",
     "prepare": "guideline apply"
   },
   "devDependencies": {
     "@intellectronica/ruler": "0.3.44",
+    "capturebound": "0.3.1",
+    "capturebound-mcp": "0.3.1",
     "guideline-manage": "0.30.0",
     "mintage-stamp": "0.2.2",
     "oxfmt": "0.68.0",

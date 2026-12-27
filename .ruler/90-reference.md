@@ -16,3 +16,4 @@
 | 에이전트가 채널에서 받는 헤더·도구·components 를 바꾸거나 설명할 때 | `docs/guides/agent-guide.md` |
 | 웹 화면의 사용 흐름을 바꾸거나 설명할 때 | `docs/guides/web-behavior.md` |
 | 로고나 아이콘을 고치거나 다시 만들 때 | `docs/guides/icons.md` |
+| 화면을 찍어 Capturebound 에 올리거나, 찍을 화면을 더하거나, 화면 피드백을 처리할 때 | `docs/guides/captures.md` |
