@@ -69,7 +69,8 @@ const TITLE: Record<OpsEventKind, (e: OpsEvent, nameOf: ChannelNameOf | undefine
   },
   control_change: (e) => {
     const tool = str(e.detail.tool);
-    // 문서의 공개도 이 종류로 온다(서버 documents/links.ts) — 사람이 화면에서 한 일이다
+    // 문서의 저장(바깥 MCP)과 공개도 이 종류로 온다 — 설정을 바꾼 것이 아니다. 새 종류를 만들지 않는 까닭은 서버 documents/links.ts
+    if (tool === "publish_document") return "문서 저장";
     if (tool === "unshare_document") return "문서 공개 중지";
     if (tool === "share_document")
       return typeof e.detail.days === "number"
