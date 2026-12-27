@@ -603,6 +603,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void invalidateDms(qc);
       // 파일함은 channel.activity 로만 낡는다 — 끊긴 사이 올라온 첨부를 메운다(채널 탭 키·전체 화면 키 모두)
       void qc.invalidateQueries({ queryKey: ["files"] });
+      // 문서도 document.changed 로만 온다
+      void qc.invalidateQueries({ queryKey: ["documents"] });
       // 개인 섹션은 me.sidebar 로만 고친다 — 끊긴 사이 다른 탭의 저장을 메운다
       void qc.invalidateQueries({ queryKey: sidebarKey });
       // 세션 고정·그룹도 같다 — 배치와 함께 받은 세션의 제목·닫힘까지 메운다

@@ -54,7 +54,7 @@ export function publicPrintPage(d: Shared, doc: CleanDocument): string {
   const css = `@layer dodok{${SCOPED.html},${SCOPED.body}{display:block}${base}}`;
   const own = doc.css === "" ? "" : `<style>${scopeCss(doc.css)}</style>`;
   const frame =
-    "html,body{margin:0;background:#fff;color:#222}#notice{font:12px/1.5 system-ui,sans-serif;padding:8px 16px;border-bottom:1px solid #999}#notice b,#notice span{display:block}#document{position:relative;isolation:isolate;contain:layout paint;overflow:clip}@page{margin:16mm}@media print{#notice{padding:0 0 8px;margin:0 0 16px}}";
+    "html,body{margin:0;background:#fff;color:#222}#notice{font:12px/1.5 system-ui,sans-serif;padding:8px 16px;border-bottom:1px solid #999}#notice b,#notice span{display:block}@media screen and (prefers-color-scheme:dark){html,body{background:#1b1917;color:#ecebea}#notice{border-color:#43413e}}#document{position:relative;isolation:isolate;contain:layout paint;overflow:clip}@page{margin:16mm}@media print{#notice{padding:0 0 8px;margin:0 0 16px}}";
   return `<!doctype html><html lang="${escapeHtml(doc.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapeHtml(d.title)}</title><style>${frame}</style></head><body><div id="notice"><b><bdi>${escapeHtml(d.title)}</bdi></b><span>${untilOf(d)}까지 공개. ${NOTICE}</span></div><div id="document"><div><template shadowrootmode="closed"><style>${css}</style>${own}<${SCOPED.html}><${SCOPED.body}${doc.bodyAttrs}>${doc.body}</${SCOPED.body}></${SCOPED.html}></template></div></div></body></html>`;
 }
 export const PUBLIC_PRINT_HEADERS: Readonly<Record<string, string>> = {
