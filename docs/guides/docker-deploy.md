@@ -1212,7 +1212,7 @@ docker compose -p <Stack 이름> -f … --env-file .env up -d
 | 항목 | 값 |
 | --- | --- |
 | Name | `dodok` — compose 프로젝트 이름이 된다(Project Name 은 비운다) |
-| Source | Git Repo — Git Provider `gitlab.develma.com`·Repo `app/dodok.chat`·Branch `main`. ⚠ Git Provider 의 기본값은 `github.com` 이라 바꾸지 않으면 clone 이 실패한다(`stack.rs` 의 `default_git_provider`). 비공개 저장소면 Komodo 에 등록한 Git Account |
+| Source | Git Repo — Git Provider 와 Repo 는 자기가 받는 원격의 것(이 저장소면 `github.com`·`jang2162/dodok.chat`)·Branch `main`. ⚠ Git Provider 의 기본값은 `github.com` 이라 다른 곳의 사본을 쓰면서 바꾸지 않으면 clone 이 실패한다(`stack.rs` 의 `default_git_provider`). 비공개 저장소면 Komodo 에 등록한 Git Account |
 | Run Directory | 비운다(저장소 루트). Komodo 가 여기 `.env` 를 쓴다 |
 | File Paths | 호스트에 깐 프록시(포트 그대로): `compose.yaml` 하나. 컨테이너 프록시(또는 포트·네트워크를 바꾸는 서버): `compose.yaml` **다음에** `compose.override.yaml` — 순서가 바뀌면 기본 파일이 덮어쓰기를 덮어 호스트 포트가 다시 열린다 |
 | Env File Path | 기본 `.env` 그대로 |
