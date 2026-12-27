@@ -578,7 +578,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(upload.statusCode, upload.body).toBe(409);
     expect(upload.json()).toMatchObject({
       code: "DM_READ_ONLY",
-      message: "상대가 비활성화되어 읽기만 할 수 있습니다",
+      message: "상대가 비활성화되어 읽기 전용입니다",
       details: { reason: "peer_deactivated" },
     });
     const read = await rest(mia, "GET", `/api/v1/conversations/${conversationId}/messages`);

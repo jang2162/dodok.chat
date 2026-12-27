@@ -462,5 +462,5 @@ export function cleanDocument(source: string, format: DocumentFormat): CleanResu
     if (again.body === body && again.css === "") return { ...first, clean: { ...first.clean, body } };
     body = again.body;
   }
-  throw new CleanError("문서의 구조를 정리하지 못했습니다. HTML을 단순하게 고치세요");
+  throw new CleanError("문서의 구조를 정리하지 못했습니다. HTML을 단순하게 수정하세요");
 }

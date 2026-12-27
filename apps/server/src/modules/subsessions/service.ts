@@ -81,7 +81,7 @@ export type SubsessionService = {
     targets: SubsessionTarget[];
   }): Promise<OpenSubsessionsResult>;
   /**
-   * close_subsession — 결과를 저장하고 닫기를 예약한다. 부른 런이 끝나면 닫힌다(onRunState) — 그때 열린 자손도 결과 「(부모 세션이 닫힘)」로
+   * close_subsession — 결과를 저장하고 닫기를 예약한다. 부른 런이 끝나면 닫힌다(onRunState) — 그때 열린 자손도 결과 「(본 세션이 닫힘)」로
    * 함께 닫는다. openDescendants 는 예약 때 열려 있던 자손 수(에이전트에게 알리는 값)
    */
   reserveCloseByRun(input: { run: Run; result: string }): Promise<{
@@ -89,7 +89,7 @@ export type SubsessionService = {
     conversationId: string;
     openDescendants: number;
   }>;
-  /** 사람의 「닫기」 — 결과가 없으면 「(결과 없음 — 사람이 닫음)」. 권한은 부르는 쪽(라우트) */
+  /** 사람의 「닫기」 — 결과가 없으면 「(결과 없이 사람이 닫음)」. 권한은 부르는 쪽(라우트) */
   closeByPerson(input: {
     userId: string;
     conversationId: string;
@@ -198,7 +198,7 @@ export function createSubsessionService(deps: {
     if (ok.length === 0)
       throw apiError(
         "VALIDATION",
-        `열 수 있는 대상이 없습니다 — ${blocked.map((b) => `${b.handle}(${b.reason})`).join(", ")}`,
+        `열 수 있는 대상이 없습니다: ${blocked.map((b) => `${b.handle}(${b.reason})`).join(", ")}`,
       );
 
     // 제목이 없으면 「@핸들 · 브리프 앞 40자」
@@ -429,7 +429,7 @@ export function createSubsessionService(deps: {
         conversationId: anchor.conversationId,
         ...(anchor.threadRootId === undefined ? {} : { threadRootId: anchor.threadRootId }),
         kind: "info",
-        bodyMd: `서브세션 「${c.title}」 결과\n\n${c.subsession.resultText ?? ""}`.trimEnd(),
+        bodyMd: `서브세션 ‘${c.title}’ 결과\n\n${c.subsession.resultText ?? ""}`.trimEnd(),
         systemMeta: { kind: "info" },
       });
     }
@@ -485,7 +485,7 @@ export function createSubsessionService(deps: {
           throw apiError("VALIDATION", `서브세션은 ${SUBSESSION_MAX_DEPTH}단까지만 열 수 있습니다`);
         const requestedBy = await getRunRequestedBy(db, run.id);
         if (requestedBy === null)
-          throw apiError("FORBIDDEN", "사람이 시킨 런에서만 서브세션을 열 수 있습니다");
+          throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 서브세션을 열 수 있습니다");
         await assertConversationWritable(db, parent.id);
         // 닫는 중인 서브세션 안에서 열면 예약한 런이 끝날 때 곧바로 연쇄로 닫힌다 — 열지 않는다
         if ((await closePendingRunOf(db, parent.id)) !== undefined)
@@ -494,7 +494,7 @@ export function createSubsessionService(deps: {
         // 서브세션 열기도 릴레이 한 턴이다 — 멘션 릴레이(router/decide.ts)와 같은 한도로, 「열기 → 닫기 → 깨우기 → 다시 열기」 고리를 막는다.
         // 서브세션 안 브리프 런은 깊이 0 부터 다시 센다(open)
         if (run.relayDepth >= channel.relayPolicy.maxRelayTurns)
-          throw apiError("CONFLICT", "릴레이 턴 한도 — 이 런에서는 서브세션을 더 열 수 없습니다");
+          throw apiError("CONFLICT", "릴레이 턴 한도에 도달해 이 실행에서는 서브세션을 더 열 수 없습니다");
         return open({
           parent,
           opener: { kind: "agent", run, requestedBy },

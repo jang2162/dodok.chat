@@ -41,7 +41,7 @@ function withoutSelfLabel(bodyMd: string, handle: string | undefined): string {
 
 /**
  * 서브세션 「닫기」(서브세션 스펙 「닫기와 결과」) — 결과 본문을 받아 `POST …/close-subsession`. 칸은 서브세션의 마지막 에이전트 글로
- * 미리 채우고, 비워 닫으면 서버가 「(결과 없음 — 사람이 닫음)」로 남긴다. 열린 자손이 있어 409 면 같은 대화상자에서 「열린 서브세션 n개도
+ * 미리 채우고, 비워 닫으면 서버가 「(결과 없이 사람이 닫음)」로 남긴다. 열린 자손이 있어 409 면 같은 대화상자에서 「열린 서브세션 n개도
  * 함께 닫습니다」를 보이고, 「함께 닫기」가 같은 결과로 `cascade: true` 를 다시 보낸다. 머리의 「세션 닫기」·서브세션 머리의 「닫기」가 함께 쓴다
  */
 export function CloseSubsessionDialog({

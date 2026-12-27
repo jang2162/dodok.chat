@@ -163,14 +163,14 @@ export function createControlService(deps: ControlDeps): ControlService {
   /** 시킨 사람이 없으면(자동화 글로 시작한 사슬) 읽기만 — member 만큼 읽는다 */
   async function roleFor(p: Principal, write: boolean): Promise<TeamRole | undefined> {
     if (p.userId === null) {
-      if (write) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
+      if (write) throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
       return "member";
     }
     return roleOf(db, workspaceId, p.userId);
   }
 
   /**
-   * 같은 REST 정책 함수로 판정하고, 거절이면 「이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)」로 다시 쓴다. 최소 역할은
+   * 같은 REST 정책 함수로 판정하고, 거절이면 「이 일은 admin 이상만 할 수 있습니다(요청한 사람: @mia, member)」로 다시 쓴다. 최소 역할은
    * 정책 함수에 역할을 하나씩 넣어 본다 — 도구마다 역할 표를 따로 두지 않는다(계획 판정 PC1)
    */
   async function authorize(
@@ -187,7 +187,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       const need = min === undefined ? "이 일은 할 수 없습니다" : `이 일은 ${min} 이상만 할 수 있습니다`;
       const who = p.userId === null ? undefined : `@${(await userHandle(db, p.userId)) ?? "알 수 없음"}`;
       const current = role ?? "멤버 아님";
-      const why = p.via === "agent" ? `(시킨 사람: ${who}, ${current})` : `(지금 역할: ${current})`;
+      const why = p.via === "agent" ? `(요청한 사람: ${who}, ${current})` : `(현재 역할: ${current})`;
       throw apiError("FORBIDDEN", `${need}${why}`);
     }
   }
@@ -217,7 +217,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         await confirm(p, tool.name, handler, input);
         // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
         if (findRunnerControlTool(tool.name) && !(await hasRunnerControl(ctx, p)))
-          throw apiError("FORBIDDEN", "이 봇의 「이 러너 설정 제어」가 꺼졌습니다");
+          throw apiError("FORBIDDEN", "이 봇의 ‘이 러너 설정 제어’가 꺼졌습니다");
         await authorize(handler, p, await roleFor(p, write), raw);
         await handler.check?.(ctx, input);
       }
@@ -229,7 +229,7 @@ export function createControlService(deps: ControlDeps): ControlService {
 
   async function confirm(p: Principal, toolName: string, handler: AnyHandler, input: unknown) {
     if (p.userId === null || p.runId === undefined || p.agentId === undefined)
-      throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
+      throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
     const { userId: requestedBy, runId, agentId } = p;
     const wording = await handler.wording?.(ctx, input);
     const summary = await handler.summary?.(ctx, input);
@@ -254,7 +254,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       case "expired":
         throw apiError("EXPIRED", "확인 카드가 만료되었습니다");
       default:
-        throw apiError("EXPIRED", "런이 끝나 확인 카드가 닫혔습니다");
+        throw apiError("EXPIRED", "실행이 끝나 확인 카드가 닫혔습니다");
     }
   }
 

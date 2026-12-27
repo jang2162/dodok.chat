@@ -256,9 +256,9 @@ export async function renameConversation(
 }
 
 /** 서브세션을 사람이 닫을 때 결과가 없으면 */
-export const NO_RESULT_TEXT = "(결과 없음 — 사람이 닫음)";
+export const NO_RESULT_TEXT = "(결과 없이 사람이 닫음)";
 /** 부모 세션을 닫아 함께 닫힌 서브세션의 결과 */
-export const PARENT_CLOSED_RESULT = "(부모 세션이 닫힘)";
+export const PARENT_CLOSED_RESULT = "(본 세션이 닫힘)";
 
 /** 닫기가 서브세션 서비스로 되돌려 부르는 면(subsessions/service.ts) — 없으면 위임을 건드리지 않는다 */
 export type SubsessionCloseHooks = {
@@ -281,8 +281,8 @@ export type CloseDeps = {
  * 「@<핸들> 이/가 이 세션을 닫았습니다」(다시 열면 「… 다시 열었습니다」)를 남기고 conversation.updated 를 한 번 낸다. 이미 그 상태면
  * 이벤트 없이 그대로. 보관한 채널이면 CHANNEL_ARCHIVED.
  * 서브세션(서브세션 스펙 「닫기와 결과」·「부모 세션이 닫히거나」): 열린 자손이 있으면 cascade 없이는 CONFLICT(details.openSubsessions =
- * 열린 수). cascade 면 닫히는 대화들이 연 열린 위임을 깨우지 않고 닫은 뒤 자손을 깊은 것부터 결과 「(부모 세션이 닫힘)」로 닫는다.
- * 서브세션 자신을 닫으면 결과(resultText, 없으면 닫기 예약 때 결과, 그것도 아니면 「(결과 없음 — 사람이 닫음)」)를 남기고
+ * 열린 수). cascade 면 닫히는 대화들이 연 열린 위임을 깨우지 않고 닫은 뒤 자손을 깊은 것부터 결과 「(본 세션이 닫힘)」로 닫는다.
+ * 서브세션 자신을 닫으면 결과(resultText, 없으면 닫기 예약 때 결과, 그것도 아니면 「(결과 없이 사람이 닫음)」)를 남기고
  * subsessions.afterClosed. 다시 열기는 자식을 건드리지 않는다
  */
 export async function setConversationClosed(
@@ -368,7 +368,7 @@ async function hasClosedAncestor(db: DbOrTx, c: Conversation): Promise<boolean> 
 
 /**
  * 연쇄 닫기(서브세션 스펙 「부모 세션이 닫히거나」) — 닫히는 대화(conversationId)와 열린 자손들이 연 열린 위임을 깨우지 않고 닫은 뒤, 자손을
- * 깊은 것부터 결과 「(부모 세션이 닫힘)」로 닫고 그 런을 멈춘다. 자손에는 afterClosed 를 부르지 않는다. 사람의 닫기(setConversationClosed)와
+ * 깊은 것부터 결과 「(본 세션이 닫힘)」로 닫고 그 런을 멈춘다. 자손에는 afterClosed 를 부르지 않는다. 사람의 닫기(setConversationClosed)와
  * 에이전트의 닫기 확정(subsessions/service.ts finalizeReserved — 런 종료는 거절할 수 없어 확정 쪽에서 연쇄한다)이 함께 쓴다
  */
 export async function closeOpenDescendants(

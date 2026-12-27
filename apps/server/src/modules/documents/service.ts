@@ -95,7 +95,7 @@ export async function publishDocument(
       throw apiError(
         "CONFLICT",
         baseVersion === undefined
-          ? `고칠 버전(baseVersion)이 필요합니다. 최신 버전은 ${doc.version}입니다`
+          ? `수정할 버전(baseVersion)이 필요합니다. 최신 버전은 ${doc.version}입니다`
           : `다른 곳에서 새 버전을 올렸습니다. 최신 버전은 ${doc.version}입니다. 그 내용을 합쳐 다시 올리세요`,
         { version: doc.version },
       );

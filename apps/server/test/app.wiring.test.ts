@@ -693,7 +693,7 @@ describe("watchGatewayReconnecting", () => {
       adapter.setGatewayState({ gateway, bridge });
       adapter.emitStatus();
     };
-    const notice = { level: "warn", message: "OpenClaw Gateway 「집」에 연결하지 못하고 있습니다" };
+    const notice = { level: "warn", message: "OpenClaw Gateway ‘집’에 연결하지 못하고 있습니다" };
 
     adapter.setGatewayState({ gateway: "down", bridge: "down" });
     const watch = watchGatewayReconnecting(adapter, bus, logger);

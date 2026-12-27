@@ -39,7 +39,7 @@ export function watchGatewayReconnecting(
         logger.warn({ delayMs, gatewayId: entry.id }, "gateway still reconnecting");
         void bus.emit("system.notice", {
           level: "warn",
-          message: `OpenClaw Gateway 「${w.name}」에 연결하지 못하고 있습니다`,
+          message: `OpenClaw Gateway ‘${w.name}’에 연결하지 못하고 있습니다`,
         });
       }, delayMs);
       w.timer.unref();

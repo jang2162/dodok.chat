@@ -191,7 +191,7 @@ describe("서브세션 닫기", () => {
     expect(within(dialog).getByRole("textbox", { name: "결과" })).toHaveValue("에러 **3건**, 모두 타임아웃");
   });
 
-  it("비우면 result 없이 보낸다(서버가 「(결과 없음 — 사람이 닫음)」)", async () => {
+  it("비우면 result 없이 보낸다(서버가 「(결과 없이 사람이 닫음)」)", async () => {
     const server = stubFetch(({ url, method }) =>
       method === "POST" && url.endsWith("/close-subsession")
         ? json(200, { conversation: subsession({ closedAt: "2027-01-15T08:00:00.000Z" }) })

@@ -183,7 +183,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.emitStatus();
     await db.idle();
     await vi.advanceTimersByTimeAsync(30 * SEC);
-    expect(notices.map((n) => n.message)).toEqual(["OpenClaw Gateway 「사무실」에 연결하지 못하고 있습니다"]);
+    expect(notices.map((n) => n.message)).toEqual(["OpenClaw Gateway ‘사무실’에 연결하지 못하고 있습니다"]);
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ gatewayId: G1.id }),
       expect.any(String),

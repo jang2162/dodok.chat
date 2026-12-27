@@ -26,7 +26,7 @@ function startWorker(source: string, format: DocumentFormat): Worker {
   return new Worker(new URL("./worker.ts", import.meta.url), { ...options, execArgv: ["--import", tsx] });
 }
 
-const SLOW = "문서를 정리하는 데 너무 오래 걸립니다. 문서를 나누거나 단순하게 고치세요";
+const SLOW = "문서를 정리하는 데 너무 오래 걸립니다. 문서를 나누거나 단순하게 수정하세요";
 
 export function createCleaner(
   opts: { timeoutMs?: number; start?: (source: string, format: DocumentFormat) => Worker } = {},

@@ -185,7 +185,7 @@ describe("서브세션 REST", () => {
     };
     expect(child.conversation.subsession).toMatchObject({
       state: "closed",
-      resultText: "(부모 세션이 닫힘)",
+      resultText: "(본 세션이 닫힘)",
     });
   });
 

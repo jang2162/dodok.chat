@@ -446,8 +446,8 @@ export type WorktreeRunnerApi = {
 export const WORKTREE_RUNNER_OUTDATED = "러너를 업데이트하세요(워크트리는 0.7.0 부터)";
 export const WORKTREE_RUNNER_OFFLINE = "러너가 연결되어 있어야 합니다";
 export const WORKTREE_CLEANUP_OFFLINE = "러너가 연결되어 있어야 정리할 수 있습니다";
-export const WORKTREE_CLEANUP_DIRTY = "정리하지 못했습니다 — 커밋하지 않은 변경이 있습니다";
-export const WORKTREE_CLEANUP_UNMERGED = "정리하지 못했습니다 — 브랜치에 없는 커밋이 있습니다";
+export const WORKTREE_CLEANUP_DIRTY = "정리하지 못했습니다. 커밋하지 않은 변경이 있습니다.";
+export const WORKTREE_CLEANUP_UNMERGED = "정리하지 못했습니다. 브랜치에 없는 커밋이 있습니다.";
 export const WORKTREE_CLEANUP_REVOKED = "러너가 폐기되어 폴더를 정리할 수 없습니다";
 export const WORKTREE_CLEANUP_FAILED = "정리하지 못했습니다";
 
@@ -628,7 +628,7 @@ async function removeAndArchive(
     const code = (err as { body?: { code?: string } }).body?.code;
     if (code === "ADAPTER_UNAVAILABLE") return await fail("runner_offline", WORKTREE_CLEANUP_OFFLINE);
     if (code === "TIMEOUT")
-      return await fail("git_failed", `${WORKTREE_CLEANUP_FAILED} — 러너가 제때 답하지 않았습니다`);
+      return await fail("git_failed", `${WORKTREE_CLEANUP_FAILED}. 러너가 제때 응답하지 않았습니다.`);
     throw err;
   }
   if (!result.ok)

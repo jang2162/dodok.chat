@@ -750,10 +750,10 @@ describe("읽기 전용·승인(Review Focus 4)", () => {
     });
     renderRoute(`/c/${ONE}/s/${ONE_CONV}`);
     expect(await screen.findByTestId("dm-read-only")).toHaveTextContent(
-      "상대가 비활성화되어 읽기만 할 수 있습니다",
+      "상대가 비활성화되어 읽기 전용입니다",
     );
     expect(screen.queryByRole("textbox", { name: "메시지 입력" })).toBeNull();
-    expect(DM_READ_ONLY_TEXT.peer_deactivated).toBe("상대가 비활성화되어 읽기만 할 수 있습니다");
+    expect(DM_READ_ONLY_TEXT.peer_deactivated).toBe("상대가 비활성화되어 읽기 전용입니다");
   });
 
   it("peer_deactivated 면 반응을 달 수 없다", () => {

@@ -353,7 +353,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       ok: false,
       error: {
         code: "DM_READ_ONLY",
-        message: "꺼진 에이전트라 읽기만 할 수 있습니다",
+        message: "꺼진 에이전트라 읽기 전용입니다",
         details: { reason: "agent_disabled" },
       },
     });

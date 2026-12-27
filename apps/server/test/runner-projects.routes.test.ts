@@ -1416,7 +1416,7 @@ describe("러너 워크트리 REST — POST /runner-projects/:id/worktrees·보�
     const { project } = await makeWorktree(parent.id, { label: "a", branch: "dodok/dirty-a" });
     const res = await call("POST", `/runner-projects/${project!.id}/archive`);
     expect(res.statusCode).toBe(409);
-    expect(details(res).message).toBe("정리하지 못했습니다 — 커밋하지 않은 변경이 있습니다");
+    expect(details(res).message).toBe("정리하지 못했습니다. 커밋하지 않은 변경이 있습니다.");
     expect(details(res).details).toMatchObject({ reason: "dirty" });
     const row = (await projectsOf(runnerId)).find((p) => p.id === project!.id);
     expect(row).toMatchObject({ archivedAt: null, cleanupIssue: "dirty" });

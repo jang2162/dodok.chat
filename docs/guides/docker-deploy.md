@@ -1102,7 +1102,7 @@ docker compose ps     # app (healthy)
 | 업데이트 뒤 `app` unhealthy | 마이그레이션·부팅 실패 — `logs app` | 위 「되돌리기」 |
 | 웹 배너 「실시간 연결이 거부되었습니다 — …」 | 브라우저 주소와 `PUBLIC_URL` 이 다르다(스킴·포트·끝 슬래시까지) — 또는 프록시가 WebSocket 업그레이드를 넘기지 않는다 | `PUBLIC_URL=https://<도메인>`, 「프록시가 갖출 것」의 WebSocket |
 | 채널 작성기 자리에 「보관된 채널입니다.」, 사이드바에 그 채널이 없음, 에이전트의 message 툴이 `CHANNEL_ARCHIVED` 로 실패 | admin 이상이 그 채널을 보관했다 — 기록은 남고 누구나 읽지만 보내기·카드·반응·채널 설정·첨부는 409 `CHANNEL_ARCHIVED`, 그 채널에는 런·푸시가 없다(보관할 때 돌던 실행은 「중지」와 같이 멈춘다) | admin 이상이 채널 작성기 자리나 「설정」 → 「채널」 탭에서 「보관 해제」 — 멤버·에이전트 대화가 그대로라 같은 대화로 이어진다. 지우는 길은 없다 |
-| Gateway 상세 「재연결 중」·「연결 안 됨」, 로그에 그 `gatewayId` 의 재시도, 1분 뒤 「OpenClaw Gateway 「<이름>」에 연결하지 못하고 있습니다」 알림 | 그 Gateway 의 주소·토큰, 방화벽 — 서버는 멈추지 않고 그 Gateway 만 재시도한다(다른 Gateway 는 그대로) | 상세 「수정」(「Gateway 수정·끄기·삭제」), 체크리스트 3 |
+| Gateway 상세 「재연결 중」·「연결 안 됨」, 로그에 그 `gatewayId` 의 재시도, 1분 뒤 「OpenClaw Gateway ‘<이름>’에 연결하지 못하고 있습니다」 알림 | 그 Gateway 의 주소·토큰, 방화벽 — 서버는 멈추지 않고 그 Gateway 만 재시도한다(다른 Gateway 는 그대로) | 상세 「수정」(「Gateway 수정·끄기·삭제」), 체크리스트 3 |
 | 에이전트 가져오기가 「Gateway에 연결되지 않았습니다」 | 고른 Gateway 가 끊겼거나 꺼졌다 | 「설정 → 연결」의 그 Gateway 상세 |
 | 에이전트 상세 「Gateway가 삭제되었습니다. 다른 Gateway로 이동하세요.」, 멘션하면 `ADAPTER_UNAVAILABLE` 카드 | 그 에이전트의 Gateway 를 지웠다 | 「다른 Gateway로 이동」 뒤 카드의 「다시 실행」(「Gateway 수정·끄기·삭제」) |
 | `bridge plugin hello` 가 안 나옴 | 플러그인 `bridgeUrl`·`token`, [B] → [A] 443, 프록시의 WebSocket. `bridge connection rejected` 의 `token mismatch` 면 토큰이 활성 토큰과 맞지 않는다 | 체크리스트 5 |

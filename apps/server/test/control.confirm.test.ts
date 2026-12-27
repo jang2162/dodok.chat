@@ -248,7 +248,7 @@ describe("확인 카드", () => {
     expect(await decide(boss.token, card.id, "allow-once")).toMatchObject({ ok: true });
     expect(errorOf(await call.result)).toEqual({
       code: "FORBIDDEN",
-      message: `이 일은 admin 이상만 할 수 있습니다(시킨 사람: @${await userHandle(app.db, boss.id)}, member)`,
+      message: `이 일은 admin 이상만 할 수 있습니다(요청한 사람: @${await userHandle(app.db, boss.id)}, member)`,
     });
     expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();
     const system = await app.db
@@ -268,7 +268,7 @@ describe("확인 카드", () => {
     expect((await getRun(app.db, run.id))?.status).toBe("aborted");
     expect(errorOf(await call.result)).toEqual({
       code: "EXPIRED",
-      message: "런이 끝나 확인 카드가 닫혔습니다",
+      message: "실행이 끝나 확인 카드가 닫혔습니다",
     });
     expect(await one(app.db.select().from(approvals).where(eq(approvals.id, card.id)))).toMatchObject({
       status: "cancelled",

@@ -307,7 +307,7 @@ describe("제어 서비스", () => {
     it("admin 읽기(ops_status·discover_agents)는 member 에게 FORBIDDEN — access 는 read 여도 역할은 정책 함수가 정한다(PC5)", async () => {
       expect(errorOf(await call(pat(mia.id), "ops_status"))).toEqual({
         code: "FORBIDDEN",
-        message: "이 일은 admin 이상만 할 수 있습니다(지금 역할: member)",
+        message: "이 일은 admin 이상만 할 수 있습니다(현재 역할: member)",
       });
       expect(errorOf(await call(pat(mia.id), "discover_agents", { gatewayId: FAKE_GATEWAY_ID })).code).toBe(
         "FORBIDDEN",
@@ -609,7 +609,7 @@ describe("제어 서비스", () => {
         errorOf(await call(pat(mia.id), "set_channel_prompt", { channelId: channel.id, prompt: "x" })),
       ).toEqual({
         code: "FORBIDDEN",
-        message: "이 일은 admin 이상만 할 수 있습니다(지금 역할: member)",
+        message: "이 일은 admin 이상만 할 수 있습니다(현재 역할: member)",
       });
       expectOk(await call(pat(mia.id), "update_channel", { channelId: channel.id, name: "mia-renamed" }));
       expect((await getChannel(app.db, channel.id))?.name).toBe("mia-renamed");
@@ -698,11 +698,11 @@ describe("제어 서비스", () => {
   });
 
   describe("그 런을 시킨 사람", () => {
-    it("시킨 사람 없음(자동화 사슬) — 쓰기 FORBIDDEN 「사람이 시킨 런에서만…」, 읽기는 된다", async () => {
+    it("시킨 사람 없음(자동화 사슬) — 쓰기 FORBIDDEN 「사람이 요청한 실행에서만…」, 읽기는 된다", async () => {
       const { channel, principal } = await openRun(app, null);
       expect(errorOf(await call(principal, "update_channel", { channelId: channel.id, name: "x" }))).toEqual({
         code: "FORBIDDEN",
-        message: "사람이 시킨 런에서만 바꿀 수 있습니다",
+        message: "사람이 요청한 실행에서만 변경할 수 있습니다",
       });
       expectOk(await call(principal, "get_channel", { channelId: channel.id }));
       expect((await controlRows()).filter((r) => r.runId === principal.runId)).toHaveLength(0);
@@ -713,7 +713,7 @@ describe("제어 서비스", () => {
       const result = await call(principal, "set_channel_prompt", { channelId: channel.id, prompt: "몰래" });
       expect(errorOf(result)).toEqual({
         code: "FORBIDDEN",
-        message: "이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)",
+        message: "이 일은 admin 이상만 할 수 있습니다(요청한 사람: @mia, member)",
       });
       expect((await controlRows()).filter((r) => r.runId === principal.runId)).toHaveLength(0);
       expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();

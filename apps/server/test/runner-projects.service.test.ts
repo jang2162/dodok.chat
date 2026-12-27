@@ -591,7 +591,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     );
     expect(error.status).toBe(409);
     expect(error.body).toMatchObject({
-      message: "정리하지 못했습니다 — 브랜치에 없는 커밋이 있습니다",
+      message: "정리하지 못했습니다. 브랜치에 없는 커밋이 있습니다.",
       details: { reason: "unmerged_detached" },
     });
     const row = await getProject(db, ws, wt.id);

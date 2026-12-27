@@ -517,7 +517,8 @@ export const HANDLERS: Handlers = {
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
     run: async (ctx, input, principal) => {
-      if (principal.userId === null) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
+      if (principal.userId === null)
+        throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
       return {
         channel: await createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId),
       };
@@ -1037,7 +1038,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     summary: async (_ctx, input) => (input.label === undefined ? undefined : `이름: ${clip(input.label)}`),
     run: async (ctx, input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
-      if (p.userId === null) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
+      if (p.userId === null) throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
       return { project: await addRunnerProject(ops, tokenId, input, p.userId) };
     },
   },
@@ -1099,7 +1100,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       input.branch === undefined ? undefined : `브랜치: ${clip(input.branch)}`,
     run: async (ctx, input, p) => {
       const parent = await projectOfRunner(ctx, input.projectId, p);
-      if (p.userId === null) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
+      if (p.userId === null) throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
       const { projectId: _, ...body } = input;
       return { project: await addRunnerWorktree(runnerOf(ctx, p).ops, parent, body, p.userId) };
     },

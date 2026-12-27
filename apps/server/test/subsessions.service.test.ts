@@ -390,7 +390,7 @@ describe("openByAgent", () => {
     expect(err).toBeInstanceOf(HttpError);
     expect((err as HttpError).body).toMatchObject({
       code: "CONFLICT",
-      message: "릴레이 턴 한도 — 이 런에서는 서브세션을 더 열 수 없습니다",
+      message: "릴레이 턴 한도에 도달해 이 실행에서는 서브세션을 더 열 수 없습니다",
     });
     expect(await t.runsOf(t.fin)).toHaveLength(0);
 
@@ -1014,7 +1014,7 @@ describe("closing", () => {
     await t.settle();
     expect((await t.runsOf(t.dev, t.main)).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
     expect(await t.systemTexts(t.main)).toContain(
-      `서브세션 「${(await t.conv(sub)).title}」 결과\n\n고친 결과`,
+      `서브세션 ‘${(await t.conv(sub)).title}’ 결과\n\n고친 결과`,
     );
   });
 
@@ -1027,7 +1027,7 @@ describe("closing", () => {
     });
     const sub = opened.subsessions[0]?.conversationId as string;
     const closed = await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub });
-    expect(closed.subsession).toMatchObject({ state: "closed", resultText: "(결과 없음 — 사람이 닫음)" });
+    expect(closed.subsession).toMatchObject({ state: "closed", resultText: "(결과 없이 사람이 닫음)" });
   });
 
   it("recover reserved close on boot", async () => {
@@ -1089,9 +1089,9 @@ describe("openByPerson", () => {
         .select({ bodyMd: messages.bodyMd, threadRootId: messages.threadRootId })
         .from(messages)
         .where(and(eq(messages.conversationId, t.main), eq(messages.kind, "system")))
-    ).filter((m) => m.bodyMd.startsWith("서브세션 「"));
+    ).filter((m) => m.bodyMd.startsWith("서브세션 ‘"));
     expect(results).toEqual([
-      { bodyMd: `서브세션 「${(await t.conv(sub)).title}」 결과\n\n끝`, threadRootId: root.id },
+      { bodyMd: `서브세션 ‘${(await t.conv(sub)).title}’ 결과\n\n끝`, threadRootId: root.id },
     ]);
   });
 
