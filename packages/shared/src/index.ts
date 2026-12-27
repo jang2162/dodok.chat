@@ -33,3 +33,4 @@ export * from "./sidebar";
 export * from "./runner";
 export * from "./messages/links";
 export * from "./messages/changes";
+export * from "./documents";

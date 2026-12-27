@@ -84,7 +84,10 @@ describe("조직 주소와 옛 주소", () => {
   it("두 주소의 성공 본문이 같고, 옛 주소만 새 주소를 알린다", async () => {
     let compared = 0;
     for (const { url } of orgRoutes.filter(
-      (r) => r.method === "GET" && !r.url.slice(ORG.length).includes(":"),
+      (r) =>
+        r.method === "GET" &&
+        !r.url.slice(ORG.length).includes(":") &&
+        routes.some((old) => old.url === `/api/v1${legacyPath(r.url.slice(ORG.length))}`),
     )) {
       const now = await inject("GET", fill(url, DEFAULT_ORG_SLUG), headers);
       const path = `/api/v1${legacyPath(url.slice(ORG.length))}`;

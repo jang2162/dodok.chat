@@ -105,14 +105,19 @@ function inInsertOrder(tables: PgTable[]): PgTable[] {
   return out;
 }
 
+/** PostgreSQL 로 옮긴 뒤에 생긴 테이블 — SQLite 에 없으니 옮기지 않는다. 새 테이블을 더하면 여기에도 적는다(빠뜨리면 서버가 뜨지 않는다) */
+const SINCE_PG: ReadonlySet<unknown> = new Set([
+  pgSchema.sqliteImport,
+  pgSchema.documents,
+  pgSchema.documentVersions,
+]);
+
 /**
  * 옮기는 테이블 — 새 스키마에서 뽑는다. 손으로 적으면 새 열을 빠뜨려도 드러나지 않는다. SQLite 에만 있는 테이블·열은
  * `unmovedColumns` 가 찾는다
  */
 export const TABLES: TableSpec[] = inInsertOrder(
-  (Object.values(pgSchema) as unknown[]).filter(
-    (t): t is PgTable => is(t, PgTable) && t !== pgSchema.sqliteImport,
-  ),
+  (Object.values(pgSchema) as unknown[]).filter((t): t is PgTable => is(t, PgTable) && !SINCE_PG.has(t)),
 ).map(specOf);
 
 /** 옛 스키마에는 있는데 옮기지 않는 것. `workspace_id` 는 `org_id` 가 대신한다 */

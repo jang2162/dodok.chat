@@ -7,7 +7,14 @@
  * 감싼 것이라 응답을 직접 써야 해서 Fastify 의 오류 처리·inject 를 비켜 간다. 응답은 SSE 대신 JSON(enableJsonResponse) — 바깥
  * 호출은 카드를 기다리지 않으니 흘려 보낼 것이 없다
  */
-import { CONTROL_TOOLS, type ControlResult, controlResultText, controlToolJsonSchema } from "@dodok/shared";
+import {
+  CONTROL_TOOLS,
+  type ControlResult,
+  controlResultText,
+  controlToolJsonSchema,
+  DOCUMENT_LIMITS,
+  EXTERNAL_CONTROL_TOOLS,
+} from "@dodok/shared";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
@@ -23,6 +30,8 @@ import { verifyPersonalToken } from "../tokens/service";
 import type { ControlService } from "./service";
 
 export const MCP_PATH = "/mcp";
+/** 문서 하나의 원문(5MB)이 JSON 글자로 와도 들어가게 — 그보다 큰 원문은 서비스가 까닭과 함께 거절한다. 토큰을 본 뒤에야 본문을 받는다 */
+const MCP_BODY_LIMIT = DOCUMENT_LIMITS.sourceMaxBytes * 1.6;
 
 export type McpRouteContext = {
   db: Db;
@@ -60,11 +69,13 @@ function mcpServer(ctx: McpRouteContext, userId: string): Server {
   const server = new Server({ name: "dodok", version: ctx.serverVersion }, { capabilities: { tools: {} } });
   // 채널 안 에이전트 런 전용 도구(access agent — 서브세션)는 싣지 않는다 — 불러도 제어 서비스가 NOT_FOUND
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: CONTROL_TOOLS.filter((tool) => tool.access !== "agent").map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: controlToolJsonSchema(tool) as { type: "object" },
-    })),
+    tools: [...CONTROL_TOOLS.filter((tool) => tool.access !== "agent"), ...EXTERNAL_CONTROL_TOOLS].map(
+      (tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: controlToolJsonSchema(tool) as { type: "object" },
+      }),
+    ),
   }));
   // 입력 검사는 제어 서비스가 도구의 Zod 스키마로 한다(VALIDATION) — 여기서 따로 보지 않는다
   server.setRequestHandler(CallToolRequestSchema, async (request) =>
@@ -92,7 +103,7 @@ export function registerMcpRoute(fastify: FastifyInstance, ctx: McpRouteContext)
       undefined,
   });
 
-  fastify.post(MCP_PATH, { onRequest: auth }, async (request, reply) => {
+  fastify.post(MCP_PATH, { onRequest: auth, bodyLimit: MCP_BODY_LIMIT }, async (request, reply) => {
     const { userId } = verified.get(request) as Verified;
     const server = mcpServer(ctx, userId);
     const transport = new WebStandardStreamableHTTPServerTransport({

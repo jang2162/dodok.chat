@@ -1,11 +1,13 @@
 import {
   type AnyControlTool,
+  type AnyExternalControlTool,
   type AnyRunnerControlTool,
   type ControlToolName,
   CreateRunnerBotAgentBody,
   CreateRunnerProjectAgentBody,
   type Message,
   type OpsStatus,
+  documentPath,
   READ_MESSAGES_LINKED_NOTICE,
   type ReadMessagesScopeFields,
   RUNNER_UPDATE_SCHEDULED_MESSAGE,
@@ -41,6 +43,7 @@ import {
 } from "../../auth/policies";
 import { roleOf } from "../../auth/roles";
 import { type Db, one } from "../../db/client";
+import { released } from "../../db/section";
 import { agents, runnerTokens } from "../../db/schema";
 import { apiError, HttpError } from "../../http/errors";
 import { josa } from "../../util/josa";
@@ -98,6 +101,13 @@ import { getThreadRoot, listMessages, withThreadSummaries } from "../messages/se
 import { assertNotDm } from "../dms/service";
 import { DELETED_MESSAGE_TEXT } from "../runs/context";
 import { getRun, getRunInWorkspace } from "../runs/store";
+import {
+  conversationTarget,
+  type DocumentDeps,
+  type DocumentViewer,
+  publishDocument,
+  userMayWrite,
+} from "../documents/service";
 import type { SubsessionService } from "../subsessions/service";
 import { type HandleOf, readableMentions } from "../search/readable";
 import { mentionHandleOf, searchMessages } from "../search/service";
@@ -119,6 +129,7 @@ export type HandlerContext = {
   appOrigin?: string;
   /** 서브세션 도구(open_subsessions·close_subsession). 없으면(서브세션 서비스 없는 시험) ADAPTER_UNAVAILABLE */
   subsessions?: Pick<SubsessionService, "openByAgent" | "reserveCloseByRun">;
+  documents?: DocumentDeps;
 };
 
 type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { name: N }>["input"]>;
@@ -842,6 +853,47 @@ export const HANDLERS: Handlers = {
       subsessionsOf(ctx).reserveCloseByRun({ run: await runOf(ctx, principal), result: input.result }),
   },
 };
+
+/** 바깥 `/mcp` 전용 도구(shared EXTERNAL_CONTROL_TOOLS) — 주체는 늘 개인 토큰의 주인이다 */
+const EXTERNAL: { [N in AnyExternalControlTool["name"]]: AnyHandler } = {
+  publish_document: {
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, principal) => {
+      const input = raw as z.output<Extract<AnyExternalControlTool, { name: "publish_document" }>["input"]>;
+      const deps = ctx.documents;
+      if (!deps) throw apiError("ADAPTER_UNAVAILABLE", "documents are not available");
+      const userId = principal.userId!;
+      const role = await roleOf(ctx.db, ctx.workspaceId, userId);
+      if (role === undefined) throw apiError("FORBIDDEN", "not a member");
+      const viewer: DocumentViewer = { userId, workspaceId: ctx.workspaceId, role };
+      const { documentId, conversationId, baseVersion } = input;
+      if ((documentId === undefined) === (conversationId === undefined))
+        throw apiError("VALIDATION", "pass conversationId for a new document, or documentId to revise one");
+      const target =
+        documentId === undefined
+          ? await conversationTarget(ctx.db, conversationId!, ctx.workspaceId, userId)
+          : { documentId, ...(baseVersion === undefined ? {} : { baseVersion }) };
+      // 정리와 파일 쓰기를 기다린다 — 그동안 구역을 비우고, 저장하기 직전에 권한과 버전을 다시 본다
+      const made = await released(() =>
+        publishDocument(
+          deps,
+          {
+            title: input.title,
+            format: input.format,
+            source: input.content,
+            ...(input.note === undefined ? {} : { note: input.note }),
+            author: { type: "user", id: userId },
+            requestedBy: userId,
+            target,
+          },
+          userMayWrite(ctx.db, viewer),
+        ),
+      );
+      return { ...made, url: `${ctx.appOrigin ?? ""}${documentPath(made.documentId)}` };
+    },
+  },
+};
+export const externalHandlerFor = (tool: AnyExternalControlTool): AnyHandler => EXTERNAL[tool.name];
 
 function subsessionsOf(ctx: HandlerContext): NonNullable<HandlerContext["subsessions"]> {
   if (!ctx.subsessions) throw apiError("ADAPTER_UNAVAILABLE", "subsessions are not available");

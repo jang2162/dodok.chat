@@ -24,6 +24,7 @@ import { registerDelegationRoutes } from "./modules/delegations/routes";
 import { registerSubsessionRoutes } from "./modules/subsessions/routes";
 import { registerDirectRoutes } from "./modules/directs/routes";
 import { registerDmRoutes } from "./modules/dms/routes";
+import type { DocumentDeps } from "./modules/documents/service";
 import { createControlService } from "./modules/control/service";
 import { registerConnectionRoutes } from "./modules/connections/routes";
 import { registerGatewayRoutes } from "./modules/gateways/routes";
@@ -92,6 +93,7 @@ export type OrgServer = {
   io: WireServer;
   limits: Limits;
   limitClock: () => number;
+  documents: DocumentDeps;
   registry: AdapterRegistry;
   openclaw: AgentAdapter & OpenClawGateways;
   runnerAdapter: RunnerAdapter | null;
@@ -315,6 +317,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     appOrigin: config.PUBLIC_URL,
     // 서브세션 도구(open_subsessions·close_subsession) — 채널 안 에이전트 런만
     subsessions: services.subsessions,
+    documents: server.documents,
     ...(deps.controlConfirmTtlMs === undefined ? {} : { confirmTtlMs: deps.controlConfirmTtlMs }),
   });
   services.bindControl(control);

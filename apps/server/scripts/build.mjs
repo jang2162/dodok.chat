@@ -46,7 +46,12 @@ const coreMigrations = {
 
 await build({
   // backup: 옛 백업 명령의 자리 — 새 명령을 알리고 실패한다
-  entryPoints: { main: "src/main.ts", backup: "src/backup-main.ts" },
+  // documents-worker: 문서를 정리하는 워커 스레드(src/modules/documents/cleaner.ts 가 main 옆에서 찾는다)
+  entryPoints: {
+    main: "src/main.ts",
+    backup: "src/backup-main.ts",
+    "documents-worker": "src/modules/documents/worker.ts",
+  },
   outdir: "dist",
   bundle: true,
   platform: "node",

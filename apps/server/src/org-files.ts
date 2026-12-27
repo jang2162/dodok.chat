@@ -12,6 +12,13 @@ type Dirs = Pick<ServerConfig, "DODOK_DATA_DIR" | "DODOK_ATTACHMENTS_DIR">;
 export const attachmentsDirOf = (config: Dirs, orgId: string): string =>
   join(orgDir(config.DODOK_ATTACHMENTS_DIR ?? config.DODOK_DATA_DIR, orgId), "attachments");
 
+/**
+ * 문서의 원문과 정리한 결과 — 첨부와 같은 저장소의 **다른 폴더**다. 0.3.0 의 첨부 정리는 문서 표를 모르고, 자기 폴더에서 `attachments` 행이
+ * 없는 파일을 지운다. 같은 폴더에 두면 0.3.0 으로 되돌린 순간 문서가 모두 사라진다
+ */
+export const documentsDirOf = (config: Dirs, orgId: string): string =>
+  join(orgDir(config.DODOK_ATTACHMENTS_DIR ?? config.DODOK_DATA_DIR, orgId), "documents");
+
 export const avatarsDirOf = (config: Dirs, orgId: string): string =>
   join(orgDir(config.DODOK_DATA_DIR, orgId), "avatars");
 
@@ -22,3 +29,6 @@ export const gatewaysDirOf = (config: Dirs, orgId: string): string =>
 /** S3 의 앞부분 — `/` 로 끝난다 */
 export const attachmentsPrefixOf = (prefix: string, orgId: string): string =>
   `${prefix}orgs/${orgId}/attachments/`;
+
+export const documentsPrefixOf = (prefix: string, orgId: string): string =>
+  `${prefix}orgs/${orgId}/documents/`;

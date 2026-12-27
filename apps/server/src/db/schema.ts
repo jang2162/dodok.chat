@@ -8,6 +8,7 @@ import type {
   ChannelKind,
   ComponentsV1,
   DmAccess,
+  DocumentRemoved,
   MentionSet,
   OpsEvent,
   OpsEventKind,
@@ -704,6 +705,70 @@ export const attachments = pgTable(
       columns: [t.workspaceId, t.messageId],
       foreignColumns: [messages.workspaceId, messages.id],
     }),
+  ],
+);
+
+/**
+ * 문서(문서 스펙 6.7) — 에이전트나 사람이 만든 웹 형식의 글. 주소는 문서의 것이고 내용은 버전마다 한 행이다. 대화에 속하고, 그것을 알린
+ * 메시지를 지워도 남는다
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    title: str("title").notNull(), // 최신 버전의 것 — 목록과 이름 검색이 본다
+    version: integer("version").notNull(), // 최신 버전
+    // 만들게 한 사람 — 관리자와 함께 문서를 삭제할 수 있다. 사람 없이 만든 것이면 null
+    requestedBy: uuid("requested_by"),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    unique("documents_org_id_id").on(t.workspaceId, t.id),
+    index("documents_channel_updated").on(t.workspaceId, t.channelId, t.updatedAt),
+    index("documents_updated").on(t.workspaceId, t.updatedAt),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** 내용은 저장소에 있고(org-files.ts documentsDirOf) 여기에는 그 해시만 — 원문과, 정리해 보여도 되는 것만 남긴 결과 */
+export const documentVersions = pgTable(
+  "document_versions",
+  {
+    workspaceId: orgId(),
+    documentId: uuid("document_id").notNull(),
+    version: integer("version").notNull(),
+    title: str("title").notNull(),
+    format: str("format").notNull(), // "html" | "markdown"
+    sourceSha256: str("source_sha256").notNull(),
+    sourceSize: integer("source_size").notNull(),
+    cleanSha256: str("clean_sha256").notNull(),
+    cleanVersion: integer("clean_version").notNull(), // 정리 규칙의 판(clean.ts CLEAN_VERSION) — 다르면 다음에 열 때 원문에서 다시 만든다
+    removed: json<DocumentRemoved>("removed_json").notNull(),
+    authorType: str("author_type").notNull(), // "user" | "agent"
+    authorId: uuid("author_id").notNull(),
+    runId: uuid("run_id"),
+    note: str("note"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.documentId, t.version] }),
+    index("document_versions_source").on(t.workspaceId, t.sourceSha256),
+    index("document_versions_clean").on(t.workspaceId, t.cleanSha256),
+    foreignKey({
+      columns: [t.workspaceId, t.documentId],
+      foreignColumns: [documents.workspaceId, documents.id],
+    }).onDelete("cascade"),
   ],
 );
 

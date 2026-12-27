@@ -2,7 +2,7 @@
  * 바깥 MCP 입구 `/mcp`(제어 MCP 스펙 「바깥 — /mcp」 절) — 개인 토큰 인증·실패 카운터, MCP 프로토콜(initialize·tools/list·tools/call),
  * 역할 판정, 카드 없는 쓰기, 405, 응답·로그에 토큰 원문 없음. 도구 처리 자체는 control.service.test.ts
  */
-import { CONTROL_TOOLS, controlToolJsonSchema } from "@dodok/shared";
+import { CONTROL_TOOLS, controlToolJsonSchema, EXTERNAL_CONTROL_TOOLS } from "@dodok/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { and, eq } from "drizzle-orm";
@@ -209,7 +209,7 @@ describe("/mcp", () => {
     const { result } = await rpc(token, "tools/list");
     const tools = result?.tools as Array<{ name: string; description: string; inputSchema: unknown }>;
     // 채널 안 에이전트 전용(access agent — 서브세션 도구)은 바깥 목록에 없다
-    const outside = CONTROL_TOOLS.filter((t) => t.access !== "agent");
+    const outside = [...CONTROL_TOOLS.filter((t) => t.access !== "agent"), ...EXTERNAL_CONTROL_TOOLS];
     expect(tools.map((t) => t.name)).toEqual(outside.map((t) => t.name));
     expect(tools.map((t) => t.name)).not.toContain("open_subsessions");
     expect(tools.map((t) => t.name)).not.toContain("close_subsession");
@@ -358,7 +358,9 @@ describe("/mcp", () => {
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(CONTROL_TOOLS.filter((t) => t.access !== "agent").length);
+      expect(tools).toHaveLength(
+        CONTROL_TOOLS.filter((t) => t.access !== "agent").length + EXTERNAL_CONTROL_TOOLS.length,
+      );
       expect(tools.map((t) => t.name)).toContain("list_conversations");
       const result = await client.callTool({ name: "list_people", arguments: {} });
       expect(result.isError).not.toBe(true);

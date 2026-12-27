@@ -35,7 +35,10 @@ import { registerWebStatic } from "./http/web-static";
 import { fastifyRequestIdOptions, registerCore } from "@sillplate/http/fastify";
 import { createLogger, type Logger, RedactingLogController, requestLogSerializer } from "./logger";
 import { registerAttachmentRoutes } from "./modules/attachments/routes";
-import { type BlobStore, createBlobStore } from "./modules/attachments/blob-store";
+import { type Cleaner, createCleaner } from "./modules/documents/cleaner";
+import { createDocumentFiles, DOCUMENT_SWEEP_INTERVAL_MS } from "./modules/documents/files";
+import { registerDocumentRoutes } from "./modules/documents/routes";
+import { type BlobStore, createBlobStore, createDocumentStore } from "./modules/attachments/blob-store";
 import { createAttachmentSweep } from "./modules/attachments/service";
 import { type BlobLocks, createBlobLocks } from "./modules/attachments/store";
 import { registerWebhookRoute } from "./modules/automations/webhook";
@@ -114,6 +117,10 @@ export type AppDeps = {
   blobLocks?: BlobLocks;
   /** 첨부 블롭 저장소(기본은 설정의 모드로 createBlobStore) — 테스트가 메모리 흉내 S3 를 준다. 부팅 때 check() 를 부른다 */
   blobStore?: BlobStore;
+  /** 문서 저장소(기본은 createDocumentStore — 첨부와 같은 디스크나 버킷의 다른 폴더) */
+  documentStore?: BlobStore;
+  /** 문서 정리(기본은 워커 스레드) — 테스트가 갈아 끼운다 */
+  documentCleaner?: Cleaner;
   /** 첨부 정리 주기(기본 ATTACHMENT_SWEEP_INTERVAL_MS) — 테스트가 낮춘다 */
   attachmentSweepIntervalMs?: number;
   /** 만료 세션 청소 주기(기본 SESSION_SWEEP_INTERVAL_MS) — 테스트가 낮춘다 */
@@ -221,6 +228,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
     const blobStore = deps.blobStore ?? createBlobStore(config, DEFAULT_ORG_ID);
     await blobStore.check();
+    const documentStore = deps.documentStore ?? createDocumentStore(config, DEFAULT_ORG_ID);
+    await documentStore.check();
     useSecretKeys(config.SECRET_ENCRYPTION_KEYS);
     // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다
     mkdirSync(config.DODOK_DATA_DIR, { recursive: true });
@@ -577,6 +586,21 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       deps.attachmentSweepIntervalMs ?? ATTACHMENT_SWEEP_INTERVAL_MS,
     );
     undo.push({ step: "attachments-sweep", run: () => sweeper.close() });
+    // 문서 — 첨부와 다른 폴더라 잠금도 정리도 따로다(org-files.ts documentsDirOf)
+    const documentDeps = {
+      db,
+      files: createDocumentFiles({ db, store: documentStore, locks: createBlobLocks() }),
+      clean: deps.documentCleaner ?? createCleaner(),
+    };
+    const documentSweeper = startAttachmentSweeper(
+      () =>
+        documentDeps.files.sweep().then(
+          (files) => (files > 0 ? logger.info({ files }, "documents swept") : undefined),
+          (err: unknown) => logger.error({ err }, "documents sweep failed"),
+        ),
+      DOCUMENT_SWEEP_INTERVAL_MS,
+    );
+    undo.push({ step: "documents-sweep", run: () => documentSweeper.close() });
     // 조직의 것(버스·런·위임·접속 점·운영 사건·제어 도구)은 묶음 하나로 — 서버에 하나인 것을 넘겨 만든다
     let disk: ReturnType<typeof createDiskMonitor> | undefined;
     const org = await createOrg(
@@ -589,6 +613,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         io,
         limits,
         limitClock,
+        documents: documentDeps,
         registry,
         openclaw,
         runnerAdapter: runnerAdapter ?? null,
@@ -690,6 +715,13 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       now: limitClock,
       onBlocked: onAuthBlocked,
     };
+    registerDocumentRoutes(fastify, {
+      ...documentDeps,
+      auth,
+      workspaceId,
+      attachments: blobStore,
+      diskFull: () => monitor.current().level === "error",
+    });
     registerAttachmentRoutes(fastify, {
       auth,
       db,
@@ -869,6 +901,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       await step("received", () => db.idle()); // 이미 받은 이벤트는 구독을 떼기 전에 끝낸다(푸시·사건 기록)
       await step("disk", () => monitor.close()); // 사건을 남긴다 — 조직의 ops 를 닫기 전에
       await step("attachments-sweep", () => sweeper.close()); // 진행 중인 정리가 db 를 닫기 전에 끝나게
+      await step("documents-sweep", () => documentSweeper.close());
       await step("session-sweep", closeSessionSweep);
       await org.stop(step); // ② 감시·타이머·어댑터 구독
       // ③ 브리지 system.notice shutdown → Gateway stop. io.close() 가 /bridge 소켓까지 끊으므로 그보다 먼저

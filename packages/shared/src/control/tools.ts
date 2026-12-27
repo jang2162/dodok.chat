@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id } from "../common";
 import { Agent, RelayPolicy } from "../domain";
 import { OpenSubsessionsBody, SUBSESSION_RESULT_MAX } from "../domain/subsessions";
+import { DOCUMENT_LIMITS, DocumentFormat } from "../documents";
 import { SearchQuery } from "../search";
 import {
   AddChannelMemberBody,
@@ -305,6 +306,39 @@ export const CONTROL_TOOLS = [
     input: z.object({ result: z.string().min(1).max(SUBSESSION_RESULT_MAX) }),
   }),
 ] as const;
+
+/**
+ * 바깥 `/mcp` 에만 있는 도구 — 러너와 플러그인은 `CONTROL_TOOLS` 를 빌드할 때 담으므로, 거기에 더하면 두 패키지의 새 버전이 필요하다.
+ * 채널 안 에이전트가 부르면 모르는 도구다
+ */
+export const EXTERNAL_CONTROL_TOOLS = [
+  tool({
+    name: "publish_document",
+    access: "write",
+    description:
+      "Publish a web-style document (report, table, chart, mockup) into a dodok session and get its URL. People read it next to the chat and full screen. " +
+      "For a new document pass conversationId (list_conversations). To revise one, pass documentId and the baseVersion you started from — the address stays and a new version is added; if someone else published in between you get CONFLICT with the current version. " +
+      "Write plain semantic HTML or markdown: typography, colors, dark mode, phone width and print are handled, so do not set fonts, page background or fixed widths. " +
+      'Put the conclusion first; one h1, then h2 sections (an empty <nav class="toc"></nav> fills itself). ' +
+      'Numeric table cells: class="num"; many columns: <table class="wide">. Key figures: <div class="cards"><div class="card stat"><span>label</span><b>value</b><span>change</span></div></div>. ' +
+      'Charts: <ul class="bars"><li>label<i style="--v:62"></i><b>value</b></li></ul> (--v is 0-100) or inline SVG in <figure> using var(--c1) to var(--c4) and var(--muted). ' +
+      'Pictures: <figure><img alt><figcaption>, several in <div class="gallery">. Call-outs: <div class="note warn"><p><strong>Label</strong> text</p></div> (good, warn, bad). ' +
+      "Scripts, forms, and external images, fonts or stylesheets are removed — inline images as data: URLs. Do not include secrets.",
+    input: z.object({
+      conversationId: Id.optional(),
+      documentId: Id.optional(),
+      baseVersion: z.int().min(1).optional(),
+      title: z.string().trim().min(1).max(DOCUMENT_LIMITS.titleMax),
+      format: DocumentFormat.default("html"),
+      content: z.string().min(1),
+      /** 무엇을 고쳤는지 한 줄 — 버전 기록에 보인다 */
+      note: z.string().trim().max(DOCUMENT_LIMITS.noteMax).optional(),
+    }),
+  }),
+] as const;
+export type AnyExternalControlTool = (typeof EXTERNAL_CONTROL_TOOLS)[number];
+export const findExternalControlTool = (name: string): AnyExternalControlTool | undefined =>
+  EXTERNAL_CONTROL_TOOLS.find((t) => t.name === name);
 
 export type AnyControlTool = (typeof CONTROL_TOOLS)[number];
 export type ControlToolName = AnyControlTool["name"];

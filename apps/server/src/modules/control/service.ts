@@ -5,6 +5,7 @@ import {
   type ControlAccess,
   type ControlResult,
   findControlTool,
+  findExternalControlTool,
   findRunnerControlTool,
   type OpsStatus,
   type TeamRole,
@@ -33,6 +34,7 @@ import {
   type AnyHandler,
   type HandlerContext,
   handlerFor,
+  externalHandlerFor,
   hasRunnerControl,
   NO_OWNERSHIP,
   ownershipOf,
@@ -69,6 +71,8 @@ export type ControlDeps = {
   appOrigin?: string;
   /** 서브세션 도구(access agent). 없으면 그 도구는 ADAPTER_UNAVAILABLE */
   subsessions?: HandlerContext["subsessions"];
+  /** 바깥 `/mcp` 의 publish_document. 없으면 ADAPTER_UNAVAILABLE */
+  documents?: HandlerContext["documents"];
 };
 
 export type ControlService = {
@@ -120,10 +124,11 @@ export function createControlService(deps: ControlDeps): ControlService {
     ...(deps.runner === undefined ? {} : { runner: deps.runner }),
     ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
     ...(deps.subsessions === undefined ? {} : { subsessions: deps.subsessions }),
+    ...(deps.documents === undefined ? {} : { documents: deps.documents }),
   };
 
   /**
-   * 도구 찾기 — 제어 도구, 그리고 러너 경로에서 「이 러너 설정 제어」를 켠 그 러너의 봇이 부를 때만 러너 제어 도구(T7). 그 밖(`/mcp`·
+   * 도구 찾기 — 제어 도구, 개인 토큰이면 바깥 전용 도구, 그리고 러너 경로에서 「이 러너 설정 제어」를 켠 그 러너의 봇이 부를 때만 러너 제어 도구(T7). 그 밖(`/mcp`·
    * 브리지·켜지 않은 봇·프로젝트 에이전트)에서는 모르는 도구다
    */
   async function toolFor(
@@ -134,6 +139,8 @@ export function createControlService(deps: ControlDeps): ControlService {
   > {
     const control = findControlTool(name);
     if (control) return { tool: control, handler: handlerFor(control) };
+    const external = p.via === "pat" ? findExternalControlTool(name) : undefined;
+    if (external) return { tool: external, handler: externalHandlerFor(external) };
     const runner = findRunnerControlTool(name);
     if (runner && (await hasRunnerControl(ctx, p)))
       return { tool: runner, handler: runnerHandlerFor(runner) };
@@ -328,7 +335,10 @@ export function createControlService(deps: ControlDeps): ControlService {
       // 인자 값·프롬프트·토큰은 싣지 않는다 — 누가·무엇을·어떻게 끝났나만. tool 은 호출자가 보낸 문자열이라 알려진 도구일 때만 그대로
       logger.info(
         {
-          tool: findControlTool(tool) || findRunnerControlTool(tool) ? tool : "unknown",
+          tool:
+            findControlTool(tool) || findRunnerControlTool(tool) || findExternalControlTool(tool)
+              ? tool
+              : "unknown",
           via: principal.via,
           userId: principal.userId,
           agentId: principal.agentId ?? null,

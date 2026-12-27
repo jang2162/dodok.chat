@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerConfig } from "../../config";
-import { attachmentsDirOf, attachmentsPrefixOf } from "../../org-files";
+import { attachmentsDirOf, attachmentsPrefixOf, documentsDirOf, documentsPrefixOf } from "../../org-files";
 
 export type OpenedBlob = {
   size: number;
@@ -136,11 +136,19 @@ function lazyS3BlobStore(s3: NonNullable<ServerConfig["s3"]>): BlobStore {
   };
 }
 
-/** 조직 하나의 저장소 — 설정의 모드(S1)대로 고른다 */
-export function createBlobStore(config: ServerConfig, orgId: string): BlobStore {
+/** 설정의 모드(S1)대로 고른다. 자리만 다르다 */
+function storeAt(config: ServerConfig, dir: string, prefixOf: (base: string) => string): BlobStore {
   if (config.attachmentsStorage === "s3") {
     if (!config.s3) throw new Error("설정 오류: STORAGE_DRIVER=s3인데 S3 설정이 없습니다");
-    return lazyS3BlobStore({ ...config.s3, prefix: attachmentsPrefixOf(config.s3.prefix, orgId) });
+    return lazyS3BlobStore({ ...config.s3, prefix: prefixOf(config.s3.prefix) });
   }
-  return createLocalBlobStore(attachmentsDirOf(config, orgId));
+  return createLocalBlobStore(dir);
 }
+
+/** 조직 하나의 첨부 저장소 */
+export const createBlobStore = (config: ServerConfig, orgId: string): BlobStore =>
+  storeAt(config, attachmentsDirOf(config, orgId), (base) => attachmentsPrefixOf(base, orgId));
+
+/** 조직 하나의 문서 저장소 — 첨부와 같은 디스크나 버킷의 다른 폴더(org-files.ts documentsDirOf) */
+export const createDocumentStore = (config: ServerConfig, orgId: string): BlobStore =>
+  storeAt(config, documentsDirOf(config, orgId), (base) => documentsPrefixOf(base, orgId));

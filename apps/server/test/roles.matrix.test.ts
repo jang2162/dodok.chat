@@ -108,7 +108,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         pushTransports: { apns: noExternalTransport("apns"), fcm: noExternalTransport("fcm") },
         // 제어 레이트는 사람마다 한 버킷이다 — 매트릭스는 한 사람이 개인 토큰·여러 에이전트로 한 분 안에 많이 부른다(레이트는
         // control.service.test 가 잰다)
-        limits: { controlPerMin: 10_000, controlWritePerMin: 10_000 },
+        limits: { controlPerMin: 10_000, controlWritePerMin: 10_000, uploadPerMin: 10_000 },
       },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
@@ -1935,12 +1935,16 @@ describe("역할 매트릭스(스펙 2장)", () => {
       return { channelId: dm.id, agent, conversationId, rootId: root.id, answer, runId: run.id };
     };
     /** mia 가 DM 에 올리고 자기 글에 묶은 첨부 */
-    const dmAttachment = async (fx: DmFixture): Promise<string> => {
+    const dmAttachment = async (fx: DmFixture, name?: string): Promise<string> => {
       const up = await app.fastify.inject({
         method: "POST",
         url: `/api/v1/attachments?channelId=${fx.channelId}`,
-        headers: { authorization: `Bearer ${mia.token}`, "content-type": "image/png" },
-        payload: makePng(2, 2),
+        headers: {
+          authorization: `Bearer ${mia.token}`,
+          "content-type": "image/png",
+          ...(name === undefined ? {} : { "x-dodok-file-name": name }),
+        },
+        payload: name === undefined ? makePng(2, 2) : Buffer.from("# 문서"),
       });
       expect(up.statusCode, up.body).toBe(200);
       const id = (up.json() as { id: string }).id;
@@ -1952,6 +1956,18 @@ describe("역할 매트릭스(스펙 2장)", () => {
         attachments: [id],
       });
       return id;
+    };
+
+    /** 그 DM 의 문서 하나 — 주소를 돌려준다 */
+    const dmDocument = async (fx: DmFixture): Promise<string> => {
+      const made = await app.fastify.inject({
+        method: "POST",
+        url: "/api/v1/orgs/default/documents/from-attachment",
+        headers: { authorization: `Bearer ${mia.token}` },
+        payload: { attachmentId: await dmAttachment(fx, "a.md") },
+      });
+      expect(made.statusCode, made.body).toBe(200);
+      return `/api/v1/orgs/default/documents/${(made.json() as { documentId: string }).documentId}`;
     };
 
     type DmRequest = {
@@ -1966,7 +1982,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
        * 주인 mia(member)의 상태 코드 — 400 은 DM 에 맞지 않는 채널 관리 경로의 VALIDATION(역할 정책보다 먼저, 계획 판정 PD9). 201 은
        * 만드는 경로(서브세션 열기)
        */
-      owner: 200 | 201 | 400;
+      owner: 200 | 201 | 204 | 400;
       request: (fx: DmFixture) => DmRequest | Promise<DmRequest>;
     };
     const DM_CASES: DmCase[] = [
@@ -2184,6 +2200,35 @@ describe("역할 매트릭스(스펙 2장)", () => {
         owner: 200,
         request: (fx) => ({ method: "GET", url: `/api/v1/attachments?channelId=${fx.channelId}` }),
       },
+      {
+        name: "GET /documents?channelId=",
+        owner: 200,
+        request: (fx) => ({ method: "GET", url: `/api/v1/orgs/default/documents?channelId=${fx.channelId}` }),
+      },
+      {
+        name: "GET /documents/:id",
+        owner: 200,
+        request: async (fx) => ({ method: "GET", url: await dmDocument(fx) }),
+      },
+      {
+        name: "GET /documents/:id/versions/:version/content",
+        owner: 200,
+        request: async (fx) => ({ method: "GET", url: `${await dmDocument(fx)}/versions/1/content` }),
+      },
+      {
+        name: "DELETE /documents/:id",
+        owner: 204,
+        request: async (fx) => ({ method: "DELETE", url: await dmDocument(fx) }),
+      },
+      {
+        name: "POST /documents/from-attachment",
+        owner: 200,
+        request: async (fx) => ({
+          method: "POST",
+          url: "/api/v1/orgs/default/documents/from-attachment",
+          payload: { attachmentId: await dmAttachment(fx, "a.md") },
+        }),
+      },
     ];
     const dmCall = (token: string, req: DmRequest) =>
       app.fastify.inject({
@@ -2198,7 +2243,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       async (_name, role, c) => {
         const res = await dmCall(tokens[role], await c.request(await dmFixture()));
         expect(res.statusCode, res.body).toBe(404);
-        expect(res.json()).toMatchObject({ code: "NOT_FOUND" });
+        // 조직 주소의 오류는 코드가 소문자다(problem+json)
+        expect(res.json()).toMatchObject({ code: expect.stringMatching(/^not_found$/i) });
       },
     );
 
@@ -3019,7 +3065,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       )("%s %s — 참여하지 않은 %s 는 404", async (shape, _name, role, c) => {
         const res = await dmCall(tokens[role], await c.request(await directFixture(shape)));
         expect(res.statusCode, res.body).toBe(404);
-        expect(res.json()).toMatchObject({ code: "NOT_FOUND" });
+        // 조직 주소의 오류는 코드가 소문자다(problem+json)
+        expect(res.json()).toMatchObject({ code: expect.stringMatching(/^not_found$/i) });
       });
 
       it.each(SHAPES.flatMap((shape) => DM_CASES.map((c) => [shape, c.name, c] as const)))(

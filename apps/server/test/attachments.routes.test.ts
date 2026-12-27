@@ -843,9 +843,10 @@ describe("S3 부팅 확인(S3 스펙 S3)", () => {
     const dir = join(base, "attachments");
     try {
       const s3 = memoryS3();
+      const store = createS3BlobStore(MEMORY_S3_CONFIG, s3.client);
       const app = await bootTestApp(
         { DODOK_ATTACHMENTS_DIR: dir },
-        { blobStore: createS3BlobStore(MEMORY_S3_CONFIG, s3.client) },
+        { blobStore: store, documentStore: store },
       );
       await app.close();
       expect(existsSync(dir)).toBe(false);
