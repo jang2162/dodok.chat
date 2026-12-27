@@ -64,6 +64,7 @@ dist/
 /.ruler/base/orca/99-reference.md
 /.ruler/base/override.md
 /.ruler/browser/99-reference.md
+/.ruler/capturebound/99-reference.md
 /.ruler/container-deploy/99-reference.md
 /.ruler/develma-ui/99-reference.md
 /.ruler/github-release/99-reference.md
@@ -72,6 +73,7 @@ dist/
 /.ruler/github-release/npm/99-reference.md
 /.ruler/github-release/override.md
 /.ruler/guideline.md
+/.ruler/mintage-stamp/99-reference.md
 /.ruler/mise/99-reference.md
 /.ruler/oxc/01-formatting.md
 /.ruler/oxc/99-reference.md
@@ -81,6 +83,8 @@ dist/
 /.ruler/ruler/99-reference.md
 /.ruler/rust/00-fmt-lint.md
 /.ruler/rust/99-reference.md
+/.ruler/sillplate/99-reference.md
+/.ruler/sillplate/override.md
 /.ruler/skills/guideline-export/SKILL.md
 /.ruler/skills/guideline-sync/SKILL.md
 /.ruler/skills/guideline-sync/todos.md
@@ -113,6 +117,8 @@ dist/
 /docs/guideline/browser/03-cdp.md
 /docs/guideline/browser/04-shared-profile.md
 /docs/guideline/browser/05-page-scripts.md
+/docs/guideline/capturebound/00-captures-feedback.md
+/docs/guideline/capturebound/SETUP.md
 /docs/guideline/container-deploy/00-compose.md
 /docs/guideline/container-deploy/01-environment.md
 /docs/guideline/container-deploy/02-override.md
@@ -144,6 +150,8 @@ dist/
 /docs/guideline/github-release/npm/02-publish-job.md
 /docs/guideline/github-release/npm/03-release.md
 /docs/guideline/github-release/npm/SETUP.md
+/docs/guideline/mintage-stamp/00-outputs.md
+/docs/guideline/mintage-stamp/SETUP.md
 /docs/guideline/mise/00-source.md
 /docs/guideline/mise/01-path.md
 /docs/guideline/mise/02-pnpm.md
@@ -163,6 +171,11 @@ dist/
 /docs/guideline/ruler/03-install.md
 /docs/guideline/ruler/SETUP.md
 /docs/guideline/rust/01-toolchain.md
+/docs/guideline/sillplate/00-tenant-data.md
+/docs/guideline/sillplate/01-migrations.md
+/docs/guideline/sillplate/02-packages-config.md
+/docs/guideline/sillplate/03-core-scope.md
+/docs/guideline/sillplate/SETUP.md
 /docs/guideline/web/00-llms-txt.md
 /docs/guideline/wording/00-copy.md
 /docs/guideline/wording/01-terms.md

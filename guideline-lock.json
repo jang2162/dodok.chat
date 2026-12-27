@@ -30,6 +30,8 @@
     "default:rules/browser/03-cdp.md": "1fa684076cd604721cf0c080e751ed03bd8266e916a294f3b7c8f82bf4a190ef",
     "default:rules/browser/04-shared-profile.md": "5f306b8212cff5572c7e8d1f2e012cd6ce7bd80e9ae0b1f985d61593635473d5",
     "default:rules/browser/05-page-scripts.md": "f4cd5fd94a30564e33a552a810dc453c75ffa0b59370a2ab821358d31670d3f7",
+    "default:rules/capturebound/00-captures-feedback.md": "2c51fd5685bd21961de910ae97cf36f6187ccb75c4f431c8eea4295daed3d4fb",
+    "default:rules/capturebound/SETUP.md": "df6f0b149e7499fac19f9252ca2599298df2ac6de95699628c611e037f872faa",
     "default:rules/container-deploy/00-compose.md": "b16da3909abdd5637e3fef20b4fc30844b3026c8abe13764b525e62876dc9b93",
     "default:rules/container-deploy/01-environment.md": "bd541a8db17a098e85cfb5f64753f667f98f57896c06b84f30382adbe82bca2a",
     "default:rules/container-deploy/02-override.md": "fd7eaed6176a1b4251bd07f06cdb9e97391517576c17064073e68366c39c4e2d",
@@ -61,6 +63,8 @@
     "default:rules/github-release/npm/02-publish-job.md": "ebca43c0d00c0afb0425e31b844aa351d3de0aeea7b342817809f9f0ad49c63d",
     "default:rules/github-release/npm/03-release.md": "27edc6da3c761f654fe4eaf6fd3cba916e05cce007d9ceb5d82f5ae0682d11e2",
     "default:rules/github-release/npm/SETUP.md": "1d94ec5aa75fc833e1a47a65ebdf71f4b207b57c28b59b1bcae21cbd2242cbdb",
+    "default:rules/mintage-stamp/00-outputs.md": "1eb9ea4ed7cf42e2f3401761fad45e9ee2bad23a5c044a5e4430497503a6af66",
+    "default:rules/mintage-stamp/SETUP.md": "7af679bee7ae71760471f9a53401b9983db6b1b0758e3aaf2a4bc1606298f6c4",
     "default:rules/mise/00-source.md": "a72b6a75abe08ad44e4a591cc9932d59feb0b2814494c14ba8764af428631464",
     "default:rules/mise/01-path.md": "2e25464ea31b9db5388074df777b3628418ed032d0495963ed23a4a70b36c15d",
     "default:rules/mise/02-pnpm.md": "6c685b6fcde0f261637771508823fcfa194104e1f36331f4650d42c585021abe",
@@ -83,6 +87,11 @@
     "default:rules/ruler/SETUP.md": "4ec303a0399bc671a5309fdad1852456ca3ee40fd2486a73fad6f2c03a27cb9f",
     "default:rules/rust/00-fmt-lint.md": "b2fc507e90c42fc03b9b9055f2cbdcc4cf77bd5fa252f226848dfe924d3c1559",
     "default:rules/rust/01-toolchain.md": "2d13a448c624eda5bc7ab1dddbfc536707bc9d021b44a1cc982828a0d3681b88",
+    "default:rules/sillplate/00-tenant-data.md": "3d5fb4af35b9e2167206047de9ca8843803d8d7fac9522b774f4d15b766cb698",
+    "default:rules/sillplate/01-migrations.md": "6ae21cc15bb4ee95e63d28c65a778398706b58c3116b3466d97924efa256fed1",
+    "default:rules/sillplate/02-packages-config.md": "31fd1b379a4108576315822ba2ea366f82fae94f7e3fbc99750faa3c7a22239c",
+    "default:rules/sillplate/03-core-scope.md": "4d7858bd7f37c33fe2edf4637b2afdab672138e0cf8eb4bb3ce6a7f374817470",
+    "default:rules/sillplate/SETUP.md": "95502545d1503404d469d216e5a0921250870291c23e818a604128366cc5923d",
     "default:rules/web/00-llms-txt.md": "c80b61d7636a5140b0a037a41360ae073d62b85a42ae23f650d1c5ae9ef48ddb",
     "default:rules/wording/00-copy.md": "5685e70d283d8017840d71df18ce1811d48527d05f7a7cf7eff9dd6d2795ef17",
     "default:rules/wording/01-terms.md": "c7cde43c19817e6da360b85a1a1dd6e78acac346cc2937ed70ddd95b5af4d631",
@@ -273,6 +282,20 @@
         "default:rules/browser/05-page-scripts.md"
       ],
       "hash": "f4cd5fd94a30564e33a552a810dc453c75ffa0b59370a2ab821358d31670d3f7"
+    },
+    {
+      "path": ".guideline/rules/capturebound/00-captures-feedback.md",
+      "items": [
+        "default:rules/capturebound/00-captures-feedback.md"
+      ],
+      "hash": "2c51fd5685bd21961de910ae97cf36f6187ccb75c4f431c8eea4295daed3d4fb"
+    },
+    {
+      "path": ".guideline/rules/capturebound/SETUP.md",
+      "items": [
+        "default:rules/capturebound/SETUP.md"
+      ],
+      "hash": "df6f0b149e7499fac19f9252ca2599298df2ac6de95699628c611e037f872faa"
     },
     {
       "path": ".guideline/rules/container-deploy/00-compose.md",
@@ -492,6 +515,20 @@
       "hash": "1d94ec5aa75fc833e1a47a65ebdf71f4b207b57c28b59b1bcae21cbd2242cbdb"
     },
     {
+      "path": ".guideline/rules/mintage-stamp/00-outputs.md",
+      "items": [
+        "default:rules/mintage-stamp/00-outputs.md"
+      ],
+      "hash": "1eb9ea4ed7cf42e2f3401761fad45e9ee2bad23a5c044a5e4430497503a6af66"
+    },
+    {
+      "path": ".guideline/rules/mintage-stamp/SETUP.md",
+      "items": [
+        "default:rules/mintage-stamp/SETUP.md"
+      ],
+      "hash": "7af679bee7ae71760471f9a53401b9983db6b1b0758e3aaf2a4bc1606298f6c4"
+    },
+    {
       "path": ".guideline/rules/mise/00-source.md",
       "items": [
         "default:rules/mise/00-source.md"
@@ -644,6 +681,41 @@
         "default:rules/rust/01-toolchain.md"
       ],
       "hash": "2d13a448c624eda5bc7ab1dddbfc536707bc9d021b44a1cc982828a0d3681b88"
+    },
+    {
+      "path": ".guideline/rules/sillplate/00-tenant-data.md",
+      "items": [
+        "default:rules/sillplate/00-tenant-data.md"
+      ],
+      "hash": "3d5fb4af35b9e2167206047de9ca8843803d8d7fac9522b774f4d15b766cb698"
+    },
+    {
+      "path": ".guideline/rules/sillplate/01-migrations.md",
+      "items": [
+        "default:rules/sillplate/01-migrations.md"
+      ],
+      "hash": "6ae21cc15bb4ee95e63d28c65a778398706b58c3116b3466d97924efa256fed1"
+    },
+    {
+      "path": ".guideline/rules/sillplate/02-packages-config.md",
+      "items": [
+        "default:rules/sillplate/02-packages-config.md"
+      ],
+      "hash": "31fd1b379a4108576315822ba2ea366f82fae94f7e3fbc99750faa3c7a22239c"
+    },
+    {
+      "path": ".guideline/rules/sillplate/03-core-scope.md",
+      "items": [
+        "default:rules/sillplate/03-core-scope.md"
+      ],
+      "hash": "4d7858bd7f37c33fe2edf4637b2afdab672138e0cf8eb4bb3ce6a7f374817470"
+    },
+    {
+      "path": ".guideline/rules/sillplate/SETUP.md",
+      "items": [
+        "default:rules/sillplate/SETUP.md"
+      ],
+      "hash": "95502545d1503404d469d216e5a0921250870291c23e818a604128366cc5923d"
     },
     {
       "path": ".guideline/rules/web/00-llms-txt.md",
