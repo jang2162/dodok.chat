@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import type { ServerConfig } from "../config";
 import { localBlobPath } from "../modules/attachments/blob-store";
-import { attachmentsDirOf, attachmentsPrefixOf, avatarsDirOf, gatewaysDirOf } from "../org-files";
+import { attachmentsDirOf, avatarsDirOf, gatewaysDirOf } from "../org-files";
 import { copyPrivateTree } from "../private-tree";
 import { SqliteImportError } from "./error";
 import { assertSpace, type FreeBytes } from "./space";
@@ -29,7 +29,8 @@ type Move = { from: string; to: string; sha: string };
 /**
  * 0.3.0 앞의 자리에서 조직의 폴더로 잇는다. **옛 파일은 지우지도 고치지도 않는다** — 되돌린 서버가 그대로 쓴다. 첨부와 사진은 내용이 바뀌지
  * 않아 하드 링크다(자리를 더 쓰지 않는다). Gateway 폴더는 서버가 토큰을 갱신해 고쳐 쓰므로 복사한다. 여러 번 불러도 된다.
- * DB 의 옮기기를 확정하기 전에 부른다 — 여기서 던지면 자료도 옮기지 않은 것이 된다
+ * DB 의 옮기기를 확정하기 전에 부른다 — 여기서 던지면 자료도 옮기지 않은 것이 된다. S3 의 첨부는 여기서 다루지 않는다 — 이 컨테이너는
+ * app 과 다른 네트워크에 있어 닿지 못할 수 있다. 서버가 옛 자리에서도 읽고, 뜬 뒤에 복사한다(adopt-blobs.ts)
  */
 export function createRelocator(config: ServerConfig, orgId: string, free?: FreeBytes): RelocateFiles {
   return async (refs, log) => {
@@ -39,30 +40,24 @@ export function createRelocator(config: ServerConfig, orgId: string, free?: Free
       to: join(avatars, name),
       sha: name.slice(0, 64),
     }));
-    const s3 = config.attachmentsStorage === "s3" ? config.s3 : undefined;
-    if (!s3) {
+    const onS3 = config.attachmentsStorage === "s3";
+    if (!onS3) {
       const dir = attachmentsDirOf(config, orgId);
       for (const sha of refs.attachments)
         moves.push({ from: localBlobPath(config.attachmentsDir, sha), to: localBlobPath(dir, sha), sha });
     }
     const missing = moveAll(moves, free);
-    if (s3) {
-      const { copyS3Blobs } = await import("../modules/attachments/s3-store");
-      const { copied, missing: gone } = await copyS3Blobs(
-        s3,
-        attachmentsPrefixOf(s3.prefix, orgId),
-        refs.attachments,
-      );
-      log(`S3: 첨부 ${copied}개를 새 키로 복사했습니다. 이전 객체는 그대로 있습니다.`);
-      missing.push(...gone);
-    }
     for (const id of refs.gateways) {
       const from = join(config.DODOK_DATA_DIR, "gateways", id);
       if (existsSync(from)) copyPrivateTree(from, join(gatewaysDirOf(config, orgId), id));
     }
     log(
-      `파일: 첨부 ${refs.attachments.length}개, 사진 ${refs.avatars.length}개, Gateway ${refs.gateways.length}개를 조직 폴더에 연결했습니다.`,
+      `파일: ${onS3 ? "" : `첨부 ${refs.attachments.length}개, `}사진 ${refs.avatars.length}개, Gateway ${refs.gateways.length}개를 조직 폴더에 연결했습니다.`,
     );
+    if (onS3)
+      log(
+        `S3의 첨부 ${refs.attachments.length}개는 서버가 시작된 뒤 새 위치로 복사합니다. 그동안에도 열 수 있고, 이전 객체는 그대로 둡니다.`,
+      );
     // 이전 서버에서도 열리지 않던 것이다. 멈추면 고칠 방법이 없어 올릴 수 없게 된다
     if (missing.length > 0)
       log(

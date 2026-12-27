@@ -239,6 +239,10 @@ const NO_SECRET_KEYS: ConfigIssue = {
     'Gateway 토큰과 MCP 비밀값을 암호화할 키입니다. 만드는 명령: echo "k1:$(openssl rand -base64 32)". 이 키는 DB 백업과 다른 곳에도 보관하세요.',
 };
 
+/** 모양이 틀렸을 때 — `k1:` 을 이름표로 알고 빼고 넣는 일이 있다 */
+const SECRET_KEYS_SHAPE =
+  '"k1:"까지 포함한 전체가 값입니다. 새로 만들려면: echo "k1:$(openssl rand -base64 32)"';
+
 /** 옮길 SQLite 의 자리 — `sqlite check` 는 새 변수를 채우기 전에도 돌아야 해서 이것만 읽는다 */
 export const sqliteFileOf = (env: Env): string =>
   env.DODOK_DB_PATH || join(env.DODOK_DATA_DIR || "./data", "dodok.sqlite");
@@ -253,7 +257,11 @@ function check(source: Env): CheckResult<typeof service> {
   const issues: ConfigIssue[] = result.ok
     ? []
     : result.issues.map((issue) =>
-        issue.key === "SECRET_ENCRYPTION_KEYS" && !source.SECRET_ENCRYPTION_KEYS ? NO_SECRET_KEYS : issue,
+        issue.key !== "SECRET_ENCRYPTION_KEYS"
+          ? issue
+          : source.SECRET_ENCRYPTION_KEYS
+            ? { ...issue, message: `${issue.message} ${SECRET_KEYS_SHAPE}` }
+            : NO_SECRET_KEYS,
       );
   if (source.STORAGE_DRIVER === "s3")
     for (const key of S3_REQUIRED)

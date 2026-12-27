@@ -24,6 +24,7 @@ import { avatarsDirOf, gatewaysDirOf } from "./org-files";
 import { renewSecrets } from "./db/renew-secrets";
 import { useSecretKeys } from "./db/secrets";
 import { acquireServerLock } from "./db/server-lock";
+import { startAdoptingBlobs } from "./sqlite-import/adopt-blobs";
 import { markServed } from "./sqlite-import/import";
 import { workspaces } from "./db/schema";
 import { type AgentTokenGuard, requireAgentToken } from "./http/agent-token";
@@ -577,6 +578,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       deps.attachmentSweepIntervalMs ?? ATTACHMENT_SWEEP_INTERVAL_MS,
     );
     undo.push({ step: "attachments-sweep", run: () => sweeper.close() });
+    const adopting = startAdoptingBlobs({ db, store: blobStore, sqliteFile: config.dbPath, logger });
+    undo.push({ step: "attachments-adopt", run: () => adopting.close() });
     // 조직의 것(버스·런·위임·접속 점·운영 사건·제어 도구)은 묶음 하나로 — 서버에 하나인 것을 넘겨 만든다
     let disk: ReturnType<typeof createDiskMonitor> | undefined;
     const org = await createOrg(

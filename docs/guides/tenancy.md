@@ -32,7 +32,7 @@ RLS 는 조직만 가른다. **조직 안에서 누가 무엇을 읽는지는 `a
 
 | 종류 | 자리 |
 | --- | --- |
-| 첨부, 사진, Gateway 신원 | `orgs/<조직 id>/` 아래. S3 도 같은 모양. 자리는 `src/org-files.ts` 만 만든다 |
+| 첨부, 사진, Gateway 신원 | `orgs/<조직 id>/` 아래. S3 도 같은 모양이고, 0.3.0 앞의 것은 서버가 뜬 뒤에 복사한다(`src/sqlite-import/adopt-blobs.ts`. 끝날 때까지 옛 자리에서도 읽는다). 자리는 `src/org-files.ts` 만 만든다 |
 | 실시간 룸 | `org:<조직 id>:…`. 이름은 `realtime/rooms.ts` 만 만든다. 서버 전체로 보내는 `io.emit` 은 쓰지 않는다 |
 | 서비스와 타이머, 메모리의 상태 | 조직마다 하나(`src/org.ts`) |
 | Gateway 토큰, 봇의 MCP 비밀값 | DB 에 암호문(`db/secrets.ts`). 새 비밀값 열은 `schema.ts` 의 같은 형을 쓴다 |

@@ -207,6 +207,9 @@ describe("S3 BlobStore", () => {
     expect(err).toBeInstanceOf(BlobStoreCheckError);
     const message = (err as Error).message;
     expect(message).toMatch(/HeadBucket NotFound \(HTTP 404\)/);
+    // 저장소까지는 닿았다 — 네트워크를 고치라고 하지 않는다
+    expect(message).toContain("S3_BUCKET, 키를 확인하세요");
+    expect(message).not.toContain("networks");
     expect(message).not.toContain(MEMORY_S3_CONFIG.accessKeyId);
     expect(message).not.toContain(MEMORY_S3_CONFIG.secretAccessKey);
   });
@@ -319,6 +322,8 @@ describe("S3 BlobStore — 타임아웃(멈춘 엔드포인트)", () => {
     const err = await within(store.check());
     expect(err).toBeInstanceOf(BlobStoreCheckError);
     expect((err as Error).message).toMatch(/HeadBucket TimeoutError|HeadBucket ETIMEDOUT/);
+    expect((err as Error).message).toMatch(/주소: http:\/\/127\.0\.0\.1:\d+\. /);
+    expect((err as Error).message).toContain("app의 networks, extra_hosts, dns를 확인하세요");
   });
 
   it.each([

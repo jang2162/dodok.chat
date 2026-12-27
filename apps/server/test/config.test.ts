@@ -58,6 +58,13 @@ describe("loadConfig", () => {
     const wrong = configCheck({ ...testEnv, SECRET_ENCRYPTION_KEYS: "k1:너무짧은키" });
     expect(wrong.exitCode).toBe(1);
     expect(wrong.text).not.toContain("너무짧은키");
+    // `k1:` 을 빼고 넣은 경우 — 무엇을 할지까지 알린다
+    const bare = "A".repeat(43) + "=";
+    const noId = configCheck({ ...testEnv, SECRET_ENCRYPTION_KEYS: bare });
+    expect(noId.exitCode).toBe(1);
+    expect(noId.text).toContain('"k1:"까지 포함한 전체가 값입니다');
+    expect(noId.text).toContain('echo "k1:$(openssl rand -base64 32)"');
+    expect(noId.text).not.toContain(bare);
   });
 
   it("DODOK_ATTACHMENTS_DIR 이 없거나 빈 값이면 DODOK_DATA_DIR/attachments, 있으면 그대로", () => {
