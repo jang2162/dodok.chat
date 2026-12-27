@@ -97,7 +97,7 @@ function coerceComponents(
     try {
       candidate = JSON.parse(raw);
     } catch {
-      return { ok: false, error: "components: JSON 문자열을 파싱할 수 없다" };
+      return { ok: false, error: "components: JSON 문자열을 해석할 수 없습니다" };
     }
   }
   const parsed = ComponentsV1.safeParse(encodeArtifactWhitespace(candidate));
@@ -106,7 +106,7 @@ function coerceComponents(
     .slice(0, 5)
     .map((issue) => `${issue.path.join(".") || "<root>"} ${issue.message}`)
     .join("; ");
-  return { ok: false, error: `components: v1 스키마 위반 — ${detail}` };
+  return { ok: false, error: `components: v1 스키마에 맞지 않습니다: ${detail}` };
 }
 
 export type BuildOutboundInput = {
@@ -202,7 +202,7 @@ export function messageToolSendToOutbound(input: MessageToolSendInput): Outbound
   const session = parseDodokSessionKey(input.sessionKey ?? undefined);
   const rawTarget = firstString(input.params, ["to", "target", "channelId"]);
   const conversationId = rawTarget ? parseDodokTarget(rawTarget) : (session?.conversationId ?? null);
-  if (!conversationId) return { ok: false, error: "to: dodok 채널 id(channel:<uuid>)를 해석할 수 없다" };
+  if (!conversationId) return { ok: false, error: "to: dodok 채널 id(channel:<uuid>)를 해석할 수 없습니다" };
   if (input.sessionKey && conversationId !== session?.conversationId) {
     return { ok: false, error: CONVERSATION_ONLY_REASON };
   }
@@ -221,10 +221,10 @@ export function messageToolSendToOutbound(input: MessageToolSendInput): Outbound
   const text = firstString(input.params, ["message", "text", "content"]) ?? "";
   const components = input.params["components"];
   if (!text && (components === undefined || components === null) && !input.hasMedia) {
-    return { ok: false, error: "message: 본문·components·media 중 하나는 있어야 한다" };
+    return { ok: false, error: "message: 본문, components, media 중 하나는 있어야 합니다" };
   }
   const agentId = input.agentId || session?.providerAgentId;
-  if (!agentId) return { ok: false, error: "agentId: 툴 컨텍스트에도 세션 키에도 없다" };
+  if (!agentId) return { ok: false, error: "agentId: 도구 컨텍스트와 세션 키에 없습니다" };
   let sessionKey = input.sessionKey;
   if (!sessionKey) {
     try {

@@ -9,9 +9,9 @@ import { z } from "zod";
 
 export const DEFAULT_ACCOUNT_ID = "default";
 
-const BridgeUrl = z
-  .url()
-  .refine((value) => /^(wss?|https?):\/\//.test(value), { message: "ws/wss/http/https URL 이어야 한다" });
+const BridgeUrl = z.url().refine((value) => /^(wss?|https?):\/\//.test(value), {
+  message: "ws, wss, http, https 중 하나로 시작하는 URL을 입력하세요",
+});
 
 /** OpenClaw `ChannelBotLoopProtectionSchema` 와 같은 모양 (docs/channels/bot-loop-protection.md) */
 export const BotLoopProtectionConfig = z

@@ -410,7 +410,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
 
     // 서버 브리지의 VALIDATION 이 아니라 플러그인 자신의 거절 문구다 — 브리지까지 가지도 않았다
     expect(scenario.errors).toHaveLength(1);
-    expect(String(scenario.errors[0])).toMatch(/components: v1 스키마 위반 — blocks\.0\.items/);
+    expect(String(scenario.errors[0])).toMatch(/components: v1 스키마에 맞지 않습니다: blocks\.0\.items/);
     expect(log.created.filter((m) => m.authorType === "agent")).toEqual([]);
   });
 });

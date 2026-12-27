@@ -43,7 +43,7 @@ export const UPDATE_DIR_NAME = "dodok-update";
 export const DISABLED_MESSAGE =
   "이 Gateway 의 dodok 채널 설정에서 원격 업데이트를 껐습니다(channels.dodok.remoteUpdate: false)";
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
-export const LAUNCH_FAILED_MESSAGE = "업데이트 스크립트를 시작하지 못했습니다. Gateway 는 그대로입니다";
+export const LAUNCH_FAILED_MESSAGE = "업데이트 스크립트를 시작하지 못했습니다. Gateway는 변경되지 않았습니다";
 export const NOT_SERVICE_MESSAGE =
   "이 Gateway 는 서비스(systemd·launchd)로 설치되어 있지 않아 원격 업데이트를 할 수 없습니다. 그 호스트에서 설치 명령을 실행하세요";
 /** 앞 업데이트의 잠금 파일이 이보다 오래됐으면 죽은 것으로 본다 — 서버 상한(5분)보다 길게 */
@@ -139,7 +139,7 @@ fs.renameSync(process.env.DODOK_RESULT_FILE + ".tmp", process.env.DODOK_RESULT_F
     if [ "$dodok_stopped" = 1 ]; then
       dodok_stopped=0
       dodok_say "Gateway 를 다시 올립니다(openclaw gateway start)."
-      dodok_openclaw gateway start || dodok_say "Gateway 를 올리지 못했습니다 — openclaw gateway start 를 직접 돌리세요."
+      dodok_openclaw gateway start || dodok_say "Gateway를 시작하지 못했습니다. openclaw gateway start를 직접 실행하세요."
     fi
     exit 1
   }
@@ -150,7 +150,7 @@ fs.renameSync(process.env.DODOK_RESULT_FILE + ".tmp", process.env.DODOK_RESULT_F
   trap dodok_cleanup EXIT
   trap 'dodok_fail "업데이트 스크립트가 중단됐습니다"' INT TERM HUP
 
-  [ -f "$dodok_tgz" ] || dodok_fail "받은 플러그인 파일이 없습니다 — Gateway 는 그대로입니다"
+  [ -f "$dodok_tgz" ] || dodok_fail "받은 플러그인 파일이 없습니다. Gateway는 변경되지 않았습니다"
   # 플러그인이 ok 를 서버에 답할 틈 — Gateway 를 내리면 플러그인도 끝난다
   sleep ${delay}
 
@@ -162,14 +162,14 @@ fs.renameSync(process.env.DODOK_RESULT_FILE + ".tmp", process.env.DODOK_RESULT_F
   # 2. 설치 — 설정·토큰은 그대로
   dodok_say "플러그인을 설치합니다(openclaw plugins install)."
   dodok_openclaw plugins install "$dodok_tgz" --force --accept-capabilities ||
-    dodok_fail "플러그인 설치에 실패했습니다(openclaw plugins install) — 옛 플러그인으로 Gateway 를 다시 올렸습니다"
+    dodok_fail "플러그인을 설치하지 못했습니다(openclaw plugins install). 이전 플러그인으로 Gateway를 다시 시작했습니다"
 
   # 3. 결과를 먼저 쓰고 올린다
   dodok_write_result 1 ""
   dodok_say "Gateway 를 올립니다(openclaw gateway start)."
   dodok_stopped=0
   if ! dodok_openclaw gateway start; then
-    dodok_write_result 0 "설치는 끝났지만 Gateway 를 올리지 못했습니다 — openclaw gateway start 를 직접 돌리세요"
+    dodok_write_result 0 "설치는 끝났지만 Gateway를 시작하지 못했습니다. openclaw gateway start를 직접 실행하세요"
     exit 1
   fi
   dodok_say "끝."
@@ -287,7 +287,7 @@ export type Fetcher = (
 
 export const NPM_UNREACHABLE_MESSAGE = "npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요";
 export const NPM_INTEGRITY_MESSAGE =
-  "받은 파일이 서버가 알려 준 무결성과 다릅니다 — 설치하지 않았습니다(Gateway 는 그대로)";
+  "받은 파일이 서버가 알려 준 무결성과 다릅니다. 설치하지 않았고 Gateway는 변경되지 않았습니다";
 export const NPM_TARBALL_HOST_MESSAGE = "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다";
 const NPM_TGZ_NAME = "dodok-openclaw-plugin.tgz";
 /**
@@ -296,7 +296,7 @@ const NPM_TGZ_NAME = "dodok-openclaw-plugin.tgz";
  */
 export const NPM_TGZ_MAX_BYTES = 16 * 1024 * 1024;
 export const npmTooLargeMessage = (maxBytes: number) =>
-  `npm에서 받은 파일이 최대 크기(${Math.round(maxBytes / 1024)} KiB)을 넘습니다 — 설치하지 않았습니다(Gateway 는 그대로)`;
+  `npm에서 받은 파일이 최대 크기(${Math.round(maxBytes / 1024)} KiB)를 넘습니다. 설치하지 않았고 Gateway는 변경되지 않았습니다`;
 
 class TooLargeError extends Error {}
 
@@ -430,7 +430,7 @@ function openclawCommand(
   if (onPath) return { file: onPath, prefix: [] };
   if (opts.openclawNode && opts.openclawEntry)
     return { file: opts.openclawNode, prefix: [opts.openclawEntry] };
-  throw new PrepareError("openclaw 명령을 찾지 못했습니다 — Gateway 는 그대로입니다");
+  throw new PrepareError("openclaw 명령을 찾지 못했습니다. Gateway는 변경되지 않았습니다");
 }
 
 /** 1·2. 받기와 대조 — 서버 tgz 는 토큰을 이 fetch 의 헤더로만, npm 은 토큰 없이 레지스트리에서. 대조한 파일의 경로를 준다 */
@@ -455,20 +455,22 @@ async function downloadVerified(opts: StartPluginUpdateOptions, dir: string): Pr
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (response.status !== 200)
-      throw new PrepareError(`플러그인을 받지 못했습니다(HTTP ${response.status}) — Gateway 는 그대로입니다`);
+      throw new PrepareError(
+        `플러그인을 받지 못했습니다(HTTP ${response.status}). Gateway는 변경되지 않았습니다`,
+      );
     body = Buffer.from(await response.arrayBuffer());
   } catch (error) {
     if (error instanceof PrepareError) throw error;
     const name = error instanceof Error ? error.name : "";
     throw new PrepareError(
       name === "TimeoutError"
-        ? "플러그인을 받지 못했습니다(시간 초과) — Gateway 는 그대로입니다"
-        : "플러그인을 받지 못했습니다(연결 실패) — Gateway 는 그대로입니다",
+        ? "플러그인을 받지 못했습니다(시간 초과). Gateway는 변경되지 않았습니다"
+        : "플러그인을 받지 못했습니다(연결 실패). Gateway는 변경되지 않았습니다",
     );
   }
   if (createHash("sha256").update(body).digest("hex") !== opts.sha256)
     throw new PrepareError(
-      "받은 파일의 sha256 이 서버가 알린 값과 다릅니다 — 설치하지 않았습니다(Gateway 는 그대로)",
+      "받은 파일의 sha256이 서버가 알린 값과 다릅니다. 설치하지 않았고 Gateway는 변경되지 않았습니다",
     );
   writeFileSync(tgz, body, { mode: 0o600 });
   return tgz;
@@ -486,7 +488,7 @@ async function ensureService(opts: StartPluginUpdateOptions, exists: (p: string)
     ));
   } catch {
     throw new PrepareError(
-      "Gateway 서비스 상태를 읽지 못했습니다(openclaw gateway status) — Gateway 는 그대로입니다",
+      "Gateway 서비스 상태를 읽지 못했습니다(openclaw gateway status). Gateway는 변경되지 않았습니다",
     );
   }
   let loaded = false;

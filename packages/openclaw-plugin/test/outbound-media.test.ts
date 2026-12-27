@@ -114,7 +114,7 @@ describe("uploadOutboundMedia", () => {
         return loaded();
       },
       upload: async (_b, name) => {
-        if (name === "b.png") throw new MediaHttpError("첨부 올리기 실패 413", 413);
+        if (name === "b.png") throw new MediaHttpError("첨부 업로드 실패 413", 413);
         return { id: "c" };
       },
       maxBytes: MAX,
@@ -122,7 +122,7 @@ describe("uploadOutboundMedia", () => {
     expect(r.ids).toEqual(["c"]);
     expect(r.failures).toEqual([
       { name: "a.png", reason: "파일을 읽지 못함", detail: "x".repeat(120) },
-      { name: "b.png", reason: "서버 상한 초과", detail: "첨부 올리기 실패 413" },
+      { name: "b.png", reason: "서버 한도 초과", detail: "첨부 업로드 실패 413" },
     ]);
   });
 
@@ -163,10 +163,10 @@ describe("uploadOutboundMedia", () => {
 
   it("올리기 사유는 HTTP 상태로만 — 413 은 서버 상한, 그 밖 상태는 거절(상태), 상태 없음·네트워크는 올리지 못함", async () => {
     const cases: [unknown, string][] = [
-      [new MediaHttpError("첨부 올리기 실패 413", 413), "서버 상한 초과"],
-      [new MediaHttpError("첨부 올리기 실패 403", 403), "서버가 거절함 (403)"],
-      [new MediaHttpError("첨부 올리기 응답이 계약과 다르다"), "서버에 올리지 못함"],
-      [new TypeError("fetch failed /Users/x/a.png"), "서버에 올리지 못함"],
+      [new MediaHttpError("첨부 업로드 실패 413", 413), "서버 한도 초과"],
+      [new MediaHttpError("첨부 업로드 실패 403", 403), "서버가 거절함 (403)"],
+      [new MediaHttpError("첨부 업로드 응답의 형식이 올바르지 않습니다"), "서버에 업로드하지 못함"],
+      [new TypeError("fetch failed /Users/x/a.png"), "서버에 업로드하지 못함"],
     ];
     for (const [err, reason] of cases) {
       const r = await uploadOutboundMedia([{ src: "/w/a.png" }], {
@@ -263,14 +263,14 @@ describe("maskHostPaths", () => {
 describe("실패 문구", () => {
   it("툴 오류 문구·deliver 꼬리 줄", () => {
     const f = [{ name: "report.pdf", reason: "20 MiB 초과", detail: "20 MiB 초과" }];
-    expect(toolFailureMessage(f)).toBe("dodok: 첨부를 보내지 못했습니다 — report.pdf: 20 MiB 초과");
+    expect(toolFailureMessage(f)).toBe("dodok: 첨부를 보내지 못했습니다: report.pdf: 20 MiB 초과");
     expect(deliverFailureLine(f)).toBe("_첨부 1개를 보내지 못했습니다: report.pdf (20 MiB 초과)_");
-    const two = [...f, { name: "b.png", reason: "서버 상한 초과", detail: "첨부 올리기 실패 413" }];
+    const two = [...f, { name: "b.png", reason: "서버 한도 초과", detail: "첨부 업로드 실패 413" }];
     expect(toolFailureMessage(two)).toBe(
-      "dodok: 첨부를 보내지 못했습니다 — report.pdf: 20 MiB 초과, b.png: 서버 상한 초과",
+      "dodok: 첨부를 보내지 못했습니다: report.pdf: 20 MiB 초과, b.png: 서버 한도 초과",
     );
     expect(deliverFailureLine(two)).toBe(
-      "_첨부 2개를 보내지 못했습니다: report.pdf (20 MiB 초과), b.png (서버 상한 초과)_",
+      "_첨부 2개를 보내지 못했습니다: report.pdf (20 MiB 초과), b.png (서버 한도 초과)_",
     );
   });
 });

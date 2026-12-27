@@ -156,7 +156,9 @@ describe("제어 도구 실행 — control.call", () => {
     const out = await callWith(tool, "host-1");
     expect(sent).toEqual([]);
     expect(out.details).toEqual({ ok: false, code: "EXPIRED" });
-    expect(JSON.parse(out.content[0]!.text)).toMatchObject({ message: "이 런은 dodok 에서 이미 끝났습니다" });
+    expect(JSON.parse(out.content[0]!.text)).toMatchObject({
+      message: "이 실행은 dodok에서 이미 끝났습니다",
+    });
   });
 
   it("hookContext.runId 가 없으면 대조하지 않고 보낸다(호환)", async () => {

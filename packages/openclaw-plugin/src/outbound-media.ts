@@ -90,8 +90,8 @@ export function loadFailureReason(err: unknown, maxBytes: number): string {
 /** 업로드 실패 → 고정 문구. HTTP 상태만 싣는다 */
 export function uploadFailureReason(err: unknown): string {
   if (err instanceof MediaHttpError && err.status !== undefined)
-    return err.status === 413 ? "서버 상한 초과" : `서버가 거절함 (${err.status})`;
-  return "서버에 올리지 못함";
+    return err.status === 413 ? "서버 한도 초과" : `서버가 거절함 (${err.status})`;
+  return "서버에 업로드하지 못함";
 }
 
 /** `deliver` 가 보낼지 — final 이고 텍스트나 미디어 중 하나라도 있으면(미디어 전용 응답도 보낸다, 스펙 5.2) */
@@ -180,7 +180,7 @@ export async function uploadOutboundMedia(
 
 /** `message` 툴 실패 — 모델이 보고 고칠 수 있게 툴 오류로 돌려준다 */
 export const toolFailureMessage = (f: readonly MediaFailure[]): string =>
-  `dodok: 첨부를 보내지 못했습니다 — ${f.map((x) => `${x.name}: ${x.reason}`).join(", ")}`;
+  `dodok: 첨부를 보내지 못했습니다: ${f.map((x) => `${x.name}: ${x.reason}`).join(", ")}`;
 /** 최종 응답 실패 — 돌려줄 길이 없어 본문 끝에 붙인다 */
 export const deliverFailureLine = (f: readonly MediaFailure[]): string =>
   `_첨부 ${f.length}개를 보내지 못했습니다: ${f.map((x) => `${x.name} (${x.reason})`).join(", ")}_`;

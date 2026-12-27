@@ -54,9 +54,9 @@ export async function uploadAttachment(
       body: o.bytes,
       signal: AbortSignal.timeout(o.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
-    if (!res.ok) throw new MediaHttpError(`첨부 올리기 실패 ${res.status}`, res.status);
+    if (!res.ok) throw new MediaHttpError(`첨부 업로드 실패 ${res.status}`, res.status);
     const parsed = Attachment.safeParse(await res.json());
-    if (!parsed.success) throw new MediaHttpError("첨부 올리기 응답이 계약과 다르다");
+    if (!parsed.success) throw new MediaHttpError("첨부 업로드 응답의 형식이 올바르지 않습니다");
     return parsed.data;
   };
   let left = o.retries ?? 1;

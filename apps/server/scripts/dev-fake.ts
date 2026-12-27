@@ -3286,7 +3286,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
                 lastUpdate: {
                   ok: false,
                   message:
-                    "플러그인 설치에 실패했습니다(openclaw plugins install) — 옛 플러그인으로 Gateway 를 다시 올렸습니다",
+                    "플러그인을 설치하지 못했습니다(openclaw plugins install). 이전 플러그인으로 Gateway를 다시 시작했습니다",
                   at,
                 },
               };

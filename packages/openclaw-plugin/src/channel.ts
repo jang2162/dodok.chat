@@ -577,8 +577,8 @@ async function startDodokAccount(ctx: {
         });
         logger.info(
           result.ok
-            ? "dodok: 원격 업데이트를 시작합니다 — 곧 Gateway 가 내려갔다 올라옵니다"
-            : `dodok: 원격 업데이트를 하지 않았습니다(${result.reason}) — ${result.message ?? ""}`,
+            ? "dodok: 원격 업데이트를 시작합니다. 곧 Gateway가 다시 시작됩니다"
+            : `dodok: 원격 업데이트를 하지 않았습니다(${result.reason}): ${result.message ?? ""}`,
         );
         return result;
       },

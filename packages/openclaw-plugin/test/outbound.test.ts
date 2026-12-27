@@ -120,7 +120,7 @@ describe("buildOutboundMessage", () => {
       components: "{not json",
       now: NOW,
     });
-    expect(res).toEqual({ ok: false, error: "components: JSON 문자열을 파싱할 수 없다" });
+    expect(res).toEqual({ ok: false, error: "components: JSON 문자열을 해석할 수 없습니다" });
   });
 });
 
@@ -258,7 +258,7 @@ describe("messageToolSendToOutbound", () => {
     const items = Array.from({ length: 6 }, (_, i) => ({ type: "button", id: `b${i}`, label: `B${i}` }));
     expect(send({ blocks: [{ type: "actions", items }] })).toEqual({
       ok: false,
-      error: expect.stringMatching(/^components: v1 스키마 위반 — blocks\.0\.items /),
+      error: expect.stringMatching(/^components: v1 스키마에 맞지 않습니다: blocks\.0\.items /),
     });
   });
 
@@ -292,7 +292,7 @@ describe("messageToolSendToOutbound", () => {
       outboundId: "o9",
       now: NOW,
     });
-    expect(res).toEqual({ ok: false, error: "to: dodok 채널 id(channel:<uuid>)를 해석할 수 없다" });
+    expect(res).toEqual({ ok: false, error: "to: dodok 채널 id(channel:<uuid>)를 해석할 수 없습니다" });
   });
 
   it("본문도 components 도 없으면 거부한다", () => {
@@ -303,7 +303,7 @@ describe("messageToolSendToOutbound", () => {
       outboundId: "o10",
       now: NOW,
     });
-    expect(res).toEqual({ ok: false, error: "message: 본문·components·media 중 하나는 있어야 한다" });
+    expect(res).toEqual({ ok: false, error: "message: 본문, components, media 중 하나는 있어야 합니다" });
   });
 
   it("본문이 비어도 media 가 있으면(hasMedia) 보낸다 — 채움 글을 넣지 않는다", () => {
@@ -459,6 +459,6 @@ describe("toolInputError", () => {
     const error = toolInputError(res.error);
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe("ToolInputError");
-    expect(error.message).toBe("components: JSON 문자열을 파싱할 수 없다");
+    expect(error.message).toBe("components: JSON 문자열을 해석할 수 없습니다");
   });
 });

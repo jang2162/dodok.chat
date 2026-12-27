@@ -109,18 +109,18 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
         const hostRunId = hostRunIds.get(toolCallId);
         hostRunIds.delete(toolCallId);
         // 멈춘 런의 늦은 호출이 그 사이 같은 세션에 온 다음 인바운드의 runId 를 집지 않게
-        if (signal?.aborted) return refused("EXPIRED", "런이 멈춰 보내지 않았습니다");
+        if (signal?.aborted) return refused("EXPIRED", "실행이 중지되어 보내지 않았습니다");
         const runId = runIdOf(sessionKey);
         if (!runId) {
           return refused(
             "NOT_FOUND",
-            "이 세션에 dodok 런이 없습니다 — dodok 채널 메시지로 시작한 런에서만 쓸 수 있습니다",
+            "이 세션에 dodok 실행이 없습니다. dodok 채널 메시지로 시작한 실행에서만 사용할 수 있습니다",
           );
         }
         // 이 호출이 도는 OpenClaw 런이 그 세션의 마지막 인바운드가 시작한 런이 아니면 — 서버가 이미 닫은 런의 늦은 호출이다.
         // hookContext.runId 가 없으면(다른 런타임) 대조하지 않는다
         if (hostRunId !== undefined && hostRunId !== hostRunIdOf(sessionKey))
-          return refused("EXPIRED", "이 런은 dodok 에서 이미 끝났습니다");
+          return refused("EXPIRED", "이 실행은 dodok에서 이미 끝났습니다");
         const bridge = bridgeOf(accountId);
         if (!bridge)
           return refused("ADAPTER_UNAVAILABLE", `dodok: account "${accountId}" bridge is not running`);

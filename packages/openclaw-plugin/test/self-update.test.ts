@@ -129,7 +129,7 @@ describe("업데이트 스크립트 — 가짜 openclaw", () => {
   // Review Focus 3 — 내린 뒤 어느 단계에서 실패해도 Gateway 가 내려간 채로 남지 않는다
   it.each([
     ["stop", "Gateway 를 내리지 못했습니다"],
-    ["install", "플러그인 설치에 실패했습니다"],
+    ["install", "플러그인을 설치하지 못했습니다"],
   ] as const)("%s 실패 — 내린 뒤라 Gateway 를 다시 올린다", (fail, message) => {
     const { result, openclaw, state } = runScript(fail);
     expect(result.status).toBe(1);
@@ -144,7 +144,7 @@ describe("업데이트 스크립트 — 가짜 openclaw", () => {
     expect(openclaw.at(-1)).toBe("gateway start");
     expect(readLastUpdate(state)).toMatchObject({
       ok: false,
-      message: expect.stringContaining("올리지 못했습니다"),
+      message: expect.stringContaining("Gateway를 시작하지 못했습니다"),
     });
   });
 
@@ -249,7 +249,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
     [
       "sha 불일치",
       (seen: Seen) => ({ fetch: okFetch(seen, "tampered") }),
-      "sha256 이 서버가 알린 값과 다릅니다",
+      "sha256이 서버가 알린 값과 다릅니다",
     ],
     [
       "상태 읽기 실패",
