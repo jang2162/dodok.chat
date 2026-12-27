@@ -27,11 +27,11 @@ when: "조직(테넌트) 데이터를 읽고 쓰는 쿼리·테이블·라우트
 
 ## 운영의 앱은 슈퍼유저가 아닌 로그인으로 띄운다
 
-sillplate 의 Compose 템플릿은 기본값으로는 `migrate` 와 `app` 이 모두 `postgres` 슈퍼유저로 접속한다. 운영에서는 `SERVICE_APP_DB_USER` 로 `app` 의 로그인만 바꾼다.
+sillplate 의 Compose 템플릿은 `migrate` 와 `grant` 만 `postgres` 슈퍼유저로 접속하고, `app` 은 `grant` 가 만든 권한이 적은 로그인(`service_app`)으로 접속한다. 비밀번호는 `POSTGRES_PASSWORD` 하나다. 이 구성을 바꾸지 않는다.
 
 - **Why:** 슈퍼유저와 `BYPASSRLS` 역할은 `FORCE ROW LEVEL SECURITY` 도 무시한다. `withTenant` 를 빠뜨린 쿼리 하나가 모든 조직을 연다.
-- **How to apply:** 로그인을 만들고 `core.grant_app_login('<로그인>')` 을 부른다. 순서는 sillplate 의 `templates/README.md` 「앱 전용 DB 로그인」 을 따른다.
-  - 서비스 마이그레이션의 기록 테이블(`public.kysely_migration` 등)의 `SELECT` 와, 로그인·세션처럼 조직과 무관한 테이블의 권한은 서비스가 따로 준다. 앞의 것이 없으면 앱이 뜨지 않는다.
+- **How to apply:** 로그인을 만들고 권한을 주는 일은 `@sillplate/db` 의 `grantAppLogin` 으로 한다. 순서는 sillplate 의 `templates/README.md` 「앱 전용 DB 로그인」 을 따른다.
+  - 서비스 마이그레이션의 기록 테이블(`public.kysely_migration` 등)의 `SELECT` 와, 로그인·세션처럼 조직과 무관한 테이블의 권한은 `grants` 에 적는다. 앞의 것이 없으면 앱이 뜨지 않는다.
   - 앱의 `DATABASE_URL` 로 접속해 확인한다. `false` 여야 한다.
 
   ```sql

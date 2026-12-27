@@ -21,8 +21,8 @@ core 의 마이그레이션이 먼저, 서비스의 것이 다음이다. 정본�
 
 ## 서비스 마이그레이션은 `service` 훅으로 잇고 `pending` 이 맞는 수를 내는지 시험한다
 
-- **Why:** `ServiceMigrator` 의 `pending` 은 `@sillplate/db` 0.2.0 부터 필수다. 틀린 수를 돌려주면 서비스 마이그레이션이 적용되지 않은 채 앱이 뜬다. `/ready` 의 `dbReadiness` 도 core 만 본다.
-- **How to apply:** 서비스 마이그레이션 하나를 남긴 DB 에서 앱이 시작을 거부하는지 본다. `/ready` 에도 넣으려면 `{ name, check }` 를 `readiness` 에 더한다.
+- **Why:** `ServiceMigrator` 의 `pending` 은 `@sillplate/db` 0.2.0 부터 필수다. 틀린 수를 돌려주면 서비스 마이그레이션이 적용되지 않은 채 앱이 뜬다. `/ready` 의 `dbReadiness` 도 `service` 를 주지 않으면 core 만 본다.
+- **How to apply:** 서비스 마이그레이션 하나를 남긴 DB 에서 앱이 시작을 거부하는지 본다. `/ready` 는 `dbReadiness(pool, sources, { service })` 로 서비스의 남은 마이그레이션까지 보게 한다(`@sillplate/db` 0.2.1 부터).
 
 ## 앞 버전으로 되돌릴 때는 `migrate` 를 건너뛰고 앱만 띄운다
 

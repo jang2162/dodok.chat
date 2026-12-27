@@ -1,7 +1,7 @@
 {
   "version": 3,
   "revisions": {
-    "default": 68
+    "default": 69
   },
   "sources": {
     "default:rules/base/00-agent.md": "8ef99e630991f7d6248dc1899c0e78c659be7619afbcdddb51b207b7953ea10c",
@@ -30,7 +30,7 @@
     "default:rules/browser/03-cdp.md": "1fa684076cd604721cf0c080e751ed03bd8266e916a294f3b7c8f82bf4a190ef",
     "default:rules/browser/04-shared-profile.md": "5f306b8212cff5572c7e8d1f2e012cd6ce7bd80e9ae0b1f985d61593635473d5",
     "default:rules/browser/05-page-scripts.md": "f4cd5fd94a30564e33a552a810dc453c75ffa0b59370a2ab821358d31670d3f7",
-    "default:rules/capturebound/00-captures-feedback.md": "2c51fd5685bd21961de910ae97cf36f6187ccb75c4f431c8eea4295daed3d4fb",
+    "default:rules/capturebound/00-captures-feedback.md": "193ae59349eae71270e61dacf738a3f54dfd4c134e0d6cf0461f7fe76814a298",
     "default:rules/capturebound/SETUP.md": "df6f0b149e7499fac19f9252ca2599298df2ac6de95699628c611e037f872faa",
     "default:rules/container-deploy/00-compose.md": "b16da3909abdd5637e3fef20b4fc30844b3026c8abe13764b525e62876dc9b93",
     "default:rules/container-deploy/01-environment.md": "bd541a8db17a098e85cfb5f64753f667f98f57896c06b84f30382adbe82bca2a",
@@ -51,7 +51,7 @@
     "default:rules/github-release/macos/01-notarization.md": "ed50f5bfadc08d8c599c5992d1aaccaa6adf46e2c9a3fa4faf698d0ccaf7bd87",
     "default:rules/github-release/macos/02-artifact-checks.md": "42d5dcff40a73266317bb3b422b4d7b6ae4b57aa9c48c3b8b2d955d32caca461",
     "default:rules/github-release/macos/03-release.md": "0036f77dd0a457c478e144447aea1dbbfe6b881d94243b16b0c2c78707eb5e93",
-    "default:rules/github-release/macos/04-channels.md": "4b27cb7d2898e4c850af96a4cd0535b4bfd526c492edaf0c52dbcbd3a608501e",
+    "default:rules/github-release/macos/04-channels.md": "26bdf66132f20fed175b87e0881da04ca8e14f4cf18c646f08d19bfcaadec360",
     "default:rules/github-release/macos/SETUP.md": "e3a3ccdae2e3ff481c2a89058c8d1c02f122aed05ec486e086c787cb04d413f9",
     "default:rules/github-release/macos/tauri/00-bundler.md": "91856068b76cb251a1c3f4118903fa211d6785f4aae1c096c09482a38bfd7eef",
     "default:rules/github-release/macos/tauri/01-updater.md": "4972d9124093b8215bf7eacaa25d9d458e23c6a870ec64cdf0768016ccf73e83",
@@ -87,8 +87,8 @@
     "default:rules/ruler/SETUP.md": "4ec303a0399bc671a5309fdad1852456ca3ee40fd2486a73fad6f2c03a27cb9f",
     "default:rules/rust/00-fmt-lint.md": "b2fc507e90c42fc03b9b9055f2cbdcc4cf77bd5fa252f226848dfe924d3c1559",
     "default:rules/rust/01-toolchain.md": "2d13a448c624eda5bc7ab1dddbfc536707bc9d021b44a1cc982828a0d3681b88",
-    "default:rules/sillplate/00-tenant-data.md": "3d5fb4af35b9e2167206047de9ca8843803d8d7fac9522b774f4d15b766cb698",
-    "default:rules/sillplate/01-migrations.md": "6ae21cc15bb4ee95e63d28c65a778398706b58c3116b3466d97924efa256fed1",
+    "default:rules/sillplate/00-tenant-data.md": "a32ba29413e01707c50e8b1dee3453022172f77039e93b90d7faea232435f110",
+    "default:rules/sillplate/01-migrations.md": "2b83d1817a5521496f9d59afed5cc30cbfb37983d6183e4a42d28488fc444641",
     "default:rules/sillplate/02-packages-config.md": "31fd1b379a4108576315822ba2ea366f82fae94f7e3fbc99750faa3c7a22239c",
     "default:rules/sillplate/03-core-scope.md": "4d7858bd7f37c33fe2edf4637b2afdab672138e0cf8eb4bb3ce6a7f374817470",
     "default:rules/sillplate/SETUP.md": "95502545d1503404d469d216e5a0921250870291c23e818a604128366cc5923d",
@@ -288,7 +288,7 @@
       "items": [
         "default:rules/capturebound/00-captures-feedback.md"
       ],
-      "hash": "2c51fd5685bd21961de910ae97cf36f6187ccb75c4f431c8eea4295daed3d4fb"
+      "hash": "193ae59349eae71270e61dacf738a3f54dfd4c134e0d6cf0461f7fe76814a298"
     },
     {
       "path": ".guideline/rules/capturebound/SETUP.md",
@@ -435,7 +435,7 @@
       "items": [
         "default:rules/github-release/macos/04-channels.md"
       ],
-      "hash": "4b27cb7d2898e4c850af96a4cd0535b4bfd526c492edaf0c52dbcbd3a608501e"
+      "hash": "26bdf66132f20fed175b87e0881da04ca8e14f4cf18c646f08d19bfcaadec360"
     },
     {
       "path": ".guideline/rules/github-release/macos/SETUP.md",
@@ -687,14 +687,14 @@
       "items": [
         "default:rules/sillplate/00-tenant-data.md"
       ],
-      "hash": "3d5fb4af35b9e2167206047de9ca8843803d8d7fac9522b774f4d15b766cb698"
+      "hash": "a32ba29413e01707c50e8b1dee3453022172f77039e93b90d7faea232435f110"
     },
     {
       "path": ".guideline/rules/sillplate/01-migrations.md",
       "items": [
         "default:rules/sillplate/01-migrations.md"
       ],
-      "hash": "6ae21cc15bb4ee95e63d28c65a778398706b58c3116b3466d97924efa256fed1"
+      "hash": "2b83d1817a5521496f9d59afed5cc30cbfb37983d6183e4a42d28488fc444641"
     },
     {
       "path": ".guideline/rules/sillplate/02-packages-config.md",
