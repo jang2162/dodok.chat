@@ -1,6 +1,6 @@
 # 데스크톱 앱 릴리스 — `desktop-v*`
 
-데스크톱 앱(`apps/desktop`)을 macOS 는 Developer ID 로 서명하고 Apple 공증을 받아, Windows·Linux 설치본과 함께 이 저장소의 GitHub 릴리스로 내보내는 절차다. **태그 하나를 밀면 나머지는 GitHub Actions(`.github/workflows/desktop-release.yml`)가 한다.** 사람이 할 일은 처음 한 번의 준비와 릴리스마다의 판·태그다. 단계마다 멈추는 조건은 워크플로 파일 맨 위 주석에 있다.
+데스크톱 앱(`apps/desktop`)을 macOS 는 Developer ID 로 서명하고 Apple 공증을 받아, Windows·Linux 설치본과 함께 이 저장소의 GitHub 릴리스로 내보내는 절차다. **태그 하나를 밀면 나머지는 GitHub Actions(`.github/workflows/desktop-release.yml`)가 한다.** 처음 한 번의 준비는 사람이 한다. 정식은 낼 때마다 주인에게 묻고, 시험 버전은 묻지 않고 낸다(「시험 버전 내기」). 단계마다 멈추는 조건은 워크플로 파일 맨 위 주석에 있다.
 
 | 한 번만 | 릴리스마다 |
 | --- | --- |
@@ -110,22 +110,30 @@ git push origin desktop-v<판>
 
 ## 시험 버전 내기 — `desktop-v<판>-preview.N`
 
-사람이 쓰던 앱 그대로 출시 전 버전을 확인하게 낸다. 앱 설정의 「업데이트 채널」을 「시험」으로 고른 앱만 받는다. 식별자와 서명이 정식과 같아 macOS 권한과 로그인이 그대로다.
+사람이 쓰던 앱 그대로 출시 전 버전을 확인하게 낸다. 앱 설정의 「업데이트 채널」을 「시험」으로 고른 앱만 받는다. 식별자와 서명이 정식과 같아 macOS 권한과 로그인이 그대로다. 사람에게 확인받을 앱을 따로 만들어 건네지 않는다.
+
+규칙은 `docs/guideline/github-release/macos/04-channels.md` 다. **맡은 변경을 확인받을 때이고 CI 가 초록이면 묻지 않고 낸다**(`docs/guideline/github-release/00-release-flow.md` 「릴리스는 사용자 확인을 받고」). 시험 버전을 확인받았어도 정식은 다시 묻는다. 아래는 이 앱에서 하는 일이다.
 
 1. 판 네 곳을 **다음에 낼 정식 판**에 `-preview.N` 을 붙여 올린다(`0.2.0-preview.1`). 지금 정식(`0.1.0`)보다 높고 `0.2.0` 보다 낮아, 정식이 나오면 저절로 옮겨 간다. 그 밖의 꼴(`-beta.1`·`-rc.1`)은 워크플로가 거절한다.
 2. 「판 올리고 릴리스하기」 와 똑같이 `main` 에 병합하고, CI 가 초록이면 `desktop-v0.2.0-preview.1` 태그를 민다. 서명·공증·업데이트 서명·파일 아홉이 정식과 같다.
 3. 릴리스가 「Pre-release」 로 공개된다. `desktop-latest` 와 저장소의 「Latest」 는 그대로라 「정식」 채널의 앱에는 가지 않는다.
-4. 받을 사람은 트레이 「앱 설정…」 에서 「업데이트 채널」 을 「시험」 으로 바꿔 저장한 뒤 「업데이트 확인…」 을 누른다. 앱은 GitHub 릴리스 목록에서 `latest.json` 이 있는 가장 높은 `desktop-v*` 를 고른다(정식 포함, 러너·플러그인 릴리스는 보지 않는다).
-5. 고칠 것이 있으면 `-preview.2` 로 다시 낸다. 정식은 확인한 preview 커밋 위에 판 커밋만 더해 낸다. 그 뒤에 들어간 변경이 있으면 무엇이 더 들어갔는지 적는다. 정식의 본문에는 앞 정식부터의 변경이 모두 실린다.
+4. 「결과 확인」 대로 두 채널을 모두 본다.
+5. 받을 사람에게 순서를 적어 부탁한다: 트레이 「앱 설정…」 에서 「업데이트 채널」 을 「시험」 으로 바꿔 저장하고, 「업데이트 확인…」 을 눌러 설치하고, 다시 「업데이트 확인…」 을 눌러 「최신 버전입니다(<판>).」 의 판이 `-preview.N` 인지 본다. 앱은 GitHub 릴리스 목록에서 `latest.json` 이 있는 가장 높은 `desktop-v*` 를 고른다(정식 포함, 러너·플러그인 릴리스는 보지 않는다).
+6. 답을 받으면 그 컴퓨터에 설치된 판부터 본다. 다르면 확인받은 것이 아니다.
+   ```bash
+   defaults read /Applications/dodok.app/Contents/Info.plist CFBundleShortVersionString
+   ```
+7. 고칠 것이 있으면 `-preview.2` 로 다시 낸다. 정식은 확인한 preview 커밋 위에 판 커밋만 더해 낸다. 그 뒤에 들어간 변경이 있으면 무엇이 더 들어갔는지 적는다. 정식의 본문에는 앞 정식부터의 변경이 모두 실린다.
 
 - **채널이 없던 판(0.1.0)은 시험 버전을 보지 못한다.** 채널이 든 첫 판을 preview 로 내면 그 릴리스의 DMG 를 「응용 프로그램」 에 한 번 덮어 설치한다. 정식으로 먼저 내면 이 단계는 없다.
 - 「정식」 으로 되돌려도 앱의 판은 내려가지 않는다. 바로 돌아가야 하면 정식 DMG 를 덮어 설치한다.
 - 앱이 가진 자료는 `settings.json` 과 `server.json` 이고, 옛 판이 모르는 칸은 무시한다. 형식을 바꾸는 단계를 넣게 되면 바꾸기 전에 복사본을 남기고, 릴리스 글 맨 앞에 적는다.
+- **대화 화면은 서버가 보낸다.** 시험 버전에는 `apps/desktop` 의 변경만 들어 있고, 웹과 API 의 변경은 서버를 배포해야 보인다. 서버에는 채널이 없어 배포하면 모두에게 간다. 부탁하는 글에 둘을 나눠 적고, 내기 전에 새 앱과 옛 서버, 옛 앱과 새 서버가 함께 되는지 본다(`scripts/compat-loop.mts`).
 - GitHub 는 로그인 없는 목록 요청을 IP 마다 시간당 60번 받는다. 넘으면 그 확인만 실패한다.
 
 ## 결과 확인
 
-- 릴리스 페이지에 위 파일이 있는지, `desktop-latest` 의 `latest.json` 의 `version` 이 새 판인지.
+- 릴리스 페이지에 위 파일이 있는지, `desktop-latest` 의 `latest.json` 의 `version` 이 새 판인지. 시험 버전이면 「Pre-release」 표시가 있고 이 값이 **앞 정식 그대로**여야 한다.
   ```bash
   curl -fsSL https://github.com/jang2162/dodok.chat/releases/download/desktop-latest/latest.json | head -3
   ```
@@ -134,6 +142,10 @@ git push origin desktop-v<판>
   spctl --assess --type open --context context:primary-signature -v ~/Downloads/dodok_<판>_universal.dmg
   ```
   출력에 `accepted` 와 `source=Notarized Developer ID` 가 있어야 한다.
+- 서명 요구 조건이 앞 정식의 앱과 같은지. 아무것도 나오지 않아야 한다. 다르면 받은 사람의 macOS 권한이 풀린다.
+  ```bash
+  diff <(codesign -d -r- "<새 앱>/dodok.app" 2>/dev/null) <(codesign -d -r- "<앞 정식>/dodok.app" 2>/dev/null)
+  ```
 - 옛 판이 설치된 컴퓨터에서 앱을 실행하면 10초쯤 뒤 트레이의 「업데이트 확인…」 이 「업데이트 <판> 설치…」 로 바뀐다. 누르면 「다운로드」 를, 다 받으면 「설치하고 다시 시작」 을 묻고, 고르면 새 판으로 다시 뜬다(로그인 때 창 없이 뜬 앱이어도 창이 보인다). 받는 중 60초 동안 아무것도 오지 않으면 「업데이트를 다운로드하지 못했습니다」 로 끝나고 다시 누를 수 있다.
 - Windows 에서 설치본을 실행하면 SmartScreen 이 뜬다(코드 서명 없음 — 사용자 매뉴얼 「데스크톱 앱」 절). Linux 는 AppImage 를 실행해 본다.
 

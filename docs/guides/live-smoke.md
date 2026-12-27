@@ -1292,6 +1292,7 @@ env -i HOME=<임시 HOME> USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 - 띄운 앱의 PID 를 `pgrep -f 'bundle/macos/dodok.app'` 로 적어 둔다.
 
 **사람에게 먼저 묻는 것**
+- **앱을 띄워도 되는지** — `-g` 로 띄워도 앱이 스스로 앞으로 나와 사람이 쓰던 창을 가릴 수 있다. 이 번들은 에이전트가 혼자 볼 때만 쓰고, 사람에게 확인용으로 건네지 않는다. 사람이 볼 앱은 시험 버전으로 낸다(`docs/guides/desktop-release.md` 「시험 버전 내기」).
 - **`service install`(러너 서비스 등록)** — 실제 launchd 에 등록된다. 허락이 없으면 `runner_connect` 의 ③ 설정까지만 재고, ④는 `dodok-runner service status --json --config <경로>` 로 `registered:false` 만 본다.
 - **실제 알림 발송(`notify`)** — 「알림 허용」 대화상자가 뜰 수 있다.
 

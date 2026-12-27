@@ -1,7 +1,8 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure } from "@testing-library/react";
+import { act, cleanup, configure } from "@testing-library/react";
 import { toast as uiToast } from "@develma/ui";
-import { afterEach, vi } from "vitest";
+import type { Root } from "react-dom/client";
+import { afterAll, afterEach, vi } from "vitest";
 import { resetNowTick } from "@/hooks/useNowTick";
 import { createdSockets } from "./fakeSocket";
 
@@ -43,6 +44,29 @@ if (typeof globalThis.ResizeObserver !== "function") {
     disconnect() {}
   };
 }
+
+// 앱 코드가 RTL 밖에서 만든 React 루트 — `cleanup` 이 모른다(MarkdownView 는 불러올 때 화면 밖에 코드 블록을 한 번 그린다)
+const appRoots = vi.hoisted(() => new Set<Root>());
+vi.mock("react-dom/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-dom/client")>();
+  const createRoot: typeof actual.createRoot = (...args) => {
+    const root = actual.createRoot(...args);
+    appRoots.add(root);
+    return root;
+  };
+  return { ...actual, createRoot };
+});
+// 가짜 시계를 되돌리지 않은 시험 뒤에도 진짜를 쓴다
+const realSetImmediate = globalThis.setImmediate;
+// 파일이 끝나면 jsdom 이 치워진다. 그 뒤에 도는 그리기는 「window is not defined」 로 실행 전체를 실패로 만든다 — 시험은 모두
+// 통과한 채다. 루트를 내려 미뤄 둔 그리기(Suspense 는 0.3초까지 미룬다)를 취소하고, 이미 예약된 것은 지금 돌린다
+afterAll(async () => {
+  act(() => {
+    for (const root of appRoots) root.unmount();
+  });
+  appRoots.clear();
+  await new Promise<void>((resolve) => realSetImmediate(resolve));
+});
 
 afterEach(() => {
   cleanup();
