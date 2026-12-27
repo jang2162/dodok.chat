@@ -59,6 +59,8 @@ export type RunEmitter = {
 /** 런이 서버와 주고받는 길 — 연결이 연결 세대에 묶어 만든다(끊긴 연결의 런은 새 연결로 보내지 않는다) */
 export type RunBridge = {
   http: AttachmentsHttp;
+  /** 서버가 문서 도구를 받는다(hello 결과의 기능 documents) */
+  documents: boolean;
   post(message: RunnerOutboundPost): Promise<RunnerOutboundAck>;
   /** 제어 도구 호출 — 던지지 않는다. 보낸 뒤 답을 못 받으면 unknown(서버가 실행했을 수 있다) */
   control(call: RunnerControlCall): Promise<ControlCallOutcome>;
@@ -102,6 +104,7 @@ export function createRunSink(o: {
   return {
     mask,
     http: bridge.http,
+    documents: bridge.documents,
     event(event) {
       const masked = maskEvent(event, mask);
       if (masked) emit.event(masked);

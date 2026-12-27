@@ -23,6 +23,7 @@ export function createFakeBridge(
   opts: {
     ack?: RunnerOutboundAck;
     images?: Record<string, Buffer>;
+    documents?: boolean;
     upload?: (name: string) => Attachment;
     control?: (call: RunnerControlCall) => ControlCallOutcome;
   } = {},
@@ -39,6 +40,7 @@ export function createFakeBridge(
     requested,
     withdrawn,
     downloads,
+    documents: opts.documents ?? false,
     http: {
       upload: async ({ name }) => {
         if (!opts.upload) throw new Error("fake: upload not scripted");

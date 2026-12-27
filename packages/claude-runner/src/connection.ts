@@ -81,6 +81,7 @@ const CAPABILITIES: RunnerCapability[] = [
   "outOfScope",
   // 앱의 러너 설정(러너 설정 앱 스펙) — hello 결과 settings·settings.apply·path.check 를 받아 머신 천장과 겹쳐 쓴다
   "appSettings",
+  "documents",
 ];
 /** commands.list 를 끊는 시간 — 서버 ack 상한(RUNNER_COMMANDS_LIST_TIMEOUT_MS 30초)보다 앞서 failed 로 답한다 */
 export const COMMANDS_LIST_TIMEOUT_MS = 25_000;
@@ -227,12 +228,14 @@ export function createRunBridge(o: {
   socket: Pick<RunnerSocket, "emit" | "timeout">;
   live: () => boolean;
   http: AttachmentsHttp;
+  documents?: boolean;
   /** 결정을 기다리는 승인(id 는 toolUseID) — 연결이 approval.resolve 를 여기로 넘긴다 */
   decisions: Map<string, (outcome: ApprovalOutcome) => void>;
   postAckTimeoutMs?: number;
 }): RunBridge {
   return {
     http: o.http,
+    documents: o.documents ?? false,
     async post(message) {
       if (!o.live()) return { ok: false, code: "ADAPTER_UNAVAILABLE", message: "서버와 연결이 끊겼습니다" };
       try {
@@ -375,6 +378,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverHolds = false;
   // 마지막 hello 결과에 서버가 subagentEvents 를 알렸나 — serverHolds 와 같은 규칙
   let serverSubagents = false;
+  let serverDocuments = false;
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
   // 서브에이전트 활동을 run.event 로 보낼지 subagent.events 로 보낼지 이것으로 가른다
   const openRuns = new Map<string, RunEmitter>();
@@ -670,6 +674,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       socket,
       live: () => socket.connected && gen === generation,
       http,
+      documents: serverDocuments,
       decisions,
       ...(opts.postAckTimeoutMs === undefined ? {} : { postAckTimeoutMs: opts.postAckTimeoutMs }),
     });
@@ -698,6 +703,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         logger.info(`dodok-runner: 연결됨(서버 ${result.serverVersion})`);
         serverHolds = result.features?.includes("backgroundTasks") ?? false;
         serverSubagents = result.features?.includes("subagentEvents") ?? false;
+        serverDocuments = result.features?.includes("documents") ?? false;
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(

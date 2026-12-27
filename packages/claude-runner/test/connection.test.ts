@@ -346,6 +346,7 @@ describe("startRunnerConnection", () => {
         "headerTimeZone",
         "outOfScope",
         "appSettings",
+        "documents",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],
       browse: true,

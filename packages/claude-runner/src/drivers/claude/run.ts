@@ -25,6 +25,7 @@ import {
 } from "../../control-tools";
 import type { RunSpec } from "../../driver";
 import { imageFailureNote, loadImageBlocks, type SdkImageBlock } from "../../images";
+import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../../document-tools";
 import { createDodokMcpServer, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
 import { abortedFinal, abortStopReason, type RunSink } from "../../sink";
 import { type AlwaysAllowed, alwaysAllowKey, createCanUseTool } from "./approvals";
@@ -287,6 +288,8 @@ export function buildQueryOptions(
     botMcp?: BotMcp;
     /** CLI 가 --thinking-display 를 아는 판이면 true(supportsThinkingDisplay) — 추론 글(요약)을 받는다 */
     thinkingDisplay?: boolean;
+    /** 서버가 문서 도구를 받는다 — 프로세스를 연 뒤 바뀌면 다음 프로세스부터다 */
+    documents?: boolean;
     /** 서버가 서브에이전트 활동을 안다(BackgroundHooks.subagentEventsEnabled) — 서브에이전트의 글·생각도 받는다 */
     forwardSubagentText?: boolean;
     /**
@@ -321,6 +324,7 @@ export function buildQueryOptions(
         ...(spec.allowedTools ?? []),
         POST_TOOL_FULL_NAME,
         ...CONTROL_TOOL_FULL_NAMES,
+        ...(deps.documents ? DOCUMENT_TOOL_FULL_NAMES : []),
         ...(runnerControl ? RUNNER_CONTROL_TOOL_FULL_NAMES : []),
         // 앱에서 「묻지 않음」으로 고른 봇 MCP 도구(T15) — 나머지는 권한 모드·승인 카드를 지난다
         ...botMcp.allowedTools,
@@ -852,15 +856,35 @@ async function attempt(
       const b = await sp.liveBinding();
       return b ? b.post(input) : { error: FOLLOWUP_UNBOUND_MESSAGE };
     },
-    tools: createControlTools({
-      runId: start.deliver.runId,
-      call: async (call) => {
-        const b = await sp.liveBinding();
-        if (!b) return { ok: false, error: { code: "INTERNAL", message: FOLLOWUP_UNBOUND_MESSAGE } };
-        return b.sink.control({ ...call, runId: b.runId });
-      },
-      runnerControl: hasRunnerControl(spec),
-    }),
+    tools: [
+      ...createControlTools({
+        runId: start.deliver.runId,
+        call: async (call) => {
+          const b = await sp.liveBinding();
+          if (!b) return { ok: false, error: { code: "INTERNAL", message: FOLLOWUP_UNBOUND_MESSAGE } };
+          return b.sink.control({ ...call, runId: b.runId });
+        },
+        runnerControl: hasRunnerControl(spec),
+      }),
+      ...(ctx.sink.documents
+        ? createDocumentTools({
+            workdir: spec.workdir,
+            binding: async () => {
+              const b = await sp.liveBinding();
+              return (
+                b && {
+                  runId: b.runId,
+                  conversationId: b.deliver.conversationId,
+                  signal: b.signal,
+                  http: b.sink.http,
+                  mask: b.sink.mask,
+                  control: (call) => b.sink.control(call),
+                }
+              );
+            },
+          })
+        : []),
+    ],
   });
   const options = buildQueryOptions(spec, {
     baseEnv: ctx.baseEnv,
@@ -868,6 +892,7 @@ async function attempt(
     thinkingDisplay: supportsThinkingDisplay(ctx.cliVersion),
     forwardSubagentText: bg?.hooks.subagentEventsEnabled() === true,
     mcpServer: dodokServer,
+    documents: ctx.sink.documents,
     canUseTool: async (toolName, input, opts) => {
       const b = await sp.liveBinding();
       return b
@@ -1051,6 +1076,7 @@ async function applyRunSettings(
   const would = buildQueryOptions(spec, {
     baseEnv: ctx.baseEnv,
     mcpServer: opened.dodokServer,
+    documents: ctx.sink.documents,
     resume: true,
     plugins: opened.plugins,
     botMcp,

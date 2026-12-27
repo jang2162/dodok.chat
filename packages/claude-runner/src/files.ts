@@ -207,10 +207,13 @@ const REASON_TEXT: Record<Extract<FileCheck, { ok: false }>["reason"], string> =
   changed: "검사한 뒤 바뀌었습니다",
 };
 
+export const postFileRejection = (c: Extract<FileCheck, { ok: false }>): string =>
+  `- ${c.rel}: ${REASON_TEXT[c.reason]}`;
+
 /** 도구 결과로 모델에게 돌려줄 거절 사유 — 파일마다 한 줄 */
 export function describePostFileRejections(checks: readonly FileCheck[], tooMany: boolean): string {
   if (tooMany) return `파일을 보내지 않았습니다. 파일은 한 번에 ${POST_FILES_MAX}개까지 보낼 수 있습니다`;
-  const lines = checks.flatMap((c) => (c.ok ? [] : [`- ${c.rel}: ${REASON_TEXT[c.reason]}`]));
+  const lines = checks.flatMap((c) => (c.ok ? [] : [postFileRejection(c)]));
   return [
     "파일을 보내지 않았습니다. 아래 파일을 보낼 수 없습니다(작업 디렉터리 안의 파일만, 하나에 20 MiB까지):",
     ...lines,
