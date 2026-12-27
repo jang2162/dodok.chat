@@ -179,6 +179,25 @@ export async function quiet(db: Db): Promise<void> {
   }
 }
 
+/**
+ * 구역의 줄을 붙잡는다 — 돌려준 것을 부를 때까지 뒤에 온 일은 줄에 서기만 한다. 줄에 선 사이 타이머가 울리는 순서를 만들 때.
+ * 붙잡은 동안에는 `vi.advanceTimersByTime`(동기)으로 시계를 돌린다 — Async 는 줄이 비기를 기다린다
+ */
+export function holdLine(db: Db): () => Promise<void> {
+  let open = () => {};
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  db.later(
+    async () => gate,
+    (err) => {
+      throw err;
+    },
+  );
+  return async () => {
+    open();
+    await quiet(db);
+  };
+}
+
 /** 가짜 시계를 돌린 뒤 그 때문에 시작된 구역이 끝나기를 기다린다 — DB 의 답은 진짜 시간에 온다 */
 export async function settleDbs(): Promise<void> {
   const deadline = new Promise<void>((resolve) => realSetTimeout(resolve, 1_000).unref());

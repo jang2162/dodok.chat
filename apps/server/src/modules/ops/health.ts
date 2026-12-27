@@ -61,6 +61,7 @@ export async function watchConnections(
   later: Later = inOrder(),
 ): Promise<{ close(): void }> {
   const failed = () => {}; // ops 가 스스로 로그를 남긴다
+  let closed = false;
   const watchSide = (kind: DownKind, key: string, name: () => string) => {
     let up: boolean | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,17 +79,24 @@ export async function watchConnections(
           await ops.resolve(kind, key);
           return;
         }
-        timer = setTimeout(() => {
-          timer = undefined;
-          // 줄은 끊긴 지 delayMs 뒤에 열린다 — 닫을 때 downMs 가 실제로 끊긴 때부터가 되게 임계를 싣는다(store.resolveEvent)
-          void ops.record({
-            kind,
-            key,
-            severity: "warn",
-            detail: { thresholdMs: delayMs, gatewayName: name() },
-          });
+        if (closed) return; // 닫기 전에 줄을 선 상태가 이제 왔다
+        const mine = setTimeout(() => {
+          // status 와 같은 줄에 선다. 기다리는 사이 붙었거나(뒤에 또 끊겼어도) 꺼졌거나 감시가 닫혔으면 timer 가 내 것이 아니다 —
+          // 그때 기록하면 붙어 있는데 열린 줄이 남는다
+          later(async () => {
+            if (timer !== mine) return;
+            timer = undefined;
+            // 줄은 끊긴 지 delayMs 뒤에 열린다 — 닫을 때 downMs 가 실제로 끊긴 때부터가 되게 임계를 싣는다(store.resolveEvent)
+            await ops.record({
+              kind,
+              key,
+              severity: "warn",
+              detail: { thresholdMs: delayMs, gatewayName: name() },
+            });
+          }, failed);
         }, delayMs);
-        timer.unref();
+        timer = mine;
+        mine.unref();
       },
       /** 꺼짐·지움 — 재던 끊김을 버리고 열린 줄을 닫는다 */
       async settle() {
@@ -158,6 +166,7 @@ export async function watchConnections(
   await observe(adapter.status());
   return {
     close() {
+      closed = true;
       off();
       for (const w of watched.values()) {
         w.gateway.close();

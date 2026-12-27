@@ -46,7 +46,7 @@ import { createAdapterRegistry } from "../src/adapters/registry";
 import { getRun, insertRun, listRunEvents, updateRun } from "../src/modules/runs/store";
 import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb, rawSql } from "./helpers/db";
+import { holdLine, newTestDb, rawSql } from "./helpers/db";
 import { FAKE_GATEWAY_ID, fakeGatewayStatus, insertGateway } from "./helpers/gateways";
 import { seedAgentSession, seedChannelWithAgent, seedConversation } from "./helpers/seed";
 
@@ -1463,6 +1463,61 @@ describe("orchestrator", () => {
     expect(await t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
     expect(approvals.expireForRun).toHaveBeenCalledTimes(1); // 감시를 다시 걸지 않았다
     await t.orch.stop();
+  });
+
+  describe("줄이 막힌 사이 런 상한이 울린다 — 닫을 차례에 다시 본다", () => {
+    /** 상한 1초 전에 줄을 붙잡는다 */
+    async function heldBeforeDue() {
+      const t = await setup({ timeouts: { runMs: RUN_MS } });
+      const run = await t.enqueue();
+      await t.flush();
+      await t.orch.signal(run.id, { kind: "gateway_started" });
+      await vi.advanceTimersByTimeAsync(RUN_MS - 1_000);
+      return { t, run, release: holdLine(t.db) };
+    }
+
+    it("끝 신호가 먼저 줄을 섰으면 끝난 런을 TIMEOUT 으로 닫지 않는다", async () => {
+      const { t, run, release } = await heldBeforeDue();
+      void t.orch.signal(run.id, { kind: "gateway_final" }, { message: "다 했습니다" });
+      vi.advanceTimersByTime(2_000);
+      await release();
+      expect((await t.runOf(run.id)).status).toBe("finalizing");
+      expect(t.adapter.calls.abort).toEqual([]);
+      await vi.advanceTimersByTimeAsync(DEFAULT_RUN_TIMEOUTS.finalizingMs);
+      expect(await t.runOf(run.id)).toMatchObject({ status: "done", finalSource: "gateway" });
+      await t.orch.stop();
+    });
+
+    it("승인을 받고 돌아와 새로 잰 런을 앞 시계로 닫지 않는다", async () => {
+      const { t, run, release } = await heldBeforeDue();
+      void t.orch.signal(run.id, { kind: "approval_requested" });
+      void t.orch.signal(run.id, { kind: "approval_resolved", decision: "allow-once" });
+      vi.advanceTimersByTime(2_000);
+      await release();
+      expect((await t.runOf(run.id)).status).toBe("streaming");
+      await vi.advanceTimersByTimeAsync(RUN_MS);
+      expect(await t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
+      await t.orch.stop();
+    });
+
+    it("먼저 온 것이 끝이 아니면 상한대로 닫는다", async () => {
+      const { t, run, release } = await heldBeforeDue();
+      void t.orch.signal(run.id, { kind: "tool_start" });
+      vi.advanceTimersByTime(2_000);
+      await release();
+      expect(await t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
+      await t.orch.stop();
+    });
+
+    it("그사이 멈췄으면(stop) 닫지 않는다 — 다음 부팅이 정리한다", async () => {
+      const { t, run, release } = await heldBeforeDue();
+      const stopping = t.orch.stop();
+      vi.advanceTimersByTime(2_000);
+      await release();
+      await stopping;
+      expect((await t.runOf(run.id)).status).toBe("streaming");
+      expect(t.adapter.calls.abort).toEqual([]);
+    });
   });
 
   it("run_timeout 은 같은 세션의 다음 런을 보내기 전에 Gateway abort 를 먼저 보낸다", async () => {

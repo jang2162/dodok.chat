@@ -723,8 +723,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       timers.clear(runId, "run");
       return;
     }
-    timers.set(runId, "run", ms, () => {
-      void outside(() => timeOut(runId, { kind: "run_timeout" }));
+    timers.set(runId, "run", ms, (due) => {
+      void outside(() => timeOut(runId, { kind: "run_timeout" }, due));
     });
   }
 
@@ -817,10 +817,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /**
    * 타임아웃으로 닫힌 런에는 Gateway 종료 신호가 오지 않았다 — Gateway 런을 멈추고(best-effort) 어댑터가 쥔 추적 상태를 버린다
    * (sc-t8 걱정 1·sc-t11 걱정 3). recoverOnBoot 의 SERVER_RESTART 는 어댑터 연결 전이라 여기로 오지 않는다.
+   * 줄을 서는 사이 시계가 풀렸으면(끝났다·승인을 기다린다·새로 잰다) 닫지 않는다 — 상태만 보면 finalizing 인 런이 TIMEOUT 이 된다.
    */
-  async function timeOut(runId: string, s: Extract<RunSignal, { kind: "queue_timeout" | "run_timeout" }>) {
+  async function timeOut(
+    runId: string,
+    s: Extract<RunSignal, { kind: "queue_timeout" | "run_timeout" }>,
+    due: () => boolean,
+  ) {
     try {
       const { before, aborting } = await db.section(async () => {
+        if (stopped || !due()) return {};
         const before = await store.getRun(db, runId);
         // 종료 신호는 release → pump 로 같은 세션의 다음 런을 곧바로 보낸다. 그 전에 Gateway 에 abort 를 먼저 보내고(sc-t12 리뷰 R2),
         // 결과는 신호를 적용한 뒤에 기다린다 — 타임아웃 코드가 Gateway 의 aborted 이벤트에 덮이지 않게.
@@ -1360,8 +1366,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         timers.clear(runId, "queued");
         await armRunTimer(runId);
       } else {
-        timers.set(runId, "queued", timeouts.queuedMs, () => {
-          void outside(() => timeOut(runId, { kind: "queue_timeout" }));
+        timers.set(runId, "queued", timeouts.queuedMs, (due) => {
+          void outside(() => timeOut(runId, { kind: "queue_timeout" }, due));
         });
       }
     }
