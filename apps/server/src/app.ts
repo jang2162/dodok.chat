@@ -906,6 +906,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       await step("received", () => db.idle()); // 이미 받은 이벤트는 구독을 떼기 전에 끝낸다(푸시·사건 기록)
       await step("disk", () => monitor.close()); // 사건을 남긴다 — 조직의 ops 를 닫기 전에
       await step("attachments-sweep", () => sweeper.close()); // 진행 중인 정리가 db 를 닫기 전에 끝나게
+      await step("attachments-adopt", () => adopting.close()); // 복사를 끊는다 — 다음에 뜬 서버가 남은 것부터 잇는다
       await step("documents-sweep", () => documentSweeper.close());
       await step("session-sweep", closeSessionSweep);
       await org.stop(step); // ② 감시·타이머·어댑터 구독

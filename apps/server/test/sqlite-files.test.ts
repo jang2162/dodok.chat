@@ -6,9 +6,12 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from "vitest";
+import type { App } from "../src/app";
 import { loadConfig } from "../src/config";
 import { migratePg } from "../src/db/pg-migrate";
+import { attachments } from "../src/db/schema";
 import { DEFAULT_ORG_ID } from "../src/default-org";
+import { createLocalBlobStore } from "../src/modules/attachments/blob-store";
 import { createS3BlobStore } from "../src/modules/attachments/s3-store";
 import { attachmentsPrefixOf } from "../src/org-files";
 import { createRelocator } from "../src/sqlite-import/files";
@@ -330,6 +333,47 @@ describe("S3 의 첨부", () => {
     const again = await bootTestApp(env, { blobStore: store }, { gateway: false });
     await again.close();
     expect(s3.calls.slice(calls)).not.toContain("HeadObject");
+  });
+
+  it("종료하면 복사를 끊고, 끊긴 복사가 끝난 뒤에 DB 를 닫는다", async () => {
+    const dir = dataDir();
+    const url = await newDatabaseUrl();
+    const config = configOf(dir, {});
+    const admin = openPg({ url: adminUrlOf(url), poolMax: 2 }, { limits: false });
+    await migratePg(admin, { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) });
+    await admin.close();
+    const steps: string[] = [];
+    let app: App | undefined;
+    const store = {
+      ...createLocalBlobStore(dir),
+      // 끊으라는 말을 들은 뒤에도 잠시 더 걸리고, 그때 DB 를 한 번 더 읽는 복사
+      adopt: (_shas: readonly string[], signal: AbortSignal) =>
+        new Promise<never>((_resolve, reject) => {
+          steps.push("시작");
+          signal.addEventListener("abort", () => {
+            steps.push("끊음");
+            setTimeout(() => {
+              app!.db
+                .section(() => app!.db.select({ id: attachments.id }).from(attachments).limit(1))
+                .then(
+                  () => steps.push("DB 가 열려 있다"),
+                  (err: unknown) => steps.push(`DB 오류 ${String(err)}`),
+                )
+                .finally(() => reject(new Error("끊김")));
+            }, 100);
+          });
+        }),
+    };
+    app = await bootTestApp(
+      { DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DATA_DIR: dir, DODOK_DB_PATH: config.dbPath },
+      { blobStore: store },
+      { gateway: false },
+    );
+    await vi.waitFor(() => expect(steps).toEqual(["시작"]));
+    await app.close();
+    expect(steps).toEqual(["시작", "끊음", "DB 가 열려 있다"]);
+    // 다 하지 못했으니 다음에 뜬 서버가 다시 한다
+    expect(fs.readFileSync(join(dir, "sqlite-import.json"), "utf8")).not.toContain("blobsCopiedAt");
   });
 
   it("되돌린 0.2.0 의 정리는 새 키를 보지 않고, 새 서버의 정리는 옛 키를 보지 않는다", async () => {
