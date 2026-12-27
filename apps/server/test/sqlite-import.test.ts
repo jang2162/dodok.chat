@@ -410,12 +410,12 @@ describe("명령", () => {
     expect(text).toContain("dodok 남음: 0건");
     expect(text).toContain("SQLite: 가져옴");
   });
-  it("DB 오류에는 넣던 값이 섞이지 않는다", async () => {
+  it("없는 로그인에 권한을 주려 하면 할 일을 말한다", async () => {
     const db = await emptyDb();
     const env = { ...testEnv, DODOK_DB_PATH: ":memory:", DATABASE_URL: db.url };
     await run(["migrate"], env);
-    const { code, text } = await run(["grant-app-login", "없는-로그인-비밀"], env);
+    const { code, text } = await run(["grant-app-login", "no_such_login"], env);
     expect(code).toBe(1);
-    expect(text).toMatch(/^실패했습니다: DB 오류 [0-9A-Z]{5}$/);
+    expect(text).toMatch(/^실패했습니다: DB 로그인 no_such_login이\(가\) 없습니다/);
   });
 });

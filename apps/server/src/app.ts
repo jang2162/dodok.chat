@@ -23,7 +23,7 @@ import { assertMigrated } from "./db/pg-migrate";
 import { avatarsDirOf, gatewaysDirOf } from "./org-files";
 import { renewSecrets } from "./db/renew-secrets";
 import { useSecretKeys } from "./db/secrets";
-import { acquireServerLock } from "./db/server-lock";
+import { lockServer } from "./db/server-lock";
 import { startAdoptingBlobs } from "./sqlite-import/adopt-blobs";
 import { markServed } from "./sqlite-import/import";
 import { workspaces } from "./db/schema";
@@ -239,9 +239,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     });
     undo.push({ step: "db", run: () => pg.close() });
     await assertMigrated(pg, { sqliteFile: config.dbPath });
-    const lock = await acquireServerLock(pg, {
+    const lock = await lockServer(pg, {
       ...(deps.serverLockWaitMs === undefined ? {} : { waitMs: deps.serverLockWaitMs }),
-      onLost: (err) => {
+      onTaken: (err) => {
         logger.fatal({ err }, "another server took over this database");
         (deps.onServerLockLost ?? (() => process.kill(process.pid, "SIGTERM")))();
       },

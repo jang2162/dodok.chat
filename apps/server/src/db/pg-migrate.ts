@@ -2,6 +2,7 @@ import {
   assertMigrationsApplied,
   coreDbSource,
   getMigrationStatus,
+  grantAppLogin as grantLogin,
   MigrationError,
   type MigrationSource,
   type MigrationStatus,
@@ -85,39 +86,28 @@ export async function assertMigrated(db: Pg, opts: MigrateOptions): Promise<void
 }
 
 /** 서버가 `withTenant` 밖에서 직접 읽고 쓰는 테이블 — 로그인과 알림 받을 기기. 조직의 것이 아니다 */
-const LOGIN_TABLES = ["user", "session", "account", "verification", "push_subscriptions", "push_devices"];
+const LOGIN_TABLES = ["user", "session", "account", "verification", "push_subscriptions", "push_devices"].map(
+  (name) => `public."${name}"`,
+);
 
 /**
  * 서버(`serve`) 전용 DB 로그인에 필요한 권한만 준다. `migrate` 를 돌린 로그인으로 부르고 몇 번 불러도 같다. `password` 를 주면 로그인이
  * 없을 때 만들고 비밀번호를 그 값으로 맞춘다. 조직 테이블은 주지 않는다 — `withTenant` 를 빠뜨린 질의가 권한 오류로 드러나야 한다
  */
-export async function grantAppLogin(db: Pg, login: string, password?: string): Promise<void> {
-  const role = pg.escapeIdentifier(login);
-  const client = await db.pool.connect();
-  try {
-    await client.query("BEGIN");
-    if (password !== undefined) {
-      const { rowCount } = await client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [login]);
-      // 역할을 고치는 문장은 매개변수를 받지 않는다. RLS 를 우회하는 로그인이면 아래에서 거절되어 비밀번호도 되돌아간다
-      await client.query(
-        `${rowCount ? "ALTER" : "CREATE"} ROLE ${role} LOGIN PASSWORD ${pg.escapeLiteral(password)}`,
-      );
-    }
-    await client.query("SELECT core.grant_app_login($1::regrole)", [role]);
-    // 뜨기 전에 남은 마이그레이션과 옮긴 기록을 본다
-    await client.query(`GRANT USAGE ON SCHEMA ${RECORDS.migrationsSchema} TO ${role}`);
-    await client.query(
-      `GRANT SELECT ON ${RECORDS.migrationsSchema}.${RECORDS.migrationsTable}, public.sqlite_import TO ${role}`,
-    );
-    await client.query(`GRANT UPDATE (served_at) ON public.sqlite_import TO ${role}`);
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON ${LOGIN_TABLES.map((t) => `public."${t}"`).join(", ")} TO ${role}`,
-    );
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+export async function grantAppLogin({ pool }: Pg, login: string, password?: string): Promise<void> {
+  await grantLogin({
+    pool,
+    login,
+    ...(password === undefined ? {} : { password }),
+    grants: [
+      // 뜨기 전에 남은 마이그레이션과 옮긴 기록을 본다
+      {
+        tables: [`${RECORDS.migrationsSchema}.${RECORDS.migrationsTable}`, "public.sqlite_import"],
+        privileges: ["SELECT"],
+      },
+      { tables: LOGIN_TABLES, privileges: ["SELECT", "INSERT", "UPDATE", "DELETE"] },
+    ],
+  });
+  // 열 하나의 권한은 위에서 받지 않는다. 여기서 실패하면 명령이 실패해 서버가 뜨지 않고, 다시 돌리면 된다
+  await pool.query(`GRANT UPDATE (served_at) ON public.sqlite_import TO ${pg.escapeIdentifier(login)}`);
 }

@@ -5,7 +5,9 @@ import {
   ConfigError,
   type ConfigIssue,
   coreBase,
+  type CoreBaseValues,
   encryptionConfig,
+  type EncryptionValues,
   env,
   extendFragment,
   formatConfigCheck,
@@ -13,7 +15,7 @@ import {
   publicConfig,
 } from "@sillplate/config";
 import { Handle } from "@dodok/shared";
-import { dbConfig } from "@sillplate/db";
+import { dbConfig, type DbValues } from "@sillplate/db";
 import { join } from "node:path";
 import { z } from "zod";
 import { renamedEnvIssues } from "./config-names";
@@ -192,14 +194,6 @@ const COMPOSE_ONLY = [
   "DODOK_WEB_BUILD_ID",
 ];
 
-type CoreValues = {
-  DEPLOYMENT_MODE: "selfhost" | "cloud";
-  PUBLIC_URL: string;
-  HOST: string;
-  PORT: number;
-  LOG_LEVEL: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
-};
-
 /** S3 모드의 연결 값(S2) — s3 모드에서만 있다 */
 export type S3Config = {
   endpoint?: string;
@@ -214,11 +208,10 @@ export type S3Config = {
 /** s3 모드에 없으면 부팅 실패인 env(S2) — 오류에는 이름만 싣는다 */
 const S3_REQUIRED = ["S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
 
-type Values = CoreValues & {
-  DATABASE_URL: string;
-  DATABASE_POOL_MAX: number;
-  SECRET_ENCRYPTION_KEYS: string;
-} & z.infer<typeof service>;
+type Values = Omit<CoreBaseValues, "TRUST_PROXY" | "LOG_FORMAT" | "TELEMETRY_DISABLED"> &
+  Omit<DbValues, "MIGRATE_ON_START"> &
+  EncryptionValues &
+  z.infer<typeof service>;
 
 export type ServerConfig = Values & {
   database: { url: string; poolMax: number };
@@ -249,11 +242,18 @@ export const sqliteFileOf = (env: Env): string =>
 
 /** 스키마와, 스키마로 못 쓰는 규칙(옛 이름·S3 필수·주소 꼴·클라우드)을 함께 본다. 값을 여는 일은 하지 않는다 */
 function check(source: Env): CheckResult<typeof service> {
+  // `checkConfig` 의 `renamed` 를 쓰지 않는다 — 새 이름에 같은 값이 있으면 경고만 하고 뜬다.
   // 옛 이름이 남았으면 그것만 알린다 — 새 이름이 없어서 나는 「필수입니다」 가 섞이면 무엇을 할지 흐려진다
   const renamed = renamedEnvIssues(source);
   if (renamed.length > 0) return { ok: false, issues: renamed, warnings: [] };
-  const known = Object.fromEntries(Object.entries(source).filter(([name]) => !COMPOSE_ONLY.includes(name)));
-  const result = checkConfig({ core: [core, db, encryptionConfig], service, env: known });
+  const result = checkConfig({
+    core: [core, db, encryptionConfig],
+    service,
+    env: source,
+    ignore: COMPOSE_ONLY,
+    // 조직 기능 없이 cloud 로 뜨면 모든 고객의 데이터가 한 조직에 모인다
+    selfhostOnly: true,
+  });
   const issues: ConfigIssue[] = result.ok
     ? []
     : result.issues.map((issue) =>
@@ -267,11 +267,6 @@ function check(source: Env): CheckResult<typeof service> {
     for (const key of S3_REQUIRED)
       if (!source[key] && !source[`${key}_FILE`] && !issues.some((i) => i.key === key))
         issues.push({ key, message: "STORAGE_DRIVER=s3 이면 필수입니다." });
-  if (source.DEPLOYMENT_MODE === "cloud")
-    issues.push({
-      key: "DEPLOYMENT_MODE",
-      message: "아직 cloud로 실행할 수 없습니다. 조직 기능이 없어 모든 고객의 데이터가 한 조직에 저장됩니다.",
-    });
   if (!issues.some((i) => i.key === "PUBLIC_URL") && source.PUBLIC_URL) {
     const url = new URL(source.PUBLIC_URL);
     if (url.pathname.replace(/\/+$/, "") !== "" || url.search || url.hash)
