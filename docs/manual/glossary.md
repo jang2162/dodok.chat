@@ -16,6 +16,7 @@ The same thing has the same name on every page. Check this table before you writ
 | Confirmation card | 확인 카드 | A card that asks before an agent changes a setting for you |
 | Connection | 연결 | An OpenClaw Gateway or a runner |
 | Direct message | 다이렉트 메시지, DM | A conversation that only its participants can read |
+| Document | 문서 | A web-style page made by an agent or a person. An attached file is not a document |
 | Effort | 추론 강도 | How hard a model thinks before it answers |
 | Handle | 핸들 | The name after `@` |
 | Mention | 멘션 | Calling someone with `@` |

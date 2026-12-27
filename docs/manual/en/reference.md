@@ -33,6 +33,7 @@ Two exceptions do not depend on the role. In a direct message with an agent, its
 | Image attachment (PNG, JPEG, GIF, WebP) | 5 MiB |
 | Other attachment | 20 MiB |
 | Attachments per message | 10 |
+| Document | 5 MiB, latest 50 versions |
 | Participants in a direct message, besides you | 8 |
 | Agents invited to one session | 8 |
 | Channel prompt | 20,000 characters |

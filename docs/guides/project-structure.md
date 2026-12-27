@@ -285,6 +285,9 @@ src/
 │  │                      SECURITY_HEADERS(nosniff·Referrer-Policy·CSP)를 onSend 로 모든 응답에, HSTS 는 PUBLIC_URL 이 https 일 때만. index.html 이 없으면 error 한 줄 뒤 끈다
 │  └─ validate.ts         경계 Zod 파싱(body·query·params·wire payload·저장값)
 ├─ modules/
+│  ├─ documents/          문서(스펙 `docs/superpowers/specs/2026-12-27-documents-design.md`). clean.ts·css.ts(순수: 믿지 않는 HTML·마크다운을 정리한다. 규칙을 바꾸면 `CLEAN_VERSION` 을 올린다) ·
+│  │                      worker.ts·cleaner.ts(정리는 워커 스레드에서 5초·256MB 안에, 한 번에 둘) · files.ts(원문과 정리한 결과 — 첨부와 같은 저장소의 다른 폴더 `documents/`, 자기 정리) ·
+│  │                      page.ts·style.ts(CSP 와 기본 모양) · service.ts(버전·권한·목록) · routes.ts(`/api/v1/orgs/:orgSlug/documents`)
 │  ├─ attachments/        Phase 2 ③. 첨부의 정본 — 블롭(`BlobStore`(blob-store.ts) — 로컬 `<DODOK_ATTACHMENTS_DIR 이나 DODOK_DATA_DIR>/orgs/<조직 id>/attachments/<sha 앞 2자>/<sha256>` 또는 S3 `<DODOK_S3_PREFIX>orgs/<조직 id>/attachments/<sha 앞 2자>/<sha256>` — 자리는 `src/org-files.ts` 만 만든다(s3-store.ts), 같은 내용은 한 번) + attachments 행, 경계를 넘는 꼴은 `artifact://<id>`.
 │  │                      sniff.ts(순수: 매직 바이트 → kind·mime, 이미지면 image-size 로 가로·세로 — EXIF 회전 5~8 은 바꿔서, 못 읽으면 file. SVG 는 늘 file) ·
 │  │                      store.ts(sha256·블롭 쓰기(임시 파일 → rename)·지우기, sha 별 잠금 BlobLocks — 업로드와 정리가 같은 잠금을 지난다) ·
