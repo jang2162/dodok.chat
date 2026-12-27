@@ -19,6 +19,21 @@ You can also publish from an MCP client such as Claude Code with the `publish_do
 
 Paste the address from **더 보기** (More) → **링크 복사** (Copy link) into a message, and it becomes a card. People need to sign in and be able to read that conversation. To everyone else, the address looks like a document that does not exist.
 
+## Show a document to someone without an account
+
+An admin first turns on **링크로 공개 허용** (Allow public links) in **설정** (Settings) → **운영** (Operations). It is off by default.
+
+1. Open the document and select **공유** (Share). Only the person who asked for the document and admins can publish it.
+2. Choose 1, 7, or 30 days.
+3. Select **링크로 공개** (Publish with a link), then copy the address.
+
+Anyone with the address can read that one version without signing in. They cannot see the conversation or other versions. When you publish a new version, the link keeps showing the old one until you select **최신 버전 공개** (Publish the latest version).
+
+> [!WARNING]
+> Check the document for private information first. Stopping the link does not take back copies that people saved.
+
+The link stops when the time is up, when you select **공개 중지** (Stop sharing), or when the channel is archived. It also stops when the person who asked for the document or published it is deactivated.
+
 ## See earlier versions
 
 A new version keeps the same address. Select **버전** (Version) at the top and pick one. dodok keeps the latest 50 versions.

@@ -15,7 +15,7 @@ dodok 은 **앱 컨테이너 하나와 PostgreSQL** 이다 — 서버가 웹 화
 - **포트** — 컨테이너 3000. 호스트에는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 프록시가 컨테이너면 서버 덮어쓰기 파일로 이 포트도 닫는다(「프록시 붙이기」).
 - **DB 연결** — 네 서비스가 `postgres` 에 네트워크가 아니라 소켓으로 붙는다(볼륨 `dodok_dodok-pgsocket`. 자료는 들어 있지 않다). 그래서 `app` 은 덮어쓰기 파일이 적은 네트워크에만 있고, S3·Gateway 로 나가는 길도 그것만 정한다. `backup`·`migrate`·`grant` 는 바깥에 연결하지 않으므로 네트워크를 적을 일이 없다.
 - **데이터** — 볼륨 둘. `dodok_dodok-pgdata`(DB)와 `dodok_dodok-data`(`/data` — 첨부·사진·Gateway 디바이스는 `orgs/<조직 id>/` 아래, 그리고 VAPID 키·백업).
-- **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/health`·`/ready`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
+- **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/p/*`(링크로 공개한 문서)·`/mcp`·`/healthz`·`/health`·`/ready`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
 - **HTTPS·인증서·도메인은 프록시 몫**이다. 앱은 TLS 를 하지 않는다.
 
 ## 시크릿 규칙
@@ -333,7 +333,7 @@ server {
         proxy_read_timeout 1h;
         proxy_send_timeout 1h;
     }
-    # 웹훅 경로에는 토큰이 든다 — 접근 로그를 끈다(아래 「프록시 접근 로그」)
+    # 웹훅 경로에는 토큰이 든다 — 접근 로그를 끈다(아래 「프록시 접근 로그」). 문서를 링크로 공개하면 /p/ 에도 같은 블록을 둔다
     location /hooks/ {
         access_log off;
         proxy_pass http://127.0.0.1:3000;
@@ -347,20 +347,20 @@ server {
 
 ### 프록시 접근 로그
 
-⚠ 앱은 웹훅 토큰(`/hooks/whk_…`), 쿼리에 잘못 실린 개인 토큰(`?token=dpt_…`), 초대·재설정 링크 토큰(웹 페이지 `/join/dit_…`·`/reset/drt_…` — 서버가 웹도 내므로 그 페이지를 여는 요청도 로그에 남는다)을 **자기 로그에서** 가리지만(「자동화 웹훅」·「제어 MCP」 절), **프록시의 로그는 모른다.** 접근 로그가 켜진 프록시는 그 URL 을 원문으로 남긴다 — 로그를 읽는 사람이 그 주소로 글을 올려 런 비용을 만들 수 있고, 수락 전의 초대·재설정 링크로는 계정을 만들거나 비밀번호를 바꿀 수 있다. Caddy 는 접근 로그가 꺼져 있어도 앱이 내려간 동안의 502 같은 오류 로그(`http.log.error`)에 요청 URI 를 남긴다.
+⚠ 앱은 웹훅 토큰(`/hooks/whk_…`), 링크로 공개한 문서의 주소(`/p/…` — 아는 것만으로 열린다), 쿼리에 잘못 실린 개인 토큰(`?token=dpt_…`), 초대·재설정 링크 토큰(웹 페이지 `/join/dit_…`·`/reset/drt_…` — 서버가 웹도 내므로 그 페이지를 여는 요청도 로그에 남는다)을 **자기 로그에서** 가리지만(「자동화 웹훅」·「제어 MCP」 절), **프록시의 로그는 모른다.** 접근 로그가 켜진 프록시는 그 URL 을 원문으로 남긴다 — 로그를 읽는 사람이 그 주소로 글을 올려 런 비용을 만들 수 있고, 수락 전의 초대·재설정 링크로는 계정을 만들거나 비밀번호를 바꿀 수 있다. Caddy 는 접근 로그가 꺼져 있어도 앱이 내려간 동안의 502 같은 오류 로그(`http.log.error`)에 요청 URI 를 남긴다.
 
-- **Caddy** — 전역 옵션에 오류 로그 필터를, 사이트에 접근 로그를 켰다면 그 로그에도 같은 필터를 둔다. 꼴은 서버의 `redactUrl`(`apps/server/src/logger.ts`)과 같다 — `/hooks/` 다음 조각(대소문자 무관)은 앞 10자, 그 밖 어디든 `whk_`·`dpt_` 토큰 꼴은 접두 + 6자 뒤를, `dit_`·`drt_` 토큰 꼴은 접두 + 4자(목록의 접두 8자) 뒤를 `…` 로. 필드 하나에 필터 하나라 네 규칙을 교대로 합쳤다(맞지 않은 쪽 그룹은 빈 글).
+- **Caddy** — 전역 옵션에 오류 로그 필터를, 사이트에 접근 로그를 켰다면 그 로그에도 같은 필터를 둔다. 꼴은 서버의 `redactUrl`(`apps/server/src/logger.ts`)과 같다 — `/hooks/` 다음 조각(대소문자 무관)은 앞 10자, 그 밖 어디든 `whk_`·`dpt_` 토큰 꼴은 접두 + 6자 뒤를, `dit_`·`drt_` 토큰 꼴은 접두 + 4자(목록의 접두 8자) 뒤를, `/p/` 다음 조각(공개한 문서의 주소)은 앞 6자 뒤를 `…` 로. 필드 하나에 필터 하나라 네 규칙을 교대로 합쳤다(맞지 않은 쪽 그룹은 빈 글).
   ```caddyfile
   {
   	log default {
   		format filter {
-  			request>uri regexp "((?i:/hooks/)[^/?#]{10})[^/?#]+|(whk_[\w-]{6})[\w-]+|(dpt_[\w-]{6})[\w-]+|(d(?:it|rt)_[\w-]{4})[\w-]+" "${1}${2}${3}${4}…"
+  			request>uri regexp "((?i:/hooks/)[^/?#]{10}|(?i:/p/)[^/?#]{6})[^/?#]+|(whk_[\w-]{6})[\w-]+|(dpt_[\w-]{6})[\w-]+|(d(?:it|rt)_[\w-]{4})[\w-]+" "${1}${2}${3}${4}…"
   		}
   	}
   }
   ```
   `log_credentials` 는 켜지 않는다 — 켜면 오류 로그에 `Authorization` 머리(개인 토큰 `dpt_`·브리지 토큰)가 원문으로 남는다.
-- **nginx** — `/hooks/` 의 `access_log off`(위 조각). 쿼리의 `dpt_` 는 경로로 고를 수 없으니 `/mcp` 접근 로그도 끄거나 `$uri`(쿼리 없음)만 싣는 `log_format` 을 쓴다. 초대·재설정 링크는 웹 페이지 경로라 `location /join/ { access_log off; … }`·`location /reset/ { access_log off; … }` 로 끈다(`…` 는 `location /` 와 같은 `proxy_pass`·머리 설정).
+- **nginx** — `/hooks/` 와 `/p/` 의 `access_log off`(위 조각). 쿼리의 `dpt_` 는 경로로 고를 수 없으니 `/mcp` 접근 로그도 끄거나 `$uri`(쿼리 없음)만 싣는 `log_format` 을 쓴다. 초대·재설정 링크는 웹 페이지 경로라 `location /join/ { access_log off; … }`·`location /reset/ { access_log off; … }` 로 끈다(`…` 는 `location /` 와 같은 `proxy_pass`·머리 설정).
 - **러너 둘러보기의 `relPath`** — 「연결」 탭 러너 상세의 「프로젝트 추가」 둘러보기(`GET /api/v1/orgs/default/runners/:id/fs?rootId=…&relPath=…`, 0.2.0 전의 주소는 `/api/v1/runners/…`)의 `relPath` 는 러너 머신의 디렉터리 구조다. 서버 로그는 그 값을 `…` 로 가리지만 **프록시 접근 로그에는 원문이 남는다.** 두 경로(`/api/v1/orgs/default/runners/` 와 `/api/v1/runners/`)의 접근 로그를 모두 끄거나(nginx `location ~ ^/api/v1/(orgs/[^/]+/)?runners/ { access_log off; … }`) Caddy 필터에 `relPath` 쿼리를 더한다 — 서버는 쿼리 키를 퍼센트 디코드해서 보므로(`rel%50ath=` 도 같은 키) 문자열 필터는 그런 요청을 놓친다. 끄는 쪽이 확실하다.
 - 확인은 개수만 세는 꼴로: 프록시 로그에서 `grep -c 'whk_[A-Za-z0-9_-]\{7,\}'`·`grep -c 'dpt_[A-Za-z0-9_-]\{7,\}'` 가 0 이어야 한다(가린 줄은 접두 뒤 6자 + `…`). 초대·재설정은 `grep -cE 'd(it|rt)_[A-Za-z0-9_-]{5,}'` 가 0(접두 뒤 4자 + `…`).
 
@@ -771,6 +771,7 @@ docker compose logs app | grep '"event":"ops.'
 | `POST /api/v1/invites/lookup`·`/accept`·`/reset`(초대·재설정 링크) | `invitePublicPerMin`(IP 당 분당, 셋이 한 버킷 — 로그인과 따로) | 429 |
 | `/api/auth/*`(Better Auth) | `betterAuthPerMin`(IP 당 분당) | 429 |
 | `GET /llms.txt`(노드 설치 안내서 — 로그인 없음) | `llmsTxtPerMin`(IP 당 분당) | 429 |
+| `GET /p/<토큰>`·`/p/<토큰>/content`(링크로 공개한 문서 — 로그인 없음) | `documentPublicPerMin`(IP 당 분당 60, 둘이 한 버킷 — 한 번 여는 데 둘을 쓴다) | 429 |
 | `POST /hooks/<토큰>`(자동화 웹훅 — 로그인 없음) | `webhookPerMin`(토큰마다 분당, 재발급한 토큰은 새 버킷) | 429 |
 | `POST /hooks/<토큰>` 의 모르는 토큰 | `bridgeFail` 과 같은 숫자의 **웹훅 전용** 카운터(브리지·러너와 나누지 않는다) | 막힌 주소에서 모르는·꺼진 토큰은 429, 사건 「브리지 인증이 반복 실패해 주소를 차단함」(detail `path: webhook`). **켜진 자동화의 토큰은 막힌 주소에서도 통과한다** — GitHub 처럼 여러 고객이 발신 주소를 나눠 쓰는 서비스에서 남의 틀린 토큰이 내 웹훅을 막지 않게 |
 | `POST /api/v1/invites`·`POST /api/v1/members/:userId/reset-link`(링크 발급) | `inviteIssuePerMin`(사용자당 분당, 둘이 한 버킷) | 429 |

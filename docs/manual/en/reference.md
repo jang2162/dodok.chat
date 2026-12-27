@@ -21,6 +21,8 @@ A workspace has one owner, and any number of admins and members. "Admins" below 
 | Add a Gateway or runner, and manage it and its agents | Own connections | Yes | Yes |
 | Approve a Gateway added by a member | No | Yes | Yes |
 | Create automations, see operations | No | Yes | Yes |
+| Allow public links to documents | No | Yes | Yes |
+| Publish a document with a link, delete a document | Documents they asked for | Yes | Yes |
 | Invite, reset, and deactivate members | No | Yes | Yes |
 | Invite and deactivate admins, change roles | No | No | Yes |
 
@@ -34,6 +36,7 @@ Two exceptions do not depend on the role. In a direct message with an agent, its
 | Other attachment | 20 MiB |
 | Attachments per message | 10 |
 | Document | 5 MiB, latest 50 versions |
+| Public link to a document | 1, 7, or 30 days |
 | Participants in a direct message, besides you | 8 |
 | Agents invited to one session | 8 |
 | Channel prompt | 20,000 characters |

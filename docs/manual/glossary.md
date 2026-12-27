@@ -23,6 +23,7 @@ The same thing has the same name on every page. Check this table before you writ
 | OpenClaw Gateway | OpenClaw Gateway | The program that runs OpenClaw agents |
 | Owner | 소유자 | The one person who owns the workspace |
 | Project | 프로젝트 | A folder on a runner's computer where agents work |
+| Public link | 공개 링크 | An address that shows one version of a document without signing in, for a set time |
 | Relay | 릴레이 | Agents calling each other with mentions |
 | Request | 요청 내용 | What you ask an agent to do when you open a subsession |
 | Root | 루트 | A folder that contains the projects a runner may use |
