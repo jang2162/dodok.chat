@@ -155,8 +155,10 @@ describe("워크스페이스 시간대", () => {
     expect(OPS_DEFAULT_TIME_ZONE).toBe("Asia/Seoul");
   });
 
-  it("OpsSettings 는 한도와 시간대를 함께 싣는다", () => {
-    expect(OpsSettings.safeParse({ dailyRunLimit: null, timeZone: "Asia/Seoul" }).success).toBe(true);
+  it("OpsSettings 는 한도, 시간대, 문서 공개의 허용을 함께 싣는다", () => {
+    expect(
+      OpsSettings.safeParse({ dailyRunLimit: null, timeZone: "Asia/Seoul", publicDocuments: false }).success,
+    ).toBe(true);
     expect(OpsSettings.safeParse({ dailyRunLimit: 300 }).success).toBe(false);
   });
 
@@ -166,6 +168,7 @@ describe("워크스페이스 시간대", () => {
     expect(OpsSettingsPatch.safeParse({ dailyRunLimit: null, timeZone: "America/New_York" }).success).toBe(
       true,
     );
+    expect(OpsSettingsPatch.safeParse({ publicDocuments: false }).success).toBe(true);
     expect(OpsSettingsPatch.safeParse({}).success).toBe(false);
   });
 

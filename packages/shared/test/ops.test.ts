@@ -159,6 +159,7 @@ const STATUS = {
   runsToday: 3,
   dailyRunLimit: 300,
   timeZone: "Asia/Seoul",
+  publicDocuments: false,
   blockedToday: 0,
   unacked: { warn: 1, error: 0 },
 };

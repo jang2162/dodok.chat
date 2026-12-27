@@ -15,6 +15,7 @@ describe("LIMITS — 스펙 4장 숫자", () => {
       invitePublicPerMin: 20,
       // 설정 통합 스펙 「`llms.txt`」 절
       llmsTxtPerMin: 30,
+      documentPublicPerMin: 60,
       restPerMin: 300,
       uploadPerMin: 30,
       // 프로필 스펙 3.6 — 사람·에이전트 아바타 업로드
