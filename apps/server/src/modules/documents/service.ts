@@ -19,6 +19,7 @@ import { apiError } from "../../http/errors";
 import { assertChannelWritable, loadReadableChannel } from "../channels/service";
 import { getConversation } from "../conversations/store";
 import { assertDmWritable } from "../dms/service";
+import { hasKeptImages, restoreImages } from "./kept-images";
 import { CLEAN_VERSION, type CleanDocument } from "./clean";
 import type { Cleaner } from "./cleaner";
 import type { DocumentFiles } from "./files";
@@ -30,7 +31,7 @@ import { linkOf, sharedAmong } from "./links";
 export type DocumentDeps = { db: Db; files: DocumentFiles; clean: Cleaner; now?: () => Date };
 export type DocumentViewer = { userId: string; workspaceId: string; role: TeamRole };
 
-const notFound = () => apiError("NOT_FOUND", "문서를 찾을 수 없습니다");
+export const notFound = () => apiError("NOT_FOUND", "문서를 찾을 수 없습니다");
 const nowOf = (deps: DocumentDeps): Date => (deps.now ?? (() => new Date()))();
 
 /** 이름과 메모 — 줄을 바꾸거나 글자의 방향을 뒤집는 문자를 걷는다. 길이는 코드 포인트로 센다 */
@@ -54,6 +55,8 @@ export type PublishInput = {
   author: DocumentAuthor;
   requestedBy: string | null;
   runId?: string;
+  /** `runId` 와 함께 — 같은 호출이 다시 오면 저장한 버전을 그대로 답한다 */
+  callId?: string;
   /** 새 문서면 놓을 대화, 새 버전이면 고칠 문서와 읽은 버전 */
   target: { channelId: string; conversationId: string } | { documentId: string; baseVersion?: number };
 };
@@ -76,8 +79,7 @@ export async function publishDocument(
   authorize: Authorize,
 ): Promise<DocumentCreated> {
   const { db } = deps;
-  const size = Buffer.byteLength(input.source, "utf8");
-  if (size > DOCUMENT_LIMITS.sourceMaxBytes) throw tooBig();
+  if (Buffer.byteLength(input.source, "utf8") > DOCUMENT_LIMITS.sourceMaxBytes) throw tooBig();
   if (input.source.trim() === "") throw apiError("VALIDATION", "문서의 내용이 비어 있습니다");
   if (input.source.includes("\0")) throw apiError("VALIDATION", "글자로 읽을 수 없는 내용입니다");
   const { target } = input;
@@ -101,23 +103,44 @@ export async function publishDocument(
       );
     return doc;
   };
-  const check = () =>
-    db.section(async () => {
-      if ("documentId" in target) return existing(target.documentId, target.baseVersion);
-      await authorize(target.channelId);
-      return undefined;
-    });
-
-  await check();
-  const { clean, removed, title: own } = await deps.clean(input.source, input.format);
+  const { runId, callId } = input;
+  const replayed = async (): Promise<DocumentCreated | undefined> =>
+    runId === undefined || callId === undefined
+      ? undefined
+      : one(
+          db
+            .select({ documentId: documentVersions.documentId, version: documentVersions.version })
+            .from(documentVersions)
+            .where(and(eq(documentVersions.runId, runId), eq(documentVersions.callId, callId))),
+        );
+  const before = await db.section(async () => {
+    const done = await replayed();
+    if (done) return { done };
+    if ("documentId" in target) {
+      const doc = await existing(target.documentId, target.baseVersion);
+      return { base: await versionRow(db, doc.id, doc.version) };
+    }
+    await authorize(target.channelId);
+    return {};
+  });
+  if (before.done) return before.done;
+  let source = input.source;
+  if (before.base && hasKeptImages(source)) {
+    source = restoreImages(source, (await deps.files.read(before.base.sourceSha256)) ?? "");
+    if (Buffer.byteLength(source, "utf8") > DOCUMENT_LIMITS.sourceMaxBytes) throw tooBig();
+  }
+  const size = Buffer.byteLength(source, "utf8");
+  const { clean, removed, title: own } = await deps.clean(source, input.format);
   const title =
     oneLine(input.title ?? own ?? input.fallbackTitle ?? "", DOCUMENT_LIMITS.titleMax) || "제목 없는 문서";
   const note = oneLine(input.note ?? "", DOCUMENT_LIMITS.noteMax);
   const dropped: string[] = [];
 
-  const created = await deps.files.write([input.source, JSON.stringify(clean)], (shas) =>
+  const created = await deps.files.write([source, JSON.stringify(clean)], (shas) =>
     db.section(() =>
       db.tx(async () => {
+        const done = await replayed();
+        if (done) return done;
         const doc =
           "documentId" in target ? await existing(target.documentId, target.baseVersion) : undefined;
         const now = nowOf(deps);
@@ -150,7 +173,8 @@ export async function publishDocument(
           removed,
           authorType: input.author.type,
           authorId: input.author.id,
-          runId: input.runId ?? null,
+          runId: runId ?? null,
+          callId: callId ?? null,
           note: note === "" ? null : note,
           createdAt: now,
         });
@@ -315,7 +339,7 @@ export async function getDocument(
 }
 
 type VersionRow = typeof documentVersions.$inferSelect;
-const versionRow = (db: DbOrTx, id: string, version: number) =>
+export const versionRow = (db: DbOrTx, id: string, version: number) =>
   one(
     db
       .select()

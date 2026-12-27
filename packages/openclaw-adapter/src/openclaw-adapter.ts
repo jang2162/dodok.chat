@@ -60,6 +60,7 @@ export type OpenClawAdapterOptions = {
   bridge: {
     io: Server;
     serverVersion: string;
+    features?: BridgeServerOptions["features"];
     ackTimeoutMs?: number;
     verifyToken: BridgeTokenVerifier;
     clientAddress?: BridgeServerOptions["clientAddress"];
@@ -156,6 +157,7 @@ export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAda
     ...(opts.bridge.onBlocked === undefined ? {} : { onBlocked: opts.bridge.onBlocked }),
     ...(opts.bridge.now === undefined ? {} : { now: opts.bridge.now }),
     serverVersion: opts.bridge.serverVersion,
+    ...(opts.bridge.features === undefined ? {} : { features: opts.bridge.features }),
     ...(opts.bridge.ackTimeoutMs === undefined ? {} : { ackTimeoutMs: opts.bridge.ackTimeoutMs }),
     onHello: (session, hello) => connectionOf(session.gatewayId)?.onPluginHello(session, hello),
     onProtocolMismatch: (gatewayId, hello) => connectionOf(gatewayId)?.onPluginRejected(hello),

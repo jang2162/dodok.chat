@@ -161,6 +161,8 @@ export type RunnerAdapterOptions = {
   onBlocked: (address: string) => void;
   now: () => number;
   serverVersion: string;
+  /** 서버가 문서 도구(publish_document·read_document)의 호출을 받는다 — hello 결과에 기능 documents 를 알린다 */
+  documents?: boolean;
   logger: AdapterLogger;
   /** run.start 에 실을 채널 이름·새 세션 제목 */
   channelName: (channelId: string) => MaybePromise<string | undefined>;
@@ -659,6 +661,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.onFollowup && opts.onTasks ? (["backgroundTasks"] as const) : []),
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
+    ...(opts.documents ? (["documents"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,

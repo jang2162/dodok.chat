@@ -1,4 +1,5 @@
 import {
+  type AgentDocumentToolName,
   type AnyControlTool,
   type AnyExternalControlTool,
   type AnyRunnerControlTool,
@@ -8,6 +9,8 @@ import {
   type Message,
   type OpsStatus,
   documentPath,
+  type PublishDocumentCall,
+  type ReadDocumentInput,
   READ_MESSAGES_LINKED_NOTICE,
   type ReadMessagesScopeFields,
   RUNNER_UPDATE_SCHEDULED_MESSAGE,
@@ -100,14 +103,15 @@ import { listPeople } from "../members/people";
 import { getThreadRoot, listMessages, withThreadSummaries } from "../messages/service";
 import { assertNotDm } from "../dms/service";
 import { DELETED_MESSAGE_TEXT } from "../runs/context";
-import { getRun, getRunInWorkspace } from "../runs/store";
+import { getRun, getRunConnectionId, getRunInWorkspace } from "../runs/store";
+import { conversationTarget, type DocumentViewer, publishDocument, userMayWrite } from "../documents/service";
 import {
-  conversationTarget,
-  type DocumentDeps,
-  type DocumentViewer,
-  publishDocument,
-  userMayWrite,
-} from "../documents/service";
+  assertDiskRoom,
+  type DocumentRun,
+  type DocumentToolDeps,
+  publishByRun,
+  readDocumentSource,
+} from "../documents/tools";
 import type { SubsessionService } from "../subsessions/service";
 import { type HandleOf, readableMentions } from "../search/readable";
 import { mentionHandleOf, searchMessages } from "../search/service";
@@ -129,7 +133,7 @@ export type HandlerContext = {
   appOrigin?: string;
   /** 서브세션 도구(open_subsessions·close_subsession). 없으면(서브세션 서비스 없는 시험) ADAPTER_UNAVAILABLE */
   subsessions?: Pick<SubsessionService, "openByAgent" | "reserveCloseByRun">;
-  documents?: DocumentDeps;
+  documents?: DocumentToolDeps;
 };
 
 type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { name: N }>["input"]>;
@@ -861,12 +865,10 @@ const EXTERNAL: { [N in AnyExternalControlTool["name"]]: AnyHandler } = {
     authorize: async (role) => authorizeRead(role),
     run: async (ctx, raw, principal) => {
       const input = raw as z.output<Extract<AnyExternalControlTool, { name: "publish_document" }>["input"]>;
-      const deps = ctx.documents;
-      if (!deps) throw apiError("ADAPTER_UNAVAILABLE", "documents are not available");
-      const userId = principal.userId!;
-      const role = await roleOf(ctx.db, ctx.workspaceId, userId);
-      if (role === undefined) throw apiError("FORBIDDEN", "not a member");
-      const viewer: DocumentViewer = { userId, workspaceId: ctx.workspaceId, role };
+      const deps = documentsOf(ctx);
+      const viewer = await viewerOf(ctx, principal);
+      const { userId } = viewer;
+      assertDiskRoom(deps);
       const { documentId, conversationId, baseVersion } = input;
       if ((documentId === undefined) === (conversationId === undefined))
         throw apiError("VALIDATION", "pass conversationId for a new document, or documentId to revise one");
@@ -893,7 +895,67 @@ const EXTERNAL: { [N in AnyExternalControlTool["name"]]: AnyHandler } = {
       return { ...made, url: `${ctx.appOrigin ?? ""}${documentPath(made.documentId)}` };
     },
   },
+  read_document: {
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, principal) =>
+      readDocumentSource(documentsOf(ctx), await viewerOf(ctx, principal), raw as ReadDocumentInput),
+  },
 };
+function documentsOf(ctx: HandlerContext): DocumentToolDeps {
+  if (!ctx.documents) throw apiError("ADAPTER_UNAVAILABLE", "documents are not available");
+  return ctx.documents;
+}
+
+async function viewerOf(ctx: HandlerContext, p: Principal): Promise<DocumentViewer> {
+  const role = await roleOf(ctx.db, ctx.workspaceId, p.userId!);
+  if (role === undefined) throw apiError("FORBIDDEN", "not a member");
+  return { userId: p.userId!, workspaceId: ctx.workspaceId, role };
+}
+
+async function documentRunOf(ctx: HandlerContext, p: Principal): Promise<DocumentRun> {
+  const run = await runOf(ctx, p);
+  const connectionId = await getRunConnectionId(ctx.db, run.id);
+  return {
+    id: run.id,
+    channelId: run.channelId,
+    conversationId: run.conversationId,
+    agentId: run.agentId,
+    requestedBy: p.userId,
+    by:
+      p.runnerTokenId !== undefined
+        ? { runnerTokenId: p.runnerTokenId }
+        : connectionId
+          ? { gatewayId: connectionId }
+          : undefined,
+  };
+}
+
+/** 채널 안 에이전트의 문서 도구(shared AGENT_DOCUMENT_TOOLS). 확인 카드가 없다 — 자기 대화에 글을 남기는 일과 같고 옛 버전이 남는다 */
+const AGENT_DOCUMENTS: Record<AgentDocumentToolName, AnyHandler> = {
+  publish_document: {
+    unattended: true,
+    access: runConversationReadable,
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, principal, callId) =>
+      publishByRun(
+        documentsOf(ctx),
+        await documentRunOf(ctx, principal),
+        raw as PublishDocumentCall,
+        callId,
+        ctx.appOrigin ?? "",
+      ),
+  },
+  read_document: {
+    reads: true,
+    unattended: true,
+    access: runConversationReadable,
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, principal) =>
+      readDocumentSource(documentsOf(ctx), await documentRunOf(ctx, principal), raw as ReadDocumentInput),
+  },
+};
+export const agentDocumentHandlerFor = (name: string): AnyHandler | undefined =>
+  Object.hasOwn(AGENT_DOCUMENTS, name) ? AGENT_DOCUMENTS[name as AgentDocumentToolName] : undefined;
 export const externalHandlerFor = (tool: AnyExternalControlTool): AnyHandler => EXTERNAL[tool.name];
 
 function subsessionsOf(ctx: HandlerContext): NonNullable<HandlerContext["subsessions"]> {
@@ -940,7 +1002,12 @@ export type AnyHandler = {
   targetAgentId?(input: unknown): string;
   wording?(ctx: HandlerContext, input: unknown): Promise<Wording>;
   summary?(ctx: HandlerContext, input: unknown): Promise<string | undefined>;
-  run(ctx: HandlerContext, input: unknown, principal: Principal): unknown;
+  /** 읽기만 한다 — 쓰기의 횟수로 세지 않는다 */
+  reads?: true;
+  /** 요청한 사람이 없는 실행(자동화)도 부른다 — 글과 첨부를 남기는 것과 같은 일 */
+  unattended?: true;
+  /** `callId` 는 채널 안 에이전트의 호출 하나 — 같은 호출이 다시 올 수 있다 */
+  run(ctx: HandlerContext, input: unknown, principal: Principal, callId?: string): unknown;
 };
 
 /** 이름으로 처리기를 고른다 — 이름은 CONTROL_TOOLS 에서 찾은 것이라 늘 있다 */

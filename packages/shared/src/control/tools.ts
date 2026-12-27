@@ -3,6 +3,11 @@ import { Id } from "../common";
 import { Agent, RelayPolicy } from "../domain";
 import { OpenSubsessionsBody, SUBSESSION_RESULT_MAX } from "../domain/subsessions";
 import { DOCUMENT_LIMITS, DocumentFormat } from "../documents";
+import {
+  DOCUMENT_WRITING_GUIDE,
+  READ_DOCUMENT_DESCRIPTION,
+  ReadDocumentInput,
+} from "../documents/agent-tools";
 import { SearchQuery } from "../search";
 import {
   AddChannelMemberBody,
@@ -318,11 +323,7 @@ export const EXTERNAL_CONTROL_TOOLS = [
     description:
       "Publish a web-style document (report, table, chart, mockup) into a dodok session and get its URL. People read it next to the chat and full screen. " +
       "For a new document pass conversationId (list_conversations). To revise one, pass documentId and the baseVersion you started from — the address stays and a new version is added; if someone else published in between you get CONFLICT with the current version. " +
-      "Write plain semantic HTML or markdown: typography, colors, dark mode, phone width and print are handled, so do not set fonts, page background or fixed widths. " +
-      'Put the conclusion first; one h1, then h2 sections (an empty <nav class="toc"></nav> fills itself). ' +
-      'Numeric table cells: class="num"; many columns: <table class="wide">. Key figures: <div class="cards"><div class="card stat"><span>label</span><b>value</b><span>change</span></div></div>. ' +
-      'Charts: <ul class="bars"><li>label<i style="--v:62"></i><b>value</b></li></ul> (--v is 0-100) or inline SVG in <figure> using var(--c1) to var(--c4) and var(--muted). ' +
-      'Pictures: <figure><img alt><figcaption>, several in <div class="gallery">. Call-outs: <div class="note warn"><p><strong>Label</strong> text</p></div> (good, warn, bad). ' +
+      DOCUMENT_WRITING_GUIDE +
       "Scripts, forms, and external images, fonts or stylesheets are removed — inline images as data: URLs. Do not include secrets.",
     input: z.object({
       conversationId: Id.optional(),
@@ -334,6 +335,12 @@ export const EXTERNAL_CONTROL_TOOLS = [
       /** 무엇을 고쳤는지 한 줄 — 버전 기록에 보인다 */
       note: z.string().trim().max(DOCUMENT_LIMITS.noteMax).optional(),
     }),
+  }),
+  tool({
+    name: "read_document",
+    access: "read",
+    description: READ_DOCUMENT_DESCRIPTION,
+    input: ReadDocumentInput,
   }),
 ] as const;
 export type AnyExternalControlTool = (typeof EXTERNAL_CONTROL_TOOLS)[number];
@@ -353,6 +360,6 @@ export function findControlTool(name: string): AnyControlTool | undefined {
 /**
  * MCP `inputSchema` 로 내보낼 JSON Schema. io "input" — 기본값이 있는 필드는 부르는 쪽이 빼도 되므로 required 에서 빠진다
  */
-export function controlToolJsonSchema(tool: ControlTool): Record<string, unknown> {
+export function controlToolJsonSchema(tool: Pick<ControlTool, "input">): Record<string, unknown> {
   return z.toJSONSchema(tool.input, { io: "input" }) as Record<string, unknown>;
 }

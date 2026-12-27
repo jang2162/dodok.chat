@@ -21,10 +21,10 @@ import { findReadable } from "../attachments/service";
 import type { OpsService } from "../ops/service";
 import { publicDocument, publicPath, shareDocument, unshareDocument } from "./links";
 import { DOCUMENT_HEADERS, documentEtag, documentPage } from "./page";
+import { readBlobText } from "./tools";
 import { GONE_PAGE, PUBLIC_HEADERS, publicPage } from "./public-page";
 import {
   cleanContent,
-  decodeText,
   deleteDocument,
   type DocumentDeps,
   type DocumentViewer,
@@ -182,16 +182,14 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
     const format = documentFormatOf(name);
     if (!format) throw apiError("VALIDATION", "HTML과 마크다운 파일로만 문서를 만들 수 있습니다");
     if (size > DOCUMENT_LIMITS.sourceMaxBytes) throw tooBig();
-    const opened = await ctx.attachments.open(found.sha);
-    if (!opened) throw apiError("NOT_FOUND", "파일을 찾을 수 없습니다");
-    const chunks: Buffer[] = [];
-    for await (const chunk of opened.stream) chunks.push(chunk as Buffer);
+    const source = await readBlobText(ctx.attachments, found.sha);
+    if (source === undefined) throw apiError("NOT_FOUND", "파일을 찾을 수 없습니다");
     return publishDocument(
       ctx,
       {
         fallbackTitle: name.replace(/\.[^.]+$/, ""),
         format,
-        source: decodeText(Buffer.concat(chunks)),
+        source,
         author: { type: "user", id: viewer.userId },
         requestedBy: viewer.userId,
         target: found.at,

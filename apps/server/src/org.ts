@@ -24,7 +24,7 @@ import { registerDelegationRoutes } from "./modules/delegations/routes";
 import { registerSubsessionRoutes } from "./modules/subsessions/routes";
 import { registerDirectRoutes } from "./modules/directs/routes";
 import { registerDmRoutes } from "./modules/dms/routes";
-import type { DocumentDeps } from "./modules/documents/service";
+import type { DocumentToolDeps } from "./modules/documents/tools";
 import { createControlService } from "./modules/control/service";
 import { registerConnectionRoutes } from "./modules/connections/routes";
 import { registerGatewayRoutes } from "./modules/gateways/routes";
@@ -93,7 +93,7 @@ export type OrgServer = {
   io: WireServer;
   limits: Limits;
   limitClock: () => number;
-  documents: DocumentDeps;
+  documents: DocumentToolDeps;
   registry: AdapterRegistry;
   openclaw: AgentAdapter & OpenClawGateways;
   runnerAdapter: RunnerAdapter | null;

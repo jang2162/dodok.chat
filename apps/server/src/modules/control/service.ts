@@ -1,6 +1,8 @@
 import { findAsync } from "../../async";
 import { released } from "../../db/section";
 import {
+  AGENT_DOCUMENT_CALLS,
+  type AgentDocumentToolName,
   type Approval,
   type ControlAccess,
   type ControlResult,
@@ -31,6 +33,7 @@ import { getRun } from "../runs/store";
 import type { z } from "zod";
 import { type Confirmations, createConfirmations, userHandle } from "./confirm";
 import {
+  agentDocumentHandlerFor,
   type AnyHandler,
   type HandlerContext,
   handlerFor,
@@ -71,13 +74,13 @@ export type ControlDeps = {
   appOrigin?: string;
   /** 서브세션 도구(access agent). 없으면 그 도구는 ADAPTER_UNAVAILABLE */
   subsessions?: HandlerContext["subsessions"];
-  /** 바깥 `/mcp` 의 publish_document. 없으면 ADAPTER_UNAVAILABLE */
+  /** 문서 도구. 없으면 ADAPTER_UNAVAILABLE */
   documents?: HandlerContext["documents"];
 };
 
 export type ControlService = {
   /** 도구 하나를 부른다. 절대 던지지 않는다 — 오류는 { ok: false, error: { code, message } }(ErrorCode 그대로) */
-  call(principal: Principal, tool: string, args: unknown): Promise<ControlResult>;
+  call(principal: Principal, tool: string, args: unknown, callId?: string): Promise<ControlResult>;
   /** 런이 끝나면 오케스트레이터가 부른다 — 그 런의 대기 카드를 cancelled 로, 기다리던 호출은 EXPIRED */
   onRunEnded(runId: string): Promise<void>;
   /** 승인 서비스가 확인 카드를 닫은 뒤 부른다 — 기다리던 호출을 이어 가거나 끝낸다 */
@@ -141,6 +144,16 @@ export function createControlService(deps: ControlDeps): ControlService {
     if (control) return { tool: control, handler: handlerFor(control) };
     const external = p.via === "pat" ? findExternalControlTool(name) : undefined;
     if (external) return { tool: external, handler: externalHandlerFor(external) };
+    const document = p.via === "agent" && p.runId !== undefined ? agentDocumentHandlerFor(name) : undefined;
+    if (document)
+      return {
+        tool: {
+          name,
+          input: AGENT_DOCUMENT_CALLS[name as AgentDocumentToolName],
+          access: document.reads ? "read" : "agent",
+        },
+        handler: document,
+      };
     const runner = findRunnerControlTool(name);
     if (runner && (await hasRunnerControl(ctx, p)))
       return { tool: runner, handler: runnerHandlerFor(runner) };
@@ -192,7 +205,7 @@ export function createControlService(deps: ControlDeps): ControlService {
     }
   }
 
-  async function run(p: Principal, toolName: string, args: unknown): Promise<unknown> {
+  async function run(p: Principal, toolName: string, args: unknown, callId?: string): Promise<unknown> {
     return db.section(async () => {
       const found = await toolFor(p, toolName);
       // 채널 안 에이전트 런 전용 도구(access agent — 서브세션)는 그 밖의 주체에게 모르는 도구와 같다 — 입력 파싱·레이트보다 먼저 거절해
@@ -211,7 +224,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       const raw = args as Record<string, unknown>;
       // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
       await handler.access?.(ctx, input, p);
-      await authorize(handler, p, await roleFor(p, write), raw);
+      await authorize(handler, p, await roleFor(p, write && !handler.unattended), raw);
       await handler.check?.(ctx, input);
       if (confirmed && p.via === "agent") {
         await confirm(p, tool.name, handler, input);
@@ -221,7 +234,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         await authorize(handler, p, await roleFor(p, write), raw);
         await handler.check?.(ctx, input);
       }
-      const data = await handler.run(ctx, input, p);
+      const data = await handler.run(ctx, input, p, callId);
       if (confirmed) await recordChange(p, tool.name, handler, input, data);
       return data;
     });
@@ -315,9 +328,14 @@ export function createControlService(deps: ControlDeps): ControlService {
     }
   }
 
-  async function settle(principal: Principal, tool: string, args: unknown): Promise<ControlResult> {
+  async function settle(
+    principal: Principal,
+    tool: string,
+    args: unknown,
+    callId?: string,
+  ): Promise<ControlResult> {
     try {
-      return { ok: true, data: await run(principal, tool, args) };
+      return { ok: true, data: await run(principal, tool, args, callId) };
     } catch (err) {
       if (err instanceof HttpError) {
         if (err.body.code === "INTERNAL") logger.error({ err, tool }, "control call failed");
@@ -329,9 +347,9 @@ export function createControlService(deps: ControlDeps): ControlService {
   }
 
   return {
-    async call(principal, tool, args) {
+    async call(principal, tool, args, callId) {
       const started = performance.now();
-      const result = await settle(principal, tool, args);
+      const result = await settle(principal, tool, args, callId);
       // 인자 값·프롬프트·토큰은 싣지 않는다 — 누가·무엇을·어떻게 끝났나만. tool 은 호출자가 보낸 문자열이라 알려진 도구일 때만 그대로
       logger.info(
         {

@@ -138,6 +138,7 @@ describe("/runner 상수(P1)", () => {
       "appSettingsCeiling",
       "remoteRestart",
       "subagentEvents",
+      "documents",
     ]);
   });
 });

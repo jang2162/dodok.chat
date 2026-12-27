@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DOCUMENT_LINKS_MAX, documentFormatOf, DocumentLinkBody, findDocumentLinks } from "../src/documents";
+import { embedImages, imageMimeOf } from "../src/documents/agent-tools";
 
 const id = (n: number) => `01a00000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const O = "https://chat.example.com";
@@ -27,5 +28,71 @@ describe("문서", () => {
       expect(DocumentLinkBody.safeParse({ version: 1, days }).success).toBe(true);
     for (const days of [0, 2, 365, "7", null])
       expect(DocumentLinkBody.safeParse({ version: 1, days }).success).toBe(false);
+  });
+});
+
+describe("embedImages", () => {
+  const load = async (path: string) =>
+    path.startsWith("없음") ? undefined : `data:image/png;base64,${path}`;
+  const html = (s: string) => embedImages(s, "html", load);
+  const md = (s: string) => embedImages(s, "markdown", load);
+
+  it("상대 경로의 그림만 바꾼다", async () => {
+    expect(await html(`<img alt="a > b" src="img/a.png">`)).toBe(
+      `<img alt="a > b" src="data:image/png;base64,img/a.png">`,
+    );
+    expect(await html(`<IMG SRC=b.png width=3>`)).toBe(`<IMG SRC="data:image/png;base64,b.png" width=3>`);
+    expect(await html(`<svg><image href='./c%20d.png'/></svg>`)).toBe(
+      `<svg><image href="data:image/png;base64,./c d.png"/></svg>`,
+    );
+    expect(await html(`<img src="a&amp;b.png?v=1">`)).toBe(`<img src="data:image/png;base64,a&b.png">`);
+    for (const same of [
+      `<img src="https://x.test/a.png">`,
+      `<img src="//x.test/a.png">`,
+      `<img src="/a.png">`,
+      `<img src="data:image/png;base64,AA">`,
+      `<img src="file:///etc/passwd">`,
+      `<img src="kept-image:0123456789abcdef">`,
+      `<img src="없음.png">`,
+      `<!-- <img src="a.png"> -->`,
+      `<script>x='<img src="a.png">'</script>`,
+      `<a href="a.png">a</a>`,
+      `<img data-src="a.png">`,
+    ])
+      expect(await html(same)).toBe(same);
+  });
+
+  it("마크다운 — 코드 안의 것은 두고, 뒤의 그림은 바꾼다", async () => {
+    const code = '```html\n![x](a.png)\n<img src="a.png">\n```\n';
+    expect(await md(`${code}![그림](a.png "이름") \`![y](b.png)\` <img src="c.png">`)).toBe(
+      `${code}![그림](data:image/png;base64,a.png "이름") \`![y](b.png)\` <img src="data:image/png;base64,c.png">`,
+    );
+    expect(await md("![a](<b c.png>)")).toBe("![a](data:image/png;base64,b c.png)");
+  });
+
+  it("같은 그림은 한 번만 읽고, 큰 글에서도 멈추지 않는다", async () => {
+    let n = 0;
+    await embedImages(`<img src="a.png">`.repeat(50), "html", async () => (n++, "data:,"));
+    expect(n).toBe(1);
+    const started = Date.now();
+    for (const s of [
+      "<img ".repeat(100_000),
+      "`".repeat(200_000),
+      "![".repeat(100_000),
+      "<a ".repeat(9) + '"<img src=a.png>'.repeat(50_000),
+      "`` ` ".repeat(50_000),
+      "~~~\n".repeat(50_001),
+      `<img ${'a="b" '.repeat(50_000)}`,
+    ])
+      await md(s);
+    expect(Date.now() - started).toBeLessThan(3000);
+  }, 60_000);
+
+  it("그림인지는 내용으로 가른다", () => {
+    const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+    expect(imageMimeOf(bytes("\x89PNG\r\n"))).toBe("image/png");
+    expect(imageMimeOf(bytes('<?xml version="1.0"?>\n<!-- a --><svg xmlns="x">'))).toBe("image/svg+xml");
+    expect(imageMimeOf(bytes("SECRET=1"))).toBeUndefined();
+    expect(imageMimeOf(bytes("<html><svg>"))).toBeUndefined();
   });
 });

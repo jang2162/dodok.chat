@@ -1,0 +1,2 @@
+ALTER TABLE "document_versions" ADD COLUMN "call_id" text COLLATE "C";--> statement-breakpoint
+CREATE UNIQUE INDEX "document_versions_call" ON "document_versions" USING btree ("org_id","run_id","call_id") WHERE "document_versions"."call_id" IS NOT NULL;

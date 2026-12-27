@@ -763,11 +763,16 @@ export const documentVersions = pgTable(
     authorType: str("author_type").notNull(), // "user" | "agent"
     authorId: uuid("author_id").notNull(),
     runId: uuid("run_id"),
+    // 에이전트의 도구 호출 하나 — 답을 못 받아 같은 호출이 다시 오면 저장한 것을 그대로 답한다
+    callId: str("call_id"),
     note: str("note"),
     createdAt: ts("created_at").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.documentId, t.version] }),
+    uniqueIndex("document_versions_call")
+      .on(t.workspaceId, t.runId, t.callId)
+      .where(sql`${t.callId} IS NOT NULL`),
     index("document_versions_source").on(t.workspaceId, t.sourceSha256),
     index("document_versions_clean").on(t.workspaceId, t.cleanSha256),
     foreignKey({

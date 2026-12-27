@@ -22,6 +22,7 @@ export const BridgeCapability = z.enum([
   "threadUpdates", // InboundContext.threadUpdates 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(스레드 소식 T5)
   "npmUpdate", // plugin.update 의 npm 갈래({ npm: { version, integrity } })를 안다 — 없는 플러그인에는 서버 tgz 갈래({ sha256 })만(플러그인 npm 배포 D5)
   "outOfScope", // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 플러그인(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
+  "documents", // 문서 도구를 낸다 — 서버가 hello 결과 features 로 documents 를 알린 뒤에만(문서 스펙 6.2)
   "messageChanges", // InboundContext.messageChanges 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(메시지 수정·삭제 5.4)
 ]);
 export type BridgeCapability = z.infer<typeof BridgeCapability>;
@@ -49,7 +50,10 @@ export type BridgeHello = z.infer<typeof BridgeHello>;
 export const BridgeHelloResult = z.object({
   serverVersion: z.string(),
   protocol: z.literal(BRIDGE_PROTOCOL),
+  /** 서버가 아는 플러그인 기능(BRIDGE_SERVER_FEATURES) — 옛 플러그인은 지나치고, 옛 서버는 싣지 않는다 */
+  features: z.array(z.string()).max(32).optional(),
 });
+export const BRIDGE_SERVER_FEATURES = ["documents"] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;
 
 export const InboundAuthor = z.object({

@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import {
   ApiError,
   BRIDGE_PROTOCOL,
+  type BRIDGE_SERVER_FEATURES,
   type BridgeClientToServerEvents,
   BridgeControlCall,
   type BridgeHello,
@@ -81,6 +82,8 @@ export type BridgeServerOptions = BridgeServerCallbacks & {
    */
   acceptGateway: (gatewayId: string) => boolean;
   serverVersion: string;
+  /** hello 결과에 알리는 기능(shared BRIDGE_SERVER_FEATURES) */
+  features?: readonly (typeof BRIDGE_SERVER_FEATURES)[number][];
   ackTimeoutMs?: number;
   /** 거절 로그 스로틀의 시계(ms) — 테스트 주입. 기본 `Date.now` */
   now?: () => number;
@@ -340,7 +343,14 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
         previous.socket.disconnect(true);
       }
       slot.active = { socket, session };
-      reply({ ok: true, data: { serverVersion: opts.serverVersion, protocol: BRIDGE_PROTOCOL } });
+      reply({
+        ok: true,
+        data: {
+          serverVersion: opts.serverVersion,
+          protocol: BRIDGE_PROTOCOL,
+          ...(opts.features ? { features: [...opts.features] } : {}),
+        },
+      });
       opts.onHello?.(session, parsed.data);
       for (const waiter of slot.readyWaiters) waiter.resolve(session);
       slot.readyWaiters.clear();

@@ -34,3 +34,4 @@ export * from "./runner";
 export * from "./messages/links";
 export * from "./messages/changes";
 export * from "./documents";
+export * from "./documents/agent-tools";

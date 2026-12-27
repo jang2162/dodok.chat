@@ -71,6 +71,8 @@ export const RunnerCapability = z.enum([
   "remoteRestart",
   // 서브에이전트 활동(서브에이전트 보기 스펙 S13) — 소속 칸이 붙은 run.event 와 subagent.events 를 낸다
   "subagentEvents",
+  // 문서 도구(문서 스펙 6.2) — 서버가 기능 documents 를 알리면 publish_document·read_document 를 싣는다
+  "documents",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -449,7 +451,12 @@ export const RunnerHelloResult = z.discriminatedUnion("ok", [
 export type RunnerHelloResult = z.infer<typeof RunnerHelloResult>;
 
 /** hello 결과 features 의 값 — 문자열 배열이라 옛 러너는 모르는 값을 그냥 지나친다 */
-export const RUNNER_SERVER_FEATURES = ["backgroundTasks", "runnerSettings", "subagentEvents"] as const;
+export const RUNNER_SERVER_FEATURES = [
+  "backgroundTasks",
+  "runnerSettings",
+  "subagentEvents",
+  "documents",
+] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 
 /**

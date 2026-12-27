@@ -371,10 +371,10 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const controlCall = async (
       connectionId: string,
       principal: Principal | undefined,
-      call: { tool: string; args: unknown },
+      call: { callId: string; tool: string; args: unknown },
     ): Promise<ControlResult> =>
       principal
-        ? orgs.ofConnection(connectionId).control.call(principal, call.tool, call.args)
+        ? orgs.ofConnection(connectionId).control.call(principal, call.tool, call.args, call.callId)
         : { ok: false, error: { code: "NOT_FOUND", message: "no open run for this call" } };
     const clientAddress = clientAddressOf(trustProxy);
     const adapters: AgentAdapter[] = deps.adapters
@@ -389,6 +389,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
               clientAddress,
               logAddress: ipPrefix,
               serverVersion,
+              features: ["documents"],
               authGuard: bridgeGuard,
               onBlocked: onBridgeBlocked,
               now: limitClock,
@@ -432,6 +433,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         onBlocked: (address) => onAuthBlocked(address, "runner"),
         now: limitClock,
         serverVersion,
+        documents: true,
         logger: logger.child({ mod: "runner-adapter" }),
         channelName: (channelId) =>
           db.section(async () => (await getChannel(db, channelId, workspaceId))?.name),
@@ -617,7 +619,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         io,
         limits,
         limitClock,
-        documents: documentDeps,
+        documents: {
+          ...documentDeps,
+          attachments: blobStore,
+          diskFull: () => disk?.current().level === "error",
+        },
         registry,
         openclaw,
         runnerAdapter: runnerAdapter ?? null,
