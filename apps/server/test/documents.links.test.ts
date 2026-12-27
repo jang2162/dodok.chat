@@ -150,6 +150,34 @@ describe("문서를 링크로 공개", () => {
     }
   });
 
+  it("내용의 주소를 주소창에 바로 넣으면 껍데기로 보낸다", async () => {
+    const path = await shared();
+    const as = (dest: string | undefined, url = `${path}/content`) =>
+      call("GET", url, dest === undefined ? {} : { "sec-fetch-dest": dest });
+    const direct = await as("document");
+    expect([direct.statusCode, direct.headers.location]).toEqual([302, path]);
+    expect(direct.headers["cache-control"]).toBe("no-store");
+    expect(direct.headers["x-robots-tag"]).toBe("noindex, nofollow");
+    expect(direct.body).not.toContain("<h1>");
+    for (const dest of ["iframe", undefined]) {
+      const res = await as(dest);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain(`<h1>글 ${n}</h1>`);
+    }
+    // 틀린 주소도 똑같이 보낸다 — 여기서 있고 없음이 갈리지 않는다. 다른 사이트로는 보내지 않는다
+    for (const token of ["a".repeat(32), "%2F%2Fexample.com", "%0d%0aX-A:1"]) {
+      const res = await as("document", `/p/${token}/content`);
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toMatch(/^\/p\/[^/]+$/);
+    }
+    // 앱 안의 「인쇄용으로 열기」 는 그대로 문서만 연다
+    const print = await call("GET", `${ROOT}/${id}/versions/1/content`, {
+      ...mia.headers,
+      "sec-fetch-dest": "document",
+    });
+    expect(print.statusCode).toBe(200);
+  });
+
   it("주소는 DB 에 해시와 암호문으로만 있고, 켤 수 있는 사람에게만 보인다", async () => {
     const path = await shared();
     const token = path.slice(3);

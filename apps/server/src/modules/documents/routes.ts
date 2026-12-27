@@ -145,6 +145,12 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
       );
   });
   fastify.get("/p/:token/content", publicOpts, async (request, reply) => {
+    // 주소창에 바로 넣으면 이름과 기간과 안내가 없는 문서만 보인다 — 껍데기로 보낸다. 이 머리를 보내지 않는 브라우저(옛 것, HTTPS 가 아닌
+    // 주소)에는 문서를 낸다. 틀 안에서 연 것은 `iframe` 이다
+    if (request.headers["sec-fetch-dest"] === "document")
+      return reply
+        .headers(PUBLIC_HEADERS)
+        .redirect(publicPath(encodeURIComponent((request.params as { token: string }).token)));
     const found = await open(request);
     if (!found) return gone(reply);
     const page = documentPage(found.version.title, await (await cleanContent(ctx, found.version)).read());
