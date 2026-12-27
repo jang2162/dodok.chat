@@ -1,5 +1,6 @@
 import type { Attachment } from "@dodok/shared";
 import { AttachmentGrid } from "./AttachmentGrid";
+import { MakeDocumentButton } from "@/features/documents/MakeDocumentButton";
 import { FileCard } from "./FileCard";
 import { useImageViewer } from "./ImageViewer";
 import { attachmentHref } from "./url";
@@ -41,7 +42,8 @@ export function MessageAttachments({ attachments, exclude }: Props) {
           mime={a.mime}
           href={attachmentHref(a)}
           onView={sources.some((s) => s.id === a.id) ? (el) => openFile(a.id, el) : undefined}
-          className="max-w-[360px]"
+          actions={<MakeDocumentButton attachment={a} />}
+          className="max-w-[420px]"
         />
       ))}
       {viewer}

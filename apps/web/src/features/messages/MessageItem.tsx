@@ -1,5 +1,5 @@
 import { Badge } from "@develma/ui";
-import { findMessageLinks, type Message, type ReactionEmoji } from "@dodok/shared";
+import { findDocumentLinks, findMessageLinks, type Message, type ReactionEmoji } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMe } from "@/api/queries";
@@ -16,6 +16,7 @@ import {
 import { toast } from "@/ui/toast";
 import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
+import { DocumentCards } from "@/features/documents/DocumentCard";
 import { insertMention } from "@/features/composer/insertMention";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { formError } from "@/api/formErrors";
@@ -529,6 +530,11 @@ export function MessageItem({
   const compact = useIsNarrow() && menuable;
   const settled = useSettled();
   // 본문의 같은 앱 메시지 링크 — 본문 아래 인용 카드(메시지 링크 스펙, 최대 3). 보는 사람이 못 읽는 것은 카드가 그리지 않는다
+  const documentIds = useMemo(
+    () =>
+      message.kind === "normal" && !deleted ? findDocumentLinks(message.bodyMd, window.location.origin) : [],
+    [message.kind, message.bodyMd, deleted],
+  );
   const linkedIds = useMemo(
     () =>
       message.kind === "normal" && !deleted ? findMessageLinks(message.bodyMd, window.location.origin) : [],
@@ -617,6 +623,7 @@ export function MessageItem({
               />
             )}
             <LinkedMessageCards ids={linkedIds} className="my-1 flex flex-col gap-1.5" />
+            <DocumentCards ids={documentIds} message={message} />
             <MessageAttachments
               attachments={message.attachments}
               exclude={referencedAttachmentIds(message.components, message.attachments)}

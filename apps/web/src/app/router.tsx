@@ -106,6 +106,24 @@ const appRoute = createRoute({
   errorComponent: RouteError,
 });
 
+/** 문서 전체 화면 — 사이드바 없이 문서만. 로그인 문은 앱과 같다 */
+export const documentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/d/$documentId",
+  validateSearch: (s: Record<string, unknown>) => documentSearch(s),
+  beforeLoad: async ({ context, location }) => {
+    try {
+      await context.queryClient.ensureQueryData(meQuery);
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.status === 401)
+        throw redirect({ to: "/login", search: { next: location.href } });
+      throw e;
+    }
+  },
+  component: lazyPage(() => import("@/features/documents/DocumentPage"), "DocumentPage"),
+  errorComponent: RouteError,
+});
+
 export const indexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
@@ -196,6 +214,16 @@ export const channelFilesRoute = createRoute({
   getParentRoute: () => conversationRoute,
   path: "files",
   component: lazyPage(() => import("@/features/files/FilesPanel"), "FilesPanel"),
+});
+/** 문서 하나 — 대화 옆 패널에서 읽는다. `?v=` 가 있으면 그 버전 */
+export type DocumentSearch = { v?: number };
+const documentSearch = (s: Record<string, unknown>): DocumentSearch =>
+  Number.isInteger(s.v) && (s.v as number) > 0 ? { v: s.v as number } : {};
+export const channelDocumentRoute = createRoute({
+  getParentRoute: () => conversationRoute,
+  path: "d/$documentId",
+  validateSearch: documentSearch,
+  component: lazyPage(() => import("@/features/documents/DocumentPanel"), "DocumentPanel"),
 });
 /**
  * 스레드 주소의 검색 값 — `view=main` 이면 넓은 화면에서 가운데 칸 전체로 연다(UI 시안 06). 그 밖은 패널이다. 라우터가 위 라우트의 원문
@@ -417,6 +445,7 @@ export const legacyAgentsRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
+  documentRoute,
   loginRoute,
   joinRoute,
   resetRoute,
@@ -428,6 +457,7 @@ const routeTree = rootRoute.addChildren([
         channelSettingsRoute,
         channelActivityRoute,
         channelFilesRoute,
+        channelDocumentRoute,
         channelThreadRoute,
         channelProfileRoute,
         channelSubagentRoute,

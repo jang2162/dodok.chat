@@ -12,16 +12,18 @@ import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
 
+import { DocumentsList } from "@/features/documents/DocumentsList";
 import { useGoToFile } from "./goToFile";
 import { FILES_DEBOUNCE_MS, type FileFilters, useDebounced, useFiles } from "./queries";
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
 
-type Kind = "all" | "image" | "file";
+type Kind = "all" | "image" | "file" | "document";
 const KINDS: ReadonlyArray<{ id: Kind; label: string }> = [
   { id: "all", label: "전체" },
   { id: "image", label: "사진" },
   { id: "file", label: "파일" },
+  { id: "document", label: "문서" },
 ];
 
 /** 올린 사람 고르기의 후보 하나 — 이름은 부르는 쪽이 작성자 규칙(`useAuthors`)으로 푼다 */
@@ -64,7 +66,7 @@ export function FilesView({
   const filters = useMemo<FileFilters>(() => {
     const [authorType, authorId] = author ? (author.split(":") as [AuthorOption["type"], string]) : [];
     return {
-      ...(kind === "all" ? {} : { kind }),
+      ...(kind === "all" || kind === "document" ? {} : { kind }),
       ...(q ? { q } : {}),
       ...(authorType && authorId ? { authorType, authorId } : {}),
       ...(conversation ? { channelId: conversation } : {}),
@@ -248,16 +250,27 @@ export function FilesView({
             ))}
           </NativeSelect>
         )}
-        <NativeSelect aria-label="업로드한 사람" value={author} onChange={(e) => setAuthor(e.target.value)}>
-          <option value="">모두</option>
-          {authors.map((a) => (
-            <option key={`${a.type}:${a.id}`} value={`${a.type}:${a.id}`}>
-              {authorOf({ authorType: a.type, authorId: a.id }).name}
-            </option>
-          ))}
-        </NativeSelect>
+        {kind !== "document" && (
+          <NativeSelect aria-label="업로드한 사람" value={author} onChange={(e) => setAuthor(e.target.value)}>
+            <option value="">모두</option>
+            {authors.map((a) => (
+              <option key={`${a.type}:${a.id}`} value={`${a.type}:${a.id}`}>
+                {authorOf({ authorType: a.type, authorId: a.id }).name}
+              </option>
+            ))}
+          </NativeSelect>
+        )}
       </div>
-      {body}
+      {kind === "document" ? (
+        <DocumentsList
+          channelId={channelId ?? (conversation || undefined)}
+          q={q}
+          wide={wide}
+          onClear={() => setInput("")}
+        />
+      ) : (
+        body
+      )}
       {viewer}
       {fileViewer}
     </div>

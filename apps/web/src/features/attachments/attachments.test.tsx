@@ -194,13 +194,13 @@ describe("MessageAttachments — 파일", () => {
   });
 
   it("PDF·.md 는 「보기」와 「다운로드」, .zip 은 내려받기만", () => {
-    render(
+    renderWithClient(
       <MessageAttachments
         attachments={[report, named(ID1, "보고.md"), named(ID3, "data.zip", "application/zip")]}
       />,
     );
     const names = (role: string) => screen.getAllByRole(role).map((e) => e.getAttribute("aria-label"));
-    expect(names("button")).toEqual(["report.pdf 보기", "보고.md 보기"]);
+    expect(names("button")).toEqual(["report.pdf 보기", "보고.md 보기", "보고.md 문서로 만들기"]);
     expect(names("link")).toEqual(["report.pdf 다운로드", "보고.md 다운로드", "data.zip 다운로드"]);
   });
 
@@ -208,7 +208,7 @@ describe("MessageAttachments — 파일", () => {
     const fetched = vi.fn<typeof fetch>(async () => new Response("# 점검 결과"));
     vi.stubGlobal("fetch", fetched);
     try {
-      render(<MessageAttachments attachments={[named(ID2, "a.log"), named(ID1, "보고.md")]} />);
+      renderWithClient(<MessageAttachments attachments={[named(ID2, "a.log"), named(ID1, "보고.md")]} />);
       await userEvent.click(screen.getByRole("button", { name: "보고.md 보기" }));
       expect(await screen.findByRole("heading", { name: "점검 결과" })).toBeInTheDocument();
       const dialog = screen.getByRole("dialog", { name: "보고.md" });

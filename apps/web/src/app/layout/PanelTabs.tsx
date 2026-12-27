@@ -6,6 +6,7 @@ import {
   ArrowLeftIcon,
   BotIcon,
   ChevronRightIcon,
+  FileTextIcon,
   FolderIcon,
   type LucideIcon,
   Maximize2Icon,
@@ -36,7 +37,7 @@ import { ResizeHandle } from "./ResizeHandle";
 import { OpenSidebarButton } from "./sidebarSheet";
 import { PANEL, layoutStore, useLayoutWidths } from "./useLayoutWidths";
 
-export type PanelTab = "settings" | "activity" | "files" | "thread" | "profile" | "subagent";
+export type PanelTab = "settings" | "activity" | "files" | "document" | "thread" | "profile" | "subagent";
 
 /**
  * 오른쪽 패널의 탭(설계 5.1). 순서가 화면 순서다.
@@ -69,6 +70,16 @@ const TABS = [
     to: "/c/$channelId/s/$conversationId/files",
     scroll: true,
     icon: FolderIcon,
+    badge: "새 항목",
+  },
+  // 문서도 연 동안에만 — 어느 것인지(`documentId`)는 주소에서 온다. 목록은 「파일」 탭에 있다
+  {
+    id: "document",
+    label: "문서",
+    title: "문서",
+    to: "/c/$channelId/s/$conversationId/d/$documentId",
+    scroll: false,
+    icon: FileTextIcon,
     badge: "새 항목",
   },
   {
@@ -157,6 +168,7 @@ export function PanelTabs({
   rootId,
   profile,
   subagent,
+  documentId,
   active,
   children,
   openerRef,
@@ -175,6 +187,7 @@ export function PanelTabs({
   profile?: { kind: string; id: string };
   /** 연 서브에이전트(서브에이전트 탭일 때) — 탭 머리의 「서브에이전트」 링크가 쓴다 */
   subagent?: { runId: string; subagentRunId: string };
+  documentId?: string | undefined;
   active: PanelTab;
   children: ReactNode;
   /** 패널을 여는 자리(헤더의 「채널 설정」) — 패널을 닫으면(좁은 화면 시트·넓은 화면 닫기 링크) 초점을 여기로 돌려준다(D14) */
@@ -320,6 +333,7 @@ export function PanelTabs({
               rootId={rootId}
               profile={profile}
               subagent={subagent}
+              documentId={documentId}
               active={active}
               only={only}
               badges={badges}
@@ -412,6 +426,7 @@ export function PanelTabs({
             rootId={rootId}
             profile={profile}
             subagent={subagent}
+            documentId={documentId}
             active={active}
             only={only}
             badges={badges}
@@ -458,6 +473,7 @@ function TabBar({
   rootId,
   profile,
   subagent,
+  documentId,
   active,
   only,
   badges,
@@ -468,6 +484,7 @@ function TabBar({
   rootId?: string;
   profile?: { kind: string; id: string };
   subagent?: { runId: string; subagentRunId: string };
+  documentId?: string | undefined;
   active: PanelTab;
   only?: readonly PanelTab[];
   badges?: Partial<Record<PanelTab, number>>;
@@ -478,6 +495,7 @@ function TabBar({
       (only === undefined || only.includes(tab.id)) &&
       (tab.id !== "profile" || profile !== undefined) &&
       (tab.id !== "subagent" || subagent !== undefined) &&
+      (tab.id !== "document" || documentId !== undefined) &&
       (tab.id !== "thread" || rootId !== undefined),
   );
   return (
@@ -500,6 +518,7 @@ function TabBar({
               ...(tab.id === "thread" ? { rootId } : {}),
               ...(tab.id === "profile" ? profile : {}),
               ...(tab.id === "subagent" ? subagent : {}),
+              ...(tab.id === "document" ? { documentId } : {}),
             }}
             aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : undefined}
             className={cn(
