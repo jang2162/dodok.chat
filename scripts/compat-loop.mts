@@ -3,6 +3,8 @@
  *
  *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface]
  *
+ * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다.
+ *
  * - 러너: npm 의 `@dodok/runner` 를 설치해 붙이고 글·파일·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude 이고 모델 자리는
  *   packages/claude-runner/scripts/fake-messages-api.ts 다.
  * - 플러그인: npm 의 `@dodok/openclaw-plugin` 을 진짜 OpenClaw Gateway(저장소가 핀한 판)에 설치한다. claude 자리에는 정한 글만 답하는
@@ -41,6 +43,10 @@ const { values: opts, positionals } = parseArgs({
     only: { type: "string" },
   },
 });
+/** npm 의 판이나 묶음 파일의 경로 */
+const packageSpec = (name: string, given: string): string =>
+  given.endsWith(".tgz") ? resolve(given) : `${name}@${given}`;
+const isVersion = (given: string, actual: unknown): boolean => given.endsWith(".tgz") || actual === given;
 const origin = (positionals[0] ?? "").replace(/\/+$/, "");
 const localToken = process.env.DODOK_LOCAL_TOKEN ?? "";
 if (!origin || !localToken) {
@@ -277,13 +283,13 @@ async function runnerPart(): Promise<void> {
   const prefix = join(work, "runner");
   await run(
     "npm",
-    ["install", "--prefix", prefix, "--no-audit", "--no-fund", `@dodok/runner@${opts.runner}`],
+    ["install", "--prefix", prefix, "--no-audit", "--no-fund", packageSpec("@dodok/runner", opts.runner)],
     {
       env: cleanEnv(),
       maxBuffer: 1 << 24,
     },
   );
-  const issued = await api("POST", "/setup/runner-tokens", { label: `compat-${opts.runner}` });
+  const issued = await api("POST", "/setup/runner-tokens", { label: "compat-runner" });
   secrets.push(issued.token);
   const tokenFile = join(home, ".dodok-runner/token");
   mkdirSync(dirname(tokenFile), { recursive: true });
@@ -293,6 +299,8 @@ async function runnerPart(): Promise<void> {
   const project = join(work, "roots/proj");
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, "hx-out.txt"), "러너가 올리는 파일\n");
+  writeFileSync(join(project, "hx-doc.md"), "# 결론\n\n![그림](hx-doc.png)\n");
+  writeFileSync(join(project, "hx-doc.png"), PNG);
   const fakePort = await freePort();
   start(
     "fake-api",
@@ -349,7 +357,11 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
   const line = await until("러너의 접속", 40_000, async () =>
     ((await api("GET", "/runners")).runners as Json[]).find((r) => r.id === runnerId && r.connected),
   );
-  check(`러너가 붙는다 — 판 ${line.runnerVersion}`, line.runnerVersion === opts.runner, JSON.stringify(line));
+  check(
+    `러너가 붙는다 — 판 ${line.runnerVersion}`,
+    isVersion(opts.runner, line.runnerVersion),
+    JSON.stringify(line),
+  );
 
   const self = await http("GET", "/api/v1/setup/runner-tokens/self", { auth: issued.token });
   check(
@@ -418,6 +430,47 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
       existsSync(join(project, "hx-note.txt")),
     `${talked(bash)} ${bash.events.join(",")}`,
   );
+  await documentPart("HX-DOC", channel.id, agent.id, (line.capabilities as string[]).includes("documents"));
+}
+
+/**
+ * 에이전트가 문서를 만든다(문서 스펙 6.2). 서버와 러너(플러그인)가 모두 알 때만 도구가 있다 — 한쪽이 옛것이면 그 도구가 없을 뿐 실행은
+ * 끝까지 돌고 문서는 생기지 않는다
+ */
+async function documentPart(
+  prompt: string,
+  channelId: string,
+  agentId: string,
+  able: boolean,
+): Promise<void> {
+  const list = async () => await api("GET", `/orgs/default/documents?channelId=${channelId}`);
+  const before = await list();
+  // 비었을 때 이 칸을 주는 서버가 문서 도구를 받는 서버다
+  const serves = "agentsPublish" in before;
+  if (serves)
+    check("서버가 이 에이전트의 문서 도구를 안다", before.agentsPublish === able, JSON.stringify(before));
+  const said = await talk(channelId, agentId, prompt);
+  const docs = (await list()).data as Json[];
+  if (!serves || !able) {
+    check(
+      `문서 도구가 없다(${serves ? "러너나 플러그인이" : "서버가"} 옛것) — 실행은 끝난다`,
+      said.run.status === "done" && docs.length === 0 && /is_error=true|NO_TOOL/.test(talked(said)),
+      talked(said),
+    );
+    return;
+  }
+  check(
+    "에이전트가 파일로 문서를 만든다",
+    said.run.status === "done" && docs.length === 1 && docs[0]!.author.type === "agent",
+    talked(said),
+  );
+  if (!docs[0]) return;
+  const content = await http("GET", `/api/v1/orgs/default/documents/${docs[0].id}/versions/1/content`);
+  check(
+    "그림이 문서 안에 들어 있다",
+    content.status === 200 && content.bytes.toString().includes('src="data:image/png;base64,'),
+    `${content.status}`,
+  );
 }
 
 // ── 플러그인 ──
@@ -426,7 +479,7 @@ async function pluginPart(): Promise<void> {
   console.log(`\n== 플러그인 @dodok/openclaw-plugin@${opts.plugin}`);
   const { stdout } = await run(
     "npm",
-    ["pack", "--silent", "--pack-destination", work, `@dodok/openclaw-plugin@${opts.plugin}`],
+    ["pack", "--silent", "--pack-destination", work, packageSpec("@dodok/openclaw-plugin", opts.plugin)],
     {
       env: cleanEnv(),
       cwd: work,
@@ -523,7 +576,7 @@ async function pluginPart(): Promise<void> {
   });
   check(
     `플러그인이 붙는다 — 판 ${line.bridge.plugin?.version}, OpenClaw ${manifest.version}`,
-    line.bridge.plugin?.version === opts.plugin,
+    isVersion(opts.plugin, line.bridge.plugin?.version),
     JSON.stringify(line.bridge),
   );
 
@@ -546,6 +599,19 @@ async function pluginPart(): Promise<void> {
     "에이전트의 답이 정본으로 저장된다",
     plain.run.status === "done" && plain.answers.some((a) => a.bodyMd.includes("FAKE_CLI_DONE")),
     talked(plain),
+  );
+
+  const workspace = join(env.OPENCLAW_HOME, ".openclaw/workspace");
+  mkdirSync(workspace, { recursive: true });
+  writeFileSync(join(workspace, "hx-doc.md"), "# 결론\n\n![그림](hx-doc.png)\n");
+  writeFileSync(join(workspace, "hx-doc.png"), PNG);
+  await documentPart(
+    "HX-DOC",
+    channel.id,
+    agent.id,
+    readFileSync(join(work, "openclaw/.openclaw/extensions/dodok/openclaw.plugin.json"), "utf8").includes(
+      "dodok_publish_document",
+    ),
   );
 
   const uploaded = await http("POST", "/bridge/attachments", {
@@ -593,16 +659,34 @@ process.stdin.on("data", (d) => {
     try { m = JSON.parse(line); } catch { continue; }
     if (m.type === "control_request")
       out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
-    if (m.type === "user" && !started) { started = true; turn(); }
+    if (m.type === "user" && !started) { started = true; turn(JSON.stringify(m)); }
   }
 });
 process.stdin.on("end", () => { if (!started) process.exit(0); });
-function turn() {
+// Gateway 의 루프백 MCP 로 dodok_publish_document 를 부른다. 도구가 없으면 NO_TOOL
+async function publish() {
+  const cfg = JSON.parse(fs.readFileSync(argv[argv.indexOf("--mcp-config") + 1], "utf8")).mcpServers.openclaw;
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  for (const [k, v] of Object.entries(cfg.headers || {})) headers[k] = String(v).replace(/\\$\\{([A-Z0-9_]+)\\}/g, (_, n) => process.env[n] || "");
+  let id = 0;
+  const rpc = async (method, params) => {
+    const res = await fetch(cfg.url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) });
+    const text = await res.text();
+    return JSON.parse(text.startsWith("{") ? text : text.split("\\n").find((l) => l.startsWith("data:")).slice(5));
+  };
+  await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "0" } });
+  const tools = (await rpc("tools/list", {})).result.tools.map((t) => t.name);
+  if (!tools.includes("dodok_publish_document")) return "NO_TOOL";
+  const called = await rpc("tools/call", { name: "dodok_publish_document", arguments: { title: "하네스 문서", path: "hx-doc.md" } });
+  return JSON.stringify(called.result || called.error).slice(0, 400);
+}
+function turn(asked) {
   const usage = { input_tokens: 0, output_tokens: 0 };
   out({ type: "system", subtype: "init", session_id, model: "fake", tools: [] });
-  setTimeout(() => {
-    out({ type: "assistant", session_id, message: { id: "msg_fake", type: "message", role: "assistant", model: "fake", content: [{ type: "text", text: "FAKE_CLI_DONE" }], stop_reason: "end_turn", usage } });
-    out({ type: "result", subtype: "success", is_error: false, result: "FAKE_CLI_DONE", session_id, total_cost_usd: 0, usage });
+  setTimeout(async () => {
+    const text = asked.includes("HX-DOC") ? "FAKE_CLI_DONE " + (await publish().catch((e) => "MCP 실패 " + e.message)) : "FAKE_CLI_DONE";
+    out({ type: "assistant", session_id, message: { id: "msg_fake", type: "message", role: "assistant", model: "fake", content: [{ type: "text", text }], stop_reason: "end_turn", usage } });
+    out({ type: "result", subtype: "success", is_error: false, result: text, session_id, total_cost_usd: 0, usage });
     setTimeout(() => process.exit(0), 1000);
   }, 300);
 }

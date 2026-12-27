@@ -20,6 +20,7 @@
  * | HX-OUT-BASH | 작업 디렉터리 밖을 읽는 Bash(`ls $HX_OUTSIDE_DIR`) → `HX-OUT-BASH-DONE` |
  * | HX-POST-IN | `mcp__dodok__post` 로 작업 디렉터리 안 파일 `hx-out.txt` → `HX-POST-DONE` |
  * | HX-POST-OUT | `mcp__dodok__post` 로 작업 디렉터리 밖 `../hx-outside.txt` → `HX-POST-DONE` |
+ * | HX-DOC | `mcp__dodok__publish_document` 로 작업 디렉터리의 `hx-doc.md` → `HX-DOC-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-BG-BASH | 백그라운드 Bash(`sleep 3; echo hx-bg-done`, `run_in_background`) → 결과를 받으면 `HX-BG-BASH-DONE` |
  * | HX-BG-FOREVER | 끝나지 않는 백그라운드 Bash(`sleep 100000 # hx-bg-forever`) → `HX-BG-FOREVER-DONE` — 끄기·interrupt 재기용 |
  * | HX-BG-AGENT | 백그라운드 서브에이전트(`Agent`, 프롬프트 `HX-SUB-SLOW 하위 작업`) → `HX-BG-AGENT-DONE` |
@@ -132,6 +133,11 @@ const SCRIPTS: Script[] = [
   {
     key: "HX-POST-OUT",
     tool: { name: "mcp__dodok__post", input: { text: "밖 파일", files: ["../hx-outside.txt"] } },
+    intervalMs: 20,
+  },
+  {
+    key: "HX-DOC",
+    tool: { name: "mcp__dodok__publish_document", input: { title: "하네스 문서", path: "hx-doc.md" } },
     intervalMs: 20,
   },
   {
