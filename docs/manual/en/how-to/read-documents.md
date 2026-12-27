@@ -2,12 +2,18 @@
 
 Turn an HTML or Markdown file into a page that is easy to read, and share its address. For everyone.
 
-## Make a document
+## Ask an agent for a document
 
-1. Ask an agent for an HTML or Markdown file, or attach one yourself.
-2. On the file card, select **문서로 만들기** (Make a document).
+Tell the agent "보고서로 정리해 줘" (write it up as a report) or "문서로 만들어 줘" (make it a document). The agent publishes the document and puts its address in the reply, where it becomes a card. Ask it to change the document, and it adds a new version at the same address.
 
-The document opens next to the conversation. The file stays in the message, and **보기** (View) still shows it as code.
+This needs a recent runner or OpenClaw plugin. If the agent sends a file instead, make the document yourself as below.
+
+## Make a document yourself
+
+- **From a file:** on an HTML or Markdown file card, select **문서로 만들기** (Make a document).
+- **From a message:** select **더 보기** (More) on the message, then **문서로 만들기** (Make a document).
+
+The document opens next to the conversation. The file or message stays as it is, and **보기** (View) still shows a file as code.
 
 You can also publish from an MCP client such as Claude Code with the `publish_document` tool. See [Reference](../reference.md#connect-an-mcp-client).
 
@@ -38,15 +44,19 @@ The link stops when the time is up, when you select **공개 중지** (Stop shar
 
 A new version keeps the same address. Select **버전** (Version) at the top and pick one. dodok keeps the latest 50 versions.
 
+If a new version arrives while you are reading, the text does not change. A line at the top says **새 버전이 있습니다** (A new version is available). Select **새 버전 보기** (Show the new version) to read it.
+
 ## Print
 
-Select **더 보기** (More) → **인쇄용으로 열기** (Open for printing), then print from the browser. The desktop app does not have this item. Open the address in a browser instead.
+Select **더 보기** (More) → **인쇄용으로 열기** (Open for printing), then print from the browser. In the desktop app, select **더 보기** (More) → **브라우저로 열기** (Open in browser) and print from there. If you do not see that item, update the app.
+
+On a published link, select **인쇄용으로 열기** (Open for printing) at the top.
 
 ## What a document cannot do
 
 Scripts, forms, embedded pages, videos, and images from other sites do not work. If something was left out, a line above the document says **표시하지 않은 내용** (Content not shown). An image from another site becomes a link.
 
-Put images inside the HTML file as `data:` addresses.
+When an agent publishes a document, images in its working folder are placed inside it. In a file you attach, put images in as `data:` addresses.
 
 ## Delete a document
 

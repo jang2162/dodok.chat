@@ -339,7 +339,13 @@ Write a document people will read outside the chat.
 | 설계 | 구현 | 까닭 |
 | --- | --- | --- |
 | 문서의 파일을 첨부의 정리가 함께 센다 | 폴더를 나누고 정리를 따로 둔다 | 0.3.0 으로 되돌렸을 때 지워지지 않게(6.7) |
-| `POST /documents`, `POST /documents/{id}/versions` | 아직 없다 | 1단계에서 부르는 쪽이 없다. 만들기는 `from-attachment` 와 MCP 두 길이고, 메시지로 만들기(2단계)에서 더한다 |
+| `POST /documents`, `POST /documents/{id}/versions` | 없다. 만들기는 `from-attachment`, `from-message` 와 도구다 | 부르는 화면이 없다 |
+| 에이전트의 도구 입력에 `attachmentId` | 모델에게는 `content` 와 `path` 만 보인다. 첨부로 올리고 id 를 넣는 일은 러너와 플러그인이 한다 | 모델이 두 번 부르지 않게 |
+| `read_document` 가 원문을 돌려준다 | 4만 자씩 나눠 주고, 박힌 이미지는 `kept-image:<열쇠>` 로 보인다. 고쳐 올리면 서버가 앞 버전의 이미지로 되돌린다 | 이미지 하나가 모델이 읽는 양을 넘고, 모델은 그 글자를 옮겨 적지 못한다 |
+| `read_document` 는 러너와 플러그인에 | 바깥 MCP 에도 있다. 사람이 읽을 수 있는 문서를 읽는다 | `CONFLICT` 뒤에 합치려면 읽어야 한다 |
+| 플러그인의 파일 검사는 `message` 도구의 것 | 같은 로더를 쓰되 그 에이전트의 작업 폴더 하나만 연다. 주소는 받지 않는다 | `message` 는 호스트 설정에 따라 다른 폴더도 읽는다 |
+| 같은 `callId` 는 한 번만 | `document_versions.call_id` 와 유일 인덱스. 플러그인은 답을 못 받으면 같은 `callId` 로 다시 보낸다 | |
+| 공개 화면의 인쇄는 정하지 않았다 | `/p/<비밀>/print`. 문서를 닫힌 shadow DOM 에 가둔다 | 숨기기 공격이 세 브라우저의 화면과 인쇄에서 통하지 않는 것을 보고 넣었다 |
 | 바깥 MCP 의 `content` 200KB | 원문 한도(5MB)까지 | 200KB 는 러너의 소켓 때문이다. `/mcp` 는 HTTP 다 |
 | `<title>` 은 버린다 | 사람이 준 제목이 없으면 문서의 이름으로 쓴다 | 첨부로 만들 때 파일 이름보다 낫다 |
 | 정리에서 뺀 것은 알리지 않는다 | 「표시하지 않은 내용」 한 줄 | 빠진 것을 모르면 문서가 틀린 줄 안다 |

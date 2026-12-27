@@ -771,7 +771,7 @@ docker compose logs app | grep '"event":"ops.'
 | `POST /api/v1/invites/lookup`·`/accept`·`/reset`(초대·재설정 링크) | `invitePublicPerMin`(IP 당 분당, 셋이 한 버킷 — 로그인과 따로) | 429 |
 | `/api/auth/*`(Better Auth) | `betterAuthPerMin`(IP 당 분당) | 429 |
 | `GET /llms.txt`(노드 설치 안내서 — 로그인 없음) | `llmsTxtPerMin`(IP 당 분당) | 429 |
-| `GET /p/<토큰>`·`/p/<토큰>/content`(링크로 공개한 문서 — 로그인 없음) | `documentPublicPerMin`(IP 당 분당 60, 둘이 한 버킷 — 한 번 여는 데 둘을 쓴다) | 429 |
+| `GET /p/<토큰>`·`/p/<토큰>/content`·`/p/<토큰>/print`(링크로 공개한 문서 — 로그인 없음) | `documentPublicPerMin`(IP 당 분당 60, 셋이 한 버킷 — 한 번 여는 데 둘을 쓴다) | 429 |
 | `POST /hooks/<토큰>`(자동화 웹훅 — 로그인 없음) | `webhookPerMin`(토큰마다 분당, 재발급한 토큰은 새 버킷) | 429 |
 | `POST /hooks/<토큰>` 의 모르는 토큰 | `bridgeFail` 과 같은 숫자의 **웹훅 전용** 카운터(브리지·러너와 나누지 않는다) | 막힌 주소에서 모르는·꺼진 토큰은 429, 사건 「브리지 인증이 반복 실패해 주소를 차단함」(detail `path: webhook`). **켜진 자동화의 토큰은 막힌 주소에서도 통과한다** — GitHub 처럼 여러 고객이 발신 주소를 나눠 쓰는 서비스에서 남의 틀린 토큰이 내 웹훅을 막지 않게 |
 | `POST /api/v1/invites`·`POST /api/v1/members/:userId/reset-link`(링크 발급) | `inviteIssuePerMin`(사용자당 분당, 둘이 한 버킷) | 429 |
