@@ -13,6 +13,7 @@ dodok 은 **앱 컨테이너 하나와 PostgreSQL** 이다 — 서버가 웹 화
   - `backup` — 이미 자료가 있으면 마이그레이션 앞에서 백업을 남긴다. `migrate` — DB 를 최신 스키마로 올린다. `grant` — 서버의 DB 로그인(`dodok_app`)을 맞춘다.
 - **이미지** — 저장소 루트 `Dockerfile` 로 [A] 에서 빌드한다(레지스트리 없음). 빌드하는 서비스는 `migrate` 하나이고 `grant`·`app` 이 그 이미지를 쓴다. 이미지가 서버 번들·마이그레이션·플러그인 tgz·러너 tgz·빌드된 웹을 함께 품는다.
 - **포트** — 컨테이너 3000. 호스트에는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 프록시가 컨테이너면 서버 덮어쓰기 파일로 이 포트도 닫는다(「프록시 붙이기」).
+- **DB 연결** — 네 서비스가 `postgres` 에 네트워크가 아니라 소켓으로 붙는다(볼륨 `dodok_dodok-pgsocket`. 자료는 들어 있지 않다). 그래서 `app` 은 덮어쓰기 파일이 적은 네트워크에만 있고, S3·Gateway 로 나가는 길도 그것만 정한다. `backup`·`migrate`·`grant` 는 바깥에 연결하지 않으므로 네트워크를 적을 일이 없다.
 - **데이터** — 볼륨 둘. `dodok_dodok-pgdata`(DB)와 `dodok_dodok-data`(`/data` — 첨부·사진·Gateway 디바이스는 `orgs/<조직 id>/` 아래, 그리고 VAPID 키·백업).
 - **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/health`·`/ready`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
 - **HTTPS·인증서·도메인은 프록시 몫**이다. 앱은 TLS 를 하지 않는다.
@@ -265,8 +266,7 @@ docker compose run --rm backup now
          # 비어 있으면 up 이 여기서 멈춘다 — 프록시 뒤에서 비면 모든 요청이 프록시 주소 하나로 묶인다
          TRUST_PROXY: ${TRUST_PROXY:?TRUST_PROXY 가 필요하다 — 프록시 컨테이너의 고정 주소 /32}
        networks:
-         # 서비스에 networks 를 쓰면 적은 것에만 붙는다 — default 도 남긴다
-         default:
+         # 적은 것에만 붙는다. DB 는 소켓으로 붙으므로 default 는 필요 없다
          proxy:
            # 프록시가 겨눌 이름. 공유 네트워크에서 서비스 이름 app 은 다른 Stack 의 app 과 겹쳐 DNS 가 둘을 번갈아 돌려준다
            aliases: [dodok-app]
@@ -276,7 +276,7 @@ docker compose run --rm backup now
        name: ${DODOK_PROXY_NETWORK:?DODOK_PROXY_NETWORK 가 필요하다 — 프록시와 함께 쓰는 Docker 네트워크 이름}
    ```
    `scripts/check-deploy.sh proxy` 가 이 꼴로 띄워 잰다(네트워크 이름·`TRUST_PROXY`·별칭만 그 검사의 임시 값을 글자로 넣는다) — 이 조각을 바꾸면 그 스크립트의 덮어쓰기 파일도 함께 바꾼다.
-5. **기동·확인** — `docker compose up -d --build` → `docker compose ps` 의 PORTS 가 비어 있다. 병합 결과는 값이 나오지 않는 꼴로 본다: `docker compose config --format json | jq -c '.services|map_values({ports, networks, pull_policy})'` → `app` 의 `ports` 가 `null`, `networks` 에 `default` 와 `proxy`. 오래된 Compose 는 `!reset` 을 읽지 못한다 — 이 명령이 오류 없이 `ports` 를 `null` 로 보이는지 본다.
+5. **기동·확인** — `docker compose up -d --build` → `docker compose ps` 의 PORTS 가 비어 있다. 병합 결과는 값이 나오지 않는 꼴로 본다: `docker compose config --format json | jq -c '.services|map_values({ports, networks, pull_policy})'` → `app` 의 `ports` 가 `null`, `networks` 에 `proxy`. 오래된 Compose 는 `!reset` 을 읽지 못한다 — 이 명령이 오류 없이 `ports` 를 `null` 로 보이는지 본다.
 
 ### 호스트에 깐 프록시
 
@@ -833,10 +833,12 @@ S3_FORCE_PATH_STYLE=true
 **4. 기동 확인** — 부팅 때 `HeadBucket` 으로 버킷에 닿는지 본다. 닿지 않으면(버킷 없음·키 틀림·엔드포인트 닿지 않음) 서버가 뜨지 않고 로그에 한 줄을 남긴다 — 업로드만 조용히 실패하는 일을 막는다. 문구에는 실패 종류만 있고 키·시크릿은 없다:
 
 ```
-설정 오류: 첨부 저장소(S3)에 닿을 수 없다 — HeadBucket NotFound (HTTP 404). S3_ENDPOINT·S3_REGION·S3_BUCKET·키를 확인한다
+설정 오류: 첨부 저장소(S3)에 연결할 수 없습니다. 주소: http://minio:9000. HeadBucket NotFound (HTTP 404). S3_ENDPOINT, S3_REGION, S3_BUCKET, 키를 확인하세요
 ```
 
 `NotFound (HTTP 404)` 는 버킷 없음, `… (HTTP 403)`(HEAD 응답이라 이름은 `Unknown`·`Forbidden` 등 저장소마다 다르다)은 키·권한, `ECONNREFUSED`·`ENOTFOUND` 같은 네트워크 코드는 엔드포인트다. `ETIMEDOUT`·`TimeoutError` 는 엔드포인트가 접속을 받고 답하지 않거나(응답 헤더까지 30초) 연결이 서지 않는(5초) 것이다 — SDK 가 세 번까지 다시 시도하므로 그 한 줄은 응답이 없으면 1분 반 남짓, 연결이 서지 않으면 15초 남짓 뒤에 나온다. 업로드(PutObject)는 본문을 보내는 시간도 상한에 들어가 크기만큼 늘린다 — 30초 + 바이트 / 64 KiB/s(20 MiB 면 약 6분)라, 서버→저장소 업링크가 64 KiB/s 보다 느리면 큰 첨부 업로드가 실패한다. 뜬 뒤의 S3 오류(업로드·내려받기)는 500 이고 로그에도 `S3 <동작> 실패: <종류> (HTTP <상태>)` 만 남는다.
+
+서버를 띄우지 않고 보려면 `docker compose run --rm --no-deps app dodok-server storage check`. `scripts/preflight.sh` 도 새 서버와 같은 네트워크에서 이것을 부른다.
 
 **정리** — 미묶음 첨부는 24시간 뒤 지우고(그때 다른 행이 안 쓰는 블롭도 함께), 행 없는 고아 객체(채널 삭제가 남긴 것, 쓰기 뒤 행을 넣기 전에 죽은 것)는 **하루 한 번** 버킷 목록을 훑어 지운다 — 1시간 안 된 객체는 올리는 중일 수 있어 남긴다. 훑은 시각은 메모리에 있어 재시작하면 첫 정리가 한 번 더 훑는다. 버킷 수명 주기 규칙으로 이 앱의 객체를 지우지 않는다 — 행이 있는 블롭이 사라지면 그 첨부는 404 가 된다.
 
@@ -970,6 +972,10 @@ sh scripts/preflight.sh     # 끝줄이 「검사를 통과했습니다. 배포�
 
 **덮어쓰기 파일에서 `app` 의 `/data` 를 다른 폴더로 바꿔 두었으면** `backup`·`migrate`·`grant` 에도 같은 `volumes` 를 적는다. 빠지면 옮길 자료를 찾지 못한다. 이 검사가 두 자리를 견줘 멈춘다.
 
+**S3 를 쓰는 서버** — 고칠 것이 없다. 옮기는 동안(`migrate`)에는 S3 에 연결하지 않는다. 서버가 뜬 뒤 첨부를 버킷 안에서 새 키로 복사하고, 그동안은 옛 키에서 읽는다. 끝나면 로그에 `attachments copied to their new place` 가 남는다. 실패하면 10분마다 다시 한다. 이 검사는 새 `app` 과 같은 네트워크에서 S3 에 닿는지 보고, 닿지 못하면 멈춘다. `app` 의 `networks`·`extra_hosts`·`dns` 가 지금 서버와 다르면 둘을 함께 보여 준다.
+
+⚠ **커밋 `6e04e84a`(처음의 0.3.0)만** `migrate` 도 S3 에 연결하고, `app` 이 `default` 에도 붙는다. 바깥으로 나가는 길은 Docker 가 네트워크 이름의 순서로 고르므로, S3 가 프록시의 네트워크로만 닿는 서버는 `S3 HeadObject 실패: TimeoutError` 로 멈춘다. 그 커밋을 쓸 때만 덮어쓰기 파일의 `app` 과 `migrate` 에 `networks: { default: {}, proxy: { gw_priority: 1 } }` 를 적는다(Docker Engine 28, Compose 2.33 부터). 뒤 커밋으로 올린 다음에는 지워도 되고 두어도 된다.
+
 **이 걸음을 건너뛰지 않는다.** 여기서 문제가 나오면 옛 서버는 그대로 돌고 있다. 2 에서 나오면 서버가 멈춘 뒤다. `SECRET_ENCRYPTION_KEYS` 를 다른 곳에도 보관한다.
 
 **자리** — 옮기는 동안 컨테이너의 `/tmp`(Docker 의 디스크)에 SQLite 크기의 두 배와 100 MB, DB 볼륨에 SQLite 만큼이 필요하다. 첨부는 하드 링크라 자리를 더 쓰지 않는다. `/tmp` 가 모자라면 시작하기 전에 얼마가 필요한지 말하고 멈춘다. 그때는 `.env` 에 `TMPDIR=/data` 를 잠시 두면 볼륨을 쓴다. S3 모드면 버킷 안에서 새 키로 복사하므로 첨부만큼이 더 든다.
@@ -1068,7 +1074,7 @@ docker compose ps     # app (healthy)
 
 | 증상 | 원인·확인 | 고침 |
 | --- | --- | --- |
-| 앱이 `설정 오류: 첨부 저장소(S3)에 닿을 수 없다 — HeadBucket …` 한 줄로 멈춤(재시작 반복) | `STORAGE_DRIVER=s3` 인데 버킷에 닿지 않는다 — `NotFound (HTTP 404)` 버킷 없음, `… (HTTP 403)` 키·권한, 네트워크 코드(`ECONNREFUSED` 등)는 엔드포인트 | 「S3 저장소」 1~3 — 버킷·키·`S3_ENDPOINT`·`S3_FORCE_PATH_STYLE` 을 고치고 `docker compose up -d` |
+| 앱이 `설정 오류: 첨부 저장소(S3)에 연결할 수 없습니다. …` 한 줄로 멈춤(재시작 반복) | `STORAGE_DRIVER=s3` 인데 버킷에 닿지 않는다 — `NotFound (HTTP 404)` 버킷 없음, `… (HTTP 403)` 키·권한, 네트워크 코드(`ECONNREFUSED` 등)는 엔드포인트 | 「S3 저장소」 1~3 — 버킷·키·`S3_ENDPOINT`·`S3_FORCE_PATH_STYLE` 을 고치고 `docker compose up -d` |
 | 앱이 `설정 오류:` 와 `S3_…: STORAGE_DRIVER=s3 에 필요하다` 로 멈춤 | `s3` 모드의 필수 값이 `.env` 에 없다 | 그 줄의 이름을 `.env` 에 채운다 |
 | `up` 이 `port is already allocated`(`Bind for 127.0.0.1:3000 failed` 류)로 멈춤 | 호스트의 그 루프백 포트를 다른 것이 쓴다 | `.env` 의 `DODOK_HTTP_PORT` 를 빈 포트로(프록시 대상도 함께), 또는 컨테이너 프록시면 「컨테이너 프록시」의 덮어쓰기 파일로 포트를 닫는다 |
 | `up` 이 `TRUST_PROXY 가 필요하다 — …`·`DODOK_PROXY_NETWORK 가 필요하다 — …` 로 멈춤 | 덮어쓰기 파일(「컨테이너 프록시」)이 읽는 값이 `.env` 에 없다 | `.env` 에 값을 넣는다 |

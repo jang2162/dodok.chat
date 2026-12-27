@@ -9,6 +9,9 @@
 #
 # DB 로그인은 둘이고 비밀번호는 POSTGRES_PASSWORD 하나다. backup·migrate·grant 는 슈퍼유저(postgres), 서버는 권한이 적은 dodok_app 이다.
 # 서버가 슈퍼유저로 붙으면 조직을 가르는 정책이 걸리지 않는다. 비밀번호는 주소에 끼우지 않는다 — `@`·`/`·`:`·`#` 이 주소를 깬다
+#
+# DB 에는 네트워크가 아니라 소켓(볼륨 dodok-pgsocket)으로 붙는다. 네트워크로 붙으려면 app 을 프록시의 네트워크와 default 둘에 두어야 하는데,
+# 그러면 바깥(S3·Gateway)으로 나가는 길을 Docker 가 네트워크 이름의 순서로 고른다. app 의 networks 는 override 만 정한다
 name: dodok
 
 # 이미지는 레지스트리에 없고 이 저장소로 빌드한다. 만드는 것은 migrate 하나다 — 서비스마다 build 를 두면 같은 이름을 동시에 내보내다
@@ -19,9 +22,7 @@ x-app: &app
   # 운영은 루트 .env 하나(변수 치환과 같은 파일). DODOK_ENV_FILE 은 로컬 검사(scripts/check-deploy.sh)가 개발용 .env(PUBLIC_URL 이
   # Vite 5173)와 부딪히지 않게 다른 파일을 줄 때만 쓴다(--env-file 과 함께)
   env_file: ${DODOK_ENV_FILE:-.env}
-  volumes: [dodok-data:/data]
-  # 적어 두면 override 가 프록시 네트워크만 적어도 합쳐진다. 없으면 default 가 빠져 DB 에 닿지 못한다
-  networks: [default]
+  volumes: [dodok-data:/data, dodok-pgsocket:/var/run/postgresql]
   # 로그 로테이션(운영 보강 스펙 2.6) — 10 MB × 5개, 최대 50 MB. 없으면 json-file 로그가 디스크를 끝없이 채운다
   logging: &logging
     driver: json-file
@@ -49,7 +50,7 @@ x-env: &env
   DODOK_WEB_DIR: /app/web # 이미지가 품은 웹 — 빈 줄이 덮으면 모든 화면 경로가 JSON 404 가 된다
 x-owner-env: &owner-env
   <<: *env
-  DATABASE_URL: postgres://postgres@dodok-db:5432/dodok
+  DATABASE_URL: postgres://postgres@localhost/dodok?host=/var/run/postgresql
 
 services:
   postgres:
@@ -58,11 +59,11 @@ services:
       POSTGRES_DB: dodok
       # 빈 볼륨을 처음 초기화할 때만 쓰인다. 바꾸는 법은 docs/guides/docker-deploy.md 「DB 비밀번호 바꾸기」
       POSTGRES_PASSWORD: *password
-    volumes: [dodok-pgdata:/var/lib/postgresql/data]
-    networks:
-      default:
-        # app 은 프록시의 네트워크에도 붙는다. 거기에 다른 프로젝트의 `postgres` 가 있으면 그쪽으로 이어질 수 있어 따로 부른다
-        aliases: [dodok-db]
+      # 이 컨테이너 안에서 부르는 psql 이 쓴다. 소켓은 비밀번호를 묻는다
+      PGHOST: 127.0.0.1
+    command: [postgres, -c, hba_file=/etc/postgresql/pg_hba.conf]
+    configs: [{ source: pg-hba, target: /etc/postgresql/pg_hba.conf }]
+    volumes: [dodok-pgdata:/var/lib/postgresql/data, dodok-pgsocket:/var/run/postgresql]
     healthcheck:
       # -h 를 빼면 초기화 중에만 뜨는 유닉스 소켓 서버를 보고 준비됐다고 답한다
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "dodok"]
@@ -82,13 +83,12 @@ services:
     entrypoint: [sh, /backup.sh]
     command: [before-deploy]
     environment:
-      PGHOST: dodok-db
+      PGHOST: /var/run/postgresql
       PGUSER: postgres
       PGDATABASE: dodok
       PGPASSWORD: *password
     configs: [{ source: backup, target: /backup.sh }]
-    volumes: [dodok-data:/data]
-    networks: [default]
+    volumes: [dodok-data:/data, dodok-pgsocket:/var/run/postgresql]
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
@@ -126,7 +126,8 @@ services:
     <<: *app
     environment:
       <<: *env
-      DATABASE_URL: postgres://dodok_app@dodok-db:5432/dodok
+      DATABASE_URL: postgres://dodok_app@localhost/dodok?host=/var/run/postgresql
+    # networks 를 적지 않는다 — override 가 적은 것에만 붙어야 0.2.x 와 같은 길로 나간다(맨 위)
     # 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 호스트에 깐 프록시는 이 포트로 보내고, 컨테이너 프록시는 덮어쓰기에서
     # `ports: !reset []` 로 지우고 공유 네트워크로 닿는다
     ports: ["127.0.0.1:${DODOK_HTTP_PORT:-3000}:3000"]
@@ -137,6 +138,14 @@ services:
     stop_grace_period: 30s
 
 configs:
+  # 이미지의 기본값은 소켓으로 온 연결에 비밀번호를 묻지 않는다. app 이 그 소켓을 함께 쓰므로 슈퍼유저로 들어갈 수 있게 된다. 이미 만들어진
+  # 볼륨에도 걸리게 initdb 의 인자가 아니라 파일로 준다. 127.0.0.1 은 postgres 컨테이너 자신이다
+  pg-hba:
+    content: |
+      local all all scram-sha-256
+      host all all 127.0.0.1/32 trust
+      host all all ::1/128 trust
+      host all all all scram-sha-256
   # 백업과 복원. compose 가 읽으므로 `$` 는 `$$` 로 적는다. 시험은 scripts/test/backup.test.sh
   backup:
     content: |
@@ -220,3 +229,4 @@ configs:
 volumes:
   dodok-data:
   dodok-pgdata:
+  dodok-pgsocket:

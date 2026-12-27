@@ -34,7 +34,13 @@ ps)
 inspect)
   case "$3" in
   *Labels*) key="${3#*com.docker.compose.}"; get "$4" "${key%%\"*}" ;;
-  *Mounts*) case "$4" in *-preflight-*) cat "$FAKE/newdata" ;; *) get "$4" data ;; esac ;;
+  *Mounts*)
+    case "$3 $4" in
+    */var/run/postgresql*) [ -e "$FAKE/nosocket" ] || echo /vol/socket ;;
+    *-preflight-*) cat "$FAKE/newdata" ;;
+    *) get "$4" data ;;
+    esac ;;
+  *Networks*) case "$4" in *-preflight-app-*) cat "$FAKE/newroute" ;; *) echo 'networks proxy' ;; esac ;;
   *Env*) echo DODOK_WEB_DIR=/app/web ;;
   *Status*) get "$4" status ;;
   esac ;;
@@ -60,6 +66,12 @@ compose)
   build) if [ -e "$FAKE/nobuild" ]; then echo '빌드 오류 줄'; exit 1; fi ;;
   run)
     echo ' Container x Creating' >&2
+    case "$*" in
+    *' app dodok-server storage check')
+      if [ -e "$FAKE/s3" ]; then cat "$FAKE/s3" >&2; fi
+      [ ! -e "$FAKE/s3" ]
+      exit ;;
+    esac
     echo "검사 $*" | tr '\n' ' ' | sed 's/.* sh \([a-z]*\) $/상태=\1/'
     echo
     exit "$(cat "$FAKE/code" 2>/dev/null || echo 0)" ;;
@@ -90,6 +102,7 @@ reset() { # 0.2.x 서버 하나가 저장소 밖의 override 로 떠 있다
   rm -rf "$FAKE"
   mkdir -p "$FAKE/c"
   echo /vol/data > "$FAKE/newdata"
+  echo 'networks proxy' > "$FAKE/newroute"
   container app1 chat "$repo" "$repo/compose.yaml,$over"
 }
 # expect <이름> <ok|fail> <나와야 할 글자> [인자…]. sh 가 bash 인 곳과 dash 인 곳에서 모두 돌린다
@@ -121,7 +134,9 @@ args '빈칸이 든 절대 경로도 그대로 넘긴다' "-p|chat
 -f|$over
 --env-file|$repo/.env"
 called '옛 백업을 지우지 않고 남긴다' '^exec app1 node dist/backup.js --keep 1000$'
-called '일회용 컨테이너를 치운다' '^rm -f chat-preflight-'
+called '일회용 컨테이너를 치운다' '^rm -f chat-preflight-[0-9]'
+called 'S3 를 본 컨테이너도 치운다' '^rm -f chat-preflight-app-'
+if grep -q 주의 "$tmp/out"; then bad '길이 같으면 알리지 않는다'; else ok; fi
 uncalled '배포는 하지 않는다' '^compose .*(up|down|stop)( |$)'
 
 container run1 chat "$repo" "$repo/compose.yaml" && touch "$FAKE/c/run1/oneoff"
@@ -155,6 +170,17 @@ for row in '10:설정이 틀렸습니다' '11:빈 공간이 부족합니다' '12
   reset; echo "${row%%:*}" > "$FAKE/code"
   expect "검사 코드 ${row%%:*}" fail "${row#*:}"
 done
+reset; echo '주소: http://s3.test:9000' > "$FAKE/s3"
+expect 'S3 에 닿지 못하면 멈춘다' fail '주소: http://s3.test:9000'
+echo 'networks chat_default' > "$FAKE/newroute"
+expect '바깥 길이 달라졌으면 둘을 함께 알린다' fail '새 버전: networks chat_default'
+rm "$FAKE/s3"
+expect '길만 다르면 알리고 지나간다' ok '새 버전의 app이 바깥에 연결하는 설정이 지금과 다릅니다'
+reset; echo 'Error response from daemon: Address already in use' > "$FAKE/s3"
+expect '고정 주소라 볼 수 없으면 알리고 지나간다' ok '고정 주소'
+reset; touch "$FAKE/nosocket"
+expect 'app 에 소켓이 없으면 멈춘다' fail 'dodok-pgsocket'
+
 reset; touch "$FAKE/missing"; expect '없는 변수의 이름을 알린다' fail '.env에 K가 없습니다'
 uncalled '설정을 읽지 못하면 백업하지 않는다' '^exec'
 reset; touch "$FAKE/broken"; expect '설정을 읽지 못한 까닭은 옮기지 않는다' fail 'compose 설정을 읽지 못했습니다'
