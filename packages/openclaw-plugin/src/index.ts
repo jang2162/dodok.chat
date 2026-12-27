@@ -1,4 +1,5 @@
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/channel-core";
+import { loadWebMediaRaw } from "openclaw/plugin-sdk/web-media";
 import { dodokChannelPlugin } from "./channel";
 import { CONTROL_PLUGIN_TOOL_NAMES, createControlToolFactory } from "./control-tools";
 import { setDodokRuntime } from "./runtime";
@@ -15,7 +16,14 @@ export default defineChannelPluginEntry({
   setRuntime: setDodokRuntime,
   // 제어 도구 — 팩토리가 dodok 세션에서만 도구를 낸다. names 는 매니페스트 contracts.tools 와 같아야 등록된다
   registerFull: (api) =>
-    api.registerTool(createControlToolFactory() as unknown as Parameters<typeof api.registerTool>[0], {
-      names: [...CONTROL_PLUGIN_TOOL_NAMES],
-    }),
+    api.registerTool(
+      createControlToolFactory({
+        // message 도구와 같은 로더 — 뿌리는 그 에이전트의 작업 폴더 하나뿐이다
+        loadFile: async (path, root, maxBytes) =>
+          (await loadWebMediaRaw(path, { maxBytes, localRoots: [root], workspaceDir: root })).buffer,
+      }) as unknown as Parameters<typeof api.registerTool>[0],
+      {
+        names: [...CONTROL_PLUGIN_TOOL_NAMES],
+      },
+    ),
 });

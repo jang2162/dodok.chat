@@ -7,16 +7,18 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  AGENT_DOCUMENT_TOOLS,
   CONTROL_TOOLS,
-  type BridgeControlCall,
   type ControlResult,
   type ControlUnknownResult,
   controlResultText,
   controlToolJsonSchema,
   parseDodokSessionKey,
 } from "@dodok/shared";
+import type { BridgeClient } from "./bridge-client";
 import { getBridge, getCorrelation } from "./bridge-registry";
 import { DEFAULT_ACCOUNT_ID } from "./config";
+import { callDocumentTool, documentToolOf, type WorkspaceFileLoader } from "./document-tools";
 
 /**
  * Gateway 의 도구 이름은 플러그인·코어를 통틀어 하나의 이름 공간이다 — 겹치면 코어가 나중 것을 오류 로그만 남기고 뺀다
@@ -25,11 +27,11 @@ import { DEFAULT_ACCOUNT_ID } from "./config";
  */
 export const CONTROL_TOOL_PREFIX = "dodok_";
 /** openclaw.plugin.json contracts.tools 와 같아야 한다 — 선언하지 않은 이름은 Gateway 가 등록을 거절한다(manifest 테스트) */
-export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = CONTROL_TOOLS.map(
+export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = [...CONTROL_TOOLS, ...AGENT_DOCUMENT_TOOLS].map(
   (t) => CONTROL_TOOL_PREFIX + t.name,
 );
 
-export type ControlToolContext = { sessionKey?: string; agentAccountId?: string };
+export type ControlToolContext = { sessionKey?: string; agentAccountId?: string; workspaceDir?: string };
 
 type ControlToolDetails = { ok: boolean; code?: string };
 export type ControlAgentTool = {
@@ -50,9 +52,9 @@ export type ControlAgentTool = {
 };
 
 /** 브리지가 하는 일 중 도구가 쓰는 것 — 테스트가 갈아 끼운다 */
-export type ControlBridge = {
-  sendControl: (call: BridgeControlCall) => Promise<ControlResult | ControlUnknownResult>;
-};
+export type ControlBridge = Pick<BridgeClient, "sendControl" | "uploadFile"> &
+  // 핫 리로드 때는 앞 세대가 만든 연결일 수 있다 — 그때는 없다
+  Partial<Pick<BridgeClient, "supports">>;
 
 export type ControlToolDeps = {
   getBridge?: (accountId: string) => ControlBridge | undefined;
@@ -61,6 +63,8 @@ export type ControlToolDeps = {
   /** 그 세션의 마지막 인바운드가 시작한 OpenClaw 런 id(상관관계 providerRunId, 없으면 runId) */
   getHostRunId?: (sessionKey: string) => string | undefined;
   newId?: () => string;
+  /** 작업 폴더의 파일을 여는 SDK 로더 */
+  loadFile?: WorkspaceFileLoader;
 };
 
 // details.ok 가 false 면 Gateway 가 도구 결과를 오류로 본다(isError — tool-result-error 의 isToolResultError). 던지지 않는다 — 던지면
@@ -95,7 +99,9 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
     const accountId = ctx.agentAccountId ?? DEFAULT_ACCOUNT_ID;
     // toolCallId → 그 호출의 OpenClaw 런 id. 도구 객체에 묶는다(모듈 상태 아님 — ADR 0004), 도구가 캐시에서 빠지면 같이 사라진다
     const hostRunIds = new Map<string, string>();
-    return CONTROL_TOOLS.map((tool) => ({
+    // 도구 이름은 매니페스트에 늘 있지만, 문서를 모르는 서버(0.4.0 이하)에 붙어 있으면 내지 않는다
+    const documents = bridgeOf(accountId)?.supports?.("documents") === true;
+    return [...CONTROL_TOOLS, ...(documents ? AGENT_DOCUMENT_TOOLS : [])].map((tool) => ({
       name: CONTROL_TOOL_PREFIX + tool.name,
       label: `dodok ${tool.name}`,
       description: tool.description,
@@ -128,9 +134,21 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
           params !== null && typeof params === "object" && !Array.isArray(params)
             ? (params as Record<string, unknown>)
             : {};
-        return toolResult(
-          await bridge.sendControl({ callId: newId(), sessionKey, runId, tool: tool.name, args }),
-        );
+        const call = { callId: newId(), sessionKey, runId };
+        const document = documentToolOf(tool.name);
+        if (document)
+          return toolResult(
+            await callDocumentTool({
+              tool: document.name,
+              args,
+              call,
+              bridge,
+              ...(deps.loadFile ? { load: deps.loadFile } : {}),
+              ...(ctx.workspaceDir ? { workspaceDir: ctx.workspaceDir } : {}),
+              ...(signal ? { signal } : {}),
+            }),
+          );
+        return toolResult(await bridge.sendControl({ ...call, tool: tool.name, args }));
       },
     }));
   };

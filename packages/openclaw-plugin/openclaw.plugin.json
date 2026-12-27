@@ -34,7 +34,9 @@
       "dodok_set_agent_enabled",
       "dodok_archive_agent",
       "dodok_open_subsessions",
-      "dodok_close_subsession"
+      "dodok_close_subsession",
+      "dodok_publish_document",
+      "dodok_read_document"
     ]
   },
   "channelConfigs": {

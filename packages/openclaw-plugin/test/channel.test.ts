@@ -305,6 +305,7 @@ describe("hello capabilities", () => {
       "outOfScope",
       "npmUpdate",
       "messageChanges",
+      "documents",
     ]);
   });
 

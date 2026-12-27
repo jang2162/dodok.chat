@@ -69,7 +69,11 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
         expect(found.label).toBeTruthy();
       }
     }
-    expect(CONTROL_PLUGIN_TOOL_NAMES).toEqual(CONTROL_TOOLS.map((t) => `dodok_${t.name}`));
+    expect(CONTROL_PLUGIN_TOOL_NAMES).toEqual([
+      ...CONTROL_TOOLS.map((t) => `dodok_${t.name}`),
+      "dodok_publish_document",
+      "dodok_read_document",
+    ]);
     // 세션 대화 id 를 얻는 길 — read_messages 가 conversationId 를 요구한다
     expect(CONTROL_PLUGIN_TOOL_NAMES).toContain("dodok_list_conversations");
   });
@@ -93,7 +97,10 @@ describe("플러그인 진입점 — registerTool", () => {
       expect(registered).toHaveLength(1);
       expect(registered[0]!.opts).toEqual({ names: [...CONTROL_PLUGIN_TOOL_NAMES] });
       const make = registered[0]!.tool as (ctx: { sessionKey?: string }) => ControlAgentTool[] | null;
-      expect(make({ sessionKey: CHANNEL_KEY })?.map((t) => t.name)).toEqual([...CONTROL_PLUGIN_TOOL_NAMES]);
+      // 연결이 문서를 알리지 않았다(옛 서버) — 이름은 등록돼 있어도 도구는 나오지 않는다
+      expect(make({ sessionKey: CHANNEL_KEY })?.map((t) => t.name)).toEqual(
+        CONTROL_TOOLS.map((t) => `dodok_${t.name}`),
+      );
       expect(make({ sessionKey: "agent:main:main" })).toBeNull();
     }
   });

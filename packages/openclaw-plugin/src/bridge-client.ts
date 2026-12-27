@@ -10,7 +10,9 @@
  * `openclaw` 를 import 하지 않는다.
  */
 import {
+  type Attachment,
   BRIDGE_PROTOCOL,
+  type BRIDGE_SERVER_FEATURES,
   BridgeHelloResult,
   CONTROL_CALL_TIMEOUT_MS,
   ConfigSet,
@@ -30,6 +32,7 @@ import {
   type Result,
 } from "@dodok/shared";
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
+import { bridgeHttpOrigin, uploadAttachment } from "./media-http";
 import { DEFAULT_BACKOFF, OutboundQueue, backoffDelayMs, type BackoffOptions } from "./bridge-queue";
 
 export type BridgeLogger = {
@@ -91,6 +94,7 @@ export function createBridgeClient(opts: BridgeClientOptions) {
   const queue = new OutboundQueue<QueuedOutbound>({ max: opts.maxQueue ?? 200 });
   let state: BridgeClientState = "idle";
   let attempt = 0;
+  let features: readonly string[] = [];
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const socket: BridgeSocket = (opts.connectSocket ?? io)(opts.url, {
@@ -152,6 +156,7 @@ export function createBridgeClient(opts: BridgeClientOptions) {
         const result = BridgeHelloResult.parse(res.data);
         if (result.protocol !== BRIDGE_PROTOCOL) throw new Error(`protocol mismatch ${result.protocol}`);
         state = "ready";
+        features = result.features ?? [];
         attempt = 0;
         opts.logger.info(`dodok bridge: ready (server ${result.serverVersion}, protocol ${result.protocol})`);
         opts.handlers.onReady?.(result);
@@ -292,6 +297,19 @@ export function createBridgeClient(opts: BridgeClientOptions) {
       return parsed.success
         ? parsed.data
         : { ok: false, error: { code: "INTERNAL", message: "서버 응답이 계약과 다릅니다" } };
+    },
+    /** 서버가 hello 결과로 알린 기능인가 — 옛 서버는 아무것도 알리지 않는다 */
+    supports(feature: (typeof BRIDGE_SERVER_FEATURES)[number]): boolean {
+      return features.includes(feature);
+    },
+    /** 소켓으로 보내기에 큰 글을 첨부 HTTP 로 올린다. 메시지에 붙이지 않으면 서버가 하루 뒤 지운다 */
+    uploadFile(file: { conversationId: string; bytes: Uint8Array; name: string }): Promise<Attachment> {
+      return uploadAttachment({
+        origin: bridgeHttpOrigin(opts.url),
+        token: opts.token,
+        mime: "text/plain",
+        ...file,
+      });
     },
     sendTyping(channelId: string, agentId: string): void {
       if (state === "ready") socket.emit("outbound.typing", { channelId, agentId });

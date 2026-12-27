@@ -106,6 +106,7 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "outOfScope",
   "npmUpdate",
   "messageChanges",
+  "documents",
 ];
 
 /**
