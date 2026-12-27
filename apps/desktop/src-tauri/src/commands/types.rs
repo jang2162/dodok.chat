@@ -32,6 +32,8 @@ pub struct MachineInfo {
     pub os: DesktopOs,
     pub app_version: String,
     pub runner_supported: bool,
+    /// This app has the `open_document` command. The web hides the menu when the field is absent.
+    pub open_document: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,9 +338,10 @@ mod tests {
                 os: DesktopOs::Macos,
                 app_version: "0.1.0".into(),
                 runner_supported: true,
+                open_document: true,
             })
             .unwrap(),
-            json!({ "hostname": "mac", "os": "macos", "appVersion": "0.1.0", "runnerSupported": true })
+            json!({ "hostname": "mac", "os": "macos", "appVersion": "0.1.0", "runnerSupported": true, "openDocument": true })
         );
         assert_eq!(
             serde_json::to_value(CommandError::origin_mismatch()).unwrap(),

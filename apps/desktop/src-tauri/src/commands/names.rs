@@ -13,6 +13,7 @@ pub const REMOTE_COMMANDS: &[&str] = &[
     "set_badge",
     "notify",
     "tray_update",
+    "open_document",
 ];
 
 /// `LOCAL_COMMANDS` then `REMOTE_COMMANDS`: `AppManifest::commands` takes one `'static` slice.
@@ -28,4 +29,5 @@ pub const ALL_COMMANDS: &[&str] = &[
     "set_badge",
     "notify",
     "tray_update",
+    "open_document",
 ];

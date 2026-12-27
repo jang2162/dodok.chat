@@ -87,6 +87,7 @@ pub fn run() {
             commands::set_badge,
             commands::notify,
             commands::tray_update,
+            commands::open_document,
             commands::machine_info,
             commands::runner_check,
             commands::runner_connect,

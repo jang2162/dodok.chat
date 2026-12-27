@@ -209,7 +209,41 @@ pub fn machine_info<R: Runtime>(app: AppHandle<R>) -> MachineInfo {
         os: DesktopOs::current(),
         app_version: app.package_info().version.to_string(),
         runner_supported: cfg!(unix),
+        open_document: true,
     }
+}
+
+/// The address of a dodok document on `origin`. `id` must be a UUID in its usual form, so nothing
+/// the page sends can lead out of `/d/`.
+fn document_url(origin: &str, id: &str, version: Option<u32>) -> Option<tauri::Url> {
+    let uuid = id.len() == 36
+        && id.char_indices().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        });
+    if !uuid {
+        return None;
+    }
+    let mut url = tauri::Url::parse(origin).ok()?;
+    url.set_path(&format!("/d/{}", id.to_ascii_lowercase()));
+    url.set_query(version.map(|v| format!("v={v}")).as_deref());
+    Some(url)
+}
+
+/// Opens a document of the saved server in the system browser. The page gives an id and a
+/// version, never an address.
+#[tauri::command]
+pub fn open_document<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    id: String,
+    version: Option<u32>,
+) -> Result<(), CommandError> {
+    let origin = ensure_server_origin(&webview)?;
+    let url = document_url(&origin, &id, version)
+        .ok_or_else(|| CommandError::invalid_input("not a document id"))?;
+    window::open_external(&app, &url);
+    Ok(())
 }
 
 /// Runs `work` off the main thread (the login shells, npm and the runner take seconds).
@@ -454,7 +488,8 @@ mod tests {
                 machine_info,
                 runner_check,
                 runner_connect,
-                runner_service
+                runner_service,
+                open_document
             ])
             .build(crate::context())
             .unwrap();
@@ -494,6 +529,13 @@ mod tests {
             call("runner_service", serde_json::json!({ "action": "status" })),
             Err("origin_mismatch".into())
         );
+        assert_eq!(
+            call(
+                "open_document",
+                serde_json::json!({ "id": "01a2b8c1-8d24-738c-bbb7-92995bba63e9" })
+            ),
+            Err("origin_mismatch".into())
+        );
 
         main.navigate(format!("{server}/c/1").parse().unwrap())
             .unwrap();
@@ -516,9 +558,44 @@ mod tests {
             ),
             Err(expected.into())
         );
+        // Refused before anything opens.
+        assert_eq!(
+            call(
+                "open_document",
+                serde_json::json!({ "id": "https://evil.example.com/" })
+            ),
+            Err("invalid_input".into())
+        );
         let info = call("machine_info", serde_json::json!({})).unwrap();
+        assert_eq!(info["openDocument"], serde_json::json!(true));
         assert_eq!(info["runnerSupported"], serde_json::json!(cfg!(unix)));
         assert!(info["hostname"].as_str().is_some_and(|h| !h.is_empty()));
+    }
+
+    #[test]
+    fn a_document_address_stays_on_the_server() {
+        let id = "01a2b8c1-8d24-738c-bbb7-92995bba63e9";
+        let at = |id: &str, v| document_url("https://dodok.example.com", id, v).map(String::from);
+        assert_eq!(
+            at(id, None).as_deref(),
+            Some("https://dodok.example.com/d/01a2b8c1-8d24-738c-bbb7-92995bba63e9")
+        );
+        assert_eq!(
+            at(&id.to_uppercase(), Some(3)).as_deref(),
+            Some("https://dodok.example.com/d/01a2b8c1-8d24-738c-bbb7-92995bba63e9?v=3")
+        );
+        for bad in [
+            "",
+            "../settings",
+            "https://evil.example.com/",
+            "//evil.example.com/aaaaaaaaaaaaaaaaaaa",
+            "01a2b8c1-8d24-738c-bbb7-92995bba63e9/../../x",
+            "01a2b8c1-8d24-738c-bbb7-92995bba63e?",
+            "01a2b8c1-8d24-738c-bbb7-92995bba63e9@evil.example.com",
+            "가가가가가가가가가가가가",
+        ] {
+            assert_eq!(at(bad, None), None, "{bad}");
+        }
     }
 
     fn not_allowed(result: &Result<(), String>) -> bool {
