@@ -104,7 +104,7 @@ async function main(): Promise<void> {
       );
       process.exit(1);
     }
-    console.log(`dodok-runner ${RUNNER_VERSION}: 설정 확인 — 이상 없음`);
+    console.log(`dodok-runner ${RUNNER_VERSION}: 설정에 문제가 없습니다`);
     return;
   }
   const plan = planCli({
@@ -244,7 +244,7 @@ async function main(): Promise<void> {
     if (killed + dropped > 0)
       logger.info(
         `dodok-runner: 이전 러너가 남긴 Claude Code 프로세스 ${killed}개를 종료했습니다` +
-          (dropped > 0 ? ` — 이미 끝났거나 다른 프로세스가 된 기록 ${dropped}개는 지웠습니다` : ""),
+          (dropped > 0 ? `. 이미 끝났거나 다른 프로세스가 된 기록 ${dropped}개는 삭제했습니다` : ""),
       );
     cliProcesses = createCliProcessRegistry({ stateDir, onError });
   }
@@ -310,7 +310,7 @@ async function main(): Promise<void> {
     // 런 대기(STOP_WAIT_MS)·전송 비우기(~1초) 뒤 CLI 대기(STOP_WAIT_MS) — 모두 상한까지 가면 그 합이다
     const maxMs = STOP_WAIT_MS + 1000 + (cliProcesses ? STOP_WAIT_MS : 0);
     logger.info(
-      `dodok-runner: ${signal} — 실행 중인 작업을 중지하고 종료합니다(최대 약 ${Math.ceil(maxMs / 1000)}초)`,
+      `dodok-runner: ${signal} 신호를 받았습니다. 실행 중인 작업을 중지하고 종료합니다(최대 약 ${Math.ceil(maxMs / 1000)}초)`,
     );
     // stop 이 도는 런마다 interrupt 를 걸고 그 런이 final 을 낼 때까지 기다린다(리뷰 M5). 러너가 끝나면 CLI 의
     // stdin 이 닫혀 CLI 도 끝난다. 닫은 CLI 가 끝나기까지도 기다린다 — 러너가 먼저 끝나면 끝나는 중인 CLI 가 기록에 남는다(다음

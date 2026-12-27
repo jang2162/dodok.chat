@@ -30,8 +30,8 @@ function fakeHttp(files: Record<string, Buffer | number>) {
       asked.push(attId);
       signals.push(o?.signal);
       const f = files[attId];
-      if (f === undefined) throw new AttachmentsHttpError("첨부 받기 실패 404", 404);
-      if (typeof f === "number") throw new AttachmentsHttpError(`첨부 받기 실패 ${f}`, f);
+      if (f === undefined) throw new AttachmentsHttpError("첨부 다운로드 실패 404", 404);
+      if (typeof f === "number") throw new AttachmentsHttpError(`첨부 다운로드 실패 ${f}`, f);
       return { bytes: f, mime: "application/octet-stream" };
     },
   };

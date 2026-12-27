@@ -130,7 +130,7 @@ export async function detectClaudeForSetup(opts: {
   } else if (chosen.cli === "bundled") {
     cli = `내장 ${opts.bundledVersion}`;
   } else {
-    cli = `사용할 수 없음 — ${chosen.reason}`;
+    cli = `사용할 수 없음: ${chosen.reason}`;
   }
   const { dir } = resolveClaudeConfigDir(ceiling, opts.env);
   const home = opts.env.HOME || homedir();
@@ -154,12 +154,12 @@ export type SetupResult =
   | { status: "kept" | "declined" | "aborted" };
 
 const PERMISSION_CHOICES: { mode: RunnerPermissionMode; label: string }[] = [
-  { mode: "default", label: "default — 편집·명령마다 승인" },
-  { mode: "acceptEdits", label: "acceptEdits — 편집은 바로, 명령은 승인" },
-  { mode: "plan", label: "plan — 읽기·계획만" },
+  { mode: "default", label: "default: 편집과 명령마다 승인" },
+  { mode: "acceptEdits", label: "acceptEdits: 편집은 자동 승인, 명령은 승인" },
+  { mode: "plan", label: "plan: 읽기와 계획만" },
   // 끝의 둘은 승인 카드 없이 돈다 — 고르면 경고하고 한 번 더 묻는다(채널 UI·권한 모드 스펙 1장). 번호는 옛 셋 뒤에 붙여 그대로 둔다
-  { mode: "auto", label: "auto — 모델 분류기가 승인(승인 카드 없음)" },
-  { mode: "bypassPermissions", label: "bypassPermissions — 묻지 않고 실행(승인 카드 없음)" },
+  { mode: "auto", label: "auto: 모델 분류기가 승인(승인 카드 없음)" },
+  { mode: "bypassPermissions", label: "bypassPermissions: 묻지 않고 실행(승인 카드 없음)" },
 ];
 /** 승인 카드 없이 도는 상한 — 이 상한을 열면 그 러너의 에이전트가 사람에게 묻지 않고 쓰기 도구를 쓸 수 있다 */
 const NO_APPROVAL_MODES: ReadonlySet<RunnerPermissionMode> = new Set(["auto", "bypassPermissions"]);
@@ -286,7 +286,7 @@ export function planCli(opts: {
     kind: "error",
     message: setup
       ? "setup 은 터미널에서 실행하세요"
-      : "설정 파일이 없습니다 — --config 경로를 확인하세요\n터미널에서 dodok-runner 를 실행하면 설정을 만듭니다",
+      : "설정 파일이 없습니다. --config 경로를 확인하세요\n터미널에서 dodok-runner를 실행하면 설정을 만듭니다",
   };
 }
 
@@ -428,7 +428,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     p.print(
       claude.loggedIn
         ? `로그인: ${prevClaude?.configDir === undefined ? "평소 claude 로그인을 사용합니다" : `전용 로그인(${prevClaude.configDir})`}`
-        : "로그인: 없음 — claude 를 열어 /login 하세요",
+        : "로그인: 없음. claude를 실행해 /login 하세요",
     );
 
     // 6. 권한 상한(천장을 둘 때만)
@@ -542,7 +542,7 @@ export function runNonInteractiveSetup(opts: {
   if (exists && !opts.replace) return { status: "error", message: NON_INTERACTIVE_EXISTS_MESSAGE };
   const tokenFile = tokenFileFor(configPath, home);
   if (readTokenFile(expandHome(tokenFile, home)) === "")
-    return { status: "error", message: `토큰 파일이 없거나 비었습니다 — ${tokenFile}` };
+    return { status: "error", message: `토큰 파일이 없거나 비어 있습니다: ${tokenFile}` };
 
   // 바꿀 때 지금 설정의 머신 값 — 못 읽으면(깨졌거나 옛 모양이 아닌 것) 새로 쓴다. 읽은 원문 그대로 두되 두 칸만 바꾼다
   let prev: Record<string, unknown> = {};
@@ -574,7 +574,7 @@ export function runNonInteractiveSetup(opts: {
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     chmodSync(configPath, 0o600);
   } catch {
-    return { status: "error", message: `설정 파일을 쓰지 못했습니다 — ${configPath}` };
+    return { status: "error", message: `설정 파일을 저장하지 못했습니다: ${configPath}` };
   }
   if (unreadable)
     (opts.warn ?? ((line: string) => void process.stderr.write(`${line}\n`)))(
@@ -599,12 +599,15 @@ export async function runTokenCommand(opts: {
     if (!existsSync(configPath)) {
       return {
         status: "error",
-        message: "설정 파일이 없습니다 — 터미널에서 dodok-runner 를 실행해 설정을 만드세요",
+        message: "설정 파일이 없습니다. 터미널에서 dodok-runner를 실행해 설정을 만드세요",
       };
     }
     const config = readExistingConfig(configPath);
     if (!config) {
-      return { status: "error", message: "설정 파일을 읽지 못했습니다 — dodok-runner 로 오류를 확인하세요" };
+      return {
+        status: "error",
+        message: "설정 파일을 읽지 못했습니다. dodok-runner를 실행해 오류를 확인하세요",
+      };
     }
     if (config.machine.tokenFile === undefined) {
       return {

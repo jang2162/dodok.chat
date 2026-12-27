@@ -193,17 +193,17 @@ export function assembleBotMcp(spec: RunSpec, log?: (line: string) => void): Bot
     const verdict = appMcpVerdict(ceiling, name, server, bot.mcpAutoAllow?.[name]);
     if (!verdict.ok) {
       log?.(
-        `dodok-runner: 런 ${runId} bot mcp blocked ${name} ${verdict.reason}${verdict.detail === undefined ? "" : `(${verdict.detail})`}`,
+        `dodok-runner: 실행 ${runId} bot mcp blocked ${name} ${verdict.reason}${verdict.detail === undefined ? "" : `(${verdict.detail})`}`,
       );
       continue;
     }
     if (!isStdioServer(server) && ceiling.appMcp === "http" && privateByWhatwg(server.url)) {
-      log?.(`dodok-runner: 런 ${runId} bot mcp blocked ${name} privateAddress`);
+      log?.(`dodok-runner: 실행 ${runId} bot mcp blocked ${name} privateAddress`);
       continue;
     }
     if (verdict.outsideCeiling.length > 0)
       log?.(
-        `dodok-runner: 런 ${runId} bot mcp ${name} auto-allow outside ceiling(${verdict.outsideCeiling.join(", ")})`,
+        `dodok-runner: 실행 ${runId} bot mcp ${name} auto-allow outside ceiling(${verdict.outsideCeiling.join(", ")})`,
       );
     out.servers[name] = isStdioServer(server)
       ? {
@@ -220,7 +220,7 @@ export function assembleBotMcp(spec: RunSpec, log?: (line: string) => void): Bot
     out.allowedTools.push(...verdict.allowedTools);
   }
   const attached = Object.keys(out.servers);
-  if (attached.length > 0) log?.(`dodok-runner: 런 ${runId} bot mcp ${attached.join(", ")}`);
+  if (attached.length > 0) log?.(`dodok-runner: 실행 ${runId} bot mcp ${attached.join(", ")}`);
   return out;
 }
 
@@ -548,7 +548,7 @@ export async function runOnce(spec: ClaudeRunSpec, ctx: RunContext): Promise<voi
     try {
       await writeSoul(spec.workdir, bot.soul, runId);
     } catch (error) {
-      ctx.log?.(`dodok-runner: 런 ${runId} SOUL.md 를 쓰지 못했습니다 — ${String(error)}`);
+      ctx.log?.(`dodok-runner: 실행 ${runId} SOUL.md를 저장하지 못했습니다: ${String(error)}`);
     }
   }
   const held = await heldProcessFor(spec, ctx);
@@ -585,9 +585,9 @@ async function runOnceReserved(
       // 전사를 못 읽으면 새 세션으로 연다 — 같은 id 의 전사가 실제로 있으면 CLI 가 거절하고 아래 재시도가 받친다
       lookup = "(전사 확인 실패)";
     }
-    ctx.log?.(`dodok-runner: 런 ${runId} 세션 ${resume ? "resume" : "새로 열기"}${lookup}`);
+    ctx.log?.(`dodok-runner: 실행 ${runId} 세션 ${resume ? "resume" : "새로 열기"}${lookup}`);
   } else {
-    ctx.log?.(`dodok-runner: 런 ${runId} 세션 붙든 프로세스로 이어 넣기`);
+    ctx.log?.(`dodok-runner: 실행 ${runId} 세션 유지 중인 프로세스로 이어서 실행`);
   }
   if (ctx.signal.aborted) return void ctx.sink.final(abortedFinal(undefined, ctx.signal.reason));
   // 받기 실패는 그 이미지만 뺀다 — loadImageBlocks 는 던지지 않는다. 명령 런은 글 그대로라 이미지를 싣지 않는다
@@ -625,7 +625,7 @@ async function runOnceReserved(
       cwd: spec.workdir,
     });
   } catch (error) {
-    ctx.log?.(`dodok-runner: 런 ${runId} 명령·스킬 감싸개를 만들지 못했습니다 — ${String(error)}`);
+    ctx.log?.(`dodok-runner: 실행 ${runId} 명령·스킬 래퍼를 만들지 못했습니다: ${String(error)}`);
   }
   const plugins = wrappers?.plugins ?? [];
   // 붙든 프로세스는 감싸개(플러그인 임시 디렉터리)를 계속 읽는다 — 그 프로세스가 끝날 때 치운다
@@ -634,7 +634,7 @@ async function runOnceReserved(
     let outcome = await attempt(spec, ctx, resume, images, plugins, alwaysAllowed, botMcp);
     if (outcome.result === "session-in-use") {
       if (ctx.signal.aborted) return void ctx.sink.final(abortedFinal(undefined, ctx.signal.reason));
-      ctx.log?.(`dodok-runner: 런 ${runId} 이미 있는 세션이라 resume 으로 다시 엽니다`);
+      ctx.log?.(`dodok-runner: 실행 ${runId} 이미 있는 세션이라 resume으로 다시 엽니다`);
       outcome = await attempt(spec, ctx, true, images, plugins, alwaysAllowed, botMcp);
     }
     if (outcome.result === "held") keptBy = outcome.process;
@@ -677,7 +677,9 @@ async function heldProcessFor(
     if (sp.reusable()) return sp;
     sp.unreserve();
   } else if (sp.reusable()) {
-    ctx.log?.(`dodok-runner: 런 ${spec.start.deliver.runId} 세션이 바뀌어 붙든 프로세스를 놓습니다`);
+    ctx.log?.(
+      `dodok-runner: 실행 ${spec.start.deliver.runId} 세션이 변경되어 유지 중인 프로세스를 해제합니다`,
+    );
     sp.release();
   }
   await sp.exited;

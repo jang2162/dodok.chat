@@ -15,11 +15,11 @@ export const LEGACY_AGENTS_MESSAGE =
 
 /** 새 모양(ceiling)과 옛 최상위 roots 를 함께 적은 파일 — 어느 쪽이 천장인지 모호해 거절한다 */
 export const MIXED_SHAPES_MESSAGE =
-  "설정 파일 오류 — ceiling 과 옛 최상위 roots 를 함께 둘 수 없습니다(이전 값을 ceiling 아래로 이동하세요)";
+  "설정 파일 오류: ceiling과 이전 형식의 최상위 roots를 함께 둘 수 없습니다. 이전 값을 ceiling 아래로 이동하세요";
 
 /** 옛 모양 파일 — 시작할 때 한 번 남기는 안내 */
 export const LEGACY_CEILING_NOTICE =
-  "이 설정 파일은 보안 제한으로 읽습니다 — 앱에서 설정을 수정하려면 dodok-runner setup으로 새로 만들거나 ceiling 아래로 이동하세요";
+  "이 설정 파일의 값은 보안 제한으로 적용됩니다. 앱에서 설정을 수정하려면 dodok-runner setup으로 새로 만들거나 값을 ceiling 아래로 이동하세요";
 
 const Root = z.strictObject({
   id: RunnerRootId,
@@ -231,7 +231,7 @@ function labelOf(label: string | undefined, path: string): string {
 
 function schemaError(error: z.ZodError, prefix = ""): RunnerConfigError {
   const issues = error.issues.map((i) => `${prefix}${keyPath(i.path) || "(최상위)"}: ${i.message}`);
-  return new RunnerConfigError(`설정 파일 오류 — ${issues.join("; ")}`.replace(/\s*\n\s*/g, " "));
+  return new RunnerConfigError(`설정 파일 오류: ${issues.join("; ")}`.replace(/\s*\n\s*/g, " "));
 }
 
 /**
@@ -376,7 +376,7 @@ export function loadRunnerConfig(
   try {
     text = fs.readFile(path);
   } catch {
-    throw new RunnerConfigError("설정 파일을 읽을 수 없습니다 — --config 경로를 확인하세요");
+    throw new RunnerConfigError("설정 파일을 읽을 수 없습니다. --config 경로를 확인하세요");
   }
   let json: unknown;
   try {
@@ -391,14 +391,14 @@ export function loadRunnerConfig(
   const seen = new Set<string>();
   const roots = ceilingFile?.roots?.map((r, i): ResolvedRoot => {
     if (seen.has(r.id))
-      throw new RunnerConfigError(`설정 파일 오류 — ${rootsKey}[${i}].id: 같은 id 가 이미 있습니다`);
+      throw new RunnerConfigError(`설정 파일 오류: ${rootsKey}[${i}].id: 같은 id가 이미 있습니다`);
     seen.add(r.id);
     const path = expandHome(r.path, home);
     const label = labelOf(r.label, path);
     const st = fs.stat(path);
     if (!st?.isDirectory()) {
       throw new RunnerConfigError(
-        `설정 파일 오류 — ${rootsKey}[${i}].path: 디렉터리가 없습니다(라벨 ${label})`,
+        `설정 파일 오류: ${rootsKey}[${i}].path: 디렉터리가 없습니다(라벨 ${label})`,
       );
     }
     // 링크를 푼 자리로 쥔다 — 천장 검사가 realpath 끼리 견주어야 루트를 가리키는 링크가 「루트 밖」으로 오판되지 않는다
@@ -451,13 +451,17 @@ export function loadRunnerConfig(
     }
     const mode = (fs.stat(tokenFile)?.mode ?? 0) & 0o777;
     if ((mode & 0o077) !== 0) {
-      warnings.push(`tokenFile 권한이 0600 이 아닙니다(지금 0${mode.toString(8)}) — chmod 600 을 권합니다`);
+      warnings.push(
+        `tokenFile의 권한이 0600이 아닙니다(현재 0${mode.toString(8)}). chmod 600으로 변경하세요`,
+      );
     }
   } else {
     token = (env.DODOK_RUNNER_TOKEN ?? "").trim();
   }
   if (!token)
-    throw new RunnerConfigError("러너 토큰이 없습니다 — tokenFile 또는 env DODOK_RUNNER_TOKEN 에 두세요");
+    throw new RunnerConfigError(
+      "러너 토큰이 없습니다. tokenFile이나 환경 변수 DODOK_RUNNER_TOKEN으로 설정하세요",
+    );
 
   const config = configFromCeiling(
     {

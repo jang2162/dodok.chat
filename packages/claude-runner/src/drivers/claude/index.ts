@@ -200,7 +200,7 @@ export function createClaudeDriver(opts: ClaudeDriverOptions): ProgramDriver {
         models = { key, list: undefined, expiresAt: now() + MODELS_TIMEOUT_MEMORY_MS };
         // 경로는 찍지 않는다 — 고른 CLI 줄과 같은 까닭
         opts.logger?.info(
-          `dodok-runner: Claude Code 모델 목록을 ${durationText(limitMs)} 안에 받지 못했습니다 — ${durationText(MODELS_TIMEOUT_MEMORY_MS)} 뒤 다시 받습니다`,
+          `dodok-runner: Claude Code 모델 목록을 ${durationText(limitMs)} 안에 받지 못했습니다. ${durationText(MODELS_TIMEOUT_MEMORY_MS)} 뒤 다시 시도합니다`,
         );
         resolve(undefined);
       }, limitMs);
@@ -273,8 +273,8 @@ export function createClaudeDriver(opts: ClaudeDriverOptions): ProgramDriver {
         auth: "missing",
         reason:
           login === "dedicated"
-            ? "로그인 디렉터리가 없습니다 — 러너 머신에서 그 디렉터리로 claude /login 하세요"
-            : "Claude Code 로그인 디렉터리가 없습니다 — 러너 머신에서 claude 로 /login 하세요",
+            ? "로그인 디렉터리가 없습니다. 러너 머신에서 그 디렉터리로 claude를 실행해 /login 하세요"
+            : "Claude Code 로그인 디렉터리가 없습니다. 러너 머신에서 claude를 실행해 /login 하세요",
       };
     },
     // 명령 목록(에이전트 명령 C8) — 런과 같은 감싸개·막기 옵션으로 프롬프트 없는 query 를 연다(모델 호출 0 — 스파이크 2절)

@@ -31,7 +31,7 @@ export type { BackgroundHooks, FollowupRun } from "../../driver";
  * 스스로 연 턴의 dodok 도구·승인이 그 턴의 런을 못 얻었을 때(서버가 추가 응답 런을 거절·시간 초과, 프로세스를 놓음)의 답 — 앞 런으로
  * 보내지 않는다
  */
-export const FOLLOWUP_UNBOUND_MESSAGE = "이어서 답할 런을 만들지 못했습니다";
+export const FOLLOWUP_UNBOUND_MESSAGE = "이어서 답할 실행을 만들지 못했습니다";
 
 /** 지금 턴의 런 — 도구·승인·훅이 이 값을 읽는다 */
 export type RunBinding = {
@@ -356,7 +356,7 @@ export function createSessionProcess(o: {
         try {
           await handler({ runId: r.runId, deliver: r.deliver });
         } catch (error) {
-          o.log?.(`dodok-runner: 추가 응답 턴 실패 — ${String(error)}`);
+          o.log?.(`dodok-runner: 추가 응답 턴 실패: ${String(error)}`);
         } finally {
           selfRunning = false;
           // 턴이 열리지도 못했으면 쥔 것을 버린다

@@ -32,7 +32,7 @@ describe("planCli", () => {
     expect(plan([], { interactive: false })).toEqual({
       kind: "error",
       message:
-        "설정 파일이 없습니다 — --config 경로를 확인하세요\n터미널에서 dodok-runner 를 실행하면 설정을 만듭니다",
+        "설정 파일이 없습니다. --config 경로를 확인하세요\n터미널에서 dodok-runner를 실행하면 설정을 만듭니다",
     });
     expect(plan(["setup"], { configExists: true, interactive: false })).toEqual({
       kind: "error",

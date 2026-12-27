@@ -440,9 +440,9 @@ describe("runOnce", () => {
     await runOnce(runSpec(), failing.ctx);
 
     expect(lines).toEqual([
-      `dodok-runner: 런 ${runId} 세션 새로 열기`,
-      `dodok-runner: 런 ${runId} 세션 resume`,
-      `dodok-runner: 런 ${runId} 세션 새로 열기(전사 확인 실패)`,
+      `dodok-runner: 실행 ${runId} 세션 새로 열기`,
+      `dodok-runner: 실행 ${runId} 세션 resume`,
+      `dodok-runner: 실행 ${runId} 세션 새로 열기(전사 확인 실패)`,
     ]);
   });
 
@@ -806,8 +806,8 @@ describe("runOnce — 전사가 없다고 봤는데 CLI 가 「이미 있는 세
     expect(fake.calls[1]!.options.resume).toBe(SESSION_ID);
     expect(fake.calls[1]!.options.sessionId).toBeUndefined();
     expect(lines).toEqual([
-      `dodok-runner: 런 ${runSpec().start.deliver.runId} 세션 새로 열기`,
-      `dodok-runner: 런 ${runSpec().start.deliver.runId} 이미 있는 세션이라 resume 으로 다시 엽니다`,
+      `dodok-runner: 실행 ${runSpec().start.deliver.runId} 세션 새로 열기`,
+      `dodok-runner: 실행 ${runSpec().start.deliver.runId} 이미 있는 세션이라 resume으로 다시 엽니다`,
     ]);
     expect(errors(emitted)).toEqual([]);
     expect(finals(emitted)).toMatchObject([{ final: { text: "이어서" } }]);
@@ -1779,9 +1779,9 @@ describe("봇 MCP — 러너가 다시 판정해 붙인다(러너 봇 2부 스�
     expect(options.allowedTools).toContain("mcp__gh__search");
     expect(options.allowedTools).not.toContain("mcp__linear");
     // 로그 — 막힌 서버는 이름·사유만, 비밀값은 어디에도 없다
-    expect(lines).toContain(`dodok-runner: 런 ${RUN_ID_OF(spec)} bot mcp blocked linear stdioNotAllowed`);
-    expect(lines).toContain(`dodok-runner: 런 ${RUN_ID_OF(spec)} bot mcp blocked local privateAddress`);
-    expect(lines).toContain(`dodok-runner: 런 ${RUN_ID_OF(spec)} bot mcp gh`);
+    expect(lines).toContain(`dodok-runner: 실행 ${RUN_ID_OF(spec)} bot mcp blocked linear stdioNotAllowed`);
+    expect(lines).toContain(`dodok-runner: 실행 ${RUN_ID_OF(spec)} bot mcp blocked local privateAddress`);
+    expect(lines).toContain(`dodok-runner: 실행 ${RUN_ID_OF(spec)} bot mcp gh`);
     expect(lines.join("\n")).not.toMatch(/TOPSECRET/);
   });
 
@@ -1803,9 +1803,9 @@ describe("봇 MCP — 러너가 다시 판정해 붙인다(러너 봇 2부 스�
     expect(Object.keys(out.servers).sort()).toEqual(["a", "b"]);
     expect(out.servers.a).toEqual({ type: "stdio", command: "/tmp/npx", args: ["x"] });
     expect(lines.filter((l) => l.includes("blocked"))).toEqual([
-      `dodok-runner: 런 ${RUN_ID} bot mcp blocked c commandNotAllowed(npx.sh)`,
-      `dodok-runner: 런 ${RUN_ID} bot mcp blocked d envKeyNotAllowed(DYLD_INSERT_LIBRARIES)`,
-      `dodok-runner: 런 ${RUN_ID} bot mcp blocked e commandNotAllowed(uvx)`,
+      `dodok-runner: 실행 ${RUN_ID} bot mcp blocked c commandNotAllowed(npx.sh)`,
+      `dodok-runner: 실행 ${RUN_ID} bot mcp blocked d envKeyNotAllowed(DYLD_INSERT_LIBRARIES)`,
+      `dodok-runner: 실행 ${RUN_ID} bot mcp blocked e commandNotAllowed(uvx)`,
     ]);
   });
 
@@ -1822,7 +1822,7 @@ describe("봇 MCP — 러너가 다시 판정해 붙인다(러너 봇 2부 스�
     expect(Object.keys(out.servers)).toEqual(["gh"]);
     expect(out.allowedTools).toEqual([]);
     expect(lines).toContain(
-      `dodok-runner: 런 ${RUN_ID} bot mcp gh auto-allow outside ceiling(mcp__gh__search)`,
+      `dodok-runner: 실행 ${RUN_ID} bot mcp gh auto-allow outside ceiling(mcp__gh__search)`,
     );
     // 「전부」도 상한에 mcp__gh 가 없으면 전부 허용만 막힌다
     const all = assembleBotMcp(botSpec({ ...BOT, mcpAutoAllow: { gh: { mode: "all" } } }, capped));
@@ -1844,7 +1844,7 @@ describe("봇 MCP — 러너가 다시 판정해 붙인다(러너 봇 2부 스�
     const lines: string[] = [];
     expect(Object.keys(assembleBotMcp(botSpec(bot), (l) => lines.push(l)).servers)).toEqual(["ok"]);
     for (const name of ["a", "b", "c"])
-      expect(lines).toContain(`dodok-runner: 런 ${RUN_ID} bot mcp blocked ${name} privateAddress`);
+      expect(lines).toContain(`dodok-runner: 실행 ${RUN_ID} bot mcp blocked ${name} privateAddress`);
   });
 
   it("runnerControl 켠 봇만 러너 제어 도구 — 이름이 dodok MCP 와 allowedTools 에", async () => {

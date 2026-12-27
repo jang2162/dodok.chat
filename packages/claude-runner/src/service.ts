@@ -40,11 +40,11 @@ export const SERVICE_NAME_ENV = "DODOK_RUNNER_SERVICE_NAME";
 
 export const UNSUPPORTED_OS_MESSAGE = "dodok-runner service 는 macOS(launchd)·Linux(systemd)에서만 됩니다";
 export const NOT_REGISTERED = "서비스로 등록되어 있지 않습니다";
-export const NOT_INSTALLED_MESSAGE = `${NOT_REGISTERED} — 먼저 dodok-runner service install`;
+export const NOT_INSTALLED_MESSAGE = `${NOT_REGISTERED}. 먼저 dodok-runner service install을 실행하세요`;
 export const NO_CONFIG_MESSAGE =
-  "설정 파일이 없습니다 — 먼저 터미널에서 dodok-runner를 실행해 설정을 만드세요(서비스로 실행한 러너는 설정을 묻지 못합니다)";
+  "설정 파일이 없습니다. 먼저 터미널에서 dodok-runner를 실행해 설정을 만드세요(서비스로 실행한 러너는 설정을 묻지 못합니다)";
 export const ENV_TOKEN_MESSAGE =
-  "서비스에는 env DODOK_RUNNER_TOKEN 을 넘기지 않습니다 — 설정에 tokenFile을 입력하고 토큰을 그 파일(0600)에 두세요(dodok-runner setup 이 그렇게 만듭니다)";
+  "서비스에는 환경 변수 DODOK_RUNNER_TOKEN을 전달하지 않습니다. 설정에 tokenFile을 입력하고 토큰을 그 파일(0600)에 저장하세요. dodok-runner setup을 실행하면 자동으로 설정합니다";
 /** install 이 만든 파일의 표지 — 없으면 손으로 쓴 파일이라 덮기 전에 .bak 으로 남긴다 */
 export const GENERATED_MARK = "dodok-runner service install 이 만든 파일";
 export const EXIT_2_HINT = "토큰이나 버전 문제입니다. 로그의 마지막 줄을 확인하세요";
@@ -491,9 +491,9 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       const r = await bootstrap();
       if (r.code !== 0) return fail(deps, "서비스 등록(launchctl bootstrap)", r);
       deps.out(
-        `서비스를 ${before.loaded || installed ? "다시 " : ""}등록하고 시작했습니다 — launchd ${label} (${plistPath})`,
+        `서비스를 ${before.loaded || installed ? "다시 " : ""}등록하고 시작했습니다: launchd ${label} (${plistPath})`,
       );
-      deps.out(`로그: ${log} — dodok-runner service logs -f 로 「연결됨」을 확인하세요`);
+      deps.out(`로그: ${log}\ndodok-runner service logs -f에서 ‘연결됨’을 확인하세요`);
       deps.out(TERMINAL_NOTE);
       return 0;
     }
@@ -509,7 +509,7 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       }
       const log = logPath();
       if (installed) deps.remove(plistPath);
-      deps.out(`서비스를 해제했습니다 — 설정·토큰·로그(${log})는 그대로 둡니다`);
+      deps.out(`서비스를 해제했습니다. 설정, 토큰, 로그(${log})는 남아 있습니다`);
       return 0;
     }
     case "start":
@@ -558,7 +558,7 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
           return 0;
         }
       }
-      deps.err("dodok-runner: 아직 끝나지 않았습니다 — dodok-runner service status 로 다시 확인하세요");
+      deps.err("dodok-runner: 아직 종료되지 않았습니다. dodok-runner service status로 다시 확인하세요");
       return 1;
     }
     case "status": {
@@ -573,11 +573,11 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
           name: label,
         });
       if (!installed && !s.loaded) {
-        deps.out(`등록: 아니오 — dodok-runner service install 로 등록합니다`);
+        deps.out(`등록: 아니오(등록하려면 dodok-runner service install)`);
         return 1;
       }
       deps.out(
-        `등록: 예 — launchd ${label} (${plistPath})${s.loaded ? "" : " · 시작되지 않음(start로 시작합니다)"}`,
+        `등록: 예, launchd ${label} (${plistPath})${s.loaded ? "" : " · 시작되지 않음(start로 시작합니다)"}`,
       );
       deps.out(`상태: ${s.running ? `실행 중${s.pid ? ` (pid ${s.pid})` : ""}` : "중지됨"}`);
       if (s.lastExit !== null)
@@ -588,7 +588,7 @@ async function launchd(action: ServiceAction, opts: ServiceOptions, deps: Servic
     case "logs": {
       const log = logPath();
       if (!deps.exists(log)) {
-        deps.err(`dodok-runner: 로그가 아직 없습니다 — ${log}`);
+        deps.err(`dodok-runner: 로그가 아직 없습니다: ${log}`);
         return 1;
       }
       return deps.runInherit("tail", ["-n", "200", ...(opts.follow ? ["-f"] : []), log]);
@@ -643,14 +643,14 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
         if (r.code !== 0) return fail(deps, "서비스 다시 시작(systemctl --user restart)", r);
       }
       deps.out(
-        `서비스를 ${installed ? "다시 " : ""}등록하고 시작했습니다 — systemd 사용자 서비스 ${unit} (${unitPath})`,
+        `서비스를 ${installed ? "다시 " : ""}등록하고 시작했습니다: systemd 사용자 서비스 ${unit} (${unitPath})`,
       );
       const linger = await deps.run("loginctl", ["enable-linger", deps.user]);
       if (linger.code !== 0)
         deps.out(
           `로그아웃하면 러너도 중지됩니다. 계속 실행하려면 sudo loginctl enable-linger ${deps.user}를 한 번 실행하세요`,
         );
-      deps.out(`로그: ${journal} — dodok-runner service logs -f 로 「연결됨」을 확인하세요`);
+      deps.out(`로그: ${journal}\ndodok-runner service logs -f에서 ‘연결됨’을 확인하세요`);
       deps.out(TERMINAL_NOTE);
       return 0;
     }
@@ -663,7 +663,7 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
       if (r.code !== 0) return fail(deps, "서비스 해제(systemctl --user disable --now)", r);
       deps.remove(unitPath);
       await ctl("daemon-reload");
-      deps.out("서비스를 해제했습니다 — 설정·토큰·로그(journal)는 그대로 둡니다");
+      deps.out("서비스를 해제했습니다. 설정, 토큰, 로그(journal)는 남아 있습니다");
       return 0;
     }
     case "start":
@@ -693,7 +693,7 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
             lastExit: null,
             name: unit,
           });
-        deps.out(`등록: 아니오 — dodok-runner service install 로 등록합니다`);
+        deps.out(`등록: 아니오(등록하려면 dodok-runner service install)`);
         return 1;
       }
       const r = await ctl(
@@ -715,7 +715,7 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
             p.ExecMainCode === "1" && p.ExecMainStatus !== undefined ? Number(p.ExecMainStatus) : null,
           name: unit,
         });
-      deps.out(`등록: 예 — systemd 사용자 서비스 ${unit} (${unitPath})`);
+      deps.out(`등록: 예, systemd 사용자 서비스 ${unit} (${unitPath})`);
       deps.out(
         `상태: ${p.ActiveState === "active" ? `실행 중${pid > 0 ? ` (pid ${pid})` : ""}` : `중지됨(${p.ActiveState ?? "알 수 없음"}${p.SubState ? `/${p.SubState}` : ""})`}`,
       );

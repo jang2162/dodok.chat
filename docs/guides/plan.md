@@ -634,7 +634,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **웹 몇 가지** — member 에게도 「중지」 버튼(역할 매트릭스상 대화는 누구나) · 390px 에서 설치 명령 `<pre>` 가 자체 가로 스크롤로 파일 이름 끝이 가려진다 · 러너 토큰 파일 경로·serverUrl 규칙이 웹에 한 번 더 적혀 있다 · `docker-deploy.md` 러너 절과 웹 설치 명령을 대조하는 테스트가 없다. 첫 항목이던 「run_error 카드가 서버 코드를 그대로 보인다」는 이월 정리(2026-11-01)가 코드를 접힌 「자세히」로 옮겨 닫았다. 결정(2026-11-01): member 「중지」는 그대로 — 대화는 누구나다. 나머지 셋은 결정 밖으로 남는다.
 - **스펙 「열린 문제」** — SDK 라이선스(러너 공개 배포는 법무 판단), 계정 이메일을 문맥에서 빼는 법, 읽기 전용 Bash 자동 허용의 경계·`PreToolUse` 훅, 서버 호스트 안 러너. 미룬 까닭: 이번 범위 밖.
 - **사람이 볼 것** — 실제 러너 머신에서 `npm install -g` 부터 로그인·실행까지(`docker-deploy.md` 「러너 설치」).
-- **러너 로거 연결(`main.ts`)을 잠그는 시험이 없다** — `packages/claude-runner/src/main.ts` 가 `createClaudeDriver` 에 `logger` 를 넘기는 줄을 빼도 claude-runner 시험이 모두 통과한다(`run.test.ts` 는 `ctx.log` 를 직접 넘긴다). 그래서 세션 길 로그(`dodok-runner: 런 <runId> 세션 resume|새로 열기`)는 실연 때 눈으로 본다(`docs/guides/live-smoke.md`). 고칠 길: `drivers/claude/index.ts` 에서 `opts.logger` 가 `ctx.log` 로 가는 시험 하나.
+- **러너 로거 연결(`main.ts`)을 잠그는 시험이 없다** — `packages/claude-runner/src/main.ts` 가 `createClaudeDriver` 에 `logger` 를 넘기는 줄을 빼도 claude-runner 시험이 모두 통과한다(`run.test.ts` 는 `ctx.log` 를 직접 넘긴다). 그래서 세션 길 로그(`dodok-runner: 실행 <runId> 세션 resume|새로 열기`)는 실연 때 눈으로 본다(`docs/guides/live-smoke.md`). 고칠 길: `drivers/claude/index.ts` 에서 `opts.logger` 가 `ctx.log` 로 가는 시험 하나.
 - **`activity.test.tsx` 의 tiptap 플레이크 고침은 구분력이 없다** — `afterEach` 가 `cleanup()` 뒤 한 틱(5ms)을 넘겨 `Editor.destroy` 가 환경 해체 전에 돌게 했지만, 「window is not defined」는 단독으로 재현되지 않는 부하 플레이크라 되돌려 실패하는 시험이 없다(근거는 `Editor.prototype.destroy` 스파이 탐침). 다시 보이면 이월 정리(2026-10-31)가 지운 「테스트 빈틈 몇」의 그 항목을 실패 줄과 함께 되살린다.
 
 **멀티 Gateway(2026-10-05)** — 스펙 `docs/superpowers/specs/2026-10-04-multi-gateway-design.md` 「열린 문제」·「구현과 맞춘 것」 장.

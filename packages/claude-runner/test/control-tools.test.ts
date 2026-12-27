@@ -86,13 +86,13 @@ describe("제어 도구 — dodok MCP 서버에 CONTROL_TOOLS 전부", () => {
   it("서버가 ok:false 면 isError + 그 코드·문구(던지지 않는다)", async () => {
     const { find } = toolsOf(() => ({
       ok: false,
-      error: { code: "FORBIDDEN", message: "이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)" },
+      error: { code: "FORBIDDEN", message: "이 일은 admin 이상만 할 수 있습니다(요청한 사람: @mia, member)" },
     }));
     const out = await call(find("set_channel_prompt"), { channelId: RUN_ID, prompt: "x" });
     expect(out.isError).toBe(true);
     expect(JSON.parse(out.content[0]!.text)).toEqual({
       code: "FORBIDDEN",
-      message: "이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)",
+      message: "이 일은 admin 이상만 할 수 있습니다(요청한 사람: @mia, member)",
     });
   });
 

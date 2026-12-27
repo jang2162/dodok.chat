@@ -202,14 +202,14 @@ describe("checkPostFiles", () => {
     const { checks } = checkPostFiles(workdir, ["../x", "missing.txt", "sub"]);
     expect(describePostFileRejections(checks, false)).toBe(
       [
-        "파일을 보내지 않았습니다 — 아래 파일을 보낼 수 없습니다(작업 디렉터리 안의 파일만, 하나에 20 MiB 까지):",
+        "파일을 보내지 않았습니다. 아래 파일을 보낼 수 없습니다(작업 디렉터리 안의 파일만, 하나에 20 MiB까지):",
         `- ${OUTSIDE_WORKDIR}: 작업 디렉터리 밖을 가리킵니다`,
         "- missing.txt: 파일이 없습니다",
         "- sub: 파일이 아닙니다",
       ].join("\n"),
     );
     expect(describePostFileRejections([], true)).toBe(
-      "파일을 보내지 않았습니다 — 파일은 한 번에 10개까지 보낼 수 있습니다",
+      "파일을 보내지 않았습니다. 파일은 한 번에 10개까지 보낼 수 있습니다",
     );
   });
 

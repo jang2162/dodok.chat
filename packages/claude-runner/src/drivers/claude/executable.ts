@@ -51,7 +51,7 @@ export function resolveClaudeExecutable(
     return {
       cli: "unusable",
       reason:
-        "설정의 executable 이 없거나 실행할 수 없습니다 — 러너 설정의 programs.claude.executable 을 확인하세요",
+        "설정한 executable이 없거나 실행할 수 없습니다. 러너 설정의 programs.claude.executable을 확인하세요",
     };
   }
   const found = findOnPath("claude", env.PATH, isExecutable);

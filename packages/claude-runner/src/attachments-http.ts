@@ -75,7 +75,7 @@ export function createAttachmentsHttp(o: {
           },
           body: bytes,
         },
-        "올리기",
+        "업로드",
         signal,
       );
       let body: unknown;
@@ -85,7 +85,7 @@ export function createAttachmentsHttp(o: {
         body = undefined;
       }
       const parsed = Attachment.safeParse(body);
-      if (!parsed.success) throw new AttachmentsHttpError("첨부 올리기 응답이 계약과 다릅니다");
+      if (!parsed.success) throw new AttachmentsHttpError("첨부 업로드 응답의 형식이 올바르지 않습니다");
       return parsed.data;
     },
 
@@ -93,7 +93,7 @@ export function createAttachmentsHttp(o: {
       const res = await request(
         `${base}/${encodeURIComponent(id)}`,
         { headers: { authorization: `Bearer ${o.token}` } },
-        "받기",
+        "다운로드",
         opts?.signal,
       );
       return {

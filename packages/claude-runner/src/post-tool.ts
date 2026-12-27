@@ -65,7 +65,7 @@ export function createDodokMcpServer(deps: {
     const parsed = PostInputSchema.safeParse(args);
     if (!parsed.success) {
       const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(입력)"}: ${i.message}`);
-      return textResult(`입력이 틀렸습니다 — ${issues.join("; ")}`, true);
+      return textResult(`입력이 올바르지 않습니다: ${issues.join("; ")}`, true);
     }
     const result = await deps.post(parsed.data);
     if ("error" in result) return textResult(result.error, true);
@@ -98,9 +98,9 @@ export type PosterDeps = {
   newId?: () => string;
 };
 
-export const POST_STOPPED_MESSAGE = "런이 멈춰 보내지 않았습니다";
+export const POST_STOPPED_MESSAGE = "실행이 중지되어 보내지 않았습니다";
 export const POST_COMPONENTS_TOO_LONG =
-  "보내지 않았습니다 — components 안의 호스트 경로를 가리면 길이 제한을 넘습니다. 경로를 작업 디렉터리 상대 경로로 줄여 다시 보내세요";
+  "보내지 않았습니다. components 안의 호스트 경로를 가리면 길이 제한을 넘습니다. 경로를 작업 디렉터리 상대 경로로 줄여 다시 보내세요";
 
 /** post 도구의 실제 일 — 파일을 모두 검사하고, 하나라도 거절이면 아무것도 올리지 않는다 */
 export function createPoster(deps: PosterDeps): (input: PostInput) => Promise<PostResult> {
@@ -153,7 +153,7 @@ export function createPoster(deps: PosterDeps): (input: PostInput) => Promise<Po
             // 앞서 올린 파일은 메시지에 묶이지 않아 서버 정리(24시간)가 치운다
             if (stopped()) return { error: POST_STOPPED_MESSAGE };
             const why = error instanceof Error ? deps.mask(error.message) : "알 수 없는 오류";
-            return { error: `파일을 올리지 못했습니다(${check.rel}: ${why}) — 보내지 않았습니다` };
+            return { error: `파일을 업로드하지 못해 보내지 않았습니다(${check.rel}: ${why})` };
           }
         }
       } finally {

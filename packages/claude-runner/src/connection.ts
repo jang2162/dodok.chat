@@ -187,9 +187,9 @@ export type RunnerConnectionOptions = {
 };
 
 /** 업데이트 중에 온 run.start 의 run.error — 다시 붙은 러너에서 「다시 실행」하면 된다 */
-export const UPDATING_RUN_MESSAGE = "러너를 업데이트하는 중입니다 — 다시 붙은 뒤 다시 실행하세요";
+export const UPDATING_RUN_MESSAGE = "러너를 업데이트하는 중입니다. 다시 연결되면 다시 실행하세요";
 /** 다시 시작 중에 온 run.start 의 run.error */
-export const RESTARTING_RUN_MESSAGE = "러너를 다시 시작하는 중입니다 — 다시 붙은 뒤 다시 실행하세요";
+export const RESTARTING_RUN_MESSAGE = "러너를 다시 시작하는 중입니다. 다시 연결되면 다시 실행하세요";
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
 /** 업데이트·다시 시작이 진행 중일 때 온 runner.restart 의 답 */
 export const ALREADY_RESTARTING_MESSAGE = "이미 다시 시작하는 중입니다";
@@ -336,10 +336,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     if (!authoritative && apply.version <= settingsVersion) return;
     useSettings(apply);
     const clipped =
-      settingsReport.clipped.length > 0
-        ? ` — 보안 제한으로 조정됨: ${settingsReport.clipped.join(", ")}`
-        : "";
-    logger.info(`dodok-runner: 앱 설정 ${apply.version} 을 받았습니다${clipped}`);
+      settingsReport.clipped.length > 0 ? `. 보안 제한으로 조정됨: ${settingsReport.clipped.join(", ")}` : "";
+    logger.info(`dodok-runner: 앱 설정 ${apply.version}을 받았습니다${clipped}`);
     if (opts.settingsCachePath === undefined) return;
     try {
       writeSettingsCache(opts.settingsCachePath, opts.config.serverUrl, apply);
@@ -585,7 +583,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     if (stopped || retryTimer) return;
     const delay = Math.min(backoff.maxMs, backoff.minMs * 2 ** attempt);
     attempt += 1;
-    logger.warn(`dodok-runner: ${delay}ms 뒤 다시 붙습니다(시도 ${attempt}, 까닭 ${reason})`);
+    logger.warn(`dodok-runner: ${delay}ms 뒤 다시 연결합니다(시도 ${attempt}, 이유 ${reason})`);
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       if (!stopped) socket.connect();
@@ -703,7 +701,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(
-            "dodok-runner: 앱 설정을 받지 못했습니다 — 캐시도 보안 제한도 없어 기본값으로 돕니다(서버를 업데이트하세요)",
+            "dodok-runner: 앱 설정을 받지 못했습니다. 저장된 설정과 보안 제한이 없어 기본값으로 실행합니다. 서버를 업데이트하세요",
           );
         ready = true;
         if (serverSubagents) flushAllSubagents();
@@ -733,7 +731,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         }
       } catch (error) {
         if (stopped) return;
-        logger.warn(`dodok-runner: hello 실패 — ${error instanceof Error ? error.message : String(error)}`);
+        logger.warn(`dodok-runner: hello 실패: ${error instanceof Error ? error.message : String(error)}`);
         socket.disconnect();
         scheduleReconnect("hello");
       }
@@ -746,12 +744,12 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     // 시도한다(스펙 4장 「사유를 출력하고 종료」와 다르다 — 1분 뒤 풀리는 차단에 사람이 러너를 다시 띄울 까닭이 없다)
     if (error.message === "UNAUTHORIZED") {
       fatal(
-        "서버가 러너 토큰을 거절했습니다(UNAUTHORIZED) — 토큰이 틀렸거나 폐기됐습니다. " +
+        "서버가 러너 토큰을 거절했습니다(UNAUTHORIZED). 토큰이 틀렸거나 폐기됐습니다. " +
           "새 토큰을 발급해 tokenFile에 저장하고 다시 실행하세요",
       );
       return;
     }
-    logger.warn(`dodok-runner: 연결 실패 — ${error.message}`);
+    logger.warn(`dodok-runner: 연결 실패: ${error.message}`);
     scheduleReconnect("connect_error");
   });
 
@@ -784,12 +782,15 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       // 스펙 3장 「서버·러너 둘 다 VALIDATION」). 문구는 틀린 필드 이름만 — 값은 싣지 않는다
       if (runId.success) {
         const fields = invalidFields(parsed.error.issues);
-        logger.warn(`dodok-runner: run.start 형식이 틀려 거절합니다(런 ${runId.data} — ${fields})`);
+        logger.warn(`dodok-runner: run.start 형식이 올바르지 않아 거절합니다(실행 ${runId.data}: ${fields})`);
         ack({ runId: runId.data, admission: "dispatch" });
-        emitterFor(runId.data, generation).error("VALIDATION", `run.start 형식이 틀렸습니다 — ${fields}`);
+        emitterFor(runId.data, generation).error(
+          "VALIDATION",
+          `run.start 형식이 올바르지 않습니다: ${fields}`,
+        );
         return;
       }
-      logger.warn("dodok-runner: run.start 형식이 틀리고 런 id 도 읽을 수 없어 버립니다");
+      logger.warn("dodok-runner: run.start 형식이 올바르지 않고 실행 id도 읽을 수 없어 무시합니다");
       ack({ runId: String(rawRunId ?? ""), admission: "drop", reason: "invalid-run-start" });
       return;
     }
@@ -846,9 +847,9 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       // 세션 id 를 프로그램이 짓는 드라이버면 첫 런에는 id 가 없다 — dodok 세션 키로 같은 세션의 겹침을 막는다
       start.providerSessionId ?? start.deliver.sessionKey,
       async (signal) => {
-        logger.info(`dodok-runner: 런 시작 ${runId}(${start.deliver.agentId})`);
+        logger.info(`dodok-runner: 실행 시작 ${runId}(${start.deliver.agentId})`);
         await driver.startRun(spec, sink, signal).finally(() => closeRun(runId, emit));
-        logger.info(`dodok-runner: 런 끝 ${runId}(${start.deliver.agentId})`);
+        logger.info(`dodok-runner: 실행 종료 ${runId}(${start.deliver.agentId})`);
       },
       // 대기열에서 중지된 런 — 어댑터가 dispatch 뒤 추적하던 런을 놓게 final 로 닫는다(판정 R1)
       (reason) => sink.final(abortedFinal(undefined, reason)),
@@ -896,7 +897,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       return { ok: true, commands };
     } catch (error) {
       logger.warn(
-        `dodok-runner: 명령 목록을 받지 못했습니다 — ${error instanceof Error ? error.message : String(error)}`,
+        `dodok-runner: 명령 목록을 받지 못했습니다: ${error instanceof Error ? error.message : String(error)}`,
       );
       return { ok: false, reason: "failed" };
     } finally {
@@ -1012,7 +1013,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       });
     if (updating) return reply({ ok: false, reason: "busy", message: ALREADY_UPDATING_MESSAGE });
     const { version } = parsed.data;
-    logger.info(`dodok-runner: 원격 업데이트 요청 — ${version}`);
+    logger.info(`dodok-runner: 원격 업데이트 요청: ${version}`);
     relaunchWith(
       "update",
       reply,
@@ -1115,14 +1116,14 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         emit,
         bridge: bridgeFor(generation),
       });
-      logger.info(`dodok-runner: 추가 응답 런 시작 ${runId}`);
+      logger.info(`dodok-runner: 추가 응답 실행 시작 ${runId}`);
       return {
         sink,
         signal: controller.signal,
         close: () => {
           followups.delete(runId);
           closeRun(runId, emit);
-          logger.info(`dodok-runner: 추가 응답 런 끝 ${runId}`);
+          logger.info(`dodok-runner: 추가 응답 실행 종료 ${runId}`);
         },
       };
     },

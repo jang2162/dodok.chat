@@ -387,7 +387,7 @@ describe("runServiceCommand — launchd", () => {
     });
     expect(await running.run("status")).toBe(0);
     expect(running.out).toEqual([
-      `등록: 예 — launchd chat.dodok.runner (${PLIST})`,
+      `등록: 예, launchd chat.dodok.runner (${PLIST})`,
       "상태: 실행 중 (pid 4242)",
       "로그: /c/logs/runner.log",
     ]);
@@ -506,7 +506,7 @@ describe("설정 경로별 서비스 이름 — 기본 자리가 아니면 해�
       `launchctl enable gui/501/${label}`,
       `launchctl bootstrap gui/501 ${OTHER_PLIST}`,
     ]);
-    expect(h.out[0]).toBe(`서비스를 등록하고 시작했습니다 — launchd ${label} (${OTHER_PLIST})`);
+    expect(h.out[0]).toBe(`서비스를 등록하고 시작했습니다: launchd ${label} (${OTHER_PLIST})`);
 
     const s = harness({ platform: "linux" });
     expect(await s.run("install", OTHER)).toBe(0);

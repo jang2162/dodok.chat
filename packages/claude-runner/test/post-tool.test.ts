@@ -102,7 +102,7 @@ describe("dodok MCP 서버의 post 도구", () => {
     for (const components of [six, dup]) {
       const out = await call(t, { components });
       expect(out.isError).toBe(true);
-      expect(out.content[0]!.text).toMatch(/^입력이 틀렸습니다/);
+      expect(out.content[0]!.text).toMatch(/^입력이 올바르지 않습니다/);
     }
     expect(calls).toBe(0);
     expect(ComponentsV1.safeParse(six).success).toBe(false);
@@ -145,7 +145,7 @@ describe("createPoster — 파일 검사 → 올리기 → outbound.post", () =>
     let n = 0;
     const http: AttachmentsHttp = {
       upload: async (o) => {
-        if (opts.uploadFails) throw new AttachmentsHttpError("첨부 올리기 실패 507", 507);
+        if (opts.uploadFails) throw new AttachmentsHttpError("첨부 업로드 실패 507", 507);
         uploadSignals.push(o.signal);
         opts.onUpload?.();
         uploads.push({
@@ -207,7 +207,7 @@ describe("createPoster — 파일 검사 → 올리기 → outbound.post", () =>
   it("11개면 올리지 않는다", async () => {
     const h = harness();
     const out = await h.post({ files: Array(11).fill("chart.png") });
-    expect(out).toEqual({ error: "파일을 보내지 않았습니다 — 파일은 한 번에 10개까지 보낼 수 있습니다" });
+    expect(out).toEqual({ error: "파일을 보내지 않았습니다. 파일은 한 번에 10개까지 보낼 수 있습니다" });
     expect(h.uploads).toEqual([]);
   });
 
@@ -333,7 +333,7 @@ describe("createPoster — 파일 검사 → 올리기 → outbound.post", () =>
       signal: run.signal,
       onUpload: () => {
         run.abort();
-        throw new AttachmentsHttpError("첨부 올리기 실패(AbortError)");
+        throw new AttachmentsHttpError("첨부 업로드 실패(AbortError)");
       },
     });
     expect(await h.post({ files: ["chart.png"] })).toEqual({ error: POST_STOPPED_MESSAGE });
@@ -420,7 +420,7 @@ describe("createPoster — 파일 검사 → 올리기 → outbound.post", () =>
     expect(h.sent).toEqual([]);
     expect(out).toEqual({
       error:
-        "파일을 보내지 않았습니다 — 아래 파일을 보낼 수 없습니다(작업 디렉터리 안의 파일만, 하나에 20 MiB 까지):\n- sub/b.txt: 검사한 뒤 바뀌었습니다",
+        "파일을 보내지 않았습니다. 아래 파일을 보낼 수 없습니다(작업 디렉터리 안의 파일만, 하나에 20 MiB까지):\n- sub/b.txt: 검사한 뒤 바뀌었습니다",
     });
   });
 
@@ -604,7 +604,7 @@ while True:
     const out = await h.post({ files: ["out/report final.md"] });
     expect(h.sent).toEqual([]);
     expect(out).toEqual({
-      error: "파일을 올리지 못했습니다(out/report final.md: 첨부 올리기 실패 507) — 보내지 않았습니다",
+      error: "파일을 업로드하지 못해 보내지 않았습니다(out/report final.md: 첨부 업로드 실패 507)",
     });
   });
 });

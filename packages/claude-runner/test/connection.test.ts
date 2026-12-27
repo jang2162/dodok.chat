@@ -467,7 +467,7 @@ describe("startRunnerConnection", () => {
       program: "claude",
       auth: "missing",
       login: "default",
-      reason: "Claude Code 로그인 디렉터리가 없습니다 — 러너 머신에서 claude 로 /login 하세요",
+      reason: "Claude Code 로그인 디렉터리가 없습니다. 러너 머신에서 claude를 실행해 /login 하세요",
     });
     expect(JSON.stringify(server.hellos[0])).not.toContain(home);
   });
@@ -843,7 +843,7 @@ describe("startRunnerConnection", () => {
     expect(server.errors[0]).toEqual({
       runId: RUN_ID,
       code: "VALIDATION",
-      message: "run.start 형식이 틀렸습니다 — agent.model, agent.allowedTools[0]",
+      message: "run.start 형식이 올바르지 않습니다: agent.model, agent.allowedTools[0]",
     });
     expect(JSON.stringify(server.errors)).not.toContain("/Users/someone");
     expect(fake.calls).toEqual([]);
@@ -1797,7 +1797,7 @@ describe("hello 의 모델 목록(작성기 칩 스펙 C3·C4)", () => {
     // 시간 초과는 한 줄 — 경로 없이
     const timeoutLines = logs.filter((l) => l.includes("모델 목록"));
     expect(timeoutLines).toEqual([
-      "dodok-runner: Claude Code 모델 목록을 30ms 안에 받지 못했습니다 — 10분 뒤 다시 받습니다",
+      "dodok-runner: Claude Code 모델 목록을 30ms 안에 받지 못했습니다. 10분 뒤 다시 시도합니다",
     ]);
     expect(timeoutLines[0]).not.toContain("/");
     // 10분이 지나기 전에는 기억을 쓴다
@@ -2762,7 +2762,7 @@ describe("서브에이전트 활동 — run.event 와 subagent.events(서브에�
       driver: (claude) => ({ ...claude, startRun: async () => {} }),
     });
     await sendStart(server.sockets[0]!, runStart());
-    await waitFor(() => logs.some((l) => l.includes("런 끝")));
+    await waitFor(() => logs.some((l) => l.includes("실행 종료")));
     hooks.subagentEvents(KEY, out(end("x1")));
     await waitFor(() => server.subagentEvents.length === 1);
     expect(server.events).toEqual([]);
