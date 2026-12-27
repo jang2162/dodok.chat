@@ -17,6 +17,7 @@ import { toast } from "@/ui/toast";
 import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
 import { DocumentCards } from "@/features/documents/DocumentCard";
+import { useMakeAndOpen } from "@/features/documents/MakeDocumentButton";
 import { insertMention } from "@/features/composer/insertMention";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { formError } from "@/api/formErrors";
@@ -308,6 +309,7 @@ function MessageMenu({
   message,
   editable,
   deletable,
+  documentable,
   onEdit,
   className,
   trigger: given,
@@ -316,6 +318,7 @@ function MessageMenu({
   message: Message;
   editable: boolean;
   deletable: boolean;
+  documentable: boolean;
   onEdit: () => void;
   className?: string;
   trigger?: RefObject<HTMLButtonElement | null>;
@@ -324,6 +327,7 @@ function MessageMenu({
 }) {
   const { remove } = useMessageMutations(message);
   const { mention } = useAuthors();
+  const makeDocument = useMakeAndOpen();
   const [confirming, setConfirming] = useState(false);
   const own = useRef<HTMLButtonElement>(null);
   const trigger = given ?? own;
@@ -348,6 +352,11 @@ function MessageMenu({
           </AppMenuItem>
         )}
         <AppMenuItem onAction={() => void copyMessageLink(message)}>링크 복사</AppMenuItem>
+        {documentable && (
+          <AppMenuItem onSelect={() => makeDocument.run({ messageId: message.id })}>
+            문서로 만들기
+          </AppMenuItem>
+        )}
         {editable && (
           <AppMenuItem returnFocus={false} onSelect={onEdit}>
             수정
@@ -396,6 +405,7 @@ function PhoneActions({
   subsessionable: boolean;
   editable: boolean;
   deletable: boolean;
+  documentable: boolean;
   onEdit: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -519,6 +529,13 @@ export function MessageItem({
   const subsessionable =
     useSubsessionOpenable() && message.kind === "normal" && !deleted && !archived && dm?.kind !== "dm";
   // 글 메뉴 — 복사는 읽기만 하는 자리(보관·닫힌 세션·읽기 전용 DM)에서도 되니 늘 있다. 시스템 글은 가리키거나 옮길 까닭이 없다
+  // 문서로 만들기 — 읽기만 하는 채널에는 새 문서를 둘 수 없다. 닫힌 세션에는 된다(파일 카드와 같다)
+  const documentable =
+    message.kind === "normal" &&
+    !deleted &&
+    !channelArchived &&
+    (dm === null || dm.readOnly === null) &&
+    message.bodyMd.trim() !== "";
   const menuable = message.kind === "normal" && !deleted;
   // 수정·삭제(스펙 5.6)는 쓸 수 있는 자리에서 권한이 있는 것만. 서버가 정본이다
   const editable = !archived && canEditInWeb(message, me);
@@ -648,6 +665,7 @@ export function MessageItem({
           subsessionable={subsessionable}
           editable={editable}
           deletable={deletable}
+          documentable={documentable}
           onEdit={() => setEditing(true)}
         />
       )}
@@ -670,6 +688,7 @@ export function MessageItem({
               message={message}
               editable={editable}
               deletable={deletable}
+              documentable={documentable}
               onEdit={() => setEditing(true)}
               className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(subsessionable)]}
             />

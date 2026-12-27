@@ -67,7 +67,14 @@ describe("좁은 화면의 메시지 동작", () => {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
     const items = within(await openMenu()).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual([...NAMES, "텍스트 복사", "링크 복사", "수정", "삭제"]);
+    expect(items.map((i) => i.textContent)).toEqual([
+      ...NAMES,
+      "텍스트 복사",
+      "링크 복사",
+      "문서로 만들기",
+      "수정",
+      "삭제",
+    ]);
   });
 
   it("「스레드에서 답하기」 는 그 스레드로 간다", async () => {

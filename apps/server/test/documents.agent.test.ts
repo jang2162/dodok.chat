@@ -1,13 +1,14 @@
 /** 채널 안 에이전트의 문서 도구 — 자기 채널에만 쓰고, 같은 호출은 한 번만 저장하고, 공개로는 닿지 못한다 */
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import { DOCUMENT_LIMITS, DOCUMENT_READ_CHARS, type DocumentDetail } from "@dodok/shared";
+import { DOCUMENT_LIMITS, DOCUMENT_READ_CHARS, type DocumentDetail, type DocumentList } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { documents, documentVersions, opsEvents } from "../src/db/schema";
+import { agents, documents, documentVersions, opsEvents } from "../src/db/schema";
 import { uploadAttachment, type Uploader } from "../src/modules/attachments/service";
 import type { Principal } from "../src/modules/control/principal";
+import { createUserMessage } from "../src/modules/messages/service";
 import { updateRun } from "../src/modules/runs/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { errorOf, expectOk, openRun, pat } from "./helpers/control";
@@ -19,6 +20,7 @@ type Read = { title: string; version: number; latestVersion: number; content: st
 const PNG = `data:image/png;base64,${"iVBORw0KGgo".repeat(40)}`;
 
 describe("에이전트의 문서 도구", () => {
+  const adapter = new FakeAdapter();
   let app: App;
   let mia: { id: string; token: string };
   let owner: { authorization: string };
@@ -27,7 +29,7 @@ describe("에이전트의 문서 도구", () => {
   const root = "/api/v1/orgs/default/documents";
 
   beforeAll(async () => {
-    app = await bootTestApp({}, { adapters: [new FakeAdapter()], limitClock: () => clock });
+    app = await bootTestApp({}, { adapters: [adapter], limitClock: () => clock });
     mia = await userWithRole(app, "mia", "member");
     owner = (await login(app)).headers;
   });
@@ -227,5 +229,86 @@ describe("에이전트의 문서 도구", () => {
     });
     // 채널 안 에이전트의 모양은 바깥에서 통하지 않는다 — 놓을 대화가 있어야 한다
     expect(errorOf(await publish(pat(app.ownerUserId))).code).toBe("VALIDATION");
+  });
+
+  describe("메시지로 만들기", () => {
+    const post = (messageId: string, headers: Record<string, string> = owner) =>
+      app.fastify.inject({ method: "POST", url: `${root}/from-message`, headers, payload: { messageId } });
+    let n = 0;
+    const write = (conversationId: string, bodyMd: string) =>
+      createUserMessage(app.db, app.bus, {
+        conversationId,
+        authorId: mia.id,
+        bodyMd,
+        clientMsgId: `m-${++n}`,
+      });
+    const bodyOf = async (res: { json(): unknown }) => {
+      const { documentId } = res.json() as { documentId: string };
+      const at = `${root}/${documentId}`;
+      return {
+        title: ((await app.fastify.inject({ url: at, headers: owner })).json() as DocumentDetail).title,
+        body: (await app.fastify.inject({ url: `${at}/versions/1/content`, headers: owner })).body,
+      };
+    };
+
+    it("보이던 모양 그대로 — 줄바꿈, 글자로 보이던 태그, 멘션, 코드", async () => {
+      const { channel, agent } = await openRun(app, mia.id);
+      const m = await write(
+        await channelConversation(app.db, channel.id),
+        `@${agent.handle} 정리\n둘째 줄 <b>굵게</b> \`<i>\`\n\n\`\`\`\na\nb\n\`\`\``,
+      );
+      const res = await post(m.id);
+      expect(res.statusCode, res.body).toBe(200);
+      const { title, body } = await bodyOf(res);
+      expect(title).toBe(`@${agent.handle} 정리`);
+      expect(body).toMatch(/정리<br>\s*둘째 줄 &lt;b&gt;굵게&lt;\/b&gt; <code>&lt;i&gt;<\/code>/);
+      expect(body).toContain("a\nb\n");
+      expect((await bodyOf(await post((await write(m.conversationId, "# 제목\n\n글")).id))).title).toBe(
+        "제목",
+      );
+    });
+    it("못 읽는 메시지, 없는 메시지, 지운 메시지는 같은 답이다", async () => {
+      const direct = await createDirectChannelForTest(app.db, {
+        workspaceId: app.workspaceId,
+        createdBy: mia.id,
+        userIds: [(await userWithRole(app, "jun", "member")).id],
+      });
+      const secret = await write(await channelConversation(app.db, direct.id), "비밀");
+      const { channel } = await openRun(app, mia.id);
+      const gone = await write(await channelConversation(app.db, channel.id), "지움");
+      await app.fastify.inject({
+        method: "DELETE",
+        url: `/api/v1/messages/${gone.id}`,
+        headers: { authorization: `Bearer ${mia.token}` },
+      });
+      const same = (b: string) => b.replace(/"(?:requestId|instance)":"[^"]*"/g, "");
+      const none = await post(uuid());
+      expect(none.statusCode).toBe(404);
+      for (const id of [secret.id, gone.id]) expect(same((await post(id)).body)).toBe(same(none.body));
+    });
+  });
+
+  it("새 버전과 삭제를 그 채널에 알린다 — 저장한 뒤에, 이름 없이", async () => {
+    const seen: unknown[] = [];
+    app.bus.on("document.changed", (e) => void seen.push(e));
+    const { principal, channel } = await openRun(app, mia.id);
+    const { documentId } = await made(principal);
+    await publish(principal, { documentId, baseVersion: 9 });
+    await made(principal, { documentId, baseVersion: 1 });
+    await app.fastify.inject({ method: "DELETE", url: `${root}/${documentId}`, headers: owner });
+    expect(seen).toEqual(Array.from({ length: 3 }, () => ({ documentId, channelId: channel.id })));
+  });
+
+  it("빈 목록은 문서 도구를 가진 에이전트가 그 대화에 있는지 알린다", async () => {
+    const { channel } = await openRun(app, mia.id);
+    const list = async () =>
+      (
+        await app.fastify.inject({ url: `${root}?channelId=${channel.id}`, headers: owner })
+      ).json() as DocumentList;
+    expect(await list()).toEqual({ data: [], agentsPublish: false });
+    adapter.setPluginCapabilities(["threads", "control", "documents"]);
+    expect(await list()).toEqual({ data: [], agentsPublish: true });
+    await app.db.update(agents).set({ enabled: false });
+    expect(await list()).toEqual({ data: [], agentsPublish: false });
   });
 });

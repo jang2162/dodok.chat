@@ -3,7 +3,9 @@ import { Button, IconButton } from "@develma/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, EllipsisIcon, HistoryIcon, Maximize2Icon, Share2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { isDesktop } from "@/desktop/bridge";
+import { desktopInvoke, isDesktop } from "@/desktop/bridge";
+import { useMachineInfo } from "@/features/desktop-runner/firstRun";
+import { toast } from "@/ui/toast";
 import { copyWithToast, SelectedField } from "@/features/messages/copyText";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
@@ -101,12 +103,16 @@ export function DocumentView({
   onVersion: (v: number | undefined) => void;
   full?: boolean;
 }) {
-  const { data: doc, isPending, isError, refetch } = useDocument(id);
+  const { data: doc, isPending, isError, isFetchedAfterMount, refetch } = useDocument(id);
   const { author } = useAuthors();
   const navigate = useNavigate();
   const remove = useDeleteDocument(id);
   const [deleting, setDeleting] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const { info: machine } = useMachineInfo();
+  // 열었을 때의 최신 — 그 뒤에 올라온 버전은 알리기만 한다. 읽던 글이 저절로 바뀌지 않게
+  const [opened, setOpened] = useState<number>();
+  if (doc && isFetchedAfterMount && opened === undefined) setOpened(doc.version);
   if (isPending)
     return (
       <p role="status" className="m-auto text-sm text-ui-muted">
@@ -134,7 +140,13 @@ export function DocumentView({
         )}
       </Notice>
     );
-  const shown = doc.versions.some((v) => v.version === version) ? version! : doc.version;
+  const has = (v: number | undefined): v is number => doc.versions.some((x) => x.version === v);
+  const shown = has(version) ? version : has(opened) ? opened : doc.version;
+  const newer = version === undefined && shown !== doc.version;
+  const showVersion = (v: number | undefined) => {
+    if (v === undefined) setOpened(doc.version);
+    onVersion(v);
+  };
   const by = doc.versions.find((v) => v.version === shown)!;
   const who = (a: { type: "user" | "agent"; id: string }) =>
     author({ authorType: a.type, authorId: a.id }).name;
@@ -175,7 +187,7 @@ export function DocumentView({
               key={v.version}
               id={String(v.version)}
               textValue={`버전 ${v.version}`}
-              onSelect={() => onVersion(v.version === doc.version ? undefined : v.version)}
+              onSelect={() => showVersion(v.version === doc.version ? undefined : v.version)}
             >
               <span className="flex max-w-64 flex-col">
                 <span className={cn(v.version === shown && "font-semibold")}>
@@ -203,6 +215,20 @@ export function DocumentView({
         )}
         <AppMenu trigger={<IconButton label="더 보기" size="sm" icon={<EllipsisIcon />} />}>
           <AppMenuItem onAction={() => void copyDocumentLink(id)}>링크 복사</AppMenuItem>
+          {machine?.openDocument && (
+            <AppMenuItem
+              onAction={() =>
+                desktopInvoke("open_document", { id, ...(version === undefined ? {} : { version }) }).catch(
+                  () =>
+                    toast.error("브라우저를 열지 못했습니다", {
+                      description: "링크를 복사해 브라우저에 붙여 넣으세요.",
+                    }),
+                )
+              }
+            >
+              브라우저로 열기
+            </AppMenuItem>
+          )}
           {/* 데스크톱 앱은 같은 서버의 새 창을 앱 창에서 열어 화면을 덮는다 */}
           {!isDesktop() && (
             <AppMenuItem onAction={() => window.open(documentContentUrl(id, shown), "_blank", "noopener")}>
@@ -216,13 +242,24 @@ export function DocumentView({
           )}
         </AppMenu>
       </header>
-      {shown !== doc.version && (
+      {newer && (
+        <div
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b bg-ui-accent-soft px-4 py-1.5 text-sm text-ui-accent-text"
+        >
+          <span className="flex-1">새 버전이 있습니다 (버전 {doc.version})</span>
+          <Button size="sm" color="neutral" onClick={() => showVersion(undefined)}>
+            새 버전 보기
+          </Button>
+        </div>
+      )}
+      {!newer && shown !== doc.version && (
         <div
           role="status"
           className="flex shrink-0 items-center gap-2 border-b bg-ui-warn-soft px-4 py-1.5 text-sm text-ui-warn-text"
         >
           <span className="flex-1">이전 버전입니다 (버전 {shown})</span>
-          <Button size="sm" color="neutral" onClick={() => onVersion(undefined)}>
+          <Button size="sm" color="neutral" onClick={() => showVersion(undefined)}>
             최신 버전 보기
           </Button>
         </div>

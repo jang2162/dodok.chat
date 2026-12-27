@@ -1,6 +1,8 @@
 import {
   DOCUMENT_LIMITS,
+  type DocumentDetail,
   DocumentFromAttachmentBody,
+  DocumentFromMessageBody,
   DocumentLinkBody,
   documentFormatOf,
   DocumentListQuery,
@@ -18,8 +20,14 @@ import { inSection } from "../../http/in-section";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import type { BlobStore } from "../attachments/blob-store";
 import { findReadable } from "../attachments/service";
+import { loadReadableChannel } from "../channels/service";
+import { getMessage } from "../messages/service";
+import { readableMentions } from "../search/readable";
+import { mentionHandleOf } from "../search/service";
 import type { OpsService } from "../ops/service";
+import { agentsPublish, type DocumentAgents } from "./agents";
 import { publicDocument, publicPath, shareDocument, unshareDocument } from "./links";
+import { messageSource, messageTitle } from "./message-source";
 import { DOCUMENT_HEADERS, documentEtag, documentPage } from "./page";
 import { readBlobText } from "./tools";
 import { GONE_PAGE, PUBLIC_HEADERS, publicPage } from "./public-page";
@@ -36,17 +44,18 @@ import {
   userMayWrite,
 } from "./service";
 
-export type DocumentRouteContext = DocumentDeps & {
-  auth: Auth;
-  workspaceId: string;
-  /** 첨부 저장소 — 「문서로 만들기」 가 읽는다 */
-  attachments: BlobStore;
-  /** true 면 만들기를 507 로 거절한다(첨부 업로드와 같은 규칙) */
-  diskFull?: () => boolean;
-  ops: Pick<OpsService, "record">;
-  /** `/p/*` 의 IP 버킷 — 로그인이 없다 */
-  publicLimit: onRequestHookHandler;
-};
+export type DocumentRouteContext = DocumentDeps &
+  DocumentAgents & {
+    auth: Auth;
+    workspaceId: string;
+    /** 첨부 저장소 — 「문서로 만들기」 가 읽는다 */
+    attachments: BlobStore;
+    /** true 면 만들기를 507 로 거절한다(첨부 업로드와 같은 규칙) */
+    diskFull?: () => boolean;
+    ops: Pick<OpsService, "record">;
+    /** `/p/*` 의 IP 버킷 — 로그인이 없다 */
+    publicLimit: onRequestHookHandler;
+  };
 
 const ROOT = "/api/v1/orgs/:orgSlug/documents";
 const IdParams = z.object({ id: Id });
@@ -74,12 +83,21 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
     ],
   };
 
+  const announced = (doc: DocumentDetail): DocumentDetail => {
+    db.afterCommit(() => ctx.changed?.({ documentId: doc.id, channelId: doc.channelId }));
+    return doc;
+  };
+
   fastify.get(
     ROOT,
     opts,
-    inSection(db, async (request) =>
-      listDocuments(db, viewerOf(request), parseQuery(DocumentListQuery, request.query), nowOf()),
-    ),
+    inSection(db, async (request) => {
+      const query = parseQuery(DocumentListQuery, request.query);
+      const list = await listDocuments(db, viewerOf(request), query, nowOf());
+      return list.data.length > 0 || query.q !== undefined || query.cursor !== undefined
+        ? list
+        : { ...list, agentsPublish: await agentsPublish(db, ctx, ctx.workspaceId, query.channelId) };
+    }),
   );
 
   fastify.get(
@@ -114,7 +132,7 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
     inSection(db, async (request) => {
       const { id } = parseParams(IdParams, request.params);
       await shareDocument(ctx, viewerOf(request), id, parseBody(DocumentLinkBody, request.body));
-      return getDocument(db, viewerOf(request), id, nowOf());
+      return announced(await getDocument(db, viewerOf(request), id, nowOf()));
     }),
   );
   fastify.delete(
@@ -123,7 +141,7 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
     inSection(db, async (request) => {
       const { id } = parseParams(IdParams, request.params);
       await unshareDocument(ctx, viewerOf(request), id);
-      return getDocument(db, viewerOf(request), id, nowOf());
+      return announced(await getDocument(db, viewerOf(request), id, nowOf()));
     }),
   );
 
@@ -155,6 +173,40 @@ export function registerDocumentRoutes(fastify: FastifyInstance, ctx: DocumentRo
     if (!found) return gone(reply);
     const page = documentPage(found.version.title, await (await cleanContent(ctx, found.version)).read());
     return reply.headers({ ...DOCUMENT_HEADERS, "cache-control": "no-store" }).send(page);
+  });
+
+  // 메시지의 글을 베껴 문서를 만든다. 메시지는 그대로다
+  fastify.post(`${ROOT}/from-message`, making, async (request) => {
+    const { messageId } = parseBody(DocumentFromMessageBody, request.body);
+    const viewer = viewerOf(request);
+    const missing = () => apiError("NOT_FOUND", "메시지를 찾을 수 없습니다");
+    const { message, text } = await db.section(async () => {
+      const found = await getMessage(db, messageId);
+      if (!found || found.deletedAt !== undefined) throw missing();
+      await loadReadableChannel(db, found.channelId, viewer.workspaceId, viewer.userId).catch(
+        (err: unknown) => {
+          throw (err as { body?: { code?: string } }).body?.code === "NOT_FOUND" ? missing() : err;
+        },
+      );
+      return {
+        message: found,
+        text: readableMentions(found.bodyMd, await mentionHandleOf(db, viewer.workspaceId)),
+      };
+    });
+    if (message.authorType === "system" || text.trim() === "")
+      throw apiError("VALIDATION", "글이 있는 메시지로만 문서를 만들 수 있습니다");
+    return publishDocument(
+      ctx,
+      {
+        fallbackTitle: messageTitle(text),
+        format: "markdown",
+        source: messageSource(text),
+        author: { type: "user", id: viewer.userId },
+        requestedBy: viewer.userId,
+        target: { channelId: message.channelId, conversationId: message.conversationId },
+      },
+      userMayWrite(db, viewer),
+    );
   });
 
   // 첨부한 HTML·마크다운의 내용을 베껴 문서를 만든다. 첨부는 그대로이고 지금처럼 코드로만 보인다(파일 뷰어 결정 V5)

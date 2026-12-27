@@ -28,7 +28,14 @@ import { linkOf, sharedAmong } from "./links";
 /**
  * 문서(문서 스펙). 읽기 권한은 그 대화의 것 그대로다 — 못 읽는 사람에게는 이름도 버전도 없는 문서와 같은 404 이고, 목록은 SQL 에서 거른다
  */
-export type DocumentDeps = { db: Db; files: DocumentFiles; clean: Cleaner; now?: () => Date };
+export type DocumentDeps = {
+  db: Db;
+  files: DocumentFiles;
+  clean: Cleaner;
+  now?: () => Date;
+  /** 저장된 뒤 — 그 채널을 보는 화면에 알린다 */
+  changed?: (doc: { documentId: string; channelId: string }) => void;
+};
 export type DocumentViewer = { userId: string; workspaceId: string; role: TeamRole };
 
 export const notFound = () => apiError("NOT_FOUND", "문서를 찾을 수 없습니다");
@@ -190,6 +197,8 @@ export async function publishDocument(
           )
           .returning({ source: documentVersions.sourceSha256, clean: documentVersions.cleanSha256 });
         dropped.push(...old.flatMap((o) => [o.source, o.clean]));
+        const channelId = doc?.channelId ?? (target as { channelId: string }).channelId;
+        db.afterCommit(() => deps.changed?.({ documentId: id, channelId }));
         return { documentId: id, version };
       }),
     ),
@@ -405,6 +414,7 @@ export async function deleteDocument(deps: DocumentDeps, viewer: DocumentViewer,
         .from(documentVersions)
         .where(eq(documentVersions.documentId, id));
       await deps.db.delete(documents).where(eq(documents.id, id));
+      deps.db.afterCommit(() => deps.changed?.({ documentId: id, channelId: row.channelId }));
       return versions.flatMap((v) => [v.source, v.clean]);
     }),
   );

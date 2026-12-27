@@ -98,11 +98,18 @@ export const DocumentListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(DOCUMENT_PAGE_MAX).default(DOCUMENT_PAGE_SIZE),
 });
 export type DocumentListQuery = z.infer<typeof DocumentListQuery>;
-export const DocumentList = z.object({ data: z.array(DocumentSummary), nextCursor: z.string().optional() });
+export const DocumentList = z.object({
+  data: z.array(DocumentSummary),
+  nextCursor: z.string().optional(),
+  /** 목록이 비었을 때만 — 여기에 지금 문서를 직접 만들 수 있는(문서 도구를 가진 연결의) 에이전트가 있는가 */
+  agentsPublish: z.boolean().optional(),
+});
 export type DocumentList = z.infer<typeof DocumentList>;
 
 // POST /documents/from-attachment
 export const DocumentFromAttachmentBody = z.object({ attachmentId: Id }).strict();
+// POST /documents/from-message
+export const DocumentFromMessageBody = z.object({ messageId: Id }).strict();
 export const DocumentCreated = z.object({ documentId: Id, version: z.int().min(1) });
 export type DocumentCreated = z.infer<typeof DocumentCreated>;
 

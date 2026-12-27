@@ -26,6 +26,7 @@ export type BusEvents = {
   // 세션 만들기·제목·닫기·다시 열기 — 그 채널 룸으로(events.ts)
   "conversation.created": Payload<"conversation.created">;
   "conversation.updated": Payload<"conversation.updated">;
+  "document.changed": Payload<"document.changed">;
   // 러너 에이전트의 세션 설정이 바뀌었다 — 그 채널 룸으로(events.ts, conversations/agent-settings.routes.ts)
   "conversation.agent_settings": Payload<"conversation.agent_settings">;
   "conversation.agents": Payload<"conversation.agents">;

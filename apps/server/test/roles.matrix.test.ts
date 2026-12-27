@@ -2229,6 +2229,15 @@ describe("역할 매트릭스(스펙 2장)", () => {
           payload: { attachmentId: await dmAttachment(fx, "a.md") },
         }),
       },
+      {
+        name: "POST /documents/from-message",
+        owner: 200,
+        request: (fx) => ({
+          method: "POST",
+          url: "/api/v1/orgs/default/documents/from-message",
+          payload: { messageId: fx.rootId },
+        }),
+      },
     ];
     const dmCall = (token: string, req: DmRequest) =>
       app.fastify.inject({

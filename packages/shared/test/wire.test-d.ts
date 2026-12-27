@@ -42,6 +42,7 @@ describe("wire event maps", () => {
       | "channel.hidden"
       | "conversation.created"
       | "conversation.updated"
+      | "document.changed"
       | "conversation.agent_settings"
       | "conversation.agents"
       | "conversation.read"

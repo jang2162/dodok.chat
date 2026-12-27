@@ -215,6 +215,8 @@ export interface ServerToClientEvents {
   "channel.hidden": (p: { channelIds: Id[] }) => void;
   "conversation.created": (p: { conversation: Conversation }) => void; // 채널 룸
   "conversation.updated": (p: { conversation: Conversation }) => void; // 채널 룸 — 제목·닫기·다시 열기
+  // 채널 룸 — 문서가 생겼거나 새 버전이 올라왔거나 공개, 삭제가 바뀌었다. 받은 쪽이 다시 묻는다
+  "document.changed": (p: { documentId: Id; channelId: Id }) => void;
   // 채널 룸 — 러너 에이전트의 세션 설정을 누가 바꿨다(세션 설정 스펙 5.2). 받은 쪽은 그 줄을 갈아 끼운다
   "conversation.agent_settings": (p: {
     channelId: Id;

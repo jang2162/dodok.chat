@@ -101,6 +101,17 @@ const frame = () =>
     expect(f).not.toBeNull();
     return f as HTMLIFrameElement;
   });
+const desktop = (machine: object) => {
+  const invoked: Array<[string, unknown]> = [];
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (cmd: string, args?: unknown) => {
+      invoked.push([cmd, args]);
+      return cmd === "machine_info" ? machine : null;
+    },
+    transformCallback: () => 1,
+  };
+  return invoked;
+};
 const openMore = () => userEvent.click(screen.getByRole("button", { name: "더 보기" }));
 
 describe("문서 전체 화면", () => {
@@ -170,11 +181,37 @@ describe("문서 전체 화면", () => {
   });
   it("데스크톱 앱에서는 「인쇄용으로 열기」 를 숨긴다. 삭제도 권한이 없으면 없다", async () => {
     serve(docOf());
-    window.__TAURI_INTERNALS__ = {} as NonNullable<typeof window.__TAURI_INTERNALS__>;
+    // 옛 앱 — machine_info 에 openDocument 가 없다
+    desktop({ hostname: "mac", os: "macos", appVersion: "0.2.0", runnerSupported: true });
     renderRoute(`/d/${DOC}`);
     await frame();
     await openMore();
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["링크 복사"]);
+  });
+  it("새 데스크톱 앱에서는 「브라우저로 열기」 가 문서의 id 와 보는 버전만 넘긴다", async () => {
+    serve(docOf());
+    const invoked = desktop({ openDocument: true });
+    renderRoute(`/d/${DOC}?v=1`);
+    await frame();
+    await openMore();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "브라우저로 열기" }));
+    expect(invoked.filter(([cmd]) => cmd === "open_document")).toEqual([
+      ["open_document", { id: DOC, version: 1 }],
+    ]);
+  });
+  it("보는 동안 새 버전이 올라오면 읽던 글을 두고 알린다. 눌러야 바뀐다", async () => {
+    serve(docOf());
+    const { queryClient: qc } = renderRoute(`/d/${DOC}`);
+    expect((await frame()).src).toContain("/versions/2/content");
+    expect(screen.queryByText(/새 버전이 있습니다/)).toBeNull();
+    serve(docOf({ version: 3, versions: [version(3), version(2), version(1)] }));
+    await qc.invalidateQueries({ queryKey: ["documents", "one", DOC] });
+    expect(await screen.findByText("새 버전이 있습니다 (버전 3)")).toBeInTheDocument();
+    expect((await frame()).src).toContain("/versions/2/content");
+    expect(screen.queryByText(/이전 버전입니다/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "새 버전 보기" }));
+    await waitFor(() => expect(document.querySelector("iframe")?.src).toContain("/versions/3/content"));
+    expect(screen.queryByText(/새 버전이 있습니다/)).toBeNull();
   });
 });
 
@@ -243,12 +280,43 @@ describe("글 속의 카드", () => {
   });
 });
 
+describe("메시지로 문서 만들기", () => {
+  const menu = async (over: Partial<Message>) => {
+    const r = renderRoute(`/c/${CH}/s/${CH}`, withPost(over));
+    await userEvent.click((await screen.findAllByRole("button", { name: "더 보기" }))[0]!);
+    await screen.findByRole("menuitem", { name: "링크 복사" });
+    return r;
+  };
+  it("메뉴에서 만들어 대화 옆에 연다", async () => {
+    serve(docOf());
+    let sent: unknown;
+    routes.set(`POST ${API}/from-message`, (init) => {
+      sent = JSON.parse(String(init?.body));
+      return json(200, { documentId: DOC, version: 1 });
+    });
+    const { router } = await menu({ bodyMd: "# 정리" });
+    await userEvent.click(screen.getByRole("menuitem", { name: "문서로 만들기" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/d/${DOC}`));
+    expect(sent).toEqual({ messageId: msg(1).id });
+  });
+  it("글이 없으면 항목이 없다", async () => {
+    await menu({ bodyMd: "" });
+    expect(screen.queryByRole("menuitem", { name: "문서로 만들기" })).toBeNull();
+  });
+});
+
 describe("파일함의 「문서」", () => {
   const listOf = (l: DocumentList) => () => json(200, l);
   const summary = (n: number, title: string) => {
     const { canDelete: _, versions: __, linkState: ___, ...s } = docOf({ id: uid(7_100 + n), title });
     return s;
   };
+  it("문서 도구를 가진 에이전트가 있으면 말로 부탁하라고 안내한다", async () => {
+    routes.set(`GET ${API}?channelId=${CH}`, listOf({ data: [], agentsPublish: true }));
+    renderRoute(`/c/${CH}/s/${CH}/files`);
+    await userEvent.click(await screen.findByRole("radio", { name: "문서" }));
+    expect(await screen.findByText(/에이전트에게 ‘문서로 정리해 줘’라고 요청하거나/)).toBeInTheDocument();
+  });
   it("쪽을 이어 받고, 누르면 대화 옆에 연다", async () => {
     routes.set(`GET ${API}?channelId=${CH}`, listOf({ data: [summary(1, "가")], nextCursor: "n1" }));
     routes.set(`GET ${API}?channelId=${CH}&cursor=n1`, listOf({ data: [summary(2, "나")] }));
@@ -269,6 +337,11 @@ describe("파일함의 「문서」", () => {
     renderRoute("/files");
     await userEvent.click(await screen.findByRole("radio", { name: "문서" }));
     expect(await screen.findByText("문서가 없습니다")).toBeInTheDocument();
+    // 지금 문서를 만들 수 있는 에이전트가 없다
+    expect(
+      screen.getByText(/HTML이나 마크다운 파일을 요청한 뒤, 그 파일에서 ‘문서로 만들기’를/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/문서로 정리해 줘/)).toBeNull();
     await userEvent.type(screen.getByRole("searchbox", { name: "이름 검색" }), "x");
     await userEvent.click(await screen.findByRole("button", { name: "필터 초기화" }));
     expect(await screen.findByText("문서가 없습니다")).toBeInTheDocument();

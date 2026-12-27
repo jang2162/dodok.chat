@@ -43,8 +43,12 @@ export const useDocuments = (channelId: string | undefined, q: string) =>
 export function useMakeDocument() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (attachmentId: string) =>
-      api<{ documentId: string }>("POST", "/documents/from-attachment", { attachmentId }),
+    mutationFn: (from: { attachmentId: string } | { messageId: string }) =>
+      api<{ documentId: string }>(
+        "POST",
+        "attachmentId" in from ? "/documents/from-attachment" : "/documents/from-message",
+        from,
+      ),
     meta: { silent: true },
     onSuccess: () => void qc.invalidateQueries({ queryKey: LISTS }),
   });

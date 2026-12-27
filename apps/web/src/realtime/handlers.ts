@@ -413,6 +413,11 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      */
     "conversation.created": ({ conversation }) => applyConversation(qc, conversation),
     "conversation.updated": ({ conversation }) => applyConversation(qc, conversation),
+    /** 보고 있는 것만 다시 받는다 — 읽던 글을 바꾸지 않는 것은 화면이 한다(DocumentView) */
+    "document.changed": ({ documentId }) => {
+      void qc.invalidateQueries({ queryKey: ["documents", "one", documentId] });
+      void qc.invalidateQueries({ queryKey: ["documents", "list"] });
+    },
     /** 누가 러너 에이전트의 세션 설정을 바꿨다 — 그 대화의 상태 줄을 갈아 끼운다(세션 설정 스펙 5.2) */
     "conversation.agent_settings": ({ conversationId, settings }) =>
       applyAgentSettings(qc, conversationId, settings),

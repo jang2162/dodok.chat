@@ -89,55 +89,57 @@ const inDm = (view: DmView, ui: ReactElement) => (
 
 /** 권한과 상관없이 늘 맨 위에 있는 둘 */
 const COPY = ["텍스트 복사", "링크 복사"];
+/** 쓸 수 있는 채널에서는 문서로도 만든다 */
+const MENU = [...COPY, "문서로 만들기"];
 
 describe("메뉴 — 권한 표시", () => {
   it("내 글에는 글 복사·링크 복사·수정·삭제 순서", async () => {
     renderWithClient(<MessageItem message={msg(1)} head />, client());
-    expect(await menuItems()).toEqual([...COPY, "수정", "삭제"]);
+    expect(await menuItems()).toEqual([...MENU, "수정", "삭제"]);
   });
 
-  it("member 의 남의 글(사람·에이전트) 메뉴는 복사 둘뿐이다", async () => {
+  it("member 의 남의 글(사람·에이전트) 메뉴는 복사와 문서로 만들기뿐이다", async () => {
     const qc = client();
     asMember(qc);
     const view = renderWithClient(<MessageItem message={msg(1)} head />, qc);
-    expect(await menuItems()).toEqual(COPY);
+    expect(await menuItems()).toEqual(MENU);
     view.rerender(
       <MessageItem message={msg(2, { authorType: "agent", authorId: AGENT, runId: uid(101) })} head />,
     );
-    expect(await menuItems()).toEqual(COPY);
+    expect(await menuItems()).toEqual(MENU);
   });
 
   it("owner·admin 은 일반 채널의 남의 사람 글·에이전트 글에 삭제만", async () => {
     const view = renderWithClient(<MessageItem message={msg(1, { authorId: MIA })} head />, client());
-    expect(await menuItems()).toEqual([...COPY, "삭제"]);
+    expect(await menuItems()).toEqual([...MENU, "삭제"]);
     view.rerender(
       <MessageItem message={msg(2, { authorType: "agent", authorId: AGENT, runId: uid(101) })} head />,
     );
-    expect(await menuItems()).toEqual([...COPY, "삭제"]);
+    expect(await menuItems()).toEqual([...MENU, "삭제"]);
   });
 
-  it("사람 DM·그룹 DM(direct)에서는 owner 도 남의 글에 복사 둘뿐이다 — 내 글은 수정·삭제", async () => {
+  it("사람 DM·그룹 DM(direct)에서는 owner 도 남의 글은 고치거나 지울 수 없다 — 내 글은 수정·삭제", async () => {
     const direct = dmView("direct", channelOf(CH, { kind: "direct" }));
     const view = renderWithClient(
       inDm(direct, <MessageItem message={msg(1, { authorId: MIA })} head />),
       client(),
     );
-    expect(await menuItems()).toEqual(COPY);
+    expect(await menuItems()).toEqual(MENU);
     view.rerender(inDm(direct, <MessageItem message={msg(2)} head />));
-    expect(await menuItems()).toEqual([...COPY, "수정", "삭제"]);
+    expect(await menuItems()).toEqual([...MENU, "수정", "삭제"]);
   });
 
-  it("에이전트 DM 의 주인은 에이전트 글을 지울 수 있다 — 주인이 아니면 복사 둘뿐이다", async () => {
+  it("에이전트 DM 의 주인은 에이전트 글을 지울 수 있다 — 주인이 아니면 지울 수 없다", async () => {
     const agentMsg = msg(1, { authorType: "agent", authorId: AGENT, runId: uid(101) });
     const qc = client();
     const mine = dmView("dm", dmChannelOf(CH, USER, AGENT));
     const view = renderWithClient(inDm(mine, <MessageItem message={agentMsg} head />), qc);
-    expect(await menuItems()).toEqual([...COPY, "삭제"]);
+    expect(await menuItems()).toEqual([...MENU, "삭제"]);
     view.rerender(inDm(dmView("dm", dmChannelOf(CH, MIA, AGENT)), <MessageItem message={agentMsg} head />));
-    expect(await menuItems()).toEqual(COPY);
+    expect(await menuItems()).toEqual(MENU);
   });
 
-  it("카드·자동화·위임 글(서브세션 앵커 포함)은 복사 둘뿐이고, 시스템 글에는 메뉴가 없다", async () => {
+  it("카드·자동화·위임 글(서브세션 앵커 포함)은 고치거나 지울 수 없고, 시스템 글에는 메뉴가 없다", async () => {
     const view = renderWithClient(
       <MessageItem
         message={msg(1, {
@@ -152,7 +154,7 @@ describe("메뉴 — 권한 표시", () => {
       />,
       client(),
     );
-    expect(await menuItems()).toEqual(COPY);
+    expect(await menuItems()).toEqual(MENU);
     for (const m of [
       msg(3, { authorType: "automation", authorId: uid(77) }),
       msg(4, {
@@ -167,7 +169,7 @@ describe("메뉴 — 권한 표시", () => {
       }),
     ]) {
       view.rerender(<MessageItem message={m} head />);
-      expect(await menuItems()).toEqual(COPY);
+      expect(await menuItems()).toEqual(MENU);
     }
     view.rerender(
       <MessageItem

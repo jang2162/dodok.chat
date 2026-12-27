@@ -597,6 +597,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       db,
       files: createDocumentFiles({ db, store: documentStore, locks: createBlobLocks() }),
       clean: deps.documentCleaner ?? createCleaner(),
+      changed: (doc: { documentId: string; channelId: string }) => void org.bus.emit("document.changed", doc),
     };
     const documentSweeper = startAttachmentSweeper(
       () =>
@@ -729,6 +730,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       ...documentDeps,
       auth,
       workspaceId,
+      registry,
       attachments: blobStore,
       diskFull: () => monitor.current().level === "error",
       ops,

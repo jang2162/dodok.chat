@@ -1580,7 +1580,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       ((connectionId === null ? undefined : registry.byToken(connectionId))?.capabilities.includes(
         capability,
       ) ??
-        true),
+        // 문서는 안내에만 쓴다 — 연결이 없으면 지금 만들 수 없는 것이다
+        capability !== "documents"),
 
     async send(input, sendOpts) {
       if (closed) throw new AdapterError("ADAPTER_UNAVAILABLE", "adapter closed");

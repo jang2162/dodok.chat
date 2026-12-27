@@ -295,6 +295,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     on("conversation.updated", async (p) =>
       sendTo(rooms.channel(p.conversation.channelId)).emit("conversation.updated", p),
     ),
+    on("document.changed", async (p) => sendTo(rooms.channel(p.channelId)).emit("document.changed", p)),
     on("people.changed", async (p) => sendTo(rooms.everyone).emit("people.changed", p)),
     on("me.status", async ({ userId, ...p }) => sendTo(rooms.user(userId)).emit("me.status", p)),
     on("me.sidebar", async ({ userId, ...p }) => sendTo(rooms.user(userId)).emit("me.sidebar", p)),

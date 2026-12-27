@@ -5,7 +5,14 @@
 
 export type DesktopOs = "macos" | "windows" | "linux";
 
-export type MachineInfo = { hostname: string; os: DesktopOs; appVersion: string; runnerSupported: boolean };
+export type MachineInfo = {
+  hostname: string;
+  os: DesktopOs;
+  appVersion: string;
+  runnerSupported: boolean;
+  /** `open_document` 를 아는 앱인가 — 옛 앱은 이 칸이 없다 */
+  openDocument?: boolean;
+};
 
 export type ServiceState = "running" | "stopped" | "not_registered" | "unsupported";
 
@@ -53,6 +60,8 @@ export type DesktopCommands = {
   set_badge: { args: { count: number }; result: void };
   /** url 이 같은 출처 상대 경로가 아니면 누를 때 창만 연다. tag 는 데스크톱에서 쓰지 않는다 */
   notify: { args: { title: string; body: string; url: string; tag: string }; result: void };
+  /** 이 서버의 문서를 시스템 브라우저로 연다. 주소가 아니라 문서 id 를 주고, 주소는 앱이 짓는다 */
+  open_document: { args: { id: string; version?: number }; result: void };
   tray_update: { args: { unread: number; runner: ServiceState | null }; result: void };
 };
 

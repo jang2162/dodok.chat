@@ -56,8 +56,9 @@ export function DocumentsList({
           <>
             <p className="font-medium text-ui-fg">문서가 없습니다</p>
             <p>
-              에이전트에게 ‘문서로 정리해 줘’라고 요청하거나, HTML이나 마크다운 파일에서 ‘문서로 만들기’를
-              누르세요.
+              {query.data.pages[0]?.agentsPublish
+                ? "에이전트에게 ‘문서로 정리해 줘’라고 요청하거나, 파일이나 메시지에서 ‘문서로 만들기’를 누르세요."
+                : "에이전트에게 HTML이나 마크다운 파일을 요청한 뒤, 그 파일에서 ‘문서로 만들기’를 누르세요. 메시지로도 만들 수 있습니다."}
             </p>
           </>
         )}
