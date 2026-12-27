@@ -14,6 +14,9 @@ importers:
       guideline-manage:
         specifier: 0.30.0
         version: 0.30.0
+      mintage-stamp:
+        specifier: 0.2.2
+        version: 0.2.2
       oxfmt:
         specifier: 0.68.0
         version: 0.68.0
@@ -6046,6 +6049,11 @@ packages:
   minipass@7.1.3:
     resolution: {integrity: sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==}
     engines: {node: '>=16 || 14 >=14.17'}
+
+  mintage-stamp@0.2.2:
+    resolution: {integrity: sha512-0oVvoVe/33+arqNCbRNeTRS+/9a9HWhlkn563VhaQTDIPxPjIig/02dpnVfp4aEg+YazOQaXXup+lhgDMiWaOw==}
+    engines: {node: '>=24'}
+    hasBin: true
 
   mkdirp-classic@0.5.3:
     resolution: {integrity: sha512-gKLcREMhtuZRwRAfqP3RFW+TK4JqApVBtOIftVgjuABpAtpxhPGaDcfvbhNvD0B8iD1oUr/txX35NjcaY6Ns/A==}
@@ -13351,6 +13359,8 @@ snapshots:
   minimist@1.2.8: {}
 
   minipass@7.1.3: {}
+
+  mintage-stamp@0.2.2: {}
 
   mkdirp-classic@0.5.3: {}
 

@@ -17,6 +17,7 @@
   "devDependencies": {
     "@intellectronica/ruler": "0.3.44",
     "guideline-manage": "0.30.0",
+    "mintage-stamp": "0.2.2",
     "oxfmt": "0.68.0",
     "oxlint": "1.83.0",
     "oxlint-tsgolint": "7.1.2000",

@@ -21,6 +21,8 @@
     ".claude/settings.local.json",
     "guideline.json",
     "guideline-lock.json",
-    ".guideline/**"
+    ".guideline/**",
+    "apps/web/brand/**",
+    "mintage-lock.json"
   ]
 }

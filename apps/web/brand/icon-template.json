@@ -1,0 +1,4 @@
+{
+  "size": [512, 512],
+  "layers": [{ "type": "image", "slot": "icon", "x": 0, "y": 0, "w": 512, "h": 512, "fit": "contain" }]
+}

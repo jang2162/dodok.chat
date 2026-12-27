@@ -1,0 +1,17 @@
+{
+  "server": "https://stamp.develma.com",
+  "project": "dodok-chat",
+  "sources": {
+    "favicon": "assets/logo/favicon.svg",
+    "app-icon": "assets/logo/app-icon.svg",
+    "app-icon-square": "assets/logo/app-icon-square.svg",
+    "app-icon-maskable": "assets/logo/app-icon-maskable.svg"
+  },
+  "outputs": {
+    "favicon": "apps/web/brand/favicon/",
+    "apple-touch-icon": "apps/web/public/apple-touch-icon-180x180.png",
+    "pwa-192": "apps/web/public/pwa-192x192.png",
+    "pwa-512": "apps/web/public/pwa-512x512.png",
+    "maskable-512": "apps/web/public/maskable-icon-512x512.png"
+  }
+}

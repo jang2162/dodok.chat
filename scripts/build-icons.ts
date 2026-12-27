@@ -1,5 +1,6 @@
 /**
- * build-icons — assets/logo 의 SVG 로 웹·데스크톱·README 아이콘을 다시 만든다(`pnpm icons`).
+ * build-icons — assets/logo 의 SVG 로 데스크톱·README 아이콘과 웹의 favicon.svg·알림 배지를 다시 만든다(`pnpm icons`).
+ * 웹의 나머지 아이콘은 mintage 가 만든다(docs/guides/icons.md).
  *
  * 로고를 바꿀 때는 assets/logo 의 원본을 바꾸고 이 스크립트를 돌린다. 만든 파일은 손으로 고치지 않는다.
  * SVG 를 그리는 일은 @tauri-apps/cli 의 `tauri icon` 이 한다 — 이미 있는 의존성이라 그리는 도구를 따로 두지 않는다.
@@ -22,16 +23,10 @@ const README_IMAGES = join(ROOT, "docs/manual/images");
 /** 원본 → [크기(px), 만들 파일] */
 const PNGS: Record<string, [size: number, file: string][]> = {
   "app-icon": [
-    [192, join(WEB, "pwa-192x192.png")],
-    [512, join(WEB, "pwa-512x512.png")],
     [128, join(DESKTOP, "128x128.png")],
     [256, join(DESKTOP, "128x128@2x.png")],
     [240, join(README_IMAGES, "logo.png")],
   ],
-  // 모서리는 OS 가 깎는다
-  "app-icon-square": [[180, join(WEB, "apple-touch-icon-180x180.png")]],
-  // 안드로이드가 원형으로도 깎는다 — 마크가 안전 원 안에 들게 줄인 원본
-  "app-icon-maskable": [[512, join(WEB, "maskable-icon-512x512.png")]],
   favicon: [[32, join(DESKTOP, "32x32.png")]],
   // 알림 배지 — 안드로이드는 알파만 쓴다. 판이 있는 아이콘이면 흰 네모가 된다
   "mark-white": [[96, join(WEB, "badge-96x96.png")]],

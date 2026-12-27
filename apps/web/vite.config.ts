@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
+import { favicon } from "./build/favicon.ts";
 import { pdfAssets } from "./build/pdfAssets.ts";
 
 // 브라우저에게 웹과 API 는 같은 출처다 — 서버 REST 에 CORS 가 없고, 세션 쿠키(httpOnly)가 wire 핸드셰이크에도 붙는다(스펙 2.5)
@@ -23,6 +24,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     pdfAssets(),
+    favicon(),
     // 서비스 워커는 직접 쓴다(src/sw.ts) — 푸시 핸들러가 들어가야 해서 generateSW 로는 안 된다(스펙 결정 6)
     VitePWA({
       strategies: "injectManifest",

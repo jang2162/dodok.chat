@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "server": "https://stamp.develma.com",
+  "project": "dodok-chat",
+  "files": {
+    "apps/web/brand/favicon/apple-touch-icon.png": {
+      "outputId": "favicon/-/-/-",
+      "hash": "5dca1be7e6b6a8f0272c4facc38b130a9a1b70546503f78efcc7a51c0cd036cd",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/favicon-96x96.png": {
+      "outputId": "favicon/-/-/-",
+      "hash": "203a3b6a536102384fc8c4fb112966fd6c03a0aadc9ed47651c1fe18656d3f08",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/favicon.html": {
+      "outputId": "favicon/-/-/-",
+      "hash": "da163c7f6d7313bd5969cc8fae7b45769a80cbb9b779af954ac247780a45164e",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/favicon.ico": {
+      "outputId": "favicon/-/-/-",
+      "hash": "8e3eef6665da3b56d5f599eb61aeaea680f3aca9fcb15bcb60d0f7655e95b993",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/favicon.svg": {
+      "outputId": "favicon/-/-/-",
+      "hash": "2fff8322ab07adeafbbee6504d3783f9ba2dd31054e7790ac25d61e9a24f2cba",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/site.webmanifest": {
+      "outputId": "favicon/-/-/-",
+      "hash": "91a78d4fe16316df93ec91b33a15c7ed84aab2b0de8a9959da40f108dfc2154e",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/web-app-manifest-192x192.png": {
+      "outputId": "favicon/-/-/-",
+      "hash": "2cf7556b27c27cbcac4c67582a4075a22a00468ca8228b1b7b2deb68552ccb37",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/brand/favicon/web-app-manifest-512x512.png": {
+      "outputId": "favicon/-/-/-",
+      "hash": "6695fa0e78f5e9308acc9b47192f5bd6c14d5ca288d2205e3285f52022e9b0bd",
+      "filesFingerprint": "774d9d02d62a0e3a722c719bc7ddf25610bff64962beb6d5fe13965ffce34bfa"
+    },
+    "apps/web/public/apple-touch-icon-180x180.png": {
+      "outputId": "apple-touch-icon/-/-/ko",
+      "hash": "762313fcdefad5945dc451e2a4d482399fb6e7028a1c7cb4791abf30f5de5211",
+      "filesFingerprint": "33ec35dae19a84fc2eda1d3d9dcb2c3e5ffd4b19c085506a840f95e154110ff2"
+    },
+    "apps/web/public/maskable-icon-512x512.png": {
+      "outputId": "maskable-512/-/-/ko",
+      "hash": "80a897c1a1aa7d78070f5cda235c77de95657385ab22a8826d6fe3b9882afd3b",
+      "filesFingerprint": "d36d8a04d728fa887e02d6c925dcc8331e80f9be138d6fb3b23030a2fa1fa128"
+    },
+    "apps/web/public/pwa-192x192.png": {
+      "outputId": "pwa-192/-/-/ko",
+      "hash": "f99915ff10652fd0e8e09719bcc362eff7aa31fc2c3ca7dd65765fce5d4f2b90",
+      "filesFingerprint": "36ce6885880f5d1cb3624a5b3dc41acc68a49a5df8b7f314b9dab555c2d50ad4"
+    },
+    "apps/web/public/pwa-512x512.png": {
+      "outputId": "pwa-512/-/-/ko",
+      "hash": "da6aa2045c87c972a19a2daee677f2ad827221a262acd208c187839ad5a8c8a7",
+      "filesFingerprint": "c1048df5c817b1ad8d17205de4e6b38036d2c476d61df13b8c3ff5575a19e0c3"
+    }
+  }
+}

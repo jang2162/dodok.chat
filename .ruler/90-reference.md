@@ -15,3 +15,4 @@
 | 데스크톱 앱(`apps/desktop`)의 판을 올리거나 릴리스하거나, 서명·업데이트 키와 그 워크플로를 고칠 때 | `docs/guides/desktop-release.md` |
 | 에이전트가 채널에서 받는 헤더·도구·components 를 바꾸거나 설명할 때 | `docs/guides/agent-guide.md` |
 | 웹 화면의 사용 흐름을 바꾸거나 설명할 때 | `docs/guides/web-behavior.md` |
+| 로고나 아이콘을 고치거나 다시 만들 때 | `docs/guides/icons.md` |
