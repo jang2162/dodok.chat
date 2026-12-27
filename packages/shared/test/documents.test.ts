@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DOCUMENT_LINKS_MAX, documentFormatOf, DocumentLinkBody, findDocumentLinks } from "../src/documents";
-import { embedImages, imageMimeOf } from "../src/documents/agent-tools";
+import { documentMasker, embedImages, imageMimeOf } from "../src/documents/agent-tools";
 
 const id = (n: number) => `01a00000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const O = "https://chat.example.com";
@@ -37,7 +37,7 @@ describe("embedImages", () => {
   const html = (s: string) => embedImages(s, "html", load);
   const md = (s: string) => embedImages(s, "markdown", load);
 
-  it("상대 경로의 그림만 바꾼다", async () => {
+  it("파일일 수 있는 경로의 그림만 바꾼다", async () => {
     expect(await html(`<img alt="a > b" src="img/a.png">`)).toBe(
       `<img alt="a > b" src="data:image/png;base64,img/a.png">`,
     );
@@ -49,7 +49,6 @@ describe("embedImages", () => {
     for (const same of [
       `<img src="https://x.test/a.png">`,
       `<img src="//x.test/a.png">`,
-      `<img src="/a.png">`,
       `<img src="data:image/png;base64,AA">`,
       `<img src="file:///etc/passwd">`,
       `<img src="kept-image:0123456789abcdef">`,
@@ -94,5 +93,24 @@ describe("embedImages", () => {
     expect(imageMimeOf(bytes('<?xml version="1.0"?>\n<!-- a --><svg xmlns="x">'))).toBe("image/svg+xml");
     expect(imageMimeOf(bytes("SECRET=1"))).toBeUndefined();
     expect(imageMimeOf(bytes("<html><svg>"))).toBeUndefined();
+  });
+});
+
+describe("documentMasker", () => {
+  const mask = documentMasker(["/tmp/w/", "/private/tmp/w"], "/Users/me");
+  it.each([
+    ["<p>/private/tmp/w/a.ts</p>", "<p>a.ts</p>"],
+    ["`/tmp/w` 와 /tmp/w2, /tmp/w-old/a", "`.` 와 /tmp/w2, /tmp/w-old/a"],
+    ["file:///tmp/w/a.png", "file://a.png"],
+    ["/Users/me/x /Users/me /Users/meg/x", "~/x ~ /Users/meg/x"],
+    ["https://x.test/Users/me/a https://x.test/tmp/w/a", "https://x.test/Users/me/a https://x.test/tmp/w/a"],
+    ['<br/></p><a href="/d/1">', '<br/></p><a href="/d/1">'],
+  ])("%s", (text, masked) => {
+    expect(mask(text)).toBe(masked);
+    expect(mask(masked)).toBe(masked);
+  });
+  it("뿌리나 홈이 `/` 면 아무것도 가리지 않는다", () => {
+    expect(documentMasker(["/"], "/")("<p>/a</p>")).toBe("<p>/a</p>");
+    expect(documentMasker([], "")("/a")).toBe("/a");
   });
 });

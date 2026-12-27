@@ -8,7 +8,7 @@ import {
   type RunnerControlCall,
 } from "@dodok/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES, documentMasker } from "../src/document-tools";
+import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../src/document-tools";
 import { buildQueryOptions, RUNNER_DISALLOWED_TOOLS } from "../src/drivers/claude/run";
 import type { SdkMcpServer, SdkMcpTool } from "../src/drivers/claude/sdk";
 import { workdirMasker } from "../src/sink";
@@ -88,7 +88,6 @@ describe("러너의 문서 도구", () => {
         },
       },
     ]);
-    expect(documentMasker("/w", "/")("<p>/</p>")).toBe("<p>/</p>");
   });
 
   it("파일은 형식을 이름으로 알고, 그 파일 옆의 그림을 넣는다", async () => {

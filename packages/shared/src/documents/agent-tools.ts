@@ -81,12 +81,12 @@ export const AGENT_DOCUMENT_CALLS = {
 
 const entity: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", "#39": "'" };
 
-/** 작업 폴더의 파일을 가리키는 주소만 경로로 — 주소(`https:`, `data:`), 사이트의 절대 주소, 문서 안의 자리는 아니다 */
+/** 파일일 수 있는 주소만 경로로 — 주소(`https:`, `data:`, `//`)와 문서 안의 자리는 아니다. `/` 로 시작하면 파일인지 사이트의 주소인지 모른다 */
 function localPath(raw: string, inTag: boolean): string | undefined {
   const text = (
     inTag ? raw.replace(/&(amp|quot|apos|lt|gt|#39);/g, (_, n: string) => entity[n]!) : raw
   ).trim();
-  if (text === "" || /^(?:[a-z][a-z0-9+.-]*:|\/|\\|#|\?)/i.test(text)) return undefined;
+  if (text === "" || /^(?:[a-z][a-z0-9+.-]*:|\/\/|\\|#|\?)/i.test(text)) return undefined;
   const bare = text.replace(/[?#].*$/, "");
   try {
     return decodeURIComponent(bare);
@@ -183,7 +183,7 @@ function* imageSpots(source: string, markdown: boolean): Generator<Spot> {
 }
 
 /**
- * 글 속 상대 경로의 그림을 `load` 가 준 `data:` 주소로 바꾼다. 같은 그림은 한 번만 읽고, `load` 가 undefined 를 주면 그대로 둔다.
+ * 글 속 경로의 그림을 `load` 가 준 `data:` 주소로 바꾼다. 같은 그림은 한 번만 읽고, `load` 가 undefined 를 주면 그대로 둔다.
  * HTML 을 다시 쓰지 않고 그 자리의 글자만 바꾼다
  */
 export async function embedImages(
@@ -223,6 +223,30 @@ export function imageMimeOf(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const trimmed = (path: string): string => path.replace(/\/+$/, "");
+
+/**
+ * 문서의 글에서 그 컴퓨터의 경로를 가린다 — 작업 폴더(`roots` — 적은 경로와 링크를 푼 경로)는 상대 경로로, 홈은 `~` 로. 사람이 문서를
+ * 링크로 공개할 수 있다. 다른 절대 경로는 두는데, 어느 것이 경로인지 짐작하면 `</p>` 같은 닫는 태그를 부순다
+ */
+export function documentMasker(roots: readonly string[], home: string): (text: string) => string {
+  const start = "(?:(?<=\\bfile://)|(?<![\\w/.~-]))";
+  const inside = [...new Set(roots.map(trimmed))]
+    .filter((r) => r.length > 1)
+    .sort((a, b) => b.length - a.length);
+  const work =
+    inside.length === 0
+      ? undefined
+      : new RegExp(`${start}(?:${inside.map(escapeRegExp).join("|")})(?:/+|(?![\\w.-]))`, "g");
+  const own = trimmed(home);
+  const user = own.length < 3 ? undefined : new RegExp(`${start}${escapeRegExp(own)}(?![\\w.-])`, "g");
+  return (text) => {
+    const relative = work ? text.replace(work, (m) => (m.endsWith("/") ? "" : ".")) : text;
+    return user ? relative.replace(user, "~") : relative;
+  };
+}
+
 export type DocumentSourceFile = { ok: true; bytes: Uint8Array } | { ok: false; reason: string };
 
 /** 글자와 바이트를 오가는 일 — 이 패키지는 Node 의 것을 쓰지 못한다 */
@@ -246,8 +270,8 @@ export async function prepareDocument(
     codec: DocumentCodec;
     /** 첨부 HTTP 로 올리고 그 id 를 돌려준다. 못 올리면 던진다 */
     upload: (bytes: Uint8Array, name: string) => Promise<string>;
-    /** 글에서 이 컴퓨터의 경로를 가린다 */
-    mask?: (text: string) => string;
+    /** 이름, 메모, 글에서 이 컴퓨터의 경로를 가린다(documentMasker) */
+    mask: (text: string) => string;
   },
 ): Promise<{ call: PublishDocumentCall } | { error: string }> {
   const { codec } = deps;
@@ -270,12 +294,16 @@ export async function prepareDocument(
     source = text;
     folder = path.replace(/[^/\\]*$/, "");
   }
-  source = deps.mask?.(source) ?? source;
+  rest.title = deps.mask(rest.title);
+  if (rest.note !== undefined) rest.note = deps.mask(rest.note);
   const failed: string[] = [];
   let total = codec.encode(source).length;
   const embedded = await embedImages(source, format, async (image) => {
     if (total > DOCUMENT_LIMITS.sourceMaxBytes) return undefined;
-    const file = await deps.read(folder + image);
+    // 가리기 전의 글이라 절대 경로가 그대로 온다. 작업 폴더 안이면 그 뿌리에서 읽고, 아니면 사이트의 주소로 보고 둔다
+    const own = image.startsWith("/") ? deps.mask(image) : undefined;
+    if (own !== undefined && /^[/~]/.test(own)) return undefined;
+    const file = await deps.read(own ?? folder + image);
     if (!file.ok) return void failed.push(file.reason);
     const mime = imageMimeOf(file.bytes);
     if (mime === undefined) return void failed.push(`- ${image}: 이미지 파일이 아닙니다`);
@@ -285,10 +313,11 @@ export async function prepareDocument(
   });
   if (failed.length > 0)
     return { error: `문서를 만들지 않았습니다. 넣지 못한 이미지가 있습니다.\n${failed.join("\n")}` };
-  const bytes = codec.encode(embedded);
+  const masked = deps.mask(embedded);
+  const bytes = codec.encode(masked);
   if (total > DOCUMENT_LIMITS.sourceMaxBytes || bytes.length > DOCUMENT_LIMITS.sourceMaxBytes)
     return { error: TOO_BIG };
-  if (bytes.length <= DOCUMENT_INLINE_MAX_BYTES) return { call: { ...rest, format, content: embedded } };
+  if (bytes.length <= DOCUMENT_INLINE_MAX_BYTES) return { call: { ...rest, format, content: masked } };
   const attachmentId = await deps.upload(bytes, format === "html" ? "document.html" : "document.md");
   return { call: { ...rest, format, attachmentId } };
 }

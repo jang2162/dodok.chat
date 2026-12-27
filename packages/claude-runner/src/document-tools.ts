@@ -8,6 +8,7 @@ import {
   type ControlUnknownResult,
   type ControlResult,
   controlResultText,
+  documentMasker,
   type DocumentCodec,
   type DocumentSourceFile,
   prepareDocument,
@@ -23,7 +24,7 @@ import {
   postFileRejection,
   readCheckedFile,
 } from "./files";
-import { type PathMasker, createPathMasker, workdirRoots } from "./mask";
+import { type PathMasker, workdirRoots } from "./mask";
 import { FOLLOWUP_UNBOUND_MESSAGE } from "./drivers/claude/session-process";
 import { POST_STOPPED_MESSAGE } from "./post-tool";
 
@@ -79,25 +80,13 @@ export function readWorkdirFile(
   }
 }
 
-/**
- * 문서의 글에서 이 컴퓨터의 경로를 가린다 — 작업 디렉터리는 상대 경로로, 홈은 `~` 로. 답 글의 가림(sink.mask)을 그대로 쓰지 않는 것은
- * `</p>` 같은 닫는 태그를 경로로 읽어 HTML 을 부수기 때문이다
- */
-export function documentMasker(workdir: string, home = homedir()): (text: string) => string {
-  const inside = createPathMasker(workdirRoots(workdir), { showOutside: true });
-  const root = home.replace(/\/+$/, "");
-  if (root.length < 3) return inside;
-  const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return (text) => inside(text).replace(new RegExp(`(?<![\\w/.-])${escaped}(?![\\w.-])`, "g"), "~");
-}
-
 export function createDocumentTools(deps: {
   workdir: string;
   binding: () => Promise<DocumentRunBinding | undefined>;
   newId?: () => string;
   fs?: FilesFs;
 }): SdkMcpTool[] {
-  const maskText = documentMasker(deps.workdir);
+  const maskText = documentMasker(workdirRoots(deps.workdir), homedir());
   const send = async (b: DocumentRunBinding, tool: AgentDocumentToolName, args: Record<string, unknown>) => {
     const { text, isError } = controlResultText(
       await b.control({ callId: (deps.newId ?? randomUUID)(), runId: b.runId, tool, args }),

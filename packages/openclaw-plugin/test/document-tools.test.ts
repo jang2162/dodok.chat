@@ -107,6 +107,25 @@ describe("플러그인의 문서 도구", () => {
     expect(sent[1]?.args).toEqual({ title: "t", format: "markdown", attachmentId: "att-1" });
   });
 
+  it("이름, 메모, 글과 파일에서 호스트의 경로를 가리고 태그는 부수지 않는다", async () => {
+    writeFileSync(join(work, "r.html"), `<h1>a</h1><p>${work}/src/a.ts</p>`);
+    await publish({ title: `${homedir()}/b 정리`, note: `${work}/n 을 봄`, path: "r.html" });
+    await publish({ content: `<p>${work}</p><code>${homedir()}/.ssh/x</code><br/><a href="/d/1">a</a>` });
+    expect(sent.map((c) => c.args)).toEqual([
+      { title: "~/b 정리", note: "n 을 봄", format: "html", content: "<h1>a</h1><p>src/a.ts</p>" },
+      { title: "t", format: "html", content: `<p>.</p><code>~/.ssh/x</code><br/><a href="/d/1">a</a>` },
+    ]);
+  });
+
+  it("하위 폴더의 글이 절대 경로로 가리킨 이미지도 넣고, 작업 폴더 밖의 절대 주소는 둔다", async () => {
+    mkdirSync(join(work, "sub"));
+    writeFileSync(join(work, "sub", "b.png"), PNG);
+    writeFileSync(join(work, "sub", "r.md"), `![a](${work}/sub/b.png) ![b](b.png) ![c](/logo.png)`);
+    await publish({ path: "sub/r.md" });
+    const data = `data:image/png;base64,${PNG.toString("base64")}`;
+    expect(sent[0]?.args).toMatchObject({ content: `![a](${data}) ![b](${data}) ![c](/logo.png)` });
+  });
+
   it("작업 폴더 밖의 파일과 주소는 싣지 않는다", async () => {
     writeFileSync(join(base, "secret.html"), "SECRET");
     writeFileSync(join(base, "secret.png"), PNG);

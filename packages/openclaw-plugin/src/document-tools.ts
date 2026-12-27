@@ -3,6 +3,8 @@
  * `openclaw` 를 import 하지 않는다 — 파일을 여는 일은 index.ts 가 SDK 의 로더(message 도구와 같은 것)로 준다
  */
 import { isUtf8 } from "node:buffer";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import {
   AGENT_DOCUMENT_TOOLS,
   type AgentDocumentToolName,
@@ -11,6 +13,7 @@ import {
   type ControlResult,
   type ControlUnknownResult,
   type DocumentCodec,
+  documentMasker,
   type DocumentSourceFile,
   parseDodokSessionKey,
   prepareDocument,
@@ -29,6 +32,15 @@ const CODEC: DocumentCodec = {
   decode: (bytes) => (isUtf8(bytes) ? new TextDecoder().decode(bytes) : undefined),
   base64: (bytes) => Buffer.from(bytes).toString("base64"),
 };
+
+/** 적은 경로와 링크를 푼 경로 — macOS 의 `/tmp` 처럼 둘이 다를 수 있다 */
+function rootsOf(dir: string): string[] {
+  try {
+    return [dir, realpathSync(dir)];
+  } catch {
+    return [dir];
+  }
+}
 
 type Outcome = ControlResult | ControlUnknownResult;
 const refuse = (message: string): Outcome => ({ ok: false, error: { code: "VALIDATION", message } });
@@ -73,6 +85,7 @@ export async function callDocumentTool(o: {
   try {
     prepared = await prepareDocument(input.data, {
       codec: CODEC,
+      mask: documentMasker(o.workspaceDir ? rootsOf(o.workspaceDir) : [], homedir()),
       read: (path) => read(o.load, o.workspaceDir, path),
       upload: async (bytes, name) => (await bridge.uploadFile({ conversationId, bytes, name })).id,
     });
