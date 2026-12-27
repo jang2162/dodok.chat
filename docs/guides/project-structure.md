@@ -40,6 +40,7 @@ dodok.chat/
 │                            # desktop-release.yml(desktop-v* 태그 — 데스크톱 앱 서명·공증·릴리스, docs/guides/desktop-release.md)
 ├─ scripts/
 │  ├─ orca-worker.sh          # Orca 워커 수명주기 (spawn/attach/wait/status/reap/stop/keep/sync-config)
+│  ├─ preflight.sh            # 배포 전 검사 — 옛 서버를 켜 둔 채 백업·빌드·설정·옛 자료·디스크를 본다. Komodo 의 Pre Deploy 가 부른다(시험 `scripts/test/preflight.test.sh`)
 │  ├─ check-deploy.sh         # 배포 검사(curl) — `app <origin> [컨테이너]`(정적·폴백·캐시·보안 헤더·백엔드 경로·로그 토큰 가림) ·
 │  │                          # `proxy`(임시 네트워크·Caddy·덮어쓰기로 프록시 꼴 — Secure 쿠키·WebSocket·20 MiB 첨부·XFF 위조, 만든 것은 이름으로 지운다)
 │  ├─ npm-release-check.sh    # npm 게시 워크플로가 올리기 전에 부르는 검사 — `unpublished`(그 판이 npm 에 이미 있나)·`tarball`(이름·판·workspace:)

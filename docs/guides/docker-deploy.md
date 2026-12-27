@@ -956,18 +956,19 @@ docker compose ps                               # app (healthy)
 
 옮기기는 원본을 읽기만 한다. 넣은 뒤 다시 읽어 줄 수와 내용을 원본과 견주고, 하나라도 다르면 모두 되돌린다.
 
-**1. 옛 서버를 켜 둔 채 미리 본다.** 아무것도 저장하지 않는다.
+**1. 옛 서버를 켜 둔 채 미리 본다.** 옛 서버의 마지막 백업을 남기고, 새 이미지를 빌드하고, 그 이미지로 설정과 옛 자료와 디스크를 본다. 떠 있는 서버와 자료는 바꾸지 않는다.
 
 ```bash
 git pull --ff-only
 # .env 에 두 값을 더한다. 있던 값은 바꾸지 않는다(AUTH_SECRET 이 바뀌면 모두 로그아웃된다)
 printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
 printf 'SECRET_ENCRYPTION_KEYS=k1:%s\n' "$(openssl rand -base64 32)" >> .env
-docker compose build migrate
-docker compose run --rm --no-deps migrate dodok-server sqlite check     # 「가져올 수 있습니다.」
-docker compose run --rm --no-deps migrate dodok-server config check     # 비밀은 가려서 보여 준다
-docker compose exec app node dist/backup.js                             # 0.2.x 의 마지막 백업
+sh scripts/preflight.sh     # 끝줄이 「검사를 통과했습니다. 배포해도 됩니다.」
 ```
+
+`scripts/preflight.sh` 는 Stack 이름과 compose 파일을 떠 있는 서버의 라벨에서 찾는다. 찾지 못하거나 둘 이상이면 멈추니, `docker compose` 에 주던 인자를 그대로 적는다: `sh scripts/preflight.sh -p <이름> -f compose.yaml -f <덮어쓰기 파일>`. 덮어쓰기 파일의 자리를 바꾸는 배포에서도 적는다(라벨에는 지난 배포의 것이 남아 있다).
+
+**덮어쓰기 파일에서 `app` 의 `/data` 를 다른 폴더로 바꿔 두었으면** `backup`·`migrate`·`grant` 에도 같은 `volumes` 를 적는다. 빠지면 옮길 자료를 찾지 못한다. 이 검사가 두 자리를 견줘 멈춘다.
 
 **이 걸음을 건너뛰지 않는다.** 여기서 문제가 나오면 옛 서버는 그대로 돌고 있다. 2 에서 나오면 서버가 멈춘 뒤다. `SECRET_ENCRYPTION_KEYS` 를 다른 곳에도 보관한다.
 
@@ -1219,6 +1220,7 @@ docker compose -p <Stack 이름> -f … --env-file .env up -d
 | Run Build | 끈다 — `pull_policy: build` 라 `up` 이 빌드한다(켜면 빌드를 한 번 더 부를 뿐이다) |
 | Auto Pull | 기본(켬) 그대로 — `postgres:17` 의 보안 갱신을 받는다. 큰 판(17)은 바뀌지 않는다 |
 | Ignore Services | `backup`, `migrate`, `grant` — 할 일을 마치고 끝나는 컨테이너라, 빼지 않으면 Stack 이 비정상으로 보일 수 있다 |
+| Pre Deploy | Command 에 `[ ! -f scripts/preflight.sh ] \|\| sh scripts/preflight.sh`, Path 는 비운다. 옛 서버를 내리기 전에 검사하고, 실패하면 배포를 멈춰 옛 서버를 남긴다. 앞부분은 이 파일이 없는 0.2.x 로 되돌릴 때 막지 않으려는 것이다. 올린 뒤에도 둔다 |
 | Destroy Before Deploy | 끈다 — 켜면 배포마다 `down` 뒤 `up` 이라 끊김이 길어진다 |
 | Reclone | 끈다(기본) — 켜면 배포마다 clone 디렉터리를 지우고 다시 받아 서버 덮어쓰기 파일이 매번 사라진다 |
 | Webhook | **끈다**(Komodo 기본은 켬) — 까닭은 아래 |
@@ -1279,7 +1281,7 @@ docker compose -p dodok logs app
   0 4 * * * cd <clone 디렉터리> && docker compose -p dodok -f compose.yaml -f compose.override.yaml --env-file .env run --rm -T backup now --keep 14 >> "$HOME/dodok-backup.log" 2>&1
   ```
   `.env` 는 Komodo 가 마지막 배포 때 쓴 파일이다. ⚠ `kc config` 는 그 값을 찍는다(본문 「시크릿 규칙」).
-- **0.3.0 으로 올릴 때** 「0.3.0 으로 올리기」 1 의 `sqlite check` 는 clone 디렉터리가 0.3.0 이어야 돈다. Komodo 에서 Environment 에 두 비밀을 더하고 저장한 뒤, 서버에서 `git pull --ff-only` 와 `kc build migrate`, `kc run --rm --no-deps migrate dodok-server sqlite check` 를 한다. 두 비밀이 아직 `.env` 에 없으면 이 명령에만 `POSTGRES_PASSWORD=x SECRET_ENCRYPTION_KEYS=x` 를 앞에 붙인다(검사는 이 값을 쓰지 않는다). 그다음 Stack 을 Stop 하고 Deploy 한다.
+- **0.3.0 으로 올릴 때** 「0.3.0 으로 올리기」 1 은 위 표의 Pre Deploy 가 한다. Environment 에 두 비밀을 더하고 Deploy 하면 된다. Komodo 는 저장소를 받고 `.env` 를 쓴 뒤, `up` 앞에서 이 명령을 돌린다(v2.4.0 의 `compose.rs`).
 - 「되돌리기」의 `git checkout <커밋>` 은 Komodo 의 clone 을 옮긴다 — 다음 Deploy 의 갱신이 Branch 로 되돌린다(Periphery 의 갱신은 `git checkout -f`·`git pull`). 되돌린 채 두려면 Komodo 의 Stack 설정에서 Commit 을 그 커밋으로 고정하고 Deploy 한다.
 
 확인 못 한 것: Komodo 화면의 버튼 이름·위치는 판마다 다를 수 있어 필드 이름(`file_paths`·`run_directory`·`env_file_path`·`webhook_enabled`·`run_build`·`auto_pull`·`destroy_before_deploy`·`reclone`·`commit`)으로 적었다. 실제 Komodo 서버에 이 Stack 을 만들어 배포해 본 사람이 결과를 본문 「사람이 한 번 따라 한 결과」 표에 적는다.
