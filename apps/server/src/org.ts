@@ -152,6 +152,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
   const { ops } = services;
   undo.push({ step: "orchestrator", run: () => services.orchestrator.stop() });
   undo.push({ step: "delegations", run: async () => services.delegations.stop() });
+  undo.push({ step: "subsessions", run: async () => services.subsessions.stop() });
   undo.push({ step: "background", run: async () => services.background.close() });
   // 운영 사건 보존: 30일 지난 줄을 지금 한 번, 그 뒤 하루 한 번 지운다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
   const sweepFailed = (err: unknown) => logger.error({ err }, "sweep failed");
@@ -572,6 +573,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       // io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다
       await step("presence", closePresence);
       await step("ops", closeOps);
+      await step("subsessions", () => services.subsessions.stop());
       await step("delegations", () => services.delegations.stop()); // 마감 타이머 — 다음 부팅이 다시 건다
       await step("orchestrator", () => services.orchestrator.stop());
       await step("background", () => services.background.close());

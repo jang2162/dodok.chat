@@ -101,6 +101,8 @@ export function createDelegationService(deps: {
   enqueue: GatherEnqueue;
   /** 오케스트레이터의 abort — 위임자 런을 중지하면 아직 큐에 있는 깨우기 런을 멈춘다(스펙 「사람이 중지할 때」) */
   abortRun: (runId: string) => Promise<void>;
+  /** 정리 런이 서지 못했거나 곧바로 끝났다 — 그 대화에는 이것을 알리는 run.state 가 없다 */
+  onIdle?: (conversationId: string) => Promise<void>;
   logger: OrchestratorLogger;
   now?: () => Date;
   setTimer?: typeof setTimeout;
@@ -328,6 +330,7 @@ export function createDelegationService(deps: {
         // 닫힌 위임이 위 위임을 풀 수 있다
         await evaluateConversation(d.conversationId);
       }
+      await deps.onIdle?.(d.conversationId);
     } catch (err) {
       logger.error({ err, delegationId: d.id }, "delegation wake record failed");
     }
@@ -362,10 +365,12 @@ export function createDelegationService(deps: {
     const { policy, archived } = await policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
       await close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
+      await deps.onIdle?.(d.conversationId);
       return;
     }
     if (await loopsOnBlocked(d)) {
       await close(d.id, { status: "wake_blocked" });
+      await deps.onIdle?.(d.conversationId);
       return;
     }
     const text = buildResultText({

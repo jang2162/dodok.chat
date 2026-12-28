@@ -43,8 +43,9 @@ import {
   insertSubsession,
   reserveClose,
 } from "../src/modules/subsessions/store";
+import { watchBackgroundWork } from "../src/modules/subsessions/working";
 import { ServerBus } from "../src/realtime/bus";
-import { createServices, type Services } from "../src/wiring";
+import { createServices, type Services, type ServicesDeps } from "../src/wiring";
 import { newTestDb, quiet } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { seedConversation, seedWorkspace } from "./helpers/seed";
@@ -54,7 +55,7 @@ afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
 });
 
-async function boot() {
+async function boot(opts: Pick<ServicesDeps, "subsessionTimings"> = {}) {
   const db = await newTestDb();
   const bus = new ServerBus();
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
@@ -83,8 +84,10 @@ async function boot() {
     logger: logger as unknown as Logger,
     registry: createAdapterRegistry([adapter]),
     workspaceId,
+    ...opts,
   });
   stops.push(async () => {
+    services.subsessions.stop();
     services.delegations.stop();
     await services.orchestrator.stop();
   });
@@ -1183,5 +1186,118 @@ describe("openByPerson", () => {
         }),
       ),
     ).toBe("FORBIDDEN");
+  });
+});
+
+describe("work in progress reaches up from nested subsessions", () => {
+  /** 본 세션 dev → fin 서브세션(sub) → ops 서브세션(grand). fin 은 맡기고 자기 런을 끝냈다 */
+  const nestedOpen = async () => {
+    const t = await boot();
+    const ra = await t.delegatorRun();
+    const sub = (
+      await t.services.subsessions.openByAgent({ run: ra, targets: [{ handle: "fin", brief: "봐 줘" }] })
+    ).subsessions[0]?.conversationId as string;
+    const rb = await t.latest(t.fin, sub);
+    const nested = await t.services.subsessions.openByAgent({
+      run: rb,
+      targets: [{ handle: "ops", brief: "더 봐 줘" }],
+    });
+    await t.reply(rb, "맡겼어요");
+    return { t, sub, nested, grand: nested.subsessions[0]?.conversationId as string };
+  };
+  const notified = (t: Awaited<ReturnType<typeof boot>>) => t.attention.map((a) => a.conversationId);
+
+  it("a parent whose child still works is in progress, and both need attention once the child stops", async () => {
+    const { t, sub, grand } = await nestedOpen();
+    expect((await t.conv(sub)).subsession?.state).toBe("open");
+    expect(notified(t)).toEqual([]);
+
+    await t.reply(await t.latest(t.ops, grand), "이대로 할까요?");
+    expect((await t.conv(grand)).subsession?.state).toBe("needs_attention");
+    expect((await t.conv(sub)).subsession?.state).toBe("needs_attention");
+    expect(notified(t)).toEqual([grand, sub]);
+  });
+
+  it("answering in the child clears the parent too, and stopping again notifies both again", async () => {
+    const { t, sub, grand } = await nestedOpen();
+    await t.reply(await t.latest(t.ops, grand), "이대로 할까요?");
+    await t.human(grand, "@ops 네");
+    expect((await t.conv(sub)).subsession?.state).toBe("open");
+    await t.reply(await t.latest(t.ops, grand), "하나만 더요");
+    expect(notified(t)).toEqual([grand, sub, grand, sub]);
+  });
+
+  it("a gather run stopped by the daily limit notifies and refreshes the waiting subsession", async () => {
+    const { t, sub, nested, grand } = await nestedOpen();
+    const updated: string[] = [];
+    t.bus.on("conversation.updated", ({ conversation }) => {
+      if (conversation.subsession?.state === "needs_attention") updated.push(conversation.id);
+    });
+    const count = (await t.db.select({ id: runsTable.id }).from(runsTable)).length;
+    await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: count });
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: grand, result: "됨" });
+    await t.settle();
+    expect((await getDelegation(t.db, nested.anchorMessageId))?.status).toBe("wake_blocked");
+    expect(notified(t)).toEqual([sub]);
+    expect(updated).toEqual([sub]);
+  });
+
+  it("a delegator turned off while waiting leaves its subsession needing attention", async () => {
+    const { t, sub, nested, grand } = await nestedOpen();
+    await t.db.update(agents).set({ enabled: false }).where(eq(agents.id, t.fin.id));
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: grand, result: "됨" });
+    await t.settle();
+    expect((await getDelegation(t.db, nested.anchorMessageId))?.status).toBe("no_delegator");
+    expect(notified(t)).toEqual([sub]);
+  });
+
+  it("the gather run that starts keeps the parent quiet", async () => {
+    const { t, sub, grand } = await nestedOpen();
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: grand, result: "됨" });
+    await t.settle();
+    expect((await t.latest(t.fin, sub)).triggerKind).toBe("gather");
+    expect(notified(t)).toEqual([]);
+  });
+
+  /** 러너 작업이 있는 서브세션 — 작업 목록은 시험이 바꾼다 */
+  const withTasks = async () => {
+    const t = await boot({ subsessionTimings: { settleMs: 5, restartRecheckMs: 5 } });
+    const ra = await t.delegatorRun();
+    const sub = (
+      await t.services.subsessions.openByAgent({ run: ra, targets: [{ handle: "fin", brief: "봐 줘" }] })
+    ).subsessions[0]?.conversationId as string;
+    const tasks = new Set([sub]);
+    watchBackgroundWork(t.db, (id) => tasks.has(id));
+    await t.reply(await t.latest(t.fin, sub), "뒤에서 돌리는 중이에요");
+    return { t, sub, tasks };
+  };
+
+  it("background tasks of a connected runner are work, and losing them without a follow-up notifies", async () => {
+    const { t, sub, tasks } = await withTasks();
+    expect((await t.conv(sub)).subsession?.state).toBe("open");
+    expect(notified(t)).toEqual([]);
+    tasks.clear();
+    await t.services.subsessions.onBackgroundTasks(sub, false);
+    expect(notified(t)).toEqual([]);
+    await vi.waitFor(() => expect(notified(t)).toEqual([sub]));
+  });
+
+  it("tasks that come back before the settle time cancel the check", async () => {
+    const { t, sub, tasks } = await withTasks();
+    tasks.clear();
+    await t.services.subsessions.onBackgroundTasks(sub, false);
+    tasks.add(sub);
+    await t.services.subsessions.onBackgroundTasks(sub, true);
+    await new Promise((r) => setTimeout(r, 30));
+    await t.settle();
+    expect(notified(t)).toEqual([]);
+  });
+
+  it("after a restart the lost task list is checked again once runners had time to report", async () => {
+    const { t, sub, tasks } = await withTasks();
+    tasks.clear();
+    await t.services.subsessions.recoverOnBoot();
+    expect(notified(t)).toEqual([]);
+    await vi.waitFor(() => expect(notified(t)).toEqual([sub]));
   });
 });

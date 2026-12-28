@@ -957,7 +957,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **REST 상한에 걸리면 owner·admin 화면이 `/ops/status` 를 덩달아 다시 받아 그것도 429 가 된다** — 429 가 운영 사건(`ops.ratelimit`)이 되고, wire `ops.event` 가 상태 조회를 다시 받게 한다. 429 가 나는 동안만이고 그 밖에는 나지 않는다.
 - **서브세션 목록을 받는 중에 서브세션을 여럿 열면 요청이 몰린다** — 이벤트마다 받던 것을 버리고 새로 받는다(`apps/web/src/api/queries.ts` `refetchLatest`). 목록 응답을 1.5초 늦추고 10개를 열면 31번이고, 늦추지 않으면 1번이다. 고칠 길: 이벤트마다가 아니라 묶어서 한 번 받는다.
 - **첫 목록을 받는 사이의 변화 둘이 묻힌다** — 첫 `GET /agents` 사이에 온 `agents.changed`, 첫 자식 목록을 받는 사이의 서브세션 지우기(부모의 수만 바뀐다)다. 값이 없는 첫 받기에는 무효화가 듣지 않는다. 고칠 길: 두 자리(`realtime/handlers.ts` `agents.changed`, `features/conversations/cache.ts` `applyConversation` 의 자식 수 비교)도 `refetchLatest` 로 받는다.
-- **서버가 알리지 않는 드문 변화 둘이 화면에 남는다**(코드로만 봤다) — ① 멤버 비활성화에서 로그인 세션 지우기가 실패하면 500 이 나가며 `people.changed` 를 내지 않는다(`apps/server/src/modules/members/manage.routes.ts`) ② 서브세션이 연 위임의 정리 런이 관문에 막히면 「확인 필요」 이벤트가 없어 「진행 중」으로 남는다(`apps/server/src/modules/subsessions/service.ts` `checkAttention` 은 런 종료와 브리프 막힘에서만 불린다). 고칠 길: ① 실패해도 `people.changed` 를 낸다 ② 정리 런이 막힐 때도 `checkAttention` 을 부른다.
+- **서버가 알리지 않는 드문 변화가 화면에 남는다**(코드로만 봤다) — 멤버 비활성화에서 로그인 세션 지우기가 실패하면 500 이 나가며 `people.changed` 를 내지 않는다(`apps/server/src/modules/members/manage.routes.ts`). 고칠 길: 실패해도 `people.changed` 를 낸다.
 
 **첨부 파일 보기(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`.
 

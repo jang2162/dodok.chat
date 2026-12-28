@@ -48,6 +48,7 @@ import {
   pendingCloses,
   reserveClose,
   subsessionStateOf,
+  unnotifiedSubsessions,
 } from "./store";
 
 // 서브세션 서비스(서브세션 스펙 「열기」·「닫기와 결과」·「확인 필요와 알림」) — 열기(에이전트·사람), 닫기 예약과 확정, 사람의 닫기
@@ -98,11 +99,23 @@ export type SubsessionService = {
   }): Promise<Conversation>;
   /** 닫기(setConversationClosed)가 되돌려 부르는 면 — REST PATCH 도 이것을 넘긴다 */
   closeHooks: SubsessionCloseHooks;
+  /** 그 대화의 일이 런 없이 끝났을 수 있다(막힌 정리 런 등) — 서브세션이고 진행 중인 일이 없으면 「확인 필요」 */
+  recheck(conversationId: string): Promise<void>;
+  /** 러너의 백그라운드 작업 목록이 바뀌었다. 비었으면 추가 응답이 설 틈(BACKGROUND_SETTLE_MS)을 두고 잰다 */
+  onBackgroundTasks(conversationId: string, working: boolean): Promise<void>;
+  stop(): void;
   /** run.state 구독자 — 예약한 런이 끝나면 닫고, 서브세션에 도는 런이 없어지면 「확인 필요」 */
   onRunState(run: RunState): Promise<void>;
   /** 부팅 — 예약한 런이 이미 끝난 서브세션을 닫는다. 위임 복구(delegations.recoverOnBoot)보다 먼저(닫힘이 위임을 풀 수 있다) */
   recoverOnBoot(): Promise<void>;
 };
+
+/** 러너는 작업이 끝나면 목록부터 비우고 추가 응답의 런을 조금 뒤에 연다 */
+export const BACKGROUND_SETTLE_MS = 10_000;
+/** 서버를 다시 띄우면 작업 목록이 비어 있다 — 러너가 붙어 다시 알릴 때까지(BACKGROUND_RESYNC_MS) 기다렸다가 잰다 */
+export const RESTART_RECHECK_MS = 60_000;
+/** 다시 띄운 뒤 재는 범위 — 오래 손대지 않은 서브세션의 알림이 이제 와서 가지 않게 */
+const RESTART_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createSubsessionService(deps: {
   db: Db;
@@ -116,9 +129,22 @@ export function createSubsessionService(deps: {
   runs: { abortConversation(conversationId: string): Promise<void> };
   logger: OrchestratorLogger;
   now?: () => Date;
+  /** 시험이 줄인다 */
+  settleMs?: number;
+  restartRecheckMs?: number;
 }): SubsessionService {
   const { db, bus, logger } = deps;
   const now = deps.now ?? (() => new Date());
+  const settling = new Map<string, ReturnType<typeof setTimeout>>();
+  let restartTimer: ReturnType<typeof setTimeout> | undefined;
+  const checkLater = (work: () => Promise<unknown>, ms: number) => {
+    const timer = setTimeout(
+      () => db.later(work, (err) => logger.error({ err }, "subsession delayed check failed")),
+      ms,
+    );
+    timer.unref?.();
+    return timer;
+  };
 
   const emitConversation = async (id: string) => {
     const c = await getConversation(db, id);
@@ -358,18 +384,14 @@ export function createSubsessionService(deps: {
     return { anchorMessageId: anchor.id, subsessions: opened, blocked };
   }
 
-  /** 열린 서브세션에 대기·실행 중 런이 없고, 깨우기를 넣는 중인 위임도 없으면 「확인 필요」 — 들어설 때 한 번 알린다 */
+  /**
+   * 열린 서브세션에 진행 중인 일이 없으면(working.ts) 「확인 필요」 — 들어설 때 한 번 알린다. 자식이 멈추면 그것을 기다리던 부모도 멈춘
+   * 것이라 이어서 잰다
+   */
   async function checkAttention(conversationId: string) {
     const c = await getConversation(db, conversationId);
     if (c?.subsession === undefined || c.closedAt !== undefined) return;
     if ((await subsessionStateOf(db, c)) !== "needs_attention") return;
-    // 정리 런을 관문에 넣는 중(비동기)이면 곧 런이 선다 — 그 사이를 「확인 필요」로 읽지 않는다
-    if (
-      (await listOpenDelegations(db, { conversationId })).some(
-        (d) => d.status === "summarizing" && !d.wakeRunId,
-      )
-    )
-      return;
     const marked = await one(
       db
         .update(conversations)
@@ -382,6 +404,7 @@ export function createSubsessionService(deps: {
     await bus.emit("subsession.attention", { conversation, userIds: await attentionTargets(c) });
     await bus.emit("conversation.updated", { conversation });
     await emitMessage(c.subsession.originMessageId);
+    await checkAttention(c.subsession.parentConversationId);
   }
 
   /** 「확인 필요」 알림을 받을 사람 — 맡긴 위임자 런을 시킨 사람·사람이 연 서브세션이면 연 사람, 그리고 그 서브세션에 글을 쓴 사람 */
@@ -401,7 +424,7 @@ export function createSubsessionService(deps: {
     return [...ids];
   }
 
-  /** 새 런이 섰다 — 「확인 필요」를 벗어난다(다음에 다시 들어서면 다시 알린다) */
+  /** 일이 다시 시작됐다 — 그 서브세션과 위의 서브세션이 「확인 필요」를 벗어난다(다음에 다시 들어서면 다시 알린다) */
   async function clearAttention(conversationId: string) {
     const cleared = await one(
       db
@@ -410,11 +433,12 @@ export function createSubsessionService(deps: {
         .where(and(eq(conversations.id, conversationId), isNotNull(conversations.attentionNotifiedAt)))
         .returning({ id: conversations.id }),
     );
+    const sub = (await getConversation(db, conversationId))?.subsession;
     if (cleared) {
       await emitConversation(conversationId);
-      const origin = (await getConversation(db, conversationId))?.subsession?.originMessageId;
-      if (origin) await emitMessage(origin);
+      if (sub) await emitMessage(sub.originMessageId);
     }
+    if (sub) await clearAttention(sub.parentConversationId);
   }
 
   /** 닫힌 뒤 — 위임이 모으는 중이면 그 구성원이 끝난 것이고, 아니면(사람이 연 것·이미 정리로 넘어간 위임) 앵커 자리에 결과 글 */
@@ -434,6 +458,8 @@ export function createSubsessionService(deps: {
       });
     }
     await emitMessage(anchor.id);
+    // 이 자식을 기다리던 서브세션 — 이어서 깨어날 런이 없으면 멈춘 것이다
+    await checkAttention(c.subsession.parentConversationId);
   }
 
   /**
@@ -568,6 +594,33 @@ export function createSubsessionService(deps: {
 
     closeHooks,
 
+    async recheck(conversationId) {
+      try {
+        await checkAttention(conversationId);
+      } catch (err) {
+        logger.error({ err, conversationId }, "subsession recheck failed");
+      }
+    },
+
+    async onBackgroundTasks(conversationId, working) {
+      clearTimeout(settling.get(conversationId));
+      settling.delete(conversationId);
+      if (working) return clearAttention(conversationId);
+      settling.set(
+        conversationId,
+        checkLater(async () => {
+          settling.delete(conversationId);
+          await checkAttention(conversationId);
+        }, deps.settleMs ?? BACKGROUND_SETTLE_MS),
+      );
+    },
+
+    stop() {
+      for (const timer of settling.values()) clearTimeout(timer);
+      settling.clear();
+      clearTimeout(restartTimer);
+    },
+
     async onRunState(run) {
       try {
         const c = await getConversation(db, run.conversationId);
@@ -597,6 +650,10 @@ export function createSubsessionService(deps: {
     },
 
     async recoverOnBoot() {
+      restartTimer = checkLater(async () => {
+        const since = new Date(now().getTime() - RESTART_LOOKBACK_MS);
+        for (const id of await unnotifiedSubsessions(db, since)) await checkAttention(id);
+      }, deps.restartRecheckMs ?? RESTART_RECHECK_MS);
       return db.section(async () => {
         for (const { conversationId, runId } of await pendingCloses(db, deps.workspaceId)) {
           const run = await getRun(db, runId);

@@ -1,5 +1,5 @@
 import { type Conversation, SUBSESSION_MAX_DEPTH, type SubsessionState } from "@dodok/shared";
-import { and, asc, count, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { type DbOrTx, one, sole } from "../../db/client";
 import {
   conversations,
@@ -10,11 +10,11 @@ import {
   channels,
 } from "../../db/schema";
 import { rowToConversation } from "../conversations/store";
-import { TERMINAL_STATUSES } from "../runs/machine";
+import { workingConversations } from "./working";
 
 // 서브세션 저장소(서브세션 스펙 「데이터」) — 서브세션은 parent_conversation_id 가 있는 conversations 행이다. 참여 에이전트는
-// subsession_agents. 상태: 닫힘(closed_at) → closed, 닫기 예약(close_pending_run_id) → closing, 대기·실행 중 런이 있으면 open,
-// 없으면 needs_attention(저장하지 않고 런에서 잰다)
+// subsession_agents. 상태: 닫힘(closed_at) → closed, 닫기 예약(close_pending_run_id) → closing, 진행 중인 일이 있으면 open,
+// 없으면 needs_attention(저장하지 않고 그때 잰다 — working.ts)
 
 export type SubsessionAgentRole = "delegatee" | "delegator";
 
@@ -32,8 +32,6 @@ export type NewSubsession = {
   agents: { agentId: string; role: SubsessionAgentRole }[];
   createdAt: Date;
 };
-
-const LIVE_RUN = notInArray(runs.status, [...TERMINAL_STATUSES]);
 
 /** 서브세션 하나를 만든다 — 대화 행과 참여 에이전트. 권한·대상 검사는 부르는 쪽(서비스)이 본다 */
 export async function insertSubsession(tx: DbOrTx, input: NewSubsession): Promise<Conversation> {
@@ -200,7 +198,25 @@ export async function pendingCloses(
   ).flatMap((r) => (r.runId === null ? [] : [{ conversationId: r.conversationId, runId: r.runId }]));
 }
 
-/** 서브세션 하나의 지금 상태 — 행을 다시 읽고 대기·실행 중 런을 잰다 */
+/** 「확인 필요」를 알린 적 없는 열린 서브세션 — since 뒤에 글이 있던 것만 */
+export async function unnotifiedSubsessions(db: DbOrTx, since: Date): Promise<string[]> {
+  return (
+    await db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          isNotNull(conversations.parentConversationId),
+          isNull(conversations.closedAt),
+          isNull(conversations.attentionNotifiedAt),
+          gte(conversations.lastMessageAt, since),
+        ),
+      )
+      .orderBy(asc(conversations.createdAt), asc(conversations.id))
+  ).map((r) => r.id);
+}
+
+/** 서브세션 하나의 지금 상태 — 행을 다시 읽고 진행 중인 일을 잰다 */
 export async function subsessionStateOf(db: DbOrTx, c: Conversation): Promise<SubsessionState> {
   const row = await one(
     db
@@ -210,19 +226,12 @@ export async function subsessionStateOf(db: DbOrTx, c: Conversation): Promise<Su
   );
   if (!row || row.closedAt !== null) return "closed";
   if (row.pending !== null) return "closing";
-  const live = await one(
-    db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.conversationId, c.id), LIVE_RUN))
-      .limit(1),
-  );
-  return live ? "open" : "needs_attention";
+  return (await workingConversations(db, [c.id])).has(c.id) ? "open" : "needs_attention";
 }
 
 /**
  * 대화 목록의 서브세션 칸을 채운다 — 직계 서브세션 수(`subsessionCount`, 모든 대화), 서브세션이면 참여 에이전트와 「확인 필요」. 질의는
- * 대화 수와 상관없이 셋(자식 수·참여자·살아 있는 런). 상태의 closed·closing 은 rowToConversation 이 행에서 낸 값을 쓴다
+ * 대화 수와 상관없이 일정하다. 상태의 closed·closing 은 rowToConversation 이 행에서 낸 값을 쓴다
  */
 export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promise<Conversation[]> {
   if (cs.length === 0) return cs;
@@ -258,14 +267,7 @@ export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promis
     .orderBy(asc(subsessionAgents.agentId))) {
     agentsOf.set(r.conversationId, [...(agentsOf.get(r.conversationId) ?? []), r.agentId]);
   }
-  const live = new Set(
-    (
-      await db
-        .selectDistinct({ conversationId: runs.conversationId })
-        .from(runs)
-        .where(and(inArray(runs.conversationId, ids), LIVE_RUN))
-    ).map((r) => r.conversationId),
-  );
+  const live = await workingConversations(db, ids);
   const requesters = await subsessionRequesters(
     db,
     counted.filter((c) => c.subsession !== undefined && c.createdBy.type === "agent").map((c) => c.id),

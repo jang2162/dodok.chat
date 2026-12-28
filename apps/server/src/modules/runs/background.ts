@@ -92,6 +92,8 @@ export interface BackgroundService {
   stop(runId: string, taskId: string): Promise<void>;
   /** 그 대화(에이전트를 주면 그 에이전트만)의 러너 세션을 놓는다 — 작업을 모두 끄고 붙든 프로세스를 닫는다 */
   releaseConversation(conversationId: string, agentId?: string): Promise<void>;
+  /** 그 대화에 연결된 러너의 작업이 있는가 — 끊긴 러너의 것은 아직 도는지 몰라 세지 않는다 */
+  hasTasks(conversationId: string): boolean;
   /** 그 러너가 쥔 작업 수 — 러너 상세의 업데이트 확인(「백그라운드 작업 N개가 꺼집니다」) */
   taskCount(runnerTokenId: string): number;
   close(): void;
@@ -633,6 +635,10 @@ export function createBackgroundService(deps: {
           await release(key);
       }
     },
+    hasTasks: (conversationId) =>
+      [...entries.values()].some(
+        (e) => e.conversationId === conversationId && e.runnerConnected && e.tasks.length > 0,
+      ),
     taskCount(runnerTokenId) {
       let n = 0;
       for (const entry of entries.values()) if (entry.connectionId === runnerTokenId) n += entry.tasks.length;

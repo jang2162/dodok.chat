@@ -17,6 +17,7 @@ import { type BackgroundService, createBackgroundService } from "./modules/runs/
 import { createOrchestrator, type Orchestrator, type RunTimeouts } from "./modules/runs/orchestrator";
 import * as store from "./modules/runs/store";
 import { createSubsessionService, type SubsessionService } from "./modules/subsessions/service";
+import { watchBackgroundWork } from "./modules/subsessions/working";
 import type { ServerBus } from "./realtime/bus";
 import type { RunsFacade } from "./realtime/types";
 
@@ -34,6 +35,8 @@ export type ServicesDeps = {
   skillAliases?: RouterDeps["skillAliases"];
   /** 러너가 다시 붙은 뒤 백그라운드 작업 목록을 기다리는 시간 — 시험이 줄인다 */
   backgroundResyncMs?: number;
+  /** 서브세션이 백그라운드 작업 뒤에 다시 재는 시간 — 시험이 줄인다 */
+  subsessionTimings?: { settleMs?: number; restartRecheckMs?: number };
 };
 
 export type Services = {
@@ -109,17 +112,19 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     bus,
     enqueue: gate.enqueue,
     abortRun: (runId) => orchestrator.abort(runId),
+    onIdle: (conversationId) => subsessions.recheck(conversationId),
     logger,
   });
   bus.on("run.state", async ({ run }) => delegations.onRunState(run));
   // 서브세션 열기·닫기 예약·확인 필요(서브세션 스펙) — 브리프 런도 관문을 지난다. 위임 구독 뒤에 — 위임이 먼저 그 대화를 잰다
-  const subsessions = createSubsessionService({
+  const subsessions: SubsessionService = createSubsessionService({
     db,
     workspaceId,
     bus,
     enqueue: gate.enqueue,
     delegations,
     runs: { abortConversation: (conversationId) => orchestrator.abortConversation(conversationId) },
+    ...deps.subsessionTimings,
     logger,
   });
   bus.on("run.state", async ({ run }) => subsessions.onRunState(run));
@@ -174,6 +179,11 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     logger,
     ...(deps.backgroundResyncMs === undefined ? {} : { resyncMs: deps.backgroundResyncMs }),
   });
+
+  watchBackgroundWork(db, background.hasTasks);
+  bus.on("tasks.updated", async ({ conversationId }) =>
+    subsessions.onBackgroundTasks(conversationId, background.hasTasks(conversationId)),
+  );
 
   const runs: RunsFacade = {
     activeRuns: async (channelId) => orchestrator.activeRuns(channelId),
