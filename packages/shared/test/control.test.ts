@@ -103,6 +103,9 @@ describe("CONTROL_TOOLS", () => {
     expect(close.input.safeParse({ result: "끝", conversationId: ID }).success).toBe(false);
     expect(open.description).toMatch(/close_subsession/);
     expect(close.description).toMatch(/needs attention/i);
+    // 완료 조건마다 답하게, 못 하는 것만 남았으면 닫게 — 실제 모델로 본 글(2026-12-28)
+    expect(close.description).toMatch(/completion criteria/i);
+    expect(close.description).toMatch(/not done/i);
   });
 
   it("도구마다 설명이 있고 JSON Schema 가 type object 다", () => {
