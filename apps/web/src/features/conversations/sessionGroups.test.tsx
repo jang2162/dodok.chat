@@ -227,7 +227,7 @@ describe("세션 고정과 그룹 — 그리기", () => {
     await waitFor(() => expect(rows("문서")).toEqual([2, 3, 4]));
   });
 
-  it("「닫힘」과 제목 검색 중에는 묶지 않는다 — 검색 결과 줄에는 「⋯」가 있고 「닫힘」 줄에는 없다", async () => {
+  it("「닫힘」과 제목 검색 중에는 묶지 않는다 — 「닫힘」 줄의 「⋯」에는 고정과 그룹이 없다", async () => {
     const user = userEvent.setup();
     stubServer({
       conversations: [...convs(3), conv(4, { closedAt: new Date(NOW).toISOString() })],
@@ -244,7 +244,9 @@ describe("세션 고정과 그룹 — 그리기", () => {
     await user.click(screen.getByRole("radio", { name: "닫힘" }));
     await waitFor(() => expect(all()).toEqual([4]));
     for (const name of ["고정", "문서", "기타"]) expect(zone(name)).toBeNull();
-    expect(screen.queryByRole("button", { name: "세션 4 메뉴" })).toBeNull();
+    await openMenu(user, menuButton(4));
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["다시 열기", "목록에서 제거"]);
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("button", { name: "그룹 만들기" })).toBeNull();
   });
 
@@ -257,7 +259,7 @@ describe("세션 고정과 그룹 — 그리기", () => {
     expect(screen.getAllByRole("group", { name: /오늘|어제/ })).toHaveLength(1);
   });
 
-  it("배치를 받지 못하면 지금 목록 그대로 — 「그룹」·「⋯」가 없고 저장하지 않는다", async () => {
+  it("배치를 받지 못하면 지금 목록 그대로 — 「그룹」이 없고 「⋯」에는 이름과 닫기만, 저장하지 않는다", async () => {
     const server = stubServer({
       conversations: convs(3),
       layout: layoutOf([3], [group(G1, "문서", [2])]),
@@ -267,7 +269,11 @@ describe("세션 고정과 그룹 — 그리기", () => {
     await waitFor(() => expect(all()).toEqual([1, 2, 3]));
     await act(async () => undefined);
     expect(screen.queryByRole("button", { name: "그룹 만들기" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /메뉴$/ })).toBeNull();
+    const user = userEvent.setup();
+    await openMenu(user, menuButton(1));
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["이름 바꾸기…", "세션 닫기"]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(zone("고정")).toBeNull();
     expect(screen.getByRole("link", { name: /^세션 1/ })).not.toHaveAttribute("aria-roledescription");
     expect(server.puts).toEqual([]);
@@ -335,10 +341,12 @@ describe("세션 고정과 그룹 — 메뉴", () => {
     await waitFor(() => expect(rows("문서")).toEqual([2]));
     await openMenu(user, menuButton(2));
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "이름 바꾸기…",
       "상단에 고정",
       "개편",
       "새 그룹…",
       "그룹에서 제거",
+      "세션 닫기",
     ]);
     expect(screen.getByText("그룹으로 이동")).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "개편" }));

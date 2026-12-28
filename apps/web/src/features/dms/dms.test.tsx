@@ -522,6 +522,21 @@ describe("DM 화면", () => {
     await waitFor(() => expect(server.bodies("PATCH", `/channels/${DM}`)).toEqual([{ prompt: "짧게 답해" }]));
   });
 
+  it("「이 DM의 지시」 창을 띄운 채 다른 DM 으로 옮기면 창이 닫힌다 — 쓰던 지시가 다른 DM 에 저장되지 않는다", async () => {
+    stubServer({ dms: [dmOf(dmChannel(), DEV), dmOf(dmChannelOf(DM2, ME.user.id, FIN.id), FIN)] });
+    const { router } = renderRoute(`/c/${DM2}/s/new`);
+    const goTo = (channelId: string, conversationId: string) =>
+      act(() =>
+        router.navigate({ to: "/c/$channelId/s/$conversationId", params: { channelId, conversationId } }),
+      );
+    await screen.findByRole("button", { name: "이 DM의 지시" });
+    await goTo(DM, A);
+    await userEvent.click(await screen.findByRole("button", { name: "이 DM의 지시" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "이 DM의 지시" }), "짧게");
+    await goTo(DM2, "new");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("「이 DM의 지시」 를 키보드로 저장해도 초점이 저장 버튼에 남는다(O1)", async () => {
     const server = stubServer();
     renderRoute(`/c/${DM}/s/${A}`);

@@ -1,4 +1,10 @@
-import { type Conversation, type ConversationList, SUBSESSION_MAX_DEPTH, type TeamRole } from "@dodok/shared";
+import {
+  type CloseBlocked,
+  type Conversation,
+  type ConversationList,
+  SUBSESSION_MAX_DEPTH,
+  type TeamRole,
+} from "@dodok/shared";
 import { and, asc, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { authorizeConversationCreate } from "../../auth/policies";
 import { type Db, type DbOrTx, one } from "../../db/client";
@@ -19,6 +25,7 @@ import {
   hydrateSubsessions,
   subsessionRequesters,
 } from "../subsessions/store";
+import { workingConversations } from "../subsessions/working";
 import { createConversation, getConversation, getReadableConversation, rowToConversation } from "./store";
 
 /** 자동 제목 길이(코드 포인트) — 채널 세션 계획 Global Constraints */
@@ -281,7 +288,7 @@ export type CloseDeps = {
  * 「@<핸들> 이/가 이 세션을 닫았습니다」(다시 열면 「… 다시 열었습니다」)를 남기고 conversation.updated 를 한 번 낸다. 이미 그 상태면
  * 이벤트 없이 그대로. 보관한 채널이면 CHANNEL_ARCHIVED.
  * 서브세션(서브세션 스펙 「닫기와 결과」·「부모 세션이 닫히거나」): 열린 자손이 있으면 cascade 없이는 CONFLICT(details.openSubsessions =
- * 열린 수). cascade 면 닫히는 대화들이 연 열린 위임을 깨우지 않고 닫은 뒤 자손을 깊은 것부터 결과 「(본 세션이 닫힘)」로 닫는다.
+ * 열린 수). `ifIdle` 이면 멈출 일(`workingConversations`)이 있어도 CONFLICT(details.working) — 안 주면 묻지 않고 멈춘다. cascade 면 닫히는 대화들이 연 열린 위임을 깨우지 않고 닫은 뒤 자손을 깊은 것부터 결과 「(본 세션이 닫힘)」로 닫는다.
  * 서브세션 자신을 닫으면 결과(resultText, 없으면 닫기 예약 때 결과, 그것도 아니면 「(결과 없이 사람이 닫음)」)를 남기고
  * subsessions.afterClosed. 다시 열기는 자식을 건드리지 않는다
  */
@@ -292,6 +299,7 @@ export async function setConversationClosed(
     byUserId: string;
     closed: boolean;
     cascade?: boolean;
+    ifIdle?: boolean;
     resultText?: string;
   },
 ): Promise<Conversation> {
@@ -307,10 +315,19 @@ export async function setConversationClosed(
       const openDescendants = input.closed
         ? (await descendantsOf(db, current.id)).filter((c) => c.closedAt === undefined)
         : [];
-      if (openDescendants.length > 0 && input.cascade !== true)
-        throw apiError("CONFLICT", `열린 서브세션 ${openDescendants.length}개가 있습니다`, {
-          openSubsessions: openDescendants.length,
-        });
+      const openSubsessions = input.cascade === true ? 0 : openDescendants.length;
+      // 닫는 구역 안에서 잰다 — 화면이 본 뒤에 시작한 실행도 놓치지 않게
+      const working =
+        input.closed && input.ifIdle === true && (await workingConversations(db, [current.id])).size > 0;
+      if (openSubsessions > 0 || working)
+        throw apiError(
+          "CONFLICT",
+          openSubsessions > 0 ? `열린 서브세션 ${openSubsessions}개가 있습니다` : "진행 중인 실행이 있습니다",
+          {
+            ...(openSubsessions > 0 ? { openSubsessions } : {}),
+            ...(working ? { working: true } : {}),
+          } satisfies CloseBlocked,
+        );
       if (openDescendants.length > 0)
         await closeOpenDescendants(deps, {
           conversationId: current.id,

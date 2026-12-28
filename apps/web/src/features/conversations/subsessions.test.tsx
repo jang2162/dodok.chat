@@ -233,9 +233,13 @@ describe("서브세션 닫기", () => {
 
 describe("부모 세션 닫기의 다른 CONFLICT", () => {
   it("열린 서브세션 수가 없는 409 는 확인 대화상자 안에 문구로 보인다 — 「함께 닫기」로 넘어가지 않는다", async () => {
-    const server = stubFetch(({ url, method }) =>
+    const server = stubFetch(({ url, method, body }) =>
       method === "PATCH" && url.endsWith(`/conversations/${PARENT}`)
-        ? json(409, { code: "CONFLICT", message: "다른 요청과 겹쳤습니다" })
+        ? json(409, {
+            code: "CONFLICT",
+            message: "다른 요청과 겹쳤습니다",
+            ...((body as { ifIdle?: boolean }).ifIdle ? { details: { working: true } } : {}),
+          })
         : undefined,
     );
     renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
@@ -244,7 +248,7 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("다른 요청과 겹쳤습니다");
     expect(within(dialog).getByRole("button", { name: "세션 닫기" })).toBeEnabled();
-    expect(server.writes().map((w) => w.body)).toEqual([{ closed: true }]);
+    expect(server.writes().map((w) => w.body)).toEqual([{ closed: true, ifIdle: true }, { closed: true }]);
   });
 
   it("「함께 닫기」로 다시 보낸 요청이 또 409 여도 대화상자 안에 보인다", async () => {
@@ -259,8 +263,7 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
     );
     renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
     await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: "‘배포 회의’ 세션을 닫을까요?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    await screen.findByRole("dialog", { name: "‘배포 회의’ 세션을 닫을까요?" });
     const again = await screen.findByRole("button", { name: "함께 닫기" });
     await waitFor(() => expect(again.matches(":disabled, [aria-disabled=true]")).toBe(false), {
       timeout: 2_000,

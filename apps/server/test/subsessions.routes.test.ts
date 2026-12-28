@@ -149,6 +149,14 @@ describe("서브세션 REST", () => {
     const refused = await call(owner, "PATCH", `/api/v1/conversations/${conversationId}`, { closed: true });
     expect(refused.statusCode).toBe(409);
     expect(refused.json()).toMatchObject({ code: "CONFLICT", details: { openSubsessions: 1 } });
+    // `ifIdle` 로 묻지 않은 쪽(옛 화면·바깥 도구)의 답은 그대로다
+    expect((refused.json() as { details: object }).details).toEqual({ openSubsessions: 1 });
+    const asked = await call(owner, "PATCH", `/api/v1/conversations/${conversationId}`, {
+      closed: true,
+      ifIdle: true,
+    });
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json()).toMatchObject({ details: { openSubsessions: 1 } });
     const done = await call(owner, "PATCH", `/api/v1/conversations/${conversationId}`, {
       closed: true,
       cascade: true,

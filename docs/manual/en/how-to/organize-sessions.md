@@ -11,7 +11,7 @@ A channel holds many sessions. Each session has its own messages, and each agent
 1. Select **새 세션** (New session) at the top of the channel.
 2. Send a message.
 
-The session is created when you send the first message, and its name comes from that message. To rename it, select the name at the top.
+The session is created when you send the first message, and its name comes from that message. To rename it, select the name at the top, or select **이름 바꾸기…** (Rename) under **⋯** in the list.
 
 ## Find and reopen a session
 
@@ -24,7 +24,7 @@ A bold name means new messages. A number means messages that mention you.
 
 Keep the sessions you use most at the top, and put related ones together. Only you see your pins and groups, and they are the same on all your devices.
 
-1. Point at a session in the list and select **⋯**. On a phone, **⋯** is always there.
+1. Point at a session in the list and select **⋯**, or right-click the session. On a phone, **⋯** is always there.
 2. Select **상단에 고정** (Pin to top), or choose a group under **그룹으로 이동** (Move to group).
 
 To make a group, select **＋ 그룹** (Group) above the list and enter a name. Select the name of a group to collapse or expand it. A dot next to a collapsed group means that a hidden session has new messages or a mention.
@@ -38,7 +38,11 @@ You can also drag a session to the pinned area, to a group, or back to **기타*
 
 ## Close a session
 
-Select **세션 닫기** (Close session). Runs stop, and the session becomes read-only. To continue later, select **다시 열기** (Reopen).
+Point at a session in the list and select **세션 닫기** (Close session). On a phone, it is under **⋯**. You can also close the session you are in from the top of the channel.
+
+The session closes at once and becomes read-only. If you closed the wrong one, select **되돌리기** (Undo) in the notification. On a keyboard, press F6 to go to the notification. To continue later, select **다시 열기** (Reopen) in the **닫힘** (Closed) list or in the session.
+
+If runs are in progress or subsessions are open, you are asked first. Closing stops the runs and closes the subsessions, and reopening does not bring them back.
 
 You can rename, close, and reopen sessions that you created. Session managers and admins can do this for every session in the channel.
 

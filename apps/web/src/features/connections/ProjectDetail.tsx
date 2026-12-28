@@ -37,7 +37,7 @@ export function ProjectDetail() {
         권한이 없습니다. 프로젝트는 러너 소유자와 관리자만 볼 수 있습니다.
       </p>
     );
-  return <ManagedProject runnerHint={listed?.runnerId} />;
+  return <ManagedProject key={projectId} runnerHint={listed?.runnerId} />;
 }
 
 /** runnerHint — 연결 목록이 알려 준 그 프로젝트의 러너(member 는 러너마다의 프로젝트를 모두 받지 않는다) */

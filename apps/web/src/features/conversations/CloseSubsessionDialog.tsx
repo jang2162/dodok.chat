@@ -49,11 +49,13 @@ export function CloseSubsessionDialog({
   open,
   onOpenChange,
   returnFocus,
+  onClosed,
 }: {
   conversation: Conversation;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus?: RefObject<HTMLElement | null>;
+  onClosed?: () => void;
 }) {
   const qc = useQueryClient();
   const agents = useAgents().data;
@@ -89,7 +91,10 @@ export function CloseSubsessionDialog({
     close.mutate(
       { ...(result === undefined ? {} : { result }), ...(withCascade ? { cascade: true } : {}) },
       {
-        onSuccess: () => onOpenChange(false),
+        onSuccess: () => {
+          onOpenChange(false);
+          onClosed?.();
+        },
         onError: (err) => {
           const n = openSubsessionsOf(err);
           if (n !== undefined && !withCascade) setCascade(n);

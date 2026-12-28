@@ -27,6 +27,7 @@ export function DocumentPage() {
     <main data-testid="page-document" className="flex h-dvh flex-col bg-ui-bg text-ui-fg">
       {doc && <Follow channelId={doc.channelId} />}
       <DocumentView
+        key={documentId}
         full
         id={documentId}
         version={v}

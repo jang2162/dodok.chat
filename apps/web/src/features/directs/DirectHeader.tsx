@@ -15,6 +15,7 @@ import {
 } from "@/features/conversations/ConversationTitle";
 import { InviteAgentDialog } from "@/features/conversations/InviteAgentDialog";
 import { useConversationPermissions } from "@/features/conversations/permissions";
+import { useCloseSession } from "@/features/conversations/useCloseSession";
 import {
   SessionInvitePills,
   useCanInviteHere,
@@ -24,6 +25,7 @@ import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { isDeactivated } from "@/features/members/deactivated";
 import { useOpenProfile } from "@/features/profile/openProfile";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { useOpenFor } from "@/hooks/useOpenFor";
 import { cn } from "@/lib/utils";
 import { DmAgentAvatar, GroupAvatars, PersonPresenceAvatar } from "./DirectRow";
 import { directNames, directPeer, isLoneGroup, isOneStream, personName } from "./queries";
@@ -62,16 +64,16 @@ export function DirectHeader({
   const peer = direct && directPeer(direct);
   const narrow = useIsNarrow();
   const navigate = useNavigate();
-  const [participantsOpen, setParticipantsOpen] = useState(false);
-  const [closeOpen, setCloseOpen] = useState(false);
+  const [participantsOpen, setParticipantsOpen] = useOpenFor(channel.id);
   // 「더 보기」 단추 — 메뉴에서 연 확인 대화상자가 닫히면 초점이 여기로
   const moreRef = useRef<HTMLElement | null>(null);
   const participantsReturn = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channel.id, conversationId) && sessions;
+  const closing = useCloseSession(conversationId, canClose && narrow, moreRef);
   const canNew = sessions && canCreate && conversationId !== NEW_CONVERSATION;
   // 이 세션에만 초대(세션 에이전트 초대 I14) — 세션이 있는 그룹 DM 에서 사람 참여자 누구나, 내가 DM 을 열 수 있는 에이전트를
   const canInvite = useCanInviteHere(conversationId, sessions);
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useOpenFor(conversationId, canInvite);
   const inviteOverflow = useSessionInviteOverflow(channel.id, conversationId, canInvite, () =>
     setInviteOpen(true),
   );
@@ -138,7 +140,7 @@ export function DirectHeader({
             icon: <CircleSlashIcon />,
             destructive: true,
             separatorBefore: true,
-            onSelect: () => setCloseOpen(true),
+            onSelect: closing.close,
           },
         ]
       : []),
@@ -205,6 +207,7 @@ export function DirectHeader({
       )}
       {canInvite && (
         <InviteAgentDialog
+          key={conversationId}
           channelId={channel.id}
           conversationId={conversationId}
           open={inviteOpen}
@@ -217,14 +220,7 @@ export function DirectHeader({
       {narrow && (
         <>
           <HeaderOverflow items={overflow} triggerRefs={[activityRef, moreRef]} />
-          {canClose && (
-            <CloseConversationDialog
-              conversationId={conversationId}
-              open={closeOpen}
-              onOpenChange={setCloseOpen}
-              returnFocus={moreRef}
-            />
-          )}
+          {canClose && <CloseConversationDialog {...closing.dialog} />}
         </>
       )}
       {!narrow && canNew && (

@@ -101,6 +101,18 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
     const statusB = await mapAsync([runB1, runB2], async (id) => (await getRun(app.db, id))?.status);
 
     const { headers } = await login(app);
+    // 「멈출 일이 없을 때만」 이면 닫지 않고 알린다 — 실행도 승인도 그대로
+    const refused = await app.fastify.inject({
+      method: "PATCH",
+      url: `/api/v1/conversations/${a}`,
+      headers,
+      payload: { closed: true, ifIdle: true },
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: "CONFLICT", details: { working: true } });
+    expect((await getRun(app.db, runA))?.status).not.toBe("aborted");
+    expect(adapter.calls.abort).toEqual([]);
+
     const closed = await app.fastify.inject({
       method: "PATCH",
       url: `/api/v1/conversations/${a}`,

@@ -48,7 +48,7 @@ export function GatewayDetail() {
     return <DetailPending failed={false} retry={() => void list.refetch()} />;
   const entry = list.data?.gateways.find((g) => g.id === id);
   return canManageConnection(role, meId, entry?.owner?.id ?? null) ? (
-    <ManagedGateway id={id} entry={entry} />
+    <ManagedGateway key={id} id={id} entry={entry} />
   ) : (
     <WireGateway id={id} entry={entry} />
   );

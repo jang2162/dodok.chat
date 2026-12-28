@@ -70,7 +70,7 @@ export function AgentDetail() {
   const canMove = openclaw && moveTargets !== undefined;
 
   return (
-    <div data-testid="agent-detail" className="flex flex-col gap-4">
+    <div key={agent.id} data-testid="agent-detail" className="flex flex-col gap-4">
       <DetailHeader
         leading={
           <IdentityAvatar

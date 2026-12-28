@@ -96,6 +96,9 @@ function stubSessionServer() {
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
+      // 도는 일이 있는 세션 — 닫기는 확인을 거친다
+      if (url === `/api/v1/orgs/default/conversations/${CH}` && init?.method === "PATCH")
+        return json(409, { code: "CONFLICT", message: "진행 중", details: { working: true } });
       if (url === `/api/v1/orgs/default/conversations/${CH}`)
         return json(200, { conversation: conversationOf(CH) });
       if (url === `/api/v1/orgs/default/conversations/${CH}/agents`) return json(200, { invited: [] });
