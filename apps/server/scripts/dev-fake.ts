@@ -120,6 +120,9 @@ import {
   users,
 } from "../src/db/schema";
 import { uploadAttachment } from "../src/modules/attachments/service";
+import { addItems, closeItem, createBoard, editItem } from "../src/modules/board/service";
+import { startItem } from "../src/modules/board/start";
+import { getItem } from "../src/modules/board/store";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createConversation } from "../src/modules/conversations/store";
 import { resolveSendConversation } from "../src/modules/conversations/service";
@@ -1195,6 +1198,25 @@ function closeSubsessionScript(self: string): ScenarioScript {
 }
 
 /**
+ * 현황판에서 맡긴 글(shared boardBrief) — 곧바로 결과를 남기고 닫아 항목이 「결과 확인」이 된다. 글에 「질문」이 있으면 묻고 닫지 않아 「질문」이
+ * 된다. 오래·실패·승인·느리게는 보통 대본을 따른다 — 「진행 중」·「멈춤」·「승인 대기」를 본다
+ */
+const BOARD_BRIEF = /\(현황판 \d+번\)/;
+export const DEV_FAKE_BOARD_RESULT =
+  "맡은 일을 마쳤습니다.\n\n- 완료 조건을 하나씩 확인했습니다.\n- 남은 일은 없습니다.";
+export const DEV_FAKE_BOARD_QUESTION = "두 가지 방법이 있습니다. 어느 쪽으로 할까요?";
+function boardScript(self: string, text: string): ScenarioScript {
+  const asks = text.includes("질문");
+  const reply = asks ? DEV_FAKE_BOARD_QUESTION : `**${self}**: 맡은 일을 마치고 결과를 남겼어요.`;
+  return {
+    reply,
+    deltas: splitDeltas(reply, DELTA_PARTS),
+    deltaDelayMs: 150,
+    ...(asks ? {} : { control: [{ tool: "close_subsession", args: { result: DEV_FAKE_BOARD_RESULT } }] }),
+  };
+}
+
+/**
  * 대본이 정리 한 줄로 받는 위임 결과인가 — 「위임」·「서브세션」으로 연 위임의 결과(맡긴 글에 키워드 — 서브세션 위임의 맡긴 글은 서버가 쓴
  * 앵커 「서브세션 n개로 맡김」), 또는 서브세션 안의 위임 결과(맡은 에이전트가 위임자에게 물은 멘션 위임 — 되부르면 그 안에서 릴레이가 돈다)
  */
@@ -1283,7 +1305,10 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
   if (author.type === "system" && isScriptedGather(d)) return gatherScript(self, d);
   if (isSubsessionBrief(self, d)) return closeSubsessionScript(self);
   if (text.includes("드롭")) return { drop: "bot-loop-protection", reply: "" };
-  if (author.type === "user" && text.includes(SUBSESSION)) return openSubsessionsScript(self, d);
+  const board = author.type === "user" && d.subsession !== undefined && BOARD_BRIEF.test(text);
+  if (board && !["오래", "실패", "승인", "느리게"].some((k) => text.includes(k)))
+    return boardScript(self, text);
+  if (!board && author.type === "user" && text.includes(SUBSESSION)) return openSubsessionsScript(self, d);
   const others = new Set(
     d.context.participants.filter((p) => p.type === "agent" && !p.isSelf).map((p) => p.handle),
   );
@@ -2737,6 +2762,51 @@ async function ensureDevFakeDm(app: App, opts: { keep: boolean; officeConnected:
   await seedDevFakeDirects(app, { miaId: mia.id, agentId: agent.id });
 }
 
+/** 현황판을 보는 채널 — 씨앗 채널의 세션 수를 바꾸지 않게 따로 둔다 */
+export const DEV_FAKE_BOARD_CHANNEL = "현황판 예시";
+/**
+ * 상태마다 하나씩 든 현황판. 맡긴 것 하나는 대본이 곧 결과를 남겨 「결과 확인」이 된다 — 그때까지 기다린다(띄운 뒤에 첫 알림이 끼지 않게).
+ * 사무실 dev 가 없거나 붙지 못했으면 건너뛴다
+ */
+async function seedDevFakeBoard(app: App): Promise<void> {
+  const { deps } = app.services.board;
+  const agent = await one(
+    app.db.select({ id: agents.id }).from(agents).where(eq(agents.handle, DEV_FAKE_DM_AGENT)),
+  );
+  if (!agent) return;
+  const channel = await createChannel(app.db, {
+    workspaceId: app.workspaceId,
+    name: DEV_FAKE_BOARD_CHANNEL,
+    createdBy: app.ownerUserId,
+  });
+  await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+  const caller = { reader: app.ownerUserId, by: { type: "user" as const, id: app.ownerUserId } };
+  const board = await createBoard(deps, channel.id, app.ownerUserId);
+  const [planned, mine, done, given] = await addItems(deps, caller, board.id, [
+    { title: "설치 안내서 고치기", description: "처음 여는 사람이 막히는 곳을 고친다.", doneMeans: "" },
+    { title: "이름 정하기", description: "", doneMeans: "이름과 까닭을 적는다" },
+    { title: "로고 고르기", description: "", doneMeans: "" },
+    {
+      title: "검색 결과가 비는 문제",
+      description: "띄어쓰기가 있으면 찾지 못한다.",
+      doneMeans: "시험이 통과한다",
+    },
+  ]);
+  if (!planned || !mine || !done || !given) return;
+  await editItem(deps, caller, mine.id, { contentVersion: 1, status: "in_progress" });
+  await closeItem(deps, caller, done.id, {
+    version: 1,
+    status: "done",
+    text: "둘째 안으로 정했습니다",
+    force: false,
+  });
+  await startItem(deps, caller, given.id, { agentId: agent.id, contentVersion: 1 });
+  for (const until = Date.now() + 15_000; (await getItem(app.db, given.id))?.status !== "needs_you";) {
+    if (Date.now() > until) throw new Error("dev:fake board seed — the assigned item never came back");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 async function hasConversation(app: App, channelId: string): Promise<boolean> {
   return (
     (await one(
@@ -3465,6 +3535,12 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         keep: opts.keep === true,
         officeConnected: pairs.some((p) => p.spec.id === DEV_FAKE_OFFICE_GATEWAY_ID && p.plugin),
       });
+    if (
+      seeded &&
+      opts.keep !== true &&
+      pairs.some((p) => p.spec.id === DEV_FAKE_OFFICE_GATEWAY_ID && p.plugin)
+    )
+      await seedDevFakeBoard(app);
     return { app, url: app.url, spareGateway: { url: spare.url, token: spare.token }, close };
   } catch (error) {
     await close().catch(() => undefined);

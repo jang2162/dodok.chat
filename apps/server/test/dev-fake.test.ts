@@ -50,6 +50,7 @@ vi.mock("@dodok/openclaw-adapter", async (importOriginal) => {
 });
 import {
   DEV_FAKE_CHANNEL_FILES,
+  DEV_FAKE_BOARD_CHANNEL,
   DEV_FAKE_CHANNEL_NAME,
   DEV_FAKE_DM_FILE,
   DEV_FAKE_DISK_PATH,
@@ -2409,10 +2410,18 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
     expect((await sessionsOf(dev.url, again.cookie, bare.id)).conversations).toEqual([]);
     expect((await sessionsOf(dev.url, again.cookie, shelved.id)).conversations).toEqual([]);
     expect(await messageCount(dev.app)).toBe(before);
-    const live = await restAs<{ channels: Array<{ id: string }> }>(dev.url, again.cookie, "GET", "/channels");
-    expect(live.channels.map((c) => c.id).sort()).toEqual([seed.id, bare.id].sort());
+    const live = await restAs<{ channels: Array<{ id: string; name: string }> }>(
+      dev.url,
+      again.cookie,
+      "GET",
+      "/channels",
+    );
+    // 현황판의 씨앗은 채널이 따로다. 이어받은 DB 에는 더 만들지 않는다
+    const boards = live.channels.filter((c) => c.name === DEV_FAKE_BOARD_CHANNEL).map((c) => c.id);
+    expect(boards).toHaveLength(1);
+    expect(live.channels.map((c) => c.id).sort()).toEqual([seed.id, bare.id, ...boards].sort());
     // 살아 있는 채널을 모두 보관하면 다음 시작이 새 씨앗 채널을 만든다 — 보관한 채널은 「살아 있는 채널」로 치지 않는다
-    for (const id of [seed.id, bare.id])
+    for (const id of [seed.id, bare.id, ...boards])
       await restAs(dev.url, again.cookie, "POST", `/channels/${id}/archive`);
     await dev.close();
     dev = undefined;
