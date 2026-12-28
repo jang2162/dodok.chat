@@ -1039,6 +1039,8 @@ export const boardItemLinks = pgTable(
     messageId: uuid("message_id"),
     url: str("url"),
     title: str("title"), // url 만
+    // 서브세션 — 항목이 이미 본 닫힘. 닫힌 대화는 제목 바꾸기로도 다시 알려져, 이것이 없으면 옛 결과가 지금의 상태를 덮는다
+    seenClosedAt: ts("seen_closed_at"),
     createdAt: ts("created_at").notNull(),
   },
   (t) => [

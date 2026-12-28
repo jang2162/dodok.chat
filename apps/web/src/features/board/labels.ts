@@ -78,6 +78,8 @@ export function activityText(a: BoardActivity, agent: string): string {
       return `질문 ${(a.text ?? "").split("\n").length}개를 등록했습니다`;
     case "answered":
       return "질문에 답했습니다";
+    case "resent":
+      return "저장된 답을 다시 보냈습니다";
     case "waiting":
       return `대기 중으로 변경했습니다. ${a.text ?? ""}`.trim();
     case "due":

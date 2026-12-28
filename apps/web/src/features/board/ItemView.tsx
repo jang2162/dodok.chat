@@ -18,7 +18,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useConversationPermissions } from "@/features/conversations/permissions";
 import { SubsessionStateDot } from "@/features/conversations/SubsessionHeader";
 import { copyWithToast, SelectedField } from "@/features/messages/copyText";
@@ -40,6 +40,8 @@ import {
   useReadItem,
   useRemoveLink,
   useReopenItem,
+  conflictItem,
+  useAnswerQuestions,
   useResendAnswer,
 } from "./queries";
 import { QuestionForm, useCanAnswer } from "./QuestionForm";
@@ -149,6 +151,13 @@ function NextStep({
   const accept = useAcceptItem(item.id);
   const remove = useCloseItem(item.id);
   const resend = useResendAnswer();
+  const answer = useAnswerQuestions();
+  // 폼이 사라지는 두 때(보냈거나, 다른 사람이 먼저 답했거나)에 초점을 잃지 않게
+  const answered = answer.isSuccess || conflictItem(answer.error) !== undefined;
+  const moved = useEffectEvent(onMoved);
+  useEffect(() => {
+    if (answered) moved();
+  }, [answered]);
   const canAnswer = useCanAnswer(item.unsentAnswer?.askedTo ?? []);
   const failure = (
     [
@@ -157,6 +166,7 @@ function NextStep({
       [accept.error, "추가하지 못했습니다"],
       [remove.error, "제거하지 못했습니다"],
       [resend.error, "답을 보내지 못했습니다"],
+      [answer.error, "답을 보내지 못했습니다"],
     ] as const
   ).find(([error]) => error !== null);
   const failed = failure && failText(failure[0], failure[1]);
@@ -250,7 +260,7 @@ function NextStep({
           item={item}
           set={item.question}
           writable={writable}
-          onAnswered={onMoved}
+          send={answer}
         />
       </div>
     );

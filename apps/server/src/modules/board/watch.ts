@@ -115,6 +115,8 @@ const PERSON_RUNS: ReadonlySet<RunTriggerKind> = new Set([
 ]);
 
 export type BoardWatch = {
+  /** 맡긴 서브세션이 닫혔다 — 그 결과로 항목을 옮긴다 */
+  settleClosed(item: BoardItem, conversationId: string): Promise<void>;
   onRunState(run: RunState): Promise<void>;
   /** 서브세션이 「확인 필요」에 들어섰다 */
   onAttention(conversationId: string): Promise<void>;
@@ -153,9 +155,6 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
   async function settleClosed(item: BoardItem, conversationId: string): Promise<void> {
     if (item.status !== "in_progress" && item.status !== "needs_you") return;
     if (item.assigneeType !== "agent") return;
-    // 묻고 나서 닫았다 — 답이 먼저다. 답한 뒤의 실행이 끝나면 이 결과를 본다
-    if ((await openQuestion(db, item.id)) || (await hasLiveWake(db, item.id)))
-      return boardChanged(deps, item);
     const row = await one(
       db
         .select({
@@ -167,8 +166,24 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
         .from(conversations)
         .where(eq(conversations.id, conversationId)),
     );
+    const links = await linksOf(db, item.id);
     // 다시 맡긴 뒤에 앞의 서브세션을 닫았다 — 지금 맡긴 일의 결과가 아니다
-    if (currentConversation(await linksOf(db, item.id)) !== conversationId) return boardChanged(deps, item);
+    if (currentConversation(links) !== conversationId) return boardChanged(deps, item);
+    const link = links.find((l) => l.conversationId === conversationId)!;
+    const closedAt = row?.closedAt ?? null;
+    // 이미 본 닫힘이 다시 알려졌다(제목 바꾸기 등) — 그 뒤에 온 「확인 필요」를 옛 결과로 덮지 않는다
+    if (
+      item.status === "needs_you" &&
+      closedAt !== null &&
+      link.seenClosedAt?.getTime() === closedAt.getTime()
+    )
+      return;
+    const asking = (await openQuestion(db, item.id)) !== undefined;
+    // 깨어난 실행이 도는 사이 닫혔다 — 보지 않은 것으로 두어, 그 실행이 끝날 때 이 결과를 본다(wakes.ts 의 settle)
+    if (!asking && (await hasLiveWake(db, item.id))) return boardChanged(deps, item);
+    await db.update(boardItemLinks).set({ seenClosedAt: closedAt }).where(eq(boardItemLinks.id, link.id));
+    // 묻고 나서 닫았다 — 답이 먼저고, 답한 뒤의 실행이 하는 말이 결과다
+    if (asking) return boardChanged(deps, item);
     const own = await db
       .select({ id: documents.id })
       .from(documents)
@@ -317,6 +332,7 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
   }
 
   return {
+    settleClosed,
     async onRunState(run) {
       await guarded("board run state failed", async () => {
         const waiting = run.status === "awaiting_approval";

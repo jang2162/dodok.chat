@@ -161,6 +161,7 @@ export const BoardActivityKind = z.enum([
   "accepted",
   "asked",
   "answered",
+  "resent",
   "waiting",
   "due",
   "wake_failed",

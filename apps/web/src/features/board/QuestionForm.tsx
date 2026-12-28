@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useCanManage, useMe } from "@/api/queries";
 import { useNames } from "./parts";
-import { failText, useAnswerQuestions } from "./queries";
+import { type AnswerQuestions, failText } from "./queries";
 
 const OTHER = "other";
 type Draft = { picked: Record<string, string>; typed: Record<string, string> };
@@ -22,16 +22,16 @@ export function QuestionForm({
   item,
   set,
   writable,
-  onAnswered,
+  send,
 }: {
   item: BoardItemDetail;
   set: BoardQuestionSet;
   writable: boolean;
-  onAnswered: () => void;
+  /** 부모가 쥔다 — 다른 사람이 먼저 답해 이 폼이 사라져도 보내지 못한 까닭이 남게 */
+  send: AnswerQuestions;
 }) {
   const { name } = useNames();
   const canAnswer = useCanAnswer(set.askedTo) && writable;
-  const send = useAnswerQuestions(set.id);
   const qc = useQueryClient();
   // 크게 보기로 옮기면 이 자리가 새로 만들어진다 — 고르던 답을 이어 쓴다. 새 묶음이면 열쇠가 달라 섞이지 않는다
   const key = ["board", "answer", item.id, set.id] as const;
@@ -55,7 +55,7 @@ export function QuestionForm({
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (answers.length === all && !send.isPending) send.mutate({ answers }, { onSuccess: onAnswered });
+        if (answers.length === all && !send.isPending) send.mutate({ questionSetId: set.id, answers });
       }}
     >
       {!canAnswer && writable && <Alert color="info">{who} 님이나 관리자가 답할 수 있습니다.</Alert>}
@@ -68,7 +68,8 @@ export function QuestionForm({
           <RadioGroup
             aria-labelledby={`q-${set.id}-${q.id}`}
             className="gap-2"
-            value={draft.picked[q.id] ?? ""}
+            // value 에 빈 글자를 주면 고른 것이 있는 줄 알고 어느 선택지에도 Tab 이 닿지 않는다
+            defaultValue={draft.picked[q.id]}
             isDisabled={!canAnswer || send.isPending}
             onChange={(v) => change({ ...draft, picked: { ...draft.picked, [q.id]: v } })}
           >
@@ -95,7 +96,9 @@ export function QuestionForm({
           )}
         </div>
       ))}
-      {send.error && <Alert color="danger">{failText(send.error, "답을 보내지 못했습니다")}</Alert>}
+      {send.error && send.variables.questionSetId === set.id && (
+        <Alert color="danger">{failText(send.error, "답을 보내지 못했습니다")}</Alert>
+      )}
       {canAnswer && (
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" size="sm" disabled={answers.length < all} loading={send.isPending}>

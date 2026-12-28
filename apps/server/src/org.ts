@@ -566,13 +566,14 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       wakeTimer = setTimeout(() => services.board.wakes.resume(), BOARD_WAKE_BOOT_MS);
       wakeTimer.unref();
       boardTicks = startAttachmentSweeper(async () => {
-        try {
-          await services.board.wakes.reconcile();
-          await services.board.watch.tick();
-          await services.board.wakes.pump();
-        } catch (err) {
-          logger.error({ err }, "board tick failed");
-        }
+        const { wakes, watch: items } = services.board;
+        // 하나가 실패해도 나머지는 돈다 — 맞추기가 막혔다고 멈춤 판정까지 서지 않게
+        for (const [step, run] of [
+          ["reconcile", async () => wakes.reconcile()],
+          ["items", async () => items.tick()],
+          ["wakes", async () => wakes.pump()],
+        ] as const)
+          await run().catch((err: unknown) => logger.error({ err, step }, "board tick failed"));
       }, BOARD_TICK_MS);
     },
 

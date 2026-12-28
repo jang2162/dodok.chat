@@ -162,6 +162,8 @@ export type CreateUserMessageInput = {
   threadRootId?: string;
   /** 스레드 답글을 채널 타임라인에도(resolveAlsoInChannel). 없으면 서버가 정한다 */
   alsoInChannel?: boolean;
+  /** 이 에이전트만 부른다 — 본문에 남이 쓴 글(현황판의 질문)이 섞여, 거기 적힌 @이름 이 보낸 사람의 멘션이 되면 안 될 때 */
+  mentionOnly?: string;
 };
 
 /** 채널에도 보낸 답글로 자동 판정하는 서로 다른 에이전트 멘션 수 */
@@ -690,11 +692,12 @@ export async function sendUserMessage(
     });
     const kind = await channelKind(tx, channelId);
     const message = await storeMessage(tx, conversation, input.threadRootId, async () => {
-      const { bodyMd, mentions } = await userMentions(
+      const { bodyMd, mentions: named } = await userMentions(
         tx,
         { channelId, conversationId: conversation.id },
         input.bodyMd,
       );
+      const mentions = input.mentionOnly === undefined ? named : { users: [], agents: [input.mentionOnly] };
       const alsoInChannel = resolveAlsoInChannel({
         requested: input.alsoInChannel,
         threadRootId: input.threadRootId,

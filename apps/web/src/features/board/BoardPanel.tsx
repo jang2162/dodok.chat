@@ -336,6 +336,8 @@ export function BoardPanel() {
   if (!main && detail) return detail;
   const list = (
     <BoardList
+      // 채널을 옮기면 열어 둔 추가와 설정 창이 옮겨 간 현황판의 것이 되지 않게
+      key={board.id}
       board={board}
       groups={groups}
       writable={!archived}

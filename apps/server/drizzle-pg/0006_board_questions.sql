@@ -38,6 +38,7 @@ CREATE TABLE "board_wakes" (
 	"created_at" timestamp (3) with time zone NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "board_item_links" ADD COLUMN "seen_closed_at" timestamp (3) with time zone;--> statement-breakpoint
 ALTER TABLE "board_items" ADD COLUMN "waiting_on" text COLLATE "C";--> statement-breakpoint
 ALTER TABLE "board_items" ADD COLUMN "wake_at" timestamp (3) with time zone;--> statement-breakpoint
 ALTER TABLE "boards" ADD COLUMN "manager_agent_id" uuid;--> statement-breakpoint

@@ -156,10 +156,11 @@ export const useAcceptItem = (id: string) =>
   useChange(async (version: number) =>
     api<BoardItemDetail>("POST", `/board-items/${id}/accept`, { version }),
   );
-export const useAnswerQuestions = (questionSetId: string) =>
-  useChange(async (body: BoardAnswerBody) =>
+export const useAnswerQuestions = () =>
+  useChange(async ({ questionSetId, ...body }: BoardAnswerBody & { questionSetId: string }) =>
     api<BoardItemDetail>("POST", `/board-questions/${questionSetId}/answer`, body),
   );
+export type AnswerQuestions = ReturnType<typeof useAnswerQuestions>;
 /** 저장한 답을 에이전트에게 다시 보낸다 */
 export const useResendAnswer = () =>
   useChange(async (questionSetId: string) =>

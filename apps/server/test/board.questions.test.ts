@@ -3,6 +3,7 @@ import type { Run } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
+  boardItemActivities,
   boardQuestions,
   boards,
   boardWakes,
@@ -12,7 +13,7 @@ import {
   runs,
 } from "../src/db/schema";
 import { updateAgent } from "../src/modules/agents/service";
-import { answerQuestions, resendAnswer } from "../src/modules/board/questions";
+import { ANSWERER_GONE, answerQuestions, resendAnswer } from "../src/modules/board/questions";
 import { addComment, type BoardCaller, closeItem, setManager } from "../src/modules/board/service";
 import { boardView } from "../src/modules/board/store";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
@@ -301,6 +302,49 @@ describe("답을 보내지 못했을 때", () => {
     expect(await t.at(t.item.id)).toMatchObject({ status: "in_progress" });
   });
   let saved: typeof channelMembers.$inferSelect | undefined;
+
+  const deactivate = (t: Awaited<ReturnType<typeof asked>>, userId: string) =>
+    t.db.update(memberships).set({ deactivatedAt: new Date() }).where(eq(memberships.userId, userId));
+
+  it("답한 사람이 비활성이 되면 관리자가 눌러도 보내지 않고, 까닭을 돌려준다", async () => {
+    const t = await asked({ askTo: ["mia"] });
+    await t.say(t.run, "질문을 올렸습니다");
+    const { id } = await t.setOf();
+    await updateAgent(t.db, t.dev.id, { enabled: false });
+    await t.answer(t.mia, id);
+    await quiet(t.db);
+    await updateAgent(t.db, t.dev.id, { enabled: true });
+    await deactivate(t, t.mia.userId!);
+    const before = await t.at(t.item.id);
+    await expect(resendAnswer(t.deps, t.boss, id)).rejects.toMatchObject({
+      body: { code: "CONFLICT", message: ANSWERER_GONE },
+    });
+    await quiet(t.db);
+    expect(await t.answerRuns()).toHaveLength(0);
+    expect((await t.at(t.item.id)).version).toBe(before.version);
+  });
+
+  it("한 번 실행된 답은 그 실행이 실패해도 다시 보내지 않는다. 다시 보낸 사람은 기록에 남는다", async () => {
+    const t = await asked({ askTo: ["mia"] });
+    await t.say(t.run, "질문을 올렸습니다");
+    const { id } = await t.setOf();
+    await updateAgent(t.db, t.dev.id, { enabled: false });
+    await t.answer(t.mia, id);
+    await quiet(t.db);
+    await updateAgent(t.db, t.dev.id, { enabled: true });
+    await resendAnswer(t.deps, t.boss, id);
+    await quiet(t.db);
+    const log = await t.db.select().from(boardItemActivities).where(eq(boardItemActivities.kind, "resent"));
+    expect(log).toMatchObject([{ actorId: t.boss.userId }]);
+    const run = await t.lastRun();
+    await t.services.orchestrator.signal(run.id, { kind: "gateway_error", code: "x", message: "" });
+    await quiet(t.db);
+    expect(await t.answerRuns()).toHaveLength(1);
+    // 실행 번호를 적지 못하고 끊긴 때도 같다
+    await t.db.update(boardWakes).set({ runId: null, status: "blocked" });
+    expect((await t.at(t.item.id)).unsentAnswer).toBeUndefined();
+    expect(await codeOf(resendAnswer(t.deps, t.boss, id))).toBe("CONFLICT");
+  });
 
   it("물은 서브세션이 닫혔으면 현황판 세션에서 잇고, 끝나면 사람에게 간다", async () => {
     const t = await asked();

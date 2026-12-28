@@ -42,6 +42,7 @@ import {
   boardQuestions,
   boards,
   boardWakes,
+  channelMembers,
   channels,
   conversations,
   documents,
@@ -209,18 +210,60 @@ export const isWokenBy = async (db: DbOrTx, itemId: string, messageId: string): 
       .limit(1),
   )) !== undefined;
 
-/** 저장한 답 가운데 에이전트에게 가지 못한 것 — 그 묶음의 마지막 깨우기가 막혔다 */
-export async function unsentAnswer(db: DbOrTx, itemId: string): Promise<QuestionRow | undefined> {
+/** 항목을 옮긴 기록 — 댓글, 수정, 링크는 아니다 */
+const MOVES = [
+  "started",
+  "taken",
+  "asked",
+  "question",
+  "review",
+  "stalled",
+  "resumed",
+  "answered",
+  "resent",
+  "waiting",
+  "due",
+  "wake_failed",
+  "done",
+  "canceled",
+  "reopened",
+] satisfies BoardActivityKind[];
+/** 이 항목이 멈춘 것이 마지막 깨우기가 실패해서인가 — 그 뒤에 다시 맡기거나 이어졌으면 아니다 */
+export async function failedWake(db: DbOrTx, itemId: string): Promise<WakeRow | undefined> {
   const last = await one(
     db
-      .select({ q: boardQuestions, wake: boardWakes.status })
-      .from(boardQuestions)
-      .innerJoin(boardWakes, eq(boardWakes.questionId, boardQuestions.id))
-      .where(and(eq(boardQuestions.itemId, itemId), eq(boardQuestions.status, "answered")))
-      .orderBy(desc(boardQuestions.createdAt), desc(boardQuestions.id), desc(boardWakes.id))
+      .select({ kind: boardItemActivities.kind })
+      .from(boardItemActivities)
+      .where(and(eq(boardItemActivities.itemId, itemId), inArray(boardItemActivities.kind, MOVES)))
+      .orderBy(desc(boardItemActivities.seq))
       .limit(1),
   );
-  return last?.wake === "blocked" ? last.q : undefined;
+  if (last?.kind !== "wake_failed") return undefined;
+  const wake = await one(
+    db
+      .select()
+      .from(boardWakes)
+      .where(eq(boardWakes.itemId, itemId))
+      .orderBy(desc(boardWakes.createdAt), desc(boardWakes.id))
+      .limit(1),
+  );
+  return wake?.status === "blocked" ? wake : undefined;
+}
+
+/** 저장한 답 가운데 에이전트에게 가지 못한 것 — 마지막 깨우기가 그 답이고 막혔으며, 그 답으로 실행된 적이 없다 */
+export async function unsentAnswer(db: DbOrTx, itemId: string): Promise<QuestionRow | undefined> {
+  const questionId = (await failedWake(db, itemId))?.questionId;
+  if (questionId == null) return undefined;
+  const ran = await one(
+    db
+      .select({ id: runs.id })
+      .from(boardWakes)
+      // runId 가 아니라 보낸 글로 찾는다 — 실행을 만든 뒤 그 번호를 적기 전에 끊겼어도 실행된 것이다
+      .innerJoin(runs, eq(runs.rootMessageId, boardWakes.messageId))
+      .where(eq(boardWakes.questionId, questionId))
+      .limit(1),
+  );
+  return ran ? undefined : one(db.select().from(boardQuestions).where(eq(boardQuestions.id, questionId)));
 }
 
 /** 이 사람이 아직 보지 않은 움직임이 있는 항목 — 자기가 한 일, 안 읽음이 생기기 전의 기록, 들어오기 전의 기록은 세지 않는다 */
@@ -600,8 +643,8 @@ export async function updateItem(
 
 /**
  * 사람 없이 깨어난 담당 봇의 실행인가 — 그렇다면 그 현황판. 깨울 때 남긴 글이 뿌리이고 요청한 사람이 없으면 그 실행이다: 뿌리는 추가 응답,
- * 다시 실행, 이어지는 실행이 모두 물려받으므로 이어진 실행이 권한을 더 얻지 못한다. 도는 사이 담당에서 빠졌어도 그 실행으로 본다(`manager` 가
- * 거짓)
+ * 다시 실행, 이어지는 실행이 모두 물려받으므로 이어진 실행이 권한을 더 얻지 못한다. 도는 사이 담당이나 채널에서 빠졌어도 그 실행으로 본다
+ * (`manager` 가 거짓)
  */
 export async function boardWakeOf(
   db: DbOrTx,
@@ -609,12 +652,25 @@ export async function boardWakeOf(
 ): Promise<{ boardId: string; manager: boolean } | undefined> {
   const row = await one(
     db
-      .select({ boardId: boards.id, manager: boards.managerAgentId, agentId: runs.agentId })
+      .select({
+        boardId: boards.id,
+        manager: boards.managerAgentId,
+        agentId: runs.agentId,
+        inChannel: channelMembers.memberId,
+      })
       .from(runs)
       .innerJoin(boardWakes, eq(boardWakes.messageId, runs.rootMessageId))
       .innerJoin(boards, eq(boards.id, boardWakes.boardId))
+      .leftJoin(
+        channelMembers,
+        and(
+          eq(channelMembers.channelId, boards.channelId),
+          eq(channelMembers.memberType, "agent"),
+          eq(channelMembers.memberId, runs.agentId),
+        ),
+      )
       .where(and(eq(runs.id, runId), isNull(runs.requestedBy), ne(boardWakes.kind, "answer")))
       .limit(1),
   );
-  return row && { boardId: row.boardId, manager: row.manager === row.agentId };
+  return row && { boardId: row.boardId, manager: row.manager === row.agentId && row.inChannel !== null };
 }

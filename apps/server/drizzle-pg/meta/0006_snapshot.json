@@ -1506,6 +1506,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "seen_closed_at": {
+          "name": "seen_closed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp (3) with time zone",

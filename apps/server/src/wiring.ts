@@ -202,7 +202,12 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     kick: () => wakes.kick(),
   };
   // 깨우기가 먼저 끝난 실행을 거두고, 그 뒤에 판정이 항목을 잰다 — 거꾸로면 끝난 깨우기를 아직 도는 일로 본다
-  const wakes = createBoardWakes({ ...boardDeps, enqueue: gate.enqueue, logger });
+  const wakes = createBoardWakes({
+    ...boardDeps,
+    enqueue: gate.enqueue,
+    logger,
+    settleClosed: async (item, conversationId) => watch.settleClosed(item, conversationId),
+  });
   bus.on("run.state", async ({ run }) => wakes.onRunState(run));
   const watch = createBoardWatch({ ...boardDeps, logger });
   bus.on("run.state", async ({ run }) => watch.onRunState(run));

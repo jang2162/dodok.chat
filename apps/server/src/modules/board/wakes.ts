@@ -1,7 +1,22 @@
 import { BOARD_LIMITS, type RunState } from "@dodok/shared";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, ne, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { one } from "../../db/client";
 import {
+  boardItemActivities,
   boardItems,
   boardQuestions,
   boards,
@@ -20,6 +35,7 @@ import { TERMINAL_STATUSES } from "../runs/machine";
 import { getRun } from "../runs/store";
 import { closePendingRunOf } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
+import { ANSWERER_GONE, mayStillAct } from "./questions";
 import { answerText, wakeNotice, wakeText } from "./prompts";
 import {
   announceSession,
@@ -30,20 +46,23 @@ import {
   needsYou,
   nowOf,
   openBoardSession,
+  SETTLED,
 } from "./service";
 import {
   type BoardItem,
   type BoardRow,
   boardById,
   currentConversation,
+  failedWake,
   getItem,
+  hasLiveWake,
   insertActivity,
   linksOf,
   openQuestion,
   type QuestionRow,
   type WakeRow,
 } from "./store";
-import { runFailureText } from "./watch";
+import { type BoardWatch, runFailureText } from "./watch";
 import { BOARD_ANSWER_MSG } from "../../auth/channel-access";
 
 /**
@@ -75,7 +94,11 @@ const FAILED = {
 type Failure = keyof typeof FAILED;
 
 export function createBoardWakes(
-  deps: BoardDeps & { enqueue: RunGate["enqueue"]; logger: Pick<Logger, "error"> },
+  deps: BoardDeps & {
+    enqueue: RunGate["enqueue"];
+    logger: Pick<Logger, "error">;
+    settleClosed: BoardWatch["settleClosed"];
+  },
 ): BoardWakes {
   const { db, logger } = deps;
   let heldSince: Date | undefined;
@@ -84,7 +107,7 @@ export function createBoardWakes(
     await db.update(boardWakes).set(patch).where(eq(boardWakes.id, wake.id));
   };
 
-  /** 이 현황판에서 오늘 담당 봇을 깨운 수 — 「오늘」 은 실행 한도와 같은 자리에서 끊는다 */
+  /** 이 현황판에서 오늘 담당 봇을 실제로 실행한 수 — 「오늘」 은 실행 한도와 같은 자리에서 끊는다 */
   async function wakesToday(boardId: string): Promise<number> {
     const now = nowOf(deps);
     const row = await one(
@@ -95,7 +118,7 @@ export function createBoardWakes(
           and(
             eq(boardWakes.boardId, boardId),
             ne(boardWakes.kind, "answer"),
-            inArray(boardWakes.status, ["started", "done"]),
+            isNotNull(boardWakes.runId),
             gte(boardWakes.startedAt, new Date(now.getFullYear(), now.getMonth(), now.getDate())),
           ),
         ),
@@ -213,7 +236,7 @@ export function createBoardWakes(
     const conversationId = await boardSession(board);
     const no =
       (await refusal(agentId, board.channelId, conversationId)) ??
-      ((await wakesToday(board.id)) > board.maxWakesPerDay ? "wake_limit" : undefined);
+      ((await wakesToday(board.id)) >= board.maxWakesPerDay ? "wake_limit" : undefined);
     if (no) return fail(wake, item, FAILED[no]);
     const notice = await createSystemMessage(db, deps.bus, {
       conversationId,
@@ -251,12 +274,14 @@ export function createBoardWakes(
     const conversationId = inPlace ? asked.conversationId : await boardSession(board);
     const no = await refusal(q.agentId, board.channelId, conversationId);
     if (no || q.answeredBy === null) return fail(wake, item, FAILED[no ?? "error"]);
+    if (!(await mayStillAct(deps, item, q.answeredBy))) return fail(wake, item, ANSWERER_GONE);
     const threadRootId = inPlace ? asked.threadRootId : undefined;
     const handle = (await getAgent(db, q.agentId))?.handle ?? "";
     const message = await createUserMessage(db, deps.bus, {
       conversationId,
       authorId: q.answeredBy,
       bodyMd: answerText(handle, item, q, deps.appOrigin),
+      mentionOnly: q.agentId,
       // 다시 보내도 글은 하나다. 앞머리는 「이 글의 링크는 답한 사람이 붙인 것이 아니다」 는 표시다(auth/channel-access.ts)
       clientMsgId: `${BOARD_ANSWER_MSG}${q.id}:${conversationId.slice(-12)}`,
       ...(threadRootId === undefined ? {} : { threadRootId }),
@@ -305,6 +330,15 @@ export function createBoardWakes(
     const item = wake && (await getItem(db, wake.itemId));
     const done = await getRun(db, runId);
     if (!wake || !item || !done) return;
+    // 맡은 서브세션에서 돌던 답의 실행을 사람이 중지했다. 닫으면서 중지한 것이면 곧 그 결과가 오고, 아니면 여느 서브세션처럼 판정한다(watch.ts)
+    if (
+      done.status === "aborted" &&
+      wake.kind === "answer" &&
+      done.conversationId === currentConversation(await linksOf(db, item.id))
+    ) {
+      await mark(wake, { status: "done" });
+      return boardChanged(deps, item);
+    }
     if (done.status !== "done") return fail(wake, item, runFailureText(done));
     await mark(wake, { status: "done" });
     await settle(wake, item, undefined, runId);
@@ -313,7 +347,22 @@ export function createBoardWakes(
   /** 깨우기가 끝났다 — 봇이 상태를 옮겼으면 그대로, 아니면 사람을 부른다 */
   async function settle(wake: WakeRow, item: BoardItem, failed?: string, runId?: string): Promise<void> {
     if (item.status !== "in_progress" || (await openQuestion(db, item.id))) return boardChanged(deps, item);
-    const conversationId = currentConversation(await linksOf(db, item.id));
+    // 이 실행이 끝나기 전에 사람이 답했다 — 그 답의 실행이 이어받는다
+    if (await hasLiveWake(db, item.id)) return boardChanged(deps, item);
+    const links = await linksOf(db, item.id);
+    const conversationId = currentConversation(links);
+    // 도는 사이 맡긴 서브세션이 닫혔다 — 봇의 마지막 말이 아니라 그 결과가 항목의 결과다
+    if (conversationId !== undefined) {
+      const row = await one(
+        db
+          .select({ closedAt: conversations.closedAt })
+          .from(conversations)
+          .where(eq(conversations.id, conversationId)),
+      );
+      const seen = links.find((l) => l.conversationId === conversationId)?.seenClosedAt;
+      if (row?.closedAt && row.closedAt.getTime() !== seen?.getTime())
+        return deps.settleClosed(item, conversationId);
+    }
     // 이 실행이 다른 에이전트에게 맡겼다 — 이제 그 서브세션이 일이다
     if (conversationId !== undefined && (await workingConversations(db, [conversationId])).size > 0)
       return boardChanged(deps, item);
@@ -340,13 +389,38 @@ export function createBoardWakes(
     if (item.assigneeType === "user") return boardChanged(deps, item);
     const ran = runId === undefined ? undefined : await getRun(db, runId);
     // 맡은 서브세션 안에서 이어 한 것이면 그 서브세션의 판정(watch.ts)이 정한다
-    if (ran && ran.conversationId === conversationId && (await isOpen(ran.conversationId)))
-      return boardChanged(deps, item);
+    if (ran && ran.conversationId === conversationId) return boardChanged(deps, item);
     return needsYou(deps, item, {
       reason: "review",
       text: runId === undefined ? null : await saidIn(runId),
       ...(ran ? { conversationId: ran.conversationId } : {}),
     });
+  }
+
+  /**
+   * 실패한 답의 실행을 사람이 대화의 「다시 실행」으로 돌렸다 — 그 실행을 그 깨우기의 것으로 이어, 항목이 멈춘 채 남거나 결과가 빠지지 않게 한다
+   */
+  async function adopt(state: RunState): Promise<void> {
+    const root = (await getRun(db, state.id))?.rootMessageId;
+    if (root === undefined) return;
+    const wake = await one(
+      db
+        .select()
+        .from(boardWakes)
+        .where(
+          and(
+            eq(boardWakes.messageId, root),
+            eq(boardWakes.kind, "answer"),
+            eq(boardWakes.status, "blocked"),
+          ),
+        )
+        .orderBy(desc(boardWakes.createdAt), desc(boardWakes.id))
+        .limit(1),
+    );
+    const item = wake && (await getItem(db, wake.itemId));
+    if (!wake || item?.status !== "needs_you" || (await failedWake(db, item.id))?.id !== wake.id) return;
+    await mark(wake, { status: "started", startedAt: nowOf(deps), runId: state.id });
+    await apply(deps, item, { ...SETTLED, status: "in_progress" }, { kind: "resumed" });
   }
 
   async function saidIn(runId: string): Promise<string | null> {
@@ -377,8 +451,9 @@ export function createBoardWakes(
       heldSince = undefined;
     },
     async onRunState(state) {
-      if (!TERMINAL_STATUSES.has(state.status)) return;
       try {
+        if (state.status === "queued") return await adopt(state);
+        if (!TERMINAL_STATUSES.has(state.status)) return;
         const wake = await one(
           db
             .select({ id: boardWakes.id })
@@ -434,7 +509,8 @@ export function createBoardWakes(
                   .select({ id: boardItems.id })
                   .from(boardItems)
                   .where(
-                    sql`NOT (${boardItems.status} = 'needs_you' AND ${boardItems.attentionReason} IS NOT DISTINCT FROM 'question')`,
+                    // 옛 버전에서 다시 맡긴 뒤 또 「질문」이 됐으면 그것은 이 묶음이 아니다
+                    sql`NOT (${boardItems.status} = 'needs_you' AND ${boardItems.attentionReason} IS NOT DISTINCT FROM 'question') OR EXISTS (SELECT 1 FROM ${boardItemActivities} a WHERE a.org_id = ${boardItems.workspaceId} AND a.item_id = ${boardItems.id} AND a.kind IN ('started', 'question') AND a.created_at > ${boardQuestions.createdAt})`,
                   ),
               ),
             ),

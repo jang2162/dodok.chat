@@ -635,6 +635,16 @@ describe("질문과 답", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "답 보내기" })).toBeNull());
   });
 
+  it("키보드로 고르지 않은 질문의 첫 선택지에 닿는다", async () => {
+    items = [asking(["u"])];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    const [first] = await within(p).findAllByRole("radio");
+    within(p).getByRole("heading", { name: "항목 1" }).focus();
+    for (let i = 0; i < 10 && document.activeElement !== first; i++) await userEvent.tab();
+    expect(first).toHaveFocus();
+  });
+
   it("답할 수 없는 멤버에게는 누가 답하는지 알리고 고르지 못하게 한다", async () => {
     me = { ...ME, role: "member" };
     items = [asking([MIA])];
@@ -658,6 +668,9 @@ describe("질문과 답", () => {
     await click("답 보내기", "button", p);
     await waitFor(() => expect(within(p).queryByRole("radio")).toBeNull());
     expect(within(p).getByText("진행 중")).toBeInTheDocument();
+    // 폼이 사라져도 내 답이 저장되지 않은 것을 안다. 초점도 잃지 않는다
+    expect(within(p).getByText("답을 보내지 못했습니다. 서버의 말")).toBeInTheDocument();
+    expect(within(p).getByRole("heading", { name: "항목 1" })).toHaveFocus();
   });
 
   it("목록은 내 차례면 질문의 수를, 아니면 누구의 답을 기다리는지 적는다", async () => {
@@ -680,6 +693,12 @@ describe("질문과 답", () => {
     renderRoute(`${PAGE}/${stuck.id}`);
     await click("답 다시 보내기");
     await waitFor(() => expect(sent.some((s) => s.key.endsWith("/resend"))).toBe(true));
+    cleanup();
+    // 답한 사람이 나갔으면 서버의 까닭을 보인다
+    answer.set(`POST /board-questions/${SET}/resend`, () => failure("CONFLICT"));
+    renderRoute(`${PAGE}/${stuck.id}`);
+    await click("답 다시 보내기");
+    expect(await screen.findByText("답을 보내지 못했습니다. 서버의 말")).toBeInTheDocument();
     cleanup();
     me = { ...ME, role: "member" };
     renderRoute(`${PAGE}/${stuck.id}`);
@@ -721,6 +740,12 @@ describe("대기와 담당 봇", () => {
     expect(await within(p).findByText("기다리던 것을 다시 확인하세요")).toBeInTheDocument();
     expect(within(p).getByText("다시 확인")).toBeInTheDocument();
     expect(within(p).queryByText("결과")).toBeNull();
+    await click("닫기", "button", p);
+    const dialog = await screen.findByRole("dialog", { name: "항목 닫기" });
+    await click("완료로 닫기", "button", dialog);
+    expect(await within(dialog).findByText("결과를 입력하세요")).toBeInTheDocument();
+    expect(sent.filter((s) => s.key.endsWith("/close"))).toEqual([]);
+    await click("돌아가기", "button", dialog);
     await click("더 기다리기", "button", p);
     expect(await screen.findByRole("textbox", { name: /기다리는 것/ })).toHaveValue("인쇄소의 견적");
   });

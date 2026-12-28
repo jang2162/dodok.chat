@@ -7,12 +7,14 @@ import {
 } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
+import { canReadChannel } from "../../auth/channel-access";
 import { roleOf } from "../../auth/roles";
 import { one } from "../../db/client";
 import { boardQuestions, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { mapAsync } from "../../async";
 import { oneLine, visibleText } from "../../util/one-line";
+import { getChannel } from "../channels/service";
 import { qaText } from "./prompts";
 import { canMove } from "./rules";
 import {
@@ -199,6 +201,15 @@ export async function answerQuestions(
   });
 }
 
+export const ANSWERER_GONE =
+  "답한 사람이 비활성 상태이거나 이 채널을 볼 수 없어 그 답을 보낼 수 없습니다. 다시 맡기세요.";
+/** 답한 사람이 지금도 이 조직의 멤버이고 이 채널을 읽는가 */
+export async function mayStillAct(deps: BoardDeps, item: BoardItem, userId: string): Promise<boolean> {
+  if ((await roleOf(deps.db, item.workspaceId, userId)) === undefined) return false;
+  const channel = await getChannel(deps.db, item.channelId);
+  return channel !== undefined && canReadChannel(deps.db, { userId }, channel);
+}
+
 /** 저장한 답을 다시 보낸다 — 누가 누르든 답한 사람의 글이라 답한 사람의 권한으로 돈다 */
 export async function resendAnswer(
   deps: BoardDeps,
@@ -207,6 +218,9 @@ export async function resendAnswer(
 ): Promise<BoardItem> {
   return deps.db.section(async () => {
     const { q, item } = await answerable(deps, caller, questionId);
+    // 그 사람의 권한으로 도는 일이라, 그 사람이 지금도 할 수 있어야 한다
+    if (q.answeredBy !== null && !(await mayStillAct(deps, item, q.answeredBy)))
+      throw apiError("CONFLICT", ANSWERER_GONE);
     if (
       item.status !== "needs_you" ||
       item.attentionReason !== "stalled" ||
@@ -217,7 +231,7 @@ export async function resendAnswer(
       deps,
       item,
       { ...SETTLED, status: "in_progress" },
-      { kind: "resumed", by: caller.by },
+      { kind: "resent", by: caller.by },
     );
     await insertWake(deps, next, { kind: "answer", questionId: q.id });
     return next;
