@@ -1,5 +1,7 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
 import { filterAsync } from "../../async";
+import { isClosed } from "../board/rules";
+import { itemOfConversation } from "../board/store";
 import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, asc } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -25,6 +27,7 @@ import {
   type PushTarget,
   type TriggerLookups,
   targetsForApproval,
+  targetsForBoardAttention,
   targetsForMessage,
   targetsForSubsessionAttention,
 } from "./triggers";
@@ -340,6 +343,12 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
           .from(runs)
           .where(eq(runs.id, runId)),
       ),
+    boardSponsor: async (conversationId) => {
+      const item = await itemOfConversation(db, conversationId);
+      return item?.assigneeType === "agent" && !isClosed(item.status)
+        ? (item.sponsorUserId ?? undefined)
+        : undefined;
+    },
     directParticipants: async (id) => {
       // kind 는 행에서 바로 읽는다 — getChannel 은 모르는 kind 의 행에서 던진다
       const row = await one(
@@ -399,6 +408,9 @@ export function attachPushTriggers(
       await guard("subsession.attention", async () =>
         targetsForSubsessionAttention(conversation, userIds, lookups),
       );
+    }),
+    bus.on("board.attention", async (attention) => {
+      await guard("board.attention", async () => targetsForBoardAttention(attention, lookups));
     }),
     bus.on("approval.requested", async ({ approval }) => {
       if (seenApprovals.has(approval.id)) return;

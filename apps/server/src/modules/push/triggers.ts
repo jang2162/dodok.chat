@@ -25,6 +25,8 @@ export type TriggerLookups = {
   directParticipants?(channelId: string): Promise<string[] | null>;
   /** 사람의 표시 이름 — direct 사람 글 알림의 제목. 없으면 핸들로 */
   userName?(id: string): Promise<string | undefined>;
+  /** 이 서브세션에 맡긴 현황판 항목의 맡긴 사람 — 그 사람에게는 항목의 알림이 간다. 항목이 없거나 닫혔으면 undefined */
+  boardSponsor?(conversationId: string): Promise<string | undefined>;
   /** 런의 에이전트와 시킨 사람 — direct 의 run_error 알림이 「누가」·「누구에게」로 쓴다. 없는 런이면 undefined */
   runFacts?(runId: string): Promise<{ agentId: string; requestedBy: string | null } | undefined>;
 };
@@ -243,16 +245,46 @@ export async function targetsForSubsessionAttention(
   l: TriggerLookups,
 ): Promise<PushTarget[]> {
   const body = `${await channelLabel(l, conversation.channelId)}의 서브세션에 확인이 필요합니다`;
-  return [...new Set(userIds)].map((userId) => ({
-    userId,
-    conversationId: conversation.id,
-    payload: {
-      kind: "mention",
-      channelId: conversation.channelId,
-      title: TITLE,
-      body,
-      url: sessionUrl(conversation.channelId, conversation.id),
-      tag: `subsession:${conversation.id}`,
+  // 항목의 알림이 따로 간다 — 한 사건에 두 번 울리지 않게
+  const sponsor = await l.boardSponsor?.(conversation.id);
+  return [...new Set(userIds)]
+    .filter((id) => id !== sponsor)
+    .map((userId) => ({
+      userId,
+      conversationId: conversation.id,
+      payload: {
+        kind: "mention",
+        channelId: conversation.channelId,
+        title: TITLE,
+        body,
+        url: sessionUrl(conversation.channelId, conversation.id),
+        tag: `subsession:${conversation.id}`,
+      },
+    }));
+}
+
+/**
+ * 현황판의 항목이 「확인 필요」에 들어섰을 때 — 맡긴 사람에게만. 번호만 싣고 제목과 내용은 싣지 않는다. 누르면 맡긴 서브세션 옆에 그 항목이
+ * 열린다. `conversationId` 가 서브세션이라 그것을 보고 있으면 보내지 않는다
+ */
+export async function targetsForBoardAttention(
+  p: { channelId: string; itemId: string; number: number | null; conversationId: string; userId: string },
+  l: TriggerLookups,
+): Promise<PushTarget[]> {
+  if (await l.channelArchived(p.channelId)) return [];
+  const what = p.number === null ? "항목" : `${p.number}번`;
+  return [
+    {
+      userId: p.userId,
+      conversationId: p.conversationId,
+      payload: {
+        kind: "mention",
+        channelId: p.channelId,
+        title: TITLE,
+        body: `${await channelLabel(l, p.channelId)}의 현황판 ${what}에 확인이 필요합니다`,
+        url: `${sessionUrl(p.channelId, p.conversationId)}/board/${p.itemId}`,
+        tag: `board:${p.itemId}`,
+      },
     },
-  }));
+  ];
 }

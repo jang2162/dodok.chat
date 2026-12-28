@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type TriggerLookups,
   targetsForApproval,
+  targetsForBoardAttention,
   targetsForMessage,
   targetsForSubsessionAttention,
 } from "../src/modules/push/triggers";
@@ -376,5 +377,30 @@ describe("targetsForSubsessionAttention (서브세션 스펙 「확인 필요와
     });
     expect(PushPayload.safeParse(targets[0]?.payload).success).toBe(true);
     expect(JSON.stringify(targets)).not.toContain("지침 검토");
+  });
+});
+
+describe("현황판 — 맡긴 사람에게만, 제목 없이", () => {
+  const ITEM = "0199a000-0000-7000-8000-00000000b0a1";
+  const p = { channelId: CH, itemId: ITEM, number: 12, conversationId: CONV, userId: ALICE };
+
+  it("번호와 채널만 싣고 누르면 그 서브세션 옆의 항목이다", async () => {
+    const [t, ...rest] = await targetsForBoardAttention(p, L);
+    expect(rest).toEqual([]);
+    expect(t).toMatchObject({ userId: ALICE, conversationId: CONV });
+    expect(PushPayload.parse(t!.payload)).toMatchObject({
+      body: "#프로젝트의 현황판 12번에 확인이 필요합니다",
+      url: `/c/${CH}/s/${CONV}/board/${ITEM}`,
+    });
+  });
+
+  it("맡긴 사람에게는 서브세션의 알림을 겹쳐 보내지 않는다", async () => {
+    const c = { id: CONV, channelId: CH } as Conversation;
+    const l = { ...L, boardSponsor: async () => ALICE };
+    expect((await targetsForSubsessionAttention(c, [ALICE, BOB], l)).map((t) => t.userId)).toEqual([BOB]);
+    expect((await targetsForSubsessionAttention(c, [ALICE, BOB], L)).map((t) => t.userId)).toEqual([
+      ALICE,
+      BOB,
+    ]);
   });
 });
