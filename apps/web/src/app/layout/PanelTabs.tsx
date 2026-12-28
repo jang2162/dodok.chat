@@ -559,7 +559,8 @@ function TabBar({
             aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : named ? undefined : tab.label}
             className={cn(
               "flex shrink-0 items-center justify-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-sm [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11 font-medium whitespace-nowrap transition-colors",
-              "outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
+              // 터치에서는 줄에 여백이 없어 바깥 테두리가 위아래로 잘린다
+              "outline-none focus-visible:ring-2 focus-visible:ring-ui-focus [@media(hover:none)]:focus-visible:ring-inset",
               tab.id === active ? "bg-ui-bg text-ui-fg shadow-xs" : "text-ui-muted hover:text-ui-fg",
             )}
           >
