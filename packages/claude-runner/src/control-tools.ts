@@ -7,6 +7,7 @@ import {
   controlResultText,
   type RunnerControlCall,
 } from "@dodok/shared";
+import { z } from "zod";
 import { defineSdkTool, type SdkMcpTool } from "./drivers/claude/sdk";
 
 // 제어 도구(제어 MCP 스펙 「Claude 러너」 절) — shared CONTROL_TOOLS 를 dodok MCP 서버에 그대로 싣는다. 처리기는 `/runner` 의
@@ -25,6 +26,18 @@ export type ControlCallOutcome = ControlResult | ControlUnknownResult;
 
 type ToolResult = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
 
+/**
+ * 기본값이 있는 칸을 선택 칸으로 바꾼다. SDK 는 이 칸들을 자기 안의 zod 로 다시 묶어 검사하는데, 우리 zod 의 기본값을 알아보지 못해 빠진
+ * 칸을 「값이 없다」로 거절한다. 기본값은 서버가 입력을 파싱할 때 채운다
+ */
+export const sdkShape = (shape: z.ZodRawShape): z.ZodRawShape =>
+  Object.fromEntries(
+    Object.entries(shape).map(([key, field]) => [
+      key,
+      field instanceof z.ZodDefault ? (field.unwrap() as z.ZodType).optional() : field,
+    ]),
+  );
+
 export function createControlTools(deps: {
   /** 그 런의 run.start 런 id — 서버는 이 러너 토큰이 맡은 열린 런일 때만 받는다(끝난 런의 이름으로 부를 수 없다) */
   runId: string;
@@ -36,15 +49,20 @@ export function createControlTools(deps: {
   const tools = deps.runnerControl ? [...CONTROL_TOOLS, ...RUNNER_CONTROL_TOOLS] : CONTROL_TOOLS;
   return tools.map((tool) =>
     // SDK MCP 층은 모양(shape)만 본다 — refine·strict 는 서버의 입력 검사(VALIDATION)가 본다
-    defineSdkTool(tool.name, tool.description, tool.input.shape, async (args): Promise<ToolResult> => {
-      const outcome = await deps.call({
-        callId: (deps.newId ?? randomUUID)(),
-        runId: deps.runId,
-        tool: tool.name,
-        args: args as Record<string, unknown>,
-      });
-      const { text, isError } = controlResultText(outcome);
-      return { content: [{ type: "text", text }], ...(isError ? { isError } : {}) };
-    }),
+    defineSdkTool(
+      tool.name,
+      tool.description,
+      sdkShape(tool.input.shape),
+      async (args): Promise<ToolResult> => {
+        const outcome = await deps.call({
+          callId: (deps.newId ?? randomUUID)(),
+          runId: deps.runId,
+          tool: tool.name,
+          args: args as Record<string, unknown>,
+        });
+        const { text, isError } = controlResultText(outcome);
+        return { content: [{ type: "text", text }], ...(isError ? { isError } : {}) };
+      },
+    ),
   );
 }

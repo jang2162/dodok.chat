@@ -1,3 +1,4 @@
+import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import {
   CONTROL_CALL_TIMEOUT_MS,
   CONTROL_RESULT_UNKNOWN_MESSAGE,
@@ -68,7 +69,36 @@ describe("제어 도구 — dodok MCP 서버에 CONTROL_TOOLS 전부", () => {
     for (const tool of CONTROL_TOOLS) {
       const found = tools.find((t) => t.name === tool.name)!;
       expect(found.description).toBe(tool.description);
-      expect(found.inputSchema).toBe(tool.input.shape);
+      expect(Object.keys(found.inputSchema as object)).toEqual(Object.keys(tool.input.shape));
+    }
+  });
+
+  // 진짜 SDK 의 MCP 서버에 프로토콜로 부른다 — 처리기를 바로 부르면 SDK 의 입력 검사를 지나지 않는다
+  it("기본값이 있는 칸을 빼도 부를 수 있다. 기본값은 서버가 채운다", async () => {
+    const { bridge, tools } = toolsOf(() => ({ ok: true, data: {} }));
+    const waits = new Map<number, (m: { result: unknown }) => void>();
+    const transport = {
+      start: async () => {},
+      close: async () => {},
+      send: async (m: { id: number; result: unknown }) => waits.get(m.id)?.(m),
+      onmessage: undefined as undefined | ((m: unknown) => void),
+    };
+    await createSdkMcpServer({ name: "dodok", tools }).instance.connect(transport as never);
+    const ask = async (id: number, method: string, params: unknown) =>
+      new Promise<{ result: unknown }>((resolve) => {
+        waits.set(id, resolve);
+        transport.onmessage!({ jsonrpc: "2.0", id, method, params });
+      });
+    const info = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } };
+    await ask(1, "initialize", info);
+    const id = "019a0000-0000-7000-8000-000000000001";
+    for (const [n, name, args] of [
+      [2, "read_messages", { conversationId: id }],
+      [3, "list_conversations", { channelId: id }],
+    ] as const) {
+      const { result } = await ask(n, "tools/call", { name, arguments: args });
+      expect(result).not.toHaveProperty("isError", true);
+      expect(bridge.controls.at(-1)).toMatchObject({ tool: name, args });
     }
   });
 
