@@ -127,6 +127,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
             byUserId: user.id,
             closed: patch.closed,
             ...(patch.cascade === undefined ? {} : { cascade: patch.cascade }),
+            ...(patch.ifIdle === undefined ? {} : { ifIdle: patch.ifIdle }),
           },
         );
       }

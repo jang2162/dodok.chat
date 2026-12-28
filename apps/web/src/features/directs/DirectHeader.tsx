@@ -15,6 +15,7 @@ import {
 } from "@/features/conversations/ConversationTitle";
 import { InviteAgentDialog } from "@/features/conversations/InviteAgentDialog";
 import { useConversationPermissions } from "@/features/conversations/permissions";
+import { useCloseSession } from "@/features/conversations/useCloseSession";
 import {
   SessionInvitePills,
   useCanInviteHere,
@@ -68,7 +69,7 @@ export function DirectHeader({
   const moreRef = useRef<HTMLElement | null>(null);
   const participantsReturn = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channel.id, conversationId) && sessions;
-  const [closeOpen, setCloseOpen] = useOpenFor(conversationId, canClose && narrow);
+  const closing = useCloseSession(conversationId, canClose && narrow, moreRef);
   const canNew = sessions && canCreate && conversationId !== NEW_CONVERSATION;
   // 이 세션에만 초대(세션 에이전트 초대 I14) — 세션이 있는 그룹 DM 에서 사람 참여자 누구나, 내가 DM 을 열 수 있는 에이전트를
   const canInvite = useCanInviteHere(conversationId, sessions);
@@ -139,7 +140,7 @@ export function DirectHeader({
             icon: <CircleSlashIcon />,
             destructive: true,
             separatorBefore: true,
-            onSelect: () => setCloseOpen(true),
+            onSelect: closing.close,
           },
         ]
       : []),
@@ -220,12 +221,7 @@ export function DirectHeader({
         <>
           <HeaderOverflow items={overflow} triggerRefs={[activityRef, moreRef]} />
           {canClose && (
-            <CloseConversationDialog
-              conversationId={conversationId}
-              open={closeOpen}
-              onOpenChange={setCloseOpen}
-              returnFocus={moreRef}
-            />
+            <CloseConversationDialog {...closing.dialog} />
           )}
         </>
       )}

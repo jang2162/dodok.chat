@@ -317,11 +317,20 @@ export const ConversationPatch = z
     title: ConversationTitle.optional(),
     closed: z.boolean().optional(),
     cascade: z.boolean().optional(),
+    /** 닫기를 「멈출 일이 없을 때만」 — 도는 일이나 열린 서브세션이 있으면 닫지 않고 409(`CloseBlocked`). 없으면 묻지 않고 닫는다 */
+    ifIdle: z.boolean().optional(),
   })
   .refine((p) => p.title !== undefined || p.closed !== undefined, {
     message: "title이나 closed 중 하나는 있어야 합니다",
   });
 export type ConversationPatch = z.infer<typeof ConversationPatch>;
+
+/** 닫기가 막힌 409 CONFLICT 의 `details` — 열린 서브세션 수, 그 세션에 도는 일이 있는가(`ifIdle` 로 물었을 때만) */
+export const CloseBlocked = z.object({
+  openSubsessions: z.number().int().positive().optional(),
+  working: z.literal(true).optional(),
+});
+export type CloseBlocked = z.infer<typeof CloseBlocked>;
 
 /** GET /channels/:id/conversations 한 쪽 — 최근 활동순, nextCursor 가 없으면 끝 */
 export const ConversationList = z.object({

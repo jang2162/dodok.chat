@@ -25,6 +25,7 @@ import {
   ConversationTitle,
   useCanCloseConversation,
 } from "@/features/conversations/ConversationTitle";
+import { useCloseSession } from "@/features/conversations/useCloseSession";
 import { InviteAgentDialog } from "@/features/conversations/InviteAgentDialog";
 import {
   SessionInvitePills,
@@ -104,7 +105,7 @@ export function DmHeader({
   // 「더 보기」 단추 — 메뉴에서 연 확인 대화상자가 닫히면 초점이 여기로
   const moreRef = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channel.id, conversationId);
-  const [closeOpen, setCloseOpen] = useOpenFor(conversationId, canClose && narrow);
+  const closing = useCloseSession(conversationId, canClose && narrow, moreRef);
   const canNew = readOnly === null && conversationId !== NEW_CONVERSATION;
   // 이 세션에만 초대(세션 에이전트 초대 I14) — 주인이 DM 을 열 수 있는 에이전트를. 새 세션 창이면 첫 글과 함께 간다
   const canInvite = useCanInviteHere(conversationId, readOnly === null);
@@ -172,7 +173,7 @@ export function DmHeader({
             icon: <CircleSlashIcon />,
             destructive: true,
             separatorBefore: true,
-            onSelect: () => setCloseOpen(true),
+            onSelect: closing.close,
           },
         ]
       : []),
@@ -253,12 +254,7 @@ export function DmHeader({
         <>
           <HeaderOverflow items={overflow} triggerRefs={[activityRef, moreRef]} />
           {canClose && (
-            <CloseConversationDialog
-              conversationId={conversationId}
-              open={closeOpen}
-              onOpenChange={setCloseOpen}
-              returnFocus={moreRef}
-            />
+            <CloseConversationDialog {...closing.dialog} />
           )}
         </>
       )}

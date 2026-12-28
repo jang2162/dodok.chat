@@ -199,6 +199,20 @@ export function ChannelPage() {
     )
       focusComposer();
   }, [channelId, readOnly, focusComposer]);
+  // 닫힌 세션을 이 화면에서 다시 열면(알림의 「되돌리기」, 목록의 「다시 열기」) 같은 까닭으로 작성기로 — 닫힘 안내에 있던 초점이 떨어진다
+  const prevClosed = useRef({ conversationId, closed });
+  useEffect(() => {
+    const was = prevClosed.current;
+    prevClosed.current = { conversationId, closed };
+    const active = document.activeElement;
+    if (
+      was.conversationId === conversationId &&
+      was.closed &&
+      !closed &&
+      (active === null || active === document.body)
+    )
+      focusComposer();
+  }, [conversationId, closed, focusComposer]);
   // 확인된 채널만 최근 본 채널로(오프라인 사본 대상, 스펙 4장) — 없는 채널 주소가 실제 채널을 밀어내지 않게.
   // 세션은 받은 것만 그 채널의 마지막으로 본 세션으로(사본이 채널마다 그 세션 하나만 담는다) — 새 세션 창은 남길 것이 없다
   const qc = useQueryClient();

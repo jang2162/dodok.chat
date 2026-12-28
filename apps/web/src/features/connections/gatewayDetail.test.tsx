@@ -1,5 +1,5 @@
 import type { ConnectionsResponse } from "@dodok/shared";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentOf } from "../../../test/settingsServer";
@@ -110,6 +110,22 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     const menu = await openMenu(gw);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "삭제" }));
     expect(await within(gw).findByRole("group", { name: "‘사무실’ Gateway 삭제" })).toBeInTheDocument();
+  });
+
+  it("삭제 확인을 띄운 채 다른 Gateway 로 옮기면 확인이 사라진다 — 엉뚱한 Gateway 를 지우지 않는다", async () => {
+    const other = "0190a000-0000-7000-8000-0000000000e2";
+    const base = statusOf().gateways[0]!;
+    stubSetupServer({ status: statusOf({ moreGateways: [{ ...base, id: other, name: "집" }] }) });
+    const { router } = renderConnection();
+    await userEvent.click(
+      within(await openMenu(await detail())).getByRole("menuitem", { name: "삭제" }),
+    );
+    await screen.findByRole("group", { name: "‘사무실’ Gateway 삭제" });
+    await act(() =>
+      router.navigate({ to: "/settings/connection/gateway/$gatewayId", params: { gatewayId: other } }),
+    );
+    await screen.findByRole("button", { name: "집 더 보기" });
+    expect(screen.queryByRole("group", { name: /Gateway 삭제$/ })).toBeNull();
   });
 
   it("확인 줄이 열려 있으면 「⋯」는 메뉴가 닫힌 동안만 그 줄을 aria-controls 로 가리킨다 — 열린 동안은 메뉴", async () => {

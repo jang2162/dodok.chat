@@ -26,6 +26,7 @@ import {
 import { InviteAgentDialog, useInviteFull } from "@/features/conversations/InviteAgentDialog";
 import { useSessionInvites } from "@/features/conversations/invitedAgents";
 import { useConversationPermissions } from "@/features/conversations/permissions";
+import { useCloseSession } from "@/features/conversations/useCloseSession";
 import { useConversationView } from "@/features/conversations/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useMyTurnCount } from "@/features/board/parts";
@@ -77,7 +78,7 @@ export function ChannelHeader({
   const participantsRef = useRef<HTMLElement | null>(null);
   const inviteReturn = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channelId, conversationId);
-  const [closeOpen, setCloseOpen] = useOpenFor(conversationId, canClose && narrow);
+  const closing = useCloseSession(conversationId, canClose && narrow, moreRef);
   const inviteFull = useInviteFull(channelId, conversationId);
 
   const byId = new Map((agents.data ?? []).map((a) => [a.id, a]));
@@ -176,7 +177,7 @@ export function ChannelHeader({
             icon: <CircleSlashIcon />,
             destructive: true,
             separatorBefore: true,
-            onSelect: () => setCloseOpen(true),
+            onSelect: closing.close,
           },
         ]
       : []),
@@ -249,12 +250,7 @@ export function ChannelHeader({
         <>
           <HeaderOverflow items={overflow} triggerRefs={[settingsRef, moreRef]} />
           {canClose && (
-            <CloseConversationDialog
-              conversationId={conversationId}
-              open={closeOpen}
-              onOpenChange={setCloseOpen}
-              returnFocus={moreRef}
-            />
+            <CloseConversationDialog {...closing.dialog} />
           )}
         </>
       )}

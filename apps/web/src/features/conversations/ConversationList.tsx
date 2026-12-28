@@ -3,10 +3,10 @@ import { LinkButton } from "@/ui/link-button";
 import type { Conversation } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { qk } from "@/api/queries";
 import { ItemsContext, useItemDnd } from "@/features/grouping/dnd";
-import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { HideAllButton, useHideFocus } from "@/features/hide/HideButton";
 import { useHide } from "@/features/hide/useHide";
 import { cn } from "@/lib/utils";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
@@ -26,9 +26,11 @@ import { CreateGroupButton, SessionGroups } from "./SessionGroups";
 import { arrangeSessions } from "./sessionLayout";
 import { useSessionLayout, useSessionLayoutLease } from "./sessionLayoutQueries";
 import { SELECTED_ROW } from "@/ui/selected";
-import { SessionRowMenu } from "./SessionRowMenu";
+import { openRowMenu, SessionRowMenu } from "./SessionRowMenu";
 import { SubsessionStateDot } from "./SubsessionHeader";
 import { useFillRest } from "./useFillRest";
+import { type SessionActions, useSessionActions } from "./useSessionActions";
+import { useChannelArchived } from "@/features/channels/archived";
 
 /** 제목 검색을 서버에 묻기 전에 기다리는 시간 — 글자마다 요청이 나가지 않게 */
 export const SEARCH_DEBOUNCE_MS = 250;
@@ -37,7 +39,11 @@ const TIME = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digi
 const DAY = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
 const FULL = new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeStyle: "short" });
 
-/** 마지막 활동 — 오늘이면 시각, 아니면 날짜. covered 면 줄의 「⋯」가 이 자리를 덮는 동안(마우스 화면) 비킨다 */
+/** 줄의 단추 둘(닫기·⋯)이 드러난 동안(마우스 화면) 링크 오른쪽에 비울 자리 — 제목과 읽지 않음 표시가 단추에 덮이지 않게 */
+const ROOM_FOR_BUTTONS =
+  "pointer-fine:group-hover/row:pr-18 pointer-fine:group-has-focus-visible/row:pr-18 pointer-fine:group-has-aria-expanded/row:pr-18";
+
+/** 마지막 활동 — 오늘이면 시각, 아니면 날짜. covered 면 줄의 단추들이 이 자리를 덮는 동안(마우스 화면) 비킨다 */
 function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
   const d = new Date(iso);
   const today = new Date().toDateString() === d.toDateString();
@@ -48,7 +54,7 @@ function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
       className={cn(
         "shrink-0 text-xs text-ui-muted",
         covered &&
-          "pointer-fine:group-hover/row:opacity-0 pointer-fine:group-has-focus-visible/row:opacity-0 pointer-fine:group-has-aria-expanded/row:opacity-0",
+          "pointer-fine:group-hover/row:hidden pointer-fine:group-has-focus-visible/row:hidden pointer-fine:group-has-aria-expanded/row:hidden",
       )}
     >
       {today ? TIME.format(d) : DAY.format(d)}
@@ -108,11 +114,26 @@ export function ConversationList({
     status === "closed"
       ? list.conversations.filter((c) => c.closedAt !== undefined && canManage(c)).map((c) => c.id)
       : [];
-  const ids = list.conversations.map((c) => c.id);
-  const hide = (id: string) => hiding.hide(id, () => focus.moveAfter(id, ids));
+  const archived = useChannelArchived();
+  const navRef = useRef<HTMLElement>(null);
+  /**
+   * 빠질 줄의 옆 줄로 초점을 — 누른 때의 차례를 적어 두고(답이 올 때는 줄이 이미 빠졌다) 빠진 뒤에 부를 것을 준다. 묶어 그린 차례는 화면이
+   * 안다. 그 사이 다른 곳으로 간 초점은 뺏지 않는다
+   */
+  const leaving = (id: string) => {
+    const rows = navRef.current?.querySelectorAll<HTMLElement>("[data-session]") ?? [];
+    const ids = [...rows].map((el) => el.dataset.session ?? "");
+    return () => {
+      const at = document.activeElement;
+      if (at === null || at === document.body || navRef.current?.contains(at) || at.closest("[role=dialog]"))
+        focus.moveAfter(id, ids);
+    };
+  };
+  const { actions, dialogs } = useSessionActions(conversationId, leaving);
+  const hide = useLatest((id: string) => hiding.hide(id, leaving(id)));
 
   return (
-    <nav aria-label="세션 목록" data-testid="conversation-list" className="flex min-h-0 flex-1 flex-col">
+    <nav ref={navRef} aria-label="세션 목록" data-testid="conversation-list" className="flex min-h-0 flex-1 flex-col">
       <div className={cn("flex items-center gap-2 px-3 pt-3", inSheet && "pr-12")}>
         <h2 className="flex-1 text-sm font-semibold">세션</h2>
         {canCreate && (
@@ -174,10 +195,18 @@ export function ConversationList({
           conversationId={conversationId}
           onPick={onPick}
           byDate={byDate}
-          hide={{ ids: hideable, pending: hiding.pending, register: focus.register, onHide: hide }}
+          rows={{
+            hideable,
+            hiding: hiding.pending,
+            onHide: hide,
+            register: focus.register,
+            actions,
+            canManage: (c) => !archived && canManage(c),
+          }}
           folds={folds}
         />
       </div>
+      {dialogs}
     </nav>
   );
 }
@@ -190,10 +219,10 @@ function ListBody({
   conversationId,
   onPick,
   byDate,
-  hide,
+  rows: rowProps,
   folds,
 }: {
-  hide: HideProps;
+  rows: RowProps;
   folds: Folds;
   list: ReturnType<typeof useConversationList>;
   status: "open" | "closed";
@@ -256,7 +285,7 @@ function ListBody({
           current: c.id === conversationId,
           currentId: conversationId,
           onPick,
-          hide,
+          rows: rowProps,
           folds,
         };
         return container === undefined ? (
@@ -312,13 +341,22 @@ function ListBody({
   );
 }
 
-/** 닫힌 줄의 「제거」 — 지울 수 있는 줄 id·초점 자리 등록·누르기 */
-type HideProps = {
-  ids: readonly string[];
-  pending: boolean;
+/** 줄마다의 단추가 쓰는 것 — 동작, 바꿀 권한, 닫힌 줄의 「목록에서 제거」, 초점 자리 등록 */
+type RowProps = {
+  actions: SessionActions;
+  canManage: (conversation: Conversation) => boolean;
+  hideable: readonly string[];
+  hiding: boolean;
   register: (id: string) => (el: HTMLButtonElement | null) => void;
   onHide: (id: string) => void;
 };
+
+/** 늘 같은 함수로 마지막 것을 부른다 — 줄의 `memo` 를 깨지 않게 */
+function useLatest<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => void {
+  const latest = useRef(fn);
+  latest.current = fn;
+  return useCallback((...args: A) => latest.current(...args), []);
+}
 
 /**
  * 서브세션 줄의 펼침(서브세션 스펙 「화면」 — 부모 아래 들여 쓴 줄, 접기). 기본은 접힘이고 지금 세션의 조상(부모·조부모)은 펼친다 — 서브세션을
@@ -370,9 +408,14 @@ function SubsessionRows({
   currentId,
   onPick,
   folds,
+  rows,
+  parentOpen,
 }: {
   channelId: string;
   parentId: string;
+  /** 조상이 모두 열려 있다 — 아니면 서브세션을 다시 열 수 없다(서버 409) */
+  parentOpen: boolean;
+  rows: RowProps;
   currentId: string;
   onPick?: () => void;
   folds: Folds;
@@ -383,9 +426,11 @@ function SubsessionRows({
     <ul aria-label="서브세션" className="ml-3 flex flex-col gap-0.5 border-l pl-1.5">
       {children.map((c) => {
         const current = c.id === currentId;
+        const manage = rows.canManage(c);
+        const hasMenu = manage && (c.closedAt === undefined || parentOpen);
         return (
           <li key={c.id} data-subsession={c.id}>
-            <div className="flex items-center gap-0.5">
+            <div className="group/row relative flex items-center gap-0.5" onContextMenu={openRowMenu}>
               {c.subsessionCount !== undefined && <FoldButton conversation={c} folds={folds} />}
               <Link
                 to="/c/$channelId/s/$conversationId"
@@ -395,12 +440,22 @@ function SubsessionRows({
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1 text-sm hover:not-aria-[current=page]:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
                   current && SELECTED_ROW,
+                  hasMenu && ROOM_FOR_BUTTONS,
                   c.subsession?.state === "closed" && "text-ui-muted",
                 )}
               >
                 {c.subsession && <SubsessionStateDot state={c.subsession.state} />}
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
               </Link>
+              {hasMenu && (
+                <SessionRowMenu
+                  channelId={channelId}
+                  conversation={c}
+                  manage={manage}
+                  canReopen={parentOpen}
+                  actions={rows.actions}
+                />
+              )}
             </div>
             {c.subsessionCount !== undefined && folds.expanded(c.id) && (
               <SubsessionRows
@@ -409,6 +464,8 @@ function SubsessionRows({
                 currentId={currentId}
                 onPick={onPick}
                 folds={folds}
+                rows={rows}
+                parentOpen={parentOpen && c.closedAt === undefined}
               />
             )}
           </li>
@@ -424,7 +481,7 @@ type ItemProps = {
   current: boolean;
   currentId: string;
   onPick?: () => void;
-  hide: HideProps;
+  rows: RowProps;
   folds: Folds;
 };
 
@@ -440,7 +497,7 @@ function ConversationItem({
   current,
   currentId,
   onPick,
-  hide,
+  rows,
   folds,
   dnd,
 }: ItemProps & { dnd?: ReturnType<typeof useItemDnd> }) {
@@ -448,8 +505,12 @@ function ConversationItem({
   const unread = mark?.unread === true && !current;
   const mentions = mark?.mentions ?? 0;
   const hasChildren = conversation.subsessionCount !== undefined;
-  // 배치를 받았을 때만 「⋯」가 있다(SessionRowMenu) — 없으면 날짜가 비키지 않는다
-  const hasMenu = useSessionLayout(channelId).data !== undefined && conversation.closedAt === undefined;
+  const closed = conversation.closedAt !== undefined;
+  const manage = rows.canManage(conversation);
+  const hideable = rows.hideable.includes(conversation.id);
+  // 배치를 받았거나 바꿀 권한이 있을 때만 「⋯」가 있다(SessionRowMenu) — 없으면 날짜가 비키지 않는다
+  const hasLayout = useSessionLayout(channelId).data !== undefined;
+  const hasMenu = manage || (closed ? hideable : hasLayout);
   // 재고 움직이는 것은 펼친 서브세션까지 한 덩어리지만, 손잡이는 접기 단추와 링크뿐이다 — 서브세션 줄을 끌어 부모가 딸려 오거나 메뉴의
   // 대화상자에서 글자를 긁다 끌기가 시작되지 않게
   const {
@@ -463,12 +524,14 @@ function ConversationItem({
     <li
       ref={dnd?.rowRef}
       style={style}
+      data-session={conversation.id}
       data-dnd-node={node}
       data-dragging={lifted}
       className="data-dragging:opacity-40"
     >
       <div
         data-over={over}
+        onContextMenu={openRowMenu}
         className="group/row relative flex items-center gap-0.5 rounded-ui data-over:ring-1 data-over:ring-ui-focus"
       >
         <div {...handle} className="flex min-w-0 flex-1 touch-manipulation items-center gap-0.5">
@@ -482,6 +545,7 @@ function ConversationItem({
             className={cn(
               "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1.5 text-sm hover:not-aria-[current=page]:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
               current && SELECTED_ROW,
+              hasMenu && ROOM_FOR_BUTTONS,
             )}
           >
             <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
@@ -504,13 +568,15 @@ function ConversationItem({
             <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} covered={hasMenu} />
           </Link>
         </div>
-        {hasMenu && <SessionRowMenu channelId={channelId} conversation={conversation} />}
-        {hide.ids.includes(conversation.id) && (
-          <HideButton
-            name={conversation.title}
-            pending={hide.pending}
-            buttonRef={hide.register(conversation.id)}
-            onHide={() => hide.onHide(conversation.id)}
+        {hasMenu && (
+          <SessionRowMenu
+            channelId={channelId}
+            conversation={conversation}
+            manage={manage}
+            actions={rows.actions}
+            onHide={hideable ? rows.onHide : undefined}
+            hiding={rows.hiding}
+            register={rows.register}
           />
         )}
       </div>
@@ -521,6 +587,8 @@ function ConversationItem({
           currentId={currentId}
           onPick={onPick}
           folds={folds}
+          rows={rows}
+          parentOpen={!closed}
         />
       )}
     </li>

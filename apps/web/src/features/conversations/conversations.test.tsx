@@ -3,12 +3,13 @@ import {
   type ChannelMember,
   ComponentsV1,
   type Conversation,
+  type ConversationPatch,
   type Result,
   type SessionPolicy,
   type SubsessionState,
 } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
@@ -35,6 +36,7 @@ import {
   visibleConversations,
 } from "./cache";
 import type { ConversationPages } from "./cache";
+import { toast } from "@/ui/toast";
 import { settledFromNew } from "@/features/composer/useSendMessage";
 import { canCreateConversation, canManageConversation, isSessionManagerOf } from "./permissions";
 
@@ -90,6 +92,7 @@ function stubServer({
   conversations = [],
   archived = false,
   openSubsessions,
+  working = [],
 }: {
   role?: string;
   policy?: SessionPolicy;
@@ -98,6 +101,8 @@ function stubServer({
   archived?: boolean;
   /** 닫기 PATCH 가 cascade 없이 오면 서버처럼 409 CONFLICT(details.openSubsessions = 이 수) */
   openSubsessions?: number;
+  /** 도는 일이 있는 세션 — `ifIdle` 로 닫으면 409(details.working) */
+  working?: string[];
 } = {}) {
   const calls: Call[] = [];
   const state = { conversations: [...conversations], members: [...members], policy };
@@ -154,7 +159,13 @@ function stubServer({
         const i = state.conversations.findIndex((c) => c.id === one[1]);
         if (i < 0) return json(404, { code: "NOT_FOUND", message: "conversation not found" });
         if (method === "PATCH") {
-          const patch = body as { title?: string; closed?: boolean; cascade?: boolean };
+          const patch = body as ConversationPatch;
+          if (patch.closed === true && patch.ifIdle === true && working.includes(one[1] as string))
+            return json(409, {
+              code: "CONFLICT",
+              message: "진행 중인 실행이 있습니다",
+              details: { working: true },
+            });
           if (patch.closed === true && openSubsessions !== undefined && patch.cascade !== true)
             return json(409, {
               code: "CONFLICT",
@@ -206,6 +217,7 @@ afterEach(async () => {
   await flushEditorFrames();
   for (const restore of restoreDom) restore();
   urls.restore();
+  act(() => toast.clear());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   wire.socket = undefined;
@@ -218,6 +230,12 @@ const itemTitles = async () =>
     .getAllByRole("listitem")
     .map((li) => li.querySelector("a > span")?.textContent);
 const header = () => screen.findByTestId("channel-header");
+/** 줄의 「⋯」에서 고른다 */
+async function pickRow(title: string, item: string) {
+  act(() => screen.getByRole("button", { name: `${title} 메뉴` }).focus());
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
 const composerSlot = () => document.querySelector<HTMLElement>('[data-slot="composer"]');
 /** 작성기에 글을 넣고 Enter */
 async function typeAndSend(text: string) {
@@ -378,7 +396,7 @@ describe("세션 목록 칸", () => {
     );
   });
 
-  it("닫힌 세션 줄에만 「제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「제거」로", async () => {
+  it("닫힌 세션 줄의 「⋯」에만 「목록에서 제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「⋯」로", async () => {
     const server = stubServer({
       conversations: [
         conv(A, { title: "배포" }),
@@ -392,14 +410,14 @@ describe("세션 목록 칸", () => {
     expect(within(await pane()).queryByRole("button", { name: "모두 제거" })).toBeNull();
     await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고", "옛일"]));
-    await userEvent.click(within(await pane()).getByRole("button", { name: "회고 목록에서 제거" }));
+    await pickRow("회고", "목록에서 제거");
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(async () => expect(await itemTitles()).toEqual(["옛일"]));
     expect(server.writes()).toEqual([
       { method: "POST", url: `/api/v1/orgs/default/conversations/${B}/hide` },
     ]);
     await waitFor(async () =>
-      expect(within(await pane()).getByRole("button", { name: "옛일 목록에서 제거" })).toHaveFocus(),
+      expect(within(await pane()).getByRole("button", { name: "옛일 메뉴" })).toHaveFocus(),
     );
   });
 
@@ -919,15 +937,18 @@ describe("머리의 세션 제목", () => {
 });
 
 describe("닫기·다시 열기", () => {
-  it("머리의 「세션 닫기」 → 확인 → PATCH {closed:true}, 작성기 자리가 「닫힌 세션입니다」·「다시 열기」, 초점은 안내로", async () => {
+  it("머리의 「세션 닫기」 → 멈출 일이 없으면 묻지 않고 PATCH {closed:true, ifIdle:true}, 작성기 자리가 「닫힌 세션입니다」·「다시 열기」, 초점은 안내로", async () => {
     const server = stubServer({ conversations: [conv(A)] });
     renderRoute(`/c/${CH}/s/${A}`);
     await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: `‘세션-${A.slice(-1)}’ 세션을 닫을까요?` });
-    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     const notice = await screen.findByTestId("conversation-closed");
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/orgs/default/conversations/${A}`, body: { closed: true } },
+      {
+        method: "PATCH",
+        url: `/api/v1/orgs/default/conversations/${A}`,
+        body: { closed: true, ifIdle: true },
+      },
     ]);
     expect(notice).toHaveTextContent("닫힌 세션입니다");
     await waitFor(() => expect(within(notice).getByText("닫힌 세션입니다")).toHaveFocus());
@@ -948,8 +969,7 @@ describe("닫기·다시 열기", () => {
     const server = stubServer({ conversations: [conv(A)], openSubsessions: 2 });
     renderRoute(`/c/${CH}/s/${A}`);
     await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: `‘세션-${A.slice(-1)}’ 세션을 닫을까요?` });
-    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    await screen.findByRole("dialog", { name: `‘세션-${A.slice(-1)}’ 세션을 닫을까요?` });
     await screen.findByText(/열린 서브세션 2개도 결과 없이 함께 닫힙니다/);
     // 첫 확인의 두 번째 누름이 번지지 않게 잠깐 잠긴다(ConfirmDialog escalated)
     const again = screen.getByRole("button", { name: "함께 닫기" });
@@ -957,7 +977,11 @@ describe("닫기·다시 열기", () => {
     await userEvent.click(again);
     await screen.findByTestId("conversation-closed");
     expect(server.writes()).toEqual([
-      { method: "PATCH", url: `/api/v1/orgs/default/conversations/${A}`, body: { closed: true } },
+      {
+        method: "PATCH",
+        url: `/api/v1/orgs/default/conversations/${A}`,
+        body: { closed: true, ifIdle: true },
+      },
       {
         method: "PATCH",
         url: `/api/v1/orgs/default/conversations/${A}`,
@@ -1470,7 +1494,8 @@ it("[서브세션] applyConversation·noteConversationActivity — 서브세션�
 describe("창은 연 세션의 것이다", () => {
   const nameOf = (id: string) => `세션-${id.slice(-1)}`;
   async function openSession(conversations: Conversation[]) {
-    const server = stubServer({ conversations });
+    // 모두 도는 일이 있다 — 닫기가 늘 확인을 거친다
+    const server = stubServer({ conversations, working: conversations.map((c) => c.id) });
     const answer = globalThis.fetch;
     const { router, queryClient } = renderRoute(`/c/${CH}/s/${A}`);
     const live = liveHandlers(queryClient);
@@ -1518,7 +1543,7 @@ describe("창은 연 세션의 것이다", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       await settle();
     }
-    expect(server.writes().map((c) => c.url.split("/").at(-1))).toEqual([A, B]);
+    expect(server.writes().map((c) => c.url.split("/").at(-1))).toEqual([A, A, B, B]);
     live.detach();
   });
 
@@ -1580,5 +1605,111 @@ describe("창은 연 세션의 것이다", () => {
     await goTo(C);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     live.detach();
+  });
+});
+
+describe("세션 목록에서 닫기", () => {
+  const TITLES = [conv(A, { title: "배포" }), conv(B, { title: "회고" }), conv(C, { title: "옛일" })];
+  const rowButton = (name: string) => screen.findByRole("button", { name });
+  const patches = (server: ReturnType<typeof stubServer>) =>
+    server.writes().map((c) => [c.url.split("/").at(-1), c.body]);
+
+  it("줄의 「세션 닫기」 — 묻지 않고 닫고, 보던 세션은 그대로, 초점은 옆 줄. 「되돌리기」는 저마다 자기 세션을 다시 연다", async () => {
+    const server = stubServer({ conversations: TITLES });
+    const { router } = renderRoute(`/c/${CH}/s/${A}`);
+    const order = await waitFor(async () => {
+      const now = await itemTitles();
+      expect(now).toHaveLength(3);
+      return now;
+    });
+    await userEvent.click(await rowButton("회고 세션 닫기"));
+    await waitFor(async () => expect(await itemTitles()).toEqual(order.filter((t) => t !== "회고")));
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/메뉴$/));
+    await userEvent.click(await rowButton("옛일 세션 닫기"));
+    await waitFor(async () => expect(await itemTitles()).toEqual(["배포"]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.state.location.pathname).toBe(`/c/${CH}/s/${A}`);
+
+    const undoOf = async (title: string) =>
+      within(await screen.findByRole("alertdialog", { name: `‘${title}’ 세션을 닫았습니다` })).getByRole(
+        "button",
+        { name: "되돌리기" },
+      );
+    await userEvent.click(await undoOf("회고"));
+    await waitFor(async () => expect(await itemTitles()).toEqual(order.filter((t) => t !== "옛일")));
+    await userEvent.click(await undoOf("옛일"));
+    await waitFor(async () => expect(await itemTitles()).toEqual(order));
+    expect(patches(server)).toEqual([
+      [B, { closed: true, ifIdle: true }],
+      [C, { closed: true, ifIdle: true }],
+      [B, { closed: false }],
+      [C, { closed: false }],
+    ]);
+  });
+
+  it("키보드 — F6 으로 「되돌리기」에 가고 다시 누르면 있던 자리로 돌아온다", async () => {
+    const server = stubServer({ conversations: TITLES });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await userEvent.click(await rowButton("회고 세션 닫기"));
+    const undo = await screen.findByRole("button", { name: "되돌리기" });
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/메뉴$/));
+    const before = document.activeElement;
+    await userEvent.keyboard("{F6}");
+    expect(undo).toHaveFocus();
+    await userEvent.keyboard("{F6}");
+    expect(before).toHaveFocus();
+    await userEvent.keyboard("{F6}{Enter}");
+    await waitFor(() => expect(patches(server).at(-1)).toEqual([B, { closed: false }]));
+  });
+
+  it("도는 일이 있으면 닫지 않고 그 세션의 확인 창 — 확인해야 닫히고 「되돌리기」는 없다", async () => {
+    const server = stubServer({ conversations: TITLES, working: [B] });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await rowButton("회고 메뉴");
+    await pickRow("회고", "세션 닫기");
+    const dialog = await screen.findByRole("dialog", { name: "‘회고’ 세션을 닫을까요?" });
+    expect(dialog).toHaveTextContent("진행 중인 실행이 중지됩니다.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    await waitFor(async () => expect(await itemTitles()).not.toContain("회고"));
+    expect(patches(server)).toEqual([
+      [B, { closed: true, ifIdle: true }],
+      [B, { closed: true }],
+    ]);
+    expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
+  });
+
+  it("우클릭이 같은 메뉴를 열고, 「이름 바꾸기…」는 그 세션의 이름을 바꾼다", async () => {
+    const server = stubServer({ conversations: TITLES });
+    renderRoute(`/c/${CH}/s/${A}`);
+    fireEvent.contextMenu(await within(await pane()).findByRole("link", { name: /회고/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "이름 바꾸기…" }));
+    const box = await screen.findByRole("textbox", { name: "세션 제목" });
+    expect(box).toHaveValue("회고");
+    await userEvent.type(box, " 2{Enter}");
+    await waitFor(async () => expect(await itemTitles()).toContain("회고 2"));
+    expect(patches(server)).toEqual([[B, { title: "회고 2" }]]);
+  });
+
+  it("「닫힘」 줄의 같은 자리에 「다시 열기」", async () => {
+    const server = stubServer({ conversations: [conv(A), conv(B, { title: "회고", closedAt: at(2) })] });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
+    await userEvent.click(await rowButton("회고 다시 열기"));
+    expect(await within(await pane()).findByText("닫힌 세션이 없습니다")).toBeInTheDocument();
+    expect(patches(server)).toEqual([[B, { closed: false }]]);
+  });
+
+  it("바꿀 권한이 없으면 닫기·이름 바꾸기·다시 열기가 없다. 보관한 채널이면 owner 에게도", async () => {
+    const theirs = { createdBy: { type: "user", id: OTHER } } as const;
+    stubServer({ role: "member", conversations: [conv(A), conv(B, { title: "회고", ...theirs })] });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await within(await pane()).findByRole("link", { name: /회고/ });
+    expect(screen.queryByRole("button", { name: "회고 세션 닫기" })).toBeNull();
+    expect(await rowButton(`세션-${A.slice(-1)} 세션 닫기`)).toBeInTheDocument();
+    cleanup();
+    stubServer({ archived: true, conversations: TITLES });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await within(await pane()).findByRole("link", { name: /회고/ });
+    expect(screen.queryByRole("button", { name: /세션 닫기$/ })).toBeNull();
   });
 });

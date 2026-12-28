@@ -1324,6 +1324,17 @@ describe("work in progress reaches up from nested subsessions", () => {
     await vi.waitFor(() => expect(notified(t)).toEqual([sub]));
   });
 
+  it("closing with ifIdle treats background tasks as work", async () => {
+    const { t, sub, tasks } = await withTasks();
+    const deps = { db: t.db, bus: t.bus, runs: t.services.orchestrator };
+    const close = async () =>
+      setConversationClosed(deps, { conversationId: sub, byUserId: t.userId, closed: true, ifIdle: true });
+    await expect(close()).rejects.toMatchObject({ body: { code: "CONFLICT", details: { working: true } } });
+    expect((await t.conv(sub)).closedAt).toBeUndefined();
+    tasks.clear();
+    expect((await close()).closedAt).toBeDefined();
+  });
+
   it("tasks that come back before the settle time cancel the check", async () => {
     const { t, sub, tasks } = await withTasks();
     tasks.clear();
