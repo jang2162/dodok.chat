@@ -111,6 +111,10 @@ const SINCE_PG: ReadonlySet<unknown> = new Set([
   pgSchema.documents,
   pgSchema.documentVersions,
   pgSchema.documentLinks,
+  pgSchema.boards,
+  pgSchema.boardItems,
+  pgSchema.boardItemLinks,
+  pgSchema.boardItemActivities,
 ]);
 
 /**

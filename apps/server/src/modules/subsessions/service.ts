@@ -1,3 +1,4 @@
+import { SUBSESSION_BRIEF_MSG } from "../../auth/channel-access";
 import {
   type Agent,
   type Conversation,
@@ -326,7 +327,7 @@ export function createSubsessionService(deps: {
                 conversationId: id,
                 authorId: opener.userId,
                 bodyMd: briefBody,
-                clientMsgId: `subsession-brief:${id}`,
+                clientMsgId: `${SUBSESSION_BRIEF_MSG}${id}`,
               });
       } catch (err) {
         // 서브세션은 생겼지만 브리프 런을 세우지 못한다 — run_limit 처럼 곧바로 「확인 필요」

@@ -20,6 +20,8 @@ import { registerChannelRoutes } from "./modules/channels/routes";
 import { registerAgentSettingsRoutes } from "./modules/conversations/agent-settings.routes";
 import { registerInvitedAgentRoutes } from "./modules/conversations/invited-agents.routes";
 import { registerConversationRoutes } from "./modules/conversations/routes";
+import { registerBoardRoutes } from "./modules/board/routes";
+import { BOARD_TICK_MS } from "./modules/board/watch";
 import { registerDelegationRoutes } from "./modules/delegations/routes";
 import { registerSubsessionRoutes } from "./modules/subsessions/routes";
 import { registerDirectRoutes } from "./modules/directs/routes";
@@ -418,6 +420,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
   const pushTriggers = attachPushTriggers(bus, pushDispatcher, createTriggerLookups(db, workspaceId), logger);
   undo.push({ step: "push-triggers", run: async () => pushTriggers.close() });
 
+  let boardTicks: ReturnType<typeof startAttachmentSweeper> | undefined;
   let automationTicks: ReturnType<typeof startAttachmentSweeper> | undefined;
 
   return {
@@ -456,6 +459,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       registerConversationRoutes(scope, routeContext);
       registerDelegationRoutes(scope, { auth, db, workspaceId, delegations: services.delegations });
       registerSubsessionRoutes(scope, { auth, db, workspaceId, subsessions: services.subsessions });
+      registerBoardRoutes(scope, { ...services.board.deps, auth, workspaceId });
       registerAgentSettingsRoutes(scope, routeContext);
       registerInvitedAgentRoutes(scope, routeContext);
       registerDmRoutes(scope, routeContext);
@@ -539,6 +543,8 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await services.subsessions.recoverOnBoot();
       // 열린 위임은 부팅 정리가 런을 닫은 뒤에 잰다 — 닫힌 구성원은 실패로 넘어가고 마감 타이머를 다시 건다
       await services.delegations.recoverOnBoot();
+      // 진행 중이던 항목 — 실행이 사라진 것은 지금부터 2분을 센다. 바로 옮기지 않는다
+      await services.board.watch.tick();
     },
 
     start(): void {
@@ -550,6 +556,10 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
             (err: unknown) => logger.error({ err }, "automation tick failed"),
           ),
         deps.automationTickMs ?? AUTOMATION_TICK_INTERVAL_MS,
+      );
+      boardTicks = startAttachmentSweeper(
+        () => services.board.watch.tick().catch((err: unknown) => logger.error({ err }, "board tick failed")),
+        BOARD_TICK_MS,
       );
     },
 
@@ -569,6 +579,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await step("push-triggers", () => pushTriggers.close()); // 새 발송을 받지 않는다 — 이미 나간 것은 drainPush 가 잠깐 기다린다
       // 진행 중인 틱이 게시·사건 기록을 끝낸 뒤 ops·orchestrator 를 닫는다
       await step("automations", () => automationTicks?.close());
+      await step("board", () => boardTicks?.close());
       await step("status-expiry", () => statusExpiry.close());
       // io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다
       await step("presence", closePresence);

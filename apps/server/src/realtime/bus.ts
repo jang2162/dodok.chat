@@ -27,6 +27,7 @@ export type BusEvents = {
   "conversation.created": Payload<"conversation.created">;
   "conversation.updated": Payload<"conversation.updated">;
   "document.changed": Payload<"document.changed">;
+  "board.changed": Payload<"board.changed">;
   // 러너 에이전트의 세션 설정이 바뀌었다 — 그 채널 룸으로(events.ts, conversations/agent-settings.routes.ts)
   "conversation.agent_settings": Payload<"conversation.agent_settings">;
   "conversation.agents": Payload<"conversation.agents">;
@@ -56,6 +57,14 @@ export type BusEvents = {
   "me.notify": Payload<"me.notify"> & { userId: Id };
   // 접속 점이 바뀐 줄 — 워크스페이스 방으로(modules/presence/hub.ts)
   "presence.changed": Payload<"presence.changed">;
+  // 서버 안에서만 — 항목이 「확인 필요」에 들어섰다. 푸시 트리거가 맡긴 사람에게 알린다. conversationId 는 맡긴 서브세션이다
+  "board.attention": {
+    channelId: Id;
+    itemId: Id;
+    number: number | null;
+    conversationId: Id;
+    userId: Id;
+  };
   // 서버 안에서만 — 서브세션이 「확인 필요」에 들어섰다(서브세션 스펙 「확인 필요와 알림」). 푸시 트리거(push/service.ts)가 userIds 에게
   // 알린다. 팬아웃은 이 이벤트를 내보내지 않는다 — 화면은 같이 나가는 conversation.updated 로 안다
   "subsession.attention": { conversation: Conversation; userIds: Id[] };

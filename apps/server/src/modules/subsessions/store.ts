@@ -2,6 +2,8 @@ import { type Conversation, SUBSESSION_MAX_DEPTH, type SubsessionState } from "@
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { type DbOrTx, one, sole } from "../../db/client";
 import {
+  boardItemLinks,
+  boardItems,
   conversations,
   delegationMembers,
   delegations,
@@ -272,12 +274,27 @@ export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promis
     db,
     counted.filter((c) => c.subsession !== undefined && c.createdBy.type === "agent").map((c) => c.id),
   );
+  const items = new Map(
+    (
+      await db
+        .select({
+          conversationId: boardItemLinks.conversationId,
+          id: boardItems.id,
+          number: boardItems.number,
+          title: boardItems.title,
+        })
+        .from(boardItemLinks)
+        .innerJoin(boardItems, eq(boardItems.id, boardItemLinks.itemId))
+        .where(inArray(boardItemLinks.conversationId, ids))
+    ).map(({ conversationId, ...item }) => [conversationId, item]),
+  );
   return counted.map((c) => {
     if (c.subsession === undefined) return c;
     const base = c.subsession.state;
     const state: SubsessionState =
       base === "closed" || base === "closing" ? base : live.has(c.id) ? "open" : "needs_attention";
     const requestedBy = requesters.get(c.id);
+    const boardItem = items.get(c.id);
     return {
       ...c,
       subsession: {
@@ -285,6 +302,7 @@ export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promis
         state,
         agentIds: agentsOf.get(c.id) ?? [],
         ...(requestedBy === undefined ? {} : { requestedBy }),
+        ...(boardItem === undefined ? {} : { boardItem }),
       },
     };
   });

@@ -199,7 +199,8 @@ export type BoardItemCreateBody = z.infer<typeof BoardItemCreateBody>;
 // PATCH /board-items/:id
 export const BoardItemPatchBody = z
   .object({
-    version: Version,
+    /** 고치려는 글을 읽은 판(contentVersion) — 댓글이나 서버의 판정이 끼어도 쓰던 글이 충돌하지 않게 version 과 따로 본다 */
+    contentVersion: Version,
     title: Title.optional(),
     description: Description.optional(),
     doneMeans: DoneMeans.optional(),
@@ -207,7 +208,7 @@ export const BoardItemPatchBody = z
     status: z.literal("in_progress").optional(),
   })
   .strict()
-  .refine((b) => Object.keys(b).length > 1, { message: "바꿀 값이 없습니다" });
+  .refine((b) => Object.keys(b).length > 1, { message: "변경할 값이 없습니다" });
 export type BoardItemPatchBody = z.infer<typeof BoardItemPatchBody>;
 
 /** GET /board-items/:id/brief — 맡기기 전에 보는 것. 글은 에이전트가 받을 그대로다 */

@@ -17,6 +17,8 @@ import { type BackgroundService, createBackgroundService } from "./modules/runs/
 import { createOrchestrator, type Orchestrator, type RunTimeouts } from "./modules/runs/orchestrator";
 import * as store from "./modules/runs/store";
 import { createSubsessionService, type SubsessionService } from "./modules/subsessions/service";
+import type { BoardStartDeps } from "./modules/board/start";
+import { type BoardWatch, createBoardWatch } from "./modules/board/watch";
 import { watchBackgroundWork } from "./modules/subsessions/working";
 import type { ServerBus } from "./realtime/bus";
 import type { RunsFacade } from "./realtime/types";
@@ -36,6 +38,8 @@ export type ServicesDeps = {
   /** 러너가 다시 붙은 뒤 백그라운드 작업 목록을 기다리는 시간 — 시험이 줄인다 */
   backgroundResyncMs?: number;
   /** 서브세션이 백그라운드 작업 뒤에 다시 재는 시간 — 시험이 줄인다 */
+  /** 현황판이 멈춤을 재는 시계 — 시험이 돌린다 */
+  boardNow?: () => Date;
   subsessionTimings?: { settleMs?: number; restartRecheckMs?: number };
 };
 
@@ -51,6 +55,8 @@ export type Services = {
   delegations: DelegationService;
   /** 서브세션 — run.state 를 구독한다(위임 다음). 부팅 때 delegations.recoverOnBoot 앞에 recoverOnBoot */
   subsessions: SubsessionService;
+  /** 현황판 — 라우트와 바깥 도구가 쓰는 자리와, 실행을 보고 상태를 옮기는 판정 */
+  board: { deps: BoardStartDeps; watch: BoardWatch };
   /**
    * 제어 서비스를 잇는다 — 제어 서비스는 이 서비스들과 앱의 운영 상태·라우트 문맥을 받아 뒤에 만들어진다. 잇기 전에는 확인 카드가 열릴
    * 일이 없다(카드를 여는 것이 제어 서비스다)
@@ -185,6 +191,19 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     subsessions.onBackgroundTasks(conversationId, background.hasTasks(conversationId)),
   );
 
+  // 위임과 서브세션이 그 실행을 다 받아들인 뒤에 잰다
+  const boardDeps: BoardStartDeps = {
+    db,
+    bus,
+    subsessions,
+    ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
+    ...(deps.boardNow === undefined ? {} : { now: deps.boardNow }),
+  };
+  const watch = createBoardWatch({ ...boardDeps, logger });
+  bus.on("run.state", async ({ run }) => watch.onRunState(run));
+  bus.on("subsession.attention", async ({ conversation }) => watch.onAttention(conversation.id));
+  bus.on("conversation.updated", async ({ conversation }) => watch.onConversation(conversation));
+
   const runs: RunsFacade = {
     activeRuns: async (channelId) => orchestrator.activeRuns(channelId),
     backgroundTasks: (channelId) => background.snapshot(channelId),
@@ -222,6 +241,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     background,
     delegations,
     subsessions,
+    board: { deps: boardDeps, watch },
     bindControl(c) {
       control = c;
     },

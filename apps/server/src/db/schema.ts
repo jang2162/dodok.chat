@@ -1,5 +1,9 @@
 import type {
   ApprovalDecision,
+  BoardActivityKind,
+  BoardAttentionReason,
+  BoardItemStatus,
+  BoardLink,
   Attachment,
   AutomationKind,
   AutomationSchedule,
@@ -30,6 +34,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   customType,
   foreignKey,
   index,
@@ -927,6 +932,143 @@ export const delegationMembers = pgTable(
     foreignKey({
       columns: [t.workspaceId, t.delegationId],
       foreignColumns: [delegations.workspaceId, delegations.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** 현황판(현황판 스펙 5.1) — 채널마다 하나. conversation_id 는 맡긴 일의 서브세션이 모이는 세션이고, 닫혔으면 다음에 맡길 때 새로 만든다 */
+export const boards = pgTable(
+  "boards",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    lastNumber: integer("last_number").notNull().default(0), // 항목 번호 카운터
+    createdBy: uuid("created_by").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    unique("boards_org_id_id").on(t.workspaceId, t.id),
+    uniqueIndex("boards_channel").on(t.workspaceId, t.channelId),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
+  ],
+);
+
+export const boardItems = pgTable(
+  "board_items",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    boardId: uuid("board_id").notNull(),
+    number: integer("number"), // 제안에는 없다
+    title: str("title").notNull(),
+    description: str("description_md").notNull(),
+    doneMeans: str("done_means").notNull(),
+    status: str("status").$type<BoardItemStatus>().notNull(),
+    attentionReason: str("attention_reason").$type<BoardAttentionReason>(), // needs_you 일 때만
+    attentionText: str("attention_text"),
+    assigneeType: str("assignee_type").$type<"user" | "agent">(),
+    assigneeId: uuid("assignee_id"),
+    sponsorUserId: uuid("sponsor_user_id"), // 에이전트에게 맡긴 사람
+    version: integer("version").notNull().default(1), // 무엇이든 바뀔 때마다
+    // 제목·설명·완료 조건이 바뀔 때만 — 맡기는 사람이 읽은 글과 에이전트가 받는 글이 같은지 가른다
+    contentVersion: integer("content_version").notNull().default(1),
+    contentUpdatedByType: str("content_updated_by_type").$type<"user" | "agent">().notNull(),
+    contentUpdatedById: uuid("content_updated_by_id").notNull(),
+    contentUpdatedAt: ts("content_updated_at").notNull(),
+    evidenceLostAt: ts("evidence_lost_at"), // 진행 중인데 도는 일이 없어진 시각 — 이때부터 멈춤을 센다(modules/board/watch.ts)
+    result: str("result_md"),
+    closeReason: str("close_reason"),
+    forced: boolean("forced").notNull().default(false),
+    closedAt: ts("closed_at"),
+    lastActivityAt: ts("last_activity_at").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    unique("board_items_org_id_id").on(t.workspaceId, t.id),
+    uniqueIndex("board_items_number").on(t.workspaceId, t.boardId, t.number),
+    index("board_items_group").on(t.workspaceId, t.boardId, t.status, t.lastActivityAt),
+    // 멈춤 판정의 주기가 훑는 것
+    index("board_items_in_progress")
+      .on(t.workspaceId, t.id)
+      .where(sql`status = 'in_progress' AND assignee_type = 'agent'`),
+    foreignKey({
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.workspaceId, t.sponsorUserId], foreignColumns: [users.workspaceId, users.id] }),
+  ],
+);
+
+/** 항목의 연결 — 종류에 맞는 칸 하나만 찬다. 서브세션 하나는 항목 하나에만 연결한다 */
+export const boardItemLinks = pgTable(
+  "board_item_links",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    itemId: uuid("item_id").notNull(),
+    kind: str("kind").$type<BoardLink["kind"]>().notNull(),
+    conversationId: uuid("conversation_id"),
+    documentId: uuid("document_id"),
+    messageId: uuid("message_id"),
+    url: str("url"),
+    title: str("title"), // url 만
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    index("board_item_links_item").on(t.workspaceId, t.itemId, t.createdAt),
+    uniqueIndex("board_item_links_conversation").on(t.workspaceId, t.conversationId),
+    uniqueIndex("board_item_links_document").on(t.workspaceId, t.itemId, t.documentId),
+    check("board_item_links_target", sql`num_nonnulls(conversation_id, document_id, message_id, url) = 1`),
+    foreignKey({
+      columns: [t.workspaceId, t.itemId],
+      foreignColumns: [boardItems.workspaceId, boardItems.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "board_item_links_conversation_fk", // 저절로 짓는 이름은 PostgreSQL 의 63자를 넘는다
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.documentId],
+      foreignColumns: [documents.workspaceId, documents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** 항목의 기록 — 고치거나 지우지 않는다 */
+export const boardItemActivities = pgTable(
+  "board_item_activities",
+  {
+    workspaceId: orgId(),
+    itemId: uuid("item_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: str("kind").$type<BoardActivityKind>().notNull(),
+    actorType: str("actor_type").$type<"user" | "agent">(), // 없으면 서버의 판정
+    actorId: uuid("actor_id"),
+    body: str("body_md"),
+    agentId: uuid("agent_id"), // 맡은 에이전트
+    forced: boolean("forced").notNull().default(false),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.itemId, t.seq] }),
+    foreignKey({
+      columns: [t.workspaceId, t.itemId],
+      foreignColumns: [boardItems.workspaceId, boardItems.id],
     }).onDelete("cascade"),
   ],
 );

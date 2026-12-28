@@ -50,11 +50,11 @@ describe("요청 본문", () => {
     expect(ok({ title: "가", doneMeans: "가".repeat(1501) })).toBe(false);
     expect(ok({ title: "가", status: "done" })).toBe(false);
   });
-  it("수정은 version 만으로는 받지 않고, 상태는 직접 하기뿐이다", () => {
-    expect(BoardItemPatchBody.safeParse({ version: 1 }).success).toBe(false);
-    expect(BoardItemPatchBody.safeParse({ version: 1, status: "in_progress" }).success).toBe(true);
+  it("수정은 contentVersion 만으로는 받지 않고, 상태는 직접 하기뿐이다", () => {
+    expect(BoardItemPatchBody.safeParse({ contentVersion: 1 }).success).toBe(false);
+    expect(BoardItemPatchBody.safeParse({ contentVersion: 1, status: "in_progress" }).success).toBe(true);
     for (const status of ["waiting", "suggested", "done", "needs_you"])
-      expect(BoardItemPatchBody.safeParse({ version: 1, status }).success).toBe(false);
+      expect(BoardItemPatchBody.safeParse({ contentVersion: 1, status }).success).toBe(false);
   });
   it("닫기에는 글이 있어야 한다", () => {
     expect(BoardItemCloseBody.safeParse({ version: 1, status: "done", text: " " }).success).toBe(false);
