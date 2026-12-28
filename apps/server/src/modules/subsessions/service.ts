@@ -573,7 +573,8 @@ export function createSubsessionService(deps: {
         const c = await getConversation(db, run.conversationId);
         if (c?.subsession === undefined || c.closedAt !== undefined) return;
         if (!TERMINAL_STATUSES.has(run.status)) {
-          if (run.status === "queued") await clearAttention(c.id);
+          // queued 만 보지 않는다 — 백그라운드 작업의 추가 응답 런(adoptRun)은 queued 없이 streaming 으로 선다. 표시가 없으면 아무것도 하지 않는다
+          await clearAttention(c.id);
           return;
         }
         const pending = (

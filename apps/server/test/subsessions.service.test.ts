@@ -5,7 +5,7 @@
 import { one } from "../src/db/client";
 import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import { type Agent, type Conversation, parseDodokSessionKey, type Run } from "@dodok/shared";
+import { type Agent, type Conversation, type Message, parseDodokSessionKey, type Run } from "@dodok/shared";
 import { and, asc, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -593,6 +593,48 @@ describe("closing", () => {
     await t.reply(await t.latest(t.fin, sub), "알겠어요");
     expect(t.attention).toHaveLength(2);
     expect(t.attention[1]).toEqual({ conversationId: sub, userIds: [t.userId] });
+  });
+
+  it("a follow-up run of a background task leaves needs_attention too — the anchor updates and the next idle end notifies again", async () => {
+    const t = await boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [{ handle: "fin", brief: "시험을 돌려 줘" }],
+    });
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const rb = await t.latest(t.fin, sub);
+    await t.reply(rb, "시험을 뒤에서 돌리고 있어요");
+    expect(t.attention).toHaveLength(1);
+    const states: (string | undefined)[] = [];
+    t.bus.on("conversation.updated", ({ conversation }) => {
+      if (conversation.id === sub) states.push(conversation.subsession?.state);
+    });
+    // 추가 응답 런은 queued 를 거치지 않고 곧바로 streaming 이다
+    const followup = await t.services.orchestrator.adoptRun(
+      {
+        agentId: rb.agentId,
+        triggerKind: "background",
+        rootMessageId: rb.rootMessageId,
+        relayDepth: rb.relayDepth,
+        channelId: rb.channelId,
+        conversationId: sub,
+      },
+      {
+        message: (await getMessage(t.db, rb.rootMessageId)) as Message,
+        requestedBy: null,
+        backgroundOriginRunId: rb.id,
+        threadRootId: rb.triggerMessageId as string,
+        sessionKey: rb.sessionKey,
+        connectionId: FAKE_GATEWAY_ID,
+      },
+    );
+    await t.settle();
+    expect(states).toEqual(["open"]);
+    await t.services.orchestrator.signal(followup.id, { kind: "gateway_final" });
+    await t.services.orchestrator.signal(followup.id, { kind: "canonical_received" });
+    await t.settle();
+    expect(t.attention).toHaveLength(2);
   });
 
   it("reopening a subsession clears the notified mark so a later idle end notifies again", async () => {
