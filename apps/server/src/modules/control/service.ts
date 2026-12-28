@@ -76,6 +76,8 @@ export type ControlDeps = {
   subsessions?: HandlerContext["subsessions"];
   /** 문서 도구. 없으면 ADAPTER_UNAVAILABLE */
   documents?: HandlerContext["documents"];
+  /** 현황판 도구. 없으면 ADAPTER_UNAVAILABLE */
+  board?: HandlerContext["board"];
 };
 
 export type ControlService = {
@@ -128,6 +130,7 @@ export function createControlService(deps: ControlDeps): ControlService {
     ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
     ...(deps.subsessions === undefined ? {} : { subsessions: deps.subsessions }),
     ...(deps.documents === undefined ? {} : { documents: deps.documents }),
+    ...(deps.board === undefined ? {} : { board: deps.board }),
   };
 
   /**

@@ -321,6 +321,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     // 서브세션 도구(open_subsessions·close_subsession) — 채널 안 에이전트 런만
     subsessions: services.subsessions,
     documents: server.documents,
+    board: services.board.deps,
     ...(deps.controlConfirmTtlMs === undefined ? {} : { confirmTtlMs: deps.controlConfirmTtlMs }),
   });
   services.bindControl(control);

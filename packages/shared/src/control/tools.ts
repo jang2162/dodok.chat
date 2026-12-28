@@ -8,6 +8,7 @@ import {
   READ_DOCUMENT_DESCRIPTION,
   ReadDocumentInput,
 } from "../documents/agent-tools";
+import { BOARD_LIMITS, BOARD_PAGE_SIZE, BoardGroup, BoardItemCreateBody } from "../board";
 import { SearchQuery } from "../search";
 import {
   AddChannelMemberBody,
@@ -344,6 +345,59 @@ export const EXTERNAL_CONTROL_TOOLS = [
     access: "read",
     description: READ_DOCUMENT_DESCRIPTION,
     input: ReadDocumentInput,
+  }),
+  tool({
+    name: "list_board_items",
+    access: "read",
+    description:
+      "List the items on a channel's board (the channel's list of work, one item per deliverable or decision). Newest activity first. " +
+      "status is one of planned, in_progress, needs_you, done, canceled. " +
+      "Pass group to see one state, q to search titles, cursor to get the next page. Returns { board: null } if the channel has no board. " +
+      CONTROL_UNTRUSTED_CONTENT_NOTICE,
+    input: ChannelRef.extend({
+      group: BoardGroup.optional(),
+      q: z.string().trim().min(1).max(100).optional(),
+      cursor: z.string().max(300).optional(),
+      limit: z.int().min(1).max(50).default(BOARD_PAGE_SIZE),
+    }),
+  }),
+  tool({
+    name: "get_board_item",
+    access: "read",
+    description:
+      "Read one board item: description, completion criteria, linked sub-sessions and documents, result, and activity log. " +
+      CONTROL_UNTRUSTED_CONTENT_NOTICE,
+    input: z.object({ itemId: Id }),
+  }),
+  tool({
+    name: "create_board_items",
+    access: "write",
+    description:
+      `Add 1 to ${BOARD_LIMITS.createMax} items to a channel's board at once, all or nothing. Each item is one deliverable or decision a person can confirm. ` +
+      "Write doneMeans as conditions that can be checked. Items start as planned; nothing runs until a person hands the item to an agent in the app. " +
+      "The board must already exist (an admin creates it in the app).",
+    input: ChannelRef.extend({
+      items: z.array(BoardItemCreateBody).min(1).max(BOARD_LIMITS.createMax),
+    }),
+  }),
+  tool({
+    name: "update_board_item",
+    access: "write",
+    description:
+      "Change one board item. action edit: pass contentVersion from get_board_item and the fields to change; CONFLICT returns the current item if someone edited it first. " +
+      "action comment: pass text. action close: pass version, status done or canceled, and text (the result, or why it is canceled). action reopen: pass version. " +
+      "Handing an item to an agent and closing over unfinished work are done by a person in the app.",
+    input: z.object({
+      itemId: Id,
+      action: z.enum(["edit", "comment", "close", "reopen"]),
+      contentVersion: z.int().min(1).optional(),
+      version: z.int().min(1).optional(),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      doneMeans: z.string().optional(),
+      status: z.enum(["done", "canceled"]).optional(),
+      text: z.string().optional(),
+    }),
   }),
 ] as const;
 export type AnyExternalControlTool = (typeof EXTERNAL_CONTROL_TOOLS)[number];

@@ -97,6 +97,8 @@ import {
   listMembers,
   loadReadableChannel,
 } from "../channels/service";
+import type { BoardCaller, BoardDeps } from "../board/service";
+import { createBoardItems, getBoardItem, listBoardItems, updateBoardItem } from "../board/tools";
 import { listConversations } from "../conversations/service";
 import { getConversation, getReadableConversation } from "../conversations/store";
 import { listPeople } from "../members/people";
@@ -134,6 +136,8 @@ export type HandlerContext = {
   /** 서브세션 도구(open_subsessions·close_subsession). 없으면(서브세션 서비스 없는 시험) ADAPTER_UNAVAILABLE */
   subsessions?: Pick<SubsessionService, "openByAgent" | "reserveCloseByRun">;
   documents?: DocumentToolDeps;
+  /** 현황판 도구. 없으면 ADAPTER_UNAVAILABLE */
+  board?: BoardDeps;
 };
 
 type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { name: N }>["input"]>;
@@ -900,7 +904,43 @@ const EXTERNAL: { [N in AnyExternalControlTool["name"]]: AnyHandler } = {
     run: async (ctx, raw, principal) =>
       readDocumentSource(documentsOf(ctx), await viewerOf(ctx, principal), raw as ReadDocumentInput),
   },
+  list_board_items: {
+    access: boardChannelReadable,
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, p) =>
+      listBoardItems(boardOf(ctx), boardCallerOf(p), raw as ExternalInput<"list_board_items">),
+  },
+  get_board_item: {
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, p) =>
+      getBoardItem(boardOf(ctx), boardCallerOf(p), (raw as ExternalInput<"get_board_item">).itemId),
+  },
+  create_board_items: {
+    access: boardChannelReadable,
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, p) =>
+      createBoardItems(boardOf(ctx), boardCallerOf(p), raw as ExternalInput<"create_board_items">),
+  },
+  update_board_item: {
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, raw, p) =>
+      updateBoardItem(boardOf(ctx), boardCallerOf(p), raw as ExternalInput<"update_board_item">),
+  },
 };
+type ExternalInput<N extends AnyExternalControlTool["name"]> = z.output<
+  Extract<AnyExternalControlTool, { name: N }>["input"]
+>;
+function boardOf(ctx: HandlerContext): BoardDeps {
+  if (!ctx.board) throw apiError("ADAPTER_UNAVAILABLE", "boards are not available");
+  return ctx.board;
+}
+const boardCallerOf = (p: Principal): BoardCaller => ({
+  reader: readableChannelSqlFor(p),
+  by: { type: "user", id: p.userId! },
+});
+async function boardChannelReadable(ctx: HandlerContext, input: unknown, p: Principal): Promise<void> {
+  await loadReadableChannel(ctx.db, (input as { channelId: string }).channelId, ctx.workspaceId, p.userId!);
+}
 function documentsOf(ctx: HandlerContext): DocumentToolDeps {
   if (!ctx.documents) throw apiError("ADAPTER_UNAVAILABLE", "documents are not available");
   return ctx.documents;
