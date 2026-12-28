@@ -1,13 +1,21 @@
-import { type BoardItemBrief, type BoardItemStartBody, boardBrief } from "@dodok/shared";
-import { and, eq, ne } from "drizzle-orm";
+import {
+  type BoardActor,
+  type BoardItemBrief,
+  type BoardItemStartBody,
+  boardBrief,
+  type Run,
+  type SubsessionTarget,
+} from "@dodok/shared";
+import { and, eq, ne, notExists } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { one } from "../../db/client";
-import { agents, boardItemLinks, boardItems, boards } from "../../db/schema";
+import { agents, boardItemLinks, boardItems, boards, boardWakes } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { getAgent, isAgentActive } from "../agents/service";
 import { listMembers } from "../channels/service";
 import { isConversationClosed } from "../conversations/store";
-import type { SubsessionService } from "../subsessions/service";
+import type { OpenSubsessionsResult, SubsessionService } from "../subsessions/service";
+import type { AgentBoardCaller } from "./agent-tools";
 import { canMove, isClosed } from "./rules";
 import {
   announceSession,
@@ -21,7 +29,17 @@ import {
   SETTLED,
   writableItem,
 } from "./service";
-import { type BoardItem, getItem, itemDetail, othersWrote, readableItem } from "./store";
+import {
+  type BoardItem,
+  getItem,
+  isWokenBy,
+  itemDetail,
+  itemNotFound,
+  itemOfConversation,
+  liveWakeSql,
+  othersWrote,
+  readableItem,
+} from "./store";
 
 export type BoardStartDeps = BoardDeps & {
   subsessions: Pick<SubsessionService, "openByPerson" | "assertCanOpen">;
@@ -53,6 +71,13 @@ async function busyAgents(deps: BoardDeps, exceptItemId: string): Promise<Busy[]
         eq(boardItems.status, "in_progress"),
         eq(boardItems.assigneeType, "agent"),
         ne(boardItems.id, exceptItemId),
+        // 담당 봇이 결과나 기다리던 것을 보고 있는 항목 — 맡은 에이전트의 일은 끝났다
+        notExists(
+          deps.db
+            .select({ id: boardWakes.id })
+            .from(boardWakes)
+            .where(and(eq(boardWakes.itemId, boardItems.id), ne(boardWakes.kind, "answer"), liveWakeSql)),
+        ),
       ),
     );
 }
@@ -98,6 +123,85 @@ export async function briefFor(
   };
 }
 
+/** 이 항목을 이 에이전트에게 맡길 수 있는가 — 아니면 던진다. 맡기는 것과 한 구역에서 부른다 */
+async function assertStartable(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  item: BoardItem,
+  agentId: string,
+): Promise<{ id: string }> {
+  // 답을 받고 이어 하는 실행은 그 항목이 이미 진행 중이다 — 도는 것이 자기뿐이면 그 자리에서 맡길 수 있다
+  const root = caller.run?.rootMessageId;
+  const continuing =
+    item.status === "in_progress" && root !== undefined && (await isWokenBy(deps.db, item.id, root));
+  if (!continuing && !canMove("start", item.status))
+    throw apiError(
+      "CONFLICT",
+      isClosed(item.status)
+        ? "닫힌 항목입니다. 다시 연 뒤 맡기세요"
+        : item.status === "suggested"
+          ? "먼저 예정에 추가하세요"
+          : "이미 진행 중인 항목입니다",
+    );
+  if ((await leftoversOf(deps, item, caller)).some((l) => l.kind === "working"))
+    throw apiError("CONFLICT", "이미 에이전트가 실행 중인 항목입니다");
+  const agent = (await candidates(deps, item.channelId)).find((a) => a.id === agentId);
+  if (!agent) throw apiError("VALIDATION", "이 채널에서 맡길 수 없는 에이전트입니다");
+  const busy = busyWith(await busyAgents(deps, item.id), agent);
+  if (busy) {
+    const number = busy.channelId === item.channelId ? busy.number : null;
+    throw apiError(
+      "CONFLICT",
+      number === null
+        ? "이 에이전트는 다른 채널의 항목을 하고 있습니다"
+        : `이 에이전트는 ${number}번을 하고 있습니다`,
+      { busy: { number } },
+    );
+  }
+  return agent;
+}
+
+/** 서브세션을 항목에 잇고 진행 중으로 — 첫 글과 실행이 서기 전에 부른다(보내는 글을 만들 때 이미 현황판의 일인 것을 알아야 한다) */
+async function attach(
+  deps: BoardDeps,
+  item: BoardItem,
+  o: { conversationId: string; agentId: string; by: BoardActor; sponsorUserId: string },
+): Promise<void> {
+  await deps.db.insert(boardItemLinks).values({
+    id: uuidv7(),
+    itemId: item.id,
+    kind: "conversation",
+    conversationId: o.conversationId,
+    createdAt: nowOf(deps),
+  });
+  await apply(
+    deps,
+    item,
+    {
+      ...SETTLED,
+      status: "in_progress",
+      assigneeType: "agent",
+      assigneeId: o.agentId,
+      sponsorUserId: o.sponsorUserId,
+    },
+    { kind: "started", by: o.by, agentId: o.agentId },
+  );
+}
+
+/** 서브세션은 열렸지만 실행이 서지 못했다 — 기다릴 것이 없다. 맡긴 쪽이 결과를 보고 있으니 알림도 없다 */
+async function notStarted(deps: BoardDeps, itemId: string, reason: string | undefined): Promise<BoardItem> {
+  // 여는 동안 판정이 먼저 옮겼을 수 있다
+  const item = (await getItem(deps.db, itemId))!;
+  if (reason === undefined || item.status !== "in_progress") return item;
+  const text = reason === "run_limit" ? NOT_STARTED.run_limit : NOT_STARTED.open_failed;
+  return apply(
+    deps,
+    item,
+    { ...SETTLED, status: "needs_you", attentionReason: "stalled", attentionText: text },
+    { kind: "stalled", text },
+  );
+}
+
 /**
  * 에이전트에게 맡긴다 — 확인한 글(contentVersion)이 그대로일 때만. 바쁜지 보는 것부터 서브세션을 열고 항목에 적는 것까지 한 구역이라 두
  * 사람이 동시에 맡겨도 하나만 된다. 권한은 세션을 만들 수 있는 사람(서브세션 서비스가 본다)
@@ -109,37 +213,20 @@ export async function startItem(
   input: BoardItemStartBody,
 ): Promise<BoardItem> {
   const { db } = deps;
+  const { userId } = caller;
+  if (userId === null) throw apiError("FORBIDDEN", "사람만 맡길 수 있습니다");
   return db.section(async () => {
     const item = await writableItem(deps, caller, itemId);
     if (input.contentVersion !== item.contentVersion)
       throw apiError("CONFLICT", "맡길 내용이 바뀌었습니다. 다시 읽고 맡기세요", {
-        item: await itemDetail(db, item),
+        item: await itemDetail(db, item, caller.userId),
       });
-    if (!canMove("start", item.status))
-      throw apiError(
-        "CONFLICT",
-        isClosed(item.status) ? "닫힌 항목입니다. 다시 연 뒤 맡기세요" : "이미 진행 중인 항목입니다",
-      );
-    if ((await leftoversOf(deps, item)).some((l) => l.kind === "working"))
-      throw apiError("CONFLICT", "이미 에이전트가 실행 중인 항목입니다");
-    const agent = (await candidates(deps, item.channelId)).find((a) => a.id === input.agentId);
-    if (!agent) throw apiError("VALIDATION", "이 채널에서 맡길 수 없는 에이전트입니다");
-    const busy = busyWith(await busyAgents(deps, item.id), agent);
-    if (busy) {
-      const number = busy.channelId === item.channelId ? busy.number : null;
-      throw apiError(
-        "CONFLICT",
-        number === null
-          ? "이 에이전트는 다른 채널의 항목을 하고 있습니다"
-          : `이 에이전트는 ${number}번을 하고 있습니다`,
-        { busy: { number } },
-      );
-    }
+    const agent = await assertStartable(deps, caller, item, input.agentId);
     // 현황판 세션을 새로 만들기 전에 — 거절된 요청이 세션을 남기지 않게
-    await deps.subsessions.assertCanOpen(item.channelId, caller.by.id);
-    const parent = await boardSession(deps, item, caller.by.id);
+    await deps.subsessions.assertCanOpen(item.channelId, userId);
+    const parent = await boardSession(deps, item, userId);
     const opened = await deps.subsessions.openByPerson({
-      userId: caller.by.id,
+      userId,
       parentConversationId: parent,
       targets: [
         {
@@ -148,47 +235,85 @@ export async function startItem(
           title: Array.from(item.title).slice(0, SUBSESSION_TITLE_MAX).join("").trim(),
         },
       ],
-      // 실행이 나가기 전에 잇는다 — 보내는 글을 만들 때 이미 현황판의 글인 것을 알아야 한다(auth/channel-access.ts linkedConversationIds)
-      onCreated: async (conversationId) => {
-        await db.insert(boardItemLinks).values({
-          id: uuidv7(),
-          itemId: item.id,
-          kind: "conversation",
+      onCreated: (conversationId) =>
+        attach(deps, item, {
           conversationId,
-          createdAt: nowOf(deps),
-        });
-        await apply(
-          deps,
-          item,
-          {
-            ...SETTLED,
-            status: "in_progress",
-            assigneeType: "agent",
-            assigneeId: agent.id,
-            sponsorUserId: caller.by.id,
-          },
-          { kind: "started", by: caller.by, agentId: agent.id },
-        );
-      },
+          agentId: agent.id,
+          by: caller.by,
+          sponsorUserId: userId,
+        }),
     });
     const subsession = opened.subsessions[0];
     if (!subsession) throw apiError("INTERNAL", "서브세션을 열지 못했습니다");
-    // 여는 동안 판정이 먼저 옮겼을 수 있다
-    let next = (await getItem(db, item.id))!;
-    // 서브세션은 열렸지만 실행이 서지 못했다 — 기다릴 것이 없다. 맡긴 사람이 보고 있으니 알림도 없다
     const blocked = opened.blocked.find((b) => b.conversationId === subsession.conversationId);
-    if (blocked && next.status === "in_progress") {
-      const text = blocked.reason === "run_limit" ? NOT_STARTED.run_limit : NOT_STARTED.open_failed;
-      next = await apply(
-        deps,
-        next,
-        { ...SETTLED, status: "needs_you", attentionReason: "stalled", attentionText: text },
-        { kind: "stalled", text },
-      );
-    }
+    const next = await notStarted(deps, item.id, blocked?.reason);
     await refreshSubsessions(deps, item.id);
     return next;
   });
+}
+
+type AgentTarget = SubsessionTarget & { boardItemId?: string | undefined };
+/** 서브세션 서비스는 항목을 모른다 */
+export function plainTarget(target: AgentTarget): SubsessionTarget {
+  const plain = { ...target };
+  delete plain.boardItemId;
+  return plain;
+}
+
+/**
+ * 에이전트가 open_subsessions 로 맡긴다 — 대상에 항목이 있으면 화면에서 맡긴 것과 같은 규칙으로 잇는다. 요청한 사람이 있는 실행만 여기까지
+ * 온다(서브세션 서비스가 본다). 하나라도 맡길 수 없으면 아무것도 열지 않는다
+ */
+export async function openForItems(
+  deps: BoardDeps & { subsessions: Pick<SubsessionService, "openByAgent"> },
+  caller: AgentBoardCaller & { userId: string },
+  run: Run,
+  targets: readonly AgentTarget[],
+): Promise<OpenSubsessionsResult> {
+  const { db } = deps;
+  return db.section(async () => {
+    const items = new Map<number, { item: BoardItem; agentId: string }>();
+    for (const [i, t] of targets.entries()) {
+      if (t.boardItemId === undefined) continue;
+      const item = await writableItem(deps, caller, t.boardItemId);
+      if (item.channelId !== caller.channelId) throw itemNotFound();
+      const agentId = t.agentId ?? (await agentIdOf(deps, item.workspaceId, t.handle ?? ""));
+      const { id } = await assertStartable(deps, caller, item, agentId);
+      if ([...items.values()].some((x) => x.item.id === item.id || x.agentId === id))
+        throw apiError("VALIDATION", "한 항목은 한 대상에게, 한 에이전트에게는 한 항목만 맡길 수 있습니다");
+      items.set(i, { item, agentId: id });
+    }
+    const opened = await deps.subsessions.openByAgent({
+      run,
+      targets: targets.map(plainTarget),
+      onCreated: async (conversationId, index) => {
+        const at = items.get(index);
+        if (at)
+          await attach(deps, at.item, {
+            conversationId,
+            agentId: at.agentId,
+            by: caller.by,
+            sponsorUserId: caller.userId,
+          });
+      },
+    });
+    for (const b of opened.blocked) {
+      const at = b.conversationId === undefined ? undefined : await itemOfConversation(db, b.conversationId);
+      if (at) await notStarted(deps, at.id, b.reason);
+    }
+    for (const { item } of items.values()) await refreshSubsessions(deps, item.id);
+    return opened;
+  });
+}
+
+async function agentIdOf(deps: BoardDeps, workspaceId: string, handle: string): Promise<string> {
+  const row = await one(
+    deps.db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle.replace(/^@/, "")))),
+  );
+  return row?.id ?? "";
 }
 
 /** 현황판 세션 — 누가 닫았으면 새로 만들어 옮긴다. 앞의 서브세션은 앞 세션 아래에 그대로 있다 */

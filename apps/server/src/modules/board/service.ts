@@ -4,31 +4,53 @@ import {
   type BoardItemCloseBody,
   type BoardItemCreateBody,
   type BoardItemPatchBody,
+  type BoardItemWaitBody,
   type BoardLeftover,
+  BOARD_WAIT_DEFAULT_DAYS,
+  BOARD_WAIT_MAX_DAYS,
+  type BoardAttentionReason,
   type BoardLinkBody,
   findDocumentLinks,
 } from "@dodok/shared";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { ChannelReader } from "../../auth/channel-access";
-import { changed, type Db, one, sole } from "../../db/client";
-import { boardItemLinks, boardItems, boards, documents, messages } from "../../db/schema";
+import { changed, type Db, type DbOrTx, one, sole } from "../../db/client";
+import { roleOf } from "../../auth/roles";
+import {
+  boardItemActivities,
+  boardItemLinks,
+  boardItemReads,
+  boardItems,
+  boardQuestions,
+  boards,
+  boardWakes,
+  documents,
+  messages,
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { oneLine, visibleText } from "../../util/one-line";
-import { assertChannelWritable } from "../channels/service";
+import { getAgent, isAgentActive } from "../agents/service";
+import { nextRunAt } from "../automations/schedule";
+import { assertChannelWritable, listMembers } from "../channels/service";
 import { createConversation, getConversation } from "../conversations/store";
-import { hydrateSubsession } from "../subsessions/store";
+import { getOpsSettings } from "../ops/settings";
+import { descendantsOf, hydrateSubsession } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
 import { canMove, isClosed, leftoverText } from "./rules";
 import {
   type BoardItem,
   type BoardRow,
+  boardById,
   boardOfChannel,
+  currentConversation,
+  hasLiveWake,
   insertActivity,
   itemDetail,
   linksOf,
   type NewActivity,
+  openQuestion,
   readableBoard,
   readableItem,
   updateItem,
@@ -40,12 +62,22 @@ export type BoardDeps = {
   bus: ServerBus;
   /** 웹 오리진(PUBLIC_URL) — 문서 주소로 추가한 링크를 문서로 잇는다 */
   appOrigin?: string;
+  /** 넣어 둔 깨우기를 지금 실행하게 한다 — 이 구역이 저장된 뒤에 돈다(wakes.ts) */
+  kick?: () => void;
   now?: () => Date;
 };
 export const nowOf = (deps: Pick<BoardDeps, "now">): Date => (deps.now ?? (() => new Date()))();
 
-/** 요청하는 쪽 — `reader` 는 읽을 수 있는 채널(사람 id, 또는 바깥 도구의 범위), `by` 는 기록에 남는 사람 */
-export type BoardCaller = { reader: ChannelReader; by: BoardActor & { type: "user" } };
+/**
+ * 요청하는 쪽. `reader` 는 읽을 수 있는 채널(사람 id, 또는 도구의 범위), `by` 는 기록에 남는 이, `userId` 는 권한을 쓰는 사람 — 사람 없이
+ * 깨어난 봇이면 없다. `run` 은 채널 안 에이전트의 도구 호출일 때만
+ */
+export type BoardCaller = {
+  reader: ChannelReader;
+  by: BoardActor;
+  userId: string | null;
+  run?: { id: string; rootMessageId: string; conversationId: string };
+};
 
 /** 현황판 세션의 이름 — 맡긴 일의 서브세션이 이 아래에 모인다 */
 export const BOARD_SESSION_TITLE = "현황판";
@@ -57,25 +89,121 @@ export async function boardChanged(deps: BoardDeps, item: { channelId: string; i
   });
 }
 
-/** 저장하고, 기록을 남기고, 알린다 — 항목을 바꾸는 모든 길이 여기로 온다. 구역 안에서 부른다 */
+/**
+ * 저장하고, 기록을 남기고, 알린다 — 항목을 바꾸는 모든 길이 여기로 온다. 구역 안에서 부른다. 상태가 바뀌면 앞 상태가 남긴 것도 여기서
+ * 거둔다: 아직 실행하지 않은 깨우기와, 질문을 벗어났으면 답하지 않은 묶음
+ */
 export async function apply(
   deps: BoardDeps,
   item: BoardItem,
   patch: Parameters<typeof updateItem>[2],
-  activity: NewActivity,
+  /** null 이면 기록 없이 — 같은 일을 이미 적었다 */
+  activity: NewActivity | null,
 ): Promise<BoardItem> {
   const at = nowOf(deps);
   const next = await deps.db.tx(async (tx) => {
+    if (patch.status !== undefined) {
+      await tx
+        .update(boardWakes)
+        .set({ status: "canceled" })
+        .where(and(eq(boardWakes.itemId, item.id), eq(boardWakes.status, "scheduled")));
+      if (patch.attentionReason !== "question")
+        await tx
+          .update(boardQuestions)
+          .set({ status: "superseded" })
+          .where(and(eq(boardQuestions.itemId, item.id), eq(boardQuestions.status, "open")));
+    }
     const row = await updateItem(tx, item, { ...patch, lastActivityAt: at });
-    await insertActivity(tx, item.id, activity, at);
+    if (activity) await insertActivity(tx, item.id, activity, at);
     return row;
   });
   await boardChanged(deps, next);
   return next;
 }
 
-/** 다시 시작하거나 끝난 항목에 앞의 「확인 필요」가 남지 않게 */
-export const SETTLED = { attentionReason: null, attentionText: null, evidenceLostAt: null } as const;
+/** 다시 시작하거나 끝난 항목에 앞의 「확인 필요」와 「대기 중」이 남지 않게 */
+export const SETTLED = {
+  attentionReason: null,
+  attentionText: null,
+  evidenceLostAt: null,
+  waitingOn: null,
+  wakeAt: null,
+} as const;
+
+/**
+ * 이 항목을 확인할 사람 — 맡긴 사람, 직접 하는 사람, 항목을 추가한 사람, 현황판을 만든 사람 가운데 지금도 멤버인 첫 사람. 아무도 맡기지 않은
+ * 항목에 봇이 묻거나 확인할 때가 되어도 부를 사람이 있게
+ */
+export async function ownerOf(deps: BoardDeps, item: BoardItem): Promise<string | null> {
+  const { db } = deps;
+  const board = await boardById(db, item.boardId);
+  const made = await one(
+    db
+      .select({ id: boardItemActivities.actorId })
+      .from(boardItemActivities)
+      .where(and(eq(boardItemActivities.itemId, item.id), eq(boardItemActivities.actorType, "user")))
+      .orderBy(asc(boardItemActivities.seq))
+      .limit(1),
+  );
+  for (const id of [
+    item.sponsorUserId,
+    item.assigneeType === "user" ? item.assigneeId : null,
+    made?.id,
+    board.createdBy,
+  ])
+    if (id && (await roleOf(db, item.workspaceId, id)) !== undefined) return id;
+  return null;
+}
+
+/** 사람을 부른다 — 「확인 필요」로 옮기고 그 사람에게 알린다. `skip` 은 이미 다른 알림을 받았거나 스스로 한 사람 */
+export async function needsYou(
+  deps: BoardDeps,
+  item: BoardItem,
+  over: {
+    reason: BoardAttentionReason;
+    text: string | null;
+    /** 확인할 때가 된 것 — 기다리던 것을 계속 보인다 */
+    keepWaitingOn?: boolean;
+    /** 알림을 누르면 이 대화 옆에 열린다. 없으면 현황판 세션 */
+    conversationId?: string;
+    skip?: readonly string[];
+    activity?: NewActivity | null;
+  },
+): Promise<void> {
+  if (!canMove("attention", item.status)) return;
+  const { reason, text } = over;
+  const next = await apply(
+    deps,
+    item,
+    {
+      ...SETTLED,
+      status: "needs_you",
+      attentionReason: reason,
+      attentionText: text,
+      sponsorUserId: await ownerOf(deps, item),
+      ...(over.keepWaitingOn ? { waitingOn: item.waitingOn } : {}),
+    },
+    over.activity === undefined
+      ? { kind: reason, ...(reason === "stalled" && text !== null ? { text } : {}) }
+      : over.activity,
+  );
+  if (next.sponsorUserId === null || over.skip?.includes(next.sponsorUserId)) return;
+  await callPerson(deps, next, next.sponsorUserId, over.conversationId);
+}
+export async function callPerson(
+  deps: BoardDeps,
+  item: BoardItem,
+  userId: string,
+  conversationId?: string,
+): Promise<void> {
+  await deps.bus.emit("board.attention", {
+    channelId: item.channelId,
+    itemId: item.id,
+    number: item.number,
+    conversationId: conversationId ?? (await boardById(deps.db, item.boardId)).conversationId,
+    userId,
+  });
+}
 
 /** 쓰려는 항목 — 못 읽으면 404 가 먼저, 보관한 채널이면 409 */
 export async function writableItem(deps: BoardDeps, caller: BoardCaller, itemId: string): Promise<BoardItem> {
@@ -84,21 +212,36 @@ export async function writableItem(deps: BoardDeps, caller: BoardCaller, itemId:
   return item;
 }
 
-async function conflict(deps: BoardDeps, item: BoardItem) {
-  return apiError("CONFLICT", "다른 곳에서 먼저 변경했습니다", { item: await itemDetail(deps.db, item) });
+export async function conflict(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  item: BoardItem,
+  message = "다른 곳에서 먼저 변경했습니다",
+) {
+  return apiError("CONFLICT", message, { item: await itemDetail(deps.db, item, caller.userId) });
 }
 
-/** 남은 일 — 있으면 닫지 못한다 */
-export async function leftoversOf(deps: BoardDeps, item: BoardItem): Promise<BoardLeftover[]> {
+/** 남은 일 — 있으면 닫지 못한다. 부른 실행이 이 항목 때문에 깨어난 것이면 자기 자신은 세지 않는다 */
+export async function leftoversOf(
+  deps: BoardDeps,
+  item: BoardItem,
+  caller?: BoardCaller,
+): Promise<BoardLeftover[]> {
   const out: BoardLeftover[] = [];
   const ids = (await linksOf(deps.db, item.id)).flatMap((l) =>
     l.conversationId === null ? [] : [l.conversationId],
   );
-  if ((await workingConversations(deps.db, ids)).size > 0) out.push({ kind: "working" });
+  if (
+    (await workingConversations(deps.db, ids)).size > 0 ||
+    (await hasLiveWake(deps.db, item.id, caller?.run?.rootMessageId))
+  )
+    out.push({ kind: "working" });
   for (const id of ids) {
     const c = await getConversation(deps.db, id);
     if (c && c.closedAt === undefined) out.push({ kind: "subsession", title: c.title });
   }
+  if (await openQuestion(deps.db, item.id)) out.push({ kind: "question" });
+  if (item.status === "waiting") out.push({ kind: "waiting", waitingOn: item.waitingOn ?? "" });
   return out;
 }
 
@@ -150,11 +293,23 @@ export async function announceSession(deps: BoardDeps, conversationId: string): 
   if (conversation) await deps.bus.emit("conversation.created", { conversation });
 }
 
+/** 번호는 구역 안에서 하나씩 — 같은 번호가 둘이 되지 않는다 */
+async function nextNumber(db: DbOrTx, boardId: string): Promise<number> {
+  const { lastNumber } = await boardById(db, boardId);
+  await db
+    .update(boards)
+    .set({ lastNumber: lastNumber + 1 })
+    .where(eq(boards.id, boardId));
+  return lastNumber + 1;
+}
+
 export async function addItem(
   deps: BoardDeps,
   caller: BoardCaller,
   boardId: string,
   input: BoardItemCreateBody,
+  /** 제안으로 — 번호가 없고, 사람이 받아들일 때 받는다 */
+  suggested = false,
 ): Promise<BoardItem> {
   return deps.db.section(async () => {
     const { db } = deps;
@@ -164,14 +319,7 @@ export async function addItem(
     if (input.messageId !== undefined) await assertMessageOf(db, input.messageId, board.channelId);
     const at = nowOf(deps);
     const item = await db.tx(async (tx) => {
-      // 번호는 구역 안에서 하나씩 — 같은 번호가 둘이 되지 않는다
-      const { number } = await sole(
-        tx
-          .update(boards)
-          .set({ lastNumber: board.lastNumber + 1 })
-          .where(eq(boards.id, board.id))
-          .returning({ number: boards.lastNumber }),
-      );
+      const number = suggested ? null : await nextNumber(tx, board.id);
       const row = await sole(
         tx
           .insert(boardItems)
@@ -182,7 +330,7 @@ export async function addItem(
             title,
             description: visibleText(input.description).trim(),
             doneMeans: visibleText(input.doneMeans).trim(),
-            status: "planned",
+            status: suggested ? "suggested" : "planned",
             contentUpdatedByType: caller.by.type,
             contentUpdatedById: caller.by.id,
             contentUpdatedAt: at,
@@ -199,7 +347,7 @@ export async function addItem(
           messageId: input.messageId,
           createdAt: at,
         });
-      await insertActivity(tx, row.id, { kind: "created", by: caller.by }, at);
+      await insertActivity(tx, row.id, { kind: suggested ? "suggested" : "created", by: caller.by }, at);
       return { ...row, channelId: board.channelId };
     });
     await boardChanged(deps, item);
@@ -213,11 +361,12 @@ export async function addItems(
   caller: BoardCaller,
   boardId: string,
   inputs: readonly BoardItemCreateBody[],
+  suggested = false,
 ): Promise<BoardItem[]> {
   return deps.db.section(async () =>
     deps.db.tx(async () => {
       const out: BoardItem[] = [];
-      for (const input of inputs) out.push(await addItem(deps, caller, boardId, input));
+      for (const input of inputs) out.push(await addItem(deps, caller, boardId, input, suggested));
       return out;
     }),
   );
@@ -243,7 +392,7 @@ export async function editItem(
 ): Promise<BoardItem> {
   return deps.db.section(async () => {
     let item = await writableItem(deps, caller, itemId);
-    if (input.contentVersion !== item.contentVersion) throw await conflict(deps, item);
+    if (input.contentVersion !== item.contentVersion) throw await conflict(deps, caller, item);
     const title = input.title === undefined ? item.title : titleOf(input.title);
     const description =
       input.description === undefined ? item.description : visibleText(input.description).trim();
@@ -386,9 +535,9 @@ export async function closeItem(
 ): Promise<BoardItem> {
   return deps.db.section(async () => {
     const item = await writableItem(deps, caller, itemId);
-    if (input.version !== item.version) throw await conflict(deps, item);
+    if (input.version !== item.version) throw await conflict(deps, caller, item);
     if (!canMove("close", item.status)) throw apiError("CONFLICT", "이미 닫힌 항목입니다");
-    const leftovers = await leftoversOf(deps, item);
+    const leftovers = await leftoversOf(deps, item, caller);
     if (leftovers.length > 0 && !input.force)
       throw apiError("CONFLICT", `남은 일이 있어 닫을 수 없습니다: ${leftoverText(leftovers)}`, {
         leftovers,
@@ -420,7 +569,7 @@ export async function reopenItem(
 ): Promise<BoardItem> {
   return deps.db.section(async () => {
     const item = await writableItem(deps, caller, itemId);
-    if (version !== item.version) throw await conflict(deps, item);
+    if (version !== item.version) throw await conflict(deps, caller, item);
     if (!canMove("reopen", item.status)) throw apiError("CONFLICT", "이미 열린 항목입니다");
     return apply(
       deps,
@@ -428,6 +577,8 @@ export async function reopenItem(
       {
         ...SETTLED,
         status: "planned",
+        // 제거한 제안을 다시 열면 이때 번호를 받는다
+        number: item.number ?? (await nextNumber(deps.db, item.boardId)),
         assigneeType: null,
         assigneeId: null,
         sponsorUserId: null,
@@ -438,5 +589,169 @@ export async function reopenItem(
       },
       { kind: "reopened", by: caller.by },
     );
+  });
+}
+
+/** 제안을 예정으로 — 이때 번호를 준다 */
+export async function acceptItem(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  itemId: string,
+  version: number,
+): Promise<BoardItem> {
+  return deps.db.section(async () => {
+    const item = await writableItem(deps, caller, itemId);
+    if (version !== item.version) throw await conflict(deps, caller, item);
+    if (!canMove("accept", item.status)) throw apiError("CONFLICT", "이미 처리한 제안입니다");
+    return apply(
+      deps,
+      item,
+      { ...SETTLED, status: "planned", number: await nextNumber(deps.db, item.boardId) },
+      { kind: "accepted", by: caller.by },
+    );
+  });
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+/** 며칠 뒤의 오전 9시 — 조직의 시간대로 */
+async function defaultWakeAt(deps: BoardDeps, workspaceId: string): Promise<Date> {
+  const { timeZone } = await getOpsSettings(deps.db, workspaceId);
+  const now = nowOf(deps);
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
+  const [hour = 0, minute = 0] = clock.format(now).split(":").map(Number);
+  const midnight = now.getTime() - (hour * 60 + minute) * 60_000 + BOARD_WAIT_DEFAULT_DAYS * DAY_MS;
+  return nextRunAt({ repeat: "daily", time: "09:00" }, timeZone, new Date(midnight));
+}
+
+/** 부른 실행이 이 항목을 맡은 서브세션 안인가 — 자기가 돌고 있어 「실행 중」 인 것은 막을 까닭이 아니다 */
+async function isOwnWork(deps: BoardDeps, item: BoardItem, caller: BoardCaller): Promise<boolean> {
+  const current = currentConversation(await linksOf(deps.db, item.id));
+  if (caller.run === undefined || current === undefined) return false;
+  const at = caller.run.conversationId;
+  return at === current || (await descendantsOf(deps.db, current)).some((c) => c.id === at);
+}
+
+/** 대기 중으로 — 기다리는 것과 다시 확인할 때를 함께 적고, 깨우기를 같은 구역에서 넣는다 */
+export async function waitItem(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  itemId: string,
+  input: BoardItemWaitBody,
+): Promise<BoardItem> {
+  return deps.db.section(async () => {
+    const item = await writableItem(deps, caller, itemId);
+    if (input.version !== item.version) throw await conflict(deps, caller, item);
+    if (!canMove("wait", item.status))
+      throw apiError(
+        "CONFLICT",
+        isClosed(item.status) ? "닫힌 항목입니다. 다시 연 뒤 변경하세요" : "먼저 예정에 추가하세요",
+      );
+    if (
+      (await leftoversOf(deps, item, caller)).some((l) => l.kind === "working") &&
+      !(await isOwnWork(deps, item, caller))
+    )
+      throw apiError("CONFLICT", "에이전트가 실행 중입니다. 먼저 서브세션에서 중지하세요");
+    const waitingOn = oneLine(input.waitingOn, BOARD_LIMITS.waitingOnMax);
+    if (waitingOn === "") throw apiError("VALIDATION", "기다리는 것을 입력하세요");
+    const now = nowOf(deps);
+    const wakeAt =
+      input.wakeAt === undefined ? await defaultWakeAt(deps, item.workspaceId) : new Date(input.wakeAt);
+    if (wakeAt <= now) throw apiError("VALIDATION", "다시 확인할 때는 지금보다 뒤여야 합니다");
+    if (wakeAt.getTime() - now.getTime() > BOARD_WAIT_MAX_DAYS * DAY_MS)
+      throw apiError("VALIDATION", "다시 확인할 때는 1년 안이어야 합니다");
+    const next = await apply(
+      deps,
+      item,
+      {
+        ...SETTLED,
+        status: "waiting",
+        waitingOn,
+        wakeAt,
+        sponsorUserId: (await ownerOf(deps, item)) ?? caller.userId,
+      },
+      { kind: "waiting", by: caller.by, text: waitingOn },
+    );
+    await insertWake(deps, next, { kind: "due", dueAt: wakeAt });
+    return next;
+  });
+}
+
+/** 깨우기 한 줄을 넣는다 — 상태를 바꾸는 구역 안에서, 상태를 바꾼 뒤에(apply 가 앞의 것을 거둔다) */
+export async function insertWake(
+  deps: BoardDeps,
+  item: BoardItem,
+  wake: Pick<typeof boardWakes.$inferInsert, "kind" | "conversationId" | "questionId"> & { dueAt?: Date },
+): Promise<void> {
+  const now = nowOf(deps);
+  await deps.db.insert(boardWakes).values({
+    id: uuidv7(),
+    boardId: item.boardId,
+    itemId: item.id,
+    status: "scheduled",
+    createdAt: now,
+    ...wake,
+    dueAt: wake.dueAt ?? now,
+  });
+  if (wake.kind !== "due") deps.kick?.();
+}
+
+/** 이 사람이 항목의 기록을 어디까지 봤나 */
+export async function readItem(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  itemId: string,
+  seq: number,
+): Promise<BoardItem> {
+  return deps.db.section(async () => {
+    const item = await readableItem(deps.db, caller.reader, itemId);
+    const last = await one(
+      deps.db
+        .select({ seq: max(boardItemActivities.seq) })
+        .from(boardItemActivities)
+        .where(eq(boardItemActivities.itemId, item.id)),
+    );
+    if (caller.userId !== null)
+      await deps.db
+        .insert(boardItemReads)
+        .values({ userId: caller.userId, itemId: item.id, seq: Math.min(seq, last?.seq ?? 0) })
+        .onConflictDoUpdate({
+          target: [boardItemReads.workspaceId, boardItemReads.userId, boardItemReads.itemId],
+          set: { seq: sql`greatest(${boardItemReads.seq}, excluded.last_read_activity_seq)` },
+        });
+    return item;
+  });
+}
+
+/** 담당 봇 — 이 채널의 켜진 에이전트 하나. 봇 하나는 현황판 하나만 맡는다. 관리자인지는 부르는 쪽이 봤다 */
+export async function setManager(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  boardId: string,
+  agentId: string | null,
+): Promise<BoardRow> {
+  return deps.db.section(async () => {
+    const { db } = deps;
+    const board = await readableBoard(db, caller.reader, boardId);
+    await assertChannelWritable(db, board.channelId);
+    if (agentId !== null) {
+      const agent = await getAgent(db, agentId);
+      const here = (await listMembers(db, board.channelId)).some(
+        (m) => m.memberType === "agent" && m.memberId === agentId,
+      );
+      if (!agent || !here) throw apiError("VALIDATION", "이 채널의 에이전트만 담당 봇이 될 수 있습니다");
+      if (!isAgentActive(agent)) throw apiError("VALIDATION", "꺼져 있는 에이전트입니다");
+      const other = await one(
+        db
+          .select({ id: boards.id })
+          .from(boards)
+          .where(and(eq(boards.managerAgentId, agentId), ne(boards.id, board.id))),
+      );
+      if (other) throw apiError("CONFLICT", "이미 다른 채널의 현황판을 담당하는 에이전트입니다");
+    }
+    const next = await sole(
+      db.update(boards).set({ managerAgentId: agentId }).where(eq(boards.id, board.id)).returning(),
+    );
+    await boardChanged(deps, { channelId: board.channelId });
+    return next;
   });
 }

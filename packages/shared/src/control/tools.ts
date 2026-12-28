@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Id } from "../common";
+import { Id, IsoDateTime } from "../common";
 import { Agent, RelayPolicy } from "../domain";
 import { OpenSubsessionsBody, SUBSESSION_RESULT_MAX } from "../domain/subsessions";
 import { DOCUMENT_LIMITS, DocumentFormat } from "../documents";
@@ -351,7 +351,6 @@ export const EXTERNAL_CONTROL_TOOLS = [
     access: "read",
     description:
       "List the items on a channel's board (the channel's list of work, one item per deliverable or decision). Newest activity first. " +
-      "status is one of planned, in_progress, needs_you, done, canceled. " +
       "Pass group to see one state, q to search titles, cursor to get the next page. Returns { board: null } if the channel has no board. " +
       CONTROL_UNTRUSTED_CONTENT_NOTICE,
     input: ChannelRef.extend({
@@ -385,16 +384,18 @@ export const EXTERNAL_CONTROL_TOOLS = [
     access: "write",
     description:
       "Change one board item. action edit: pass contentVersion from get_board_item and the fields to change; CONFLICT returns the current item if someone edited it first. " +
-      "action comment: pass text. action close: pass version, status done or canceled, and text (the result, or why it is canceled). action reopen: pass version. " +
+      "action comment: pass text. action wait: pass version, waitingOn (what it waits for, one short line) and wakeAt (ISO 8601 with offset; 3 days later if omitted). action close: pass version, status done or canceled, and text (the result, or why it is canceled). action reopen: pass version. " +
       "Handing an item to an agent and closing over unfinished work are done by a person in the app.",
     input: z.object({
       itemId: Id,
-      action: z.enum(["edit", "comment", "close", "reopen"]),
+      action: z.enum(["edit", "comment", "wait", "close", "reopen"]),
       contentVersion: z.int().min(1).optional(),
       version: z.int().min(1).optional(),
       title: z.string().optional(),
       description: z.string().optional(),
       doneMeans: z.string().optional(),
+      waitingOn: z.string().optional(),
+      wakeAt: IsoDateTime.optional(),
       status: z.enum(["done", "canceled"]).optional(),
       text: z.string().optional(),
     }),

@@ -1,5 +1,7 @@
 import {
   type AgentDocumentToolName,
+  type AnyAgentBoardTool,
+  type OpenBoardSubsessionsInput,
   type AnyControlTool,
   type AnyExternalControlTool,
   type AnyRunnerControlTool,
@@ -97,7 +99,9 @@ import {
   listMembers,
   loadReadableChannel,
 } from "../channels/service";
-import type { BoardCaller, BoardDeps } from "../board/service";
+import { AGENT_BOARD, type AgentBoardCaller } from "../board/agent-tools";
+import type { BoardCaller } from "../board/service";
+import { type BoardStartDeps, openForItems, plainTarget } from "../board/start";
 import { createBoardItems, getBoardItem, listBoardItems, updateBoardItem } from "../board/tools";
 import { listConversations } from "../conversations/service";
 import { getConversation, getReadableConversation } from "../conversations/store";
@@ -137,7 +141,7 @@ export type HandlerContext = {
   subsessions?: Pick<SubsessionService, "openByAgent" | "reserveCloseByRun">;
   documents?: DocumentToolDeps;
   /** 현황판 도구. 없으면 ADAPTER_UNAVAILABLE */
-  board?: BoardDeps;
+  board?: BoardStartDeps;
 };
 
 type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { name: N }>["input"]>;
@@ -840,10 +844,15 @@ export const HANDLERS: Handlers = {
     access: runConversationReadable,
     authorize: async (role) => authorizeRead(role),
     run: async (ctx, input, principal) => {
-      const result = await subsessionsOf(ctx).openByAgent({
-        run: await runOf(ctx, principal),
-        targets: input.targets,
-      });
+      const { targets } = input as z.output<typeof OpenBoardSubsessionsInput>;
+      const run = await runOf(ctx, principal);
+      const subsessions = subsessionsOf(ctx);
+      const caller = await agentBoardCallerOf(ctx, principal);
+      const { userId } = caller;
+      const result =
+        userId !== null && targets.some((t) => t.boardItemId !== undefined)
+          ? await openForItems({ ...boardOf(ctx), subsessions }, { ...caller, userId }, run, targets)
+          : await subsessions.openByAgent({ run, targets: targets.map(plainTarget) });
       return {
         anchorMessageId: result.anchorMessageId,
         subsessions: result.subsessions.map((s) => ({
@@ -930,14 +939,39 @@ const EXTERNAL: { [N in AnyExternalControlTool["name"]]: AnyHandler } = {
 type ExternalInput<N extends AnyExternalControlTool["name"]> = z.output<
   Extract<AnyExternalControlTool, { name: N }>["input"]
 >;
-function boardOf(ctx: HandlerContext): BoardDeps {
+function boardOf(ctx: HandlerContext): BoardStartDeps {
   if (!ctx.board) throw apiError("ADAPTER_UNAVAILABLE", "boards are not available");
   return ctx.board;
 }
 const boardCallerOf = (p: Principal): BoardCaller => ({
   reader: readableChannelSqlFor(p),
   by: { type: "user", id: p.userId! },
+  userId: p.userId!,
 });
+async function agentBoardCallerOf(ctx: HandlerContext, p: Principal): Promise<AgentBoardCaller> {
+  const { id, channelId, conversationId, rootMessageId, agentId } = await runOf(ctx, p);
+  return {
+    reader: readableChannelSqlFor(p),
+    by: { type: "agent", id: agentId },
+    userId: p.userId,
+    run: { id, conversationId, rootMessageId },
+    channelId,
+    unattended: p.userId === null,
+  };
+}
+/**
+ * 채널 안 에이전트의 현황판 도구(shared AGENT_BOARD_TOOLS). 확인 카드가 없다 — 자기 채널의 목록을 고치는 일이고 모두 기록에 남는다. 요청한
+ * 사람이 없는 실행은 담당 봇을 깨운 것만 쓴다(control/service.ts 가 가른다)
+ */
+export function agentBoardHandlerFor(tool: AnyAgentBoardTool): AnyHandler {
+  return {
+    unattended: "board",
+    access: runConversationReadable,
+    authorize: async (role) => authorizeRead(role),
+    run: async (ctx, input, p) =>
+      AGENT_BOARD[tool.name](boardOf(ctx), await agentBoardCallerOf(ctx, p), input as never),
+  };
+}
 async function boardChannelReadable(ctx: HandlerContext, input: unknown, p: Principal): Promise<void> {
   await loadReadableChannel(ctx.db, (input as { channelId: string }).channelId, ctx.workspaceId, p.userId!);
 }
@@ -1044,8 +1078,8 @@ export type AnyHandler = {
   summary?(ctx: HandlerContext, input: unknown): Promise<string | undefined>;
   /** 읽기만 한다 — 쓰기의 횟수로 세지 않는다 */
   reads?: true;
-  /** 요청한 사람이 없는 실행(자동화)도 부른다 — 글과 첨부를 남기는 것과 같은 일 */
-  unattended?: true;
+  /** 요청한 사람이 없는 실행(자동화)도 부른다 — 글과 첨부를 남기는 것과 같은 일. "board" 는 담당 봇을 깨운 실행만 */
+  unattended?: true | "board";
   /** `callId` 는 채널 안 에이전트의 호출 하나 — 같은 호출이 다시 올 수 있다 */
   run(ctx: HandlerContext, input: unknown, principal: Principal, callId?: string): unknown;
 };

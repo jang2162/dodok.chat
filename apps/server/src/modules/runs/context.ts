@@ -60,6 +60,8 @@ export type InboundTrigger = {
   interactionMessageId?: string;
   /** 정리 런: 위임 글 M 과 서버가 만든 결과 본문(위임 모아 받기 스펙 「깨우기」) */
   gather?: { messageId: string; text: string };
+  /** 서버가 하는 말 — 정리 런과 같은 모양으로 싣는다 */
+  notice?: { messageId: string; text: string };
 };
 
 /** 정리 런 인바운드의 작성자 — 옛 플러그인도 받는 기존 모양(kind interaction + system 작성자)으로 싣는다(계획 Global Constraints) */
@@ -188,11 +190,12 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
       ts: (input.now ?? new Date()).toISOString(),
     };
     recentUpTo = { seq: target.seq, inclusive: true };
-  } else if (trigger.gather !== undefined) {
+  } else if (trigger.gather !== undefined || trigger.notice !== undefined) {
+    const said = (trigger.gather ?? trigger.notice)!;
     message = {
-      id: trigger.gather.messageId,
+      id: said.messageId,
       author: { ...GATHER_AUTHOR },
-      text: trigger.gather.text,
+      text: said.text,
       attachments: [],
       ts: (input.now ?? new Date()).toISOString(),
     };

@@ -82,6 +82,8 @@ import { scopeRegistry } from "./adapters/registry";
 export const PUSH_DRAIN_TIMEOUT_MS = 2_000;
 /** 운영 사건 보존 정리 주기(운영 보강 스펙 3.1 — 부팅 때 한 번, 그 뒤 하루 한 번) */
 export const OPS_SWEEP_INTERVAL_MS = 24 * 3600_000;
+/** 서버를 띄운 뒤 밀린 깨우기를 시작하기까지 — 러너와 플러그인이 다시 붙을 틈 */
+export const BOARD_WAKE_BOOT_MS = 30_000;
 /** 예약 자동화 틱 주기(자동화 스펙 결정 4) — 예약은 분 단위라 회차는 최대 이만큼 늦게 게시된다 */
 export const AUTOMATION_TICK_INTERVAL_MS = 60_000;
 
@@ -422,6 +424,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
   undo.push({ step: "push-triggers", run: async () => pushTriggers.close() });
 
   let boardTicks: ReturnType<typeof startAttachmentSweeper> | undefined;
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
   let automationTicks: ReturnType<typeof startAttachmentSweeper> | undefined;
 
   return {
@@ -544,6 +547,8 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await services.subsessions.recoverOnBoot();
       // 열린 위임은 부팅 정리가 런을 닫은 뒤에 잰다 — 닫힌 구성원은 실패로 넘어가고 마감 타이머를 다시 건다
       await services.delegations.recoverOnBoot();
+      // 밀린 깨우기는 어댑터가 붙은 뒤에(start). 그전에 세운 실행은 받을 곳이 없다
+      services.board.wakes.hold();
       // 진행 중이던 항목 — 실행이 사라진 것은 지금부터 2분을 센다. 바로 옮기지 않는다
       await services.board.watch.tick();
     },
@@ -558,10 +563,17 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
           ),
         deps.automationTickMs ?? AUTOMATION_TICK_INTERVAL_MS,
       );
-      boardTicks = startAttachmentSweeper(
-        () => services.board.watch.tick().catch((err: unknown) => logger.error({ err }, "board tick failed")),
-        BOARD_TICK_MS,
-      );
+      wakeTimer = setTimeout(() => services.board.wakes.resume(), BOARD_WAKE_BOOT_MS);
+      wakeTimer.unref();
+      boardTicks = startAttachmentSweeper(async () => {
+        try {
+          await services.board.wakes.reconcile();
+          await services.board.watch.tick();
+          await services.board.wakes.pump();
+        } catch (err) {
+          logger.error({ err }, "board tick failed");
+        }
+      }, BOARD_TICK_MS);
     },
 
     /**
@@ -580,6 +592,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await step("push-triggers", () => pushTriggers.close()); // 새 발송을 받지 않는다 — 이미 나간 것은 drainPush 가 잠깐 기다린다
       // 진행 중인 틱이 게시·사건 기록을 끝낸 뒤 ops·orchestrator 를 닫는다
       await step("automations", () => automationTicks?.close());
+      clearTimeout(wakeTimer);
       await step("board", () => boardTicks?.close());
       await step("status-expiry", () => statusExpiry.close());
       // io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다

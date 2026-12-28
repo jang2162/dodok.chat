@@ -48,6 +48,11 @@ export type ScenarioApproval = {
 
 export type ScenarioTurn = { delivery: InboundDeliver; index: number };
 
+/** `args` 가 함수면 바로 앞 호출의 결과(data)를 받아 만든다 — 항목의 id 와 버전처럼 읽어야 아는 값 */
+export type ScenarioControl = {
+  tool: string;
+  args: Record<string, unknown> | ((last: unknown) => Record<string, unknown>);
+};
 export type ScenarioScript = {
   deltas?: string[];
   /** 정본 본문(`outbound.message.text`)이자 chat final 의 스냅샷 */
@@ -59,7 +64,7 @@ export type ScenarioScript = {
    * 델타 앞에 순서대로 부를 제어 도구(`control.call`) — 실제 플러그인의 `dodok_*` 도구처럼 그 런의 sessionKey·runId 로 보낸다. 실패 ack 는
    * `errors` 에 남긴다(재생은 이어간다 — 실물 모델도 도구 오류를 받고 답을 쓴다)
    */
-  control?: Array<{ tool: string; args: Record<string, unknown> }>;
+  control?: ScenarioControl[];
   /** 툴이 승인을 요구한다. 배열이면 한 런에 **겹쳐** 띄운다(만료 시각이 다른 승인 둘) */
   approval?: ScenarioApproval | ScenarioApproval[];
   /** 있으면 런 없이 `{ admission: "drop", reason }` 만 ack 한다(봇 루프 보호 등) */
@@ -202,9 +207,12 @@ export function createScenario(opts: {
         await gateway.toolResult(runId, sessionKey, agentId, { toolCallId, result });
       }
       if (!(await playApprovals(delivery, script, stopped))) return;
+      let last: unknown;
       for (const call of script.control ?? []) {
-        const result = await plugin.control({ ...call, sessionKey, runId });
+        const args = typeof call.args === "function" ? call.args(last) : call.args;
+        const result = await plugin.control({ tool: call.tool, args, sessionKey, runId });
         if (!result.ok) fail(new Error(`control ${call.tool}: ${result.error.code} ${result.error.message}`));
+        else last = result.data;
         if (stopped()) return;
       }
       for (const delta of script.deltas ?? []) {

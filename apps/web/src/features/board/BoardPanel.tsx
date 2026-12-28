@@ -1,14 +1,14 @@
-import type { BoardGroup, BoardItemSummary, BoardView } from "@dodok/shared";
-import { Alert, Button, TextInput } from "@develma/ui";
+import type { BoardActor, BoardGroup, BoardItemSummary, BoardView } from "@dodok/shared";
+import { Alert, Button, IconButton, TextInput } from "@develma/ui";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { useDeferredValue, useRef, useState } from "react";
-import { useCanManage } from "@/api/queries";
+import { useCanManage, useMe } from "@/api/queries";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { SELECTED_ROW } from "@/ui/selected";
-import { ItemDialog } from "./dialogs";
+import { BoardSettingsDialog, ItemDialog } from "./dialogs";
 import { ItemView } from "./ItemView";
 import { GROUPS } from "./labels";
 import { shortTime, StateBadge, useNames } from "./parts";
@@ -24,10 +24,23 @@ type At = {
   view?: "main";
 };
 
+/** 줄의 둘째 줄 — 지금 누가 무엇을 하거나 기다리는지 한마디 */
+function lineOf(item: BoardItemSummary, me: string | undefined, name: (who: BoardActor) => string): string {
+  if (item.asking)
+    return me !== undefined && item.asking.askedTo.includes(me)
+      ? `${name({ type: "agent", id: item.asking.agentId })}의 질문 ${item.asking.count}개`
+      : `${item.asking.askedTo.map((id) => name({ type: "user", id })).join(", ")} 님의 답을 기다리는 중`;
+  if (item.waitingOn !== undefined)
+    return item.wakeAt ? `${item.waitingOn} · ${shortTime(item.wakeAt)}에 확인` : item.waitingOn;
+  if (item.status === "canceled") return "취소";
+  return item.assignee ? name(item.assignee) : "";
+}
+
 function Row({ item, at }: { item: BoardItemSummary; at: At }) {
   const { name } = useNames();
   const current = item.id === at.currentId;
-  const who = item.status === "canceled" ? "취소" : item.assignee ? name(item.assignee) : "";
+  const me = useMe().data?.user.id;
+  const who = lineOf(item, me, name);
   const meta = [item.number === null ? "" : `${item.number}번`, who].filter(Boolean).join(" · ");
   return (
     <Link
@@ -45,6 +58,11 @@ function Row({ item, at }: { item: BoardItemSummary; at: At }) {
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-ui-muted">
         <span className="min-w-0 flex-1 truncate">{meta}</span>
+        {item.unread && !current && (
+          <span className="size-2 shrink-0 rounded-full bg-ui-accent">
+            <span className="sr-only">읽지 않음</span>
+          </span>
+        )}
         <span className="shrink-0">{shortTime(item.lastActivityAt)}</span>
       </span>
     </Link>
@@ -169,6 +187,9 @@ function BoardList({
 }) {
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
+  const [setting, setSetting] = useState(false);
+  const settings = useRef<HTMLButtonElement>(null);
+  const admin = useCanManage() && writable;
   const [text, setText] = useState("");
   const q = useDeferredValue(text.trim());
   const add = useRef<HTMLButtonElement>(null);
@@ -176,7 +197,7 @@ function BoardList({
   return (
     <div className="flex flex-col gap-2 px-3 py-3">
       {writable && (
-        <div>
+        <div className="flex items-center justify-between gap-1">
           <Button
             ref={add}
             size="sm"
@@ -186,6 +207,15 @@ function BoardList({
           >
             항목 추가
           </Button>
+          {admin && (
+            <IconButton
+              ref={settings}
+              label="현황판 설정"
+              size="sm"
+              icon={<SettingsIcon />}
+              onClick={() => setSetting(true)}
+            />
+          )}
         </div>
       )}
       {(count > SEARCH_FROM || text !== "") && (
@@ -221,6 +251,7 @@ function BoardList({
           );
         })
       )}
+      {setting && <BoardSettingsDialog board={board} open onOpenChange={setSetting} returnFocus={settings} />}
       {adding && (
         <ItemDialog
           boardId={board.id}

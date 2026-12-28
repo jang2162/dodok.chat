@@ -12,9 +12,24 @@ import {
   type BoardItemsQuery,
   type BoardItemSummary,
   type BoardLink,
+  type BoardQuestionSet,
   type BoardView,
 } from "@dodok/shared";
-import { and, asc, count, desc, eq, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { type DbOrTx, one, sole } from "../../db/client";
@@ -22,13 +37,17 @@ import {
   asUuid,
   boardItemActivities,
   boardItemLinks,
+  boardItemReads,
   boardItems,
+  boardQuestions,
   boards,
+  boardWakes,
   channels,
   conversations,
   documents,
   messages,
   runs,
+  users,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { rowToConversation } from "../conversations/store";
@@ -41,6 +60,8 @@ import { hydrateSubsessions } from "../subsessions/store";
 export type BoardRow = typeof boards.$inferSelect;
 export type ItemRow = typeof boardItems.$inferSelect;
 export type LinkRow = typeof boardItemLinks.$inferSelect;
+export type QuestionRow = typeof boardQuestions.$inferSelect;
+export type WakeRow = typeof boardWakes.$inferSelect;
 /** 항목과 그 채널 */
 export type BoardItem = ItemRow & { channelId: string };
 
@@ -50,8 +71,11 @@ export const toBoard = (row: BoardRow): Board => ({
   id: row.id,
   channelId: row.channelId,
   conversationId: row.conversationId,
+  ...(row.managerAgentId === null ? {} : { managerAgentId: row.managerAgentId }),
   createdAt: row.createdAt.toISOString(),
 });
+export const boardById = async (db: DbOrTx, id: string): Promise<BoardRow> =>
+  sole(db.select().from(boards).where(eq(boards.id, id)));
 
 export async function boardOfChannel(db: DbOrTx, channelId: string): Promise<BoardRow | undefined> {
   return one(db.select().from(boards).where(eq(boards.channelId, channelId)));
@@ -140,7 +164,108 @@ async function awaitingApproval(
   );
 }
 
-async function toSummaries(db: DbOrTx, rows: BoardItem[]): Promise<BoardItemSummary[]> {
+export const openQuestion = (db: DbOrTx, itemId: string): Promise<QuestionRow | undefined> =>
+  one(
+    db
+      .select()
+      .from(boardQuestions)
+      .where(and(eq(boardQuestions.itemId, itemId), eq(boardQuestions.status, "open"))),
+  );
+const toQuestionSet = (q: QuestionRow): BoardQuestionSet => ({
+  id: q.id,
+  agentId: q.agentId,
+  askedTo: q.askedTo,
+  questions: q.questions,
+  createdAt: q.createdAt.toISOString(),
+});
+
+/** 실행하고 있거나 곧 실행할 깨우기 — 때를 기다리는 것(due)은 아니다 */
+export const liveWakeSql: SQL = or(
+  eq(boardWakes.status, "started"),
+  and(eq(boardWakes.status, "scheduled"), ne(boardWakes.kind, "due")),
+)!;
+/** `exceptMessageId` 가 부른 실행 자신의 것은 뺀다 */
+export async function hasLiveWake(db: DbOrTx, itemId: string, exceptMessageId?: string): Promise<boolean> {
+  const rows = await db
+    .select({ messageId: boardWakes.messageId })
+    .from(boardWakes)
+    .where(and(eq(boardWakes.itemId, itemId), liveWakeSql));
+  return rows.some((r) => exceptMessageId === undefined || r.messageId !== exceptMessageId);
+}
+
+/** 이 글로 깨어난 실행이 이 항목 때문에 돌고 있는가 */
+export const isWokenBy = async (db: DbOrTx, itemId: string, messageId: string): Promise<boolean> =>
+  (await one(
+    db
+      .select({ id: boardWakes.id })
+      .from(boardWakes)
+      .where(
+        and(
+          eq(boardWakes.itemId, itemId),
+          eq(boardWakes.messageId, messageId),
+          eq(boardWakes.status, "started"),
+        ),
+      )
+      .limit(1),
+  )) !== undefined;
+
+/** 저장한 답 가운데 에이전트에게 가지 못한 것 — 그 묶음의 마지막 깨우기가 막혔다 */
+export async function unsentAnswer(db: DbOrTx, itemId: string): Promise<QuestionRow | undefined> {
+  const last = await one(
+    db
+      .select({ q: boardQuestions, wake: boardWakes.status })
+      .from(boardQuestions)
+      .innerJoin(boardWakes, eq(boardWakes.questionId, boardQuestions.id))
+      .where(and(eq(boardQuestions.itemId, itemId), eq(boardQuestions.status, "answered")))
+      .orderBy(desc(boardQuestions.createdAt), desc(boardQuestions.id), desc(boardWakes.id))
+      .limit(1),
+  );
+  return last?.wake === "blocked" ? last.q : undefined;
+}
+
+/** 이 사람이 아직 보지 않은 움직임이 있는 항목 — 자기가 한 일, 안 읽음이 생기기 전의 기록, 들어오기 전의 기록은 세지 않는다 */
+async function unreadItems(db: DbOrTx, itemIds: string[], userId: string): Promise<Set<string>> {
+  if (itemIds.length === 0) return new Set();
+  const a = boardItemActivities;
+  return new Set(
+    (
+      await db
+        .selectDistinct({ id: a.itemId })
+        .from(a)
+        .innerJoin(boardItems, eq(boardItems.id, a.itemId))
+        .innerJoin(boards, eq(boards.id, boardItems.boardId))
+        .innerJoin(users, eq(users.id, userId))
+        .leftJoin(boardItemReads, and(eq(boardItemReads.itemId, a.itemId), eq(boardItemReads.userId, userId)))
+        .where(
+          and(
+            inArray(a.itemId, itemIds),
+            gte(a.createdAt, boards.readsSince),
+            gte(a.createdAt, users.createdAt),
+            or(isNull(a.actorId), ne(a.actorId, userId)),
+            sql`${a.seq} > coalesce(${boardItemReads.seq}, 0)`,
+          ),
+        )
+    ).map((r) => r.id),
+  );
+}
+
+/** `userId` 가 없으면(사람 없이 깨어난 봇) 안 읽음을 묻지 않는다 */
+async function toSummaries(
+  db: DbOrTx,
+  rows: BoardItem[],
+  userId: string | null,
+): Promise<BoardItemSummary[]> {
+  const ids = rows.map((r) => r.id);
+  const asking = new Map(
+    (ids.length === 0
+      ? []
+      : await db
+          .select()
+          .from(boardQuestions)
+          .where(and(inArray(boardQuestions.itemId, ids), eq(boardQuestions.status, "open")))
+    ).map((q) => [q.itemId, q]),
+  );
+  const unread = userId === null ? new Set<string>() : await unreadItems(db, ids, userId);
   const agentItems = rows.filter((r) => r.status === "in_progress" && r.assigneeType === "agent");
   const pending = await awaitingApproval(
     db,
@@ -149,6 +274,7 @@ async function toSummaries(db: DbOrTx, rows: BoardItem[]): Promise<BoardItemSumm
   );
   return rows.map((r) => {
     const assignee = actor(r.assigneeType, r.assigneeId);
+    const q = asking.get(r.id);
     return {
       id: r.id,
       boardId: r.boardId,
@@ -160,15 +286,24 @@ async function toSummaries(db: DbOrTx, rows: BoardItem[]): Promise<BoardItemSumm
       approvalPending: pending.has(r.id),
       ...(assignee ? { assignee } : {}),
       ...(r.sponsorUserId === null ? {} : { sponsorId: r.sponsorUserId }),
+      ...(r.waitingOn !== null && (r.status === "waiting" || r.status === "needs_you")
+        ? { waitingOn: r.waitingOn }
+        : {}),
+      ...(r.status === "waiting" && r.wakeAt !== null ? { wakeAt: r.wakeAt.toISOString() } : {}),
+      ...(q ? { asking: { agentId: q.agentId, count: q.questions.length, askedTo: q.askedTo } } : {}),
+      unread: unread.has(r.id),
       version: r.version,
       lastActivityAt: r.lastActivityAt.toISOString(),
     };
   });
 }
 
-/** 내 차례 — 에이전트에게 맡긴 사람이 나이고 확인이 필요하다 */
-const mine = (userId: string): SQL<number> =>
-  sql<number>`CASE WHEN ${boardItems.status} = 'needs_you' AND ${boardItems.sponsorUserId} = ${asUuid(userId)}::uuid THEN 1 ELSE 0 END`;
+/** 내 차례 — 확인이 필요한데, 질문 묶음이 있으면 답할 사람이 나이고 없으면 맡긴 사람이 나다 */
+const mine = (userId: string | null): SQL<number> => {
+  const me = asUuid(userId ?? "");
+  const asked = sql`SELECT 1 FROM ${boardQuestions} WHERE ${boardQuestions.itemId} = ${boardItems.id} AND ${boardQuestions.status} = 'open'`;
+  return sql<number>`CASE WHEN ${boardItems.status} <> 'needs_you' THEN 0 WHEN EXISTS (${asked}) THEN CASE WHEN EXISTS (${asked} AND ${boardQuestions.askedTo} @> to_jsonb(${me}::text)) THEN 1 ELSE 0 END WHEN ${boardItems.sponsorUserId} = ${me}::uuid THEN 1 ELSE 0 END`;
+};
 
 const Cursor = z.object({ mine: z.int(), at: z.int().min(0).max(8.64e15), id: z.uuid() });
 function readCursor(raw: string): z.infer<typeof Cursor> {
@@ -183,7 +318,7 @@ function readCursor(raw: string): z.infer<typeof Cursor> {
 export async function listItems(
   db: DbOrTx,
   board: BoardRow,
-  userId: string,
+  userId: string | null,
   q: Pick<BoardItemsQuery, "group" | "q" | "cursor" | "limit">,
 ): Promise<BoardItemList> {
   const needle = q.q?.normalize("NFC");
@@ -213,6 +348,7 @@ export async function listItems(
     data: await toSummaries(
       db,
       page.map((r) => ({ ...r.item, channelId: board.channelId })),
+      userId,
     ),
     ...(rows.length > q.limit && last
       ? {
@@ -317,7 +453,11 @@ async function toLinks(db: DbOrTx, rows: LinkRow[]): Promise<BoardLink[]> {
   });
 }
 
-export async function itemDetail(db: DbOrTx, item: BoardItem): Promise<BoardItemDetail> {
+export async function itemDetail(
+  db: DbOrTx,
+  item: BoardItem,
+  userId: string | null,
+): Promise<BoardItemDetail> {
   const recent = await db
     .select()
     .from(boardItemActivities)
@@ -336,7 +476,12 @@ export async function itemDetail(db: DbOrTx, item: BoardItem): Promise<BoardItem
       createdAt: a.createdAt.toISOString(),
     };
   });
-  const [summary] = await toSummaries(db, [item]);
+  const [summary] = await toSummaries(db, [item], userId);
+  const question = await openQuestion(db, item.id);
+  const unsent =
+    item.status === "needs_you" && item.attentionReason === "stalled"
+      ? await unsentAnswer(db, item.id)
+      : undefined;
   return {
     ...summary!,
     description: item.description,
@@ -348,6 +493,8 @@ export async function itemDetail(db: DbOrTx, item: BoardItem): Promise<BoardItem
     ...(item.result === null ? {} : { result: item.result }),
     ...(item.closeReason === null ? {} : { closeReason: item.closeReason }),
     forced: item.forced,
+    ...(question ? { question: toQuestionSet(question) } : {}),
+    ...(unsent ? { unsentAnswer: { questionSetId: unsent.id, askedTo: unsent.askedTo } } : {}),
     links: await toLinks(db, await linksOf(db, item.id)),
     activities,
     earlierActivities: (activities[0]?.seq ?? 1) - 1,
@@ -363,7 +510,7 @@ export async function othersWrote(db: DbOrTx, itemId: string, userId: string): P
       .where(
         and(
           eq(boardItemActivities.itemId, itemId),
-          inArray(boardItemActivities.kind, ["created", "edited"]),
+          inArray(boardItemActivities.kind, ["created", "suggested", "edited"]),
           ne(boardItemActivities.actorId, userId),
         ),
       )
@@ -376,6 +523,8 @@ export async function othersWrote(db: DbOrTx, itemId: string, userId: string): P
 export const currentConversation = (links: readonly LinkRow[]): string | undefined =>
   links.findLast((l) => l.conversationId !== null)?.conversationId ?? undefined;
 
+const notByPerson = sql`${boardItems.assigneeType} IS DISTINCT FROM 'user'`;
+
 /** 이 서브세션에 맡긴 항목 */
 export async function itemOfConversation(db: DbOrTx, conversationId: string): Promise<BoardItem | undefined> {
   const row = await one(
@@ -387,7 +536,7 @@ export async function itemOfConversation(db: DbOrTx, conversationId: string): Pr
   return row && getItem(db, row.itemId);
 }
 
-/** 에이전트가 맡아 진행 중인 항목과 지금 맡긴 서브세션 — 주기 판정이 한 번에 읽는다 */
+/** 진행 중인 항목과 지금 맡긴 서브세션 — 주기 판정이 한 번에 읽는다. 사람이 직접 하는 것은 재지 않는다 */
 export async function itemsInProgress(db: DbOrTx): Promise<Map<string, string | undefined>> {
   const out = new Map<string, string | undefined>();
   for (const r of await db
@@ -397,7 +546,7 @@ export async function itemsInProgress(db: DbOrTx): Promise<Map<string, string | 
       boardItemLinks,
       and(eq(boardItemLinks.itemId, boardItems.id), isNotNull(boardItemLinks.conversationId)),
     )
-    .where(and(eq(boardItems.status, "in_progress"), eq(boardItems.assigneeType, "agent")))
+    .where(and(eq(boardItems.status, "in_progress"), notByPerson))
     .orderBy(asc(boardItemLinks.createdAt), asc(boardItemLinks.id)))
     out.set(r.id, r.conversationId ?? out.get(r.id));
   return out;
@@ -447,4 +596,25 @@ export async function updateItem(
       .returning(),
   );
   return { ...row, channelId: item.channelId };
+}
+
+/**
+ * 사람 없이 깨어난 담당 봇의 실행인가 — 그렇다면 그 현황판. 깨울 때 남긴 글이 뿌리이고 요청한 사람이 없으면 그 실행이다: 뿌리는 추가 응답,
+ * 다시 실행, 이어지는 실행이 모두 물려받으므로 이어진 실행이 권한을 더 얻지 못한다. 도는 사이 담당에서 빠졌어도 그 실행으로 본다(`manager` 가
+ * 거짓)
+ */
+export async function boardWakeOf(
+  db: DbOrTx,
+  runId: string,
+): Promise<{ boardId: string; manager: boolean } | undefined> {
+  const row = await one(
+    db
+      .select({ boardId: boards.id, manager: boards.managerAgentId, agentId: runs.agentId })
+      .from(runs)
+      .innerJoin(boardWakes, eq(boardWakes.messageId, runs.rootMessageId))
+      .innerJoin(boards, eq(boards.id, boardWakes.boardId))
+      .where(and(eq(runs.id, runId), isNull(runs.requestedBy), ne(boardWakes.kind, "answer")))
+      .limit(1),
+  );
+  return row && { boardId: row.boardId, manager: row.manager === row.agentId };
 }

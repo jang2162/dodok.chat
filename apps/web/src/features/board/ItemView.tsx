@@ -18,7 +18,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useConversationPermissions } from "@/features/conversations/permissions";
 import { SubsessionStateDot } from "@/features/conversations/SubsessionHeader";
 import { copyWithToast, SelectedField } from "@/features/messages/copyText";
@@ -27,10 +27,22 @@ import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { LinkButton, LinkIconButton } from "@/ui/link-button";
 import { toast } from "@/ui/toast";
-import { CloseDialog, ItemDialog, LinkDialog, StartDialog } from "./dialogs";
-import { activityText, isClosed, stateText } from "./labels";
+import { CloseDialog, ItemDialog, LinkDialog, StartDialog, WaitDialog } from "./dialogs";
+import { activityText, isClosed, isDue, stateText } from "./labels";
 import { Face, fullTime, shortTime, useNames } from "./parts";
-import { failText, useAddComment, useBoardItem, useEditItem, useRemoveLink, useReopenItem } from "./queries";
+import {
+  failText,
+  useAcceptItem,
+  useAddComment,
+  useBoardItem,
+  useCloseItem,
+  useEditItem,
+  useReadItem,
+  useRemoveLink,
+  useReopenItem,
+  useResendAnswer,
+} from "./queries";
+import { QuestionForm, useCanAnswer } from "./QuestionForm";
 
 const ROW =
   "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-2 py-1.5 text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:min-h-11";
@@ -118,6 +130,7 @@ function NextStep({
   writable,
   onStart,
   onClose,
+  onWait,
   onMoved,
 }: {
   channelId: string;
@@ -125,6 +138,7 @@ function NextStep({
   writable: boolean;
   onStart: () => void;
   onClose: () => void;
+  onWait: () => void;
   /** 누른 버튼이 사라진 뒤 초점을 둘 자리로 */
   onMoved: () => void;
 }) {
@@ -132,11 +146,20 @@ function NextStep({
   const canStart = useConversationPermissions(channelId).canCreate === true;
   const edit = useEditItem(item.id);
   const reopen = useReopenItem(item.id);
-  const failed = edit.error
-    ? failText(edit.error, "변경하지 못했습니다")
-    : reopen.error
-      ? failText(reopen.error, "다시 열지 못했습니다")
-      : undefined;
+  const accept = useAcceptItem(item.id);
+  const remove = useCloseItem(item.id);
+  const resend = useResendAnswer();
+  const canAnswer = useCanAnswer(item.unsentAnswer?.askedTo ?? []);
+  const failure = (
+    [
+      [edit.error, "변경하지 못했습니다"],
+      [reopen.error, "다시 열지 못했습니다"],
+      [accept.error, "추가하지 못했습니다"],
+      [remove.error, "제거하지 못했습니다"],
+      [resend.error, "답을 보내지 못했습니다"],
+    ] as const
+  ).find(([error]) => error !== null);
+  const failed = failure && failText(failure[0], failure[1]);
   const sub = item.links.findLast((l) => l.kind === "conversation");
   const openSub = (main = false) =>
     sub?.kind === "conversation" && (
@@ -161,24 +184,92 @@ function NextStep({
       {writable && children.some(Boolean) && <div className="flex flex-wrap gap-2">{children}</div>}
     </>
   );
-  if (item.status === "planned")
+  const start = (main: boolean) =>
+    canStart && (
+      <Button key="start" size="sm" {...(main ? {} : { color: "neutral" })} onClick={onStart}>
+        에이전트에게 맡기기
+      </Button>
+    );
+  const take = (
+    <Button
+      key="take"
+      size="sm"
+      color="neutral"
+      loading={edit.isPending}
+      onClick={() =>
+        edit.mutate({ contentVersion: item.contentVersion, status: "in_progress" }, { onSuccess: onMoved })
+      }
+    >
+      직접 하기
+    </Button>
+  );
+  if (item.status === "suggested")
     return row(
-      canStart && (
-        <Button key="start" size="sm" onClick={onStart}>
-          에이전트에게 맡기기
-        </Button>
-      ),
       <Button
-        key="take"
+        key="accept"
+        size="sm"
+        loading={accept.isPending}
+        disabled={remove.isPending}
+        onClick={() => accept.mutate(item.version, { onSuccess: onMoved })}
+      >
+        예정에 추가
+      </Button>,
+      <Button
+        key="remove"
         size="sm"
         color="neutral"
-        loading={edit.isPending}
+        loading={remove.isPending}
+        disabled={accept.isPending}
         onClick={() =>
-          edit.mutate({ contentVersion: item.contentVersion, status: "in_progress" }, { onSuccess: onMoved })
+          remove.mutate(
+            { version: item.version, status: "canceled", text: "제안을 제거했습니다", force: false },
+            { onSuccess: onMoved },
+          )
         }
       >
-        직접 하기
+        제거
       </Button>,
+    );
+  if (item.status === "planned") return row(start(true), take);
+  if (item.status === "waiting")
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm wrap-anywhere">
+          {item.waitingOn}
+          {item.wakeAt && <span className="block text-ui-muted">{fullTime(item.wakeAt)}에 다시 확인</span>}
+        </p>
+        {row(start(false), take)}
+      </div>
+    );
+  if (item.question)
+    return (
+      <div className="flex flex-col gap-4">
+        {item.attentionText && <MessageBody bodyMd={item.attentionText} />}
+        <QuestionForm
+          key={item.question.id}
+          item={item}
+          set={item.question}
+          writable={writable}
+          onAnswered={onMoved}
+        />
+      </div>
+    );
+  if (isDue(item))
+    return (
+      <div className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold">기다리던 것을 다시 확인하세요</h3>
+        <p className="text-sm wrap-anywhere">{item.waitingOn}</p>
+        {row(
+          <Button key="close" size="sm" onClick={onClose}>
+            닫기
+          </Button>,
+          <Button key="wait" size="sm" color="neutral" onClick={onWait}>
+            더 기다리기
+          </Button>,
+          start(false),
+          take,
+        )}
+      </div>
     );
   if (item.status === "in_progress")
     return item.assignee?.type === "agent" ? (
@@ -198,8 +289,24 @@ function NextStep({
   if (item.status === "needs_you" && item.attentionReason === "stalled")
     return (
       <div className="flex flex-col gap-3">
-        <Alert color="warn">{item.attentionText ?? "에이전트의 실행이 멈췄습니다."}</Alert>
-        {row(openSub(), again)}
+        <Alert color="warn">
+          {item.attentionText ?? "에이전트의 실행이 멈췄습니다."}
+          {item.unsentAnswer && " 답은 저장되어 있습니다."}
+        </Alert>
+        {row(
+          item.unsentAnswer && canAnswer && (
+            <Button
+              key="resend"
+              size="sm"
+              loading={resend.isPending}
+              onClick={() => resend.mutate(item.unsentAnswer!.questionSetId, { onSuccess: onMoved })}
+            >
+              답 다시 보내기
+            </Button>
+          ),
+          openSub(),
+          again,
+        )}
       </div>
     );
   if (item.status === "needs_you") {
@@ -259,8 +366,9 @@ function History({ item }: { item: BoardItemDetail }) {
   const hidden = item.activities.length - shown.length;
   const text = (a: BoardActivity) =>
     activityText(a, a.agentId === undefined ? "에이전트" : name({ type: "agent", id: a.agentId }));
-  /** 닫을 때 적은 글 — 다시 연 항목에서 앞의 결과를 볼 수 있는 자리가 여기뿐이다 */
-  const note = (a: BoardActivity) => (a.kind === "done" || a.kind === "canceled" ? a.text : undefined);
+  /** 닫을 때 적은 글과 질문의 답 — 다시 연 항목의 앞 결과와 무엇을 정했는지를 볼 수 있는 자리가 여기뿐이다 */
+  const note = (a: BoardActivity) =>
+    a.kind === "done" || a.kind === "canceled" || a.kind === "answered" ? a.text : undefined;
   return (
     <ol className="flex flex-col gap-3">
       {hidden > 0 && (
@@ -294,7 +402,14 @@ function History({ item }: { item: BoardItemDetail }) {
               {shortTime(a.createdAt)}
             </time>
             {note(a) !== undefined && !(isClosed(item) && a === item.activities.at(-1)) && (
-              <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap text-ui-fg wrap-anywhere">{note(a)}</p>
+              <p
+                className={cn(
+                  "mt-0.5 whitespace-pre-wrap text-ui-fg wrap-anywhere",
+                  a.kind !== "answered" && "line-clamp-3",
+                )}
+              >
+                {note(a)}
+              </p>
             )}
           </li>
         ),
@@ -387,6 +502,22 @@ function Links({
   );
 }
 
+/** 보고 있는 항목을 읽은 것으로 — 창이 보일 때만. 뒤에 있는 창이 점을 지우지 않게 */
+function useMarkRead(item: BoardItemDetail | null | undefined, shown: boolean) {
+  const { mutate } = useReadItem(item?.id ?? "");
+  const seq = item?.activities.at(-1)?.seq;
+  const unread = shown && item?.unread === true;
+  useEffect(() => {
+    if (!unread || seq === undefined) return;
+    const mark = () => {
+      if (document.visibilityState === "visible") mutate(seq);
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [unread, seq, mutate]);
+}
+
 /** 항목 하나 — 패널의 상세와 크게 볼 때의 오른쪽 칸이 같이 쓴다 */
 export function ItemView({
   channelId,
@@ -403,7 +534,8 @@ export function ItemView({
 }) {
   const query = useBoardItem(itemId);
   const { name } = useNames();
-  const [dialog, setDialog] = useState<"edit" | "start" | "close" | "link">();
+  const [dialog, setDialog] = useState<"edit" | "start" | "close" | "wait" | "link">();
+  useMarkRead(query.data, query.data?.channelId === channelId);
   const more = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const back = !wide && (
@@ -479,6 +611,9 @@ export function ItemView({
           </span>
           <AppMenu trigger={<IconButton ref={more} label="더 보기" size="sm" icon={<EllipsisIcon />} />}>
             {editable && <AppMenuItem onSelect={() => setDialog("edit")}>수정</AppMenuItem>}
+            {editable && item.status !== "waiting" && item.status !== "suggested" && (
+              <AppMenuItem onSelect={() => setDialog("wait")}>대기 중으로 변경</AppMenuItem>
+            )}
             <AppMenuItem onAction={copy}>링크 복사</AppMenuItem>
             {editable && <AppMenuItem onSelect={() => setDialog("close")}>닫기</AppMenuItem>}
           </AppMenu>
@@ -514,6 +649,7 @@ export function ItemView({
         writable={writable}
         onStart={() => setDialog("start")}
         onClose={() => setDialog("close")}
+        onWait={() => setDialog("wait")}
         onMoved={() => heading.current?.focus()}
       />
       {item.description !== "" && (
@@ -541,6 +677,7 @@ export function ItemView({
       {dialog === "edit" && <ItemDialog boardId={item.boardId} {...dialogProps} />}
       {dialog === "start" && <StartDialog {...dialogProps} />}
       {dialog === "close" && <CloseDialog {...dialogProps} />}
+      {dialog === "wait" && <WaitDialog {...dialogProps} />}
       {dialog === "link" && <LinkDialog {...dialogProps} />}
     </article>
   );

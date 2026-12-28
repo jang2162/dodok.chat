@@ -74,7 +74,12 @@ export type OpenSubsessionsResult = {
 
 export type SubsessionService = {
   /** 채널 안 에이전트 런이 연다(제어 도구 open_subsessions) — 부모는 그 런의 대화, 앵커 글은 위임자 이름, 모아 받기 위임을 만든다 */
-  openByAgent(input: { run: Run; targets: SubsessionTarget[] }): Promise<OpenSubsessionsResult>;
+  openByAgent(input: {
+    run: Run;
+    targets: SubsessionTarget[];
+    /** openByPerson 의 것과 같다. `index` 는 targets 의 자리 */
+    onCreated?: (conversationId: string, index: number) => Promise<void>;
+  }): Promise<OpenSubsessionsResult>;
   /** 사람이 연다(REST) — 앵커 글은 시스템 글, 위임은 없다. 읽기 판정은 부르는 쪽(라우트)이 했다 */
   openByPerson(input: {
     userId: string;
@@ -194,7 +199,7 @@ export function createSubsessionService(deps: {
     opener: Opener;
     threadRootId?: string;
     targets: SubsessionTarget[];
-    onCreated?: (conversationId: string) => Promise<void>;
+    onCreated?: (conversationId: string, index: number) => Promise<void>;
   }): Promise<OpenSubsessionsResult> {
     const { parent, opener } = input;
     const channel = await getChannel(db, parent.channelId);
@@ -317,7 +322,7 @@ export function createSubsessionService(deps: {
       opened.push({ agentId: agent.id, handle: agent.handle, conversationId: id, title });
       let brief: Message;
       try {
-        await input.onCreated?.(id);
+        await input.onCreated?.(id, input.targets.indexOf(target));
         await bus.emit("conversation.created", { conversation: await hydrateSubsession(db, child) });
         // 브리프 — 서브세션의 첫 글. 라우터를 거치지 않는다(보통 멘션 위임을 만들지 않게 — 스펙 「서브세션 안」) — 그 글로 대상의 런을 직접 세운다
         const briefBody = `@${agent.handle} ${target.brief}`;
@@ -510,7 +515,7 @@ export function createSubsessionService(deps: {
   const closeDeps = (): CloseDeps => ({ db, bus, runs: deps.runs, subsessions: closeHooks });
 
   return {
-    async openByAgent({ run, targets }) {
+    async openByAgent({ run, targets, onCreated }) {
       return db.section(async () => {
         const parent = await getConversation(db, run.conversationId);
         if (!parent) throw apiError("NOT_FOUND", "conversation not found");
@@ -533,6 +538,7 @@ export function createSubsessionService(deps: {
           opener: { kind: "agent", run, requestedBy },
           ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
           targets,
+          ...(onCreated === undefined ? {} : { onCreated }),
         });
       });
     },

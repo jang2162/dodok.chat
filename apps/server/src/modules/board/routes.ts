@@ -1,6 +1,11 @@
 import {
+  BoardAnswerBody,
   BoardCommentBody,
+  BoardItemAcceptBody,
   type BoardItemDetail,
+  BoardItemReadBody,
+  BoardItemWaitBody,
+  BoardPatchBody,
   BoardItemCloseBody,
   BoardItemCreateBody,
   BoardItemPatchBody,
@@ -18,7 +23,9 @@ import { requireSession, sessionUser } from "../../auth/routes";
 import { inSection } from "../../http/in-section";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import { loadReadableChannel } from "../channels/service";
+import { answerQuestions, resendAnswer } from "./questions";
 import {
+  acceptItem,
   addComment,
   addItem,
   addLink,
@@ -26,8 +33,11 @@ import {
   closeItem,
   createBoard,
   editItem,
+  readItem,
   removeLink,
   reopenItem,
+  setManager,
+  waitItem,
 } from "./service";
 import { type BoardStartDeps, briefFor, startItem } from "./start";
 import {
@@ -46,7 +56,7 @@ const LinkParams = z.object({ id: Id, linkId: Id });
 
 /**
  * 현황판(현황판 스펙 5.8). 모든 처리기는 읽을 수 있는 채널인지를 먼저 본다 — 못 읽는 채널의 것은 없는 것과 같은 404 다. 쓰기는 그 채널에
- * 쓸 수 있는 멤버, 만들기는 관리자, 맡기기는 세션을 만들 수 있는 사람
+ * 쓸 수 있는 멤버, 만들기와 담당 봇은 관리자, 맡기기는 세션을 만들 수 있는 사람, 답하기는 지목된 사람과 관리자
  */
 export function registerBoardRoutes(
   fastify: FastifyInstance,
@@ -57,12 +67,13 @@ export function registerBoardRoutes(
   const idOf = (request: FastifyRequest) => parseParams(Params, request.params).id;
   const callerOf = (request: FastifyRequest): BoardCaller => {
     const { id } = sessionUser(request);
-    return { reader: id, by: { type: "user", id } };
+    return { reader: id, by: { type: "user", id }, userId: id };
   };
   /** 항목을 바꾸는 처리기 — 답은 늘 바뀐 상세다 */
   const changing = (work: (request: FastifyRequest, caller: BoardCaller) => Promise<BoardItem>) =>
     inSection(db, async (request: FastifyRequest): Promise<BoardItemDetail> => {
-      return itemDetail(db, await work(request, callerOf(request)));
+      const caller = callerOf(request);
+      return itemDetail(db, await work(request, caller), caller.userId);
     });
   const created =
     (handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) =>
@@ -91,6 +102,19 @@ export function registerBoardRoutes(
         return boardView(db, await createBoard(ctx, channel.id, user.id), user.id);
       }),
     ),
+  );
+  fastify.patch(
+    `${ROOT}/boards/:id`,
+    opts,
+    inSection(db, async (request) => {
+      const user = sessionUser(request);
+      const caller = callerOf(request);
+      // 못 읽는 채널의 것은 역할을 보기 전에 없는 것과 같다
+      const board = await readableBoard(db, user.id, idOf(request));
+      requireAtLeast(user.role, "admin");
+      const { managerAgentId } = parseBody(BoardPatchBody, request.body);
+      return boardView(db, await setManager(ctx, caller, board.id, managerAgentId), user.id);
+    }),
   );
   fastify.get(
     `${ROOT}/boards/:id/items`,
@@ -147,6 +171,39 @@ export function registerBoardRoutes(
     changing((request, caller) =>
       reopenItem(ctx, caller, idOf(request), parseBody(BoardItemReopenBody, request.body).version),
     ),
+  );
+  fastify.post(
+    `${ROOT}/board-items/:id/wait`,
+    opts,
+    changing((request, caller) =>
+      waitItem(ctx, caller, idOf(request), parseBody(BoardItemWaitBody, request.body)),
+    ),
+  );
+  fastify.post(
+    `${ROOT}/board-items/:id/accept`,
+    opts,
+    changing((request, caller) =>
+      acceptItem(ctx, caller, idOf(request), parseBody(BoardItemAcceptBody, request.body).version),
+    ),
+  );
+  fastify.post(
+    `${ROOT}/board-items/:id/read`,
+    opts,
+    changing((request, caller) =>
+      readItem(ctx, caller, idOf(request), parseBody(BoardItemReadBody, request.body).seq),
+    ),
+  );
+  fastify.post(
+    `${ROOT}/board-questions/:id/answer`,
+    opts,
+    changing((request, caller) =>
+      answerQuestions(ctx, caller, idOf(request), parseBody(BoardAnswerBody, request.body).answers),
+    ),
+  );
+  fastify.post(
+    `${ROOT}/board-questions/:id/resend`,
+    opts,
+    changing((request, caller) => resendAnswer(ctx, caller, idOf(request))),
   );
   fastify.post(
     `${ROOT}/board-items/:id/comments`,

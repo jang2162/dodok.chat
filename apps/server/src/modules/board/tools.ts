@@ -4,6 +4,8 @@ import {
   BoardItemCloseBody,
   BoardItemPatchBody,
   BoardItemReopenBody,
+  type BoardItemsQuery,
+  BoardItemWaitBody,
 } from "@dodok/shared";
 import type { z } from "zod";
 import { apiError } from "../../http/errors";
@@ -16,6 +18,7 @@ import {
   closeItem,
   editItem,
   reopenItem,
+  waitItem,
 } from "./service";
 import { boardOfChannel, itemDetail, listItems, readableItem, toBoard } from "./store";
 
@@ -30,27 +33,28 @@ type InputOf<N extends AnyExternalControlTool["name"]> = z.output<
 export async function listBoardItems(
   deps: BoardDeps,
   caller: BoardCaller,
-  { channelId, ...q }: InputOf<"list_board_items">,
+  { channelId, ...q }: Pick<BoardItemsQuery, "group" | "q" | "cursor" | "limit"> & { channelId: string },
 ) {
   const board = await boardOfChannel(deps.db, channelId);
   if (!board) return { board: null };
-  return { board: toBoard(board), ...(await listItems(deps.db, board, caller.by.id, q)) };
+  return { board: toBoard(board), ...(await listItems(deps.db, board, caller.userId, q)) };
 }
 
 export async function getBoardItem(deps: BoardDeps, caller: BoardCaller, itemId: string) {
-  return itemDetail(deps.db, await readableItem(deps.db, caller.reader, itemId));
+  return itemDetail(deps.db, await readableItem(deps.db, caller.reader, itemId), caller.userId);
 }
 
 export async function createBoardItems(
   deps: BoardDeps,
   caller: BoardCaller,
   { channelId, items }: InputOf<"create_board_items">,
+  suggested = false,
 ) {
   const board = await boardOfChannel(deps.db, channelId);
   if (!board)
     throw apiError("NOT_FOUND", "이 채널에는 현황판이 없습니다. 관리자가 화면에서 만들 수 있습니다");
-  const made = await addItems(deps, caller, board.id, items);
-  return { items: made.map(({ id, number, title }) => ({ id, number, title })) };
+  const made = await addItems(deps, caller, board.id, items, suggested);
+  return { items: made.map(({ id, number, title, status }) => ({ id, number, title, status })) };
 }
 
 export async function updateBoardItem(
@@ -66,6 +70,8 @@ export async function updateBoardItem(
         ? await addComment(deps, caller, itemId, parsePayload(BoardCommentBody, fields).text)
         : action === "close"
           ? await closeItem(deps, caller, itemId, parsePayload(BoardItemCloseBody, fields))
-          : await reopenItem(deps, caller, itemId, parsePayload(BoardItemReopenBody, fields).version);
-  return itemDetail(deps.db, item);
+          : action === "wait"
+            ? await waitItem(deps, caller, itemId, parsePayload(BoardItemWaitBody, fields))
+            : await reopenItem(deps, caller, itemId, parsePayload(BoardItemReopenBody, fields).version);
+  return itemDetail(deps.db, item, caller.userId);
 }

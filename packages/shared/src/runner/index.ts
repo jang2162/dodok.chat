@@ -456,6 +456,7 @@ export const RUNNER_SERVER_FEATURES = [
   "runnerSettings",
   "subagentEvents",
   "documents",
+  "board",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 

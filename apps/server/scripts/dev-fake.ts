@@ -1198,15 +1198,78 @@ function closeSubsessionScript(self: string): ScenarioScript {
 }
 
 /**
- * 현황판에서 맡긴 글(shared boardBrief) — 곧바로 결과를 남기고 닫아 항목이 「결과 확인」이 된다. 글에 「질문」이 있으면 묻고 닫지 않아 「질문」이
- * 된다. 오래·실패·승인·느리게는 보통 대본을 따른다 — 「진행 중」·「멈춤」·「승인 대기」를 본다
+ * 현황판에서 맡긴 글(shared boardBrief) — 곧바로 결과를 남기고 닫아 항목이 「결과 확인」이 된다. 글에 「질문」이 있으면 질문 묶음을 올리고,
+ * 「되묻기」면 도구 없이 글로만 묻고 닫지 않는다. 답을 받으면 결과를 남기고 닫는다. 오래·실패·승인·느리게는 보통 대본을 따른다 — 「진행 중」·「멈춤」·「승인 대기」를 본다
  */
-const BOARD_BRIEF = /\(현황판 \d+번\)/;
+const BOARD_BRIEF = /\(현황판 (\d+)번\)/;
 export const DEV_FAKE_BOARD_RESULT =
   "맡은 일을 마쳤습니다.\n\n- 완료 조건을 하나씩 확인했습니다.\n- 남은 일은 없습니다.";
 export const DEV_FAKE_BOARD_QUESTION = "두 가지 방법이 있습니다. 어느 쪽으로 할까요?";
+export const DEV_FAKE_BOARD_ASK = {
+  intro: "진행하기 전에 두 가지를 정해야 합니다. 지금은 상품마다 따로 적혀 있습니다.",
+  questions: [
+    {
+      prompt: "포장비를 어떻게 받을까요?",
+      options: [
+        { label: "주문마다 2,000원", detail: "여러 권을 사도 한 번만 받습니다.", recommended: true },
+        { label: "책마다 1,000원", detail: "지금 상품에 적힌 방식입니다." },
+        { label: "무료" },
+      ],
+    },
+    {
+      prompt: "메시지 카드도 넣을까요?",
+      options: [{ label: "넣기", detail: "화면 하나가 늘어납니다.", recommended: true }, { label: "포장만" }],
+    },
+  ],
+};
+type FakeItem = { id: string; number: number | null; version: number };
+const isBoardAnswer = (d: InboundDeliver) =>
+  d.message.author.type === "user" && d.message.text.includes("의 질문에 답했습니다.");
+/** 사람 없이 깨어난 담당 봇(board/prompts.ts wakeText) — 확인했다는 댓글만 남긴다. 기다리던 것에 「질문」이 있으면 묻는다 */
+const WAKE_ITEM = /^itemId: (\S+)$/m;
+function wakeScript(self: string, itemId: string, asks: boolean): ScenarioScript {
+  const reply = `**${self}**: ${asks ? "정할 것이 있어 물었습니다." : "확인한 것을 댓글로 남겼습니다."}`;
+  return {
+    reply,
+    deltas: splitDeltas(reply, DELTA_PARTS),
+    deltaDelayMs: 150,
+    control: asks
+      ? [
+          { tool: "get_board_item", args: { itemId } },
+          {
+            tool: "ask_board_questions",
+            args: (last) => ({ itemId, version: (last as FakeItem).version, ...DEV_FAKE_BOARD_ASK }),
+          },
+        ]
+      : [
+          {
+            tool: "update_board_item",
+            args: { itemId, action: "comment", text: "완료 조건과 비교했습니다. 빠진 것은 없습니다." },
+          },
+        ],
+  };
+}
 function boardScript(self: string, text: string): ScenarioScript {
-  const asks = text.includes("질문");
+  const number = Number(BOARD_BRIEF.exec(text)?.[1]);
+  if (text.includes("질문")) {
+    const reply = "정할 것이 있어 현황에 질문을 올렸습니다.";
+    return {
+      reply,
+      deltas: splitDeltas(reply, DELTA_PARTS),
+      deltaDelayMs: 150,
+      control: [
+        { tool: "list_board_items", args: { limit: 50 } },
+        {
+          tool: "ask_board_questions",
+          args: (last) => {
+            const item = (last as { data: FakeItem[] }).data.find((i) => i.number === number);
+            return { itemId: item?.id, version: item?.version, ...DEV_FAKE_BOARD_ASK };
+          },
+        },
+      ],
+    };
+  }
+  const asks = text.includes("되묻기");
   const reply = asks ? DEV_FAKE_BOARD_QUESTION : `**${self}**: 맡은 일을 마치고 결과를 남겼어요.`;
   return {
     reply,
@@ -1305,6 +1368,16 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
   if (author.type === "system" && isScriptedGather(d)) return gatherScript(self, d);
   if (isSubsessionBrief(self, d)) return closeSubsessionScript(self);
   if (text.includes("드롭")) return { drop: "bot-loop-protection", reply: "" };
+  const woken =
+    author.type === "system" && text.startsWith("[현황판]") ? WAKE_ITEM.exec(text)?.[1] : undefined;
+  if (woken) return wakeScript(self, woken, /^> .*질문/m.test(text));
+  if (isBoardAnswer(d))
+    return d.subsession === undefined
+      ? { reply: `**${self}**: 답을 확인했습니다. 그대로 하겠습니다.` }
+      : {
+          ...closeSubsessionScript(self),
+          control: [{ tool: "close_subsession", args: { result: DEV_FAKE_BOARD_RESULT } }],
+        };
   const board = author.type === "user" && d.subsession !== undefined && BOARD_BRIEF.test(text);
   if (board && !["오래", "실패", "승인", "느리게"].some((k) => text.includes(k)))
     return boardScript(self, text);
@@ -2018,8 +2091,11 @@ export async function fakeRunnerScript(
     );
   }
   // 대본의 제어 도구(「서브세션」의 open_subsessions) — 거절이면 코드와 서버 문구를 답 앞에
+  let last: unknown;
   for (const call of script.control ?? []) {
-    const result = await run.control(call.tool, call.args);
+    const args = typeof call.args === "function" ? call.args(last) : call.args;
+    const result = await run.control(call.tool, args);
+    if (result.ok) last = result.data;
     if (run.isAborted) return;
     if (!result.ok)
       lines.push(`${call.tool} 호출이 거절됐습니다(${result.error.code}) — 「${result.error.message}」`);
@@ -2780,7 +2856,11 @@ async function seedDevFakeBoard(app: App): Promise<void> {
     createdBy: app.ownerUserId,
   });
   await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-  const caller = { reader: app.ownerUserId, by: { type: "user" as const, id: app.ownerUserId } };
+  const caller = {
+    reader: app.ownerUserId,
+    by: { type: "user" as const, id: app.ownerUserId },
+    userId: app.ownerUserId,
+  };
   const board = await createBoard(deps, channel.id, app.ownerUserId);
   const [planned, mine, done, given] = await addItems(deps, caller, board.id, [
     { title: "설치 안내서 고치기", description: "처음 여는 사람이 막히는 곳을 고친다.", doneMeans: "" },

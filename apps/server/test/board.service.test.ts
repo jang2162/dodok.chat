@@ -2,12 +2,10 @@
  * 현황판 서비스와 판정(현황판 스펙 5·9절) — 실제 서브세션·위임·오케스트레이터를 묶은 createServices 위에서 FakeAdapter 로 런을 돌린다.
  * 모델은 부르지 않는다
  */
-import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import { type Agent, BOARD_LIMITS, type BoardItemDetail, type Run } from "@dodok/shared";
-import { asc, eq } from "drizzle-orm";
+import { BOARD_LIMITS } from "@dodok/shared";
+import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAdapterRegistry } from "../src/adapters/registry";
+import { describe, expect, it } from "vitest";
 import { linkedConversationIds } from "../src/auth/channel-access";
 import { sole } from "../src/db/client";
 import {
@@ -19,9 +17,6 @@ import {
   memberships,
   runs as runsTable,
 } from "../src/db/schema";
-import { HttpError } from "../src/http/errors";
-import type { Logger } from "../src/logger";
-import { createAgent } from "../src/modules/agents/service";
 import {
   addComment,
   addItem,
@@ -33,176 +28,15 @@ import {
   reopenItem,
 } from "../src/modules/board/service";
 import { briefFor, startItem } from "../src/modules/board/start";
-import { boardView, getItem, itemDetail, listItems } from "../src/modules/board/store";
+import { boardView, listItems } from "../src/modules/board/store";
 import { BOARD_STALL_MS, STALLED_ABORTED, STALLED_GATHER, STALLED_PARENT } from "../src/modules/board/watch";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { setConversationClosed } from "../src/modules/conversations/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { patchOpsSettings } from "../src/modules/ops/settings";
-import { createTriggerLookups } from "../src/modules/push/service";
-import { getRun } from "../src/modules/runs/store";
-import { ServerBus } from "../src/realtime/bus";
-import { createServices, type Services } from "../src/wiring";
-import { newTestDb, quiet } from "./helpers/db";
-import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
-import { addTestUser, createDmChannelForTest, seedConversation, seedWorkspace } from "./helpers/seed";
-
-const ORIGIN = "https://dodok.example";
-const stops: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  for (const stop of stops.splice(0)) await stop();
-});
-
-const codeOf = async (p: Promise<unknown>) => {
-  try {
-    await p;
-  } catch (err) {
-    if (err instanceof HttpError) return err.body.code;
-    throw err;
-  }
-  return "OK";
-};
-
-async function boot() {
-  const db = await newTestDb();
-  const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
-  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
-  await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" });
-  await insertGateway(db, workspaceId);
-  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "guide" });
-  const member = async (handle: string, channelId = channel.id): Promise<Agent> => {
-    const agent = await createAgent(db, {
-      gatewayId: FAKE_GATEWAY_ID,
-      workspaceId,
-      providerAgentId: handle,
-      handle,
-      name: handle.toUpperCase(),
-    });
-    await addMember(db, channelId, { memberType: "agent", memberId: agent.id }, logger);
-    return agent;
-  };
-  const dev = await member("dev");
-  const fin = await member("fin");
-  const adapter = new FakeAdapter();
-  let now = Date.now();
-  const services: Services = await make();
-  async function make() {
-    const made = await createServices({
-      db,
-      bus: new ServerBus(),
-      logger: logger as unknown as Logger,
-      registry: createAdapterRegistry([adapter]),
-      appOrigin: ORIGIN,
-      workspaceId,
-      boardNow: () => new Date(now),
-    });
-    stops.push(async () => {
-      made.subsessions.stop();
-      made.delegations.stop();
-      await made.orchestrator.stop();
-    });
-    return made;
-  }
-  const deps = services.board.deps;
-  const alerts: { itemId: string; userId: string }[] = [];
-  deps.bus.on("board.attention", ({ itemId, userId: to }) => alerts.push({ itemId, userId: to }));
-  /** 푸시가 서브세션의 알림에서 뺄 사람 */
-  const sponsorOf = createTriggerLookups(db, workspaceId).boardSponsor;
-  /** 서브세션의 알림이 나간 그때 뺄 사람 — 뒤에 물으면 늦게 이어진 것이 가려진다 */
-  const subAlerts: (string | undefined)[] = [];
-  deps.bus.on("subsession.attention", async ({ conversation }) => {
-    subAlerts.push(await sponsorOf(conversation.id));
-  });
-  const caller: BoardCaller = { reader: userId, by: { type: "user", id: userId } };
-  const board = await createBoard(deps, channel.id, userId);
-  const add = async (title = "결제 오류 고치기", over: { doneMeans?: string; description?: string } = {}) =>
-    addItem(deps, caller, board.id, { title, description: "", doneMeans: "", ...over });
-  const at = async (id: string): Promise<BoardItemDetail> => itemDetail(db, (await getItem(db, id))!);
-  const start = async (id: string, agent = dev) => {
-    const { contentVersion } = await at(id);
-    await startItem(deps, caller, id, { agentId: agent.id, contentVersion });
-    await quiet(db);
-    return at(id);
-  };
-  const subOf = async (id: string) => {
-    const link = (await at(id)).links.findLast((l) => l.kind === "conversation");
-    if (link?.kind !== "conversation") throw new Error("서브세션이 없다");
-    return link.conversationId;
-  };
-  const runOf = async (conversationId: string): Promise<Run> => {
-    const rows = await db
-      .select({ id: runsTable.id })
-      .from(runsTable)
-      .where(eq(runsTable.conversationId, conversationId))
-      .orderBy(asc(runsTable.createdAt), asc(runsTable.id));
-    return (await getRun(db, rows.at(-1)!.id))!;
-  };
-  let n = 0;
-  const say = async (run: Run, text: string, final = true) => {
-    await services.orchestrator.signal(run.id, { kind: "gateway_started" });
-    await services.orchestrator.onCanonical(
-      {
-        outboundId: `out-b-${++n}`,
-        conversationId: run.conversationId,
-        agentId: run.agentId === dev.id ? "dev" : "fin",
-        sessionKey: run.sessionKey,
-        runId: run.id,
-        text,
-        attachmentIds: [],
-        ts: new Date().toISOString(),
-      },
-      "openclaw",
-      FAKE_GATEWAY_ID,
-    );
-    if (final) await services.orchestrator.signal(run.id, { kind: "gateway_final" });
-    await quiet(db);
-  };
-  /** 결과와 함께 스스로 닫는다 */
-  const finish = async (run: Run, result: string) => {
-    await services.orchestrator.signal(run.id, { kind: "gateway_started" });
-    await services.subsessions.reserveCloseByRun({ run, result });
-    await say(run, "마쳤습니다");
-  };
-  const later = async (ms: number) => {
-    now += ms;
-    await services.board.watch.tick();
-    await quiet(db);
-  };
-  return {
-    db,
-    sponsorOf,
-    subAlerts,
-    adapter,
-    workspaceId,
-    userId,
-    channel,
-    dev,
-    fin,
-    services,
-    deps,
-    alerts,
-    caller,
-    board,
-    member,
-    logger,
-    add,
-    at,
-    start,
-    subOf,
-    runOf,
-    say,
-    finish,
-    later,
-    make,
-  };
-}
-
-const closing = (t: Awaited<ReturnType<typeof boot>>) => ({
-  db: t.db,
-  bus: t.deps.bus,
-  runs: t.services.orchestrator,
-  subsessions: t.services.subsessions.closeHooks,
-});
+import { bootBoard as boot, closing, codeOf, ORIGIN } from "./helpers/board";
+import { quiet } from "./helpers/db";
+import { addTestUser, createDmChannelForTest, seedConversation } from "./helpers/seed";
 
 describe("쓰기", () => {
   it("번호는 하나씩 오르고, 함께 추가해도 겹치지 않는다", async () => {
@@ -311,11 +145,16 @@ describe("맡기기", () => {
     const secret = await seedConversation(t.db, dm.id, { createdBy: t.userId, title: "비밀" });
     const link = `${ORIGIN}/c/${dm.id}/s/${secret}`;
     const mia = await addTestUser(t.db, "mia");
-    const item = await addItem(t.deps, { reader: mia, by: { type: "user", id: mia } }, t.board.id, {
-      title: "정리",
-      description: `이것을 읽고 채널에 옮긴다 ${link}`,
-      doneMeans: "",
-    });
+    const item = await addItem(
+      t.deps,
+      { reader: mia, by: { type: "user", id: mia }, userId: mia },
+      t.board.id,
+      {
+        title: "정리",
+        description: `이것을 읽고 채널에 옮긴다 ${link}`,
+        doneMeans: "",
+      },
+    );
     await t.start(item.id);
     const sub = await t.subOf(item.id);
     const run = await t.runOf(sub);
@@ -348,11 +187,16 @@ describe("맡기기", () => {
       clientMsgId: "secret",
     });
     const mia = await addTestUser(t.db, "mia");
-    const item = await addItem(t.deps, { reader: mia, by: { type: "user", id: mia } }, t.board.id, {
-      title: "정리",
-      description: `${ORIGIN}/c/${dm.id}/s/${secret}?m=${said.id}`,
-      doneMeans: "",
-    });
+    const item = await addItem(
+      t.deps,
+      { reader: mia, by: { type: "user", id: mia }, userId: mia },
+      t.board.id,
+      {
+        title: "정리",
+        description: `${ORIGIN}/c/${dm.id}/s/${secret}?m=${said.id}`,
+        doneMeans: "",
+      },
+    );
     await t.start(item.id);
     expect(t.adapter.calls.send).toHaveLength(1);
     expect(JSON.stringify(t.adapter.calls.send)).not.toContain("SECRET-1234");
@@ -376,7 +220,7 @@ describe("맡기기", () => {
       .values({ id: uuid(), workspaceId: t.workspaceId, userId: mia, role: "member" });
     const count = async () => (await t.db.select().from(conversations)).length;
     const before = await count();
-    const caller: BoardCaller = { reader: mia, by: { type: "user", id: mia } };
+    const caller: BoardCaller = { reader: mia, by: { type: "user", id: mia }, userId: mia };
     expect(await codeOf(startItem(t.deps, caller, item.id, { agentId: t.dev.id, contentVersion: 1 }))).toBe(
       "FORBIDDEN",
     );
@@ -407,7 +251,7 @@ describe("맡기기", () => {
     const mia = await addTestUser(t.db, "mia");
     const item = await t.add();
     expect((await briefFor(t.deps, t.caller, item.id)).othersWrote).toBe(false);
-    await editItem(t.deps, { reader: mia, by: { type: "user", id: mia } }, item.id, {
+    await editItem(t.deps, { reader: mia, by: { type: "user", id: mia }, userId: mia }, item.id, {
       contentVersion: 1,
       description: "남의 글",
     });

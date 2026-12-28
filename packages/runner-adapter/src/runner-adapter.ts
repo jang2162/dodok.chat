@@ -163,6 +163,8 @@ export type RunnerAdapterOptions = {
   serverVersion: string;
   /** 서버가 문서 도구(publish_document·read_document)의 호출을 받는다 — hello 결과에 기능 documents 를 알린다 */
   documents?: boolean;
+  /** 현황판 도구의 호출을 받는다 — 기능 board 를 알린다 */
+  board?: boolean;
   logger: AdapterLogger;
   /** run.start 에 실을 채널 이름·새 세션 제목 */
   channelName: (channelId: string) => MaybePromise<string | undefined>;
@@ -662,6 +664,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
     ...(opts.documents ? (["documents"] as const) : []),
+    ...(opts.board ? (["board"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,

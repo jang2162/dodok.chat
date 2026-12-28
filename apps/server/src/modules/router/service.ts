@@ -13,6 +13,7 @@ import { agents } from "../../db/schema";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
+import { boardWakeOf } from "../board/store";
 import { getAgent, rowToAgent } from "../agents/service";
 import { type ChannelRecord, getChannel, listMembers } from "../channels/service";
 import type { DelegationService } from "../delegations/service";
@@ -219,6 +220,8 @@ export function createRouter(deps: RouterDeps): Router {
             );
             return;
           }
+          // 사람 없이 깨어난 담당 봇의 글(현황판) — 멘션이 다른 에이전트를 실행하지 않는다. 일을 맡기는 것은 사람이 한다
+          if (await boardWakeOf(db, sourceRun.id)) return;
         }
 
         // 스레드 답글이면 루트 — 멘션 없는 답글의 응답자를 루트 작성자로 정한다(결정 4). 저장 경로가 루트임을 이미 검증했다

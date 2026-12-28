@@ -18,6 +18,7 @@ import { createOrchestrator, type Orchestrator, type RunTimeouts } from "./modul
 import * as store from "./modules/runs/store";
 import { createSubsessionService, type SubsessionService } from "./modules/subsessions/service";
 import type { BoardStartDeps } from "./modules/board/start";
+import { type BoardWakes, createBoardWakes } from "./modules/board/wakes";
 import { type BoardWatch, createBoardWatch } from "./modules/board/watch";
 import { watchBackgroundWork } from "./modules/subsessions/working";
 import type { ServerBus } from "./realtime/bus";
@@ -56,7 +57,7 @@ export type Services = {
   /** 서브세션 — run.state 를 구독한다(위임 다음). 부팅 때 delegations.recoverOnBoot 앞에 recoverOnBoot */
   subsessions: SubsessionService;
   /** 현황판 — 라우트와 바깥 도구가 쓰는 자리와, 실행을 보고 상태를 옮기는 판정 */
-  board: { deps: BoardStartDeps; watch: BoardWatch };
+  board: { deps: BoardStartDeps; watch: BoardWatch; wakes: BoardWakes };
   /**
    * 제어 서비스를 잇는다 — 제어 서비스는 이 서비스들과 앱의 운영 상태·라우트 문맥을 받아 뒤에 만들어진다. 잇기 전에는 확인 카드가 열릴
    * 일이 없다(카드를 여는 것이 제어 서비스다)
@@ -198,7 +199,11 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     subsessions,
     ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
     ...(deps.boardNow === undefined ? {} : { now: deps.boardNow }),
+    kick: () => wakes.kick(),
   };
+  // 깨우기가 먼저 끝난 실행을 거두고, 그 뒤에 판정이 항목을 잰다 — 거꾸로면 끝난 깨우기를 아직 도는 일로 본다
+  const wakes = createBoardWakes({ ...boardDeps, enqueue: gate.enqueue, logger });
+  bus.on("run.state", async ({ run }) => wakes.onRunState(run));
   const watch = createBoardWatch({ ...boardDeps, logger });
   bus.on("run.state", async ({ run }) => watch.onRunState(run));
   bus.on("subsession.attention", async ({ conversation }) => watch.onAttention(conversation.id));
@@ -241,7 +246,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     background,
     delegations,
     subsessions,
-    board: { deps: boardDeps, watch },
+    board: { deps: boardDeps, watch, wakes },
     bindControl(c) {
       control = c;
     },

@@ -23,13 +23,19 @@ const ATTENTION_LABEL: Record<BoardAttentionReason, string> = {
   review: "결과 확인",
   stalled: "멈춤",
 };
+/** 기다리던 것을 다시 확인할 때가 되어 사람에게 온 항목 */
+export const isDue = (item: { status: BoardItemStatus; waitingOn?: string | undefined }): boolean =>
+  item.status === "needs_you" && item.waitingOn !== undefined;
 export const stateText = (item: {
   status: BoardItemStatus;
   attentionReason?: BoardAttentionReason | undefined;
+  waitingOn?: string | undefined;
 }): string =>
-  item.status === "needs_you" && item.attentionReason
-    ? ATTENTION_LABEL[item.attentionReason]
-    : STATUS_LABEL[item.status];
+  isDue(item) && item.attentionReason === "review"
+    ? "다시 확인"
+    : item.status === "needs_you" && item.attentionReason
+      ? ATTENTION_LABEL[item.attentionReason]
+      : STATUS_LABEL[item.status];
 export const isClosed = (item: { status: BoardItemStatus }): boolean =>
   item.status === "done" || item.status === "canceled";
 
@@ -63,6 +69,21 @@ export function activityText(a: BoardActivity, agent: string): string {
       return "연결을 추가했습니다";
     case "link_removed":
       return "연결을 제거했습니다";
+    case "suggested":
+      return "제안했습니다";
+    case "accepted":
+      return "예정에 추가했습니다";
+    case "asked":
+      // 질문마다 한 줄이다(서버의 askQuestions)
+      return `질문 ${(a.text ?? "").split("\n").length}개를 등록했습니다`;
+    case "answered":
+      return "질문에 답했습니다";
+    case "waiting":
+      return `대기 중으로 변경했습니다. ${a.text ?? ""}`.trim();
+    case "due":
+      return "다시 확인할 때가 됐습니다";
+    case "wake_failed":
+      return a.text ?? "에이전트를 실행하지 못했습니다";
     case "comment":
       return a.text ?? "";
   }

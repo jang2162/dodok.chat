@@ -131,6 +131,8 @@ function directAgentSql(agentId: SQL): SQL {
 
 /** 서브세션의 첫 글(요청 내용)의 clientMsgId 앞머리 */
 export const SUBSESSION_BRIEF_MSG = "subsession-brief:";
+/** 현황판의 질문에 답한 글의 clientMsgId 앞머리 — 답한 사람의 이름이지만 질문은 에이전트가 쓴 글이다 */
+export const BOARD_ANSWER_MSG = "board-answer:";
 
 /** 트리거 글이 사람의 새 글인 런 — 릴레이(에이전트 글)·명령·상호작용·이어가기·추가 응답은 사람이 그 글에 링크를 붙인 것이 아니다 */
 const LINK_GRANT_RUNS: ReadonlySet<RunTriggerKind> = new Set<RunTriggerKind>(["mention", "auto_respond"]);
@@ -170,6 +172,7 @@ export async function linkedConversationIds(
   if (!row || row.requestedBy === null) return [];
   // 현황판에서 맡긴 글은 맡긴 사람의 이름으로 들어가지만 채널의 누구나 고친 글이다 — 링크를 붙인 사람이 맡긴 사람이라고 볼 수 없다
   if (row.boardLink !== null && row.clientMsgId?.startsWith(SUBSESSION_BRIEF_MSG)) return [];
+  if (row.clientMsgId?.startsWith(BOARD_ANSWER_MSG)) return [];
   if (!LINK_GRANT_RUNS.has(row.triggerKind as RunTriggerKind)) return [];
   if (row.authorType !== "user" || row.authorId !== row.requestedBy) return [];
   // 런이 시작된 뒤 고친 트리거 글은 넓히지 않는다 — 런 도중 링크를 더해 범위를 늘리는 길을 닫는다

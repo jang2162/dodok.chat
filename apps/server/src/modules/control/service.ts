@@ -6,9 +6,11 @@ import {
   type Approval,
   type ControlAccess,
   type ControlResult,
+  findAgentBoardTool,
   findControlTool,
   findExternalControlTool,
   findRunnerControlTool,
+  OpenBoardSubsessionsInput,
   type OpsStatus,
   type TeamRole,
 } from "@dodok/shared";
@@ -22,6 +24,7 @@ import { josa } from "../../util/josa";
 import type { AgentActionContext } from "../agents/actions";
 import { getAgent } from "../agents/service";
 import type { ApprovalsService } from "../approvals/service";
+import { boardWakeOf } from "../board/store";
 import type { ChannelActionContext } from "../channels/actions";
 import { getChannel } from "../channels/service";
 import { latestOpenConversation } from "../conversations/store";
@@ -33,6 +36,7 @@ import { getRun } from "../runs/store";
 import type { z } from "zod";
 import { type Confirmations, createConfirmations, userHandle } from "./confirm";
 import {
+  agentBoardHandlerFor,
   agentDocumentHandlerFor,
   type AnyHandler,
   type HandlerContext,
@@ -144,10 +148,18 @@ export function createControlService(deps: ControlDeps): ControlService {
     { tool: { name: string; input: z.ZodType; access: ControlAccess }; handler: AnyHandler } | undefined
   > {
     const control = findControlTool(name);
-    if (control) return { tool: control, handler: handlerFor(control) };
+    if (control)
+      return {
+        // 항목 칸은 모델에게 늘 보이지는 않는다(controlToolsFor) — 서버는 늘 받는다
+        tool:
+          control.name === "open_subsessions" ? { ...control, input: OpenBoardSubsessionsInput } : control,
+        handler: handlerFor(control),
+      };
     const external = p.via === "pat" ? findExternalControlTool(name) : undefined;
     if (external) return { tool: external, handler: externalHandlerFor(external) };
     const document = p.via === "agent" && p.runId !== undefined ? agentDocumentHandlerFor(name) : undefined;
+    const board = p.via === "agent" && p.runId !== undefined ? findAgentBoardTool(name) : undefined;
+    if (board) return { tool: board, handler: agentBoardHandlerFor(board) };
     if (document)
       return {
         tool: {
@@ -223,11 +235,21 @@ export function createControlService(deps: ControlDeps): ControlService {
       const write = tool.access !== "read";
       const confirmed = tool.access === "write";
       if (write && limited(writeCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 쓰기가 너무 많습니다");
+      const wake = p.userId === null && p.runId !== undefined ? await boardWakeOf(db, p.runId) : undefined;
+      // 사람 없이 깨어난 담당 봇은 자기 현황판만 쓴다. 허용 목록이다 — 여기 없는 쓰기는 뒤에 생겨도 막힌다. 도는 사이 담당에서 빠졌으면
+      // 그때부터 아무것도 못 쓴다
+      if (wake && write && !(handler.unattended === "board" && wake.manager))
+        throw apiError("FORBIDDEN", "사람 없이 실행된 담당 봇은 자기 현황판만 수정할 수 있습니다");
       const input = parsePayload(tool.input, args);
       const raw = args as Record<string, unknown>;
       // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
       await handler.access?.(ctx, input, p);
-      await authorize(handler, p, await roleFor(p, write && !handler.unattended), raw);
+      await authorize(
+        handler,
+        p,
+        await roleFor(p, write && !(handler.unattended === true || (handler.unattended && wake))),
+        raw,
+      );
       await handler.check?.(ctx, input);
       if (confirmed && p.via === "agent") {
         await confirm(p, tool.name, handler, input);
@@ -357,7 +379,10 @@ export function createControlService(deps: ControlDeps): ControlService {
       logger.info(
         {
           tool:
-            findControlTool(tool) || findRunnerControlTool(tool) || findExternalControlTool(tool)
+            findControlTool(tool) ||
+            findRunnerControlTool(tool) ||
+            findExternalControlTool(tool) ||
+            findAgentBoardTool(tool)
               ? tool
               : "unknown",
           via: principal.via,

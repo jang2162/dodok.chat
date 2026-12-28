@@ -7,7 +7,7 @@ import {
   BoardGroup,
   BOARD_GROUP_STATUSES,
 } from "@dodok/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
@@ -45,6 +45,7 @@ const itemOf = (n: number, over: Partial<BoardItemDetail> = {}): BoardItemDetail
   title: `항목 ${n}`,
   status: "planned",
   approvalPending: false,
+  unread: false,
   version: 1,
   lastActivityAt: AT,
   description: "로그를 본다",
@@ -559,5 +560,223 @@ describe("채팅과 잇기", () => {
     await userEvent.click((await screen.findAllByRole("button", { name: "더 보기" }))[0]!);
     await screen.findByRole("menuitem", { name: "링크 복사" });
     expect(screen.queryByRole("menuitem", { name: "현황에 항목 추가" })).toBeNull();
+  });
+});
+
+describe("질문과 답", () => {
+  const SET = uid(8_500);
+  const asking = (askedTo: string[]): BoardItemDetail =>
+    itemOf(1, {
+      status: "needs_you",
+      attentionReason: "question",
+      attentionText: "두 가지를 정해야 합니다.",
+      assignee: { type: "agent", id: AGENT },
+      asking: { agentId: AGENT, count: 2, askedTo },
+      question: {
+        id: SET,
+        agentId: AGENT,
+        askedTo,
+        createdAt: AT,
+        questions: [
+          {
+            id: "q1",
+            prompt: "포장비를 어떻게 받을까요?",
+            options: [
+              { id: "o1", label: "주문마다", detail: "한 번만 받습니다." },
+              { id: "o2", label: "무료" },
+            ],
+            recommended: "o1",
+          },
+          {
+            id: "q2",
+            prompt: "카드도 넣을까요?",
+            options: [
+              { id: "o1", label: "넣기" },
+              { id: "o2", label: "포장만" },
+            ],
+          },
+        ],
+      },
+    });
+  const ANSWER = `POST /board-questions/${SET}/answer`;
+
+  it("추천은 고르지 않은 채 표시만 하고, 모두 답해야 한 번에 보낸다", async () => {
+    items = [asking(["u"])];
+    answer.set(ANSWER, () => {
+      const { question: _q, asking: _a, ...rest } = items[0]!;
+      items = [{ ...rest, status: "in_progress", version: 2 }];
+      return json(200, items[0]);
+    });
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    const first = await within(p).findByRole("radiogroup", { name: /포장비를 어떻게/ });
+    for (const radio of within(p).getAllByRole("radio")) expect(radio).not.toBeChecked();
+    expect(within(first).getByText("추천")).toBeInTheDocument();
+    const send = within(p).getByRole("button", { name: "답 보내기" });
+    await userEvent.click(within(first).getByRole("radio", { name: /주문마다/ }));
+    expect(within(p).getByText("2개 중 1개 답함")).toBeInTheDocument();
+    expect(send).toBeDisabled();
+    const second = within(p).getByRole("radiogroup", { name: /카드도/ });
+    await userEvent.click(within(second).getByRole("radio", { name: "직접 입력" }));
+    await userEvent.type(within(p).getByRole("textbox", { name: /카드도/ }), "문구는 고정으로");
+    // 크게 보기로 옮겨도 고르던 답이 남는다
+    await userEvent.click(within(p).getByRole("link", { name: "크게 보기" }));
+    const main = await screen.findByRole("textbox", { name: /카드도/ });
+    expect(main).toHaveValue("문구는 고정으로");
+    await click("답 보내기");
+    await waitFor(() =>
+      expect(bodyOf(ANSWER)).toEqual({
+        answers: [
+          { questionId: "q1", optionId: "o1" },
+          { questionId: "q2", text: "문구는 고정으로" },
+        ],
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "답 보내기" })).toBeNull());
+  });
+
+  it("답할 수 없는 멤버에게는 누가 답하는지 알리고 고르지 못하게 한다", async () => {
+    me = { ...ME, role: "member" };
+    items = [asking([MIA])];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    expect(await within(p).findByText(/관리자가 답할 수 있습니다/)).toBeInTheDocument();
+    for (const radio of within(p).getAllByRole("radio")) expect(radio).toBeDisabled();
+    expect(within(p).queryByRole("radio", { name: "직접 입력" })).toBeNull();
+    expect(within(p).queryByRole("button", { name: "답 보내기" })).toBeNull();
+  });
+
+  it("다른 사람이 먼저 답했으면 까닭을 보이고 지금의 항목으로 바꾼다", async () => {
+    items = [asking(["u"])];
+    const now = itemOf(1, { status: "in_progress", assignee: { type: "agent", id: AGENT }, version: 5 });
+    answer.set(ANSWER, () => failure("CONFLICT", { item: now }));
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    await userEvent.click(await within(p).findByRole("radio", { name: "무료" }));
+    await userEvent.click(within(p).getByRole("radio", { name: "넣기" }));
+    items = [now];
+    await click("답 보내기", "button", p);
+    await waitFor(() => expect(within(p).queryByRole("radio")).toBeNull());
+    expect(within(p).getByText("진행 중")).toBeInTheDocument();
+  });
+
+  it("목록은 내 차례면 질문의 수를, 아니면 누구의 답을 기다리는지 적는다", async () => {
+    items = [asking(["u"]), { ...asking([MIA]), id: uid(9_002), title: "항목 2" }];
+    renderRoute(PAGE);
+    const p = await panel();
+    expect(await within(p).findByText(/의 질문 2개/)).toBeInTheDocument();
+    expect(within(p).getByText(/님의 답을 기다리는 중/)).toBeInTheDocument();
+  });
+
+  it("저장된 답을 다시 보낸다. 답할 수 없는 멤버에게는 버튼이 없다", async () => {
+    const stuck = itemOf(1, {
+      status: "needs_you",
+      attentionReason: "stalled",
+      attentionText: "꺼져 있습니다.",
+      unsentAnswer: { questionSetId: SET, askedTo: [MIA] },
+    });
+    items = [stuck];
+    answer.set(`POST /board-questions/${SET}/resend`, () => json(200, { ...stuck, version: 2 }));
+    renderRoute(`${PAGE}/${stuck.id}`);
+    await click("답 다시 보내기");
+    await waitFor(() => expect(sent.some((s) => s.key.endsWith("/resend"))).toBe(true));
+    cleanup();
+    me = { ...ME, role: "member" };
+    renderRoute(`${PAGE}/${stuck.id}`);
+    await screen.findByText(/답은 저장되어 있습니다/);
+    expect(screen.queryByRole("button", { name: "답 다시 보내기" })).toBeNull();
+  });
+});
+
+describe("대기와 담당 봇", () => {
+  it("기다리는 것이 비면 막고, 고른 때로 보낸다", async () => {
+    items = [itemOf(1)];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/wait`, (b) => {
+      items = [{ ...items[0]!, ...b, status: "waiting", version: 2 } as BoardItemDetail];
+      return json(200, items[0]);
+    });
+    renderRoute(`${PAGE}/${id}`);
+    await click("더 보기", "button", (await screen.findByRole("article")) as HTMLElement);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "대기 중으로 변경" }));
+    await click("변경");
+    expect(await screen.findByText("기다리는 것을 입력하세요")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: /기다리는 것/ }), "결제사의 답");
+    await click("변경");
+    await waitFor(() => expect(bodyOf(`POST /board-items/${id}/wait`)).toBeDefined());
+    const body = bodyOf(`POST /board-items/${id}/wait`)!;
+    expect(body).toMatchObject({ version: 1, waitingOn: "결제사의 답" });
+    const at = new Date(body.wakeAt as string);
+    const want = new Date();
+    want.setDate(want.getDate() + 3);
+    want.setHours(9, 0, 0, 0);
+    expect(at).toEqual(want);
+    expect(await screen.findByText(/에 다시 확인/)).toBeInTheDocument();
+  });
+
+  it("다시 확인할 때가 된 항목은 결과라고 하지 않는다", async () => {
+    items = [itemOf(1, { status: "needs_you", attentionReason: "review", waitingOn: "인쇄소의 견적" })];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    expect(await within(p).findByText("기다리던 것을 다시 확인하세요")).toBeInTheDocument();
+    expect(within(p).getByText("다시 확인")).toBeInTheDocument();
+    expect(within(p).queryByText("결과")).toBeNull();
+    await click("더 기다리기", "button", p);
+    expect(await screen.findByRole("textbox", { name: /기다리는 것/ })).toHaveValue("인쇄소의 견적");
+  });
+
+  it("담당 봇은 관리자만 정하고, 이 채널의 에이전트만 고른다", async () => {
+    answer.set(`PATCH /boards/${BOARD}`, () => json(200, view()));
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    await click(/담당 봇/);
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "없음",
+      `@${DEV.handle}`,
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: `@${DEV.handle}` }));
+    await click("저장");
+    await waitFor(() => expect(bodyOf(`PATCH /boards/${BOARD}`)).toEqual({ managerAgentId: AGENT }));
+    cleanup();
+    me = { ...ME, role: "member" };
+    renderRoute(PAGE);
+    await screen.findByText("항목이 없습니다");
+    expect(screen.queryByRole("button", { name: "현황판 설정" })).toBeNull();
+  });
+
+  it("제안은 예정에 추가하거나 제거한다. 맡기는 버튼은 없다", async () => {
+    items = [itemOf(1, { status: "suggested", number: null })];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/accept`, () => {
+      items = [itemOf(1, { version: 2 })];
+      return json(200, items[0]);
+    });
+    renderRoute(`${PAGE}/${id}`);
+    const p = await panel();
+    await within(p).findByRole("button", { name: "제거" });
+    expect(within(p).queryByRole("button", { name: "에이전트에게 맡기기" })).toBeNull();
+    await click("예정에 추가", "button", p);
+    expect(await within(p).findByRole("button", { name: "에이전트에게 맡기기" })).toBeInTheDocument();
+  });
+});
+
+describe("안 읽음", () => {
+  it("점은 목록에 보이고, 열면 보인 기록까지 읽은 것으로 한다", async () => {
+    items = [itemOf(1, { status: "in_progress", unread: true })];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/read`, () => {
+      items = [{ ...items[0]!, unread: false }];
+      return json(200, items[0]);
+    });
+    renderRoute(PAGE);
+    const p = await panel();
+    expect(await within(p).findByText("읽지 않음")).toBeInTheDocument();
+    expect(sent).toEqual([]);
+    await click(/항목 1/, "link", p);
+    await waitFor(() => expect(bodyOf(`POST /board-items/${id}/read`)).toEqual({ seq: 1 }));
+    await click("목록으로", "link", p);
+    await within(p).findByText("항목 1");
+    await waitFor(() => expect(within(p).queryByText("읽지 않음")).toBeNull());
+    expect(sent.filter((s) => s.key.endsWith("/read"))).toHaveLength(1);
   });
 });

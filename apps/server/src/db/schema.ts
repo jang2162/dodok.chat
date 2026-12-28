@@ -1,34 +1,37 @@
-import type {
-  ApprovalDecision,
-  BoardActivityKind,
-  BoardAttentionReason,
-  BoardItemStatus,
-  BoardLink,
-  Attachment,
-  AutomationKind,
-  AutomationSchedule,
-  AutomationStatus,
-  ComponentState,
-  ChannelKind,
-  ComponentsV1,
-  DmAccess,
-  DocumentRemoved,
-  MentionSet,
-  OpsEvent,
-  OpsEventKind,
-  OpsSeverity,
-  RelayPolicy,
-  RunnerBotDefinition,
-  RunnerEffort,
-  RunnerPermissionMode,
-  RunnerProgram,
-  SessionLayout,
-  SessionPolicy,
-  SidebarLayout,
-  StatusMode,
-  RunEvent,
-  RunUsage,
-  SystemMeta,
+import {
+  BOARD_WAKES_PER_DAY,
+  type ApprovalDecision,
+  type BoardActivityKind,
+  type BoardAnswer,
+  type BoardAttentionReason,
+  type BoardItemStatus,
+  type BoardLink,
+  type BoardQuestion,
+  type Attachment,
+  type AutomationKind,
+  type AutomationSchedule,
+  type AutomationStatus,
+  type ComponentState,
+  type ChannelKind,
+  type ComponentsV1,
+  type DmAccess,
+  type DocumentRemoved,
+  type MentionSet,
+  type OpsEvent,
+  type OpsEventKind,
+  type OpsSeverity,
+  type RelayPolicy,
+  type RunnerBotDefinition,
+  type RunnerEffort,
+  type RunnerPermissionMode,
+  type RunnerProgram,
+  type SessionLayout,
+  type SessionPolicy,
+  type SidebarLayout,
+  type StatusMode,
+  type RunEvent,
+  type RunUsage,
+  type SystemMeta,
 } from "@dodok/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -947,10 +950,22 @@ export const boards = pgTable(
     lastNumber: integer("last_number").notNull().default(0), // 항목 번호 카운터
     createdBy: uuid("created_by").notNull(),
     createdAt: ts("created_at").notNull(),
+    managerAgentId: uuid("manager_agent_id"), // 담당 봇
+    maxWakesPerDay: integer("max_wakes_per_day").notNull().default(BOARD_WAKES_PER_DAY),
+    // 이 뒤의 기록만 안 읽음으로 센다 — 안 읽음이 생기기 전의 항목이 한꺼번에 켜지지 않게
+    readsSince: ts("reads_since").notNull().defaultNow(),
   },
   (t) => [
     unique("boards_org_id_id").on(t.workspaceId, t.id),
     uniqueIndex("boards_channel").on(t.workspaceId, t.channelId),
+    // 봇 하나에 현황판 하나
+    uniqueIndex("boards_manager")
+      .on(t.workspaceId, t.managerAgentId)
+      .where(sql`manager_agent_id IS NOT NULL`),
+    foreignKey({
+      columns: [t.workspaceId, t.managerAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
     foreignKey({
       columns: [t.workspaceId, t.channelId],
       foreignColumns: [channels.workspaceId, channels.id],
@@ -992,6 +1007,8 @@ export const boardItems = pgTable(
     closedAt: ts("closed_at"),
     lastActivityAt: ts("last_activity_at").notNull(),
     createdAt: ts("created_at").notNull(),
+    waitingOn: str("waiting_on"), // 기다리는 것 — 대기 중이거나, 확인할 때가 되어 「확인 필요」로 온 것
+    wakeAt: ts("wake_at"), // 다시 확인할 때 — 대기 중일 때만
   },
   (t) => [
     unique("board_items_org_id_id").on(t.workspaceId, t.id),
@@ -1070,6 +1087,112 @@ export const boardItemActivities = pgTable(
       columns: [t.workspaceId, t.itemId],
       foreignColumns: [boardItems.workspaceId, boardItems.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/** 봇의 질문 묶음 — 답은 한 번에 받는다. 열린 묶음은 항목마다 하나다 */
+export const boardQuestions = pgTable(
+  "board_questions",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    itemId: uuid("item_id").notNull(),
+    questions: json<BoardQuestion[]>("questions_json").notNull(),
+    answers: json<BoardAnswer[]>("answers_json"),
+    askedTo: json<string[]>("asked_to_json").notNull(),
+    agentId: uuid("asked_by_agent_id").notNull(),
+    runId: uuid("asked_by_run_id").notNull(), // 이 실행이 돌던 대화에서 답을 잇는다
+    status: str("status").$type<"open" | "answered" | "superseded">().notNull(),
+    answeredBy: uuid("answered_by"),
+    answeredAt: ts("answered_at"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    unique("board_questions_org_id_id").on(t.workspaceId, t.id),
+    uniqueIndex("board_questions_open")
+      .on(t.workspaceId, t.itemId)
+      .where(sql`status = 'open'`),
+    index("board_questions_item").on(t.workspaceId, t.itemId, t.createdAt),
+    foreignKey({
+      columns: [t.workspaceId, t.itemId],
+      foreignColumns: [boardItems.workspaceId, boardItems.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
+    foreignKey({ columns: [t.workspaceId, t.runId], foreignColumns: [runs.workspaceId, runs.id] }),
+    foreignKey({ columns: [t.workspaceId, t.answeredBy], foreignColumns: [users.workspaceId, users.id] }),
+  ],
+);
+
+/** 항목 때문에 에이전트를 한 번 실행하는 일 — 한 줄은 한 번만 실행한다(modules/board/wakes.ts) */
+export const boardWakes = pgTable(
+  "board_wakes",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    boardId: uuid("board_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    kind: str("kind").$type<"result" | "due" | "answer">().notNull(),
+    status: str("status").$type<"scheduled" | "started" | "done" | "blocked" | "canceled">().notNull(),
+    dueAt: ts("due_at").notNull(),
+    conversationId: uuid("conversation_id"), // result — 결과를 낸 서브세션
+    questionId: uuid("question_id"), // answer
+    // 깨울 때 남긴 글 — 이 글이 뿌리이고 요청한 사람이 없는 실행이 「사람 없이 깨어난 담당 봇」이다. 추가 응답과 다시 실행도 뿌리를 물려받는다
+    messageId: uuid("message_id"),
+    runId: uuid("run_id"),
+    startedAt: ts("started_at"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    index("board_wakes_due")
+      .on(t.workspaceId, t.dueAt)
+      .where(sql`status = 'scheduled'`),
+    index("board_wakes_item").on(t.workspaceId, t.itemId, t.status),
+    index("board_wakes_board").on(t.workspaceId, t.boardId, t.startedAt),
+    index("board_wakes_message").on(t.workspaceId, t.messageId),
+    index("board_wakes_started")
+      .on(t.workspaceId, t.runId)
+      .where(sql`status = 'started'`),
+    foreignKey({
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.itemId],
+      foreignColumns: [boardItems.workspaceId, boardItems.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.questionId],
+      foreignColumns: [boardQuestions.workspaceId, boardQuestions.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.runId], foreignColumns: [runs.workspaceId, runs.id] }),
+  ],
+);
+
+/** 사람마다 항목의 기록을 어디까지 봤나 */
+export const boardItemReads = pgTable(
+  "board_item_reads",
+  {
+    workspaceId: orgId(),
+    userId: uuid("user_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    seq: integer("last_read_activity_seq").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId, t.itemId] }),
+    index("board_item_reads_item").on(t.workspaceId, t.itemId),
+    foreignKey({
+      columns: [t.workspaceId, t.itemId],
+      foreignColumns: [boardItems.workspaceId, boardItems.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 

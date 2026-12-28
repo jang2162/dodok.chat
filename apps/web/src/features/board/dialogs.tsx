@@ -1,5 +1,21 @@
-import { BOARD_LIMITS, type BoardItemDetail, type BoardLeftover, BoardLinkUrl } from "@dodok/shared";
-import { Alert, Button, Checkbox, Radio, RadioGroup, TextInput, Textarea } from "@develma/ui";
+import {
+  type Board,
+  BOARD_LIMITS,
+  type BoardItemDetail,
+  type BoardLeftover,
+  BoardLinkUrl,
+} from "@dodok/shared";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Radio,
+  RadioGroup,
+  Select,
+  SelectItem,
+  TextInput,
+  Textarea,
+} from "@develma/ui";
 import { type FormEvent, type RefObject, useMemo, useState } from "react";
 import { useAgents, useMe, useMembers } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
@@ -15,7 +31,9 @@ import {
   useBrief,
   useCloseItem,
   useEditItem,
+  useSetManager,
   useStartItem,
+  useWaitItem,
 } from "./queries";
 
 /** 메시지로 항목을 만들 때 — 첫 줄이 제목이다 */
@@ -333,8 +351,18 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
   );
 }
 
-const leftoverText = (l: BoardLeftover) =>
-  l.kind === "working" ? "실행 중인 일" : `열린 서브세션 ‘${l.title}’`;
+function leftoverText(l: BoardLeftover): string {
+  switch (l.kind) {
+    case "working":
+      return "실행 중인 일";
+    case "subsession":
+      return `열린 서브세션 ‘${l.title}’`;
+    case "question":
+      return "답하지 않은 질문";
+    case "waiting":
+      return `기다리는 것 ‘${l.waitingOn}’`;
+  }
+}
 /** 화면이 아는 남은 일 — 닫을 수 있는지는 서버가 다시 본다 */
 const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
   ...(item.status === "in_progress" && item.assignee?.type === "agent" ? [{ kind: "working" as const }] : []),
@@ -343,6 +371,8 @@ const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
       ? [{ kind: "subsession" as const, title: l.title }]
       : [],
   ),
+  ...(item.question ? [{ kind: "question" as const }] : []),
+  ...(item.status === "waiting" ? [{ kind: "waiting" as const, waitingOn: item.waitingOn ?? "" }] : []),
 ];
 
 /** 닫기 — 완료 조건과 결과를 나란히 보고 닫는다. 남은 일이 있으면 막고, 사람만 이유를 적어 강제로 닫는다 */
@@ -442,6 +472,157 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
               {how === "done" ? "완료로 닫기" : "취소로 닫기"}
             </Button>
           )}
+        </DialogActions>
+      </form>
+    </AppDialog>
+  );
+}
+
+const PICK = "pick";
+const at9 = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(9, 0, 0, 0);
+  return d;
+};
+/** datetime-local 의 꼴 — 이 컴퓨터의 시간대 */
+const localValue = (d: Date) =>
+  new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+/** 대기 중으로 — 무엇을 기다리는지와 언제 다시 확인할지. 기다리는 것이 남아 있으면 그것부터 보인다 */
+export function WaitDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
+  const wait = useWaitItem(item.id);
+  const [what, setWhat] = useState(item.waitingOn ?? "");
+  const [when, setWhen] = useState("3");
+  const [picked, setPicked] = useState(() => localValue(at9(3)));
+  const [error, setError] = useState<{ what?: string; when?: string }>({});
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (wait.isPending) return;
+    const wakeAt = when === PICK ? new Date(picked) : at9(Number(when));
+    const wrong = {
+      ...(what.trim() === "" ? { what: "기다리는 것을 입력하세요" } : {}),
+      ...(Number.isNaN(wakeAt.getTime()) || wakeAt.getTime() <= Date.now()
+        ? { when: "지금보다 뒤의 날짜와 시각을 입력하세요" }
+        : {}),
+    };
+    if (wrong.what || wrong.when) return setError(wrong);
+    wait.mutate(
+      { version: item.version, waitingOn: what.trim(), wakeAt: wakeAt.toISOString() },
+      { onSuccess: () => onOpenChange(false) },
+    );
+  }
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      busy={wait.isPending}
+      title="대기 중으로 변경"
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <Field label="기다리는 것" isRequired isInvalid={error.what !== undefined} errorMessage={error.what}>
+          <TextInput
+            value={what}
+            maxLength={BOARD_LIMITS.waitingOnMax}
+            placeholder="예: 출판사의 답"
+            onChange={(e) => {
+              setWhat(e.target.value);
+              setError({});
+            }}
+          />
+        </Field>
+        <Field label="다시 확인할 때">
+          <Select selectedKey={when} onSelectionChange={(k) => setWhen(String(k))}>
+            <SelectItem id="1">내일 오전 9시</SelectItem>
+            <SelectItem id="3">3일 뒤 오전 9시</SelectItem>
+            <SelectItem id="7">1주 뒤 오전 9시</SelectItem>
+            <SelectItem id={PICK}>날짜와 시각 선택</SelectItem>
+          </Select>
+        </Field>
+        {when === PICK && (
+          <Field label="날짜와 시각" isInvalid={error.when !== undefined} errorMessage={error.when}>
+            <TextInput
+              type="datetime-local"
+              value={picked}
+              onChange={(e) => {
+                setPicked(e.target.value);
+                setError({});
+              }}
+            />
+          </Field>
+        )}
+        {wait.error && <Alert color="danger">{failText(wait.error, "변경하지 못했습니다")}</Alert>}
+        <DialogActions>
+          <Button color="neutral" disabled={wait.isPending} onClick={() => onOpenChange(false)}>
+            취소
+          </Button>
+          <Button type="submit" loading={wait.isPending}>
+            변경
+          </Button>
+        </DialogActions>
+      </form>
+    </AppDialog>
+  );
+}
+
+const NONE = "none";
+/** 현황판 설정 — 담당 봇. 관리자만 연다. 이 채널에 있는 켜진 에이전트만 고른다 */
+export function BoardSettingsDialog({ board, open, onOpenChange, returnFocus }: Common & { board: Board }) {
+  const agents = useAgents().data ?? [];
+  const members = useMembers(board.channelId).data ?? [];
+  const here = agents.filter((a) => members.some((m) => m.memberType === "agent" && m.memberId === a.id));
+  const usable = here.filter((a) => a.enabled && !isArchived(a));
+  const current = board.managerAgentId;
+  // 정한 뒤에 꺼지거나 채널에서 빠졌다 — 목록에 없으면 「없음」 으로 보여 모르고 지나친다
+  const lost = current !== undefined && !usable.some((a) => a.id === current);
+  const lostAgent = lost ? agents.find((a) => a.id === current) : undefined;
+  const [manager, setManager] = useState(current ?? NONE);
+  const save = useSetManager(board.id, board.channelId);
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      busy={save.isPending}
+      title="현황판 설정"
+    >
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (save.isPending) return;
+          if (manager === (current ?? NONE)) return onOpenChange(false);
+          save.mutate(manager === NONE ? null : manager, { onSuccess: () => onOpenChange(false) });
+        }}
+      >
+        <Field
+          label="담당 봇"
+          description="결과와 답이 오면 스스로 실행되어 항목을 수정합니다. 다른 일을 맡기거나 항목을 닫지는 못합니다."
+        >
+          <Select selectedKey={manager} onSelectionChange={(k) => setManager(String(k))}>
+            <SelectItem id={NONE}>없음</SelectItem>
+            {[...usable, ...(lostAgent ? [lostAgent] : [])].map((a) => (
+              <SelectItem key={a.id} id={a.id} textValue={`@${a.handle}`}>
+                @{a.handle}
+              </SelectItem>
+            ))}
+          </Select>
+        </Field>
+        {lost && manager === current && (
+          <Alert color="warn">
+            꺼져 있거나 이 채널에 없는 에이전트입니다. 결과가 와도 실행되지 않고 사람에게 바로 알립니다.
+          </Alert>
+        )}
+        {save.error && <Alert color="danger">{failText(save.error, "저장하지 못했습니다")}</Alert>}
+        <DialogActions>
+          <Button color="neutral" disabled={save.isPending} onClick={() => onOpenChange(false)}>
+            취소
+          </Button>
+          <Button type="submit" loading={save.isPending}>
+            저장
+          </Button>
         </DialogActions>
       </form>
     </AppDialog>

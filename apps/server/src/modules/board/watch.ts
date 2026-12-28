@@ -1,10 +1,11 @@
-import { BOARD_LIMITS, type BoardAttentionReason, type Conversation, type RunState } from "@dodok/shared";
+import { BOARD_LIMITS, type Conversation, type RunState, type RunTriggerKind } from "@dodok/shared";
 import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { one } from "../../db/client";
 import {
   boardItemLinks,
   boardItems,
+  boardWakes,
   conversations,
   delegations,
   documents,
@@ -15,17 +16,21 @@ import type { Logger } from "../../logger";
 import { NO_RESULT_TEXT, PARENT_CLOSED_RESULT } from "../conversations/service";
 import { getConversation } from "../conversations/store";
 import { TERMINAL_STATUSES } from "../runs/machine";
+import { getRun, getRunRequestedBy } from "../runs/store";
 import { descendantsOf } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
 import { canMove } from "./rules";
-import { apply, type BoardDeps, boardChanged, nowOf, SETTLED } from "./service";
+import { apply, type BoardDeps, boardChanged, insertWake, needsYou, nowOf, SETTLED } from "./service";
 import {
   type BoardItem,
+  boardById,
   currentConversation,
   getItem,
+  hasLiveWake,
   itemOfConversation,
   itemsInProgress,
   linksOf,
+  openQuestion,
 } from "./store";
 
 /** 도는 일이 없어지고 이만큼 지나도 이어지지 않으면 멈춘 것으로 본다 — 실행과 다음 실행 사이의 틈을 넘긴다 */
@@ -42,6 +47,12 @@ const STALLED_TEXT: Record<string, string> = {
 };
 const STALLED_OTHER = "실행이 오류로 끝났습니다.";
 export const STALLED_ABORTED = "실행을 중지했습니다.";
+/** 끝난 실행이 정상이 아닐 때의 까닭 */
+export const runFailureText = (run: {
+  status: string;
+  error?: { code: string } | null | undefined;
+}): string =>
+  run.status === "aborted" ? STALLED_ABORTED : (STALLED_TEXT[run.error?.code ?? ""] ?? STALLED_OTHER);
 export const STALLED_NO_RUN = "실행이 시작되지 않았습니다.";
 export const STALLED_GATHER =
   "맡긴 결과를 정리할 실행을 시작하지 못했습니다. 실행 한도와 에이전트를 확인하세요.";
@@ -68,9 +79,7 @@ async function endOf(deps: BoardDeps, conversationId: string): Promise<Ended> {
       .limit(1),
   );
   if (!last) return { asked: false, text: STALLED_NO_RUN };
-  if (last.status === "aborted") return { asked: false, text: STALLED_ABORTED };
-  if (last.status !== "done")
-    return { asked: false, text: STALLED_TEXT[last.error?.code ?? ""] ?? STALLED_OTHER };
+  if (last.status !== "done") return { asked: false, text: runFailureText(last) };
   const lostGather = await one(
     db
       .select({ id: delegations.id })
@@ -97,6 +106,14 @@ async function endOf(deps: BoardDeps, conversationId: string): Promise<Ended> {
   };
 }
 
+/** 사람이 그 대화에서 새로 시킨 실행 — 추가 응답, 정리, 릴레이는 앞의 일이 이어진 것이다 */
+const PERSON_RUNS: ReadonlySet<RunTriggerKind> = new Set([
+  "mention",
+  "auto_respond",
+  "command",
+  "interaction",
+]);
+
 export type BoardWatch = {
   onRunState(run: RunState): Promise<void>;
   /** 서브세션이 「확인 필요」에 들어섰다 */
@@ -108,7 +125,7 @@ export type BoardWatch = {
 };
 
 export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error"> }): BoardWatch {
-  const { db, bus, logger } = deps;
+  const { db, logger } = deps;
   /** 맡긴 일의 실행 가운데 승인을 기다리는 것 — 목록의 「승인 대기」가 바뀔 때만 알린다 */
   const awaiting = new Set<string>();
   /** 선 것을 이미 본 실행 — streaming 과 tool 을 오갈 때마다 묻지 않게 */
@@ -132,38 +149,21 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
     return undefined;
   }
 
-  async function needsYou(
-    item: BoardItem,
-    conversationId: string,
-    reason: BoardAttentionReason,
-    text: string | null,
-    /** 이미 다른 알림을 받았거나 스스로 한 사람 */
-    skip: readonly string[] = [],
-  ): Promise<void> {
-    if (!canMove("attention", item.status)) return;
-    const next = await apply(
-      deps,
-      item,
-      { ...SETTLED, status: "needs_you", attentionReason: reason, attentionText: text },
-      { kind: reason, ...(reason === "stalled" && text !== null ? { text } : {}) },
-    );
-    if (next.sponsorUserId === null || skip.includes(next.sponsorUserId)) return;
-    await bus.emit("board.attention", {
-      channelId: next.channelId,
-      itemId: next.id,
-      number: next.number,
-      conversationId,
-      userId: next.sponsorUserId,
-    });
-  }
-
   /** 서브세션이 닫혔다 — 결과가 있으면 결과 확인으로. 그 안에서 만든 문서는 항목에 잇는다 */
   async function settleClosed(item: BoardItem, conversationId: string): Promise<void> {
     if (item.status !== "in_progress" && item.status !== "needs_you") return;
     if (item.assigneeType !== "agent") return;
+    // 묻고 나서 닫았다 — 답이 먼저다. 답한 뒤의 실행이 끝나면 이 결과를 본다
+    if ((await openQuestion(db, item.id)) || (await hasLiveWake(db, item.id)))
+      return boardChanged(deps, item);
     const row = await one(
       db
-        .select({ result: conversations.resultText, closedBy: conversations.closedBy })
+        .select({
+          result: conversations.resultText,
+          closedBy: conversations.closedBy,
+          closedAt: conversations.closedAt,
+          openedBy: conversations.createdByType,
+        })
         .from(conversations)
         .where(eq(conversations.id, conversationId)),
     );
@@ -192,11 +192,51 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
       // 닫힌 대화가 다시 알려져도(제목 바꾸기 등) 한 번만
       return item.attentionText === STALLED_PARENT
         ? undefined
-        : needsYou(item, conversationId, "stalled", STALLED_PARENT, skip);
+        : needsYou(deps, item, { reason: "stalled", text: STALLED_PARENT, conversationId, skip });
     const result = row?.result == null || row.result === NO_RESULT_TEXT ? null : row.result;
     // 닫힌 대화가 다시 알려진 것이면 그대로다. 다시 열었다 닫아 결과가 바뀌었으면 새 결과로
     if (item.attentionReason === "review" && item.attentionText === result) return;
-    await needsYou(item, conversationId, "review", result, skip);
+    if (row?.closedAt && result !== null && (await handToManager(item, conversationId, row, result))) return;
+    await needsYou(deps, item, {
+      reason: "review",
+      text: result,
+      conversationId,
+      skip,
+      // 봇에게 넘길 때 이미 적은 결과면 다시 적지 않는다
+      ...(item.attentionText === result && result !== null ? { activity: null } : {}),
+    });
+  }
+
+  /**
+   * 담당 봇이 있으면 결과를 먼저 보게 한다. 에이전트가 연 서브세션이면 연 에이전트가 정리 실행으로 이미 깨어나고, 담당 봇이 스스로 한 일이면
+   * 다시 볼 것이 없어 사람에게 바로 간다. 한 결과에 한 번만 — 봇이 묻고 답을 받은 뒤 같은 결과로 또 깨우지 않는다
+   */
+  async function handToManager(
+    item: BoardItem,
+    conversationId: string,
+    closed: { closedAt: Date | null; openedBy: string },
+    result: string,
+  ): Promise<boolean> {
+    const { managerAgentId } = await boardById(db, item.boardId);
+    if (managerAgentId === null || managerAgentId === item.assigneeId) return false;
+    if (item.status !== "in_progress" || closed.openedBy !== "user" || closed.closedAt === null) return false;
+    const woken = await one(
+      db
+        .select({ id: boardWakes.id })
+        .from(boardWakes)
+        .where(
+          and(
+            eq(boardWakes.conversationId, conversationId),
+            eq(boardWakes.kind, "result"),
+            gte(boardWakes.createdAt, closed.closedAt),
+          ),
+        )
+        .limit(1),
+    );
+    if (woken) return false;
+    const next = await apply(deps, item, { attentionText: result, evidenceLostAt: null }, { kind: "review" });
+    await insertWake(deps, next, { kind: "result", conversationId });
+    return true;
   }
 
   /** 마지막 실행의 글이 부른 사람 — 그 사람에게는 멘션 알림이 이미 갔다 */
@@ -207,11 +247,16 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
 
   async function judge(itemId: string): Promise<void> {
     const item = await getItem(db, itemId);
-    if (!item || item.assigneeType !== "agent") return;
+    if (!item || item.assigneeType === "user") return;
     if (item.status !== "in_progress" && item.status !== "needs_you") return;
+    // 질문이 열려 있으면 다른 일이 돌아도 「질문」이다
+    if (await openQuestion(db, item.id)) return;
     const current = currentConversation(await linksOf(db, item.id));
-    if (current === undefined) return;
-    if ((await workingConversations(db, [current])).size > 0) {
+    if (current === undefined) return judgeAlone(item);
+    if (
+      (await workingConversations(db, [current])).size > 0 ||
+      (item.status === "in_progress" && (await hasLiveWake(db, item.id)))
+    ) {
       if (item.status === "needs_you")
         await apply(deps, item, { ...SETTLED, status: "in_progress" }, { kind: "resumed" });
       else if (item.evidenceLostAt !== null) await markLost(item, null);
@@ -232,9 +277,38 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
     if (!waited && c.notifiedAt === null)
       return item.evidenceLostAt === null ? markLost(item, now) : undefined;
     const end = await endOf(deps, current);
-    if (end.asked) return needsYou(item, current, "question", end.text, end.notified);
-    if (waited) return needsYou(item, current, "stalled", end.text);
+    if (end.asked)
+      return needsYou(deps, item, {
+        reason: "question",
+        text: end.text,
+        conversationId: current,
+        skip: end.notified,
+      });
+    if (waited) return needsYou(deps, item, { reason: "stalled", text: end.text, conversationId: current });
     if (item.evidenceLostAt === null) await markLost(item, now);
+  }
+
+  /** 맡긴 서브세션이 없는 항목 — 깨어난 봇의 실행만이 증거다. 그것이 없으면 여기 있을 까닭이 없다 */
+  async function judgeAlone(item: BoardItem): Promise<void> {
+    if (item.status !== "in_progress" || (await hasLiveWake(db, item.id))) return;
+    const now = nowOf(deps);
+    if (item.evidenceLostAt === null) return markLost(item, now);
+    if (now.getTime() - item.evidenceLostAt.getTime() >= BOARD_STALL_MS)
+      await needsYou(deps, item, { reason: "stalled", text: STALLED_NO_RUN });
+  }
+
+  /**
+   * 사람이 서브세션에서 새로 시켰다 — 답이나 기다리던 것을 그 자리에서 말한 것이다. 남은 질문과 깨우기를 거두고 진행 중으로 돌린다. 그
+   * 실행이 묻거나 멈추면 다시 판정한다
+   */
+  async function resumeByPerson(item: BoardItem, run: RunState): Promise<void> {
+    if (!canMove("resume", item.status)) return;
+    if (item.status !== "waiting" && !(await openQuestion(db, item.id))) return;
+    if (currentConversation(await linksOf(db, item.id)) !== run.conversationId) return;
+    const kind = (await getRun(db, run.id))?.triggerKind;
+    if (kind === undefined || !PERSON_RUNS.has(kind) || (await getRunRequestedBy(db, run.id)) === null)
+      return;
+    await apply(deps, item, { ...SETTLED, status: "in_progress" }, { kind: "resumed" });
   }
 
   /** 세기 시작하거나 그만둔다 — 화면에 보이지 않는 값이라 기록도 알림도 없다 */
@@ -255,6 +329,7 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
         if (!item) return;
         if (waiting) awaiting.add(run.id);
         else awaiting.delete(run.id);
+        if (run.status === "queued") await resumeByPerson(item, run);
         await judge(item.id);
         if (approvalChanged) await boardChanged(deps, item);
       });

@@ -1,4 +1,5 @@
 import {
+  type BoardAnswerBody,
   type BoardGroup,
   type BoardItemBrief,
   type BoardItemCloseBody,
@@ -7,6 +8,7 @@ import {
   type BoardItemList,
   type BoardItemPatchBody,
   type BoardItemStartBody,
+  type BoardItemWaitBody,
   BoardLeftover,
   type BoardLinkBody,
   type BoardView,
@@ -147,6 +149,34 @@ export const useReopenItem = (id: string) =>
   useChange(async (version: number) =>
     api<BoardItemDetail>("POST", `/board-items/${id}/reopen`, { version }),
   );
+export const useWaitItem = (id: string) =>
+  useChange(async (body: BoardItemWaitBody) => api<BoardItemDetail>("POST", `/board-items/${id}/wait`, body));
+/** 제안을 예정으로 */
+export const useAcceptItem = (id: string) =>
+  useChange(async (version: number) =>
+    api<BoardItemDetail>("POST", `/board-items/${id}/accept`, { version }),
+  );
+export const useAnswerQuestions = (questionSetId: string) =>
+  useChange(async (body: BoardAnswerBody) =>
+    api<BoardItemDetail>("POST", `/board-questions/${questionSetId}/answer`, body),
+  );
+/** 저장한 답을 에이전트에게 다시 보낸다 */
+export const useResendAnswer = () =>
+  useChange(async (questionSetId: string) =>
+    api<BoardItemDetail>("POST", `/board-questions/${questionSetId}/resend`),
+  );
+/** 상세를 보고 있는 동안 — 보인 기록까지 읽은 것으로. 실패해도 화면을 막지 않는다. 점이 남을 뿐이다 */
+export const useReadItem = (id: string) =>
+  useChange(async (seq: number) => api<BoardItemDetail>("POST", `/board-items/${id}/read`, { seq }));
+export function useSetManager(boardId: string, channelId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (managerAgentId: string | null) =>
+      api<BoardView>("PATCH", `/boards/${boardId}`, { managerAgentId }),
+    meta: { silent: true },
+    onSuccess: (view) => qc.setQueryData(VIEW(channelId), view),
+  });
+}
 export const useAddComment = (id: string) =>
   useChange(async (text: string) => api<BoardItemDetail>("POST", `/board-items/${id}/comments`, { text }));
 export const useAddLink = (id: string) =>

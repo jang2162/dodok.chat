@@ -139,6 +139,8 @@ export type EnqueueTrigger = {
    * messageId 는 위임 글 M(런의 triggerMessageId), delegationId 도 M 의 id
    */
   gather?: { delegationId: string; messageId: string; text: string };
+  /** 서버가 에이전트에게만 하는 말(현황판의 깨우기) — 대화에는 `messageId` 의 시스템 글만 보인다. 다시 실행할 트리거 글이 아니다 */
+  notice?: { messageId: string; text: string };
 };
 
 /**

@@ -16,7 +16,23 @@ export const BOARD_LIMITS = {
   linksMax: 50,
   /** 도구로 한 번에 추가하는 수 */
   createMax: 20,
+  waitingOnMax: 200,
+  introMax: 2_000,
+  questionsMax: 5,
+  optionsMin: 2,
+  optionsMax: 5,
+  promptMax: 500,
+  optionLabelMax: 120,
+  optionDetailMax: 300,
+  answerMax: 2_000,
+  /** 한 질문 묶음에 답할 사람 */
+  askToMax: 5,
 } as const;
+/** 담당 봇이 현황판마다 하루에 스스로 실행되는 수. 사람의 답으로 이어지는 실행은 세지 않는다 */
+export const BOARD_WAKES_PER_DAY = 20;
+/** 다시 확인할 때를 정하지 않았을 때와 가장 먼 때 */
+export const BOARD_WAIT_DEFAULT_DAYS = 3;
+export const BOARD_WAIT_MAX_DAYS = 366;
 /** 묶음마다 처음 보이는 수 */
 export const BOARD_GROUP_PREVIEW = 5;
 export const BOARD_PAGE_SIZE = 20;
@@ -24,7 +40,7 @@ export const BOARD_PAGE_MAX = 100;
 /** 상세에 싣는 기록의 수 — 최근 것부터 */
 export const BOARD_ACTIVITIES_MAX = 200;
 
-/** suggested(제안)와 waiting(대기 중)은 뒤 단계의 것이다 — 서버가 아직 만들지 않지만, 그때 옛 화면이 모르는 값을 만나지 않게 먼저 둔다 */
+/** suggested — 사람 없이 실행된 담당 봇이 남긴 일. 사람이 받아들이면 번호를 받고 planned 가 된다 */
 export const BoardItemStatus = z.enum([
   "suggested",
   "planned",
@@ -36,8 +52,8 @@ export const BoardItemStatus = z.enum([
 ]);
 export type BoardItemStatus = z.infer<typeof BoardItemStatus>;
 /**
- * 「확인 필요」의 이유. question — 에이전트가 정상으로 멈추고 답을 기다린다. review — 서브세션이 결과와 함께 닫혔다. stalled — 실패, 중지,
- * 한도, 서버 다시 시작처럼 정상으로 끝나지 않았다
+ * 「확인 필요」의 이유. question — 질문 묶음이 있거나, 에이전트가 정상으로 멈추고 답을 기다린다. review — 결과가 왔거나, 기다리던 것을 다시
+ * 확인할 때가 됐다(waitingOn 이 있다). stalled — 실패, 중지, 한도, 서버 다시 시작처럼 정상으로 끝나지 않았다
  */
 export const BoardAttentionReason = z.enum(["question", "review", "stalled"]);
 export type BoardAttentionReason = z.infer<typeof BoardAttentionReason>;
@@ -57,6 +73,26 @@ export const BOARD_GROUP_STATUSES: Record<BoardGroup, readonly BoardItemStatus[]
 export const BoardActor = z.object({ type: z.enum(["user", "agent"]), id: Id });
 export type BoardActor = z.infer<typeof BoardActor>;
 
+/** 봇의 질문 하나. 모든 질문에 직접 입력으로도 답할 수 있다 */
+export const BoardQuestion = z.object({
+  id: z.string(),
+  prompt: z.string(),
+  options: z.array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional() })),
+  /** 봇이 추천하는 선택지 */
+  recommended: z.string().optional(),
+});
+export type BoardQuestion = z.infer<typeof BoardQuestion>;
+/** 답을 기다리는 질문 묶음 — 항목마다 하나. 답은 한 번에 받는다 */
+export const BoardQuestionSet = z.object({
+  id: Id,
+  agentId: Id,
+  /** 답할 사람. 관리자도 답할 수 있다 */
+  askedTo: z.array(Id),
+  questions: z.array(BoardQuestion),
+  createdAt: IsoDateTime,
+});
+export type BoardQuestionSet = z.infer<typeof BoardQuestionSet>;
+
 export const BoardItemSummary = z.object({
   id: Id,
   boardId: Id,
@@ -71,6 +107,14 @@ export const BoardItemSummary = z.object({
   assignee: BoardActor.optional(),
   /** 에이전트에게 맡긴 사람 — 「확인 필요」는 이 사람의 차례다 */
   sponsorId: Id.optional(),
+  /** 기다리는 것 — 대기 중이거나, 다시 확인할 때가 되어 「확인 필요」로 온 항목 */
+  waitingOn: z.string().optional(),
+  /** 다시 확인할 때 — 대기 중일 때만 */
+  wakeAt: IsoDateTime.optional(),
+  /** 답을 기다리는 질문 묶음 */
+  asking: z.object({ agentId: Id, count: z.int().min(1), askedTo: z.array(Id) }).optional(),
+  /** 내가 본 뒤 다른 사람이나 에이전트가 움직였다 */
+  unread: z.boolean(),
   /** 무엇이든 바뀔 때마다 오른다 */
   version: z.int().min(1),
   lastActivityAt: IsoDateTime,
@@ -112,6 +156,14 @@ export const BoardActivityKind = z.enum([
   "reopened",
   "link_added",
   "link_removed",
+  // 여기부터 0.7.0
+  "suggested",
+  "accepted",
+  "asked",
+  "answered",
+  "waiting",
+  "due",
+  "wake_failed",
 ]);
 export type BoardActivityKind = z.infer<typeof BoardActivityKind>;
 export const BoardActivity = z.object({
@@ -119,7 +171,7 @@ export const BoardActivity = z.object({
   kind: BoardActivityKind,
   /** 없으면 서버가 판정한 것 */
   by: BoardActor.optional(),
-  /** 댓글, 닫을 때의 결과나 이유, 멈춘 까닭 */
+  /** 댓글, 닫을 때의 결과나 이유, 멈춘 까닭, 질문과 답, 기다리는 것 */
   text: z.string().optional(),
   /** 맡은 에이전트 */
   agentId: Id.optional(),
@@ -140,6 +192,9 @@ export const BoardItemDetail = BoardItemSummary.extend({
   result: z.string().optional(),
   closeReason: z.string().optional(),
   forced: z.boolean(),
+  question: BoardQuestionSet.optional(),
+  /** 답은 저장했지만 에이전트를 실행하지 못했다 — 이 묶음의 답을 다시 보낼 수 있다 */
+  unsentAnswer: z.object({ questionSetId: Id, askedTo: z.array(Id) }).optional(),
   links: z.array(BoardLink),
   /** 오래된 것이 앞 */
   activities: z.array(BoardActivity),
@@ -153,6 +208,8 @@ export const Board = z.object({
   channelId: Id,
   /** 맡긴 일의 서브세션이 모이는 세션 */
   conversationId: Id,
+  /** 결과와 대기를 이어받는 봇. 없으면 사람이 확인한다 */
+  managerAgentId: Id.optional(),
   createdAt: IsoDateTime,
 });
 export type Board = z.infer<typeof Board>;
@@ -241,6 +298,52 @@ export const BoardItemCloseBody = z
 export type BoardItemCloseBody = z.infer<typeof BoardItemCloseBody>;
 // POST /board-items/:id/reopen
 export const BoardItemReopenBody = z.object({ version: Version }).strict();
+// POST /board-items/:id/wait — 대기 중으로. wakeAt 이 없으면 BOARD_WAIT_DEFAULT_DAYS 뒤 오전 9시
+export const BoardItemWaitBody = z
+  .object({
+    version: Version,
+    waitingOn: z.string().trim().min(1).max(BOARD_LIMITS.waitingOnMax),
+    wakeAt: IsoDateTime.optional(),
+  })
+  .strict();
+export type BoardItemWaitBody = z.infer<typeof BoardItemWaitBody>;
+/** POST /board-items/:id/accept — 제안을 예정으로 */
+export const BoardItemAcceptBody = BoardItemReopenBody;
+// POST /board-items/:id/read — 어디까지 봤나(기록의 seq)
+export const BoardItemReadBody = z.object({ seq: Version }).strict();
+// PATCH /boards/:id
+export const BoardPatchBody = z.object({ managerAgentId: Id.nullable() }).strict();
+
+/** 에이전트가 묻는 질문 — 선택지의 id 는 서버가 짓는다 */
+export const BoardQuestionInput = z.strictObject({
+  prompt: z.string().trim().min(1).max(BOARD_LIMITS.promptMax),
+  options: z
+    .array(
+      z.strictObject({
+        label: z.string().trim().min(1).max(BOARD_LIMITS.optionLabelMax),
+        detail: z.string().trim().max(BOARD_LIMITS.optionDetailMax).optional(),
+        recommended: z.boolean().optional(),
+      }),
+    )
+    .min(BOARD_LIMITS.optionsMin)
+    .max(BOARD_LIMITS.optionsMax),
+});
+export type BoardQuestionInput = z.infer<typeof BoardQuestionInput>;
+// POST /board-questions/:id/answer — 모든 질문의 답을 한 번에
+export const BoardAnswer = z
+  .strictObject({
+    questionId: z.string().max(20),
+    optionId: z.string().max(20).optional(),
+    text: z.string().trim().min(1).max(BOARD_LIMITS.answerMax).optional(),
+  })
+  .refine((a) => (a.optionId === undefined) !== (a.text === undefined), {
+    message: "선택지와 직접 입력 가운데 하나로 답하세요",
+  });
+export type BoardAnswer = z.infer<typeof BoardAnswer>;
+export const BoardAnswerBody = z
+  .object({ answers: z.array(BoardAnswer).min(1).max(BOARD_LIMITS.questionsMax) })
+  .strict();
+export type BoardAnswerBody = z.infer<typeof BoardAnswerBody>;
 // POST /board-items/:id/comments
 export const BoardCommentBody = z
   .object({ text: z.string().trim().min(1).max(BOARD_LIMITS.commentMax) })
@@ -258,6 +361,8 @@ export type BoardLinkBody = z.infer<typeof BoardLinkBody>;
 export const BoardLeftover = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("working") }),
   z.object({ kind: z.literal("subsession"), title: z.string() }),
+  z.object({ kind: z.literal("question") }),
+  z.object({ kind: z.literal("waiting"), waitingOn: z.string() }),
 ]);
 export type BoardLeftover = z.infer<typeof BoardLeftover>;
 
