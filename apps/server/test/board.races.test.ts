@@ -5,8 +5,9 @@ import { boards, channelMembers, messages } from "../src/db/schema";
 import { updateAgent } from "../src/modules/agents/service";
 import { answerQuestions, resendAnswer } from "../src/modules/board/questions";
 import { closeItem, editItem, setManager, waitItem } from "../src/modules/board/service";
+import { setConversationClosed } from "../src/modules/conversations/service";
 import { getMessage } from "../src/modules/messages/service";
-import { bootBoard, codeOf } from "./helpers/board";
+import { bootBoard, closing, codeOf } from "./helpers/board";
 import { quiet } from "./helpers/db";
 
 const DAY = 24 * 60 * 60_000;
@@ -208,6 +209,55 @@ describe("보내지 못한 답", () => {
       attentionReason: "review",
       attentionText: "이어서 했습니다",
     });
+  });
+});
+
+describe("목록에서 닫기", () => {
+  const close = async (t: Stage, conversationId: string, over: object = {}) => {
+    await setConversationClosed(closing(t), {
+      conversationId,
+      byUserId: t.userId,
+      closed: true,
+      ifIdle: true,
+      ...over,
+    });
+    await quiet(t.db);
+  };
+
+  it("기다리는 동안 맡긴 서브세션을 닫아도, 때가 되면 기다리던 것을 다시 확인하게 한다", async () => {
+    const t = await stage();
+    const item = await t.add();
+    await t.start(item.id);
+    const sub = await t.subOf(item.id);
+    await t.say(await t.runOf(sub), "기다려야 합니다");
+    await t.wait(item.id);
+    await close(t, sub, { resultText: "여기까지" });
+    expect(await t.at(item.id)).toMatchObject({ status: "waiting", waitingOn: "결제사의 답" });
+    await t.later(DAY + 1000);
+    const now = await t.at(item.id);
+    expect(now).toMatchObject({ status: "needs_you", waitingOn: "결제사의 답" });
+    expect(now.attentionText).toBeUndefined();
+  });
+
+  it("깨어난 봇이 도는 현황판 세션은 묻고, 쉬는 때 닫으면 다음에 깨울 때 새로 만든다", async () => {
+    const t = await stage();
+    await setManager(t.deps, t.caller, t.board.id, t.fin.id);
+    const [a, b] = [await t.add("하나"), await t.add("둘")];
+    await t.wait(a.id);
+    await t.later(DAY + 1000);
+    const run = await t.lastRun();
+    expect(run.conversationId).toBe(t.board.conversationId);
+    await expect(close(t, run.conversationId)).rejects.toMatchObject({
+      body: { code: "CONFLICT", details: { working: true } },
+    });
+    await t.say(run, "확인했습니다");
+    await t.wait(b.id);
+    await close(t, run.conversationId);
+    await t.later(DAY + 1000);
+    const next = await t.lastRun();
+    expect(next.agentId).toBe(t.fin.id);
+    expect(next.conversationId).not.toBe(run.conversationId);
+    expect(await t.at(b.id)).toMatchObject({ status: "in_progress" });
   });
 });
 

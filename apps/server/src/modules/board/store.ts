@@ -210,6 +210,16 @@ export const isWokenBy = async (db: DbOrTx, itemId: string, messageId: string): 
       .limit(1),
   )) !== undefined;
 
+/** 맡긴 서브세션의 닫힘을 모두 본 것으로 — 그 결과로 다시 옮기지 않는다 */
+export async function markClosedSeen(db: DbOrTx, itemId: string): Promise<void> {
+  await db
+    .update(boardItemLinks)
+    .set({
+      seenClosedAt: sql`(SELECT c.closed_at FROM ${conversations} c WHERE c.org_id = ${boardItemLinks.workspaceId} AND c.id = ${boardItemLinks.conversationId})`,
+    })
+    .where(and(eq(boardItemLinks.itemId, itemId), isNotNull(boardItemLinks.conversationId)));
+}
+
 /** 항목을 옮긴 기록 — 댓글, 수정, 링크는 아니다 */
 const MOVES = [
   "started",

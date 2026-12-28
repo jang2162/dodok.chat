@@ -30,6 +30,7 @@ import {
   itemOfConversation,
   itemsInProgress,
   linksOf,
+  markClosedSeen,
   openQuestion,
 } from "./store";
 
@@ -153,6 +154,11 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
 
   /** 서브세션이 닫혔다 — 결과가 있으면 결과 확인으로. 그 안에서 만든 문서는 항목에 잇는다 */
   async function settleClosed(item: BoardItem, conversationId: string): Promise<void> {
+    // 기다리는 동안 닫았다 — 다음에 볼 것은 이 결과가 아니라 기다리던 것이다
+    if (item.status === "waiting") {
+      await markClosedSeen(db, item.id);
+      return boardChanged(deps, item);
+    }
     if (item.status !== "in_progress" && item.status !== "needs_you") return;
     if (item.assigneeType !== "agent") return;
     const row = await one(

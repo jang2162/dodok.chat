@@ -49,6 +49,7 @@ import {
   insertActivity,
   itemDetail,
   linksOf,
+  markClosedSeen,
   type NewActivity,
   openQuestion,
   readableBoard,
@@ -107,6 +108,7 @@ export async function apply(
         .update(boardWakes)
         .set({ status: "canceled" })
         .where(and(eq(boardWakes.itemId, item.id), eq(boardWakes.status, "scheduled")));
+      if (patch.status === "waiting") await markClosedSeen(tx, item.id);
       if (patch.attentionReason !== "question")
         await tx
           .update(boardQuestions)
