@@ -124,9 +124,9 @@ function* imageSpots(source: string, markdown: boolean): Generator<Spot> {
     const at = m.index;
     const run = m[0];
     if (run[0] === "`" || run[0] === "~") {
-      const line = source.lastIndexOf("\n", at - 1) + 1;
       if (run.length > ALT_MAX) continue;
-      if (run.length >= 3 && at - line <= 3 && source.slice(line, at).trim() === "") {
+      // 줄의 처음을 끝까지 되짚지 않는다 — 한 줄에 묶음이 많으면 시간이 제곱으로 는다
+      if (run.length >= 3 && /(?:^|\n)[^\S\n]{0,3}$/.test(source.slice(Math.max(0, at - 4), at))) {
         const close = new RegExp(`\\n {0,3}${run[0]}{${run.length},}[ \\t]*(?=\\r?\\n|$)`, "g");
         close.lastIndex = at;
         if (!close.exec(source)) return;

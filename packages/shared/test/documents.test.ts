@@ -76,13 +76,13 @@ describe("embedImages", () => {
   });
 
   // 걸린 시간이 아니라 느는 꼴을 본다 — 기계가 느리면 짧은 글도 함께 느려진다. 글이 8배면 곧게 느는 코드는 8배, 제곱이면 64배다.
-  // 줄을 바꾸지 않고 백틱 묶음을 늘어놓은 글은 지금 제곱으로 는다(imageSpots 가 묶음마다 줄의 처음을 되짚는다). 고치면 "`` ` " 도 넣는다
   it.each([
     ["닫히지 않은 태그", (n: number) => "<img ".repeat(n)],
     ["백틱 하나로 이어진 글", (n: number) => "`".repeat(2 * n)],
     ["닫히지 않은 그림", (n: number) => "![".repeat(n)],
     ["따옴표가 엇갈린 태그", (n: number) => "<a ".repeat(9) + '"<img src=a.png>'.repeat(n / 2)],
     ["길이가 다른 백틱 묶음", (n: number) => "`` ` \n".repeat(n / 2)],
+    ["한 줄에 이어진 백틱 묶음", (n: number) => "`` ` ".repeat(n / 2)],
     ["닫히지 않은 코드 블록", (n: number) => "~~~\n".repeat(n / 2 + 1)],
     ["속성이 많은 태그", (n: number) => `<img ${'a="b" '.repeat(n / 2)}`],
   ])(
