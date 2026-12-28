@@ -117,9 +117,7 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     const base = statusOf().gateways[0]!;
     stubSetupServer({ status: statusOf({ moreGateways: [{ ...base, id: other, name: "집" }] }) });
     const { router } = renderConnection();
-    await userEvent.click(
-      within(await openMenu(await detail())).getByRole("menuitem", { name: "삭제" }),
-    );
+    await userEvent.click(within(await openMenu(await detail())).getByRole("menuitem", { name: "삭제" }));
     await screen.findByRole("group", { name: "‘사무실’ Gateway 삭제" });
     await act(() =>
       router.navigate({ to: "/settings/connection/gateway/$gatewayId", params: { gatewayId: other } }),

@@ -253,9 +253,7 @@ export function DmHeader({
       {narrow && (
         <>
           <HeaderOverflow items={overflow} triggerRefs={[activityRef, moreRef]} />
-          {canClose && (
-            <CloseConversationDialog {...closing.dialog} />
-          )}
+          {canClose && <CloseConversationDialog {...closing.dialog} />}
         </>
       )}
       {!narrow && canNew && (

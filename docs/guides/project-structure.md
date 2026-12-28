@@ -1052,7 +1052,7 @@ src/
 │  ├─ conversations/       채널 세션. ConversationList.tsx(세션 목록 칸·좁은 화면 시트 — 「열림」·「닫힘」, 제목 검색은 서버 q, 「더 보기」, 줄마다 읽지 않음 점·멘션 배지)·
 │  │                       세션 고정과 그룹: sessionLayout.ts(순수 — pinSession·moveToGroup·toRest·dropSession, 화면 묶음 arrangeSessions — 열린 세션은 고정·그룹·나머지 가운데 어딘가에 꼭 있다)·sessionLayoutQueries.ts(GET·PUT
 │  │                       `/channels/:id/session-layout`, 저장 상태는 채널마다 따로, wire 는 receiveSessionLayout, 목록 칸이 채널을 떠나면 낡게 두는 useSessionLayoutLease)·SessionGroups.tsx(묶음 그리기와 끌기, 「＋ 그룹」)·
-│  │                       SessionRowMenu.tsx(줄의 「⋯」)·useFillRest.ts(「나머지」가 10개보다 적으면 다음 쪽을 저절로, 다섯 쪽까지) · ConversationTitle.tsx
+│  │                       SessionRowMenu.tsx(줄의 「세션 닫기」·「⋯」)·useSessionActions.tsx(줄의 닫기·이름 바꾸기 창)·useCloseSession.ts(바로 닫기·「되돌리기」)·useFillRest.ts(「나머지」가 10개보다 적으면 다음 쪽을 저절로, 다섯 쪽까지) · ConversationTitle.tsx
 │  │                       (머리의 세션 제목 — 권한이 있으면 「세션 이름 바꾸기」 대화상자, 「세션 닫기」 확인)·ClosedNotice.tsx(작성기 자리 「닫힌 세션입니다」·「다시 열기」, 「세션 관리자만」 정책의
 │  │                       새 세션 창 안내 CannotCreateNotice)·closed.ts(지금 세션이 닫혔는가 — 목록·카드·스레드 패널에 내린다)·permissions.ts(서버 auth/policies.ts 의 세션 쪽 판정을 흉내 — 숨기기는 편의)·agentSettings.ts(상태 줄의 쿼리·PATCH·wire 갈아 끼우기 — 키는 대화·스레드마다, 스레드 키는 값만 바꾸고 컨텍스트 % 는 둔다)·
 │  │                       invitedAgents.ts(세션에 초대한 에이전트 — 쿼리·초대·내보내기·wire `conversation.agents` 갈아 끼우기, 키는 대화마다라 다른 세션에는 없다. 머리 app/layout/ChannelHeader.tsx 의 「초대됨」·

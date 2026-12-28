@@ -133,7 +133,12 @@ export function ConversationList({
   const hide = useLatest((id: string) => hiding.hide(id, leaving(id)));
 
   return (
-    <nav ref={navRef} aria-label="세션 목록" data-testid="conversation-list" className="flex min-h-0 flex-1 flex-col">
+    <nav
+      ref={navRef}
+      aria-label="세션 목록"
+      data-testid="conversation-list"
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <div className={cn("flex items-center gap-2 px-3 pt-3", inSheet && "pr-12")}>
         <h2 className="flex-1 text-sm font-semibold">세션</h2>
         {canCreate && (
@@ -161,7 +166,9 @@ export function ConversationList({
               <Segment value="closed">닫힘</Segment>
             </SegmentedControl>
           </div>
-          {status === "open" && q === "" && <CreateGroupButton key={channelId} channelId={channelId} inSheet={inSheet} />}
+          {status === "open" && q === "" && (
+            <CreateGroupButton key={channelId} channelId={channelId} inSheet={inSheet} />
+          )}
           {hideable.length > 0 && (
             <span className="ml-auto">
               <HideAllButton

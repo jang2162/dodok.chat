@@ -249,9 +249,7 @@ export function ChannelHeader({
       {narrow && (
         <>
           <HeaderOverflow items={overflow} triggerRefs={[settingsRef, moreRef]} />
-          {canClose && (
-            <CloseConversationDialog {...closing.dialog} />
-          )}
+          {canClose && <CloseConversationDialog {...closing.dialog} />}
         </>
       )}
       {!narrow && canNew && (
