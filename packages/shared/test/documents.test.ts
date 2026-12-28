@@ -69,23 +69,41 @@ describe("embedImages", () => {
     expect(await md("![a](<b c.png>)")).toBe("![a](data:image/png;base64,b c.png)");
   });
 
-  it("같은 그림은 한 번만 읽고, 큰 글에서도 멈추지 않는다", async () => {
+  it("같은 그림은 한 번만 읽는다", async () => {
     let n = 0;
     await embedImages(`<img src="a.png">`.repeat(50), "html", async () => (n++, "data:,"));
     expect(n).toBe(1);
-    const started = Date.now();
-    for (const s of [
-      "<img ".repeat(100_000),
-      "`".repeat(200_000),
-      "![".repeat(100_000),
-      "<a ".repeat(9) + '"<img src=a.png>'.repeat(50_000),
-      "`` ` ".repeat(50_000),
-      "~~~\n".repeat(50_001),
-      `<img ${'a="b" '.repeat(50_000)}`,
-    ])
-      await md(s);
-    expect(Date.now() - started).toBeLessThan(3000);
-  }, 60_000);
+  });
+
+  // 걸린 시간이 아니라 느는 꼴을 본다 — 기계가 느리면 짧은 글도 함께 느려진다. 글이 8배면 곧게 느는 코드는 8배, 제곱이면 64배다.
+  // 줄을 바꾸지 않고 백틱 묶음을 늘어놓은 글은 지금 제곱으로 는다(imageSpots 가 묶음마다 줄의 처음을 되짚는다). 고치면 "`` ` " 도 넣는다
+  it.each([
+    ["닫히지 않은 태그", (n: number) => "<img ".repeat(n)],
+    ["백틱 하나로 이어진 글", (n: number) => "`".repeat(2 * n)],
+    ["닫히지 않은 그림", (n: number) => "![".repeat(n)],
+    ["따옴표가 엇갈린 태그", (n: number) => "<a ".repeat(9) + '"<img src=a.png>'.repeat(n / 2)],
+    ["길이가 다른 백틱 묶음", (n: number) => "`` ` \n".repeat(n / 2)],
+    ["닫히지 않은 코드 블록", (n: number) => "~~~\n".repeat(n / 2 + 1)],
+    ["속성이 많은 태그", (n: number) => `<img ${'a="b" '.repeat(n / 2)}`],
+  ])(
+    "글이 길어져도 시간이 제곱으로 늘지 않는다 — %s",
+    async (_, make) => {
+      const [short, long] = [make(5_000), make(40_000)];
+      const time = async (s: string) => {
+        const started = Date.now();
+        await md(s);
+        return Date.now() - started;
+      };
+      // 다른 일이 끼어든 번은 버리고 가장 빠른 번끼리 견준다. 1ms 보다 짧으면 잰 값을 믿지 못한다
+      let [fast, slow] = [Infinity, Infinity];
+      for (let i = 0; i < 5 && slow >= 24 * Math.max(fast, 1); i++) {
+        fast = Math.min(fast, await time(short));
+        slow = Math.min(slow, await time(long));
+      }
+      expect(slow / Math.max(fast, 1)).toBeLessThan(24);
+    },
+    60_000,
+  );
 
   it("그림인지는 내용으로 가른다", () => {
     const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));

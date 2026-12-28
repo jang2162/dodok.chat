@@ -543,11 +543,14 @@ describe("REST·wire 배선 (FakeAdapter)", () => {
 
 describe("종료·실패 정리", () => {
   it("close() 뒤에는 상태 만료 타이머가 닫힌 DB 를 건드리지 않는다", async () => {
-    const app = await bootTestApp({}, { statusExpiryIntervalMs: 5 });
+    // 틱 하나가 도는 시간보다 넉넉히 길게 — 짧으면 바쁜 기계에서 줄이 비지 않아 close() 가 상한에 걸리고, 남은 틱이 뒤의 시험으로 샌다
+    const every = 250;
+    const app = await bootTestApp({}, { statusExpiryIntervalMs: every });
     const errors = vi.spyOn(app.logger, "error");
     await app.close();
+    expect(isClosed(app.db)).toBe(true);
     const seen = watchQueries();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await new Promise((resolve) => setTimeout(resolve, every * 3));
     seen.restore();
     expect(seen.texts).toEqual([]);
     expect(errors).not.toHaveBeenCalledWith(expect.anything(), "status expiry failed");
