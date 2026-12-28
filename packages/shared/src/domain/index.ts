@@ -281,6 +281,8 @@ export const ConversationSubsession = z.object({
    * 허락한다(웹이 같은 판정으로 단추를 보인다). 없으면 그런 사람이 없다
    */
   requestedBy: z.array(Id).optional(),
+  /** 이 서브세션에 맡긴 현황판의 항목 */
+  boardItem: z.object({ id: Id, number: z.int().min(1).nullable(), title: z.string() }).optional(),
 });
 export type ConversationSubsession = z.infer<typeof ConversationSubsession>;
 export const Conversation = z.object({

@@ -43,6 +43,7 @@ describe("wire event maps", () => {
       | "conversation.created"
       | "conversation.updated"
       | "document.changed"
+      | "board.changed"
       | "conversation.agent_settings"
       | "conversation.agents"
       | "conversation.read"
