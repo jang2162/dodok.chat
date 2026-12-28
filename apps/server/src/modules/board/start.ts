@@ -8,7 +8,7 @@ import { getAgent, isAgentActive } from "../agents/service";
 import { listMembers } from "../channels/service";
 import { isConversationClosed } from "../conversations/store";
 import type { SubsessionService } from "../subsessions/service";
-import { canMove } from "./rules";
+import { canMove, isClosed } from "./rules";
 import {
   announceSession,
   apply,
@@ -21,9 +21,11 @@ import {
   SETTLED,
   writableItem,
 } from "./service";
-import { type BoardItem, itemDetail, readableItem } from "./store";
+import { type BoardItem, getItem, itemDetail, othersWrote, readableItem } from "./store";
 
-export type BoardStartDeps = BoardDeps & { subsessions: Pick<SubsessionService, "openByPerson"> };
+export type BoardStartDeps = BoardDeps & {
+  subsessions: Pick<SubsessionService, "openByPerson" | "assertCanOpen">;
+};
 
 /** 서브세션의 제목은 항목의 제목보다 짧다(ConversationTitle) */
 const SUBSESSION_TITLE_MAX = 80;
@@ -87,6 +89,7 @@ export async function briefFor(
     contentVersion: item.contentVersion,
     updatedBy: { type: item.contentUpdatedByType, id: item.contentUpdatedById },
     updatedAt: item.contentUpdatedAt.toISOString(),
+    othersWrote: await othersWrote(deps.db, item.id, caller.by.id),
     busy: (await candidates(deps, item.channelId)).flatMap((agent) => {
       const at = busyWith(busy, agent);
       // 다른 채널의 번호는 이 채널의 번호와 헷갈린다
@@ -112,7 +115,11 @@ export async function startItem(
       throw apiError("CONFLICT", "맡길 내용이 바뀌었습니다. 다시 읽고 맡기세요", {
         item: await itemDetail(db, item),
       });
-    if (!canMove("start", item.status)) throw apiError("CONFLICT", "닫힌 항목입니다. 다시 연 뒤 맡기세요");
+    if (!canMove("start", item.status))
+      throw apiError(
+        "CONFLICT",
+        isClosed(item.status) ? "닫힌 항목입니다. 다시 연 뒤 맡기세요" : "이미 진행 중인 항목입니다",
+      );
     if ((await leftoversOf(deps, item)).some((l) => l.kind === "working"))
       throw apiError("CONFLICT", "이미 에이전트가 실행 중인 항목입니다");
     const agent = (await candidates(deps, item.channelId)).find((a) => a.id === input.agentId);
@@ -128,6 +135,8 @@ export async function startItem(
         { busy: { number } },
       );
     }
+    // 현황판 세션을 새로 만들기 전에 — 거절된 요청이 세션을 남기지 않게
+    await deps.subsessions.assertCanOpen(item.channelId, caller.by.id);
     const parent = await boardSession(deps, item, caller.by.id);
     const opened = await deps.subsessions.openByPerson({
       userId: caller.by.id,
@@ -139,36 +148,41 @@ export async function startItem(
           title: Array.from(item.title).slice(0, SUBSESSION_TITLE_MAX).join("").trim(),
         },
       ],
+      // 실행이 나가기 전에 잇는다 — 보내는 글을 만들 때 이미 현황판의 글인 것을 알아야 한다(auth/channel-access.ts linkedConversationIds)
+      onCreated: async (conversationId) => {
+        await db.insert(boardItemLinks).values({
+          id: uuidv7(),
+          itemId: item.id,
+          kind: "conversation",
+          conversationId,
+          createdAt: nowOf(deps),
+        });
+        await apply(
+          deps,
+          item,
+          {
+            ...SETTLED,
+            status: "in_progress",
+            assigneeType: "agent",
+            assigneeId: agent.id,
+            sponsorUserId: caller.by.id,
+          },
+          { kind: "started", by: caller.by, agentId: agent.id },
+        );
+      },
     });
     const subsession = opened.subsessions[0];
     if (!subsession) throw apiError("INTERNAL", "서브세션을 열지 못했습니다");
-    await db.insert(boardItemLinks).values({
-      id: uuidv7(),
-      itemId: item.id,
-      kind: "conversation",
-      conversationId: subsession.conversationId,
-      createdAt: nowOf(deps),
-    });
-    let next = await apply(
-      deps,
-      item,
-      {
-        ...SETTLED,
-        status: "in_progress",
-        assigneeType: "agent",
-        assigneeId: agent.id,
-        sponsorUserId: caller.by.id,
-      },
-      { kind: "started", by: caller.by, agentId: agent.id },
-    );
+    // 여는 동안 판정이 먼저 옮겼을 수 있다
+    let next = (await getItem(db, item.id))!;
     // 서브세션은 열렸지만 실행이 서지 못했다 — 기다릴 것이 없다. 맡긴 사람이 보고 있으니 알림도 없다
     const blocked = opened.blocked.find((b) => b.conversationId === subsession.conversationId);
-    if (blocked) {
+    if (blocked && next.status === "in_progress") {
       const text = blocked.reason === "run_limit" ? NOT_STARTED.run_limit : NOT_STARTED.open_failed;
       next = await apply(
         deps,
         next,
-        { status: "needs_you", attentionReason: "stalled", attentionText: text },
+        { ...SETTLED, status: "needs_you", attentionReason: "stalled", attentionText: text },
         { kind: "stalled", text },
       );
     }

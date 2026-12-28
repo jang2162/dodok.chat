@@ -68,6 +68,7 @@ let me: object;
 let archivedAt: string | null;
 let answer: Map<string, (body: Record<string, unknown>) => Response>;
 let sent: { key: string; body: Record<string, unknown> }[];
+let othersWrote: boolean;
 let busy: { agentId: string; number: number | null }[];
 let restore: Array<() => void>;
 
@@ -98,6 +99,7 @@ beforeEach(() => {
   answer = new Map();
   sent = [];
   busy = [];
+  othersWrote = false;
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof globalThis.fetch>(async (input, init) => {
@@ -145,6 +147,7 @@ beforeEach(() => {
                 contentVersion: item.contentVersion,
                 updatedBy: item.contentUpdatedBy,
                 updatedAt: item.contentUpdatedAt,
+                othersWrote,
                 busy,
               }
             : item,
@@ -404,6 +407,23 @@ describe("맡기기", () => {
   });
 });
 
+it("내가 마지막으로 고쳤어도 남의 글이 남아 있을 수 있으면 알린다", async () => {
+  items = [itemOf(1)];
+  othersWrote = true;
+  renderRoute(`${PAGE}/${items[0]!.id}`);
+  await click("에이전트에게 맡기기");
+  expect(await screen.findByText(/다른 사람이 쓴 내용이 남아 있을 수 있습니다/)).toBeInTheDocument();
+});
+
+it("크게 보기로 옮겨도 쓰던 댓글이 남는다", async () => {
+  items = [itemOf(1)];
+  renderRoute(`${PAGE}/${items[0]!.id}`);
+  await userEvent.type(await screen.findByRole("textbox", { name: "댓글" }), "쓰던 글");
+  await click("크게 보기", "link", await panel());
+  const main = await screen.findByTestId("board-main");
+  expect(await within(main).findByRole("textbox", { name: "댓글" })).toHaveValue("쓰던 글");
+});
+
 describe("닫기", () => {
   const open = async () => {
     await click("더 보기", "button", (await screen.findByRole("article")) as HTMLElement);
@@ -463,12 +483,16 @@ describe("닫기", () => {
     answer.set(`POST /board-items/${id}/close`, () =>
       failure("CONFLICT", { leftovers: [{ kind: "subsession", title: "숨은 일" }] }),
     );
-    renderRoute(`${PAGE}/${id}`);
+    const { queryClient } = renderRoute(`${PAGE}/${id}`);
     const dialog = await open();
     await userEvent.type(within(dialog).getByRole("textbox", { name: /결과/ }), "끝");
     await click("완료로 닫기", "button", dialog);
     expect(await within(dialog).findByText("열린 서브세션 ‘숨은 일’")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "완료로 닫기" })).toBeNull();
+    // 남은 일이 끝나 항목이 바뀌면 다시 닫을 수 있다
+    items = [itemOf(1, { version: 2 })];
+    boardChanged(queryClient, { channelId: CH, itemId: id });
+    expect(await within(dialog).findByRole("button", { name: "완료로 닫기" })).toBeInTheDocument();
   });
 });
 

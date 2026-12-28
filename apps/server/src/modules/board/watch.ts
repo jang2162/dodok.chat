@@ -19,7 +19,14 @@ import { descendantsOf } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
 import { canMove } from "./rules";
 import { apply, type BoardDeps, boardChanged, nowOf, SETTLED } from "./service";
-import { type BoardItem, getItem, itemOfConversation, itemsInProgress, linksOf } from "./store";
+import {
+  type BoardItem,
+  currentConversation,
+  getItem,
+  itemOfConversation,
+  itemsInProgress,
+  linksOf,
+} from "./store";
 
 /** 도는 일이 없어지고 이만큼 지나도 이어지지 않으면 멈춘 것으로 본다 — 실행과 다음 실행 사이의 틈을 넘긴다 */
 export const BOARD_STALL_MS = 2 * 60_000;
@@ -160,11 +167,8 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
         .from(conversations)
         .where(eq(conversations.id, conversationId)),
     );
-    const linked = (await linksOf(db, item.id)).flatMap((l) =>
-      l.conversationId === null ? [] : [l.conversationId],
-    );
     // 다시 맡긴 뒤에 앞의 서브세션을 닫았다 — 지금 맡긴 일의 결과가 아니다
-    if (linked.at(-1) !== conversationId) return boardChanged(deps, item);
+    if (currentConversation(await linksOf(db, item.id)) !== conversationId) return boardChanged(deps, item);
     const own = await db
       .select({ id: documents.id })
       .from(documents)
@@ -189,14 +193,10 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
       return item.attentionText === STALLED_PARENT
         ? undefined
         : needsYou(item, conversationId, "stalled", STALLED_PARENT, skip);
-    if (item.attentionReason === "review") return;
-    await needsYou(
-      item,
-      conversationId,
-      "review",
-      row?.result == null || row.result === NO_RESULT_TEXT ? null : row.result,
-      skip,
-    );
+    const result = row?.result == null || row.result === NO_RESULT_TEXT ? null : row.result;
+    // 닫힌 대화가 다시 알려진 것이면 그대로다. 다시 열었다 닫아 결과가 바뀌었으면 새 결과로
+    if (item.attentionReason === "review" && item.attentionText === result) return;
+    await needsYou(item, conversationId, "review", result, skip);
   }
 
   /** 마지막 실행의 글이 부른 사람 — 그 사람에게는 멘션 알림이 이미 갔다 */
@@ -209,18 +209,15 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
     const item = await getItem(db, itemId);
     if (!item || item.assigneeType !== "agent") return;
     if (item.status !== "in_progress" && item.status !== "needs_you") return;
-    const linked = (await linksOf(db, item.id)).flatMap((l) =>
-      l.conversationId === null ? [] : [l.conversationId],
-    );
-    if ((await workingConversations(db, linked)).size > 0) {
+    const current = currentConversation(await linksOf(db, item.id));
+    if (current === undefined) return;
+    if ((await workingConversations(db, [current])).size > 0) {
       if (item.status === "needs_you")
         await apply(deps, item, { ...SETTLED, status: "in_progress" }, { kind: "resumed" });
       else if (item.evidenceLostAt !== null) await markLost(item, null);
       return;
     }
     if (item.status !== "in_progress") return;
-    const current = linked.at(-1);
-    if (current === undefined) return;
     const c = await one(
       db
         .select({ closedAt: conversations.closedAt, notifiedAt: conversations.attentionNotifiedAt })
@@ -279,11 +276,14 @@ export function createBoardWatch(deps: BoardDeps & { logger: Pick<Logger, "error
     async tick() {
       await db.section(async () => {
         const items = await itemsInProgress(db);
-        const working = await workingConversations(db, [...items.values()].flat());
+        const working = await workingConversations(
+          db,
+          [...items.values()].filter((c) => c !== undefined),
+        );
         const marked = new Set(await countingItems());
-        for (const [id, linked] of items) {
+        for (const [id, current] of items) {
           // 일하는 항목은 여기서 끝난다 — 항목이 많아도 질의가 늘지 않는다
-          if (linked.some((c) => working.has(c)) && !marked.has(id)) continue;
+          if (current !== undefined && working.has(current) && !marked.has(id)) continue;
           await guarded("board item check failed", () => judge(id));
         }
       });

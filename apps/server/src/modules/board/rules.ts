@@ -5,7 +5,7 @@ import type { BoardItemStatus, BoardLeftover } from "@dodok/shared";
  * start — 에이전트에게 맡기기, take — 사람이 직접 하기, attention — 서버가 확인 필요로, resume — 다시 실행돼 서버가 진행 중으로
  */
 const MOVES = {
-  start: { from: ["planned", "needs_you", "in_progress"], to: ["in_progress"] },
+  start: { from: ["planned", "needs_you"], to: ["in_progress"] },
   take: { from: ["planned", "needs_you"], to: ["in_progress"] },
   attention: { from: ["in_progress", "needs_you"], to: ["needs_you"] },
   resume: { from: ["needs_you"], to: ["in_progress"] },

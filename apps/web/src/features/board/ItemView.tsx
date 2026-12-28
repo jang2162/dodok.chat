@@ -17,6 +17,7 @@ import {
   PlusIcon,
   XIcon,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { useConversationPermissions } from "@/features/conversations/permissions";
 import { SubsessionStateDot } from "@/features/conversations/SubsessionHeader";
@@ -303,7 +304,14 @@ function History({ item }: { item: BoardItemDetail }) {
 }
 
 function CommentForm({ itemId }: { itemId: string }) {
-  const [text, setText] = useState("");
+  const qc = useQueryClient();
+  const key = ["board", "draft", itemId] as const;
+  // 크게 보기로 옮기면 이 자리가 새로 만들어진다 — 쓰는 동안 적어 두었다가 이어 쓴다(새 자리가 앞 자리의 정리보다 먼저 읽는다)
+  const [text, setLocal] = useState(() => qc.getQueryData<string>(key) ?? "");
+  const setText = (value: string) => {
+    setLocal(value);
+    qc.setQueryData(key, value);
+  };
   const add = useAddComment(itemId);
   return (
     <form

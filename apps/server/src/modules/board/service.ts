@@ -15,7 +15,7 @@ import { changed, type Db, one, sole } from "../../db/client";
 import { boardItemLinks, boardItems, boards, documents, messages } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
-import { oneLine } from "../../util/one-line";
+import { oneLine, visibleText } from "../../util/one-line";
 import { assertChannelWritable } from "../channels/service";
 import { createConversation, getConversation } from "../conversations/store";
 import { hydrateSubsession } from "../subsessions/store";
@@ -180,8 +180,8 @@ export async function addItem(
             boardId: board.id,
             number,
             title,
-            description: input.description,
-            doneMeans: input.doneMeans,
+            description: visibleText(input.description).trim(),
+            doneMeans: visibleText(input.doneMeans).trim(),
             status: "planned",
             contentUpdatedByType: caller.by.type,
             contentUpdatedById: caller.by.id,
@@ -245,8 +245,9 @@ export async function editItem(
     let item = await writableItem(deps, caller, itemId);
     if (input.contentVersion !== item.contentVersion) throw await conflict(deps, item);
     const title = input.title === undefined ? item.title : titleOf(input.title);
-    const description = input.description ?? item.description;
-    const doneMeans = input.doneMeans ?? item.doneMeans;
+    const description =
+      input.description === undefined ? item.description : visibleText(input.description).trim();
+    const doneMeans = input.doneMeans === undefined ? item.doneMeans : visibleText(input.doneMeans).trim();
     const edited = title !== item.title || description !== item.description || doneMeans !== item.doneMeans;
     if (edited) {
       if (isClosed(item.status)) throw apiError("CONFLICT", "닫힌 항목입니다. 다시 연 뒤 수정하세요");

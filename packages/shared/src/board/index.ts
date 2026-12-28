@@ -217,6 +217,8 @@ export const BoardItemBrief = z.object({
   contentVersion: Version,
   updatedBy: BoardActor,
   updatedAt: IsoDateTime,
+  /** 보는 사람이 아닌 사람이 쓰거나 고친 적이 있다 — 마지막에 내가 고쳤어도 남의 글이 남아 있을 수 있다 */
+  othersWrote: z.boolean(),
   /** 다른 항목을 하고 있어 지금 맡길 수 없는 에이전트와 그 항목의 번호 */
   busy: z.array(z.object({ agentId: Id, number: z.int().min(1).nullable() })),
 });

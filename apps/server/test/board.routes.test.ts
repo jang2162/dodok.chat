@@ -175,6 +175,8 @@ describe("현황판 주소", () => {
     expect(view.groups[0]!.items).toHaveLength(5);
     const bad = await call("GET", `/boards/${board.id}/items?cursor=xx`, mia.headers);
     expect(bad.statusCode).toBe(400);
+    const far = Buffer.from(JSON.stringify({ mine: 0, at: 9e15, id: NOWHERE })).toString("base64url");
+    expect((await call("GET", `/boards/${board.id}/items?cursor=${far}`, mia.headers)).statusCode).toBe(400);
   });
 
   it("맡기면 서브세션이 열리고, 그 대화의 응답이 항목을 싣는다", async () => {

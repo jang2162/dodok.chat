@@ -294,9 +294,12 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
             {name(brief.updatedBy)} 님이 방금 내용을 수정했습니다. 다시 읽고 확인하세요.
           </Alert>
         ) : (
-          others && (
+          (others || brief?.othersWrote) && (
             <Alert color="warn">
-              다른 사람이 마지막으로 수정한 내용입니다. 에이전트는 이 내용을 내 권한으로 실행합니다.
+              {others
+                ? "다른 사람이 마지막으로 수정한 내용입니다."
+                : "다른 사람이 쓴 내용이 남아 있을 수 있습니다."}{" "}
+              에이전트는 이 내용을 내 권한으로 실행합니다.
             </Alert>
           )
         )}
@@ -345,7 +348,9 @@ const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
 /** 닫기 — 완료 조건과 결과를 나란히 보고 닫는다. 남은 일이 있으면 막고, 사람만 이유를 적어 강제로 닫는다 */
 export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
   const close = useCloseItem(item.id);
-  const refused = leftoversOf(close.error);
+  // 서버가 알려 준 남은 일 — 항목이 바뀌면 낡은 것이라 다시 화면의 것으로 본다
+  const [refusal, setRefusal] = useState<{ of: BoardItemDetail; left: BoardLeftover[] }>();
+  const refused = refusal?.of === item ? refusal.left : [];
   const known = leftoversIn(item);
   const left = refused.length > 0 ? refused : known;
   const blocked = left.length > 0;
@@ -360,7 +365,10 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
     if (text.trim() === "") return setError(asResult ? "결과를 입력하세요" : "이유를 입력하세요");
     close.mutate(
       { version: item.version, status: how, text: text.trim(), force: blocked && force },
-      { onSuccess: () => onOpenChange(false) },
+      {
+        onSuccess: () => onOpenChange(false),
+        onError: (e) => setRefusal({ of: item, left: leftoversOf(e) }),
+      },
     );
   }
   return (
@@ -422,7 +430,7 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
             </Field>
           </>
         )}
-        {close.error && refused.length === 0 && (
+        {close.error && leftoversOf(close.error).length === 0 && (
           <Alert color="danger">{failText(close.error, "닫지 못했습니다")}</Alert>
         )}
         <DialogActions>

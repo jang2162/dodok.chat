@@ -39,6 +39,7 @@ import { addMember, createChannel } from "../src/modules/channels/service";
 import { setConversationClosed } from "../src/modules/conversations/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { patchOpsSettings } from "../src/modules/ops/settings";
+import { createTriggerLookups } from "../src/modules/push/service";
 import { getRun } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createServices, type Services } from "../src/wiring";
@@ -46,6 +47,7 @@ import { newTestDb, quiet } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { addTestUser, createDmChannelForTest, seedConversation, seedWorkspace } from "./helpers/seed";
 
+const ORIGIN = "https://dodok.example";
 const stops: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
@@ -81,6 +83,7 @@ async function boot() {
   };
   const dev = await member("dev");
   const fin = await member("fin");
+  const adapter = new FakeAdapter();
   let now = Date.now();
   const services: Services = await make();
   async function make() {
@@ -88,7 +91,8 @@ async function boot() {
       db,
       bus: new ServerBus(),
       logger: logger as unknown as Logger,
-      registry: createAdapterRegistry([new FakeAdapter()]),
+      registry: createAdapterRegistry([adapter]),
+      appOrigin: ORIGIN,
       workspaceId,
       boardNow: () => new Date(now),
     });
@@ -102,6 +106,13 @@ async function boot() {
   const deps = services.board.deps;
   const alerts: { itemId: string; userId: string }[] = [];
   deps.bus.on("board.attention", ({ itemId, userId: to }) => alerts.push({ itemId, userId: to }));
+  /** 푸시가 서브세션의 알림에서 뺄 사람 */
+  const sponsorOf = createTriggerLookups(db, workspaceId).boardSponsor;
+  /** 서브세션의 알림이 나간 그때 뺄 사람 — 뒤에 물으면 늦게 이어진 것이 가려진다 */
+  const subAlerts: (string | undefined)[] = [];
+  deps.bus.on("subsession.attention", async ({ conversation }) => {
+    subAlerts.push(await sponsorOf(conversation.id));
+  });
   const caller: BoardCaller = { reader: userId, by: { type: "user", id: userId } };
   const board = await createBoard(deps, channel.id, userId);
   const add = async (title = "결제 오류 고치기", over: { doneMeans?: string; description?: string } = {}) =>
@@ -159,6 +170,9 @@ async function boot() {
   };
   return {
     db,
+    sponsorOf,
+    subAlerts,
+    adapter,
     workspaceId,
     userId,
     channel,
@@ -289,14 +303,13 @@ describe("맡기기", () => {
 
   it("항목의 글에 남이 적은 DM 링크로 맡긴 사람의 DM 이 열리지 않는다", async () => {
     const t = await boot();
-    const origin = "https://dodok.example";
     const dm = await createDmChannelForTest(t.db, {
       workspaceId: t.workspaceId,
       ownerId: t.userId,
       agentId: t.fin.id,
     });
     const secret = await seedConversation(t.db, dm.id, { createdBy: t.userId, title: "비밀" });
-    const link = `${origin}/c/${dm.id}/s/${secret}`;
+    const link = `${ORIGIN}/c/${dm.id}/s/${secret}`;
     const mia = await addTestUser(t.db, "mia");
     const item = await addItem(t.deps, { reader: mia, by: { type: "user", id: mia } }, t.board.id, {
       title: "정리",
@@ -306,7 +319,7 @@ describe("맡기기", () => {
     await t.start(item.id);
     const sub = await t.subOf(item.id);
     const run = await t.runOf(sub);
-    expect(await linkedConversationIds(t.db, run.id, origin)).toEqual([]);
+    expect(await linkedConversationIds(t.db, run.id, ORIGIN)).toEqual([]);
     // 맡긴 사람이 서브세션에 직접 붙인 링크는 전과 같이 그 실행에서 읽힌다
     await t.say(run, "무엇을 볼까요?");
     const answer = await createUserMessage(t.db, t.deps.bus, {
@@ -317,7 +330,89 @@ describe("맡기기", () => {
     });
     await t.services.router.routeMessage(answer);
     await quiet(t.db);
-    expect(await linkedConversationIds(t.db, (await t.runOf(sub)).id, origin)).toEqual([secret]);
+    expect(await linkedConversationIds(t.db, (await t.runOf(sub)).id, ORIGIN)).toEqual([secret]);
+  });
+
+  it("항목의 글에 남이 적은 DM 메시지 링크의 본문이 에이전트에게 가지 않는다", async () => {
+    const t = await boot();
+    const dm = await createDmChannelForTest(t.db, {
+      workspaceId: t.workspaceId,
+      ownerId: t.userId,
+      agentId: t.fin.id,
+    });
+    const secret = await seedConversation(t.db, dm.id, { createdBy: t.userId, title: "비밀" });
+    const said = await createUserMessage(t.db, t.deps.bus, {
+      conversationId: secret,
+      authorId: t.userId,
+      bodyMd: "SECRET-1234",
+      clientMsgId: "secret",
+    });
+    const mia = await addTestUser(t.db, "mia");
+    const item = await addItem(t.deps, { reader: mia, by: { type: "user", id: mia } }, t.board.id, {
+      title: "정리",
+      description: `${ORIGIN}/c/${dm.id}/s/${secret}?m=${said.id}`,
+      doneMeans: "",
+    });
+    await t.start(item.id);
+    expect(t.adapter.calls.send).toHaveLength(1);
+    expect(JSON.stringify(t.adapter.calls.send)).not.toContain("SECRET-1234");
+  });
+
+  it("세션을 만들 수 없는 멤버는 맡기지 못하고, 아무것도 남지 않는다", async () => {
+    const t = await boot();
+    const item = await t.add();
+    await t.db
+      .update(channels)
+      .set({ sessionPolicy: { create: "managers" } })
+      .where(eq(channels.id, t.channel.id));
+    await setConversationClosed(closing(t), {
+      conversationId: t.board.conversationId,
+      byUserId: t.userId,
+      closed: true,
+    });
+    const mia = await addTestUser(t.db, "mia");
+    await t.db
+      .insert(memberships)
+      .values({ id: uuid(), workspaceId: t.workspaceId, userId: mia, role: "member" });
+    const count = async () => (await t.db.select().from(conversations)).length;
+    const before = await count();
+    const caller: BoardCaller = { reader: mia, by: { type: "user", id: mia } };
+    expect(await codeOf(startItem(t.deps, caller, item.id, { agentId: t.dev.id, contentVersion: 1 }))).toBe(
+      "FORBIDDEN",
+    );
+    expect(await count()).toBe(before);
+    const row = await sole(t.db.select().from(boards).where(eq(boards.id, t.board.id)));
+    expect(row.conversationId).toBe(t.board.conversationId);
+  });
+
+  it("다른 사람이 직접 하기로 한 항목은 맡기지 못한다", async () => {
+    const t = await boot();
+    const item = await t.add();
+    await editItem(t.deps, t.caller, item.id, { contentVersion: 1, status: "in_progress" });
+    expect(await codeOf(t.start(item.id))).toBe("CONFLICT");
+    expect((await t.at(item.id)).assignee).toEqual({ type: "user", id: t.userId });
+  });
+
+  it("눈에 보이지 않는 글자는 맡기는 글에 남지 않는다", async () => {
+    const t = await boot();
+    const hidden = "\u{e0068}\u{e0069}\u200b\u202e";
+    const item = await t.add("제목", { description: `가${hidden}나\n다`, doneMeans: `라${hidden}` });
+    expect(await t.at(item.id)).toMatchObject({ description: "가나\n다", doneMeans: "라" });
+    await editItem(t.deps, t.caller, item.id, { contentVersion: 1, description: `마${hidden}👩‍💻` });
+    expect((await t.at(item.id)).description).toBe("마👩‍💻");
+  });
+
+  it("내가 마지막으로 고쳤어도 남이 쓴 글이 있었으면 알린다", async () => {
+    const t = await boot();
+    const mia = await addTestUser(t.db, "mia");
+    const item = await t.add();
+    expect((await briefFor(t.deps, t.caller, item.id)).othersWrote).toBe(false);
+    await editItem(t.deps, { reader: mia, by: { type: "user", id: mia } }, item.id, {
+      contentVersion: 1,
+      description: "남의 글",
+    });
+    await editItem(t.deps, t.caller, item.id, { contentVersion: 2, title: "제목만" });
+    expect((await briefFor(t.deps, t.caller, item.id)).othersWrote).toBe(true);
   });
 
   it("본 뒤에 다른 사람이 글을 바꿨으면 맡기지 않는다", async () => {
@@ -392,6 +487,9 @@ describe("맡기기", () => {
     const item = await t.start((await t.add("나")).id, t.fin);
     expect(item).toMatchObject({ status: "needs_you", attentionReason: "stalled" });
     expect(t.alerts).toEqual([]);
+    // 서브세션의 알림도 맡긴 사람에게 가지 않는다
+    expect(await t.sponsorOf(await t.subOf(item.id))).toBe(t.userId);
+    expect(t.subAlerts).toEqual([t.userId]);
   });
 
   it("현황판 세션이 닫혔으면 새 세션에서 맡긴다", async () => {
@@ -529,6 +627,77 @@ describe("판정", () => {
     await t.finish(run, "뒤늦은 결과");
     expect(await t.at(id)).toMatchObject({ status: "done", forced: true });
     expect(t.alerts).toEqual([]);
+  });
+
+  it("다시 맡긴 뒤 앞의 서브세션이 움직여도 지금 맡긴 일의 상태를 바꾸지 않는다", async () => {
+    const t = await boot();
+    const { id } = await t.start((await t.add()).id);
+    const first = await t.subOf(id);
+    await t.say(await t.runOf(first), "어느 쪽으로 할까요?");
+    await t.start(id, t.fin);
+    const human = async (n: string) => {
+      const m = await createUserMessage(t.db, t.deps.bus, {
+        conversationId: first,
+        authorId: t.userId,
+        bodyMd: "@dev 이어서",
+        clientMsgId: n,
+      });
+      await t.services.router.routeMessage(m);
+      await quiet(t.db);
+    };
+    // 앞의 것이 다시 물으면 항목의 알림이 없으므로 서브세션의 알림이 간다
+    await human("a");
+    await t.say(await t.runOf(first), "하나 더요");
+    expect((await t.at(id)).status).toBe("in_progress");
+    expect(await t.sponsorOf(first)).toBeUndefined();
+    expect(await t.sponsorOf(await t.subOf(id))).toBe(t.userId);
+    // 결과가 온 뒤 앞의 것이 돌아도, 이름을 바꿔도 결과 확인 그대로이고 알림이 겹치지 않는다
+    await t.finish(await t.runOf(await t.subOf(id)), "둘째 에이전트의 결과");
+    const alerts = t.alerts.length;
+    await human("b");
+    await editItem(t.deps, t.caller, id, { contentVersion: 1, title: "새 이름" });
+    await t.say(await t.runOf(first), "또 물어요");
+    await t.later(BOARD_STALL_MS * 2);
+    expect(await t.at(id)).toMatchObject({
+      status: "needs_you",
+      attentionReason: "review",
+      attentionText: "둘째 에이전트의 결과",
+    });
+    expect(t.alerts).toHaveLength(alerts);
+  });
+
+  it("다시 열었다 닫은 서브세션의 새 결과를 따른다", async () => {
+    const t = await boot();
+    const { id } = await t.start((await t.add()).id);
+    const sub = await t.subOf(id);
+    await t.finish(await t.runOf(sub), "첫 결과");
+    await setConversationClosed(closing(t), { conversationId: sub, byUserId: t.userId, closed: false });
+    await t.services.subsessions.closeByPerson({
+      userId: t.userId,
+      conversationId: sub,
+      result: "둘째 결과",
+    });
+    await quiet(t.db);
+    expect(await t.at(id)).toMatchObject({ attentionReason: "review", attentionText: "둘째 결과" });
+    expect(t.alerts).toHaveLength(1);
+  });
+
+  it("맡은 에이전트가 다시 맡긴 일의 승인도 승인 대기로 보인다", async () => {
+    const t = await boot();
+    const { id } = await t.start((await t.add()).id);
+    const run = await t.runOf(await t.subOf(id));
+    await t.services.orchestrator.signal(run.id, { kind: "gateway_started" });
+    const opened = await t.services.subsessions.openByAgent({
+      run,
+      targets: [{ handle: "fin", brief: "봐 줘" }],
+    });
+    await quiet(t.db);
+    expect((await t.at(id)).approvalPending).toBe(false);
+    await t.db
+      .update(runsTable)
+      .set({ status: "awaiting_approval" })
+      .where(eq(runsTable.conversationId, opened.subsessions[0]!.conversationId));
+    expect((await t.at(id)).approvalPending).toBe(true);
   });
 
   it("직접 하는 항목은 실행이 없어도 멈춤이 되지 않는다", async () => {

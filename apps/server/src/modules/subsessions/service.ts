@@ -81,7 +81,11 @@ export type SubsessionService = {
     parentConversationId: string;
     originMessageId?: string;
     targets: SubsessionTarget[];
+    /** 서브세션이 생긴 뒤, 첫 글과 실행이 서기 전 — 실행은 그 자리에서 곧바로 나가므로 그 실행이 알아야 할 것은 여기서 적는다 */
+    onCreated?: (conversationId: string) => Promise<void>;
   }): Promise<OpenSubsessionsResult>;
+  /** 이 사람이 그 채널에 서브세션을 열 수 있는가 — 아니면 던진다. 열기 전에 다른 것을 만드는 쪽이 먼저 묻는다 */
+  assertCanOpen(channelId: string, userId: string): Promise<void>;
   /**
    * close_subsession — 결과를 저장하고 닫기를 예약한다. 부른 런이 끝나면 닫힌다(onRunState) — 그때 열린 자손도 결과 「(본 세션이 닫힘)」로
    * 함께 닫는다. openDescendants 는 예약 때 열려 있던 자손 수(에이전트에게 알리는 값)
@@ -190,6 +194,7 @@ export function createSubsessionService(deps: {
     opener: Opener;
     threadRootId?: string;
     targets: SubsessionTarget[];
+    onCreated?: (conversationId: string) => Promise<void>;
   }): Promise<OpenSubsessionsResult> {
     const { parent, opener } = input;
     const channel = await getChannel(db, parent.channelId);
@@ -312,6 +317,7 @@ export function createSubsessionService(deps: {
       opened.push({ agentId: agent.id, handle: agent.handle, conversationId: id, title });
       let brief: Message;
       try {
+        await input.onCreated?.(id);
         await bus.emit("conversation.created", { conversation: await hydrateSubsession(db, child) });
         // 브리프 — 서브세션의 첫 글. 라우터를 거치지 않는다(보통 멘션 위임을 만들지 않게 — 스펙 「서브세션 안」) — 그 글로 대상의 런을 직접 세운다
         const briefBody = `@${agent.handle} ${target.brief}`;
@@ -531,7 +537,11 @@ export function createSubsessionService(deps: {
       });
     },
 
-    async openByPerson({ userId, parentConversationId, originMessageId, targets }) {
+    async assertCanOpen(channelId, userId) {
+      await authorizeOpen(channelId, userId);
+    },
+
+    async openByPerson({ userId, parentConversationId, originMessageId, targets, onCreated }) {
       return db.section(async () => {
         const parent = await assertConversationWritable(db, parentConversationId);
         if ((parent.subsession?.depth ?? 0) + 1 > SUBSESSION_MAX_DEPTH)
@@ -553,6 +563,7 @@ export function createSubsessionService(deps: {
           opener: { kind: "user", userId },
           ...(threadRootId === undefined ? {} : { threadRootId }),
           targets,
+          ...(onCreated === undefined ? {} : { onCreated }),
         });
       });
     },

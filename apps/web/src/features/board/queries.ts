@@ -108,7 +108,16 @@ function put(qc: QueryClient, item: BoardItemDetail): void {
 
 function useChange<V>(send: (v: V) => Promise<BoardItemDetail>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: send, meta: { silent: true }, onSuccess: (item) => put(qc, item) });
+  return useMutation({
+    mutationFn: send,
+    meta: { silent: true },
+    onSuccess: (item) => put(qc, item),
+    // 다른 곳에서 먼저 바뀌었으면 지금의 것을 바로 보인다 — 다시 누르면 된다
+    onError: (e) => {
+      const now = conflictItem(e);
+      if (now) put(qc, now);
+    },
+  });
 }
 
 export function useCreateBoard(channelId: string) {

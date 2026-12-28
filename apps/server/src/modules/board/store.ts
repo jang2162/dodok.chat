@@ -14,7 +14,7 @@ import {
   type BoardLink,
   type BoardView,
 } from "@dodok/shared";
-import { and, asc, count, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { type DbOrTx, one, sole } from "../../db/client";
@@ -104,26 +104,48 @@ export const linksOf = (db: DbOrTx, itemId: string): Promise<LinkRow[]> =>
 const actor = (type: "user" | "agent" | null, id: string | null): BoardActor | undefined =>
   type === null || id === null ? undefined : { type, id };
 
+/** 승인을 기다리는 항목 — 맡은 에이전트가 다시 연 서브세션의 것까지. 기다리는 실행은 적으므로 그쪽에서 위로 올라간다 */
+async function awaitingApproval(
+  db: DbOrTx,
+  itemIds: readonly string[],
+  channelId: string | undefined,
+): Promise<Set<string>> {
+  if (itemIds.length === 0 || channelId === undefined) return new Set();
+  let level = (
+    await db
+      .selectDistinct({ id: runs.conversationId })
+      .from(runs)
+      .where(and(eq(runs.channelId, channelId), eq(runs.status, "awaiting_approval")))
+  ).map((r) => r.id);
+  const all = new Set(level);
+  while (level.length > 0) {
+    level = (
+      await db
+        .select({ parent: conversations.parentConversationId })
+        .from(conversations)
+        .where(inArray(conversations.id, level))
+    ).flatMap((r) => (r.parent === null || all.has(r.parent) ? [] : [r.parent]));
+    for (const id of level) all.add(id);
+  }
+  if (all.size === 0) return new Set();
+  return new Set(
+    (
+      await db
+        .selectDistinct({ itemId: boardItemLinks.itemId })
+        .from(boardItemLinks)
+        .where(
+          and(inArray(boardItemLinks.itemId, [...itemIds]), inArray(boardItemLinks.conversationId, [...all])),
+        )
+    ).map((r) => r.itemId),
+  );
+}
+
 async function toSummaries(db: DbOrTx, rows: BoardItem[]): Promise<BoardItemSummary[]> {
   const agentItems = rows.filter((r) => r.status === "in_progress" && r.assigneeType === "agent");
-  const pending = new Set(
-    agentItems.length === 0
-      ? []
-      : (
-          await db
-            .selectDistinct({ itemId: boardItemLinks.itemId })
-            .from(boardItemLinks)
-            .innerJoin(runs, eq(runs.conversationId, boardItemLinks.conversationId))
-            .where(
-              and(
-                inArray(
-                  boardItemLinks.itemId,
-                  agentItems.map((r) => r.id),
-                ),
-                eq(runs.status, "awaiting_approval"),
-              ),
-            )
-        ).map((r) => r.itemId),
+  const pending = await awaitingApproval(
+    db,
+    agentItems.map((r) => r.id),
+    rows[0]?.channelId,
   );
   return rows.map((r) => {
     const assignee = actor(r.assigneeType, r.assigneeId);
@@ -148,7 +170,7 @@ async function toSummaries(db: DbOrTx, rows: BoardItem[]): Promise<BoardItemSumm
 const mine = (userId: string): SQL<number> =>
   sql<number>`CASE WHEN ${boardItems.status} = 'needs_you' AND ${boardItems.sponsorUserId} = ${asUuid(userId)}::uuid THEN 1 ELSE 0 END`;
 
-const Cursor = z.object({ mine: z.int(), at: z.int(), id: z.uuid() });
+const Cursor = z.object({ mine: z.int(), at: z.int().min(0).max(8.64e15), id: z.uuid() });
 function readCursor(raw: string): z.infer<typeof Cursor> {
   try {
     return Cursor.parse(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")));
@@ -332,6 +354,28 @@ export async function itemDetail(db: DbOrTx, item: BoardItem): Promise<BoardItem
   };
 }
 
+/** 이 사람이 아닌 사람이 항목의 글을 쓰거나 고친 적이 있는가 */
+export async function othersWrote(db: DbOrTx, itemId: string, userId: string): Promise<boolean> {
+  const row = await one(
+    db
+      .select({ seq: boardItemActivities.seq })
+      .from(boardItemActivities)
+      .where(
+        and(
+          eq(boardItemActivities.itemId, itemId),
+          inArray(boardItemActivities.kind, ["created", "edited"]),
+          ne(boardItemActivities.actorId, userId),
+        ),
+      )
+      .limit(1),
+  );
+  return row !== undefined;
+}
+
+/** 지금 맡긴 서브세션 — 다시 맡기면 마지막 것이다. 앞의 것이 움직여도 항목의 상태는 바뀌지 않는다 */
+export const currentConversation = (links: readonly LinkRow[]): string | undefined =>
+  links.findLast((l) => l.conversationId !== null)?.conversationId ?? undefined;
+
 /** 이 서브세션에 맡긴 항목 */
 export async function itemOfConversation(db: DbOrTx, conversationId: string): Promise<BoardItem | undefined> {
   const row = await one(
@@ -343,9 +387,9 @@ export async function itemOfConversation(db: DbOrTx, conversationId: string): Pr
   return row && getItem(db, row.itemId);
 }
 
-/** 에이전트가 맡아 진행 중인 항목과 연결된 대화 — 주기 판정이 한 번에 읽는다 */
-export async function itemsInProgress(db: DbOrTx): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
+/** 에이전트가 맡아 진행 중인 항목과 지금 맡긴 서브세션 — 주기 판정이 한 번에 읽는다 */
+export async function itemsInProgress(db: DbOrTx): Promise<Map<string, string | undefined>> {
+  const out = new Map<string, string | undefined>();
   for (const r of await db
     .select({ id: boardItems.id, conversationId: boardItemLinks.conversationId })
     .from(boardItems)
@@ -353,8 +397,9 @@ export async function itemsInProgress(db: DbOrTx): Promise<Map<string, string[]>
       boardItemLinks,
       and(eq(boardItemLinks.itemId, boardItems.id), isNotNull(boardItemLinks.conversationId)),
     )
-    .where(and(eq(boardItems.status, "in_progress"), eq(boardItems.assigneeType, "agent"))))
-    out.set(r.id, [...(out.get(r.id) ?? []), ...(r.conversationId === null ? [] : [r.conversationId])]);
+    .where(and(eq(boardItems.status, "in_progress"), eq(boardItems.assigneeType, "agent")))
+    .orderBy(asc(boardItemLinks.createdAt), asc(boardItemLinks.id)))
+    out.set(r.id, r.conversationId ?? out.get(r.id));
   return out;
 }
 

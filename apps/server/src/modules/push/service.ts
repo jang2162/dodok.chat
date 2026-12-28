@@ -1,7 +1,7 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
 import { filterAsync } from "../../async";
 import { isClosed } from "../board/rules";
-import { itemOfConversation } from "../board/store";
+import { currentConversation, itemOfConversation, linksOf } from "../board/store";
 import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, asc } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -345,7 +345,9 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
       ),
     boardSponsor: async (conversationId) => {
       const item = await itemOfConversation(db, conversationId);
-      return item?.assigneeType === "agent" && !isClosed(item.status)
+      // 다시 맡긴 뒤 앞의 서브세션이 물으면 항목의 알림이 없다 — 그때는 거르지 않는다
+      if (!item || currentConversation(await linksOf(db, item.id)) !== conversationId) return undefined;
+      return item.assigneeType === "agent" && !isClosed(item.status)
         ? (item.sponsorUserId ?? undefined)
         : undefined;
     },
