@@ -286,6 +286,9 @@ src/
 │  │                      SECURITY_HEADERS(nosniff·Referrer-Policy·CSP)를 onSend 로 모든 응답에, HSTS 는 PUBLIC_URL 이 https 일 때만. index.html 이 없으면 error 한 줄 뒤 끈다
 │  └─ validate.ts         경계 Zod 파싱(body·query·params·wire payload·저장값)
 ├─ modules/
+│  ├─ board/              현황판(스펙 `docs/superpowers/specs/2026-12-28-board-design.md`). rules.ts(순수: 상태가 옮겨 가는 길의 표) · store.ts(읽기 — 모두 채널의 읽기 범위로 거른다) ·
+│  │                      service.ts(쓰기. 저장은 `apply` 하나로, 함수마다 스스로 구역을 잡는다) · start.ts(에이전트에게 맡기기) · watch.ts(실행을 보고 질문·결과 확인·멈춤을 정한다. 2분과 30초는 여기 상수) ·
+│  │                      tools.ts(바깥 `/mcp` 의 도구 넷) · routes.ts(`/api/v1/orgs/:orgSlug/channels/:id/board`·`/boards/:id`·`/board-items/:id`). 맡기는 글은 shared `boardBrief` 하나다
 │  ├─ documents/          문서(스펙 `docs/superpowers/specs/2026-12-27-documents-design.md`). clean.ts·css.ts(순수: 믿지 않는 HTML·마크다운을 정리한다. 규칙을 바꾸면 `CLEAN_VERSION` 을 올린다) ·
 │  │                      worker.ts·cleaner.ts(정리는 워커 스레드에서 5초·256MB 안에, 한 번에 둘) · files.ts(원문과 정리한 결과 — 첨부와 같은 저장소의 다른 폴더 `documents/`, 자기 정리) ·
 │  │                      page.ts·style.ts(CSP 와 기본 모양) · service.ts(버전·권한·목록) · links.ts·public-page.ts(링크로 공개 — `/p/<토큰>`) · routes.ts(`/api/v1/orgs/:orgSlug/documents`)

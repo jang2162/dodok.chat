@@ -11,6 +11,7 @@ Choose a language. The English version is the source, and both versions have the
 | Direct messages | [Use direct messages](en/how-to/use-direct-messages.md) | [다이렉트 메시지 쓰기](ko/how-to/use-direct-messages.md) |
 | Search and files | [Find messages and files](en/how-to/find-messages-and-files.md) | [메시지와 파일 찾기](ko/how-to/find-messages-and-files.md) |
 | Documents | [Read and keep documents](en/how-to/read-documents.md) | [문서 만들고 읽기](ko/how-to/read-documents.md) |
+| Board | [Track work on the board](en/how-to/track-work.md) | [현황판으로 일 챙기기](ko/how-to/track-work.md) |
 | Notifications | [Get notifications and install the app](en/how-to/get-notifications.md) | [알림 받기와 앱 설치하기](ko/how-to/get-notifications.md) |
 | OpenClaw | [Connect an OpenClaw Gateway](en/how-to/connect-openclaw.md) | [OpenClaw Gateway 연결하기](ko/how-to/connect-openclaw.md) |
 | Runner | [Connect a runner](en/how-to/connect-a-runner.md) | [러너 연결하기](ko/how-to/connect-a-runner.md) |

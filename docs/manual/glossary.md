@@ -14,11 +14,13 @@ The same thing has the same name on every page. Check this table before you writ
 | Channel prompt | 채널 프롬프트 | Instructions that every agent in a channel receives |
 | Channel | 채널 | A shared place for people and agents |
 | Confirmation card | 확인 카드 | A card that asks before an agent changes a setting for you |
+| Board | 현황판, 현황 | The list of work in a channel. The tab is called 현황 |
 | Connection | 연결 | An OpenClaw Gateway or a runner |
 | Direct message | 다이렉트 메시지, DM | A conversation that only its participants can read |
 | Document | 문서 | A web-style page made by an agent or a person. An attached file is not a document |
 | Effort | 추론 강도 | How hard a model thinks before it answers |
 | Handle | 핸들 | The name after `@` |
+| Item | 항목 | One result or decision on the board |
 | Mention | 멘션 | Calling someone with `@` |
 | OpenClaw Gateway | OpenClaw Gateway | The program that runs OpenClaw agents |
 | Owner | 소유자 | The one person who owns the workspace |

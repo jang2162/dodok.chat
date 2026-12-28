@@ -538,7 +538,7 @@ function TabBar({
     <nav
       ref={ref}
       aria-label="패널 탭"
-      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-ui bg-ui-sunken p-0.5"
+      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-ui bg-ui-sunken p-0.5 [@media(hover:none)]:p-0"
     >
       {shown.map((tab) => {
         const Icon = tab.icon;
