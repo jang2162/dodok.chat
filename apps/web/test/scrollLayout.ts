@@ -34,6 +34,7 @@ export function stubScrollLayout({
     const next = Math.min(Math.max(0, Math.round(value)), maxTop(el));
     if (next === (tops.get(el) ?? 0)) return;
     tops.set(el, next);
+    moves.get(el)?.push(next);
     setTimeout(() => el.dispatchEvent(new Event("scroll")), 0);
   };
 
@@ -75,6 +76,18 @@ export function stubScrollLayout({
       else delete (proto as unknown as Record<string, unknown>)[k];
     }
   };
+}
+
+const moves = new WeakMap<HTMLElement, number[]>();
+
+/**
+ * 지금부터 옮긴 자리(scrollTop)를 옮긴 순간에 적는다. `scroll` 이벤트는 한 틱 늦게 와서, 그때 읽은 자리와 높이는 옮길 때의 것이 아닐 수
+ * 있다 — 거쳐 간 자리를 볼 때는 이것을 쓴다
+ */
+export function recordMoves(el: HTMLElement): readonly number[] {
+  const list: number[] = [];
+  moves.set(el, list);
+  return list;
 }
 
 /** 지금 흉내 내는 뷰포트 높이 — stubScrollLayout 이 정하고 setViewportHeight 가 바꾼다 */

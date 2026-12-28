@@ -8,7 +8,7 @@ import { qk } from "@/api/queries";
 import { getTimeline, setChannelSeq } from "@/realtime/timelineCache";
 import { AGENT, CH, msg, uid, USER } from "../../../test/fixtures";
 import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
-import { remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
+import { recordMoves, remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
 import { json } from "../../../test/shellApi";
 import { useBundleExpansion } from "./bundleExpansion";
 import { HIGHLIGHT_MS, requestJump, useJumpStore } from "./jumpTarget";
@@ -463,13 +463,15 @@ describe("간 글을 붙든다", () => {
     await waitFor(() => expect(row("본문 98")).toHaveAttribute("data-highlighted", "true"));
     await frames();
     height = 500;
-    const ends: boolean[] = [];
-    scroller.addEventListener("scroll", () => ends.push(atEnd()));
+    const moves = recordMoves(scroller);
     act(() => remeasureRows());
+    // frames 로 기다리지 않는다 — act 안에서는 커진 높이의 그리기가 act 가 끝날 때까지 밀릴 수 있다
+    await waitFor(() => expect(at("본문 98")).toBe(centered()));
     await frames();
     expect(at("본문 98")).toBe(centered());
-    // 끝으로 갔다가 돌아온 것도 아니다
-    expect(ends).not.toContain(true);
+    expect(atEnd()).toBe(false);
+    // 끝으로 갔다가 돌아온 것도 아니다 — 선 자리보다 아래로 내려간 적이 없다
+    expect(Math.max(...moves)).toBe(scroller.scrollTop);
   });
 
   it("「최신 메시지로 이동」를 누르면 받는 동안 이미 놓았다 — 받은 뒤 행이 커져도 끝에 선다", async () => {
