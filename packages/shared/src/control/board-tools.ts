@@ -90,8 +90,8 @@ export const AGENT_BOARD_TOOLS = [
     access: "agent",
     description:
       `Ask people 1 to ${BOARD_LIMITS.questionsMax} questions on a board item when you cannot go on without their decision. They stay on the item until answered, even for days, and you run again once with all the answers. ` +
-      "Ask only what a person has to decide: preferences, spending, anything hard to undo, or facts you cannot look up. Decide the rest yourself and say what you chose. " +
-      `Ask everything at once. Give each question ${BOARD_LIMITS.optionsMin} to ${BOARD_LIMITS.optionsMax} options with a short label, a detail line for the consequence, and recommended: true on at most one; people can always type their own answer. ` +
+      "Ask only what a person has to decide: preferences, spending, anything hard to undo, or facts you cannot look up. Decide the rest yourself and say what you chose, including details the item does not ask for. " +
+      `Ask everything at once. Give each question ${BOARD_LIMITS.optionsMin} to ${BOARD_LIMITS.optionsMax} options with a short label, a detail line for the consequence, and recommended: true on the one you would pick if you have a reason (at most one); people can always type their own answer. ` +
       "intro is the background they need, in one or two sentences. askTo is who should answer (handles, or ids from list_people); leave it out to ask the person responsible for the item. " +
       "Pass version from get_board_item. New questions replace unanswered ones. After asking, end your turn; do not close the sub-session.",
     input: z.object({
