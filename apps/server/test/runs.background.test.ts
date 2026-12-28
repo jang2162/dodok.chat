@@ -484,7 +484,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     const ctx = await start();
     expect(ctx.runner.helloResult).toMatchObject({
       ok: true,
-      features: ["backgroundTasks", "runnerSettings", "subagentEvents", "documents"],
+      features: ["backgroundTasks", "runnerSettings", "subagentEvents", "documents", "board"],
     });
   });
 
