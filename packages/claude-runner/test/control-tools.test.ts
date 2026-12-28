@@ -2,6 +2,7 @@ import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import {
   CONTROL_CALL_TIMEOUT_MS,
   CONTROL_RESULT_UNKNOWN_MESSAGE,
+  AGENT_BOARD_TOOLS,
   CONTROL_TOOLS,
   RUNNER_CONTROL_TOOLS,
   type RunnerControlCall,
@@ -73,9 +74,27 @@ describe("제어 도구 — dodok MCP 서버에 CONTROL_TOOLS 전부", () => {
     }
   });
 
+  it("현황판을 아는 서버에서만 현황판 도구와 open_subsessions 의 항목 칸이 보인다", () => {
+    const make = (board: boolean) =>
+      createControlTools({ runId: RUN_ID, call: async () => ({ ok: true, data: null }), board });
+    const target = (tools: SdkMcpTool[]) =>
+      (
+        tools.find((t) => t.name === "open_subsessions")!.inputSchema as unknown as {
+          targets: { element: { shape: object } };
+        }
+      ).targets.element.shape;
+    expect(make(false).map((t) => t.name)).toEqual(CONTROL_TOOLS.map((t) => t.name));
+    expect(target(make(false))).not.toHaveProperty("boardItemId");
+    expect(make(true).map((t) => t.name)).toEqual(
+      [...CONTROL_TOOLS, ...AGENT_BOARD_TOOLS].map((t) => t.name),
+    );
+    expect(target(make(true))).toHaveProperty("boardItemId");
+  });
+
   // 진짜 SDK 의 MCP 서버에 프로토콜로 부른다 — 처리기를 바로 부르면 SDK 의 입력 검사를 지나지 않는다
   it("기본값이 있는 칸을 빼도 부를 수 있다. 기본값은 서버가 채운다", async () => {
-    const { bridge, tools } = toolsOf(() => ({ ok: true, data: {} }));
+    const bridge = createFakeBridge({ control: () => ({ ok: true, data: {} }) });
+    const tools = createControlTools({ runId: RUN_ID, call: (c) => bridge.control(c), board: true });
     const waits = new Map<number, (m: { result: unknown }) => void>();
     const transport = {
       start: async () => {},
@@ -95,6 +114,7 @@ describe("제어 도구 — dodok MCP 서버에 CONTROL_TOOLS 전부", () => {
     for (const [n, name, args] of [
       [2, "read_messages", { conversationId: id }],
       [3, "list_conversations", { channelId: id }],
+      [4, "list_board_items", {}],
     ] as const) {
       const { result } = await ask(n, "tools/call", { name, arguments: args });
       expect(result).not.toHaveProperty("isError", true);

@@ -19,6 +19,7 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, parse } from "node:path";
 import {
+  BOARD_TOOL_FULL_NAMES,
   CONTROL_TOOL_FULL_NAMES,
   createControlTools,
   RUNNER_CONTROL_TOOL_FULL_NAMES,
@@ -290,6 +291,8 @@ export function buildQueryOptions(
     thinkingDisplay?: boolean;
     /** 서버가 문서 도구를 받는다 — 프로세스를 연 뒤 바뀌면 다음 프로세스부터다 */
     documents?: boolean;
+    /** 서버가 현황판 도구를 받는다 — 위와 같다 */
+    board?: boolean;
     /** 서버가 서브에이전트 활동을 안다(BackgroundHooks.subagentEventsEnabled) — 서브에이전트의 글·생각도 받는다 */
     forwardSubagentText?: boolean;
     /**
@@ -325,6 +328,7 @@ export function buildQueryOptions(
         POST_TOOL_FULL_NAME,
         ...CONTROL_TOOL_FULL_NAMES,
         ...(deps.documents ? DOCUMENT_TOOL_FULL_NAMES : []),
+        ...(deps.board ? BOARD_TOOL_FULL_NAMES : []),
         ...(runnerControl ? RUNNER_CONTROL_TOOL_FULL_NAMES : []),
         // 앱에서 「묻지 않음」으로 고른 봇 MCP 도구(T15) — 나머지는 권한 모드·승인 카드를 지난다
         ...botMcp.allowedTools,
@@ -865,6 +869,7 @@ async function attempt(
           return b.sink.control({ ...call, runId: b.runId });
         },
         runnerControl: hasRunnerControl(spec),
+        board: ctx.sink.board,
       }),
       ...(ctx.sink.documents
         ? createDocumentTools({
@@ -893,6 +898,7 @@ async function attempt(
     forwardSubagentText: bg?.hooks.subagentEventsEnabled() === true,
     mcpServer: dodokServer,
     documents: ctx.sink.documents,
+    board: ctx.sink.board,
     canUseTool: async (toolName, input, opts) => {
       const b = await sp.liveBinding();
       return b
@@ -1077,6 +1083,7 @@ async function applyRunSettings(
     baseEnv: ctx.baseEnv,
     mcpServer: opened.dodokServer,
     documents: ctx.sink.documents,
+    board: ctx.sink.board,
     resume: true,
     plugins: opened.plugins,
     botMcp,

@@ -61,6 +61,8 @@ export type RunBridge = {
   http: AttachmentsHttp;
   /** 서버가 문서 도구를 받는다(hello 결과의 기능 documents) */
   documents: boolean;
+  /** 서버가 현황판 도구를 받는다(기능 board) */
+  board: boolean;
   post(message: RunnerOutboundPost): Promise<RunnerOutboundAck>;
   /** 제어 도구 호출 — 던지지 않는다. 보낸 뒤 답을 못 받으면 unknown(서버가 실행했을 수 있다) */
   control(call: RunnerControlCall): Promise<ControlCallOutcome>;
@@ -105,6 +107,7 @@ export function createRunSink(o: {
     mask,
     http: bridge.http,
     documents: bridge.documents,
+    board: bridge.board,
     event(event) {
       const masked = maskEvent(event, mask);
       if (masked) emit.event(masked);
