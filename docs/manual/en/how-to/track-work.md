@@ -33,22 +33,46 @@ To do it yourself, select **직접 하기** (Do it myself).
 
 ## Check what needs you
 
-The number next to **현황** (Board) counts the items you assigned that need you. You also get a notification.
+The number next to **현황** (Board) counts the items that need you. You also get a notification. A dot in the list marks an item that changed since you last opened it.
 
 | State | Meaning | What to do |
 | --- | --- | --- |
-| **질문** (Question) | The agent asked something and is waiting | Select **서브세션에서 답하기** (Answer in subsession) |
+| **질문** (Question) | The agent asked something and is waiting | Choose or type your answers, then select **답 보내기** (Send answers). If there are no choices, select **서브세션에서 답하기** (Answer in subsession) |
 | **결과 확인** (Review) | The agent finished and left a result | Check the result, then select **완료로 닫기** (Close as done) |
+| **다시 확인** (Check again) | It is time to check what the item was waiting for | Check it, then select **닫기** (Close) or **더 기다리기** (Keep waiting) |
 | **멈춤** (Stalled) | The work stopped because of an error, a limit, or a restart | Open the subsession, or select **다시 맡기기** (Assign again) |
 
 A stop shows on the board about two minutes after it happens.
+
+The people who were asked and admins can answer. Only the first set of answers counts. The agent then continues with the permissions of the person who answered. You can answer days later.
+
+## Put an item on hold
+
+Use this when you wait for a reply or a date.
+
+1. Open **더 보기** (More) on the item and select **대기 중으로 변경** (Change to waiting).
+2. Enter what you are waiting for, and choose when to check again.
+3. Select **변경** (Change).
+
+When the time comes, the board bot checks first. If there is no board bot, you get a notification.
+
+## Choose a board bot
+
+You need to be an admin. The board bot runs on its own when a result arrives or a waiting item is due. It compares the result with the completion criteria, leaves a comment, and asks when a person has to decide.
+
+1. Select **현황판 설정** (Board settings) at the top of **현황** (Board).
+2. Choose the **담당 봇** (Board bot) and select **저장** (Save). Only agents in this channel can be chosen.
+
+- The board bot cannot close items, hand work to other agents, or make documents.
+- If it finds new work, it leaves a **제안** (Suggestion). It becomes an item when you select **예정에 추가** (Add to planned).
+- It runs on its own up to 20 times a day. After that, results come straight to you.
 
 ## Close and reopen an item
 
 1. Open **더 보기** (More) on the item and select **닫기** (Close).
 2. Choose **완료** (Done) or **취소** (Canceled), and enter the result or the reason.
 
-You cannot close an item while its agent is working or its subsession is open. **강제로 닫기** (Force close) closes it anyway, but does not stop the agent.
+You cannot close an item while its agent is working, its subsession is open, a question is unanswered, or it is waiting for something. **강제로 닫기** (Force close) closes it anyway, but does not stop the agent.
 
 To continue a closed item, select **다시 열기** (Reopen). The earlier result stays in the history.
 

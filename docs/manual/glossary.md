@@ -14,6 +14,7 @@ The same thing has the same name on every page. Check this table before you writ
 | Channel prompt | 채널 프롬프트 | Instructions that every agent in a channel receives |
 | Channel | 채널 | A shared place for people and agents |
 | Confirmation card | 확인 카드 | A card that asks before an agent changes a setting for you |
+| Board bot | 담당 봇 | The agent that looks after a board. It runs on its own when a result arrives or a waiting item is due |
 | Board | 현황판, 현황 | The list of work in a channel. The tab is called 현황 |
 | Connection | 연결 | An OpenClaw Gateway or a runner |
 | Direct message | 다이렉트 메시지, DM | A conversation that only its participants can read |

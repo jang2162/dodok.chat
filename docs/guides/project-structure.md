@@ -288,6 +288,7 @@ src/
 ├─ modules/
 │  ├─ board/              현황판(스펙 `docs/superpowers/specs/2026-12-28-board-design.md`). rules.ts(순수: 상태가 옮겨 가는 길의 표) · store.ts(읽기 — 모두 채널의 읽기 범위로 거른다) ·
 │  │                      service.ts(쓰기. 저장은 `apply` 하나로, 함수마다 스스로 구역을 잡는다) · start.ts(에이전트에게 맡기기) · watch.ts(실행을 보고 질문·결과 확인·멈춤을 정한다. 2분과 30초는 여기 상수) ·
+│  │                      questions.ts(질문 묶음과 답) · wakes.ts(담당 봇과 답으로 에이전트를 한 번 실행하는 줄 — 한 줄은 한 번만) · prompts.ts(그 에이전트가 받는 글) · agent-tools.ts(채널 안 에이전트의 도구 다섯) ·
 │  │                      tools.ts(바깥 `/mcp` 의 도구 넷) · routes.ts(`/api/v1/orgs/:orgSlug/channels/:id/board`·`/boards/:id`·`/board-items/:id`). 맡기는 글은 shared `boardBrief` 하나다
 │  ├─ documents/          문서(스펙 `docs/superpowers/specs/2026-12-27-documents-design.md`). clean.ts·css.ts(순수: 믿지 않는 HTML·마크다운을 정리한다. 규칙을 바꾸면 `CLEAN_VERSION` 을 올린다) ·
 │  │                      worker.ts·cleaner.ts(정리는 워커 스레드에서 5초·256MB 안에, 한 번에 둘) · files.ts(원문과 정리한 결과 — 첨부와 같은 저장소의 다른 폴더 `documents/`, 자기 정리) ·
