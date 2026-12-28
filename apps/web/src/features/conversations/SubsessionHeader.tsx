@@ -7,6 +7,7 @@ import { previewOf } from "@/features/messages/bundles";
 import { MessageBody } from "@/features/messages/MessageBody";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { ItemLink } from "@/features/board/parts";
+import { useOpenFor } from "@/hooks/useOpenFor";
 import { cn } from "@/lib/utils";
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { useCanCloseConversation } from "./ConversationTitle";
@@ -63,7 +64,7 @@ export function SubsessionHeader({
   const canClose = useCanCloseConversation(channelId, conversationId);
   const { mention } = useAuthors();
   const [brief, setBrief] = useState(false);
-  const [closing, setClosing] = useState(false);
+  const [closing, setClosing] = useOpenFor(conversationId, canClose);
   const opener = useRef<HTMLButtonElement>(null);
   const briefId = useId();
   if (!conversation || !sub) return null;
@@ -127,6 +128,7 @@ export function SubsessionHeader({
         </p>
       )}
       <CloseSubsessionDialog
+        key={conversation.id}
         conversation={conversation}
         open={closing}
         onOpenChange={setClosing}

@@ -33,6 +33,7 @@ import {
 } from "@/features/conversations/SessionInvites";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { useOpenFor } from "@/hooks/useOpenFor";
 import { cn } from "@/lib/utils";
 import { usePatchChannel } from "@/features/settings/mutations";
 import { PROMPT_MAX, PROMPT_SAVED_NOTICE } from "@/features/settings/PromptSection";
@@ -99,15 +100,15 @@ export function DmHeader({
   const filesOpen = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/files", params }));
   const narrow = useIsNarrow();
   const navigate = useNavigate();
-  const [instructionOpen, setInstructionOpen] = useState(false);
-  const [closeOpen, setCloseOpen] = useState(false);
+  const [instructionOpen, setInstructionOpen] = useOpenFor(channel.id);
   // 「더 보기」 단추 — 메뉴에서 연 확인 대화상자가 닫히면 초점이 여기로
   const moreRef = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channel.id, conversationId);
+  const [closeOpen, setCloseOpen] = useOpenFor(conversationId, canClose && narrow);
   const canNew = readOnly === null && conversationId !== NEW_CONVERSATION;
   // 이 세션에만 초대(세션 에이전트 초대 I14) — 주인이 DM 을 열 수 있는 에이전트를. 새 세션 창이면 첫 글과 함께 간다
   const canInvite = useCanInviteHere(conversationId, readOnly === null);
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useOpenFor(conversationId, canInvite);
   const inviteOverflow = useSessionInviteOverflow(channel.id, conversationId, canInvite, () =>
     setInviteOpen(true),
   );
@@ -229,6 +230,7 @@ export function DmHeader({
       )}
       {canInvite && (
         <InviteAgentDialog
+          key={conversationId}
           channelId={channel.id}
           conversationId={conversationId}
           open={inviteOpen}
@@ -239,6 +241,7 @@ export function DmHeader({
         />
       )}
       <DmInstructionDialog
+        key={channel.id}
         channel={channel}
         readOnly={readOnly !== null}
         open={instructionOpen}

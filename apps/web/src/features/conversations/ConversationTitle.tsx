@@ -7,6 +7,7 @@ import { formError } from "@/api/formErrors";
 import { useChannelArchived } from "@/features/channels/archived";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
+import { useOpenFor } from "@/hooks/useOpenFor";
 import { Field } from "@/ui/field";
 
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
@@ -39,7 +40,7 @@ export function ConversationTitle({
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       {canManage(conversation) && !archived ? (
-        <RenameDialog conversation={conversation} />
+        <RenameDialog key={conversation.id} conversation={conversation} />
       ) : (
         <span data-testid="conversation-title" className="truncate">
           {conversation.title}
@@ -138,9 +139,10 @@ export function CloseConversationButton({
   channelId: string;
   conversationId: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const canClose = useCanCloseConversation(channelId, conversationId);
+  const [open, setOpen] = useOpenFor(conversationId, canClose);
   const opener = useRef<HTMLButtonElement>(null);
-  if (!useCanCloseConversation(channelId, conversationId)) return null;
+  if (!canClose) return null;
   return (
     <>
       <IconButton
@@ -169,17 +171,24 @@ export function useCanCloseConversation(channelId: string, conversationId: strin
 }
 
 /** 「세션 닫기」 확인 — 머리 단추와 좁은 화면 「더 보기」 메뉴가 함께 쓴다. 여는 자리가 트리거가 아니라 `returnFocus` 로 초점을 돌려준다 */
-export function CloseConversationDialog({
-  conversationId,
-  open,
-  onOpenChange,
-  returnFocus,
-}: {
+export function CloseConversationDialog(props: CloseConversationDialogProps) {
+  // 세션마다 새로 세운다 — 앞 세션의 「닫는 중…」·오류·「함께 닫기」가 다음 세션의 창에 남지 않게
+  return <CloseConversationConfirm key={props.conversationId} {...props} />;
+}
+
+type CloseConversationDialogProps = {
   conversationId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus?: RefObject<HTMLElement | null>;
-}) {
+};
+
+function CloseConversationConfirm({
+  conversationId,
+  open,
+  onOpenChange,
+  returnFocus,
+}: CloseConversationDialogProps) {
   const conversation = useConversationView(conversationId).data;
   const patch = usePatchConversation(conversationId);
   // 열린 서브세션 때문에 409 를 받았다 — 그 수. 다시 열 때 지운다

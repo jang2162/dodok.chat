@@ -44,7 +44,7 @@ export function RunnerDetail() {
     return <DetailPending failed={false} retry={() => void list.refetch()} />;
   const entry = list.data?.runners.find((r) => r.id === id);
   return canManageConnection(role, meId, entry?.owner?.id ?? null) ? (
-    <ManagedRunner id={id} entry={entry} />
+    <ManagedRunner key={id} id={id} entry={entry} />
   ) : (
     <MemberRunner id={id} entry={entry} />
   );

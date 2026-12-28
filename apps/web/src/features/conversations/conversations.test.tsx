@@ -1461,3 +1461,124 @@ it("[서브세션] applyConversation·noteConversationActivity — 서브세션�
   expect(qc.getQueryData<Conversation[]>(subsessionKeys.of(CH, A))?.[0]?.lastMessageAt).toBe(at(20));
   expect(spy).not.toHaveBeenCalled();
 });
+
+/**
+ * 세션 화면은 세션을 옮겨도 다시 마운트되지 않는다 — 머리가 쥔 「열림」이 다음 세션으로 넘어가면 그 세션의 창이 뜬다(주인 신고 2026-12-28).
+ * 실제 브라우저에서는 닫힌 세션이 먼저 그려져 창이 사라지고 `mutate` 의 콜백이 불리지 않는다. jsdom 은 그 순서가 달라, 소식(wire)이 응답보다
+ * 먼저 온 것으로 같은 순서를 만든다
+ */
+describe("창은 연 세션의 것이다", () => {
+  const nameOf = (id: string) => `세션-${id.slice(-1)}`;
+  async function openSession(conversations: Conversation[]) {
+    const server = stubServer({ conversations });
+    const answer = globalThis.fetch;
+    const { router, queryClient } = renderRoute(`/c/${CH}/s/${A}`);
+    const live = liveHandlers(queryClient);
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof globalThis.fetch>) => {
+      const res = await answer(...args);
+      if (args[1]?.method === "PATCH") {
+        const { conversation } = (await res.clone().json()) as { conversation?: Conversation };
+        if (conversation) live.emit("conversation.updated", { conversation });
+        // 응답은 닫힌 화면이 그려진 뒤에
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return res;
+    });
+    const goTo = async (conversationId: string) => {
+      await act(() =>
+        router.navigate({ to: "/c/$channelId/s/$conversationId", params: { channelId: CH, conversationId } }),
+      );
+      await within(await header()).findByText(nameOf(conversationId));
+    };
+    // 이미 본 세션들이다 — 처음 보는 세션이면 받는 동안 머리가 비어 창도 저절로 사라진다
+    for (const c of [...conversations].reverse()) await goTo(c.id);
+    return { server, live, goTo };
+  }
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  const closeInHeader = async () =>
+    userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
+  const confirmClose = async (id: string) => {
+    const dialog = await screen.findByRole("dialog", { name: `‘${nameOf(id)}’ 세션을 닫을까요?` });
+    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    await screen.findByTestId("conversation-closed");
+  };
+
+  it("닫은 뒤 다른 세션을 눌러도 창이 뜨지 않는다 — 되풀이해도, 닫은 세션은 목록에서 빠진다", async () => {
+    const { server, live } = await openSession([conv(A), conv(B), conv(C)]);
+    for (const [id, next] of [
+      [A, B],
+      [B, C],
+    ] as const) {
+      await closeInHeader();
+      await confirmClose(id);
+      expect(await itemTitles()).not.toContain(nameOf(id));
+      await userEvent.click(within(await pane()).getByRole("link", { name: new RegExp(nameOf(next)) }));
+      await within(await header()).findByRole("button", { name: nameOf(next) });
+      await settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await settle();
+    }
+    expect(server.writes().map((c) => c.url.split("/").at(-1))).toEqual([A, B]);
+    live.detach();
+  });
+
+  it("닫은 세션을 다시 열어도 창이 뜨지 않는다", async () => {
+    const { live } = await openSession([conv(A)]);
+    await closeInHeader();
+    await confirmClose(A);
+    await userEvent.click(screen.getByRole("button", { name: "다시 열기" }));
+    await within(await header()).findByRole("button", { name: "세션 닫기" });
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    live.detach();
+  });
+
+  it("닫기 창을 띄운 채 다른 세션으로 옮기면(뒤로 가기·알림) 창이 닫힌다 — 엉뚱한 세션을 닫지 않는다", async () => {
+    const { goTo, live } = await openSession([conv(A), conv(B)]);
+    await closeInHeader();
+    await screen.findByRole("dialog", { name: `‘${nameOf(A)}’ 세션을 닫을까요?` });
+    await goTo(B);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // 돌아와도 다시 뜨지 않는다
+    await goTo(A);
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    live.detach();
+  });
+
+  it("이름 바꾸기 창을 띄운 채 옮기면 창이 닫힌다 — 쓰던 이름이 다른 세션에 저장되지 않는다", async () => {
+    const { goTo, live } = await openSession([conv(A), conv(B)]);
+    await userEvent.click(await within(await header()).findByRole("button", { name: nameOf(A) }));
+    const dialog = await screen.findByRole("dialog", { name: "세션 이름 바꾸기" });
+    await userEvent.type(within(dialog).getByRole("textbox"), " 고침");
+    await goTo(B);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(await within(await header()).findByRole("button", { name: nameOf(B) }));
+    expect(await screen.findByRole("textbox", { name: "세션 제목" })).toHaveValue(nameOf(B));
+    live.detach();
+  });
+
+  it("좁은 화면 「더 보기」 — 닫은 뒤 다른 세션에서 창이 뜨지 않고, 「에이전트 초대」 창도 넘어가지 않는다", async () => {
+    stubMedia(true);
+    const { goTo, live } = await openSession([conv(A), conv(B), conv(C)]);
+    const pick = async (name: string) => {
+      const more = await within(await header()).findByRole("button", { name: "더 보기" });
+      more.focus();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(await screen.findByRole("menuitem", { name }));
+    };
+    await within(await header()).findByRole("button", { name: nameOf(A) });
+    await pick("세션 닫기");
+    await confirmClose(A);
+    await goTo(B);
+    await within(await header()).findByRole("button", { name: nameOf(B) });
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await pick("에이전트 초대");
+    await screen.findByRole("dialog", { name: "에이전트 초대" });
+    await goTo(C);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    live.detach();
+  });
+});

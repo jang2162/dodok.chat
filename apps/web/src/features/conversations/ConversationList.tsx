@@ -140,10 +140,11 @@ export function ConversationList({
               <Segment value="closed">닫힘</Segment>
             </SegmentedControl>
           </div>
-          {status === "open" && q === "" && <CreateGroupButton channelId={channelId} inSheet={inSheet} />}
+          {status === "open" && q === "" && <CreateGroupButton key={channelId} channelId={channelId} inSheet={inSheet} />}
           {hideable.length > 0 && (
             <span className="ml-auto">
               <HideAllButton
+                key={channelId}
                 count={hideable.length}
                 pending={hiding.pending}
                 onHideAll={() => hiding.hideAll(hideable, () => focus.moveToHead(hideable))}
