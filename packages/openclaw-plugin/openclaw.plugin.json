@@ -36,7 +36,12 @@
       "dodok_open_subsessions",
       "dodok_close_subsession",
       "dodok_publish_document",
-      "dodok_read_document"
+      "dodok_read_document",
+      "dodok_list_board_items",
+      "dodok_get_board_item",
+      "dodok_create_board_items",
+      "dodok_update_board_item",
+      "dodok_ask_board_questions"
     ]
   },
   "channelConfigs": {

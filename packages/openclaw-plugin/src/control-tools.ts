@@ -7,12 +7,14 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  AGENT_BOARD_TOOLS,
   AGENT_DOCUMENT_TOOLS,
   CONTROL_TOOLS,
   type ControlResult,
   type ControlUnknownResult,
   controlResultText,
   controlToolJsonSchema,
+  controlToolsFor,
   parseDodokSessionKey,
 } from "@dodok/shared";
 import type { BridgeClient } from "./bridge-client";
@@ -27,9 +29,11 @@ import { callDocumentTool, documentToolOf, type WorkspaceFileLoader } from "./do
  */
 export const CONTROL_TOOL_PREFIX = "dodok_";
 /** openclaw.plugin.json contracts.tools 와 같아야 한다 — 선언하지 않은 이름은 Gateway 가 등록을 거절한다(manifest 테스트) */
-export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = [...CONTROL_TOOLS, ...AGENT_DOCUMENT_TOOLS].map(
-  (t) => CONTROL_TOOL_PREFIX + t.name,
-);
+export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = [
+  ...CONTROL_TOOLS,
+  ...AGENT_DOCUMENT_TOOLS,
+  ...AGENT_BOARD_TOOLS,
+].map((t) => CONTROL_TOOL_PREFIX + t.name);
 
 export type ControlToolContext = { sessionKey?: string; agentAccountId?: string; workspaceDir?: string };
 
@@ -99,9 +103,12 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
     const accountId = ctx.agentAccountId ?? DEFAULT_ACCOUNT_ID;
     // toolCallId → 그 호출의 OpenClaw 런 id. 도구 객체에 묶는다(모듈 상태 아님 — ADR 0004), 도구가 캐시에서 빠지면 같이 사라진다
     const hostRunIds = new Map<string, string>();
-    // 도구 이름은 매니페스트에 늘 있지만, 문서를 모르는 서버(0.4.0 이하)에 붙어 있으면 내지 않는다
-    const documents = bridgeOf(accountId)?.supports?.("documents") === true;
-    return [...CONTROL_TOOLS, ...(documents ? AGENT_DOCUMENT_TOOLS : [])].map((tool) => ({
+    // 도구 이름은 매니페스트에 늘 있지만, 문서(0.5.0)나 현황판(0.7.0)을 모르는 서버에 붙어 있으면 내지 않는다
+    const knows = (feature: "documents" | "board") => bridgeOf(accountId)?.supports?.(feature) === true;
+    return [
+      ...controlToolsFor({ board: knows("board") }),
+      ...(knows("documents") ? AGENT_DOCUMENT_TOOLS : []),
+    ].map((tool) => ({
       name: CONTROL_TOOL_PREFIX + tool.name,
       label: `dodok ${tool.name}`,
       description: tool.description,

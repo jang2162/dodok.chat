@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   type BridgeControlCall,
   CONTROL_RESULT_UNKNOWN_MESSAGE,
+  AGENT_BOARD_TOOLS,
   CONTROL_TOOLS,
   type ControlResult,
   type ControlUnknownResult,
@@ -73,9 +74,30 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
       ...CONTROL_TOOLS.map((t) => `dodok_${t.name}`),
       "dodok_publish_document",
       "dodok_read_document",
+      ...AGENT_BOARD_TOOLS.map((t) => `dodok_${t.name}`),
     ]);
     // 세션 대화 id 를 얻는 길 — read_messages 가 conversationId 를 요구한다
     expect(CONTROL_PLUGIN_TOOL_NAMES).toContain("dodok_list_conversations");
+  });
+
+  it("현황판을 아는 서버에서만 현황판 도구와 open_subsessions 의 항목 칸이 보인다", () => {
+    const make = (features: string[]) =>
+      createControlToolFactory({
+        getBridge: () => ({ supports: (f: string) => features.includes(f) }) as never,
+      })({ sessionKey: CHANNEL_KEY })!;
+    const target = (tools: ControlAgentTool[]) =>
+      JSON.stringify(toolOf(tools, "open_subsessions").parameters).includes("boardItemId");
+    const names = (tools: ControlAgentTool[]) => tools.map((t) => t.name);
+    const board = AGENT_BOARD_TOOLS.map((t) => `dodok_${t.name}`);
+    expect(names(make(["documents"]))).not.toEqual(expect.arrayContaining([board[0]]));
+    expect(target(make(["documents"]))).toBe(false);
+    expect(names(make(["board"]))).toEqual(expect.arrayContaining(board));
+    expect(target(make(["board"]))).toBe(true);
+    // 채널을 받지 않는다 — 다른 채널의 현황판을 부를 길이 없다
+    for (const name of board)
+      expect(make(["board"]).find((t) => t.name === name)!.parameters).not.toHaveProperty(
+        "properties.channelId",
+      );
   });
 
   it("매니페스트 contracts.tools 가 도구 이름과 같다 — 선언하지 않은 이름은 Gateway 가 등록을 거절한다", () => {
