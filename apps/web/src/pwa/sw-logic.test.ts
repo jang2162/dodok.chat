@@ -17,7 +17,10 @@ describe("safeNotificationUrl", () => {
     expect(safeNotificationUrl(`/c/${CH}/s/${S}`)).toBe(`/c/${CH}/s/${S}`);
     expect(safeNotificationUrl(`/c/${CH}/s/${S}/t/${CH}`)).toBe(`/c/${CH}/s/${S}/t/${CH}`);
     expect(safeNotificationUrl(`/c/${CH}/s/${S}/activity`)).toBe(`/c/${CH}/s/${S}/activity`);
+    expect(safeNotificationUrl(`/c/${CH}/s/${S}/board/${CH}`)).toBe(`/c/${CH}/s/${S}/board/${CH}`);
     for (const bad of [
+      `/c/${CH}/s/${S}/board/${CH}/x`,
+      `/c/${CH}/s/${S}/board/${CH}?view=main`,
       `/c/${CH}/s/new`,
       `/c/${CH}/s/`,
       `/c/${CH}/s/${S}/settings`,

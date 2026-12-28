@@ -1,0 +1,323 @@
+import type { BoardGroup, BoardItemSummary, BoardView } from "@dodok/shared";
+import { Alert, Button, TextInput } from "@develma/ui";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
+import { useDeferredValue, useRef, useState } from "react";
+import { useCanManage } from "@/api/queries";
+import { useChannelArchived } from "@/features/channels/archived";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { cn } from "@/lib/utils";
+import { SELECTED_ROW } from "@/ui/selected";
+import { ItemDialog } from "./dialogs";
+import { ItemView } from "./ItemView";
+import { GROUPS } from "./labels";
+import { shortTime, StateBadge, useNames } from "./parts";
+import { useBoardItems, useBoardView, useCreateBoard } from "./queries";
+
+/** 이만큼 넘게 쌓이면 찾기 칸을 보인다 */
+const SEARCH_FROM = 20;
+
+type At = {
+  channelId: string;
+  conversationId: string;
+  currentId?: string | undefined;
+  view?: "main";
+};
+
+function Row({ item, at }: { item: BoardItemSummary; at: At }) {
+  const { name } = useNames();
+  const current = item.id === at.currentId;
+  const who = item.status === "canceled" ? "취소" : item.assignee ? name(item.assignee) : "";
+  const meta = [item.number === null ? "" : `${item.number}번`, who].filter(Boolean).join(" · ");
+  return (
+    <Link
+      to="/c/$channelId/s/$conversationId/board/$itemId"
+      params={{ channelId: at.channelId, conversationId: at.conversationId, itemId: item.id }}
+      search={at.view ? { view: at.view } : {}}
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5 rounded-ui px-2 py-2 hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none focus-visible:ring-inset",
+        current && SELECTED_ROW,
+      )}
+    >
+      <span className="flex min-w-0 items-start gap-2">
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug wrap-anywhere">{item.title}</span>
+        <StateBadge item={item} />
+      </span>
+      <span className="flex min-w-0 items-center gap-2 text-xs text-ui-muted">
+        <span className="min-w-0 flex-1 truncate">{meta}</span>
+        <span className="shrink-0">{shortTime(item.lastActivityAt)}</span>
+      </span>
+    </Link>
+  );
+}
+
+const Rows = ({ id, items, at }: { id?: string; items: BoardItemSummary[]; at: At }) => (
+  <ul id={id} className="flex flex-col">
+    {items.map((item) => (
+      <li key={item.id}>
+        <Row item={item} at={at} />
+      </li>
+    ))}
+  </ul>
+);
+
+const MoreButton = ({ busy, onClick }: { busy: boolean; onClick: () => void }) => (
+  <Button size="sm" color="neutral" buttonStyle="plain" className="w-full" loading={busy} onClick={onClick}>
+    더 보기
+  </Button>
+);
+const MoreFailed = ({ retry }: { retry: () => void }) => (
+  <Alert
+    color="danger"
+    action={
+      <Button size="sm" color="neutral" onClick={retry}>
+        다시 시도
+      </Button>
+    }
+  >
+    항목을 불러오지 못했습니다.
+  </Alert>
+);
+
+function Group({
+  boardId,
+  group,
+  label,
+  first,
+  total,
+  startOpen,
+  at,
+}: {
+  boardId: string;
+  group: BoardGroup;
+  label: string;
+  first: BoardItemSummary[];
+  total: number;
+  startOpen: boolean;
+  at: At;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const [all, setAll] = useState(false);
+  const rest = useBoardItems(boardId, { group }, open && all);
+  const items = rest.data?.pages.flatMap((p) => p.data) ?? first;
+  const listId = `board-${group}`;
+  const Icon = open ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <section aria-label={label}>
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          onClick={() => setOpen((v) => !v)}
+          className="flex w-full items-center gap-1 rounded-ui px-1 py-1.5 text-left text-sm font-semibold hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:min-h-11"
+        >
+          <Icon aria-hidden className="size-4 text-ui-muted" />
+          {label}
+          <span className="font-normal text-ui-muted tabular-nums">{total}</span>
+        </button>
+      </h3>
+      {open && (
+        <>
+          <Rows id={listId} items={items} at={at} />
+          {rest.isError && <MoreFailed retry={() => void rest.refetch()} />}
+          {(rest.data ? rest.hasNextPage : total > first.length) && !rest.isError && (
+            <MoreButton
+              busy={rest.isFetchingNextPage || (all && rest.isPending)}
+              onClick={() => (all ? void rest.fetchNextPage() : setAll(true))}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Found({ boardId, q, at }: { boardId: string; q: string; at: At }) {
+  const query = useBoardItems(boardId, { q }, true);
+  if (query.isError) return <MoreFailed retry={() => void query.refetch()} />;
+  if (query.isPending) return <Loading />;
+  const items = query.data.pages.flatMap((p) => p.data);
+  if (items.length === 0)
+    return <p className="px-4 py-8 text-center text-sm text-ui-muted">검색 결과가 없습니다</p>;
+  return (
+    <>
+      <Rows items={items} at={at} />
+      {query.hasNextPage && (
+        <MoreButton busy={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()} />
+      )}
+    </>
+  );
+}
+
+const Loading = () => (
+  <p role="status" className="px-4 py-3 text-sm text-ui-muted">
+    불러오는 중…
+  </p>
+);
+
+function BoardList({
+  board,
+  groups,
+  writable,
+  at,
+}: {
+  board: NonNullable<BoardView["board"]>;
+  groups: BoardView["groups"];
+  writable: boolean;
+  at: At;
+}) {
+  const navigate = useNavigate();
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const q = useDeferredValue(text.trim());
+  const add = useRef<HTMLButtonElement>(null);
+  const count = groups.reduce((n, g) => n + g.total, 0);
+  return (
+    <div className="flex flex-col gap-2 px-3 py-3">
+      {writable && (
+        <div>
+          <Button
+            ref={add}
+            size="sm"
+            color="neutral"
+            startIcon={<PlusIcon />}
+            onClick={() => setAdding(true)}
+          >
+            항목 추가
+          </Button>
+        </div>
+      )}
+      {(count > SEARCH_FROM || text !== "") && (
+        <TextInput
+          type="search"
+          aria-label="항목 검색"
+          placeholder="제목 검색"
+          maxLength={100}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      )}
+      {q !== "" ? (
+        <Found boardId={board.id} q={q} at={at} />
+      ) : count === 0 ? (
+        <p className="px-4 py-8 text-center text-sm font-medium">항목이 없습니다</p>
+      ) : (
+        GROUPS.map(({ id, label, open }) => {
+          const g = groups.find((x) => x.group === id);
+          return (
+            g && (
+              <Group
+                key={id}
+                boardId={board.id}
+                group={id}
+                label={label}
+                first={g.items}
+                total={g.total}
+                startOpen={open || g.items.some((i) => i.id === at.currentId)}
+                at={at}
+              />
+            )
+          );
+        })
+      )}
+      {adding && (
+        <ItemDialog
+          boardId={board.id}
+          open
+          onOpenChange={setAdding}
+          returnFocus={add}
+          onAdded={(item) =>
+            void navigate({
+              to: "/c/$channelId/s/$conversationId/board/$itemId",
+              params: { channelId: at.channelId, conversationId: at.conversationId, itemId: item.id },
+              search: at.view ? { view: at.view } : {},
+            })
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/** 현황판이 아직 없다 — 관리자는 만들고, 멤버는 누가 만들 수 있는지 안다 */
+function NoBoard({ channelId, archived }: { channelId: string; archived: boolean }) {
+  const admin = useCanManage();
+  const create = useCreateBoard(channelId);
+  return (
+    <div className="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm">
+      <p className="font-medium">현황판이 없습니다</p>
+      {!archived &&
+        (admin ? (
+          <>
+            <p className="text-ui-muted">항목은 이 채널을 볼 수 있는 모두에게 보입니다.</p>
+            <Button size="sm" loading={create.isPending} onClick={() => create.mutate()}>
+              만들기
+            </Button>
+          </>
+        ) : (
+          <p className="text-ui-muted">관리자가 만들 수 있습니다.</p>
+        ))}
+    </div>
+  );
+}
+
+/** 「현황」 탭 — 목록과 상세. `view=main` 이면 가운데 칸에서 목록 옆에 상세를 둔다 */
+export function BoardPanel() {
+  const { channelId, conversationId, itemId } = useParams({ strict: false }) as {
+    channelId: string;
+    conversationId: string;
+    itemId?: string;
+  };
+  const { view } = useSearch({ strict: false }) as { view?: string };
+  const narrow = useIsNarrow();
+  const archived = useChannelArchived();
+  const query = useBoardView(channelId);
+  const main = view === "main" && !narrow;
+  if (query.isPending) return <Loading />;
+  if (query.isLoadingError)
+    return (
+      <div className="p-3">
+        <Alert
+          color="danger"
+          action={
+            <Button size="sm" color="neutral" onClick={() => void query.refetch()}>
+              다시 시도
+            </Button>
+          }
+        >
+          현황을 불러오지 못했습니다. 서버와 연결을 확인하세요.
+        </Alert>
+      </div>
+    );
+  const { board, groups } = query.data;
+  if (!board) return <NoBoard channelId={channelId} archived={archived} />;
+  const detail = itemId !== undefined && (
+    <ItemView
+      key={itemId}
+      channelId={channelId}
+      conversationId={conversationId}
+      itemId={itemId}
+      writable={!archived}
+      wide={main}
+    />
+  );
+  if (!main && detail) return detail;
+  const list = (
+    <BoardList
+      board={board}
+      groups={groups}
+      writable={!archived}
+      at={{ channelId, conversationId, currentId: itemId, ...(main ? { view: "main" as const } : {}) }}
+    />
+  );
+  if (!main) return list;
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="w-96 shrink-0 overflow-y-auto border-r">{list}</div>
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        {detail || <p className="px-6 py-10 text-center text-sm text-ui-muted">항목을 선택하세요</p>}
+      </div>
+    </div>
+  );
+}

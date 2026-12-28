@@ -1,0 +1,163 @@
+import {
+  type BoardGroup,
+  type BoardItemBrief,
+  type BoardItemCloseBody,
+  type BoardItemCreateBody,
+  type BoardItemDetail,
+  type BoardItemList,
+  type BoardItemPatchBody,
+  type BoardItemStartBody,
+  BoardLeftover,
+  type BoardLinkBody,
+  type BoardView,
+} from "@dodok/shared";
+import {
+  type QueryClient,
+  queryOptions,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { z } from "zod";
+import { api, ApiRequestError, NetworkError } from "@/api/http";
+import { useChannel } from "@/api/queries";
+
+const VIEW = (channelId: string) => ["board", "view", channelId] as const;
+const ITEM = (id: string) => ["board", "item", id] as const;
+const LISTS = ["board", "items"] as const;
+
+const viewQuery = (channelId: string) =>
+  queryOptions({
+    queryKey: VIEW(channelId),
+    queryFn: async () => api<BoardView>("GET", `/channels/${channelId}/board`),
+    meta: { silent: true },
+  });
+
+/** 채널의 현황판 — 묶음마다 앞의 몇 개와 개수. 현황판은 일반 채널에만 있어 DM 에서는 묻지 않는다 */
+export function useBoardView(channelId: string) {
+  const channel = useChannel(channelId).data;
+  return useQuery({ ...viewQuery(channelId), enabled: channel?.kind === "channel" });
+}
+
+/** 메시지마다 있는 메뉴가 쓴다 — 머리가 받아 둔 것만 보고 스스로 묻지 않는다 */
+export const useKnownBoard = (channelId: string) =>
+  useQuery({ ...viewQuery(channelId), enabled: false }).data?.board ?? undefined;
+
+/** 묶음의 나머지나 찾은 것 — 쪽은 커서로 잇는다 */
+export const useBoardItems = (
+  boardId: string,
+  { group, q }: { group?: BoardGroup; q?: string },
+  enabled: boolean,
+) =>
+  useInfiniteQuery({
+    queryKey: [...LISTS, boardId, group ?? "", q ?? ""] as const,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({
+        ...(group ? { group } : {}),
+        ...(q ? { q } : {}),
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }).toString();
+      return api<BoardItemList>("GET", `/boards/${boardId}/items${params ? `?${params}` : ""}`);
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+    meta: { silent: true },
+  });
+
+/** 항목 하나 — 없거나 못 읽으면 null. 둘을 가르지 않는다 */
+const itemQuery = (id: string) =>
+  queryOptions({
+    queryKey: ITEM(id),
+    queryFn: async (): Promise<BoardItemDetail | null> => {
+      try {
+        return await api<BoardItemDetail>("GET", `/board-items/${id}`);
+      } catch (e) {
+        if (e instanceof ApiRequestError && (e.status === 404 || e.status === 400)) return null;
+        throw e;
+      }
+    },
+    meta: { silent: true },
+  });
+export const useBoardItem = (id: string) => useQuery(itemQuery(id));
+
+/** 에이전트가 받을 글 — 서버가 만든 그대로 보인다. 창을 열 때마다 새로 받는다 */
+export const useBrief = (id: string) =>
+  useQuery({
+    queryKey: [...ITEM(id), "brief"] as const,
+    queryFn: async () => api<BoardItemBrief>("GET", `/board-items/${id}/brief`),
+    staleTime: 0,
+    gcTime: 0,
+    meta: { silent: true },
+  });
+
+/** 실시간 — 바뀌었다는 것만 온다. 보고 있는 것만 다시 받는다 */
+export function boardChanged(qc: QueryClient, p: { channelId: string; itemId?: string | undefined }): void {
+  void qc.invalidateQueries({ queryKey: VIEW(p.channelId) });
+  void qc.invalidateQueries({ queryKey: LISTS });
+  if (p.itemId !== undefined) void qc.invalidateQueries({ queryKey: ITEM(p.itemId) });
+}
+
+/** 바뀐 상세를 곧바로 — 먼저 와 있던 더 새것은 덮지 않는다 */
+function put(qc: QueryClient, item: BoardItemDetail): void {
+  qc.setQueryData(itemQuery(item.id).queryKey, (held) => (held && held.version > item.version ? held : item));
+  void qc.invalidateQueries({ queryKey: VIEW(item.channelId) });
+  void qc.invalidateQueries({ queryKey: LISTS });
+}
+
+function useChange<V>(send: (v: V) => Promise<BoardItemDetail>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: send, meta: { silent: true }, onSuccess: (item) => put(qc, item) });
+}
+
+export function useCreateBoard(channelId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => api<BoardView>("POST", `/channels/${channelId}/board`),
+    onSuccess: (view) => qc.setQueryData(VIEW(channelId), view),
+    // 그사이 다른 관리자가 만들었다
+    onError: () => void qc.invalidateQueries({ queryKey: VIEW(channelId) }),
+  });
+}
+export const useAddItem = (boardId: string) =>
+  useChange(async (body: z.input<typeof BoardItemCreateBody>) =>
+    api<BoardItemDetail>("POST", `/boards/${boardId}/items`, body),
+  );
+export const useEditItem = (id: string) =>
+  useChange(async (body: BoardItemPatchBody) => api<BoardItemDetail>("PATCH", `/board-items/${id}`, body));
+export const useStartItem = (id: string) =>
+  useChange(async (body: BoardItemStartBody) =>
+    api<BoardItemDetail>("POST", `/board-items/${id}/start`, body),
+  );
+export const useCloseItem = (id: string) =>
+  useChange(async (body: BoardItemCloseBody) =>
+    api<BoardItemDetail>("POST", `/board-items/${id}/close`, body),
+  );
+export const useReopenItem = (id: string) =>
+  useChange(async (version: number) =>
+    api<BoardItemDetail>("POST", `/board-items/${id}/reopen`, { version }),
+  );
+export const useAddComment = (id: string) =>
+  useChange(async (text: string) => api<BoardItemDetail>("POST", `/board-items/${id}/comments`, { text }));
+export const useAddLink = (id: string) =>
+  useChange(async (body: BoardLinkBody) => api<BoardItemDetail>("POST", `/board-items/${id}/links`, body));
+export const useRemoveLink = (id: string) =>
+  useChange(async (linkId: string) => api<BoardItemDetail>("DELETE", `/board-items/${id}/links/${linkId}`));
+
+/** 다른 곳에서 먼저 고쳤을 때 서버가 함께 주는 지금의 항목 */
+export const conflictItem = (e: unknown): BoardItemDetail | undefined =>
+  e instanceof ApiRequestError && e.code === "CONFLICT"
+    ? (e.details?.item as BoardItemDetail | undefined)
+    : undefined;
+/** 닫지 못하게 하는 남은 일 */
+export function leftoversOf(e: unknown): BoardLeftover[] {
+  if (!(e instanceof ApiRequestError) || e.code !== "CONFLICT") return [];
+  return z.array(BoardLeftover).safeParse(e.details?.leftovers).data ?? [];
+}
+export const failText = (e: unknown, what: string): string =>
+  e instanceof ApiRequestError && e.code !== "INTERNAL"
+    ? `${what}. ${e.message}`
+    : e instanceof NetworkError
+      ? `${what}. 서버와 연결을 확인하고 다시 시도하세요.`
+      : `${what}. 다시 시도하세요.`;

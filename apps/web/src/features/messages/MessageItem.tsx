@@ -16,6 +16,9 @@ import {
 import { toast } from "@/ui/toast";
 import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
+import { draftOf, ItemDialog } from "@/features/board/dialogs";
+import { ItemCards } from "@/features/board/ItemCard";
+import { useKnownBoard } from "@/features/board/queries";
 import { DocumentCards } from "@/features/documents/DocumentCard";
 import { useMakeAndOpen } from "@/features/documents/MakeDocumentButton";
 import { insertMention } from "@/features/composer/insertMention";
@@ -328,6 +331,9 @@ function MessageMenu({
   const { remove } = useMessageMutations(message);
   const { mention } = useAuthors();
   const makeDocument = useMakeAndOpen();
+  const known = useKnownBoard(message.channelId);
+  const board = useChannelArchived() ? undefined : known;
+  const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const own = useRef<HTMLButtonElement>(null);
   const trigger = given ?? own;
@@ -357,6 +363,9 @@ function MessageMenu({
             문서로 만들기
           </AppMenuItem>
         )}
+        {board && message.bodyMd !== "" && (
+          <AppMenuItem onSelect={() => setAdding(true)}>현황에 항목 추가</AppMenuItem>
+        )}
         {editable && (
           <AppMenuItem returnFocus={false} onSelect={onEdit}>
             수정
@@ -368,6 +377,17 @@ function MessageMenu({
           </AppMenuItem>
         )}
       </AppMenu>
+      {adding && board && (
+        <ItemDialog
+          boardId={board.id}
+          messageId={message.id}
+          open
+          onOpenChange={setAdding}
+          returnFocus={trigger}
+          draft={draftOf(messageText(message.bodyMd, mention))}
+          onAdded={(item) => toast(`현황에 ${item.number}번으로 추가했습니다`)}
+        />
+      )}
       <ConfirmDialog
         open={confirming}
         onOpenChange={(open) => {
@@ -641,6 +661,7 @@ export function MessageItem({
             )}
             <LinkedMessageCards ids={linkedIds} className="my-1 flex flex-col gap-1.5" />
             <DocumentCards ids={documentIds} message={message} />
+            <ItemCards message={message} />
             <MessageAttachments
               attachments={message.attachments}
               exclude={referencedAttachmentIds(message.components, message.attachments)}

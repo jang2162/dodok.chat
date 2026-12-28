@@ -562,7 +562,7 @@ describe("대화 화면", () => {
     expect(
       within(tabs)
         .getAllByRole("link")
-        .map((a) => a.textContent),
+        .map((a) => a.getAttribute("aria-label") ?? a.textContent),
     ).toEqual(["활동", "파일"]);
   });
 

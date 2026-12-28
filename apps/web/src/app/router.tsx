@@ -139,7 +139,11 @@ export const indexRoute = createRoute({
  * 오프라인이면 묻지 않는다: Query 는 오프라인에서 요청을 거절하지 않고 쉬어(`networkMode` 기본 "online") 기다리면 넘김이 끝나지 않는다.
  * 묻는 사이 오프라인이 되어도 쉬지 않게 이 요청만 `networkMode: "always"` — 재시도가 실패로 끝나 사본으로 간다
  */
-async function toLatestSession(qc: QueryClient, channelId: string, tail?: "settings" | "activity") {
+async function toLatestSession(
+  qc: QueryClient,
+  channelId: string,
+  tail?: "settings" | "activity" | { itemId: string },
+) {
   const lastSeen = () => qc.getQueryData<RecentConversations>(qk.recentConversations)?.[channelId];
   let conversationId: string | undefined;
   if (!navigator.onLine || !onlineManager.isOnline()) conversationId = lastSeen();
@@ -161,6 +165,12 @@ async function toLatestSession(qc: QueryClient, channelId: string, tail?: "setti
     throw redirect({ to: "/c/$channelId/s/$conversationId/settings", params, replace: true });
   if (tail === "activity")
     throw redirect({ to: "/c/$channelId/s/$conversationId/activity", params, replace: true });
+  if (typeof tail === "object")
+    throw redirect({
+      to: "/c/$channelId/s/$conversationId/board/$itemId",
+      params: { ...params, itemId: tail.itemId },
+      replace: true,
+    });
   throw redirect({ to: "/c/$channelId/s/$conversationId", params, replace: true });
 }
 
@@ -214,6 +224,21 @@ export const channelFilesRoute = createRoute({
   getParentRoute: () => conversationRoute,
   path: "files",
   component: lazyPage(() => import("@/features/files/FilesPanel"), "FilesPanel"),
+});
+/** 현황 탭(현황판 스펙) — 목록과 항목 하나. `?view=main` 이면 넓은 화면에서 가운데 칸으로 */
+const boardSearch = (s: Record<string, unknown>): { view?: "main" } =>
+  s.view === "main" ? { view: "main" } : {};
+export const channelBoardRoute = createRoute({
+  getParentRoute: () => conversationRoute,
+  path: "board",
+  validateSearch: boardSearch,
+  component: lazyPage(() => import("@/features/board/BoardPanel"), "BoardPanel"),
+});
+export const channelBoardItemRoute = createRoute({
+  getParentRoute: () => conversationRoute,
+  path: "board/$itemId",
+  validateSearch: boardSearch,
+  component: lazyPage(() => import("@/features/board/BoardPanel"), "BoardPanel"),
 });
 /** 문서 하나 — 대화 옆 패널에서 읽는다. `?v=` 가 있으면 그 버전 */
 export type DocumentSearch = { v?: number };
@@ -283,6 +308,14 @@ export const legacyChannelSettingsRoute = createRoute({
   path: "settings",
   beforeLoad: ({ context, params }) => toLatestSession(context.queryClient, params.channelId, "settings"),
   component: lazyPage(() => import("@/features/messages/ChannelRedirect"), "ChannelSettingsRedirect"),
+});
+/** 항목의 링크(`/c/<채널>/board/<항목>`) — 최근 세션 옆에 연다. 항목은 채널의 것이라 주소에 세션이 없다 */
+export const channelBoardLinkRoute = createRoute({
+  getParentRoute: () => channelRoute,
+  path: "board/$itemId",
+  beforeLoad: ({ context, params }) =>
+    toLatestSession(context.queryClient, params.channelId, { itemId: params.itemId }),
+  component: lazyPage(() => import("@/features/messages/ChannelRedirect"), "ChannelRedirect"),
 });
 export const legacyChannelActivityRoute = createRoute({
   getParentRoute: () => channelRoute,
@@ -457,11 +490,14 @@ const routeTree = rootRoute.addChildren([
         channelSettingsRoute,
         channelActivityRoute,
         channelFilesRoute,
+        channelBoardRoute,
+        channelBoardItemRoute,
         channelDocumentRoute,
         channelThreadRoute,
         channelProfileRoute,
         channelSubagentRoute,
       ]),
+      channelBoardLinkRoute,
       legacyChannelSettingsRoute,
       legacyChannelActivityRoute,
       legacyChannelThreadRoute,

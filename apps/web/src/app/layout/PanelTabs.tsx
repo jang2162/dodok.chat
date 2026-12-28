@@ -1,6 +1,6 @@
 import { IconButton } from "@develma/ui";
 import { LinkIconButton } from "@/ui/link-button";
-import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { Link, useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ActivityIcon,
   ArrowLeftIcon,
@@ -8,6 +8,7 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   FolderIcon,
+  ListTodoIcon,
   type LucideIcon,
   Maximize2Icon,
   MessagesSquareIcon,
@@ -31,13 +32,23 @@ import { keepSubagentOpener, takeSubagentOpener } from "@/features/activity/Suba
 import { otherModalOpen } from "@/features/search/openSearch";
 import type { ThreadOpener } from "@/features/threads/threadOpener";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { useMyTurnCount } from "@/features/board/parts";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
 import { Sheet } from "@/ui/sheet";
 import { ResizeHandle } from "./ResizeHandle";
 import { OpenSidebarButton } from "./sidebarSheet";
 import { PANEL, layoutStore, useLayoutWidths } from "./useLayoutWidths";
 
-export type PanelTab = "settings" | "activity" | "files" | "document" | "thread" | "profile" | "subagent";
+export type PanelTab =
+  | "settings"
+  | "activity"
+  | "files"
+  | "board"
+  | "document"
+  | "thread"
+  | "profile"
+  | "subagent";
 
 /**
  * 오른쪽 패널의 탭(설계 5.1). 순서가 화면 순서다.
@@ -71,6 +82,15 @@ const TABS = [
     scroll: true,
     icon: FolderIcon,
     badge: "새 항목",
+  },
+  {
+    id: "board",
+    label: "현황",
+    title: "현황",
+    to: "/c/$channelId/s/$conversationId/board",
+    scroll: true,
+    icon: ListTodoIcon,
+    badge: "내 차례",
   },
   // 문서도 연 동안에만 — 어느 것인지(`documentId`)는 주소에서 온다. 목록은 「파일」 탭에 있다
   {
@@ -134,7 +154,7 @@ const tabOf = (id: PanelTab) => TABS.find((t) => t.id === id) ?? TABS[0];
 export function usePanelTab(): PanelTab | undefined {
   const matchRoute = useMatchRoute();
   // 채널 id 는 맞춰 보지 않는다 — 채널을 옮기는 동안 잠깐 어긋나 패널이 통째로 내려갔다 올라온다
-  return TABS.find((t) => matchRoute({ to: t.to }))?.id;
+  return TABS.find((t) => matchRoute({ to: t.to, fuzzy: t.id === "board" }))?.id;
 }
 
 /** 스레드를 메인 보기로 열 때 가운데 머리의 경로·돌아가기(UI 시안 06) — ChannelPage 가 준다 */
@@ -205,8 +225,10 @@ export function PanelTabs({
 }) {
   const narrow = useIsNarrow();
   const layout = useLayoutWidths();
+  const boardMain = active === "board" && view === "main" && main !== undefined;
   const mainMode =
-    !narrow && active === "thread" && rootId !== undefined && main !== undefined && view === "main";
+    !narrow &&
+    (boardMain || (active === "thread" && rootId !== undefined && main !== undefined && view === "main"));
   // 넓은 화면에 오른쪽 패널이 그려져 있는가 — 사이드바가 가운데 최소 폭을 셀 때 쓴다(페인트 전에 알려 한 프레임 넘치지 않게)
   const panelShown = !narrow && !mainMode;
   useLayoutEffect(() => {
@@ -351,12 +373,12 @@ export function PanelTabs({
       </>
     );
   }
-  if (mainMode && main && rootId !== undefined) {
+  if (mainMode && main) {
     return (
       <>
         {body}
         <section
-          data-testid="thread-main"
+          data-testid={boardMain ? "board-main" : "thread-main"}
           data-panel-tab={active}
           aria-labelledby={titleId}
           className="flex min-w-0 flex-1 flex-col"
@@ -374,19 +396,30 @@ export function PanelTabs({
                 </>
               )}
               <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-ui-muted" />
-              <span className="shrink-0">스레드</span>
+              <span className="shrink-0">{boardMain ? "현황" : "스레드"}</span>
             </h2>
-            <LinkIconButton
-              label="패널로 보기"
-              size="sm"
-              icon={<PanelRightIcon />}
-              className="shrink-0"
-              ref={toggleRef}
-              to="/c/$channelId/s/$conversationId/t/$rootId"
-              params={{ channelId, conversationId, rootId }}
-              search={{}}
-              onClick={() => layoutStore.setThreadView("panel")}
-            />
+            {boardMain ? (
+              <BoardViewLink
+                channelId={channelId}
+                conversationId={conversationId}
+                main={false}
+                ref={toggleRef}
+              />
+            ) : (
+              rootId !== undefined && (
+                <LinkIconButton
+                  label="패널로 보기"
+                  size="sm"
+                  icon={<PanelRightIcon />}
+                  className="shrink-0"
+                  ref={toggleRef}
+                  to="/c/$channelId/s/$conversationId/t/$rootId"
+                  params={{ channelId, conversationId, rootId }}
+                  search={{}}
+                  onClick={() => layoutStore.setThreadView("panel")}
+                />
+              )
+            )}
           </div>
           {/* 본문은 채널 화면과 같은 폭 — 폭을 묶으면 「크게 보기」가 넓은 화면에서 패널과 다를 바 없이 좁다 */}
           <div className="flex min-h-0 flex-1">
@@ -443,6 +476,9 @@ export function PanelTabs({
               search={{ view: "main" }}
               onClick={() => layoutStore.setThreadView("main")}
             />
+          )}
+          {active === "board" && main !== undefined && (
+            <BoardViewLink channelId={channelId} conversationId={conversationId} main ref={toggleRef} />
           )}
           <LinkIconButton
             label={`${tab.label} 닫기`}
@@ -507,9 +543,9 @@ function TabBar({
       {shown.map((tab) => {
         const Icon = tab.icon;
         const count = badges?.[tab.id] ?? 0;
-        return (
+        const named = tab.id === active;
+        const link = (
           <Link
-            key={tab.id}
             data-tab-id={tab.id}
             to={tab.to}
             params={{
@@ -520,15 +556,15 @@ function TabBar({
               ...(tab.id === "subagent" ? subagent : {}),
               ...(tab.id === "document" ? { documentId } : {}),
             }}
-            aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : undefined}
+            aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : named ? undefined : tab.label}
             className={cn(
-              "flex shrink-0 items-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-colors",
+              "flex shrink-0 items-center justify-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-sm [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11 font-medium whitespace-nowrap transition-colors",
               "outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
               tab.id === active ? "bg-ui-bg text-ui-fg shadow-xs" : "text-ui-muted hover:text-ui-fg",
             )}
           >
             <Icon aria-hidden="true" className="size-3.5" />
-            {tab.label}
+            {named && tab.label}
             {count > 0 && (
               <span
                 aria-hidden="true"
@@ -538,6 +574,12 @@ function TabBar({
               </span>
             )}
           </Link>
+        );
+        // 늘 감싼다 — 고를 때 벗기면 링크가 새로 만들어져 초점을 잃는다
+        return (
+          <IconTooltip key={tab.id} label={tab.label} disabled={named}>
+            {link}
+          </IconTooltip>
         );
       })}
     </nav>
@@ -570,5 +612,60 @@ export function FilesTabLink({
       params={params}
       aria-expanded={open}
     />
+  );
+}
+
+/** 머리의 「현황」 버튼 — 숫자는 내 차례인 항목 */
+export function BoardTabLink({ channelId, conversationId }: { channelId: string; conversationId: string }) {
+  const matchRoute = useMatchRoute();
+  const params = { channelId, conversationId };
+  const open = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/board", params, fuzzy: true }));
+  const count = useMyTurnCount(channelId);
+  return (
+    <span className="relative inline-flex">
+      <LinkIconButton
+        label={count > 0 ? `현황, 내 차례 ${count}` : "현황"}
+        size="sm"
+        icon={<ListTodoIcon />}
+        to={open ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/board"}
+        params={params}
+        aria-expanded={open}
+      />
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full bg-ui-warn-soft px-1 text-center text-xs leading-4 text-ui-fg tabular-nums"
+        >
+          {count}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 현황을 가운데 칸으로 넓히거나 패널로 되돌린다 — 보던 항목은 그대로 */
+function BoardViewLink({
+  main,
+  ref,
+  ...at
+}: {
+  channelId: string;
+  conversationId: string;
+  main: boolean;
+  ref: RefObject<HTMLAnchorElement | null>;
+}) {
+  const { itemId } = useParams({ strict: false }) as { itemId?: string };
+  const look = {
+    label: main ? "크게 보기" : "패널로 보기",
+    size: "sm",
+    icon: main ? <Maximize2Icon /> : <PanelRightIcon />,
+    className: "shrink-0",
+    ref,
+    search: main ? ({ view: "main" } as const) : {},
+  } as const;
+  return itemId === undefined ? (
+    <LinkIconButton {...look} to="/c/$channelId/s/$conversationId/board" params={at} />
+  ) : (
+    <LinkIconButton {...look} to="/c/$channelId/s/$conversationId/board/$itemId" params={{ ...at, itemId }} />
   );
 }

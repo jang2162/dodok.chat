@@ -136,7 +136,7 @@ it("overflow mirrors desktop actions", async () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["에이전트 초대", "새 세션", "파일", "채널 설정", "세션 닫기"]),
+    ).toEqual(["에이전트 초대", "새 세션", "현황", "파일", "채널 설정", "세션 닫기"]),
   );
   // 되돌릴 수 없는 「세션 닫기」만 구분선 아래 맨 끝
   const separators = within(menu).getAllByRole("separator");

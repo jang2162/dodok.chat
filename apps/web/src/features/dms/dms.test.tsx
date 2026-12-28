@@ -573,7 +573,7 @@ describe("DM 화면", () => {
     expect(
       within(tabs)
         .getAllByRole("link")
-        .map((a) => a.textContent),
+        .map((a) => a.getAttribute("aria-label") ?? a.textContent),
     ).toEqual(["활동", "파일"]);
   });
 
@@ -624,7 +624,7 @@ describe("DM 화면", () => {
     expect(
       within(tabs)
         .getAllByRole("link")
-        .map((a) => a.textContent),
+        .map((a) => a.getAttribute("aria-label") ?? a.textContent),
     ).toEqual(["활동", "파일"]);
     expect(within(screen.getByTestId("dm-header")).getByRole("link", { name: "파일" })).toBeInTheDocument();
   });

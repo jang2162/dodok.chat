@@ -1,7 +1,8 @@
 import { Button } from "@develma/ui";
 import { LinkButton } from "@/ui/link-button";
 import { useQueryClient } from "@tanstack/react-query";
-import { Outlet, useMatch, useNavigate, useParams } from "@tanstack/react-router";
+import { useMyTurnCount } from "@/features/board/parts";
+import { Outlet, useMatch, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type FocusEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { useChannel } from "@/api/queries";
@@ -124,12 +125,17 @@ export function ChannelPage() {
       : routeTab;
   // 활동 탭 머리의 「승인 대기 N」 — 그 채널의 미해결 승인 수(재설계 스펙 목표 5). 패널이 닫혀 있으면 머리가 없어 그리지 않는다
   const pendingApprovals = useApprovalStore(selectPendingCount(channelId));
-  const badges = useMemo(() => ({ activity: pendingApprovals }), [pendingApprovals]);
+  const myTurn = useMyTurnCount(channelId);
+  const badges = useMemo(() => ({ activity: pendingApprovals, board: myTurn }), [pendingApprovals, myTurn]);
   // 스레드 메인 보기 — 넓은 화면에서 스레드 탭이 주소의 `view=main` 으로 열렸다(좁은 화면은 늘 시트). 라우터는 검증한 값을 위 라우트의
   // 원문 검색 값 위에 덧씌울 뿐 원문 키를 지우지 않으므로(`?view=split` 도 남는다) 판정은 여기서 "main" 과 견준다
   const view = useMatch({ from: "/app/c/$channelId/s/$conversationId/t/$rootId", shouldThrow: false })?.search
     .view;
-  const threadMain = !useIsNarrow() && tab === "thread" && rootId !== undefined && view === "main";
+  const boardView = (useSearch({ strict: false }) as { view?: string }).view;
+  const isWide = !useIsNarrow();
+  const boardMain = isWide && tab === "board" && boardView === "main";
+  const threadMain = boardMain || (isWide && tab === "thread" && rootId !== undefined && view === "main");
+
   // 좁은 화면에서 패널 시트는 타임라인을 통째로 덮는다 — 덮인 채널 목록은 끝이 보이는 것이 아니다(읽음을 보내지 않는다).
   // 왼쪽 사이드바 시트도 같다(AppShell 이 연 채로 둔다). 스레드 메인 보기도 세션 목록을 숨긴다
   const sidebarSheetOpen = useSidebarSheetOpen();
@@ -226,14 +232,29 @@ export function ChannelPage() {
     [retry, discard],
   );
 
+  const toSession = useNavigate();
   const threadMainHead = useMemo<ThreadMain | undefined>(() => {
     if (!channel.data || dmChannel) return undefined;
     return {
       channelLabel: directChannel ? (direct ? directTitle(direct) : "") : `# ${channel.data.name}`,
       sessionTitle: conversation.data?.title,
-      onBack: backFromThread,
+      onBack: boardMain
+        ? () =>
+            void toSession({ to: "/c/$channelId/s/$conversationId", params: { channelId, conversationId } })
+        : backFromThread,
     };
-  }, [channel.data, dmChannel, directChannel, direct, conversation.data?.title, backFromThread]);
+  }, [
+    boardMain,
+    toSession,
+    channelId,
+    conversationId,
+    channel.data,
+    dmChannel,
+    directChannel,
+    direct,
+    conversation.data?.title,
+    backFromThread,
+  ]);
 
   if (!channel.data) {
     return (

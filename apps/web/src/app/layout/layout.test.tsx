@@ -600,8 +600,8 @@ describe("AppShell", () => {
     expect(
       within(tabs)
         .getAllByRole("link")
-        .map((a) => a.textContent),
-    ).toEqual(["설정", "활동", "파일"]);
+        .map((a) => a.getAttribute("aria-label") ?? a.textContent),
+    ).toEqual(["설정", "활동", "파일", "현황"]);
     const toggle = within(screen.getByTestId("channel-header")).getByRole("link", { name: "파일" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(toggle);

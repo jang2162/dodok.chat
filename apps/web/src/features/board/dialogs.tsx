@@ -1,0 +1,498 @@
+import { BOARD_LIMITS, type BoardItemDetail, type BoardLeftover, BoardLinkUrl } from "@dodok/shared";
+import { Alert, Button, Checkbox, Radio, RadioGroup, TextInput, Textarea } from "@develma/ui";
+import { type FormEvent, type RefObject, useMemo, useState } from "react";
+import { useAgents, useMe, useMembers } from "@/api/queries";
+import { isArchived } from "@/features/agents/archived";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
+import { Field } from "@/ui/field";
+import { fullTime, useNames } from "./parts";
+import {
+  conflictItem,
+  failText,
+  leftoversOf,
+  useAddItem,
+  useAddLink,
+  useBrief,
+  useCloseItem,
+  useEditItem,
+  useStartItem,
+} from "./queries";
+
+/** 메시지로 항목을 만들 때 — 첫 줄이 제목이다 */
+export const draftOf = (text: string) => ({
+  title: (text.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, BOARD_LIMITS.titleMax),
+  description: text.slice(0, BOARD_LIMITS.descriptionMax),
+});
+
+type Common = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocus?: RefObject<HTMLElement | null> | undefined;
+};
+
+/** 추가와 수정 — 수정 중에 다른 사람이 먼저 고쳤으면 두 글을 보이고 고르게 한다. 쓰던 글은 지우지 않는다 */
+export function ItemDialog({
+  boardId,
+  item,
+  draft,
+  messageId,
+  open,
+  onOpenChange,
+  returnFocus,
+  onAdded,
+}: Common & {
+  boardId: string;
+  item?: BoardItemDetail;
+  draft?: { title: string; description: string };
+  /** 이 메시지로 만든다 — 항목에 원본으로 연결된다 */
+  messageId?: string;
+  onAdded?: (item: BoardItemDetail) => void;
+}) {
+  const { name } = useNames();
+  const [title, setTitle] = useState(item?.title ?? draft?.title ?? "");
+  const [description, setDescription] = useState(item?.description ?? draft?.description ?? "");
+  const [doneMeans, setDoneMeans] = useState(item?.doneMeans ?? "");
+  // 고치기 시작한 글 — 창을 연 뒤 바뀐 것은 저장할 때 서버가 알려 준다
+  const [base, setBase] = useState(item?.contentVersion ?? 1);
+  const [error, setError] = useState<string>();
+  const [conflict, setConflict] = useState<BoardItemDetail>();
+  const add = useAddItem(boardId);
+  const edit = useEditItem(item?.id ?? "");
+  const busy = add.isPending || edit.isPending;
+  const failed = add.error ?? (conflictItem(edit.error) ? null : edit.error);
+
+  function save(contentVersion: number) {
+    if (busy) return;
+    if (title.trim() === "") return setError("제목을 입력하세요");
+    const body = { title: title.trim(), description: description.trim(), doneMeans: doneMeans.trim() };
+    if (item)
+      edit.mutate(
+        { ...body, contentVersion },
+        { onSuccess: () => onOpenChange(false), onError: (e) => setConflict(conflictItem(e)) },
+      );
+    else
+      add.mutate(
+        { ...body, ...(messageId === undefined ? {} : { messageId }) },
+        {
+          onSuccess: (made) => {
+            onOpenChange(false);
+            onAdded?.(made);
+          },
+        },
+      );
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!conflict) save(base);
+  };
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      busy={busy}
+      title={item ? "항목 수정" : "항목 추가"}
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        {conflict && (
+          <Alert
+            color="warn"
+            live="assertive"
+            title={`${name(conflict.contentUpdatedBy)} 님이 먼저 수정했습니다`}
+          >
+            <dl className="mb-2 flex max-h-48 flex-col gap-2 overflow-y-auto">
+              {(
+                [
+                  ["제목", conflict.title, title],
+                  ["설명", conflict.description, description],
+                  ["완료 조건", conflict.doneMeans, doneMeans],
+                ] as const
+              ).map(
+                ([label, theirs, mine]) =>
+                  theirs !== mine.trim() && (
+                    <div key={label}>
+                      <dt className="font-medium">서버의 {label}</dt>
+                      <dd className="whitespace-pre-wrap wrap-anywhere">{theirs || "(비어 있음)"}</dd>
+                    </div>
+                  ),
+              )}
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                color="neutral"
+                onClick={() => {
+                  setTitle(conflict.title);
+                  setDescription(conflict.description);
+                  setDoneMeans(conflict.doneMeans);
+                  setBase(conflict.contentVersion);
+                  setConflict(undefined);
+                }}
+              >
+                서버 버전 사용
+              </Button>
+              <Button size="sm" color="neutral" loading={busy} onClick={() => save(conflict.contentVersion)}>
+                내 변경 사항 사용
+              </Button>
+            </div>
+          </Alert>
+        )}
+        <Field label="제목" isRequired isInvalid={error !== undefined} errorMessage={error}>
+          <TextInput
+            value={title}
+            maxLength={BOARD_LIMITS.titleMax}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setError(undefined);
+            }}
+          />
+        </Field>
+        <Field label="설명 (선택)">
+          <Textarea
+            rows={5}
+            maxLength={BOARD_LIMITS.descriptionMax}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </Field>
+        <Field label="완료 조건 (선택)">
+          <Textarea
+            rows={3}
+            maxLength={BOARD_LIMITS.doneMeansMax}
+            placeholder="예: 주문 취소 테스트가 통과한다"
+            value={doneMeans}
+            onChange={(e) => setDoneMeans(e.target.value)}
+          />
+        </Field>
+        {!item && <p className="text-sm text-ui-muted">이 채널을 볼 수 있는 모두에게 보입니다.</p>}
+        {failed && (
+          <Alert color="danger">
+            {failText(failed, item ? "저장하지 못했습니다" : "추가하지 못했습니다")}
+          </Alert>
+        )}
+        <DialogActions>
+          <Button color="neutral" disabled={busy} onClick={() => onOpenChange(false)}>
+            취소
+          </Button>
+          {!conflict && (
+            <Button type="submit" loading={busy}>
+              {item ? "저장" : "추가"}
+            </Button>
+          )}
+        </DialogActions>
+      </form>
+    </AppDialog>
+  );
+}
+
+/** 맡길 수 있는 에이전트 — 채널 멤버만. 세션에만 초대한 에이전트는 서버가 받지 않는다 */
+function useCandidates(channelId: string) {
+  const members = useMembers(channelId).data;
+  const agents = useAgents().data;
+  return useMemo(() => {
+    const byId = new Map((agents ?? []).map((a) => [a.id, a]));
+    return (members ?? []).flatMap((m) => {
+      const a = m.memberType === "agent" ? byId.get(m.memberId) : undefined;
+      return a && a.enabled && !isArchived(a) ? [a] : [];
+    });
+  }, [members, agents]);
+}
+
+/**
+ * 맡기기 — 에이전트가 받을 글 전체와 마지막으로 고친 사람을 보이고 맡긴다. 남이 쓴 글이 내 권한으로 실행되므로, 창을 연 뒤 글이 바뀌면 다시
+ * 확인할 때까지 막는다
+ */
+export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
+  const me = useMe().data?.user.id;
+  const { name } = useNames();
+  const candidates = useCandidates(item.channelId);
+  const { data: brief, isError, refetch } = useBrief(item.id);
+  const [agentId, setAgentId] = useState("");
+  const [seen, setSeen] = useState<number>();
+  if (brief && seen === undefined) setSeen(brief.contentVersion);
+  const changed = brief !== undefined && seen !== undefined && seen !== brief.contentVersion;
+  const others = brief && !(brief.updatedBy.type === "user" && brief.updatedBy.id === me);
+  const start = useStartItem(item.id);
+  const busyOf = new Map((brief?.busy ?? []).map((b) => [b.agentId, b.number]));
+  const blocked = agentId === "" || busyOf.has(agentId) || brief === undefined || changed;
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      busy={start.isPending}
+      title="에이전트에게 맡기기"
+    >
+      <div className="flex flex-col gap-4">
+        {candidates.length === 0 ? (
+          <Alert color="warn">
+            이 채널에 맡길 수 있는 에이전트가 없습니다. 채널에 에이전트를 추가하세요.
+          </Alert>
+        ) : (
+          <Field label="맡길 에이전트">
+            {/* value 를 주지 않는다 — 빈 글자를 주면 고른 것이 있는 줄 알고 어느 라디오에도 Tab 이 닿지 않는다 */}
+            <RadioGroup onChange={setAgentId}>
+              {candidates.map((a) => {
+                const number = busyOf.get(a.id);
+                return (
+                  <Radio key={a.id} value={a.id} isDisabled={number !== undefined}>
+                    <span className="font-medium">@{a.handle}</span>{" "}
+                    <span className="text-ui-muted">
+                      {number === undefined
+                        ? a.name
+                        : number === null
+                          ? "다른 채널의 항목을 하는 중"
+                          : `${number}번을 하는 중`}
+                    </span>
+                  </Radio>
+                );
+              })}
+            </RadioGroup>
+          </Field>
+        )}
+        {brief ? (
+          <section aria-label="에이전트가 받을 내용" className="flex flex-col gap-1.5">
+            <h3 className="text-sm font-medium">에이전트가 받을 내용</h3>
+            <div
+              tabIndex={0}
+              role="group"
+              aria-label="받을 내용 전체"
+              className="max-h-64 overflow-y-auto rounded-ui border bg-ui-sunken px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
+            >
+              {brief.brief}
+            </div>
+            <p className="text-sm text-ui-muted">
+              마지막 수정: {name(brief.updatedBy)} · {fullTime(brief.updatedAt)}
+            </p>
+          </section>
+        ) : isError ? (
+          <Alert
+            color="danger"
+            action={
+              <Button size="sm" color="neutral" onClick={() => void refetch()}>
+                다시 시도
+              </Button>
+            }
+          >
+            맡길 내용을 불러오지 못했습니다.
+          </Alert>
+        ) : (
+          <p role="status" className="text-sm text-ui-muted">
+            불러오는 중…
+          </p>
+        )}
+        {changed ? (
+          <Alert
+            color="warn"
+            live="assertive"
+            action={
+              <Button size="sm" color="neutral" onClick={() => setSeen(brief.contentVersion)}>
+                확인
+              </Button>
+            }
+          >
+            {name(brief.updatedBy)} 님이 방금 내용을 수정했습니다. 다시 읽고 확인하세요.
+          </Alert>
+        ) : (
+          others && (
+            <Alert color="warn">
+              다른 사람이 마지막으로 수정한 내용입니다. 에이전트는 이 내용을 내 권한으로 실행합니다.
+            </Alert>
+          )
+        )}
+        {start.error && !changed && (
+          <Alert color="danger">{failText(start.error, "맡기지 못했습니다")}</Alert>
+        )}
+        <DialogActions>
+          <Button color="neutral" disabled={start.isPending} onClick={() => onOpenChange(false)}>
+            취소
+          </Button>
+          <Button
+            disabled={blocked}
+            loading={start.isPending}
+            onClick={() =>
+              seen !== undefined &&
+              start.mutate(
+                { agentId, contentVersion: seen },
+                {
+                  onSuccess: () => onOpenChange(false),
+                  // 글이 바뀌었거나 그사이 다른 사람이 맡겼다 — 지금의 글과 바쁜 에이전트를 다시 받는다
+                  onError: () => void refetch(),
+                },
+              )
+            }
+          >
+            맡기기
+          </Button>
+        </DialogActions>
+      </div>
+    </AppDialog>
+  );
+}
+
+const leftoverText = (l: BoardLeftover) =>
+  l.kind === "working" ? "실행 중인 일" : `열린 서브세션 ‘${l.title}’`;
+/** 화면이 아는 남은 일 — 닫을 수 있는지는 서버가 다시 본다 */
+const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
+  ...(item.status === "in_progress" && item.assignee?.type === "agent" ? [{ kind: "working" as const }] : []),
+  ...item.links.flatMap((l) =>
+    l.kind === "conversation" && l.state !== "closed"
+      ? [{ kind: "subsession" as const, title: l.title }]
+      : [],
+  ),
+];
+
+/** 닫기 — 완료 조건과 결과를 나란히 보고 닫는다. 남은 일이 있으면 막고, 사람만 이유를 적어 강제로 닫는다 */
+export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
+  const close = useCloseItem(item.id);
+  const refused = leftoversOf(close.error);
+  const known = leftoversIn(item);
+  const left = refused.length > 0 ? refused : known;
+  const blocked = left.length > 0;
+  const [how, setHow] = useState<"done" | "canceled">("done");
+  const [text, setText] = useState(item.attentionReason === "review" ? (item.attentionText ?? "") : "");
+  const [force, setForce] = useState(false);
+  const [error, setError] = useState<string>();
+  const asResult = how === "done" && !blocked;
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (close.isPending || (blocked && !force)) return;
+    if (text.trim() === "") return setError(asResult ? "결과를 입력하세요" : "이유를 입력하세요");
+    close.mutate(
+      { version: item.version, status: how, text: text.trim(), force: blocked && force },
+      { onSuccess: () => onOpenChange(false) },
+    );
+  }
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      busy={close.isPending}
+      title="항목 닫기"
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        {blocked && (
+          <Alert color="warn" title="아직 닫을 수 없습니다">
+            <p>남은 일이 있습니다.</p>
+            <ul className="my-1 list-disc pl-5">
+              {left.map((l, i) => (
+                <li key={i}>{leftoverText(l)}</li>
+              ))}
+            </ul>
+            <Checkbox isSelected={force} onChange={setForce}>
+              강제로 닫기
+            </Checkbox>
+            {force && (
+              <p className="mt-1">실행 중인 에이전트는 중지되지 않습니다. 중지는 서브세션에서 하세요.</p>
+            )}
+          </Alert>
+        )}
+        {(!blocked || force) && (
+          <>
+            <Field label="닫는 방법">
+              <RadioGroup orientation="horizontal" value={how} onChange={(v) => setHow(v as typeof how)}>
+                <Radio value="done">완료</Radio>
+                <Radio value="canceled">취소</Radio>
+              </RadioGroup>
+            </Field>
+            {how === "done" && item.doneMeans !== "" && (
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-medium">완료 조건</h3>
+                <p className="max-h-48 overflow-y-auto text-sm whitespace-pre-wrap wrap-anywhere">
+                  {item.doneMeans}
+                </p>
+              </div>
+            )}
+            <Field
+              label={asResult ? "결과" : "이유"}
+              isRequired
+              isInvalid={error !== undefined}
+              errorMessage={error}
+            >
+              <Textarea
+                rows={3}
+                maxLength={BOARD_LIMITS.resultMax}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setError(undefined);
+                }}
+              />
+            </Field>
+          </>
+        )}
+        {close.error && refused.length === 0 && (
+          <Alert color="danger">{failText(close.error, "닫지 못했습니다")}</Alert>
+        )}
+        <DialogActions>
+          <Button color="neutral" disabled={close.isPending} onClick={() => onOpenChange(false)}>
+            돌아가기
+          </Button>
+          {(!blocked || force) && (
+            <Button type="submit" loading={close.isPending}>
+              {how === "done" ? "완료로 닫기" : "취소로 닫기"}
+            </Button>
+          )}
+        </DialogActions>
+      </form>
+    </AppDialog>
+  );
+}
+
+/** 연결 추가 — 주소 하나. 이 채널의 문서 주소면 서버가 문서로 잇는다 */
+export function LinkDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [error, setError] = useState<string>();
+  const add = useAddLink(item.id);
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (add.isPending) return;
+    const address = BoardLinkUrl.safeParse(url.trim());
+    if (!address.success) return setError("https://로 시작하는 주소를 입력하세요");
+    add.mutate(
+      { url: address.data, ...(title.trim() === "" ? {} : { title: title.trim() }) },
+      { onSuccess: () => onOpenChange(false) },
+    );
+  }
+  return (
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      busy={add.isPending}
+      title="링크 추가"
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        <Field label="주소" isRequired isInvalid={error !== undefined} errorMessage={error}>
+          <TextInput
+            type="url"
+            value={url}
+            placeholder="https://"
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setError(undefined);
+            }}
+          />
+        </Field>
+        <Field label="이름 (선택)">
+          <TextInput
+            value={title}
+            maxLength={BOARD_LIMITS.linkTitleMax}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </Field>
+        {add.error && <Alert color="danger">{failText(add.error, "추가하지 못했습니다")}</Alert>}
+        <DialogActions>
+          <Button color="neutral" disabled={add.isPending} onClick={() => onOpenChange(false)}>
+            취소
+          </Button>
+          <Button type="submit" loading={add.isPending}>
+            추가
+          </Button>
+        </DialogActions>
+      </form>
+    </AppDialog>
+  );
+}

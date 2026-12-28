@@ -6,6 +6,7 @@ import {
   CircleSlashIcon,
   FolderIcon,
   HashIcon,
+  ListTodoIcon,
   ListIcon,
   SettingsIcon,
   SquarePenIcon,
@@ -27,11 +28,12 @@ import { useSessionInvites } from "@/features/conversations/invitedAgents";
 import { useConversationPermissions } from "@/features/conversations/permissions";
 import { useConversationView } from "@/features/conversations/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
+import { useMyTurnCount } from "@/features/board/parts";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { HeaderOverflow, type OverflowItem } from "./HeaderOverflow";
 import { ParticipantsButton } from "./ParticipantsButton";
-import { FilesTabLink } from "./PanelTabs";
+import { BoardTabLink, FilesTabLink } from "./PanelTabs";
 import { OpenSidebarButton } from "./sidebarSheet";
 
 /**
@@ -98,6 +100,7 @@ export function ChannelHeader({
     channel.data !== undefined &&
     !isChannelArchived(channel.data);
 
+  const myTurn = useMyTurnCount(channelId);
   const canNew = canCreate && conversationId !== NEW_CONVERSATION;
   // 데스크톱 단추와 같은 순서·같은 이름, 되돌릴 수 없는 「세션 닫기」만 구분선 아래 맨 끝
   const overflow: OverflowItem[] = [
@@ -138,6 +141,12 @@ export function ChannelHeader({
           },
         ]
       : []),
+    {
+      key: "board",
+      label: myTurn > 0 ? `현황 (내 차례 ${myTurn})` : "현황",
+      icon: <ListTodoIcon />,
+      onSelect: () => void navigate({ to: "/c/$channelId/s/$conversationId/board", params }),
+    },
     {
       key: "files",
       label: "파일",
@@ -259,6 +268,7 @@ export function ChannelHeader({
       {!narrow && (
         <>
           <CloseConversationButton channelId={channelId} conversationId={conversationId} />
+          <BoardTabLink channelId={channelId} conversationId={conversationId} />
           <FilesTabLink channelId={channelId} conversationId={conversationId} />
           <LinkIconButton
             label="채널 설정"

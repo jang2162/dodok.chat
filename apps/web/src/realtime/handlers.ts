@@ -10,6 +10,7 @@ import {
   SidebarLayout,
   UnreadSnapshot,
 } from "@dodok/shared";
+import { boardChanged } from "@/features/board/queries";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "@/ui/toast";
 import { ApiRequestError, api, NetworkError } from "@/api/http";
@@ -412,12 +413,18 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 사람이 만든 세션이 목록 맨 위에 들고, 보던 세션이 닫히면 작성기 자리가 안내로 바뀐다(Review Focus 2)
      */
     "conversation.created": ({ conversation }) => applyConversation(qc, conversation),
-    "conversation.updated": ({ conversation }) => applyConversation(qc, conversation),
+    "conversation.updated": ({ conversation }) => {
+      applyConversation(qc, conversation);
+      // 항목 상세의 연결 줄이 서브세션의 상태를 보인다
+      const item = conversation.subsession?.boardItem;
+      if (item) boardChanged(qc, { channelId: conversation.channelId, itemId: item.id });
+    },
     /** 보고 있는 것만 다시 받는다 — 읽던 글을 바꾸지 않는 것은 화면이 한다(DocumentView) */
     "document.changed": ({ documentId }) => {
       void qc.invalidateQueries({ queryKey: ["documents", "one", documentId] });
       void qc.invalidateQueries({ queryKey: ["documents", "list"] });
     },
+    "board.changed": (p) => boardChanged(qc, p),
     /** 누가 러너 에이전트의 세션 설정을 바꿨다 — 그 대화의 상태 줄을 갈아 끼운다(세션 설정 스펙 5.2) */
     "conversation.agent_settings": ({ conversationId, settings }) =>
       applyAgentSettings(qc, conversationId, settings),
@@ -605,6 +612,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void qc.invalidateQueries({ queryKey: ["files"] });
       // 문서도 document.changed 로만 온다
       void qc.invalidateQueries({ queryKey: ["documents"] });
+      // 현황도 board.changed 로만 온다
+      void qc.invalidateQueries({ queryKey: ["board"] });
       // 개인 섹션은 me.sidebar 로만 고친다 — 끊긴 사이 다른 탭의 저장을 메운다
       void qc.invalidateQueries({ queryKey: sidebarKey });
       // 세션 고정·그룹도 같다 — 배치와 함께 받은 세션의 제목·닫힘까지 메운다

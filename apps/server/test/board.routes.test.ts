@@ -2,7 +2,13 @@
  * 현황판의 주소와 바깥 도구(현황판 스펙 5.7·5.8) — 권한, 못 읽는 채널이 드러나지 않는 것, 목록. 못 읽는 채널은 지운 채널과 남의 DM 이다.
  * 현황판은 일반 채널에만 만들 수 있어 DM 의 것은 행을 직접 넣는다 — 앞으로 비공개 채널이 생겨도 같은 자리에서 막히는지 본다
  */
-import { type BoardItemDetail, type BoardItemList, type BoardView, type Conversation } from "@dodok/shared";
+import {
+  apiErrorOfProblem,
+  type BoardItemDetail,
+  type BoardItemList,
+  type BoardView,
+  type Conversation,
+} from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -185,6 +191,29 @@ describe("현황판 주소", () => {
       await call("GET", `/conversations/${link.conversationId}`, mia.headers)
     ).json() as { conversation: Conversation };
     expect(sub.subsession?.boardItem).toEqual({ id: item.id, number: item.number, title: "결제 고치기" });
+  });
+
+  it("충돌이면 지금의 항목을, 닫지 못하면 남은 일을 화면이 읽는 자리에 싣는다", async () => {
+    const item = await add("충돌");
+    const patch = async (title: string) =>
+      call("PATCH", `/board-items/${item.id}`, mia.headers, { contentVersion: 1, title });
+    await patch("먼저");
+    const lost = apiErrorOfProblem((await patch("나중")).json());
+    expect(lost).toMatchObject({
+      code: "CONFLICT",
+      details: { item: { title: "먼저", contentVersion: 2 } },
+    });
+    const working = (
+      (await call("GET", `/channels/${channelId}/board`, mia.headers)).json() as BoardView
+    ).groups.flatMap((g) => g.items.filter((i) => i.title === "결제 고치기"))[0]!;
+    const refused = await call("POST", `/board-items/${working.id}/close`, mia.headers, {
+      version: working.version,
+      status: "done",
+      text: "x",
+    });
+    expect(apiErrorOfProblem(refused.json())?.details).toMatchObject({
+      leftovers: expect.arrayContaining([{ kind: "subsession", title: "결제 고치기" }]),
+    });
   });
 
   it("링크는 https 만, 다른 채널의 메시지로는 만들지 못한다", async () => {

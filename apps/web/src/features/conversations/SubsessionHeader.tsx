@@ -6,6 +6,7 @@ import { useId, useRef, useState } from "react";
 import { previewOf } from "@/features/messages/bundles";
 import { MessageBody } from "@/features/messages/MessageBody";
 import { useAuthors } from "@/features/messages/useAuthors";
+import { ItemLink } from "@/features/board/parts";
 import { cn } from "@/lib/utils";
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { useCanCloseConversation } from "./ConversationTitle";
@@ -82,6 +83,14 @@ export function SubsessionHeader({
           <span className="truncate">본 세션 ‘{parentTitle ?? "…"}’</span>
         </Link>
         <SubsessionStateDot state={sub.state} label />
+        {sub.boardItem && (
+          <ItemLink
+            channelId={channelId}
+            conversationId={conversationId}
+            item={sub.boardItem}
+            className="max-md:hidden"
+          />
+        )}
         <Button
           size="sm"
           color="neutral"
@@ -100,6 +109,15 @@ export function SubsessionHeader({
           </Button>
         )}
       </div>
+      {/* 좁은 화면에서는 한 줄에 다 들어가지 않아 아래 줄에 둔다 */}
+      {sub.boardItem && (
+        <ItemLink
+          channelId={channelId}
+          conversationId={conversationId}
+          item={sub.boardItem}
+          className="md:hidden"
+        />
+      )}
       <div id={briefId} hidden={!brief} className="max-h-60 overflow-y-auto">
         {brief && <MessageBody bodyMd={sub.brief} />}
       </div>
