@@ -521,6 +521,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      */
     "connections.changed": () => {
       void qc.invalidateQueries({ queryKey: qk.connections });
+      void qc.invalidateQueries({ queryKey: qk.updates });
       void qc.invalidateQueries({ queryKey: qk.runners() });
       void qc.invalidateQueries({ queryKey: qk.runnerProjectsAll });
     },

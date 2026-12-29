@@ -2265,7 +2265,7 @@ function runErrorBody(
         const name = project === undefined ? "프로젝트" : `프로젝트 \`${project.replace(/[`\s]+/g, " ")}\``;
         const text = at.reason
           ? PATH_TEXT[at.reason](name)
-          : `${name}의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 까닭을 보세요`;
+          : `${name}의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 이유를 확인하세요`;
         return `@${handle} 실행이 실패했습니다: ${text}`;
       }
       return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${at ? `(${at.item})` : ""}. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;

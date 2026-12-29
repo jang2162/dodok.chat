@@ -47,6 +47,8 @@ export type UpdateRouteContext = {
   remoteUpdates: RemoteUpdates;
   background: Pick<BackgroundService, "taskCount">;
   sentRuns(connectionId: string): Promise<number>;
+  /** 최신 버전을 새로 알았다 — 웹이 다시 받게 */
+  changed(): Promise<void>;
 };
 
 type Reason = Pick<ConnectionUpdate, "state" | "reason" | "reasonText">;
@@ -97,7 +99,13 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
         return id === null || name === undefined ? null : { id, name };
       };
       const queue = await ctx.updateQueue.views();
-      const latest = ctx.latestRunner.peek().value ?? null;
+      // 레지스트리를 기다리지 않는다 — 낡았으면 뒤에서 묻고, 바뀌면 연결 변경으로 웹이 다시 받는다(GET /runners 와 같다)
+      const peeked = ctx.latestRunner.peek();
+      if (!peeked.fresh)
+        void ctx.db.detached(async () => {
+          if ((await ctx.latestRunner.get()) !== peeked.value) await ctx.db.section(ctx.changed);
+        });
+      const latest = peeked.value ?? null;
       const status = await ctx.status();
       const plugin = status.pluginRelease?.state === "available" ? status.pluginRelease.version : null;
       const items: ConnectionUpdate[] = [];

@@ -10,6 +10,7 @@ import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { ConnectionTreeList } from "./ConnectionTreeList";
 import { CONNECTION_DETAIL_SCROLL_ID, ConnectionsContext, type ConnectionsCtx } from "./context";
 import { DetailPending } from "./NotFoundDetail";
+import { UpdatesLink } from "./UpdatesPage";
 import { useConnectionTree } from "./useConnectionTree";
 
 const BASE = "/settings/connection";
@@ -53,6 +54,7 @@ export function ConnectionsLayout() {
       <p aria-live="polite" className="px-2 text-sm text-ui-muted empty:hidden">
         {notice}
       </p>
+      <UpdatesLink onNavigate={onNavigate} />
       {tree.tree ? (
         <ConnectionTreeList
           tree={tree.tree}

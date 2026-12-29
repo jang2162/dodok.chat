@@ -547,6 +547,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         remoteUpdates,
         background: services.background,
         sentRuns: (id) => services.orchestrator.sentRunsOn(id),
+        changed: async () => bus.emit("connections.changed", {}),
       });
       registerConnectionRoutes(scope, {
         auth,
