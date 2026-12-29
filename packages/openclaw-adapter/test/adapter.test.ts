@@ -351,6 +351,50 @@ describe("createOpenClawAdapter — 설정 상세(setupDetail)", () => {
     expect(adapter.setupDetail().bridge.plugin).toMatchObject({ remoteUpdate: "on", lastUpdate: null });
   });
 
+  it("붙은 채로 알린 실패 결과(plugin.update.result)는 lastUpdate 를 바꾸고 알린다 — 꼴이 틀리면 버린다", async () => {
+    const socket = await plugin({}, { ...hello, capabilities: [...hello.capabilities, "remoteUpdate"] });
+    const connectedAt = adapter.setupDetail().bridge.plugin?.connectedAt;
+    events = [];
+    const outcome = { ok: false, message: "Gateway를 중지하지 못했습니다", at: "2026-12-29T00:00:00.000Z" };
+    socket.emit("plugin.update.result", { ok: "no" });
+    socket.emit("plugin.update.result", outcome);
+    await until(() => adapter.setupDetail().bridge.plugin?.lastUpdate != null, "outcome applied");
+    expect(adapter.setupDetail().bridge.plugin).toMatchObject({ lastUpdate: outcome, connectedAt });
+    await until(() => events.some((e) => e.kind === "setup"), "setup event");
+  });
+
+  it("macOS 의 옛 플러그인은 원격 업데이트를 못 한다 — launchdUpdate 능력이 있거나 macOS 가 아니거나 모르면 on", async () => {
+    const support = () => adapter.setupDetail().bridge.plugin?.remoteUpdate;
+    const old = { ...hello, capabilities: [...hello.capabilities, "remoteUpdate"] };
+    const self = (platform: string) => ({
+      server: { version: "2026.12.21" },
+      snapshot: {
+        presence: [
+          { mode: "backend", platform: "darwin", ts: 1 },
+          { mode: "gateway", reason: "self", platform, ts: 1 },
+        ],
+      },
+    });
+    await plugin({}, old);
+    expect(support()).toBe("on");
+    gatewayHello = self("macos 27.3") as never;
+    await adapter.connect();
+    await until(() => support() === "unsupported", "macos known");
+    await plugin({}, { ...old, capabilities: [...old.capabilities, "launchdUpdate"] });
+    expect(support()).toBe("on");
+  });
+
+  it("Gateway 가 linux 면 옛 플러그인도 on", async () => {
+    gatewayHello = {
+      server: { version: "2026.12.21" },
+      snapshot: { presence: [{ mode: "gateway", reason: "self", platform: "linux 6.1", ts: 1 }] },
+    } as never;
+    await adapter.connect();
+    await until(() => adapter.setupDetail().gateway.version === "2026.12.21", "connected");
+    await plugin({}, { ...hello, capabilities: [...hello.capabilities, "remoteUpdate"] });
+    expect(adapter.setupDetail().bridge.plugin?.remoteUpdate).toBe("on");
+  });
+
   it("hello 의 protocol 이 서버와 다르면 거절하고 그 Gateway 상세에 남긴다 — 맞는 hello 가 붙으면 지운다(플러그인 npm 배포 D4·D6)", async () => {
     const socket = connect(url, { transports: ["websocket"], auth: { token: TOKEN }, reconnection: false });
     clients.push(socket);

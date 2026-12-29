@@ -361,7 +361,55 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     });
     renderConnection();
     expect(await within(await group()).findByRole("alert")).toHaveTextContent(
-      "응답이 없습니다. 러너 머신에서 확인하세요.",
+      "응답이 없습니다. Gateway 호스트에서 확인하세요.",
     );
+  });
+
+  describe("터미널에서 직접 설치하는 명령", () => {
+    const COMMAND =
+      "openclaw gateway stop --force && openclaw plugins install @dodok/openclaw-plugin@0.6.0 --force --accept-capabilities; openclaw gateway start";
+    const npmStatus = (
+      remoteUpdate: "on" | "unsupported",
+      first: NonNullable<Parameters<typeof statusOf>[0]>["first"] = {},
+    ) =>
+      statusOf({
+        plugin: { version: "0.5.0", npmUpdate: true, remoteUpdate },
+        pluginMatches: false,
+        pluginRelease: { state: "available", version: "0.6.0", minHostVersion: null },
+        first: { pluginNpm: { installable: true, reason: null }, ...first },
+      });
+
+    it("원격 업데이트를 못 하는 플러그인이면 누르기 전에 — 버튼 대신", async () => {
+      stubSetupServer({ status: npmStatus("unsupported") });
+      renderConnection();
+      const box = await group();
+      expect(box).toHaveTextContent("이 플러그인 버전은 원격 업데이트를 지원하지 않습니다");
+      expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+      expect(within(box).queryByRole("button", { name: "업데이트" })).toBeNull();
+    });
+
+    it.each([
+      { state: "failed" as const, message: "Gateway를 중지하지 못했습니다", at: PAST },
+      { state: "timeout" as const, at: PAST },
+    ])("$state 뒤의 안내에", async (update) => {
+      stubSetupServer({ status: npmStatus("on", { update }) });
+      renderConnection();
+      const box = await group();
+      expect(await within(box).findByRole("alert")).toBeInTheDocument();
+      expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+    });
+
+    it("평소에는 없고, 이 Gateway 버전에 설치할 수 없으면 명령을 보이지 않는다", async () => {
+      stubSetupServer({ status: npmStatus("on") });
+      renderConnection();
+      expect(within(await group()).queryByText(COMMAND)).toBeNull();
+      cleanup();
+      vi.unstubAllGlobals();
+      stubSetupServer({
+        status: npmStatus("unsupported", { pluginNpm: { installable: false, reason: "버전이 낮음" } }),
+      });
+      renderConnection();
+      expect(within(await group()).queryByText(COMMAND)).toBeNull();
+    });
   });
 });

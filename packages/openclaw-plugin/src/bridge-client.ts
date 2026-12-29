@@ -29,6 +29,7 @@ import {
   type ControlUnknownResult,
   type InboundDeliverResult,
   type PluginUpdateResult,
+  type RemoteUpdateOutcome,
   type Result,
 } from "@dodok/shared";
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
@@ -54,7 +55,8 @@ export type BridgeClientHandlers = {
 export type BridgeClientOptions = {
   url: string;
   token: string;
-  hello: BridgeHello;
+  /** 함수면 붙을 때마다 새로 만든다 — 그사이 바뀐 lastUpdate 를 싣는다 */
+  hello: BridgeHello | (() => BridgeHello);
   handlers: BridgeClientHandlers;
   logger: BridgeLogger;
   ackTimeoutMs?: number;
@@ -151,7 +153,10 @@ export function createBridgeClient(opts: BridgeClientOptions) {
       try {
         const res = (await socket
           .timeout(ackTimeoutMs)
-          .emitWithAck("hello", opts.hello)) as Result<BridgeHelloResult>;
+          .emitWithAck(
+            "hello",
+            typeof opts.hello === "function" ? opts.hello() : opts.hello,
+          )) as Result<BridgeHelloResult>;
         if (!res.ok) throw new BridgeRequestError(res.error);
         const result = BridgeHelloResult.parse(res.data);
         if (result.protocol !== BRIDGE_PROTOCOL) throw new Error(`protocol mismatch ${result.protocol}`);
@@ -313,6 +318,12 @@ export function createBridgeClient(opts: BridgeClientOptions) {
     },
     sendTyping(channelId: string, agentId: string): void {
       if (state === "ready") socket.emit("outbound.typing", { channelId, agentId });
+    },
+    /** Gateway 가 내려가지 않은 채 실패한 원격 업데이트의 결과 — 붙어 있지 않으면 보내지 않고 false. 옛 서버는 모르는 이벤트라 지나친다 */
+    sendUpdateResult(outcome: RemoteUpdateOutcome): boolean {
+      if (state !== "ready") return false;
+      socket.emit("plugin.update.result", outcome);
+      return true;
     },
     reportStatus,
   };
