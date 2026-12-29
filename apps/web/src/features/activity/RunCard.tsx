@@ -160,7 +160,9 @@ export function RunCard({
             </span>
           )}
           <span className="min-w-0 truncate font-medium">{who}</span>
-          {agent?.provider === "runner" && agent.program && <ProgramBadge program={agent.program} />}
+          {agent?.provider === "runner" && (run.program ?? agent.program) && (
+            <ProgramBadge program={(run.program ?? agent.program)!} />
+          )}
           {run.status !== "done" && (
             <span
               data-slot="run-status"

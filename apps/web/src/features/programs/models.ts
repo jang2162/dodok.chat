@@ -1,0 +1,72 @@
+import {
+  type ConversationAgentSettings,
+  RUNNER_EFFORTS,
+  type RunnerModelEntry,
+  type RunnerProgram,
+} from "@dodok/shared";
+import { effortLabel } from "@/features/conversations/agentSettings";
+
+/** 「기본」 — 모델·추론 강도는 프로그램 기본, 권한은 실행 때 min(default, 러너 상한)(세션 설정 스펙 S5) */
+export const DEFAULT_LABEL = "기본";
+/** 러너가 Claude Code 의 모델 목록을 알리지 않을 때(옛 러너·끊김)의 고정 목록. 다른 프로그램에는 고정 목록이 없다 */
+export const MODEL_PRESETS = ["sonnet", "opus", "haiku"] as const;
+/** 지금 추론 강도를 고른 모델이 받지 않는다 — 값은 그대로 둔다 */
+export const EFFORT_UNSUPPORTED = "이 모델에서 지원하지 않는 추론 강도";
+/** supportedModels 의 「기본」 줄 — 따로 보이지 않고 「기본」(null)에 합친다(C9) */
+const DEFAULT_MODEL_VALUE = "default";
+
+export type ModelChoice = { value: string | null; label: string };
+export type ProgramChoice = { program: RunnerProgram; model: string | null; effort: string | null };
+
+/** 「기본」의 글 — 러너가 지금 쓰는 모델을 알렸으면 「기본 · <이름>」 */
+export function defaultModelLabel(models: readonly RunnerModelEntry[]): string {
+  const resolved = models.find((m) => m.value === DEFAULT_MODEL_VALUE)?.resolvedLabel;
+  return resolved ? `${DEFAULT_LABEL} · ${resolved}` : DEFAULT_LABEL;
+}
+
+/**
+ * 모델의 선택지 — 「기본」(null)과 러너가 알린 모델. 저장된 값이 목록에 없으면(직접 입력했던 값) 맨 위에 그 값 그대로 —
+ * 사라지게 두지 않는다
+ */
+export function modelChoices(
+  program: RunnerProgram,
+  models: readonly RunnerModelEntry[],
+  saved: string | null,
+): ModelChoice[] {
+  const presets = program === "claude" ? MODEL_PRESETS : [];
+  const listed: ModelChoice[] =
+    models.length === 0
+      ? presets.map((m) => ({ value: m, label: m }))
+      : models
+          .filter((m) => m.value !== DEFAULT_MODEL_VALUE)
+          .map((m) => ({ value: m.value, label: m.displayName || m.value }));
+  const choices: ModelChoice[] = [{ value: null, label: defaultModelLabel(models) }, ...listed];
+  if (saved !== null && !choices.some((c) => c.value === saved))
+    return [{ value: saved, label: saved }, ...choices];
+  return choices;
+}
+
+/**
+ * 추론 강도의 선택지 — 고른 모델이 받는 단계, 「기본」이면 default 줄의 것. 빈 목록이면 그 모델은 받지 않는다. 줄이 없으면(목록에 없는
+ * 모델) 그 프로그램의 모델들이 받는 것, 목록도 없으면 다섯 단계
+ */
+export function effortChoices(models: readonly RunnerModelEntry[], model: string | null): string[] {
+  const row = models.find((m) => m.value === (model ?? DEFAULT_MODEL_VALUE));
+  if (row) return row.efforts;
+  return models.length > 0 ? [...new Set(models.flatMap((m) => m.efforts))] : [...RUNNER_EFFORTS];
+}
+
+/** 모델의 보이는 이름 — 알약과 버튼이 같은 글을 쓴다 */
+export function modelLabelOf(
+  row: Pick<ConversationAgentSettings, "model">,
+  models: readonly RunnerModelEntry[],
+) {
+  if (row.model === null) return defaultModelLabel(models);
+  return models.find((m) => m.value === row.model)?.displayName || row.model;
+}
+
+/** 버튼의 글 — 「Opus 5.6 · 매우 높음」. 추론 강도가 「기본」이면 모델만 */
+export function choiceText(choice: ProgramChoice, models: readonly RunnerModelEntry[]): string {
+  const model = modelLabelOf(choice, models);
+  return choice.effort === null ? model : `${model} · ${effortLabel(choice.effort)}`;
+}

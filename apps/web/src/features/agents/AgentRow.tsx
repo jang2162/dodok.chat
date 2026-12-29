@@ -8,7 +8,6 @@ import {
   AgentRunTimeoutMinutes,
   type DmAccess,
   type RunnerProgram,
-  type SessionDefaults,
 } from "@dodok/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -21,19 +20,18 @@ import { api, ApiRequestError } from "@/api/http";
 import { useRole } from "@/api/queries";
 import { canOpenDm } from "@/features/dms/queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
-import { effortLabel } from "@/features/conversations/agentSettings";
 import { josa } from "@/lib/josa";
 import { AvatarPicker } from "@/features/account/AvatarPicker";
 import { ReasonHint } from "@/features/components/DisabledHint";
 import { runnerSettingsKey, type RunnerSettingsView, useRunners } from "@/features/runners/queries";
 import { useAgentAvatar, useArchiveAgent, usePatchAgent } from "./mutations";
-import { CEILING_REFUSED, DEFAULT_LABEL, SessionDefaultsForm } from "./RunnerAgentForm";
+import { CEILING_REFUSED } from "./RunnerAgentForm";
 
 const PROMPT_MAX = 20_000;
 
 /**
  * 에이전트 상세(「연결」 탭 — 연결 재설계 스펙 목표 3)가 카드에 나눠 담는 칸들. 머리의 켜기 스위치(`AgentEnabledSwitch`)·「DM 보내기」
- * (`AgentDmLink`), 「실행」 카드의 새 세션 시작값(`RunnerSessionDefaults`)·작업 디렉터리 밖 허용(`OutsideWorkdirSwitch`)·지시
+ * (`AgentDmLink`), 「실행」 카드의 작업 디렉터리 밖 허용(`OutsideWorkdirSwitch`)·지시
  * (`BasePromptEditor` — OpenClaw 에서는 「프로필」 카드의 메모), 「프로필」 카드의 사진(`AgentAvatarField`), 「DM 허용」 카드(`DmAccessField`),
  * 「실행 시간 제한」 카드(`RunTimeoutField`), 「관리」 카드의 삭제(`ArchiveAgentButton`).
  * 토글·저장은 낙관적 갱신 없이 요청 중에만 잠근다(실패는 전역 토스트). `readOnly`(그 연결의 주인도 admin 이상도 아님)면 값만 보인다
@@ -408,75 +406,6 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
       <p id={`${id}-error`} aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
         {error}
       </p>
-    </div>
-  );
-}
-
-/** 「기본」 또는 값 — 상태 줄과 같은 표기 */
-const orDefault = (v: string | null) => v ?? DEFAULT_LABEL;
-
-/**
- * 러너 에이전트의 「새 세션 기본값」(세션 설정 스펙 S10 — 그 연결의 주인·admin 이상, 읽기 전용이면 그리지 않는다): 요약 한 줄과
- * 「기본값 편집」. 고치면 그 뒤 새 세션부터 — 이미 있는 대화는 그 대화의 설정을 따른다
- */
-export function RunnerSessionDefaults({
-  agent,
-  defaults,
-  projectId,
-}: {
-  agent: Agent;
-  defaults: SessionDefaults;
-  projectId: string | null;
-}) {
-  const save = usePatchAgent();
-  const [editing, setEditing] = useState(false);
-  const [refocus, setRefocus] = useState(false);
-  const handle = `@${agent.handle}`;
-  const close = () => {
-    setEditing(false);
-    setRefocus(true);
-  };
-
-  if (editing)
-    return (
-      <div className="flex flex-col gap-2 rounded-ui border p-3">
-        <p className="text-sm font-medium">새 세션 기본값</p>
-        <SessionDefaultsForm
-          agent={agent}
-          defaults={defaults}
-          projectId={projectId}
-          pending={save.isPending}
-          serverError={save.error ?? undefined}
-          onCancel={() => {
-            save.reset();
-            close();
-          }}
-          onSave={(sessionDefaults) => {
-            if (Object.keys(sessionDefaults).length === 0) return close();
-            save.mutate({ id: agent.id, patch: { sessionDefaults } }, { onSuccess: close });
-          }}
-        />
-      </div>
-    );
-  return (
-    <div className="flex items-start justify-between gap-3">
-      <p className="min-w-0 text-sm break-words text-ui-muted">
-        새 세션 기본값 · 모델 {orDefault(defaults.model)} · 추론 강도{" "}
-        {defaults.effort === null ? DEFAULT_LABEL : effortLabel(defaults.effort)} · 권한{" "}
-        {orDefault(defaults.permissionMode)}
-      </p>
-      <Button
-        size="sm"
-        color="neutral"
-        aria-label={`${handle} 기본값 편집`}
-        autoFocus={refocus}
-        onClick={() => {
-          save.reset();
-          setEditing(true);
-        }}
-      >
-        기본값 편집
-      </Button>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
-import { NO_PROJECT_RESTORE, PERMISSION_MODE_LABEL } from "@/features/runners/copy";
+import { NO_PROJECT_RESTORE } from "@/features/runners/copy";
 import {
   ARCHIVED_AT,
   agentDetail,
@@ -36,7 +36,10 @@ import {
   OUTSIDE_WORKDIR_CEILING,
   OUTSIDE_WORKDIR_OUTDATED,
 } from "./AgentRow";
-import { ABOVE_CEILING, CEILING_REFUSED } from "./RunnerAgentForm";
+import { ABOVE_CEILING } from "@/features/composer/AgentSettingChips";
+import { PICKER_TITLE } from "@/features/programs/ModelPicker";
+import { CEILING_REFUSED } from "./RunnerAgentForm";
+import { DEFAULTS_HINT } from "./RunnerDefaults";
 
 /** 시험마다 첫 에이전트의 상세를 띄운다 — 러너 에이전트 줄은 「연결」 탭의 에이전트 상세가 그린다 */
 let shown: Agent | undefined;
@@ -94,11 +97,7 @@ const routes = (max: RunnerPermissionMode = "acceptEdits", connected = true) =>
     projects: [projectOf(1, { label: "dodok", relPath: "dodok" })],
   }).handle;
 
-async function openEdit() {
-  const row = await agentDetail();
-  await userEvent.click(within(row).getByRole("button", { name: "@coder 기본값 편집" }));
-  return row;
-}
+const modelButton = (row: HTMLElement) => within(row).getByRole("button", { name: /^@coder 모델:/ });
 
 const modeOptions = (row: HTMLElement) =>
   within(within(row).getByRole("combobox", { name: "권한 모드" }))
@@ -106,16 +105,16 @@ const modeOptions = (row: HTMLElement) =>
     .map((o) => ({ value: (o as HTMLOptionElement).value, disabled: (o as HTMLOptionElement).disabled }));
 
 describe("러너 에이전트 줄 — 새 세션 시작값 [세션 설정 스펙 S10]", () => {
-  it("고칠 수 있는 사람은 시작값 요약과 「기본값 편집」 — 「기본」은 「기본」, 모델·권한·허용 도구 정의 요약은 없다", async () => {
+  it("고칠 수 있는 사람은 그 자리에서 고른다 — 이미 연 세션은 바뀌지 않는다고 알린다", async () => {
     stubServer({ agents: [coder({}, true, { model: "sonnet", effort: "high" })], runners: routes() });
     renderPage(
       createQueryClient(() => {}),
       "admin",
     );
     const row = await agentDetail();
-    expect(row).toHaveTextContent("새 세션 기본값 · 모델 sonnet · 추론 강도 높음 · 권한 기본");
+    expect(modelButton(row)).toHaveAccessibleName("@coder 모델: Claude Code sonnet · 높음");
+    expect(row).toHaveTextContent(DEFAULTS_HINT);
     expect(row).not.toHaveTextContent("허용 도구");
-    expect(within(row).getByRole("button", { name: "@coder 기본값 편집" })).toBeInTheDocument();
   });
 
   it("고칠 수 없는 사람(member) — 프로그램·러너 줄만, 시작값 고치기 없음", async () => {
@@ -130,8 +129,9 @@ describe("러너 에이전트 줄 — 새 세션 시작값 [세션 설정 스펙
       within(within(row).getByRole("banner")).getByRole("img", { name: "Claude Code" }),
     ).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "러너 맥북" })).toBeInTheDocument();
-    expect(row).not.toHaveTextContent("새 세션 기본값");
-    expect(within(row).queryByRole("button", { name: /기본값 편집/ })).toBeNull();
+    expect(row).not.toHaveTextContent(DEFAULTS_HINT);
+    expect(within(row).queryByRole("button", { name: /모델:/ })).toBeNull();
+    expect(within(row).queryByRole("combobox", { name: "권한 모드" })).toBeNull();
   });
 });
 
@@ -161,13 +161,22 @@ describe("러너 에이전트의 지시(basePrompt) — 만들 때와 같은 「
 });
 
 describe("새 세션 시작값 고치기", () => {
-  it("프로그램·프로젝트는 읽기만, 권한 모드는 「기본」+여섯 — 상한(default) 위는 막고 사유 한 줄", async () => {
+  const LUNA = { value: "gpt-6-luna", displayName: "GPT-6-Luna", efforts: ["high" as const] };
+  const withCodex = () =>
+    runnersRoutes({
+      runners: [
+        runnerOf(1, {
+          label: "맥북",
+          programs: [programOf(), programOf({ program: "codex", models: [LUNA] })],
+        }),
+      ],
+      projects: [projectOf(1, { label: "dodok", relPath: "dodok" })],
+    }).handle;
+
+  it("권한 모드는 「기본」과 여섯 — 러너의 최대 권한보다 높은 것은 막고 까닭을 적는다", async () => {
     stubServer({ agents: [coder()], runners: routes("default") });
     renderPage();
-    const row = await openEdit();
-    await waitFor(() => expect(row).toHaveTextContent("프로젝트dodok · 내 저장소들/dodok"));
-    expect(row).toHaveTextContent("프로그램Claude Code");
-    expect(within(row).queryByRole("radio", { name: /Claude Code/ })).toBeNull();
+    const row = await agentDetail();
     await waitFor(() =>
       expect(modeOptions(row)).toEqual([
         { value: "", disabled: false },
@@ -184,66 +193,55 @@ describe("새 세션 시작값 고치기", () => {
     );
   });
 
-  it("상한(bypassPermissions)이 열린 러너 — auto·bypassPermissions 를 고르고 「승인 카드 없이」 안내는 칸에 붙지 않는다", async () => {
-    const server = stubServer({ agents: [coder()], runners: routes("bypassPermissions") });
-    renderPage();
-    const row = await openEdit();
-    await waitFor(() => expect(modeOptions(row).every((o) => !o.disabled)).toBe(true));
-    const select = within(row).getByRole("combobox", { name: "권한 모드" });
-    expect(within(row).getByRole("option", { name: PERMISSION_MODE_LABEL.auto })).toHaveValue("auto");
-    for (const mode of ["auto", "bypassPermissions"] as const) {
-      await userEvent.selectOptions(select, mode);
-      expect(select).not.toHaveAccessibleDescription(expect.stringContaining("승인 카드 없이 실행됩니다"));
-      expect(row).not.toHaveTextContent("승인 카드 없이 실행됩니다");
-    }
-    await userEvent.click(within(row).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(server.bodies("PATCH")).toEqual([{ sessionDefaults: { permissionMode: "bypassPermissions" } }]),
-    );
-  });
-
-  it("셋을 고쳐 저장하면 PATCH 본문은 { sessionDefaults } — 바뀐 칸만, 프로그램·프로젝트는 싣지 않는다", async () => {
-    const server = stubServer({ agents: [coder({}, true, { effort: "low" })], runners: routes() });
-    renderPage();
-    const row = await openEdit();
-    await waitFor(() => expect(modeOptions(row)).toHaveLength(7));
-    await userEvent.type(within(row).getByLabelText("모델"), "opus");
-    // 선택지는 한글 이름, 값은 영문 그대로
-    expect(within(row).getByRole("option", { name: "최대" })).toHaveValue("max");
-    await userEvent.selectOptions(within(row).getByRole("combobox", { name: "추론 강도" }), "max");
-    await userEvent.selectOptions(within(row).getByRole("combobox", { name: "권한 모드" }), "acceptEdits");
-    await userEvent.click(within(row).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(server.bodies("PATCH")).toEqual([
-        { sessionDefaults: { model: "opus", effort: "max", permissionMode: "acceptEdits" } },
-      ]),
-    );
-  });
-
-  it("「기본」으로 되돌리면 null 로 싣는다 — 바꾸지 않은 칸은 빠진다", async () => {
+  it("권한 모드를 고르면 바로 저장한다 — 「기본」은 null", async () => {
     const server = stubServer({
-      agents: [coder({}, true, { model: "sonnet", permissionMode: "plan" })],
-      runners: routes(),
+      agents: [coder({}, true, { permissionMode: "plan" })],
+      runners: routes("bypassPermissions"),
     });
     renderPage();
-    const row = await openEdit();
-    await waitFor(() => expect(modeOptions(row)).toHaveLength(7));
-    await userEvent.selectOptions(within(row).getByRole("combobox", { name: "권한 모드" }), "");
-    await userEvent.click(within(row).getByRole("button", { name: "저장" }));
+    const row = await agentDetail();
+    await waitFor(() => expect(modeOptions(row).every((o) => !o.disabled)).toBe(true));
+    const select = within(row).getByRole("combobox", { name: "권한 모드" });
+    await waitFor(() => expect(select).toBeEnabled());
+    await userEvent.selectOptions(select, "bypassPermissions");
+    await waitFor(() => expect(select).toBeEnabled());
+    await userEvent.selectOptions(select, "");
     await waitFor(() =>
-      expect(server.bodies("PATCH")).toEqual([{ sessionDefaults: { permissionMode: null } }]),
+      expect(server.bodies("PATCH")).toEqual([
+        { sessionDefaults: { permissionMode: "bypassPermissions" } },
+        { sessionDefaults: { permissionMode: null } },
+      ]),
     );
+    expect(row).not.toHaveTextContent("승인 카드 없이 실행됩니다");
+  });
+
+  it("다른 프로그램의 모델을 고르면 프로그램과 모델을 함께 저장한다", async () => {
+    const server = stubServer({ agents: [coder({}, true, { model: "opus" })], runners: withCodex() });
+    renderPage();
+    const row = await agentDetail();
+    await waitFor(() => expect(modeOptions(row)).toHaveLength(7));
+    await userEvent.click(modelButton(row));
+    const picker = await screen.findByRole("dialog", { name: PICKER_TITLE });
+    await userEvent.click(await within(picker).findByRole("button", { name: "Codex" }));
+    await userEvent.click(within(picker).getByRole("option", { name: "GPT-6-Luna" }));
+    await waitFor(() =>
+      expect(server.bodies("PATCH")).toEqual([
+        { program: "codex", sessionDefaults: { model: "gpt-6-luna", effort: null } },
+      ]),
+    );
+    // 세션이 아니라 넘길 대화도 없다
+    expect(picker).not.toHaveTextContent("최근 대화 20개");
   });
 
   it("러너가 끊겨 있으면 상한을 모른다 — 여섯 다 고를 수 있다", async () => {
     stubServer({ agents: [coder()], runners: routes("default", false) });
     renderPage();
-    const row = await openEdit();
+    const row = await agentDetail();
     await waitFor(() => expect(modeOptions(row).every((o) => !o.disabled)).toBe(true));
     expect(modeOptions(row)).toHaveLength(7);
   });
 
-  it("서버가 천장으로 거절하면 권한 칸 아래 고정 문구", async () => {
+  it("서버가 천장으로 거절하면 권한 칸 아래 고정 문구, 값은 그대로", async () => {
     stubServer({ agents: [coder()], runners: routes("default", false) });
     const fetchFn = globalThis.fetch;
     vi.stubGlobal(
@@ -262,15 +260,12 @@ describe("새 세션 시작값 고치기", () => {
       ),
     );
     renderPage();
-    const row = await openEdit();
-    await waitFor(() => expect(modeOptions(row)).toHaveLength(7));
-    await userEvent.selectOptions(within(row).getByRole("combobox", { name: "권한 모드" }), "acceptEdits");
-    await userEvent.click(within(row).getByRole("button", { name: "저장" }));
-    await waitFor(() =>
-      expect(within(row).getByRole("combobox", { name: "권한 모드" })).toHaveAccessibleDescription(
-        CEILING_REFUSED,
-      ),
-    );
+    const row = await agentDetail();
+    const select = within(row).getByRole("combobox", { name: "권한 모드" });
+    await waitFor(() => expect(select).toBeEnabled());
+    await userEvent.selectOptions(select, "acceptEdits");
+    await waitFor(() => expect(select).toHaveAccessibleDescription(CEILING_REFUSED));
+    expect(select).toHaveValue("");
   });
 });
 
@@ -909,7 +904,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
 });
 
 describe("에이전트 상세의 카드(연결 재설계 스펙 목표 3)", () => {
-  it("러너 에이전트 — 머리 칩 줄(프로그램·러너·프로젝트), 「실행」 카드에 읽기 전용 프로그램·새 세션 시작값·지시", async () => {
+  it("러너 에이전트 — 머리 칩 줄(프로그램·러너·프로젝트), 「실행」 카드에 프로그램과 모델·권한 모드·지시", async () => {
     stubServer({ agents: [coder()], runners: routes() });
     renderPage(
       createQueryClient(() => {}),
@@ -921,11 +916,8 @@ describe("에이전트 상세의 카드(연결 재설계 스펙 목표 3)", () =
     expect(within(header).getByRole("link", { name: "러너 맥북" })).toBeInTheDocument();
     expect(await within(header).findByRole("link", { name: "프로젝트 dodok" })).toBeInTheDocument();
     const run = within(detail).getByRole("region", { name: "실행" });
-    // 프로그램은 만든 뒤 바꾸는 API 가 없다 — 고르는 칸이 아니다
-    expect(run).toHaveTextContent("프로그램CCClaude Code(만든 뒤에는 변경할 수 없습니다)");
-    expect(within(run).queryByRole("combobox")).toBeNull();
-    expect(within(run).queryByRole("radio")).toBeNull();
-    expect(within(run).getByRole("button", { name: "@coder 기본값 편집" })).toBeInTheDocument();
+    expect(modelButton(run)).toHaveAccessibleName("@coder 모델: Claude Code 기본");
+    expect(within(run).getByRole("combobox", { name: "권한 모드" })).toBeInTheDocument();
     expect(within(run).getByRole("button", { name: "@coder 지시 편집" })).toBeInTheDocument();
     // 「프로필」(사진)·「DM 허용」·「관리」(삭제, 붉은 테두리)
     expect(within(detail).getByRole("region", { name: "프로필" })).not.toHaveTextContent("메모");

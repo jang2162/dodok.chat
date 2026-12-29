@@ -1,6 +1,7 @@
 import { createQueryClient } from "@/app/queryClient";
 import { qk } from "@/api/queries";
 import { RUNNER_OFFLINE } from "@/features/runners/copy";
+import { PICKER_TITLE } from "@/features/programs/ModelPicker";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@/ui/toast";
@@ -41,7 +42,7 @@ async function openCreate(
   await userEvent.click(await screen.findByRole("button", { name: "에이전트 만들기" }));
   const dialog = await screen.findByRole("dialog", { name: "러너 에이전트 만들기" });
   await within(dialog)
-    .findByRole("radio", { name: /Claude Code/ })
+    .findByRole("button", { name: /^새 에이전트 모델: Claude Code/ })
     .catch(() => undefined);
   return dialog;
 }
@@ -73,6 +74,17 @@ function runnerServer(over: Parameters<typeof runnersRoutes>[0] = {}) {
   });
 }
 
+const modelButton = (dialog: HTMLElement) =>
+  within(dialog).findByRole("button", { name: /^새 에이전트 모델:/ });
+async function pickModel(dialog: HTMLElement, program: string, model: string) {
+  await userEvent.click(await modelButton(dialog));
+  const picker = await screen.findByRole("dialog", { name: PICKER_TITLE });
+  await userEvent.click(within(picker).getByRole("button", { name: program }));
+  await userEvent.click(within(picker).getByRole("option", { name: model }));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: PICKER_TITLE })).toBeNull());
+}
+
 // 러너 에이전트는 알린 목록이 없다(러너 일반화 계획 판정 PR9) — 프로젝트 상세에서 그 러너·프로젝트로 고정해 프로그램을 골라 새로 만든다
 describe("에이전트 만들기 — 프로젝트 상세", () => {
   it("그 러너·프로젝트로 고정 — 러너·프로젝트 고르기가 없고 OpenClaw 찾기를 부르지 않는다", async () => {
@@ -85,21 +97,24 @@ describe("에이전트 만들기 — 프로젝트 상세", () => {
     expect(server.count("GET", "/api/v1/orgs/default/agents/discover?provider=runner")).toBe(0);
   });
 
-  it("못 쓰는 프로그램은 흐리게 사유와 함께", async () => {
+  it("첫 번째로 쓸 수 있는 프로그램이 골라져 있고, 못 쓰는 것은 창에서 까닭과 할 일을 보인다", async () => {
     stubServer({ runners: runnerServer().handle });
     const dialog = await openCreate();
-    const claude = await within(dialog).findByRole("radio", { name: /Claude Code/ });
-    const codex = within(dialog).getByRole("radio", { name: "Codex" });
-    expect(claude).toBeChecked();
-    expect(codex).toBeDisabled();
-    expect(codex).toHaveAccessibleDescription("사용할 수 없음: 설치되지 않음");
+    const button = await modelButton(dialog);
+    expect(button).toHaveAccessibleName("새 에이전트 모델: Claude Code 기본");
+    await userEvent.click(button);
+    const picker = await screen.findByRole("dialog", { name: PICKER_TITLE });
+    await userEvent.click(within(picker).getByRole("button", { name: /^Codex, / }));
+    expect(picker).toHaveTextContent("새로고침하세요");
+    // 검색 칸의 Enter 가 뒤의 폼을 보내지 않는다
+    await userEvent.type(within(picker).getByRole("searchbox"), "opus{Enter}");
+    expect(picker).toBeInTheDocument();
   });
 
-  it("모델·권한 모드·허용 도구 칸이 없다 — 대화마다 상태 줄에서 고른다 [세션 설정 스펙 S4·S10]", async () => {
+  it("권한 모드·허용 도구 칸이 없다 — 대화마다 상태 줄에서 고른다 [세션 설정 스펙 S4·S10]", async () => {
     stubServer({ runners: runnerServer().handle });
     const dialog = await openCreate();
     await within(dialog).findByLabelText("핸들");
-    expect(within(dialog).queryByLabelText("모델")).toBeNull();
     expect(within(dialog).queryByLabelText("권한 모드")).toBeNull();
     expect(within(dialog).queryByLabelText("허용 도구")).toBeNull();
     expect(dialog).not.toHaveTextContent("권한 모드");
@@ -125,6 +140,24 @@ describe("에이전트 만들기 — 프로젝트 상세", () => {
         dmAccess: "everyone",
       },
     ]);
+  });
+
+  it("고른 프로그램과 모델을 함께 보낸다", async () => {
+    const models = [{ value: "gpt-6-luna", displayName: "GPT-6-Luna", efforts: [] }];
+    const server = stubServer({
+      runners: runnerServer({
+        runners: [runnerOf(1, { programs: [programOf(), programOf({ program: "codex", models })] })],
+      }).handle,
+    });
+    const dialog = await openCreate();
+    await userEvent.type(within(dialog).getByLabelText("핸들"), "coder");
+    await pickModel(dialog, "Codex", "GPT-6-Luna");
+    await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
+    await waitFor(() => expect(server.bodies("POST")).toHaveLength(1));
+    expect(server.bodies("POST")[0]).toMatchObject({
+      program: "codex",
+      sessionDefaults: { model: "gpt-6-luna" },
+    });
   });
 
   it("서버가 천장(program)으로 거절하면(400 details.field) 프로그램 칸 아래 고정 문구 — 서버 문구는 보이지 않는다", async () => {
@@ -159,7 +192,7 @@ describe("에이전트 만들기 — 프로젝트 상세", () => {
   it("admin 도 만든다 — member 에게는 프로젝트 상세가 없다", async () => {
     stubServer({ runners: runnerServer().handle });
     const dialog = await openCreate(undefined, undefined, "admin");
-    expect(await within(dialog).findByRole("radio", { name: /Claude Code/ })).toBeChecked();
+    expect(await modelButton(dialog)).toHaveAccessibleName(/Claude Code/);
   });
 
   it("닫았다 다시 열면 칸이 비어 있다", async () => {
@@ -250,7 +283,7 @@ describe("고정한 것을 쥔다", () => {
     stubServer({ runners: routes.handle });
     const qc = createQueryClient(() => {});
     const dialog = await openCreate(qc);
-    await userEvent.click(await within(dialog).findByRole("radio", { name: /Codex/ }));
+    await pickModel(dialog, "Codex", "기본");
     await userEvent.type(within(dialog).getByLabelText("핸들"), "coder");
 
     runners[0] = runnerOf(1, {
@@ -258,7 +291,7 @@ describe("고정한 것을 쥔다", () => {
     });
     await act(() => qc.invalidateQueries({ queryKey: qk.runners() }));
     expect(await within(dialog).findByText(PICKED_PROGRAM_UNAVAILABLE)).toBeInTheDocument();
-    expect(within(dialog).getByRole("radio", { name: /Claude Code/ })).not.toBeChecked();
+    expect(await modelButton(dialog)).toHaveAccessibleName(/Codex/);
     expect(within(dialog).getByRole("button", { name: "만들기" })).toBeDisabled();
   });
 });

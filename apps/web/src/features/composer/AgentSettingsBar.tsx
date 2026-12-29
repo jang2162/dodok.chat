@@ -3,9 +3,12 @@ import {
   type AgentSettingsPatch,
   type ConversationAgentSettings,
   roleAtLeast,
+  RUNNER_PROGRAM_NAME,
+  type RunnerProgram,
   type SessionDefaults,
 } from "@dodok/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { detailField } from "@/api/formErrors";
 import { ApiRequestError } from "@/api/http";
 import { useAgents, useCachedMe, useMembers, useRole } from "@/api/queries";
 import { useConnectionList } from "@/features/connections/queries";
@@ -17,6 +20,9 @@ import {
 } from "@/features/conversations/agentSettings";
 import { useSessionInvitedAgents } from "@/features/conversations/invitedAgents";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
+import { refreshModels } from "@/features/programs/refresh";
+import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
+import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { agentColorVar } from "@/theme/agentColor";
@@ -27,6 +33,16 @@ import { onAgentSettingsRequest, type SettingsRequest } from "./insertMention";
 
 const SAVE_FAILED = "저장하지 못했습니다";
 const CEILING_REFUSED = "러너의 최대 권한보다 높은 권한 모드입니다";
+const SCOPE_SESSION = "이 세션에만 적용됩니다.";
+/** 프로그램을 바꾸지 못한 까닭 — 서버가 짚은 칸마다 할 일까지 */
+const SWITCH_REFUSED: Record<string, (name: string) => string> = {
+  program: (name) => `지금 ${name}를 사용할 수 없습니다. 새로고침해서 상태를 확인하세요`,
+  permissionMode: (name) =>
+    `${name}에서 허용하는 최대 권한보다 지금 권한이 높습니다. 권한을 낮춘 뒤 변경하세요`,
+  outsideWorkdir: (name) =>
+    `이 에이전트는 작업 디렉터리 밖을 사용하는데, 러너가 ${name}에는 허용하지 않습니다. 러너의 실행 설정에서 허용하세요`,
+  mcpServers: (name) => `MCP 서버를 쓰는 봇은 ${name}로 실행할 수 없습니다`,
+};
 
 /** 새 세션 창에서 바꾼 값(에이전트 id → 바꾼 칸) — 첫 글과 함께 간다(S11) */
 export type PendingAgentSettings = Readonly<Record<string, AgentSettingsPatch>>;
@@ -46,8 +62,15 @@ export function orderForPills<T extends { agent: Agent; row: ConversationAgentSe
 
 const NO_MENTIONS: ReadonlySet<string> = new Set();
 
-function errorText(e: unknown): string {
+function errorText(e: unknown, to: RunnerProgram | undefined): string {
   if (e instanceof ApiRequestError) {
+    const name = to && RUNNER_PROGRAM_NAME[to];
+    if (name !== undefined && e.code === "VALIDATION") {
+      const field = detailField(e, Object.keys(SWITCH_REFUSED));
+      if (field !== undefined) return SWITCH_REFUSED[field]!(name);
+    }
+    if (name !== undefined && e.code === "ADAPTER_UNAVAILABLE")
+      return `러너가 연결되어 있지 않아 ${name}로 변경하지 못했습니다`;
     if (e.code === "FORBIDDEN") return RAISE_LOCKED;
     if (e.code === "VALIDATION") return CEILING_REFUSED;
   }
@@ -55,7 +78,7 @@ function errorText(e: unknown): string {
 }
 
 /**
- * 작성기 도구 줄의 에이전트 칸(세션 설정 스펙 S3·5.4, 작성기 칩 스펙 5.4, 도구 줄 스펙 T4·T5) — 그 대화에 든 러너 에이전트(S13)마다 한 줄: 모델·effort·권한 칩과
+ * 작성기 도구 줄의 에이전트 칸(세션 설정 스펙 S3·5.4, 작성기 칩 스펙 5.4, 도구 줄 스펙 T4·T5) — 그 대화에 든 러너 에이전트(S13)마다 한 줄: 프로그램과 모델, 권한 칩과
  * 컨텍스트 게이지.
  * 대화가 있으면 서버 값(`GET …/agent-settings`, 스레드면 컨텍스트 % 만 그 스레드의 것 — S9), 새 세션 창이면 에이전트 시작값에 화면에서
  * 바꾼 값(`pending`)을 얹는다 — 저장하지 않고 첫 글이 싣는다(S11). 러너 에이전트가 없으면(OpenClaw 만) 그리지 않는다
@@ -128,19 +151,28 @@ export function AgentSettingsBar({
     if (!isNew && saved) return saved;
     const base = agent.sessionDefaults ?? NO_DEFAULTS;
     const line = ceilings.data?.find((c) => c.agentId === agent.id);
+    const home = agent.program ?? "claude";
+    // 새 세션 창은 프로그램과 모델 목록도 채널의 agent-ceilings 로 받는다(작성기 칩 스펙 5.3). 시작값은 에이전트의 프로그램 것이다
+    const programs = (line?.programs ?? []).map((p) =>
+      p.program === home ? { ...p, model: base.model, effort: base.effort } : p,
+    );
+    const patch = isNew ? pending?.[agent.id] : undefined;
+    const program = patch?.program ?? home;
+    const at = programs.find((p) => p.program === program);
     return {
       agentId: agent.id,
       ...base,
-      ...(isNew ? pending?.[agent.id] : {}),
+      ...patch,
+      program,
+      programs,
       contextPercent: null,
-      ceiling: line?.ceiling ?? null,
+      ceiling: at?.ceiling ?? line?.ceiling ?? null,
       context: null,
-      // 새 세션 창은 모델 목록도 채널의 agent-ceilings 로 받는다(작성기 칩 스펙 5.3) — 없으면 고정 목록
-      models: line?.models ?? [],
+      models: at?.models ?? line?.models ?? [],
     };
   };
 
-  // 넓은 화면의 1명 — 칩 셋을 도구 줄에 펼친다(작성기 도구 줄 스펙 T2)
+  // 넓은 화면의 1명 — 칩을 도구 줄에 펼친다(작성기 도구 줄 스펙 T2)
   if (singleAgent) {
     const agent = singleAgent;
     return (
@@ -153,6 +185,7 @@ export function AgentSettingsBar({
           agent={agent}
           invited={invitedIds.has(agent.id)}
           row={rowOf(agent)}
+          channelId={channelId}
           conversationId={conversationId}
           isNew={isNew}
           inToolbar
@@ -185,6 +218,7 @@ export function AgentSettingsBar({
             agent={item.agent}
             invited={item.invited}
             row={item.row}
+            channelId={channelId}
             conversationId={conversationId}
             isNew={isNew}
             stacked={narrow && items.length === 1}
@@ -200,6 +234,7 @@ function SettingsLine({
   agent,
   invited,
   row,
+  channelId,
   conversationId,
   isNew,
   inToolbar = false,
@@ -210,11 +245,12 @@ function SettingsLine({
   /** 이 세션에만 초대한 에이전트 — 핸들 옆 「초대됨」 */
   invited: boolean;
   row: ConversationAgentSettings;
+  channelId: string;
   conversationId: string;
   isNew: boolean;
   /** 도구 줄에 바로 펼친 1명 — 핸들·칩을 한 묶음으로, 게이지는 「컨텍스트」를 붙여 보내기 앞(T2) */
   inToolbar?: boolean;
-  /** 좁은 화면 시트의 1명 — 견줄 줄이 없으니 열을 맞추는 대신 칩 셋을 세로로 쌓아 가로 스크롤 없이 다 보인다 */
+  /** 좁은 화면 시트의 1명 — 견줄 줄이 없으니 열을 맞추는 대신 칩을 세로로 쌓아 가로 스크롤 없이 다 보인다 */
   stacked?: boolean;
   onPendingChange?: (agentId: string, patch: AgentSettingsPatch) => void;
 }) {
@@ -223,6 +259,22 @@ function SettingsLine({
   const connections = useConnectionList();
   const patch = usePatchAgentSettings(conversationId);
   const [error, setError] = useState<string>();
+  // 창이 열려 있으면 오류를 창 안에 보인다 — 줄은 창 뒤에 있다
+  const [picking, setPicking] = useState(false);
+  // 설정은 대화의 것이라 그 대화의 스레드에서 실행 중이어도 다음 실행부터다. 기다리기만 하는 실행은 바꾼 것을 따른다
+  const running = useRunStore((s) =>
+    Object.values(s.runs).some(
+      ({ state }) =>
+        state.agentId === agent.id &&
+        state.conversationId === conversationId &&
+        state.status !== "queued" &&
+        !TERMINAL.has(state.status),
+    ),
+  );
+  const tasks = useBackgroundTaskStore((s) => {
+    const here = s.byChannel[channelId]?.[conversationId];
+    return here?.runnerConnected ? here.tasks.filter((t) => t.agentId === agent.id).length : 0;
+  });
   const owner = agentOwnerOf(agent, connections.data);
   // 상한·모델 목록은 서버가 줄에 싣는다(누구에게나) — 남의 러너는 `GET /runners` 에 없어 member 화면이 모른다(리뷰 건 1)
   const canRaise = roleAtLeast(role, "admin") || (meId !== null && owner === meId);
@@ -237,7 +289,7 @@ function SettingsLine({
       await patch.mutateAsync({ agentId: agent.id, patch: change });
       return true;
     } catch (e) {
-      setError(errorText(e));
+      setError(errorText(e, change.program));
       return false;
     }
   }
@@ -246,15 +298,25 @@ function SettingsLine({
     <AgentSettingChips
       handle={agent.handle}
       row={row}
-      program={agent.program ?? "claude"}
-      models={row.models}
+      program={row.program ?? agent.program ?? "claude"}
+      picker={{
+        onRefresh: () => refreshModels({ agentId: agent.id }),
+        scope: SCOPE_SESSION,
+        error: picking ? error : undefined,
+        lastProgram: row.lastProgram,
+        running,
+        tasks,
+        onOpenChange: (open) => {
+          setPicking(open);
+          if (open) setError(undefined);
+        },
+      }}
       canRaise={canRaise}
-      saving={patch.isPending}
       onSave={save}
       stacked={stacked}
     />
   );
-  const alert = error && (
+  const alert = error && !picking && (
     <span role="alert" className="text-ui-danger-text">
       {error}
     </span>
@@ -306,7 +368,7 @@ function SettingsLine({
       </div>
     );
   return (
-    // 설정 패널의 한 줄 — 상자 없이(contents) 칸 다섯(핸들·모델·노력·권한·컨텍스트)을 패널 grid 에 그대로 내놓아 줄끼리 열이 맞는다
+    // 설정 패널의 한 줄 — 상자 없이(contents) 칸 넷(핸들·모델·권한·컨텍스트)을 패널 grid 에 그대로 내놓아 줄끼리 열이 맞는다
     // (AgentPills PANEL_COLUMNS, 채널 UI·권한 모드 스펙 2장). 오류는 그 아래 한 줄을 다 쓴다
     <div className="contents" data-testid={`agent-settings-${agent.handle}`}>
       <span className="flex min-w-0 items-center gap-1.5">{name}</span>

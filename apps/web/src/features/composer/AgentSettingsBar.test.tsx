@@ -6,6 +6,7 @@ import type {
   Result,
   RunnerModelEntry,
   RunnerPermissionMode,
+  SessionProgram,
 } from "@dodok/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
@@ -24,7 +25,11 @@ import { stubMedia } from "../../../test/media";
 import { runnerId } from "../../../test/runnersServer";
 import { Composer } from "./Composer";
 import { openAgentSettings } from "./insertMention";
-import { ABOVE_CEILING, EFFORT_DEFAULT_LABEL, EFFORT_UNSUPPORTED, RAISE_LOCKED } from "./AgentSettingChips";
+import { ABOVE_CEILING, RAISE_LOCKED } from "./AgentSettingChips";
+import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
+import { useRunStore } from "@/features/runs/runStore";
+import { EFFORT_UNSUPPORTED } from "@/features/programs/models";
+import { PICKER_TITLE, RUNNING_NOTE } from "@/features/programs/ModelPicker";
 import { PANEL_COLUMNS, panelTitle, SHEET_COLUMNS, settingsLabel } from "./AgentPills";
 
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
@@ -121,7 +126,9 @@ let restoreDom: () => void;
 function serve(opts: {
   settings?: Record<string, ConversationAgentSettings[]>;
   ceiling?: RunnerPermissionMode;
-  patchFails?: { status: number; code: string };
+  patchFails?: { status: number; code: string; details?: object };
+  /** 채널의 agent-ceilings 가 싣는 프로그램(새 세션 창) */
+  programs?: SessionProgram[];
   /** 채널의 agent-ceilings 가 싣는 모델 목록(새 세션 창) */
   models?: RunnerModelEntry[];
 }) {
@@ -143,12 +150,21 @@ function serve(opts: {
       }
       if (method === "GET" && url.endsWith(`/channels/${CH}/agent-ceilings`))
         return json(200, {
-          ceilings: [CODER, REVIEWER].map((a) => ({ agentId: a.id, ceiling, models: opts.models ?? [] })),
+          ceilings: [CODER, REVIEWER].map((a) => ({
+            agentId: a.id,
+            ceiling,
+            models: opts.models ?? [],
+            programs: opts.programs,
+          })),
         });
       const patch = url.match(/\/conversations\/([^/]+)\/agent-settings\/([^/]+)$/);
       if (method === "PATCH" && patch) {
         if (opts.patchFails)
-          return json(opts.patchFails.status, { code: opts.patchFails.code, message: "거절" });
+          return json(opts.patchFails.status, {
+            code: opts.patchFails.code,
+            message: "거절",
+            details: opts.patchFails.details,
+          });
         const before = opts.settings?.[patch[1] ?? ""]?.find((r) => r.agentId === patch[2]);
         return json(200, { ...before, agentId: patch[2], ...body });
       }
@@ -191,7 +207,7 @@ function renderAt(
 
 const bar = () => screen.getByTestId("agent-settings-bar");
 const lineOf = (handle: string) => screen.getByTestId(`agent-settings-${handle}`);
-type ChipKind = "모델" | "추론 강도" | "권한";
+type ChipKind = "모델" | "권한";
 const chip = (handle: string, kind: ChipKind) =>
   within(lineOf(handle)).getByRole("button", { name: new RegExp(`^@${handle} ${kind}:`) });
 /** 칩 메뉴는 트리거에 초점을 준 뒤 Enter 로 연다 — jsdom 의 window blur 가 메뉴를 닫는다(invitedAgents.test 와 같은 까닭) */
@@ -217,6 +233,26 @@ async function pick(handle: string, kind: ChipKind, name: string) {
   const { user, menu } = await openChip(handle, kind);
   await user.click(within(menu).getByRole("menuitemradio", { name }));
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+}
+/** 모델 버튼을 눌러 창을 연다 */
+async function openPicker(handle: string) {
+  const button = await waitFor(() => chip(handle, "모델"));
+  await userEvent.click(button);
+  return screen.findByRole("dialog", { name: PICKER_TITLE });
+}
+/** 창에서 고르고 닫는다 */
+async function pickModel(handle: string, name: string) {
+  const picker = await openPicker(handle);
+  await userEvent.click(within(picker).getByRole("option", { name }));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: PICKER_TITLE })).toBeNull());
+}
+/** 추론 강도의 막대를 오른쪽으로 n 칸 */
+async function raiseEffort(handle: string, steps: number) {
+  const picker = await openPicker(handle);
+  const thumb = within(picker).getByRole("slider");
+  act(() => thumb.focus());
+  await userEvent.keyboard("{ArrowRight}".repeat(steps));
 }
 const patches = () => calls.filter((c) => c.method === "PATCH");
 /** 도구 줄의 주의 알약(70% 이상·초안의 멘션) — 「⚙ 에이전트 N」 단추는 빼고 */
@@ -245,6 +281,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   wire.socket = undefined;
+  useBackgroundTaskStore.getState().reset();
+  useRunStore.getState().reset();
   useWireStatus.getState().setStatus("idle");
 });
 
@@ -270,7 +308,7 @@ describe("에이전트 칩 — 세션에 초대한 러너 에이전트 [세션 �
 });
 
 describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성기 칩 스펙 5.4]", () => {
-  it("러너 에이전트마다 한 줄 — 칩 셋·「기본」·게이지 %·「—」, OpenClaw agents get no chips", async () => {
+  it("러너 에이전트마다 한 줄 — 칩·「기본」·게이지 %·「—」, OpenClaw agents get no chips", async () => {
     serve({
       settings: {
         [CONV]: [
@@ -282,11 +320,10 @@ describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성
     renderAt(CONV);
     await openPanel();
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("opus"));
-    expect(chip("coder", "추론 강도")).toHaveTextContent("높음");
+    expect(chip("coder", "모델")).toHaveTextContent("opus · 높음");
     expect(chip("coder", "권한")).toHaveTextContent("default");
     expect(within(lineOf("coder")).getByRole("button", { name: "컨텍스트 42%" })).toBeInTheDocument();
-    expect(chip("reviewer", "모델")).toHaveTextContent("모델 기본");
-    expect(chip("reviewer", "추론 강도")).toHaveTextContent("추론 강도 기본");
+    expect(chip("reviewer", "모델")).toHaveAccessibleName("@reviewer 모델: Claude Code 기본");
     expect(chip("reviewer", "권한")).toHaveTextContent("권한 기본");
     expect(within(lineOf("reviewer")).getByRole("button", { name: "컨텍스트 —" })).toBeInTheDocument();
     expect(screen.queryByText("@dev")).toBeNull();
@@ -303,13 +340,13 @@ describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성
 });
 
 describe("도구 줄 — 1명 [작성기 도구 줄 스펙 T1·T2]", () => {
-  it("1명이면 칩 셋을 도구 줄에 펼치고 게이지는 「컨텍스트 —」", async () => {
+  it("1명이면 칩을 도구 줄에 펼치고 게이지는 「컨텍스트 —」", async () => {
     serve({ settings: { [CONV]: [row(CODER)] } });
     renderAt(CONV, { agents: [CODER, OPENCLAW] });
     const line = await waitFor(() =>
       within(screen.getByTestId("composer-toolbar")).getByTestId("agent-settings-coder"),
     );
-    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("모델 기본"));
+    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("기본"));
     expect(within(line).getByRole("button", { name: "컨텍스트 —" }).textContent).toBe("컨텍스트 —");
   });
 });
@@ -431,12 +468,12 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     serve({ settings: { [CONV]: [row(CODER), row(REVIEWER)] } });
     renderAt(CONV);
     await openPanel();
-    await pick("reviewer", "모델", "opus");
+    await pickModel("reviewer", "opus");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(patches().map((c) => [c.url, c.body])).toEqual([
       [`/api/v1/orgs/default/conversations/${CONV}/agent-settings/${REVIEWER.id}`, { model: "opus" }],
     ]);
-    await waitFor(() => expect(chip("reviewer", "모델")).toHaveTextContent("모델 opus"));
+    await waitFor(() => expect(chip("reviewer", "모델")).toHaveTextContent("opus"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -449,9 +486,9 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     renderAt(NEW_CONVERSATION, { agents: [CODER, REVIEWER] });
     const dialog = await openPanel();
     expect(dialog).toHaveTextContent("첫 메시지를 보낼 때 저장됩니다.");
-    await pick("reviewer", "추론 강도", "낮음");
-    await waitFor(() => expect(chip("reviewer", "추론 강도")).toHaveTextContent("추론 강도 낮음"));
-    await waitFor(() => expect(chip("reviewer", "추론 강도")).toHaveFocus());
+    await pickModel("reviewer", "opus");
+    await waitFor(() => expect(chip("reviewer", "모델")).toHaveTextContent("opus"));
+    await waitFor(() => expect(chip("reviewer", "모델")).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const box = await screen.findByRole("textbox", { name: "메시지 입력" });
@@ -460,7 +497,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     await waitFor(() => expect(fake.sentOf("message.send")).toHaveLength(1));
     expect(fake.sentOf("message.send")[0]).toMatchObject({
       newConversation: {},
-      agentSettings: [{ agentId: REVIEWER.id, effort: "low" }],
+      agentSettings: [{ agentId: REVIEWER.id, model: "opus" }],
     });
     expect(patches()).toEqual([]);
   });
@@ -572,11 +609,10 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await userEvent.click(summary());
     const dialog = await screen.findByRole("dialog", { name: panelTitle(1) });
     expect(dialog).toHaveAttribute("role", "dialog");
-    for (const kind of ["모델", "추론 강도", "권한"] as const)
-      expect(dialog).toContainElement(chip("coder", kind));
+    for (const kind of ["모델", "권한"] as const) expect(dialog).toContainElement(chip("coder", kind));
   });
 
-  it("좁은 화면 1명의 시트 — 칩 셋을 세로로 쌓고 표의 폭을 늘리지 않는다, 2명이 되면 표의 한 줄로", async () => {
+  it("좁은 화면 1명의 시트 — 칩을 세로로 쌓고 표의 폭을 늘리지 않는다, 2명이 되면 표의 한 줄로", async () => {
     stubMedia(true);
     const long = "claude-custom-model-with-a-very-long-name-20261220-preview";
     serve({ settings: { [CONV]: [row(CODER, { model: long, contextPercent: 42 }), row(REVIEWER)] } });
@@ -589,7 +625,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     // 쌓은 칸은 표의 한 줄을 다 쓰되 폭은 0 에서 늘어난다 — 긴 이름이 표(w-max)를 화면 밖으로 밀지 않는다
     expect(lineOf("coder")).toHaveClass("col-span-full", "w-0", "min-w-full");
     expect(stack).toHaveClass("flex-col");
-    const chips = (["모델", "추론 강도", "권한"] as const).map((kind) => chip("coder", kind));
+    const chips = (["모델", "권한"] as const).map((kind) => chip("coder", kind));
     for (const c of chips) expect(stack).toContainElement(c);
     expect(chips[0]).toHaveTextContent(long);
     // 첫 초점은 게이지가 아니라 모델 칩
@@ -641,12 +677,12 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
   });
 });
 
-describe("모델 칩 [작성기 칩 스펙 C3·C4·C9]", () => {
-  it("picking a model chip saves immediately (PATCH model)", async () => {
+describe("모델과 추론 강도 — 고르는 창은 ModelPicker.test", () => {
+  it("모델을 고르면 바로 저장한다 (PATCH model)", async () => {
     serve({ settings: { [CONV]: [row(CODER, { models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("모델 기본"));
-    await pick("coder", "모델", "Opus 5.5");
+    await waitFor(() => expect(chip("coder", "모델")).toHaveAccessibleName("@coder 모델: Claude Code 기본"));
+    await pickModel("coder", "Opus 5.5");
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("Opus 5.5"));
     expect(patches()).toEqual([
       {
@@ -657,108 +693,151 @@ describe("모델 칩 [작성기 칩 스펙 C3·C4·C9]", () => {
     ]);
   });
 
-  it("default row merges into 기본 — 표시 이름 목록", async () => {
-    serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", models: MODELS })] } });
-    renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("Sonnet 5.5"));
-    const { menu } = await openChip("coder", "모델");
-    expect(names(menu)).toEqual(["기본", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
-    expect(optionsOf(menu).find((o) => o.checked)?.name).toBe("Sonnet 5.5");
-    expect(within(menu).queryByText("Default (recommended)")).toBeNull();
-  });
-
-  it("models [] falls back to sonnet/opus/haiku + 직접 입력", async () => {
-    serve({ settings: { [CONV]: [row(CODER)] } });
-    renderAt(CONV, { agents: [CODER] });
-    const { user, menu } = await openChip("coder", "모델");
-    expect(names(menu)).toEqual(["기본", "sonnet", "opus", "haiku"]);
-    await user.click(within(menu).getByRole("menuitem", { name: "직접 입력" }));
-    const input = await screen.findByRole("textbox", { name: "모델 이름" });
-    await user.type(input, "claude-sonnet-5-5");
-    await user.click(within(lineOf("coder")).getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(screen.queryByRole("textbox", { name: "모델 이름" })).toBeNull());
-    expect(patches().map((c) => c.body)).toEqual([{ model: "claude-sonnet-5-5" }]);
-    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("claude-sonnet-5-5"));
-  });
-
-  it("saved model not in list stays shown at top — 말없이 바뀌지 않는다", async () => {
-    serve({ settings: { [CONV]: [row(CODER, { model: "claude-custom-1", models: MODELS })] } });
-    renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("claude-custom-1"));
-    const { menu } = await openChip("coder", "모델");
-    expect(optionsOf(menu)[0]).toEqual({ name: "claude-custom-1", disabled: false, checked: true });
-    expect(names(menu).slice(1)).toEqual(["기본", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
-    expect(patches()).toEqual([]);
-  });
-
   it("러너가 끊겨 목록이 비면(models []) 저장된 값은 그대로, 고정 목록으로 고를 수 있다", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "opus" })] } });
     renderAt(CONV, { agents: [CODER] });
-    await pick("coder", "모델", "haiku");
+    await pickModel("coder", "haiku");
     expect(patches().map((c) => c.body)).toEqual([{ model: "haiku" }]);
   });
-});
 
-describe("노력치 칩 [작성기 칩 스펙 5.4]", () => {
-  it("effort chip lists only the model's efforts — 「기본」이면 default 줄의 것, 목록 없으면 다섯", async () => {
+  it("막대를 움직이면 추론 강도를 저장한다", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    let { menu } = await openChip("coder", "추론 강도");
-    expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL, "낮음", "보통", "높음"]);
+    await raiseEffort("coder", 1);
+    await waitFor(() => expect(patches().map((c) => c.body)).toEqual([{ effort: "low" }]));
     await userEvent.keyboard("{Escape}");
-    cleanup();
-    // 「기본」 — default 줄의 둘만(대체값 다섯이 아니다 — C9)
-    serve({ settings: { [CONV]: [row(CODER, { models: MODELS })] } });
-    renderAt(CONV, { agents: [CODER] });
-    ({ menu } = await openChip("coder", "추론 강도"));
-    expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL, "낮음", "높음"]);
-    await userEvent.keyboard("{Escape}");
-    cleanup();
-    serve({ settings: { [CONV]: [row(CODER, { model: "sonnet" })] } });
-    renderAt(CONV, { agents: [CODER] });
-    ({ menu } = await openChip("coder", "추론 강도"));
-    expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL, "낮음", "보통", "높음", "매우 높음", "최대"]);
+    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("Sonnet 5.5 · 낮음"));
   });
 
-  it("노력치를 안 받는 모델(빈 efforts)은 「기본」만 — 저장된 값은 범위 밖 경고", async () => {
-    serve({ settings: { [CONV]: [row(CODER, { model: "haiku", models: MODELS })] } });
-    renderAt(CONV, { agents: [CODER] });
-    let { menu } = await openChip("coder", "추론 강도");
-    expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL]);
-    await userEvent.keyboard("{Escape}");
-    cleanup();
-    serve({ settings: { [CONV]: [row(CODER, { model: "haiku", effort: "high", models: MODELS })] } });
-    renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveAttribute("aria-invalid", "true"));
-    ({ menu } = await openChip("coder", "추론 강도"));
-    expect(optionsOf(menu)).toEqual([
-      { name: EFFORT_DEFAULT_LABEL, disabled: false, checked: false },
-      { name: `높음: ${EFFORT_UNSUPPORTED}`, disabled: true, checked: true },
-    ]);
-    expect(patches()).toEqual([]);
-  });
-
-  it("고르면 바로 저장 — PATCH effort", async () => {
-    serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", models: MODELS })] } });
-    renderAt(CONV, { agents: [CODER] });
-    await pick("coder", "추론 강도", "높음");
-    expect(patches().map((c) => c.body)).toEqual([{ effort: "high" }]);
-    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveTextContent("높음"));
-  });
-
-  it("out-of-list effort shows warning and is not changed", async () => {
+  it("모델이 받지 않는 추론 강도는 버튼의 이름에 알리고 스스로 바꾸지 않는다", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", effort: "max", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveAttribute("aria-invalid", "true"));
-    expect(chip("coder", "추론 강도")).toHaveTextContent("최대");
-    expect(chip("coder", "추론 강도")).toHaveAccessibleName(`@coder 추론 강도: 최대, ${EFFORT_UNSUPPORTED}`);
-    const { menu } = await openChip("coder", "추론 강도");
-    expect(optionsOf(menu).at(-1)).toEqual({
-      name: `최대: ${EFFORT_UNSUPPORTED}`,
-      disabled: true,
-      checked: true,
-    });
+    await waitFor(() =>
+      expect(chip("coder", "모델")).toHaveAccessibleName(
+        `@coder 모델: Claude Code Sonnet 5.5 · 최대, ${EFFORT_UNSUPPORTED}`,
+      ),
+    );
     expect(patches()).toEqual([]);
+  });
+
+  describe("프로그램", () => {
+    const LUNA: RunnerModelEntry = { value: "gpt-6-luna", displayName: "GPT-6-Luna", efforts: ["high"] };
+    const programs: SessionProgram[] = [
+      {
+        program: "claude",
+        available: true,
+        ceiling: "acceptEdits",
+        models: MODELS,
+        model: null,
+        effort: null,
+      },
+      { program: "codex", available: true, ceiling: "default", models: [LUNA], model: null, effort: null },
+    ];
+    const claude = (over: Partial<ConversationAgentSettings> = {}) =>
+      row(CODER, { program: "claude", programs, models: MODELS, lastProgram: "claude", ...over });
+    const toCodex = async () => {
+      const picker = await openPicker("coder");
+      await userEvent.click(within(picker).getByRole("button", { name: "Codex" }));
+      await userEvent.click(within(picker).getByRole("option", { name: "GPT-6-Luna" }));
+      return picker;
+    };
+
+    it("다른 프로그램의 모델을 고르면 셋을 함께 저장하고, 권한의 상한도 그 프로그램의 것이 된다", async () => {
+      serve({ settings: { [CONV]: [claude()] } });
+      renderAt(CONV, { agents: [CODER], role: "admin" });
+      await toCodex();
+      await waitFor(() =>
+        expect(patches().map((c) => c.body)).toEqual([
+          { program: "codex", model: "gpt-6-luna", effort: null },
+        ]),
+      );
+    });
+
+    it("거절되면 창 안에 할 일을, 창을 닫으면 줄에 보인다", async () => {
+      serve({
+        settings: { [CONV]: [claude({ permissionMode: "acceptEdits" })] },
+        patchFails: { status: 400, code: "VALIDATION", details: { field: "permissionMode" } },
+      });
+      renderAt(CONV, { agents: [CODER] });
+      const picker = await toCodex();
+      const why = "Codex에서 허용하는 최대 권한보다 지금 권한이 높습니다";
+      expect(await within(picker).findByRole("alert")).toHaveTextContent(why);
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(within(lineOf("coder")).getByRole("alert")).toHaveTextContent(why));
+    });
+
+    it("이 에이전트의 백그라운드 작업만 세어 묻고, 실행 중이면 다음 실행부터라고 알린다", async () => {
+      const task = (taskId: string, agentId: string) => ({
+        taskId,
+        agentId,
+        kind: "shell" as const,
+        description: "npm run dev",
+        startedAt: TS,
+        originRunId: uid(800),
+      });
+      act(() => {
+        useBackgroundTaskStore.getState().apply(CH, {
+          conversationId: CONV,
+          runnerConnected: true,
+          tasks: [task("a", CODER.id), task("b", CODER.id), task("c", REVIEWER.id)],
+        });
+        useRunStore.getState().applyState({
+          id: uid(801),
+          channelId: CH,
+          conversationId: CONV,
+          agentId: CODER.id,
+          status: "tool",
+          relayDepth: 0,
+          hasCanonical: false,
+        });
+      });
+      serve({ settings: { [CONV]: [claude()] } });
+      renderAt(CONV, { agents: [CODER] });
+      const picker = await toCodex();
+      expect(picker).toHaveTextContent("백그라운드 작업 2개가 남아 있습니다");
+      expect(picker).toHaveTextContent(RUNNING_NOTE);
+      expect(patches()).toEqual([]);
+      await userEvent.click(within(picker).getByRole("button", { name: "Codex로 변경" }));
+      await waitFor(() => expect(patches()).toHaveLength(1));
+    });
+
+    it("`/model` 은 여럿일 때도 그 에이전트의 창까지 연다", async () => {
+      serve({ settings: { [CONV]: [claude(), row(REVIEWER)] } });
+      renderAt(CONV, { agents: [CODER, REVIEWER] });
+      await waitFor(() => expect(bar()).toBeInTheDocument());
+      act(() => {
+        openAgentSettings({ channelId: CH, conversationId: CONV }, REVIEWER.id, { menu: true });
+      });
+      await screen.findByRole("dialog", { name: PICKER_TITLE });
+      // 창이 열리면 뒤의 줄은 낭독기에서 가려진다
+      expect(
+        within(lineOf("reviewer")).getByRole("button", { name: /^@reviewer 모델:/, hidden: true }),
+      ).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("새 세션 창에서 고른 프로그램은 첫 메시지와 함께 간다", async () => {
+      serve({ programs });
+      fake.onAck("message.send", (payload) => {
+        const { clientMsgId, bodyMd } = payload as { clientMsgId: string; bodyMd: string };
+        return { ok: true, data: { message: msg(1, { clientMsgId, bodyMd, conversationId: CONV }) } };
+      });
+      renderAt(NEW_CONVERSATION, { agents: [CODER] });
+      await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("Sonnet 5.5"));
+      const picker = await toCodex();
+      // 실행한 적이 없으니 넘겨받을 대화도 없다
+      expect(picker).not.toHaveTextContent("최근 대화 20개");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("GPT-6-Luna"));
+      expect(chip("coder", "권한")).toHaveTextContent("기본 · default");
+      const box = await screen.findByRole("textbox", { name: "메시지 입력" });
+      setDoc((box as unknown as { editor: Editor }).editor, doc(p(t("시작"))));
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(fake.sentOf("message.send")).toHaveLength(1));
+      expect(fake.sentOf("message.send")[0]).toMatchObject({
+        agentSettings: [{ agentId: CODER.id, program: "codex", model: "gpt-6-luna", effort: null }],
+      });
+    });
   });
 });
 
@@ -796,16 +875,6 @@ describe("권한 칩 [S2]", () => {
       "auto(acceptEdits로 실행)",
       "bypassPermissions",
     ]);
-  });
-
-  it("다섯 밖의 추론 강도도 보이고 저장한다", async () => {
-    const models = [{ value: "default", displayName: "Default", efforts: ["low", "ultra", "brand-new"] }];
-    serve({ settings: { [CONV]: [row(CODER, { models })] } });
-    renderAt(CONV, { agents: [CODER] });
-    const { user, menu } = await openChip("coder", "추론 강도");
-    expect(optionsOf(menu).map((o) => o.name)).toEqual(["기본", "낮음", "울트라", "brand-new"]);
-    await user.click(within(menu).getByRole("menuitemradio", { name: "울트라" }));
-    await waitFor(() => expect(patches().map((c) => c.body)).toEqual([{ effort: "ultra" }]));
   });
 
   it("상한이 열린 러너(bypassPermissions) — member 는 auto·bypassPermissions 도 RAISE_LOCKED, admin 은 고른다", async () => {
@@ -884,7 +953,7 @@ describe("권한 칩 [S2]", () => {
   it("save failure shows 저장하지 못했습니다", async () => {
     serve({ settings: { [CONV]: [row(CODER)] }, patchFails: { status: 500, code: "INTERNAL" } });
     renderAt(CONV, { agents: [CODER] });
-    await pick("coder", "추론 강도", "낮음");
+    await pick("coder", "권한", "plan");
     await waitFor(() =>
       expect(within(lineOf("coder")).getByRole("alert")).toHaveTextContent("저장하지 못했습니다"),
     );
@@ -951,8 +1020,12 @@ describe("새 세션 창 [S11]", () => {
     serve({ models: MODELS });
     renderAt(NEW_CONVERSATION, { agents: [CODER] });
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("Sonnet 5.5"));
-    const { menu } = await openChip("coder", "모델");
-    expect(names(menu)).toEqual(["기본", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
+    const picker = await openPicker("coder");
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["기본", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
   });
 
   it("member 의 새 세션 창도 상한(plan) 위를 고를 수 없다 — 채널의 agent-ceilings 로 받는다 [리뷰 건 1]", async () => {
@@ -973,11 +1046,10 @@ describe("새 세션 창 [S11]", () => {
   it("보내지 않고 떠났다 돌아오면 시작값 — 바꾼 값은 버린다", async () => {
     serve({ settings: { [CONV]: [row(CODER)] } });
     const { rerender } = renderAt(NEW_CONVERSATION, { agents: [CODER] });
-    await pick("coder", "추론 강도", "낮음");
-    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveTextContent("낮음"));
+    await pickModel("coder", "opus");
+    await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("opus"));
     act(() => rerender(CONV));
     act(() => rerender(NEW_CONVERSATION));
-    expect(chip("coder", "추론 강도")).toHaveTextContent("추론 강도 기본");
     expect(chip("coder", "모델")).toHaveTextContent("sonnet");
   });
 });
@@ -1024,19 +1096,10 @@ describe("「기본」의 실제 값 [채널 UI·권한 모드 스펙 2장]", ()
       "@reviewer 설정, 모델 기본, 컨텍스트 80%",
     );
     await openPanel();
-    expect(chip("coder", "모델")).toHaveAccessibleName("@coder 모델: 기본 · Opus 5.5");
-    expect(chip("reviewer", "모델")).toHaveAccessibleName("@reviewer 모델: 기본");
-    const { menu } = await openChip("coder", "모델");
-    expect(names(menu)).toEqual(["기본 · Opus 5.5", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
-  });
-
-  it("노력치 「기본」은 「기본」 — 칩과 메뉴", async () => {
-    serve({ settings: { [CONV]: [row(CODER, { models: LABELED })] } });
-    renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveAccessibleName("@coder 추론 강도: 기본"));
-    expect(chip("coder", "추론 강도")).toHaveTextContent("추론 강도 기본");
-    const { menu } = await openChip("coder", "추론 강도");
-    expect(names(menu)[0]).toBe("기본");
+    expect(chip("coder", "모델")).toHaveAccessibleName("@coder 모델: Claude Code 기본 · Opus 5.5");
+    expect(chip("reviewer", "모델")).toHaveAccessibleName("@reviewer 모델: Claude Code 기본");
+    const picker = await openPicker("coder");
+    expect(within(picker).getByRole("option", { name: "기본 · Opus 5.5" })).toBeInTheDocument();
   });
 
   it.each([
@@ -1060,7 +1123,7 @@ describe("「기본」의 실제 값 [채널 UI·권한 모드 스펙 2장]", ()
 });
 
 describe("설정 패널의 열 정렬 [채널 UI·권한 모드 스펙 2장]", () => {
-  /** 패널의 줄이 한 grid 의 칸이다 — 줄은 상자 없는 contents, 칸은 줄마다 다섯(핸들·모델·노력·권한·컨텍스트) */
+  /** 패널의 줄이 한 grid 의 칸이다 — 줄은 상자 없는 contents, 칸은 줄마다 넷(핸들·모델·권한·컨텍스트) */
   function expectAligned(dialog: HTMLElement, handles: string[], columns = PANEL_COLUMNS) {
     const grid = within(dialog).getByTestId("agent-panel-grid");
     expect(grid.className).toMatch(/(^|\s)grid(\s|$)/);
@@ -1069,19 +1132,19 @@ describe("설정 패널의 열 정렬 [채널 UI·권한 모드 스펙 2장]", (
     for (const line of lines) {
       expect(line.parentElement).toBe(grid);
       expect(line.className).toMatch(/(^|\s)contents(\s|$)/);
-      expect(line.children).toHaveLength(5);
+      expect(line.children).toHaveLength(4);
     }
     return grid;
   }
 
-  it("넓은 화면 팝오버 — 줄들이 한 grid 의 자식, 줄마다 칸 다섯", async () => {
+  it("넓은 화면 팝오버 — 줄들이 한 grid 의 자식, 줄마다 칸 넷", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "claude-custom-long-name" }), row(REVIEWER)] } });
     renderAt(CONV, { agents: [CODER, REVIEWER] });
     const dialog = await openPanel();
     expectAligned(dialog, ["coder", "reviewer"]);
   });
 
-  it("오류는 그 줄 아래 한 줄을 다 쓴다 — 칸 다섯은 그대로", async () => {
+  it("오류는 그 줄 아래 한 줄을 다 쓴다 — 칸 넷은 그대로", async () => {
     serve({
       settings: { [CONV]: [row(CODER), row(REVIEWER)] },
       patchFails: { status: 500, code: "INTERNAL" },
@@ -1091,8 +1154,8 @@ describe("설정 패널의 열 정렬 [채널 UI·권한 모드 스펙 2장]", (
     await pick("coder", "권한", "plan");
     const alert = await within(lineOf("coder")).findByRole("alert");
     expect(alert.parentElement?.className).toContain("col-span-full");
-    expect(lineOf("coder").children).toHaveLength(6);
-    expect(Array.from(lineOf("coder").children).indexOf(alert.parentElement!)).toBe(5);
+    expect(lineOf("coder").children).toHaveLength(5);
+    expect(Array.from(lineOf("coder").children).indexOf(alert.parentElement!)).toBe(4);
     expectAligned(dialog, ["reviewer"]);
   });
 

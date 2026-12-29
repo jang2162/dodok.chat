@@ -1,52 +1,24 @@
-import { Button, MenuItem, MenuSection, MenuSeparator, TextInput } from "@develma/ui";
+import { Button, MenuItem, MenuSection } from "@develma/ui";
 import {
   type AgentSettingsPatch,
   type ConversationAgentSettings,
   permissionModeRank,
-  RUNNER_EFFORTS,
   RUNNER_PERMISSION_MODES,
   appliedPermissionMode,
-  type RunnerModelEntry,
   type RunnerPermissionMode,
   type RunnerProgram,
   resolvePermissionMode,
 } from "@dodok/shared";
-import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
-import { type FormEvent, useState } from "react";
-import { effortLabel as effortName } from "@/features/conversations/agentSettings";
+import { ChevronDownIcon } from "lucide-react";
+import { ModelPicker, type ModelPickerProps } from "@/features/programs/ModelPicker";
+import { DEFAULT_LABEL } from "@/features/programs/models";
 import { cn } from "@/lib/utils";
-import { AppMenu, AppMenuItem } from "@/ui/app-menu";
+import { AppMenu } from "@/ui/app-menu";
 
-/** 「기본」 — 모델·effort 는 프로그램 기본, 권한은 실행 때 min(default, 러너 상한)(세션 설정 스펙 S5) */
-export const DEFAULT_LABEL = "기본";
-/**
- * 노력치 「기본」 — SDK 가 모델의 기본 노력치를 알리지 않고, 고정표는 판이 바뀌면 틀린 값을 보여서 두지 않는다(채널 UI·권한 모드 스펙
- * 2장)
- */
-export const EFFORT_DEFAULT_LABEL = `${DEFAULT_LABEL}`;
-/** 러너가 모델 목록을 알리지 않을 때(옛 러너·끊김)의 고정 목록 — 그 밖은 「직접 입력」(작성기 칩 스펙 C4) */
-export const MODEL_PRESETS = ["sonnet", "opus", "haiku"] as const;
 /** default 보다 높은 권한(acceptEdits)은 러너 주인·admin 만(S2) */
 export const RAISE_LOCKED = "러너 소유자와 관리자만 더 높은 권한을 선택할 수 있습니다";
 export const ABOVE_CEILING = (ceiling: RunnerPermissionMode) =>
   `러너의 최대 권한(${ceiling})보다 높은 권한은 선택할 수 없습니다`;
-/** 지금 노력치를 고른 모델이 받지 않는다 — 값은 그대로 둔다(작성기 칩 스펙 5.4) */
-export const EFFORT_UNSUPPORTED = "이 모델에서 지원하지 않는 추론 강도";
-const CUSTOM_LABEL = "직접 입력";
-/** supportedModels 의 「기본」 줄 — 따로 보이지 않고 「기본」(null)에 합친다(C9) */
-const DEFAULT_MODEL_VALUE = "default";
-
-export type ModelChoice = { value: string | null; label: string };
-
-/**
- * 모델 「기본」의 글 — 러너가 default 줄에 지금 도는 모델(resolvedLabel)을 실었으면 「기본 · <이름>」, 옛 러너·끊김·고정 목록이면
- * 「기본」(채널 UI·권한 모드 스펙 2장)
- */
-export function defaultModelLabel(models: readonly RunnerModelEntry[]): string {
-  const resolved = models.find((m) => m.value === DEFAULT_MODEL_VALUE)?.resolvedLabel;
-  return resolved ? `${DEFAULT_LABEL} · ${resolved}` : DEFAULT_LABEL;
-}
-
 /** 권한 「기본」의 글 — 실행 때 쓰는 값(min(default, 상한) — runner-adapter 와 같은 계산)을 붙인다 */
 export function defaultPermissionLabel(ceiling: RunnerPermissionMode | undefined): string {
   return `${DEFAULT_LABEL} · ${resolvePermissionMode(null, ceiling)}`;
@@ -69,43 +41,7 @@ export function permissionLock(
   return undefined;
 }
 
-/**
- * 모델 칩의 선택지 — 「기본」(null) + 러너가 알린 모델(표시 이름). default 줄은 「기본」에 합친다(C9). 목록이 비면(옛 러너·끊김)
- * 고정 목록(C4). 저장된 값이 목록에 없으면(직접 입력했던 값·다른 러너로 옮긴 프로젝트) 맨 위에 그 값 그대로 — 사라지게 두지 않는다
- */
-export function modelChoices(models: readonly RunnerModelEntry[], saved: string | null): ModelChoice[] {
-  const listed: ModelChoice[] =
-    models.length === 0
-      ? MODEL_PRESETS.map((m) => ({ value: m, label: m }))
-      : models
-          .filter((m) => m.value !== DEFAULT_MODEL_VALUE)
-          .map((m) => ({ value: m.value, label: m.displayName || m.value }));
-  const choices: ModelChoice[] = [{ value: null, label: defaultModelLabel(models) }, ...listed];
-  if (saved !== null && !choices.some((c) => c.value === saved))
-    return [{ value: saved, label: saved }, ...choices];
-  return choices;
-}
-
-/**
- * 노력치 칩의 선택지 — 고른 모델이 받는 단계, 「기본」이면 default 줄의 것. 그 줄이 있으면 빈 목록도 그대로(그 모델은 노력치를 안
- * 받는다 — 칩은 「기본」만, 저장된 값은 범위 밖 경고 — 스펙 5.4). 줄이 없으면(목록이 없는 옛 러너·끊김, 목록에 없는 모델) 다섯 단계
- * 전부(C4)
- */
-export function effortChoices(models: readonly RunnerModelEntry[], model: string | null): string[] {
-  const row = models.find((m) => m.value === (model ?? DEFAULT_MODEL_VALUE));
-  return row ? row.efforts : [...RUNNER_EFFORTS];
-}
-
-/**
- * 칩이 보이는 모델 값 — 「기본」(null)이면 defaultModelLabel, 러너가 알린 표시 이름, 목록에 없으면 저장값 그대로(알약도 같은 값 —
- * 작성기 도구 줄 스펙 T3)
- */
-export function modelLabelOf(row: ConversationAgentSettings, models: readonly RunnerModelEntry[]): string {
-  if (row.model === null) return defaultModelLabel(models);
-  return modelChoices(models, row.model).find((c) => c.value === row.model)?.label ?? row.model;
-}
-
-/** 칩 안의 보이는 글 — 「이름 값」, 이름은 흐린 색(칩 셋이 모두 「기본」이어도 어느 칩인지 보이게 — 작성기 도구 줄 스펙 T2) */
+/** 칩 안의 보이는 글 — 「이름 값」, 이름은 흐린 색(작성기 도구 줄 스펙 T2) */
 function ChipText({ name, value }: { name: string; value: string }) {
   return (
     <>
@@ -121,125 +57,59 @@ const STACKED = "w-full min-w-0 justify-start font-normal";
 /** 「기본」(null)의 메뉴 항목 id */
 const DEFAULT_KEY = "+default";
 
+/** 러너가 알린 프로그램이 없을 때(끊김) 창이 보는 지금 프로그램의 목록 */
+const programsOf = (row: ConversationAgentSettings, program: RunnerProgram) => {
+  if (row.programs !== undefined && row.programs.length > 0) return row.programs;
+  if (row.models.length === 0) return [];
+  const { ceiling, models, model, effort } = row;
+  return [{ program, available: true, ceiling, models, model, effort }];
+};
+
 /**
- * 작성기 위 칩 셋(작성기 칩 스펙 5.4) — 모델·노력치(effort)·권한. 칩을 누르면 그 칩의 선택지만 뜨고, 고르면 바로 저장한다(부르는 쪽이 대화면
- * PATCH, 새 세션 창이면 보류 값). 실패·잠금 사유는 부르는 쪽이 그린다. 내는 요소는 셋(모델 칸 — 직접 입력 칸을 품는다·노력·권한) —
- * 설정 패널의 grid 가 이 셋을 한 칸씩 열로 맞춘다(채널 UI·권한 모드 스펙 2장)
+ * 작성기 위의 두 칸 — 프로그램과 모델과 추론 강도를 함께 고르는 버튼, 그리고 권한. 고르면 바로 저장한다(부르는 쪽이 대화면 PATCH, 새 세션
+ * 창이면 보류 값). 설정 패널의 grid 가 이 둘을 한 칸씩 열로 맞춘다(채널 UI·권한 모드 스펙 2장)
  */
 export function AgentSettingChips({
   handle,
   row,
   program,
-  models,
+  picker,
   canRaise,
-  saving = false,
   onSave,
   stacked = false,
 }: {
   handle: string;
   row: ConversationAgentSettings;
   program: RunnerProgram;
-  /** 그 에이전트 러너가 알린 모델 — 비면 고정 목록 */
-  models: readonly RunnerModelEntry[];
+  picker: Pick<
+    ModelPickerProps,
+    "onRefresh" | "scope" | "error" | "lastProgram" | "running" | "tasks" | "onOpenChange"
+  >;
   canRaise: boolean;
-  saving?: boolean;
   onSave: (patch: AgentSettingsPatch) => Promise<boolean>;
   /** 칩을 세로로 쌓아 폭을 채운다(좁은 화면 시트의 1명) */
   stacked?: boolean;
 }) {
-  const [custom, setCustom] = useState<string | null>(null);
   const ceiling = row.ceiling ?? undefined;
-  const choices = modelChoices(models, row.model);
-  const modelLabel = modelLabelOf(row, models);
-  const efforts = effortChoices(models, row.model);
-  const effortOff = row.effort !== null && !efforts.includes(row.effort);
   const locks = RUNNER_PERMISSION_MODES.map((mode) => ({
     mode,
     lock: permissionLock(mode, { canRaise, ceiling }),
   }));
-  const effortLabel = row.effort === null ? EFFORT_DEFAULT_LABEL : effortName(row.effort);
   const permissionDefault = defaultPermissionLabel(ceiling);
   const permissionLabel =
     row.permissionMode === null ? permissionDefault : permissionName(program, row.permissionMode);
 
-  const pick = (patch: AgentSettingsPatch) => void onSave(patch);
-  // 메뉴 항목의 id 는 문자열이다 — 「기본」(null)은 이 이름으로 싣는다
-  const toValue = (v: string | null) => v ?? DEFAULT_KEY;
-  const fromValue = (v: string) => (v === DEFAULT_KEY ? null : v);
-
-  async function saveCustom(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const model = custom?.trim() ?? "";
-    if (model === "") return setCustom(null);
-    if (model === row.model || (await onSave({ model }))) setCustom(null);
-  }
-
   return (
     <>
-      <span className={cn("flex min-w-0 items-center gap-1", stacked && "w-full")}>
-        <AppMenu
-          align="start"
-          trigger={
-            <Button
-              size={stacked ? "md" : "sm"}
-              color="neutral"
-              buttonStyle="outline"
-              shape="pill"
-              className={stacked ? STACKED : CHIP}
-              disabled={saving}
-              aria-label={`@${handle} 모델: ${modelLabel}`}
-            >
-              <ChipText name="모델" value={modelLabel} />
-              <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
-            </Button>
-          }
-        >
-          <MenuSection
-            aria-label="모델"
-            selectionMode="single"
-            selectedKeys={[toValue(row.model)]}
-            onSelectionChange={(keys) => {
-              const [key] = keys;
-              // 고른 것을 다시 고르면 빈 묶음이 온다
-              if (key === undefined) return;
-              const v = String(key);
-              const next = fromValue(v);
-              if (next !== row.model) pick({ model: next });
-            }}
-          >
-            {choices.map((c) => (
-              <MenuItem key={toValue(c.value)} id={toValue(c.value)}>
-                {c.label}
-              </MenuItem>
-            ))}
-          </MenuSection>
-          <MenuSeparator />
-          <AppMenuItem returnFocus={false} onSelect={() => setCustom(row.model ?? "")}>
-            {CUSTOM_LABEL}
-          </AppMenuItem>
-        </AppMenu>
-        {custom !== null && (
-          <form className="flex items-center gap-1" onSubmit={(e) => void saveCustom(e)}>
-            <TextInput
-              aria-label="모델 이름"
-              className="w-36"
-              value={custom}
-              maxLength={128}
-              autoFocus
-              autoCapitalize="none"
-              autoComplete="off"
-              spellCheck={false}
-              disabled={saving}
-              onChange={(e) => setCustom(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setCustom(null);
-              }}
-            />
-            <Button size="sm" type="submit" disabled={saving}>
-              저장
-            </Button>
-          </form>
-        )}
+      <span className={cn("flex min-w-0 items-center", stacked && "w-full")}>
+        <ModelPicker
+          handle={`@${handle}`}
+          value={{ program, model: row.model, effort: row.effort }}
+          programs={programsOf(row, program)}
+          stacked={stacked}
+          onChange={onSave}
+          {...picker}
+        />
       </span>
 
       <AppMenu
@@ -251,53 +121,6 @@ export function AgentSettingChips({
             buttonStyle="outline"
             shape="pill"
             className={stacked ? STACKED : CHIP}
-            disabled={saving}
-            aria-label={`@${handle} 추론 강도: ${effortLabel}${effortOff ? `, ${EFFORT_UNSUPPORTED}` : ""}`}
-            aria-invalid={effortOff || undefined}
-          >
-            {effortOff && <TriangleAlertIcon className="size-3 text-ui-warn-text" aria-hidden />}
-            <ChipText name="추론 강도" value={effortLabel} />
-            <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
-          </Button>
-        }
-      >
-        <MenuSection
-          aria-label="추론 강도"
-          selectionMode="single"
-          selectedKeys={[toValue(row.effort)]}
-          onSelectionChange={(keys) => {
-            const [key] = keys;
-            // 고른 것을 다시 고르면 빈 묶음이 온다
-            if (key === undefined) return;
-            const v = String(key);
-            const next = v === DEFAULT_KEY ? null : v;
-            if (next !== row.effort) pick({ effort: next });
-          }}
-        >
-          <MenuItem id={DEFAULT_KEY}>{EFFORT_DEFAULT_LABEL}</MenuItem>
-          {efforts.map((level) => (
-            <MenuItem key={level} id={level}>
-              {effortName(level)}
-            </MenuItem>
-          ))}
-          {effortOff && row.effort !== null && (
-            <MenuItem id={row.effort} isDisabled>
-              {effortName(row.effort)}: {EFFORT_UNSUPPORTED}
-            </MenuItem>
-          )}
-        </MenuSection>
-      </AppMenu>
-
-      <AppMenu
-        align="start"
-        trigger={
-          <Button
-            size={stacked ? "md" : "sm"}
-            color="neutral"
-            buttonStyle="outline"
-            shape="pill"
-            className={stacked ? STACKED : CHIP}
-            disabled={saving}
             aria-label={`@${handle} 권한: ${permissionLabel}`}
           >
             <ChipText name="권한" value={permissionLabel} />
@@ -308,14 +131,14 @@ export function AgentSettingChips({
         <MenuSection
           aria-label="권한"
           selectionMode="single"
-          selectedKeys={[toValue(row.permissionMode)]}
+          selectedKeys={[row.permissionMode ?? DEFAULT_KEY]}
           onSelectionChange={(keys) => {
             const [key] = keys;
             // 고른 것을 다시 고르면 빈 묶음이 온다
             if (key === undefined) return;
             const v = String(key);
             const next = v === DEFAULT_KEY ? null : (v as RunnerPermissionMode);
-            if (next !== row.permissionMode) pick({ permissionMode: next });
+            if (next !== row.permissionMode) void onSave({ permissionMode: next });
           }}
         >
           <MenuItem id={DEFAULT_KEY}>{permissionDefault}</MenuItem>

@@ -14,7 +14,8 @@ import { agentColorVar } from "@/theme/agentColor";
 import { ChevronDownIcon, SettingsIcon } from "lucide-react";
 import { Button as AriaButton } from "react-aria-components";
 import { useAfterClose } from "@/ui/useAfterClose";
-import { modelLabelOf } from "./AgentSettingChips";
+import { modelLabelOf } from "@/features/programs/models";
+import type { SettingsRequest } from "./insertMention";
 import { CONTEXT_WARN_PERCENT, GaugeRing } from "./ContextGauge";
 
 /** 이 수 이상이면 설정 패널 위에 검색 칸(핸들·이름) */
@@ -27,16 +28,16 @@ export const HINT_NEW = "첫 메시지를 보낼 때 저장됩니다.";
 export type PillItem = { agent: Agent; row: ConversationAgentSettings; invited: boolean };
 
 /**
- * 설정 패널(팝오버)의 열 — 핸들·모델·노력·권한·컨텍스트(채널 UI·권한 모드 스펙 2장). 줄들이 한 grid 의 칸이라 칩 하나가 길면 그 열이
- * 넓어지고, 패널이 최대폭에 닿으면 앞 넷이 줄어 칸 안에서 줄임표 — 게이지 열은 줄지 않는다. `renderLine` 은 칸 다섯을 내는 `contents`
+ * 설정 패널(팝오버)의 열 — 핸들·모델·권한·컨텍스트(채널 UI·권한 모드 스펙 2장). 줄들이 한 grid 의 칸이라 칩 하나가 길면 그 열이
+ * 넓어지고, 패널이 최대폭에 닿으면 앞 셋이 줄어 칸 안에서 줄임표 — 게이지 열은 줄지 않는다. `renderLine` 은 칸 넷을 내는 `contents`
  * 줄이어야 한다(AgentSettingsBar SettingsLine)
  */
-export const PANEL_COLUMNS = "repeat(4, minmax(0, auto)) auto";
+export const PANEL_COLUMNS = "repeat(3, minmax(0, auto)) auto";
 /**
- * 시트(좁은 화면)의 열 — 줄지 않는다. 390px 에서 칩 셋이 한 줄에 다 들어가지 않아 줄이면 「모델 기…」처럼 값이 안 보인다(2026-11-24 화면
+ * 시트(좁은 화면)의 열 — 줄지 않는다. 390px 에서 칩 둘이 한 줄에 다 들어가지 않아 줄이면 「모델 기…」처럼 값이 안 보인다(2026-11-24 화면
  * 확인) — 그래서 표만 가로로 스크롤하고 페이지·시트는 넘치지 않는다
  */
-export const SHEET_COLUMNS = "repeat(5, auto)";
+export const SHEET_COLUMNS = "repeat(4, auto)";
 /** 시트(좁은 화면)의 줄 높이 — 손가락 44px 이상(T5) */
 const SHEET_ROWS = "minmax(2.75rem, auto)";
 
@@ -90,10 +91,10 @@ export function AgentPills({
   folded?: boolean;
   isNew: boolean;
   renderLine: (item: PillItem) => ReactNode;
-  subscribe?: (open: (agentId: string) => void) => () => void;
+  subscribe?: (open: (agentId: string, request?: SettingsRequest) => void) => () => void;
 }) {
   /** 어느 단추에서 열었나(`SUMMARY` 나 에이전트 id)와 초점을 줄 줄 */
-  const [opener, setOpener] = useState<{ at: string; line: string } | null>(null);
+  const [opener, setOpener] = useState<{ at: string; line: string; menu?: boolean } | null>(null);
   const [query, setQuery] = useState("");
   const panel = useRef<HTMLDivElement>(null);
   const open = opener !== null;
@@ -103,17 +104,17 @@ export function AgentPills({
   const top = percents.length === 0 ? null : Math.max(...percents);
   const attention = compact ? [] : items.filter((i) => contextWarn(i.row) || mentioned.has(i.agent.id));
 
-  const openAt = (at: string, line = at) => {
+  const openAt = (at: string, line = at, menu = false) => {
     setQuery("");
-    setOpener({ at, line });
+    setOpener({ at, line, menu });
   };
   // 바깥(참여자 목록)에서 열면 설정 단추에 붙고, 닫으면 그 단추로 간다 — 연 자리는 이미 사라졌다
   const settingsButton = useRef<HTMLButtonElement>(null);
   const later = useAfterClose(open);
   useEffect(
     () =>
-      subscribe?.((agentId) => {
-        openAt(SUMMARY, agentId);
+      subscribe?.((agentId, request) => {
+        openAt(SUMMARY, agentId, request?.menu);
         later(() => settingsButton.current?.focus());
       }),
     [subscribe, later],
@@ -129,7 +130,10 @@ export function AgentPills({
     const line = panel.current?.querySelector<HTMLElement>(
       `[data-testid="agent-settings-${CSS.escape(target.agent.handle)}"]`,
     );
-    (line?.querySelector<HTMLElement>("button") ?? line)?.focus();
+    const model = line?.querySelector<HTMLElement>("button");
+    (model ?? line)?.focus();
+    // `/model` — 모델을 고르는 창까지 연다
+    if (opener?.menu) model?.click();
   };
 
   const only = sheet && items.length === 1 ? items[0]!.agent : undefined;

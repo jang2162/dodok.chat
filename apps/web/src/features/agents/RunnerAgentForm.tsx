@@ -1,4 +1,4 @@
-import { Alert, Button, NativeSelect, Radio, RadioGroup, TextInput, Textarea } from "@develma/ui";
+import { Alert, Button, Radio, RadioGroup, TextInput, Textarea } from "@develma/ui";
 import { Field } from "@/ui/field";
 import {
   type Agent,
@@ -9,23 +9,12 @@ import {
   RUNNER_BOTS_UPDATE_MESSAGE,
   type RunnerBotDefinition,
   type RunnerProject,
-  RUNNER_EFFORTS,
-  RUNNER_PERMISSION_MODES,
-  RUNNER_PROGRAM_NAME,
-  type RunnerModelEntry,
-  type RunnerPermissionMode,
-  type RunnerProgram,
-  programModels,
-  type SessionDefaults,
-  permissionModeRank,
 } from "@dodok/shared";
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { detailField, formError } from "@/api/formErrors";
-import { effortLabel } from "@/features/conversations/agentSettings";
 import { type BotTools, BotToolsFields, botToolsOf, EMPTY_BOT_TOOLS } from "./BotToolsFields";
 import {
-  permissionModeText,
   ROOT_MISSING,
   projectPlace,
   runnerRequestError,
@@ -35,11 +24,14 @@ import {
 import { useCreateWorktree } from "@/features/runners/mutations";
 import { WorktreeFields, useWorktreeDraft, worktreeCreateError } from "@/features/runners/worktreeFields";
 import { useRunnerProjects, useRunners } from "@/features/runners/queries";
+import { ModelPicker } from "@/features/programs/ModelPicker";
+import type { ProgramChoice } from "@/features/programs/models";
+import { asSessionPrograms } from "@/features/programs/programState";
+import { refreshModels } from "@/features/programs/refresh";
 
 import { AgentFields, HANDLE_TAKEN, handleIssue, nameProblem } from "./ManualAgentForm";
 import { type CreateRunnerAgentInput, useCreateAgent, usePatchAgent } from "./mutations";
 
-const MODEL_MAX = 128;
 const PROMPT_MAX = 20_000;
 
 /** 러너 천장에 걸린 칸(서버 400 `details.field` — program·permissionMode·allowedTools) */
@@ -59,6 +51,8 @@ export const PICKED_PROJECT_ROOT_MISSING =
   "러너에 이 프로젝트의 루트가 없습니다. 다른 프로젝트를 선택하세요.";
 /** 고른 프로그램을 러너가 못 쓴다고 알렸다 */
 export const PICKED_PROGRAM_UNAVAILABLE = "지금 사용할 수 없는 프로그램입니다. 다른 프로그램을 선택하세요.";
+/** 쓸 수 있는 프로그램이 하나도 없다 — 까닭은 창에서 프로그램마다 본다 */
+export const NO_PROGRAM = "이 러너에서 사용할 프로그램이 없습니다. 창을 열어 까닭을 확인하세요.";
 /** 「새 워크트리」로 워크트리는 만들었는데 에이전트 만들기가 실패했다 — 워크트리는 남는다(하위 프로젝트로 보인다) */
 export const WORKTREE_KEPT = "워크트리는 만들었지만 에이전트는 만들지 못했습니다";
 /** 만들기 실패 가운데 칸·충돌·러너 연결로 가르지 못한 것 — 전역 토스트를 끄므로 폼 아래 이 한 줄 */
@@ -66,22 +60,6 @@ export const CREATE_FAILED = "에이전트를 만들지 못했습니다. 다시 
 
 /** DM 허용 선택지 — 에이전트 줄의 `DmAccessField` 와 같은 글 */
 const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "관리자 이상", everyone: "모두" };
-
-/** 「기본」(null) — 모델·effort 는 프로그램 기본, 권한은 실행 때 min(default, 그 러너의 상한)(세션 설정 스펙 S5) */
-export const DEFAULT_LABEL = "기본";
-/** 권한 모드 선택지가 러너 상한 위라 막혔다 */
-export const ABOVE_CEILING = (ceiling: RunnerPermissionMode) =>
-  `러너의 최대 권한(${ceiling})보다 높은 권한은 선택할 수 없습니다`;
-
-type PermissionOption = { mode: RunnerPermissionMode; disabled: boolean };
-
-/** 권한 모드 선택지 넷 — 러너 상한(`ceiling`) 위는 막는다. 상한을 모르면(러너 끊김) 넷 다 고른다(서버도 대조를 건너뛴다) */
-export function permissionOptions(ceiling: RunnerPermissionMode | undefined): PermissionOption[] {
-  return RUNNER_PERMISSION_MODES.map((mode) => ({
-    mode,
-    disabled: ceiling !== undefined && permissionModeRank(mode) > permissionModeRank(ceiling),
-  }));
-}
 
 /** 라벨·칸·안내·오류 한 벌 */
 function Row({
@@ -100,6 +78,15 @@ function Row({
       {children}
     </Field>
   );
+}
+
+/** 고른 것만 싣는다 — 둘 다 「기본」이면 없다 */
+function chosenDefaults(pick: ProgramChoice | undefined) {
+  const sessionDefaults = {
+    ...(pick?.model == null ? {} : { model: pick.model }),
+    ...(pick?.effort == null ? {} : { effort: pick.effort }),
+  };
+  return Object.keys(sessionDefaults).length === 0 ? {} : { sessionDefaults };
 }
 
 /** 서버 400 의 칸 — 천장(program)은 고정 문구, 프로젝트는 PROJECT_GONE, 봇은 옛 러너·폐기한 러너 */
@@ -292,8 +279,8 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
 
 /**
  * 러너 에이전트 만들기(러너 일반화 스펙 7장) — 프로젝트 상세의 「에이전트 만들기」가 그 러너·프로젝트로 고정해 연다(연결 탭 통합 스펙
- * 3.3). 프로그램 → 이름·핸들·지시·DM 허용. 모델·권한 모드·허용 도구는 묻지 않는다 — 대화마다 작성기 위 상태 줄에서 고르고, 새 세션
- * 시작값은 에이전트 상세에서(세션 설정 스펙 S4·S10). 프로그램은 그 러너가 알린 것만, 못 쓰는 것은 흐리게 사유와 함께. 서버 400 의 천장
+ * 3.3). 프로그램과 모델 → 이름·핸들·지시·DM 허용. 권한 모드·허용 도구는 묻지 않는다 — 대화마다 작성기에서 고르고, 새 세션
+ * 시작값은 에이전트 상세에서(세션 설정 스펙 S4·S10). 못 쓰는 프로그램은 창에서 까닭과 할 일을 보인다. 서버 400 의 천장
  * 칸은 그 칸 아래, 핸들 409 는 핸들 칸 아래, 그 밖은 폼 아래.
  * 러너·프로젝트는 고정이고 프로그램은 처음 한 번만 첫 것을 고른다 — 러너가 끊기거나 폐기되거나 프로젝트가 보관되거나 프로그램을 못 쓰게
  * 되면 그 칸에 사유를 보이며 「만들기」를 잠근다(에이전트가 어느 머신에서 돌지가 모르는 사이에 바뀌지 않게)
@@ -319,7 +306,7 @@ export function RunnerAgentForm({
   const [botDef, setBotDef] = useState<RunnerBotDefinition>(EMPTY_BOT);
   const [botTools, setBotTools] = useState<BotTools>(EMPTY_BOT_TOOLS);
   const [botToolsValid, setBotToolsValid] = useState(true);
-  const [programPick, setProgramPick] = useState<RunnerProgram>();
+  const [pick, setPick] = useState<ProgramChoice>();
   const [handle, setHandle] = useState("");
   const [name, setName] = useState<string>(); // undefined 면 핸들을 따른다
   const [prompt, setPrompt] = useState("");
@@ -352,11 +339,11 @@ export function RunnerAgentForm({
         ? PICKED_PROJECT_ROOT_MISSING
         : PROJECT_GONE;
   const usable = live ? runner.programs.filter((p) => p.available) : [];
-  const firstProgram = live && programPick === undefined ? usable[0]?.program : undefined;
-  if (firstProgram !== undefined) setProgramPick(firstProgram);
-  const program = usable.find((p) => p.program === programPick);
+  const firstProgram = live && pick === undefined ? usable[0]?.program : undefined;
+  if (firstProgram !== undefined) setPick({ program: firstProgram, model: null, effort: null });
+  const program = usable.find((p) => p.program === pick?.program);
   const programIssue =
-    live && programPick !== undefined && program === undefined ? PICKED_PROGRAM_UNAVAILABLE : undefined;
+    live && pick !== undefined && program === undefined ? PICKED_PROGRAM_UNAVAILABLE : undefined;
   const currentName = name ?? handle;
   const draft = useWorktreeDraft(project ?? { rootId: "", relPath: "" });
   // 부모가 git 저장소 맨 위이고 잠금이 없을 때만(옛 러너·끊김·워크트리 자신이면 지름길이 없다)
@@ -365,6 +352,10 @@ export function RunnerAgentForm({
   // 이미 만든 워크트리가 있으면 러너가 그 사이 끊겨(canWorktree 거짓) 라디오가 사라져도 그 워크트리에 만든다 — 부모로 새지 않게
   const toWorktree = where === "worktree" && (canWorktree || madeWorktree !== undefined);
   const pending = create.isPending || createWorktree.isPending;
+  const programError =
+    programIssue ??
+    (live && usable.length === 0 ? NO_PROGRAM : undefined) ??
+    (serverError?.field === "program" ? serverError.message : undefined);
 
   const handleError =
     serverError?.field === "handle"
@@ -397,6 +388,7 @@ export function RunnerAgentForm({
         runnerTokenId: runner.id,
         bot: withTools(botDef, botTools),
         program: program.program,
+        ...chosenDefaults(pick),
         handle,
         name: currentName.trim(),
         dmAccess,
@@ -429,6 +421,7 @@ export function RunnerAgentForm({
       provider: "runner",
       runnerProjectId: target,
       program: program.program,
+      ...chosenDefaults(pick),
       handle,
       name: currentName.trim(),
       ...(prompt.trim() === "" ? {} : { basePrompt: prompt }),
@@ -582,46 +575,28 @@ export function RunnerAgentForm({
       {runner === undefined ? null : (
         <>
           <Field
-            label="프로그램"
+            label="프로그램과 모델"
             isDisabled={pending}
-            errorMessage={
-              programIssue ?? (serverError?.field === "program" ? serverError.message : undefined)
-            }
-            isInvalid={
-              (programIssue ?? (serverError?.field === "program" ? serverError.message : undefined)) !==
-              undefined
-            }
+            errorMessage={programError}
+            isInvalid={programError !== undefined}
           >
             {!live ? (
               <p className="text-sm text-ui-muted">러너 연결이 끊겨 프로그램을 확인할 수 없습니다.</p>
-            ) : runner.programs.length === 0 ? (
-              <p className="text-sm text-ui-muted">이 러너에서 사용할 프로그램이 없습니다.</p>
             ) : (
-              <RadioGroup
-                value={programPick ?? ""}
-                onChange={(v) => {
+              <ModelPicker
+                field
+                handle="새 에이전트"
+                value={pick ?? { program: "claude", model: null, effort: null }}
+                programs={asSessionPrograms(runner.programs)}
+                disabled={pending}
+                scope="만든 뒤에도 에이전트 설정에서 변경할 수 있습니다."
+                onRefresh={() => refreshModels({ runnerId: runner.id })}
+                onChange={(patch) => {
                   clear();
-                  setProgramPick(v as RunnerProgram);
+                  setPick((p) => ({ ...(p ?? { program: "claude", model: null, effort: null }), ...patch }));
+                  return true;
                 }}
-              >
-                {runner.programs.map((p) => (
-                  <div key={p.program} className="flex flex-col gap-0.5">
-                    <Radio
-                      value={p.program}
-                      isDisabled={!p.available}
-                      aria-describedby={p.available ? undefined : `${ids}-program-${p.program}-reason`}
-                    >
-                      {RUNNER_PROGRAM_NAME[p.program]}
-                      {p.version && <span className="text-ui-muted"> {p.version}</span>}
-                    </Radio>
-                    {!p.available && (
-                      <p id={`${ids}-program-${p.program}-reason`} className="pl-6 text-xs text-ui-muted">
-                        사용할 수 없음{p.reason ? `: ${p.reason}` : ""}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </RadioGroup>
+              />
             )}
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -697,158 +672,6 @@ export function RunnerAgentForm({
       <Button type="submit" className="self-end" disabled={!ready}>
         {pending ? "만드는 중…" : "만들기"}
       </Button>
-    </form>
-  );
-}
-
-/** 추론 강도의 선택지 — 러너가 알린 그 프로그램의 모델들이 받는 것. 모르면 다섯. 저장된 값이 거기 없으면 뒤에 붙인다 */
-export function effortOptions(models: readonly RunnerModelEntry[], saved: string | null): string[] {
-  const listed = [...new Set(models.flatMap((m) => m.efforts))];
-  const options: string[] = listed.length > 0 ? listed : [...RUNNER_EFFORTS];
-  return saved === null || options.includes(saved) ? options : [...options, saved];
-}
-
-type DefaultsDraft = { model: string; effort: string; permissionMode: RunnerPermissionMode | "" };
-
-/**
- * 러너 에이전트의 「새 세션 기본값」(세션 설정 스펙 S10) — 설정 행이 없는 새 세션이 이 값으로 돈다. 모델·effort·권한 모드 모두 비워 둘
- * 수 있다(「기본」). 권한은 지금 붙은 러너의 상한까지 — 위는 막고 사유 한 줄, 끊겨 있으면 넷 다(서버도 건너뛰고 런에서 러너가 거절한다).
- * PATCH 는 바뀐 칸만 sessionDefaults 로 싣는다. 프로그램·프로젝트는 읽기만 한다(러너 일반화 계획 판정 PR10)
- */
-export function SessionDefaultsForm({
-  agent,
-  defaults,
-  projectId,
-  onSave,
-  onCancel,
-  pending,
-  serverError,
-}: {
-  agent: Agent;
-  defaults: SessionDefaults;
-  projectId: string | null;
-  onSave: (patch: Partial<SessionDefaults>) => void;
-  onCancel: () => void;
-  pending: boolean;
-  serverError: unknown;
-}) {
-  const runners = useRunners();
-  const tokenId = agent.runner?.tokenId;
-  const runner = runners.data?.find((r) => r.id === tokenId);
-  const projects = useRunnerProjects(tokenId);
-  const project = projects.data?.find((p) => p.id === projectId);
-  const program = agent.program ?? "claude";
-  const status = runner?.connected ? runner.programs.find((p) => p.program === program) : undefined;
-  const ceiling = status?.ceiling.maxPermissionMode;
-  const efforts = effortOptions(programModels(status), defaults.effort);
-  const ceilingPending = tokenId !== undefined && runners.isPending;
-  const [draft, setDraft] = useState<DefaultsDraft>({
-    model: defaults.model ?? "",
-    effort: defaults.effort ?? "",
-    permissionMode: defaults.permissionMode ?? "",
-  });
-  const model = draft.model.trim() === "" ? null : draft.model.trim();
-  const effort = draft.effort === "" ? null : draft.effort;
-  const permissionMode = draft.permissionMode === "" ? null : draft.permissionMode;
-  const options = permissionOptions(ceiling);
-  const blocked = options.some((o) => o.disabled);
-  const server =
-    serverError instanceof ApiRequestError && serverError.code === "VALIDATION"
-      ? detailField(serverError, ["permissionMode", "sessionDefaults"])
-      : undefined;
-  const permissionError = server === "permissionMode" ? CEILING_REFUSED : undefined;
-
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (pending) return;
-    onSave({
-      ...(model === defaults.model ? {} : { model }),
-      ...(effort === defaults.effort ? {} : { effort }),
-      ...(permissionMode === defaults.permissionMode ? {} : { permissionMode }),
-    });
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <dl className="flex flex-col gap-1 text-sm">
-        <div className="flex flex-wrap gap-x-2">
-          <dt className="text-ui-muted">프로그램</dt>
-          <dd>{RUNNER_PROGRAM_NAME[program]}</dd>
-        </div>
-        <div className="flex flex-wrap gap-x-2">
-          <dt className="text-ui-muted">프로젝트</dt>
-          <dd className="min-w-0 break-all">
-            {project ? (
-              <>
-                {project.label} · <code className="font-mono text-xs">{projectPlace(project)}</code>
-              </>
-            ) : (
-              "—"
-            )}
-          </dd>
-        </div>
-      </dl>
-      <Row label="모델">
-        <TextInput
-          value={draft.model}
-          placeholder={DEFAULT_LABEL}
-          maxLength={MODEL_MAX}
-          autoCapitalize="none"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={pending}
-          onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
-        />
-      </Row>
-      <Row label="추론 강도">
-        <NativeSelect
-          value={draft.effort}
-          disabled={pending}
-          onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value }))}
-        >
-          <option value="">{DEFAULT_LABEL}</option>
-          {efforts.map((level) => (
-            <option key={level} value={level}>
-              {effortLabel(level)}
-            </option>
-          ))}
-        </NativeSelect>
-      </Row>
-      <Row
-        label="권한 모드"
-        error={permissionError}
-        hint={blocked && ceiling ? ABOVE_CEILING(ceiling) : undefined}
-      >
-        <>
-          <NativeSelect
-            value={draft.permissionMode}
-            disabled={pending || ceilingPending}
-            onChange={(e) =>
-              setDraft((d) => ({ ...d, permissionMode: e.target.value as DefaultsDraft["permissionMode"] }))
-            }
-          >
-            <option value="">{DEFAULT_LABEL}</option>
-            {options.map(({ mode, disabled }) => (
-              <option key={mode} value={mode} disabled={disabled}>
-                {permissionModeText(program, mode)}
-              </option>
-            ))}
-          </NativeSelect>
-        </>
-      </Row>
-      {serverError !== undefined && server === undefined && formError(serverError) !== undefined && (
-        <Alert color="danger" live="assertive">
-          {formError(serverError)}
-        </Alert>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button color="neutral" buttonStyle="plain" disabled={pending} onClick={onCancel}>
-          취소
-        </Button>
-        <Button type="submit" disabled={pending}>
-          {pending ? "저장 중…" : "저장"}
-        </Button>
-      </div>
     </form>
   );
 }

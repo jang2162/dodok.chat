@@ -1,6 +1,7 @@
 import type { AgentCeiling, AgentSettingsPatch, ConversationAgentSettings } from "@dodok/shared";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/http";
+import { agentCommandsKeys } from "@/features/composer/commands";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 
 /** 노력치(effort) 단계의 화면 이름 — 작성기 칩과 새 에이전트 폼·「새 세션 기본값」이 같은 이름을 쓴다. 저장 값은 영문 그대로 */
@@ -66,9 +67,17 @@ export function useAgentSettings(
   });
 }
 
+function threadRow(
+  settings: ConversationAgentSettings,
+  { contextPercent, context, lastProgram }: ConversationAgentSettings,
+): ConversationAgentSettings {
+  const { lastProgram: _, ...rest } = settings;
+  return { ...rest, contextPercent, context, ...(lastProgram === undefined ? {} : { lastProgram }) };
+}
+
 /**
  * 한 줄을 그 대화의 캐시 모두에 넣는다 — wire `conversation.agent_settings`·PATCH 응답이 같은 길. 대화 키는 줄 그대로, 스레드 키는 값만
- * 바꾸고 컨텍스트 %·세부는 그 스레드의 것을 둔다(실린 것은 대화 세션의 것이다)
+ * 바꾸고 컨텍스트 %·세부와 마지막 프로그램은 그 스레드의 것을 둔다(실린 것은 대화 세션의 것이다)
  */
 export function applyAgentSettings(
   qc: QueryClient,
@@ -79,15 +88,14 @@ export function applyAgentSettings(
     queryKey: agentSettingsKeys.conversation(conversationId),
   })) {
     if (!rows) continue;
+    // 슬래시 명령은 프로그램마다 다르다
+    if (rows.some((row) => row.agentId === settings.agentId && row.program !== settings.program))
+      void qc.invalidateQueries({ queryKey: agentCommandsKeys.all });
     const thread = key[2] !== null && key[2] !== undefined;
     qc.setQueryData<ConversationAgentSettings[]>(
       key,
       rows.map((row) =>
-        row.agentId !== settings.agentId
-          ? row
-          : thread
-            ? { ...settings, contextPercent: row.contextPercent, context: row.context }
-            : settings,
+        row.agentId !== settings.agentId ? row : thread ? threadRow(settings, row) : settings,
       ),
     );
   }
@@ -102,6 +110,8 @@ export function invalidateAgentSettings(qc: QueryClient, conversationId: string)
 export function usePatchAgentSettings(conversationId: string) {
   const qc = useQueryClient();
   return useMutation({
+    // 막대를 연달아 움직여도 고른 차례대로 저장한다
+    scope: { id: `agentSettings:${conversationId}` },
     mutationFn: async ({ agentId, patch }: { agentId: string; patch: AgentSettingsPatch }) =>
       api<ConversationAgentSettings>(
         "PATCH",

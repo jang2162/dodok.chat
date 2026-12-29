@@ -16,11 +16,13 @@ export type CreateOpenClawAgentInput = {
 };
 /**
  * 러너 에이전트는 러너 프로젝트 안에서 만든다(shared `CreateRunnerAgentBody` — 러너 일반화 스펙 7장). id 는 서버가 짓고, 그 프로젝트의
- * 러너에 묶인다. 모델·권한 모드는 만들 때 정하지 않는다 — 대화마다의 세션 설정이고, 「새 세션 기본값」은 상세에서(세션 설정 스펙 S10)
+ * 러너에 묶인다. 권한 모드는 만들 때 정하지 않는다 — 대화마다의 세션 설정이고, 「새 세션 기본값」은 상세에서(세션 설정 스펙 S10)
  */
 export type CreateRunnerAgentInput = {
   provider: "runner";
   program: RunnerProgram;
+  /** 고른 모델과 추론 강도 — 없으면 「기본」 */
+  sessionDefaults?: Partial<Pick<SessionDefaults, "model" | "effort">>;
   handle: string;
   name: string;
   dmAccess?: DmAccess;
@@ -41,9 +43,11 @@ export type AgentPatch = {
   /** 런 상한(분) — null 은 지움(상한 없음) */
   runTimeoutMinutes?: number | null;
   /**
-   * 러너 에이전트의 「새 세션 기본값」(그 연결의 주인·admin 이상, REST 로만) — 보낸 필드만 바뀌고 null 은 「기본」. 프로그램·프로젝트는
+   * 러너 에이전트의 「새 세션 기본값」(그 연결의 주인·admin 이상, REST 로만) — 보낸 필드만 바뀌고 null 은 「기본」. 프로젝트는
    * 싣지 않는다 — 서버가 400 으로 거절한다(러너 일반화 계획 판정 PR10)
    */
+  /** 에이전트의 프로그램 — 그 뒤에 여는 세션부터. 함께 온 모델과 추론 강도는 이 프로그램의 것이다 */
+  program?: RunnerProgram;
   sessionDefaults?: Partial<SessionDefaults>;
   /** 봇 정의 — 네 칸 통째로(봇만, 그 연결의 주인·admin 이상). 바꾸면 그 봇의 세션이 새로 열린다(러너 봇 스펙 B10) */
   bot?: RunnerBotDefinition;
@@ -137,11 +141,13 @@ export function useRestoreAgent() {
   return { restore, isPending: mutation.isPending };
 }
 
-export function usePatchAgent() {
+/** `silent` 이면 전역 토스트를 끈다 — 실패를 그 칸에 그리는 곳이 쓴다 */
+export function usePatchAgent({ silent = false }: { silent?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, patch }: { id: string; patch: AgentPatch }) =>
       (await api<{ agent: Agent }>("PATCH", `/agents/${id}`, patch)).agent,
+    meta: { silent },
     onSuccess: (agent) => putAgent(qc, agent),
   });
 }
