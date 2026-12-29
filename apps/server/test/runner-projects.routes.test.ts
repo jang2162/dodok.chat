@@ -632,7 +632,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       expect(ocPatch.json()).toMatchObject({ code: "VALIDATION", details: { field: "allowOutsideWorkdir" } });
     });
 
-    it("PATCH 는 프로그램·프로젝트를 받지 않는다 — 러너 에이전트면 400(field), 아무것도 바꾸지 않는다 [태스크 4 리뷰 L4]", async () => {
+    it("PATCH 는 프로젝트와 러너에 없는 프로그램을 받지 않는다 — 400(field), 아무것도 바꾸지 않는다 [태스크 4 리뷰 L4]", async () => {
       const { id } = await runnerWith("patch-fixed");
       const other = await projectOf(id, "patch-fixed-other");
       const { agent, projectId } = await createRunnerAgentForTest(app.db, {
@@ -641,8 +641,8 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
         runnerTokenId: id,
       });
       for (const [field, body] of [
-        ["program", { program: "codex" }],
-        ["program", { name: "섞음", program: "claude" }],
+        // 프로그램은 바꿀 수 있지만 그 러너가 알린 것만이다
+        ["program", { name: "섞음", program: "opencode" }],
         ["runnerProjectId", { runnerProjectId: other.id }],
         ["runnerProjectId", { runnerProjectId: null }],
       ] as const) {

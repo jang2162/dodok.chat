@@ -342,7 +342,8 @@ src/
 │  │                      wire `conversation.created`·`conversation.updated`(제목·닫기·다시 열기만)는 realtime/events.ts 가 채널 룸으로
 │  │                      러너 에이전트의 세션 설정(세션 설정 스펙 docs/superpowers/specs/2026-11-11-runner-session-settings-design.md): agent-settings.ts(conversation_agent_settings 행 —
 │  │                      getEffectiveSettings(행이 없으면 에이전트의 새 세션 시작값)·upsertSettings(보낸 칸만)·settingsAgentsOf(상태 줄의 에이전트 = 채널의 러너 에이전트 멤버)·
-│  │                      contextPercentOf(그 세션·스레드의 마지막 실행 runs.usage 의 contextTokens/contextWindow)·assertSettingsWritable(정책 auth/policies.ts authorizeSessionSettings)) ·
+│  │                      contextPercentOf(그 세션·스레드의 마지막 실행 runs.usage 의 contextTokens/contextWindow)·assertSettingsWritable(정책 auth/policies.ts authorizeSessionSettings)·
+│  │                      assertProgramSelectable(그 러너에서 그 프로그램을 쓸 수 있나)·changeAgentProgram(에이전트의 프로그램을 바꾸고 있던 세션을 옛 것에 고정)) ·
 │  │                      agent-settings.routes.ts(`GET /conversations/:id/agent-settings[?threadRootId]`·`PATCH …/:agentId` → wire `conversation.agent_settings` 채널 룸). 새 세션 첫 글의
 │  │                      agentSettings 는 realtime/socket.ts 의 message.send 가 대화를 만드는 같은 트랜잭션에서 저장한다(어기면 글·대화·행이 함께 없다).
 │  │                      세션에 에이전트 초대(세션 에이전트 초대 스펙 docs/superpowers/specs/2026-11-13-session-agent-invite-design.md): invited-agents.ts(conversation_agents 행 — listInvited·

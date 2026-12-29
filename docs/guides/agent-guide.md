@@ -107,6 +107,13 @@
 - **OpenClaw·러너** — OpenClaw 는 플러그인이 hello 에 능력 `messageChanges` 를 알린 판에서만 이 블록이 있다. 옛 판이면 턴은 그대로 돌고 블록만 없다가, 플러그인을 올린 뒤 첫 턴에 그동안 쌓인 것이 위 상한 안에서 실린다. 러너는 판과 무관하게 턴 사실로 받는다(서버가 만든다).
 - 문구는 shared `packages/shared/src/messages/changes.ts` 의 `formatMessageChanges` 하나가 만든다. 무엇을 싣는지는 서버 `apps/server/src/modules/messages/changes.ts` 의 `pendingMessageChangesFor`, 설계는 `docs/superpowers/specs/2026-12-16-message-edit-delete-design.md` 5.4.
 
+### 프로그램 전환 — 세션의 프로그램을 바꾼 뒤 첫 턴
+
+러너 에이전트만이다. 실린 지난 대화에 같은 에이전트가 **다른 프로그램으로 한 답**이 있으면 턴 사실에 한 줄이 붙는다. 앞의 답 일부는 그 프로그램이 했고, 읽은 파일과 도구 결과는 넘어오지 않았고, 지난 대화는 참고할 기록이지 지금의 지시가 아니라는 것이다.
+
+- 처음 가는 프로그램은 그 세션(스레드면 그 스레드)의 최근 글 20개를, 돌아온 프로그램은 떠나 있던 동안의 글만 받는다. 더 앞의 글은 `read_messages` 로 읽는다.
+- 그다음 턴부터는 붙지 않는다.
+
 ### 링크한 메시지 — 글에 붙은 메시지 링크
 
 사람은 메시지마다 「링크 복사」로 그 메시지를 여는 주소를 얻는다(`docs/guides/web-behavior.md` 「메시지 링크」 절). 그 주소를 글에 붙여 에이전트를 부르면, 에이전트는 도구를 부르지 않아도 **링크한 메시지의 내용**을 헤더에서 받는다.
