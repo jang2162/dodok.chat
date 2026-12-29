@@ -9,6 +9,7 @@ import { apiError } from "./http/errors";
 import type { Logger } from "./logger";
 import { type ApprovalsService, createApprovalsService } from "./modules/approvals/service";
 import { interact } from "./modules/components/service";
+import { pressSurface } from "./modules/surfaces/action";
 import { createDelegationService, type DelegationService } from "./modules/delegations/service";
 import { createRunGate } from "./modules/ops/budget";
 import type { ControlService } from "./modules/control/service";
@@ -272,6 +273,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
       };
     },
     interact: (input) => interact({ db, bus, workspaceId, gate }, input),
+    pressSurface: (input) => pressSurface({ db, bus, workspaceId, gate }, input),
   };
 
   return {

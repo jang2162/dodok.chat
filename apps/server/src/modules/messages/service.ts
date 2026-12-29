@@ -33,6 +33,7 @@ import {
   messages,
   runs,
 } from "../../db/schema";
+import { hasSurface, insertSurface, type NewSurface, withSurfaces } from "../surfaces/store";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
@@ -229,6 +230,8 @@ export type CreateAgentMessageInput = {
   /** 플러그인이 보낸 평문 @handle 본문 — 토큰화해 저장한다 */
   bodyMd: string;
   components?: z.input<typeof ComponentsV1>;
+  /** 변환을 마친 A2UI 카드(surfaces/express.ts) — components 와 함께 오지 않는다 */
+  surface?: NewSurface | undefined;
   /** 브리지가 올린 같은 채널·미묶음 첨부만 묶고 나머지는 뺀다(스펙 4.4) */
   attachmentIds?: string[];
   /** 정본을 낸 쪽(claimBridgeAttachments) — 그쪽이 올린 첨부만 묶는다. 없으면(스냅숏 답) 아무것도 묶지 않는다 */
@@ -323,11 +326,11 @@ export function rowToMessage(row: MessageRow): Message {
 
 /**
  * 클라이언트가 볼 Message 에 상호작용 기록을 붙인다(설계 4.1·4.2).
- * components 가 있는 메시지만 고른다 — 보통 한 페이지에 0~2건이고, 하나도 없으면 질의하지 않는다.
+ * 카드(components·surface)가 있는 메시지만 고른다 — 보통 한 페이지에 0~2건이고, 하나도 없으면 질의하지 않는다.
  * 서버 내부에서만 쓸 Message 에는 붙이지 않는다(트랜잭션마다 질의가 늘어난다).
  */
 export async function withInteractions(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
-  const ids = msgs.filter((m) => m.components !== undefined).map((m) => m.id);
+  const ids = msgs.filter((m) => m.components !== undefined || m.surface !== undefined).map((m) => m.id);
   if (ids.length === 0) return msgs;
   const rows = await db
     .select()
@@ -534,7 +537,7 @@ async function withOwnItems(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   });
 }
 
-/** 클라이언트가 볼 Message — 상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트·위임 요약. REST·구독 ack·wire 팬아웃이 쓴다 */
+/** 클라이언트가 볼 Message — A2UI 카드·상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트·위임 요약. REST·구독 ack·wire 팬아웃이 쓴다 */
 export async function hydrateForClient(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   return withOwnItems(
     db,
@@ -546,7 +549,10 @@ export async function hydrateForClient(db: DbOrTx, msgs: Message[]): Promise<Mes
           db,
           await withAutomationNames(
             db,
-            await withThreadSummaries(db, await withReactions(db, await withInteractions(db, msgs))),
+            await withThreadSummaries(
+              db,
+              await withReactions(db, await withInteractions(db, await withSurfaces(db, msgs))),
+            ),
           ),
         ),
       ),
@@ -783,11 +789,16 @@ export async function sendUserMessage(
 export type EditMessageInput = { messageId: string; userId: string; bodyMd: string };
 
 /**
- * 고치고 지울 수 있는 글인가 — 컴포넌트 카드(components 가 있는 글)·시스템 글은 고치기·지우기 모두 VALIDATION(스펙 결정 6). 승인·확인
+ * 고치고 지울 수 있는 글인가 — 카드(components 나 A2UI 카드가 있는 글)·시스템 글은 고치기·지우기 모두 VALIDATION(스펙 결정 6). 승인·확인
  * 카드, 위임·서브세션 상태 글, run_error 카드처럼 상태가 걸린 글이 짝을 잃지 않게
  */
-function assertChangeable(message: Message): void {
-  if (message.kind !== "normal" || message.components !== undefined)
+async function assertChangeable(tx: DbOrTx, message: Message): Promise<void> {
+  // A2UI 카드는 메시지 행에 없다(surfaces/store.ts). 에이전트가 없앤 카드는 막지 않는다
+  if (
+    message.kind !== "normal" ||
+    message.components !== undefined ||
+    (message.authorType === "agent" && (await hasSurface(tx, message.id)))
+  )
     throw apiError("VALIDATION", "카드와 시스템 메시지는 수정하거나 삭제할 수 없습니다");
 }
 
@@ -832,7 +843,7 @@ async function readableForChange(
 export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Promise<Message> {
   const updated = await db.tx(async (tx) => {
     const { message } = await readableForChange(tx, input.messageId, input.userId);
-    assertChangeable(message);
+    await assertChangeable(tx, message);
     if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 메시지만 수정할 수 있습니다");
     if (message.deletedAt !== undefined) throw apiError("CONFLICT", "삭제한 메시지는 수정할 수 없습니다");
     if (!canEditMessage(message, input.userId)) throw apiError("FORBIDDEN", "내 메시지만 수정할 수 있습니다");
@@ -889,7 +900,7 @@ export async function deleteMessage(
   return db.section(async () => {
     const result = await db.tx(async (tx) => {
       const { message, channel } = await readableForChange(tx, input.messageId, input.userId);
-      assertChangeable(message);
+      await assertChangeable(tx, message);
       if (message.authorType !== "user" && message.authorType !== "agent")
         throw apiError("VALIDATION", "사람과 에이전트가 쓴 메시지만 삭제할 수 있습니다");
       // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
@@ -1024,6 +1035,12 @@ export async function createAgentMessage(
       accepted.map((a) => a.id),
       message.id,
     );
+    if (input.surface)
+      await insertSurface(
+        tx,
+        { messageId: message.id, agentId: input.agentId, now: new Date(message.createdAt) },
+        input.surface,
+      );
     return { message, created: true, dropped, root: await updatedRoot(tx, message) };
   });
   // 트랜잭션 밖에서 — 호출자의 로그가 커밋을 붙잡지 않게

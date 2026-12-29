@@ -5,6 +5,7 @@ import {
   ConversationRead,
   ChannelSubscribe,
   ComponentInteract,
+  SurfaceAction,
   Id,
   type Message,
   MessageSend,
@@ -111,6 +112,7 @@ export type WireContext = {
 export const WIRE_BUCKET = {
   "message.send": "heavy",
   "component.interact": "heavy",
+  "surface.action": "heavy",
   "run.abort": "heavy",
   "task.stop": "heavy",
   "run.events.replay": "replay",
@@ -472,6 +474,15 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       const res = await settle(ctx.logger, "component.interact", () => {
         const input = parsePayload(ComponentInteract, raw);
         return runs().interact({ ...input, userId });
+      });
+      reply(ack, res);
+    });
+
+    on("surface.action", async (raw: unknown, ack: unknown) => {
+      if (limited("surface.action")) return reply(ack, RATE_LIMITED);
+      const res = await settle(ctx.logger, "surface.action", () => {
+        const input = parsePayload(SurfaceAction, raw);
+        return runs().pressSurface({ ...input, userId });
       });
       reply(ack, res);
     });

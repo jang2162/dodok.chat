@@ -237,7 +237,15 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
     expect(runner.helloResult).toEqual({
       ok: true,
       serverVersion: expect.any(String),
-      features: ["backgroundTasks", "runnerSettings", "subagentEvents", "documents", "board", "boardSelfAdd"],
+      features: [
+        "backgroundTasks",
+        "runnerSettings",
+        "subagentEvents",
+        "documents",
+        "board",
+        "boardSelfAdd",
+        "a2ui",
+      ],
     });
     const listed = (await call(owner, "GET", "/runner-tokens")).json() as { tokens: RunnerTokenRecord[] };
     expect(listed.tokens.find((t) => t.id === issued.record.id)?.connected).toBe(true);

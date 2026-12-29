@@ -38,6 +38,8 @@ import {
   type SessionPolicy,
   type SidebarLayout,
   type StatusMode,
+  type StoredSurfaceComponent,
+  type SurfacePolicy,
   type RunEvent,
   type RunUsage,
   type SystemMeta,
@@ -1343,6 +1345,66 @@ export const componentInteractions = pgTable(
       foreignColumns: [messages.workspaceId, messages.id],
     }),
     foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [users.workspaceId, users.id] }),
+  ],
+);
+
+/**
+ * 메시지에 붙은 A2UI 카드 — 합친 결과 하나만 둔다(A2UI 스펙 5.4). 고치기가 잦아 메시지 행과 검색 색인을 건드리지 않게 따로 둔다. 누른
+ * 기록은 `component_interactions` 다(`component_id` 가 이 id). 메시지 행은 지우지 않으므로(지운 글도 흔적이 남는다) 그것과 같이
+ * cascade 를 두지 않는다. 에이전트가 없앤 카드는 내용을 비우고 `deleted_at` 만 남긴다 — 다시 보낸 수정에 같은 답을 한다
+ */
+export const messageSurfaces = pgTable(
+  "message_surfaces",
+  {
+    workspaceId: orgId(),
+    /** `srf_<uuid>` — 서버가 짓는다 */
+    id: str("id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    catalogId: str("catalog_id").notNull(),
+    components: json<StoredSurfaceComponent[]>("components_json").notNull(),
+    dataModel: json<Record<string, unknown>>("data_model_json").notNull(),
+    policy: json<SurfacePolicy>("policy_json").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    /** 1회용 카드에서 이미 누른 버튼들 */
+    consumed: json<string[]>("consumed_json").notNull(),
+    revision: integer("revision").notNull(),
+    componentsRevision: integer("components_revision").notNull(),
+    deletedAt: ts("deleted_at"),
+    createdAt: ts("created_at").notNull(),
+    /** 에이전트가 마지막으로 고친 때 — 누르기는 바꾸지 않는다(수정 간격을 이것으로 잰다) */
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.id] }),
+    uniqueIndex("message_surfaces_message").on(t.workspaceId, t.messageId),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
+  ],
+);
+
+/**
+ * 카드에 적용한 수정의 중복 제거 키. 카드마다 유일하다 — 조직 전체에서 유일하면 다른 에이전트가 같은 키를 먼저 써서 남의 수정을 막을 수
+ * 있다. 카드마다 최근 것만 남긴다(surfaces/store.ts)
+ */
+export const surfaceUpdates = pgTable(
+  "surface_updates",
+  {
+    workspaceId: orgId(),
+    surfaceId: str("surface_id").notNull(),
+    outboundId: str("outbound_id").notNull(),
+    revision: integer("revision").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.surfaceId, t.outboundId] }),
+    foreignKey({
+      columns: [t.workspaceId, t.surfaceId],
+      foreignColumns: [messageSurfaces.workspaceId, messageSurfaces.id],
+    }).onDelete("cascade"),
   ],
 );
 

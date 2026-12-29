@@ -10,6 +10,8 @@ import {
   isSubagentLifecycle,
   type Message,
   type OutboundMessage,
+  type OutboundSurface,
+  type OutboundSurfaceResult,
   parseDodokSessionKey,
   type Run,
   type RunEvent,
@@ -59,6 +61,9 @@ import {
   markMultiCallInChannel,
   runErrorMessages,
 } from "../messages/service";
+import { compileUpdate } from "../surfaces/express";
+import { asValidation, newSurface, surfaceNotFound, updateSurface } from "../surfaces/service";
+import { surfaceIdOf, type NewSurface } from "../surfaces/store";
 import type { ApprovalsService } from "../approvals/service";
 import {
   advanceMessageChangesCursor,
@@ -152,13 +157,21 @@ export type EnqueueTrigger = {
  * 세션 키를 풀 수 없으면 어느 세션의 글인지 모르니 같이 거절한다. 이 검사가 없으면 런과 짝지어지지 않는 정본(런 없는 정본)이
  * message 툴의 `to` 로 아무 대화에나 저장된다. 맞으면 그 대화 id(소문자)를 돌려준다
  */
-export function assertCanonicalConversation(msg: OutboundMessage): string {
+export function assertCanonicalConversation(
+  msg: Pick<OutboundMessage, "sessionKey" | "conversationId">,
+): string {
   const keyConversation = parseDodokSessionKey(msg.sessionKey)?.conversationId;
   if (keyConversation === undefined || keyConversation !== msg.conversationId.toLowerCase()) {
     throw new AdapterError("FORBIDDEN", CONVERSATION_ONLY_REASON);
   }
   return keyConversation;
 }
+
+/** 정본과 카드 고치기가 함께 지니는 몫 — 어느 런의 어느 세션에서 왔는지를 이것으로 가른다 */
+type Sender = Pick<
+  OutboundMessage,
+  "outboundId" | "conversationId" | "agentId" | "sessionKey" | "threadId" | "runId" | "replyToInboundId"
+>;
 
 /** 추가 응답 런의 트리거(백그라운드 작업 스펙 5.5) — 원래 런과 그 런의 응답 스레드 루트 */
 export type AdoptTrigger = EnqueueTrigger & {
@@ -212,7 +225,16 @@ export interface Orchestrator {
     msg: OutboundMessage,
     provider: AdapterProvider,
     connectionId: string,
-  ): Promise<{ messageId?: string }>;
+  ): Promise<{ messageId?: string; surfaceId?: string }>;
+  /**
+   * 에이전트가 보낸 카드를 고친다(A2UI 스펙 5.3) — 누가 어느 대화에서 보냈는지는 정본과 같은 길로 확인한다. 남의 카드·남의 대화는 모두
+   * NOT_FOUND 다
+   */
+  onSurface(
+    msg: OutboundSurface,
+    provider: AdapterProvider,
+    connectionId: string,
+  ): Promise<OutboundSurfaceResult>;
   activeRuns(channelId: string): Promise<RunState[]>;
   /**
    * 그 에이전트를 맡은 쪽이 명령(능력 commands)을 받나(에이전트 명령 C7) — 라우터가 명령 런을 만들기 전에 본다. 맡은 쪽이 지금 붙어
@@ -1479,7 +1501,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 스펙 3.5 — threadId 는 세션 키의 스레드 접미사와, 런이 있으면 런의 스레드와도 같아야 한다. 스레드 발언이 채널에(또는 반대로)
    * 저장되지 않게 다르면 거절한다. 맞으면 저장할 스레드(없으면 undefined)를 돌려준다.
    */
-  function canonicalThread(msg: OutboundMessage, run: Run | undefined): string | undefined {
+  function canonicalThread(msg: Sender, run: Run | undefined): string | undefined {
     const thread = msg.threadId?.toLowerCase();
     // 추가 응답 런은 원래 런의 세션 키로 돌면서 그 응답 스레드에 쓴다(스펙 5.5) — 그 런의 스레드로 온 글만 키의 스레드 대조를 건너뛴다
     if (run?.triggerKind === "background" && thread !== undefined && thread === run.threadRootId)
@@ -1503,7 +1525,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   /** 그 연결의 에이전트 가운데 msg.agentId — 두 Gateway 의 main 은 연결로 가른다 */
   async function agentIdFor(
-    msg: OutboundMessage,
+    msg: Sender,
     provider: AdapterProvider,
     connectionId: string,
   ): Promise<string | undefined> {
@@ -1532,7 +1554,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 없으면 세션 키 없는 툴 호출(플러그인이 `to` 로 키를 만든다)로 그 Gateway 의 에이전트가 멤버가 아닌 채널·보관 채널·닫힌 세션에
    * 글을 남긴다. 다른 에이전트의 세션 키도 받지 않는다. 키는 대소문자를 접어 견준다(코어가 키를 소문자로 접는다 — 옛 대문자 행)
    */
-  async function isOwnSession(msg: OutboundMessage, agentId: string): Promise<boolean> {
+  async function isOwnSession(msg: Sender, agentId: string): Promise<boolean> {
     return (
       (await one(
         db
@@ -1557,7 +1579,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * findOpenRunBySession 이 가른다
    */
   async function correlate(
-    msg: OutboundMessage,
+    msg: Sender,
     provider: AdapterProvider,
     connectionId: string,
   ): Promise<Run | undefined> {
@@ -1591,6 +1613,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     agentId: string,
     runId: string | undefined,
     threadRootId: string | undefined,
+    surface: NewSurface | undefined,
     silent = false,
   ): Promise<Message> {
     return createAgentMessage(
@@ -1604,6 +1627,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         externalId: msg.outboundId,
         bodyMd: msg.text, // 평문 @handle — createAgentMessage 가 토큰화한다
         components: msg.components,
+        surface,
         attachmentIds: msg.attachmentIds,
         uploadedBy,
         replyTo: msg.replyToInboundId,
@@ -1982,11 +2006,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async onCanonical(msg, provider, connectionId) {
+      // 변환은 구역 밖에서 — 그동안 조직의 다른 일이 멈추지 않게
+      const surface = msg.surface && newSurface(msg.surface);
+      const shown = surface ? { surfaceId: surface.card.surfaceId } : {};
       return db.section(async () => {
         const existing = await one(
           db.select({ id: messages.id }).from(messages).where(eq(messages.externalId, msg.outboundId)),
         );
-        if (existing) return { messageId: existing.id };
+        if (existing) {
+          const surfaceId = msg.surface && (await surfaceIdOf(db, existing.id));
+          return { messageId: existing.id, ...(surfaceId ? { surfaceId } : {}) };
+        }
         try {
           assertCanonicalConversation(msg);
         } catch (err) {
@@ -2037,40 +2067,84 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           // 정본의 archivedTarget 과 같은 셋). 여기 오는 것은 그 에이전트 세션 대화의 글뿐이다(assertCanonicalConversation·isOwnSession)
           // — 다른 세션·다른 대화로 쓰는 새 글은 위에서 이미 거절했다
           const silent = await archivedTarget({ agentId, channelId, conversationId: msg.conversationId });
-          const message = await storeAgentMessage(msg, uploadedBy, agentId, undefined, threadRootId, silent);
+          const message = await storeAgentMessage(
+            msg,
+            uploadedBy,
+            agentId,
+            undefined,
+            threadRootId,
+            surface,
+            silent,
+          );
           logger.warn({ ...where, runId: msg.runId, messageId: message.id }, "canonical message without run");
-          return { messageId: message.id };
+          return { messageId: message.id, ...shown };
         }
 
         if (lateAfterConnectionClosed(run)) {
           // 그 런의 답으로 채널에 남긴다. 릴레이·푸시는 하지 않는다 — 사람이 닫힌 런으로 보고 이미 다음 일을 했을 수 있다
-          const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
+          const message = await storeAgentMessage(
+            msg,
+            uploadedBy,
+            run.agentId,
+            run.id,
+            threadRootId,
+            surface,
+            true,
+          );
           await closeRetryCards(run);
           logger.info(
             { runId: run.id, messageId: message.id, outboundId: msg.outboundId, connectionId },
             "late canonical after connection closed — stored without relay",
           );
-          return { messageId: message.id };
+          return { messageId: message.id, ...shown };
         }
         if (await archivedTarget(run)) {
           // 보관한 에이전트·보관한 채널·닫힌 세션의 답 — 채널에는 남기되(웹은 「삭제됨」·「보관됨」으로 그린다) 릴레이·푸시는 하지 않는다.
           // 보관·닫기 뒤 그 에이전트가 다른 에이전트를 깨우거나 사람을 부르지 않게
-          const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
+          const message = await storeAgentMessage(
+            msg,
+            uploadedBy,
+            run.agentId,
+            run.id,
+            threadRootId,
+            surface,
+            true,
+          );
           logger.info(
             { runId: run.id, messageId: message.id, outboundId: msg.outboundId, agentId: run.agentId },
             "late canonical from archived agent or channel or closed session or outside the session — stored without relay",
           );
           if (run.status === "error") await closeRetryCards(run);
           await api.signal(run.id, { kind: "canonical_received" });
-          return { messageId: message.id };
+          return { messageId: message.id, ...shown };
         }
-        const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId);
+        const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, surface);
         // 실패로 닫힌 뒤(TIMEOUT·unknown·ADAPTER_UNAVAILABLE 등) 답이 늦게 왔다 — 저장·릴레이는 그대로 하되 「다시 실행」은 닫는다
         if (run.status === "error") await closeRetryCards(run);
         // 저장·라우팅·신호가 한 구역이다 — 뒤따라온 런의 끝이 사이에 끼면 위임·서브세션이 이 답을 보기 전에 그 런을 닫힌 것으로 센다
         await routeAgentMessage(message, run);
         await api.signal(run.id, { kind: "canonical_received" }); // 종료된 런이면 ignored — 저장·라우팅만
-        return { messageId: message.id };
+        return { messageId: message.id, ...shown };
+      });
+    },
+
+    async onSurface(msg, provider, connectionId) {
+      const messages = asValidation(() => compileUpdate(msg.code, msg.surfaceId));
+      return db.section(async () => {
+        if (parseDodokSessionKey(msg.sessionKey)?.conversationId !== msg.conversationId.toLowerCase())
+          throw surfaceNotFound();
+        const run = await correlate(msg, provider, connectionId);
+        canonicalThread(msg, run);
+        let agentId = run?.agentId;
+        if (agentId === undefined) {
+          agentId = await agentIdFor(msg, provider, connectionId);
+          if (agentId === undefined || !(await isOwnSession(msg, agentId))) throw surfaceNotFound();
+        }
+        const { conversationId } = msg;
+        return updateSurface(
+          { db, bus, now },
+          { surfaceId: msg.surfaceId, outboundId: msg.outboundId, agentId, conversationId, messages },
+        );
       });
     },
 
