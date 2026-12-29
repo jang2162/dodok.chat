@@ -9,6 +9,7 @@ import {
   StoredSurfaceComponent,
   SURFACE_COMPONENT_NAMES,
   SURFACE_LIMITS,
+  type SurfaceComponent,
   type SurfaceComponentOf,
 } from "./catalog";
 import {
@@ -20,6 +21,8 @@ import {
   fitsJson,
   parsePointer,
   resolveAction,
+  type ResolvedAction,
+  resolveText,
   resolveValue,
   sameJson,
 } from "./eval";
@@ -110,6 +113,29 @@ export function findButton(
   return c?.component === "Button" && reachableFrom(byId).has(id) ? c : undefined;
 }
 
+/** 버튼의 글(`child` 는 버튼 안의 부품) — 꾸밈 없이 글자로만 보인다. 비었으면 버튼의 id */
+export const buttonText = (child: SurfaceComponent | undefined, data: DataModel, id: string): string =>
+  (child?.component === "Text" && resolveText(child.text, data).trim()) || id;
+
+function buttonTextOf(byId: ReadonlyMap<string, StoredSurfaceComponent>, data: DataModel, id: string) {
+  const button = byId.get(id);
+  const child = button && byId.get(childrenOf(button)[0] ?? "");
+  return buttonText(child && readComponent(child), data, id);
+}
+
+/**
+ * 버튼을 누르는 사람이 동의하는 글: 버튼의 글과, 그 사람의 말로 남는 `userMessage`. 값이 `context` 에 없어도 「5만 원 결제」 로 바뀐
+ * 버튼을 「3만 원 결제」 로 보고 누르지 못하게 웹과 서버가 견준다. 구조가 바뀐 것은 `componentsRevision` 이 본다
+ */
+export const seenTexts = (
+  s: Pick<SurfaceState, "components" | "dataModel">,
+  id: string,
+  action: ResolvedAction,
+): string[] => [
+  buttonTextOf(new Map(s.components.map((c) => [c.id, c])), s.dataModel, id),
+  ...(action.kind === "event" && action.userMessage !== undefined ? [action.userMessage] : []),
+];
+
 function checkData(value: unknown, depth = 0): void {
   if (typeof value !== "object" || value === null) return;
   if (depth >= SURFACE_LIMITS.nesting) fail(`데이터가 너무 깊습니다(최대 ${SURFACE_LIMITS.nesting}단계)`);
@@ -123,7 +149,9 @@ const isScalar = (v: unknown): boolean =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean";
 
 /** 데이터까지 푼 값의 검사 — 경로에 아직 값이 없는 것은 괜찮다 */
-function checkValues(id: string, raw: StoredSurfaceComponent, data: DataModel): void {
+function checkValues(id: string, byId: ReadonlyMap<string, StoredSurfaceComponent>, data: DataModel): void {
+  const raw = byId.get(id);
+  if (raw === undefined) return;
   const c = readComponent(raw);
   if (c?.component === "Progress") {
     for (const key of ["value", "max"] as const) {
@@ -136,7 +164,11 @@ function checkValues(id: string, raw: StoredSurfaceComponent, data: DataModel): 
     if (url !== undefined && !isSafeUrl(url))
       fail(`\`${id}\` 의 주소는 https:// 나 artifact:// 로 시작해야 합니다`);
   }
-  if (c?.component === "Button" && !actionFits(resolveAction(c.action, data)))
+  if (
+    c?.component === "Button" &&
+    (!actionFits(resolveAction(c.action, data)) ||
+      buttonTextOf(byId, data, id).length > SURFACE_LIMITS.actionBytes)
+  )
     fail(`\`${id}\` 가 보내는 값이 너무 큽니다(최대 ${SURFACE_LIMITS.actionBytes / 1024}KB)`);
   if (c?.component !== "Checklist" && c?.component !== "KeyValue") return;
   const items = resolveValue(c.items, data) ?? [];
@@ -208,7 +240,7 @@ export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
   // 같은 데이터를 여러 번 가리키면 푼 카드가 부풀어, 그리는 웹이 멈춘다
   if (!fitsJson(resolveValue(s.components, s.dataModel), SURFACE_LIMITS.bytes))
     fail(`같은 데이터를 너무 여러 번 가리킵니다. 펼친 카드는 ${SURFACE_LIMITS.bytes / 1024}KB까지입니다`);
-  for (const [id, c] of byId) checkValues(id, c, s.dataModel);
+  for (const id of byId.keys()) checkValues(id, byId, s.dataModel);
 }
 
 type Container = Record<string, unknown> | unknown[];

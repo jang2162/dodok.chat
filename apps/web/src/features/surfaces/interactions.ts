@@ -1,16 +1,10 @@
-import {
-  type DataModel,
-  type MessageInteraction,
-  resolveText,
-  SurfaceInteractionValues,
-} from "@dodok/shared";
+import { buttonText, type DataModel, type MessageInteraction, SurfaceInteractionValues } from "@dodok/shared";
 import type { InteractionSummary } from "@/features/components/interactions";
 import { buttonsIn, type SurfaceNode } from "./tree";
 
 /** 버튼의 글. 꾸밈 없이 글자로만 보인다 */
 export function buttonLabel(button: SurfaceNode, data: DataModel): string {
-  const child = button.children[0]?.c;
-  return (child?.component === "Text" && resolveText(child.text, data).trim()) || button.id;
+  return buttonText(button.children[0]?.c, data, button.id);
 }
 
 /**

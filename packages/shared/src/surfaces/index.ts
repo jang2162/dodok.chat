@@ -2,22 +2,16 @@ import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
 import { A2UI_VERSION, StoredSurfaceComponent, SURFACE_LIMITS } from "./catalog";
 import { fitsJson, utf8Bytes } from "./eval";
+import { SurfaceId, SurfacePolicy } from "./policy";
 
 export * from "./apply";
 export * from "./catalog";
 export * from "./eval";
+export * from "./express-text";
+export * from "./policy";
+export * from "./tools";
 
 // 카드(A2UI surface) 계약 — docs/superpowers/specs/2026-12-29-a2ui-design.md. 저장과 화면은 A2UI 1.0 JSON, 에이전트가 쓰는 글은 Express 다
-
-export const SurfaceId = z.string().regex(/^srf_[A-Za-z0-9_-]{1,64}$/);
-
-/** 만료·1회용·누를 수 있는 사람(설계 A6). 범위와 기본값은 components v1 과 같다 */
-export const SurfacePolicy = z.object({
-  ttlMs: z.int().min(1_000).max(86_400_000).default(1_800_000),
-  reusable: z.boolean().default(false),
-  allowedUsers: z.array(Id).max(50).optional(),
-});
-export type SurfacePolicy = z.infer<typeof SurfacePolicy>;
 
 const ExpressCode = z
   .string()
@@ -68,6 +62,8 @@ export const SurfaceAction = z.object({
   inputs: SentValues,
   /** 웹이 계산한 동작 값 — 서버의 계산과 비교하는 데만 쓴다 */
   seenContext: SentValues,
+  /** 누를 때 화면에 보인 버튼의 글과 `userMessage`(`seenTexts`) — 데이터에 연결된 글이 그사이 바뀌었는지 본다 */
+  seenTexts: z.array(z.string().max(SURFACE_LIMITS.actionBytes)).max(2),
 });
 export type SurfaceAction = z.infer<typeof SurfaceAction>;
 

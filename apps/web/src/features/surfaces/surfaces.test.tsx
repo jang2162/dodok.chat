@@ -262,6 +262,7 @@ describe("누르기", () => {
         componentsRevision: 4,
         inputs: {},
         seenContext: { done: 3 },
+        seenTexts: ["중지", "배포 중지"],
       },
     ]);
   });

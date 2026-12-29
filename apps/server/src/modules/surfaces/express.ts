@@ -14,6 +14,7 @@ import {
 import {
   BUTTON_ID_MESSAGE,
   CreateSurfaceMessage,
+  EXPRESS_LITERALS,
   isSurfaceComponentName,
   SURFACE_COMPONENT_NAMES,
   SURFACE_LIMITS,
@@ -53,9 +54,6 @@ function fail(message: string): never {
   throw new SurfaceError(message);
 }
 
-/** Express 의 글자와 주석(규격 `Express.g4` 의 토큰 순서 그대로) */
-const LITERALS =
-  /[rR]"""[\s\S]*?"""|"""(?:\\[\s\S]|[^\\])*?"""|[rR]"[^\r\n"]*"|"(?:\\[\s\S]|[^\\"])*"|\/\*[\s\S]*?\*\/|(?:#|\/\/)[^\r\n]*/g;
 const NUMBERS = /(?<![\w$/])[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g;
 
 /** 태그와 코드 펜스를 벗긴다 — 모델이 둘러 쓰기 쉽다 */
@@ -71,7 +69,7 @@ const unwrap = (code: string): string =>
  * 글자와 주석 안은 보지 않는다. 줄 번호를 쓸 수 있게 줄바꿈은 남긴다
  */
 function mask(source: string): string {
-  const masked = source.replace(LITERALS, (s) => s.replace(/[^\n]/g, " "));
+  const masked = source.replace(EXPRESS_LITERALS, (s) => s.replace(/[^\n]/g, " "));
   if (/<\/?a2ui/i.test(masked)) fail("`<a2ui>` 는 글의 처음과 끝에만 쓸 수 있습니다");
   let depth = 0;
   for (const ch of masked) {

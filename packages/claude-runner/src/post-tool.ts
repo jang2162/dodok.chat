@@ -102,6 +102,22 @@ export const POST_STOPPED_MESSAGE = "실행이 중지되어 보내지 않았습�
 export const POST_COMPONENTS_TOO_LONG =
   "보내지 않았습니다. components 안의 호스트 경로를 가리면 길이 제한을 넘습니다. 경로를 작업 디렉터리 상대 경로로 줄여 다시 보내세요";
 
+/** 그 실행의 이름으로 보내는 것의 공통 칸 — 어댑터가 열린 런과 대조한다 */
+export function runOutbound(
+  d: InboundDeliver,
+  { newId = randomUUID, now = Date.now }: { newId?: () => string; now?: () => number },
+) {
+  return {
+    outboundId: `${RUNNER_POST_ID_PREFIX}${newId()}`,
+    conversationId: d.conversationId,
+    agentId: d.agentId,
+    sessionKey: d.sessionKey,
+    ...(d.threadId === undefined ? {} : { threadId: d.threadId }),
+    runId: d.runId,
+    ts: new Date(now()).toISOString(),
+  };
+}
+
 /** post 도구의 실제 일 — 파일을 모두 검사하고, 하나라도 거절이면 아무것도 올리지 않는다 */
 export function createPoster(deps: PosterDeps): (input: PostInput) => Promise<PostResult> {
   const fs = deps.fs ?? nodeFilesFs;
@@ -161,19 +177,12 @@ export function createPoster(deps: PosterDeps): (input: PostInput) => Promise<Po
       }
     }
     if (stopped()) return { error: POST_STOPPED_MESSAGE };
-    const d = deps.deliver;
     const ack = await deps.send({
-      outboundId: `${RUNNER_POST_ID_PREFIX}${(deps.newId ?? randomUUID)()}`,
-      conversationId: d.conversationId,
-      agentId: d.agentId,
-      sessionKey: d.sessionKey,
-      ...(d.threadId === undefined ? {} : { threadId: d.threadId }),
-      runId: d.runId,
-      replyToInboundId: d.message.id,
+      ...runOutbound(deps.deliver, deps),
+      replyToInboundId: deps.deliver.message.id,
       text: deps.mask(input.text ?? ""),
       ...(components === undefined ? {} : { components }),
       attachmentIds,
-      ts: new Date((deps.now ?? Date.now)()).toISOString(),
     });
     if (ack.ok) return { messageId: ack.messageId };
     return { error: `보내지 못했습니다(${ack.code}): ${deps.mask(ack.message)}` };

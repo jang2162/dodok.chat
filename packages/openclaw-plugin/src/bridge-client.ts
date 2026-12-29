@@ -19,6 +19,8 @@ import {
   ControlResult,
   InboundDeliver,
   OutboundMessage,
+  OutboundSurface,
+  type OutboundSurfaceResult,
   PluginUpdate,
   type ApiError,
   type BridgeClientToServerEvents,
@@ -66,9 +68,10 @@ export type BridgeClientOptions = {
 
 export type BridgeClientState = "idle" | "connecting" | "ready" | "stopped";
 
+/** 새 글과 카드 고치기를 한 줄로 세운다 — 끊긴 동안 보낸 카드보다 그 카드의 수정이 먼저 닿지 않게 */
 type QueuedOutbound = {
-  payload: OutboundMessage;
-  resolve: (value: { messageId: string }) => void;
+  emit: () => Promise<Result<unknown>>;
+  resolve: (value: never) => void;
   reject: (error: Error) => void;
 };
 
@@ -117,10 +120,8 @@ export function createBridgeClient(opts: BridgeClientOptions) {
   }
 
   async function emitOutbound(item: QueuedOutbound): Promise<void> {
-    const res = (await socket.timeout(ackTimeoutMs).emitWithAck("outbound.message", item.payload)) as Result<{
-      messageId: string;
-    }>;
-    if (res.ok) item.resolve(res.data);
+    const res = await item.emit();
+    if (res.ok) item.resolve(res.data as never);
     else item.reject(new BridgeRequestError(res.error));
   }
 
@@ -139,6 +140,20 @@ export function createBridgeClient(opts: BridgeClientOptions) {
       socket.disconnect(); // 연결돼 있으면 disconnect 핸들러가 재연결을 건다
       scheduleReconnect("flush"); // 이미 끊겨 있었다면 여기서 건다(이미 걸려 있으면 무시)
     }
+  }
+
+  /** 연결 전이면 큐에 넣고 ready 뒤에 보낸다. ack 가 오면 resolve */
+  function send<T>(emit: () => Promise<Result<T>>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const item: QueuedOutbound = { emit, resolve, reject };
+      if (state === "ready" && queue.depth === 0) {
+        emitOutbound(item).catch(reject);
+        return;
+      }
+      const dropped = queue.push(item);
+      dropped?.reject(new Error("dodok bridge: 큐 상한 초과로 버림"));
+      reportStatus();
+    });
   }
 
   function reportStatus(): void {
@@ -260,19 +275,15 @@ export function createBridgeClient(opts: BridgeClientOptions) {
       socket.disconnect();
       for (const item of queue.drain()) item.reject(new Error("dodok bridge: stopped"));
     },
-    /** 연결 전이면 큐에 넣고 ready 뒤에 보낸다. ack 가 오면 resolve */
-    sendOutbound(message: OutboundMessage): Promise<{ messageId: string }> {
+    /** 연결 전이면 큐에 넣고 ready 뒤에 보낸다. ack 가 오면 resolve. `surfaceId` 는 카드를 보냈을 때만 */
+    async sendOutbound(message: OutboundMessage): Promise<{ messageId: string; surfaceId?: string }> {
       const payload = OutboundMessage.parse(message);
-      return new Promise((resolve, reject) => {
-        const item: QueuedOutbound = { payload, resolve, reject };
-        if (state === "ready" && queue.depth === 0) {
-          emitOutbound(item).catch(reject);
-          return;
-        }
-        const dropped = queue.push(item);
-        dropped?.reject(new Error("dodok bridge: 큐 상한 초과로 버림"));
-        reportStatus();
-      });
+      return send(() => socket.timeout(ackTimeoutMs).emitWithAck("outbound.message", payload));
+    },
+    /** 보낸 카드를 고친다 — 새 글과 같은 큐를 쓴다 */
+    async updateSurface(update: OutboundSurface): Promise<OutboundSurfaceResult> {
+      const payload = OutboundSurface.parse(update);
+      return send(() => socket.timeout(ackTimeoutMs).emitWithAck("outbound.surface", payload));
     },
     /**
      * 제어 도구 호출(control.call). 큐에 넣지 않는다 — 다시 붙은 연결로 늦게 나가면 끝난 런의 이름으로 불린다. 던지지 않는다.

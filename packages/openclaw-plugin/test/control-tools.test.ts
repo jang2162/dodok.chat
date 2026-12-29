@@ -3,13 +3,14 @@ import {
   type BridgeControlCall,
   CONTROL_RESULT_UNKNOWN_MESSAGE,
   AGENT_BOARD_TOOLS,
+  AGENT_SURFACE_TOOLS,
   CONTROL_TOOLS,
   type ControlResult,
   type ControlUnknownResult,
   controlToolJsonSchema,
 } from "@dodok/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BridgeClient } from "../src/bridge-client";
+import { type BridgeClient, BridgeRequestError } from "../src/bridge-client";
 import { registerBridge, releaseBridge, setCorrelation } from "../src/bridge-registry";
 import {
   CONTROL_PLUGIN_TOOL_NAMES,
@@ -75,6 +76,8 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
       "dodok_publish_document",
       "dodok_read_document",
       ...AGENT_BOARD_TOOLS.map((t) => `dodok_${t.name}`),
+      "dodok_show_ui",
+      "dodok_update_ui",
     ]);
     // 세션 대화 id 를 얻는 길 — read_messages 가 conversationId 를 요구한다
     expect(CONTROL_PLUGIN_TOOL_NAMES).toContain("dodok_list_conversations");
@@ -283,5 +286,73 @@ describe("제어 도구 실행 — control.call", () => {
     );
     expect(sent).toEqual([]);
     expect(out.details).toEqual({ ok: false, code: "EXPIRED" });
+  });
+});
+
+describe("카드 도구 — show_ui, update_ui", () => {
+  const cards = (over: object = {}) => {
+    const sentCards: unknown[] = [];
+    const given = {
+      supports: (f: string) => f === "a2ui",
+      sendOutbound: async (m: unknown) => (sentCards.push(m), { messageId: "m", surfaceId: "srf_1" }),
+      updateSurface: async (u: unknown) => (sentCards.push(u), { surfaceId: "srf_1", revision: 2 }),
+      ...over,
+    } as unknown as BridgeClient;
+    const make = createControlToolFactory({ newId: () => "c1", getBridge: () => given });
+    return { sentCards, tools: make({ sessionKey: THREAD_KEY }) };
+  };
+
+  it("서버가 a2ui 를 알리고 연결이 고치기를 보낼 줄 알 때만 낸다", () => {
+    const names = (over: object) => cards(over).tools!.map((t) => t.name);
+    expect(names({})).toEqual(expect.arrayContaining(["dodok_show_ui", "dodok_update_ui"]));
+    for (const over of [{ supports: () => false }, { supports: undefined }, { updateSurface: undefined }])
+      expect(names(over)).not.toContain("dodok_show_ui");
+    const { description, parameters } = toolOf(cards().tools, "show_ui");
+    expect(description).toBe(AGENT_SURFACE_TOOLS[0].description);
+    expect(parameters).toEqual(controlToolJsonSchema(AGENT_SURFACE_TOOLS[0] as never));
+  });
+
+  it("그 세션의 스레드와 실행으로 보내고 고친다", async () => {
+    setCorrelation(THREAD_KEY, { runId: RUN_1, replyToInboundId: RUN_2 });
+    const { sentCards, tools } = cards();
+    const shown = await toolOf(tools, "show_ui").execute("t1", { text: "배포", ui: 'root = Text("a")' });
+    expect(shown).toEqual({
+      content: [{ type: "text", text: '{"messageId":"m","surfaceId":"srf_1"}' }],
+      details: { ok: true },
+    });
+    await toolOf(tools, "update_ui").execute("t2", { surfaceId: "srf_1", ui: "$/a = 1" });
+    const at = { conversationId: CH, agentId: "ctl", sessionKey: THREAD_KEY, threadId: ROOT, runId: RUN_1 };
+    expect(sentCards).toEqual([
+      expect.objectContaining({
+        ...at,
+        text: "배포",
+        replyToInboundId: RUN_2,
+        surface: { format: "express", code: 'root = Text("a")', ttlMs: 1_800_000, reusable: false },
+      }),
+      expect.objectContaining({ ...at, surfaceId: "srf_1", format: "express", code: "$/a = 1" }),
+    ]);
+  });
+
+  it("거절 문구가 도구 결과로 오고, 세 번 틀리면 도구를 다시 받아도 더 보내지 않는다", async () => {
+    setCorrelation(THREAD_KEY, { runId: RUN_1 });
+    let calls = 0;
+    const given = {
+      supports: () => true,
+      updateSurface: async () => undefined,
+      sendOutbound: async () => {
+        calls++;
+        throw new BridgeRequestError({ code: "VALIDATION", message: "`Colum` 은 없는 부품입니다" });
+      },
+    } as unknown as BridgeClient;
+    const make = createControlToolFactory({ getBridge: () => given });
+    const call = () =>
+      toolOf(make({ sessionKey: THREAD_KEY }), "show_ui").execute("t", { text: "a", ui: "root = Colum([])" });
+    expect(await call()).toEqual({
+      content: [{ type: "text", text: "VALIDATION: `Colum` 은 없는 부품입니다" }],
+      details: { ok: false, code: "VALIDATION" },
+    });
+    for (let i = 0; i < 3; i++) await call();
+    expect((await call()).content[0]!.text).toContain("보통 글로 답하세요");
+    expect(calls).toBe(3);
   });
 });

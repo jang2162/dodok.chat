@@ -126,6 +126,7 @@ export async function surfaceSetup() {
           componentsRevision: 1,
           inputs: {},
           seenContext: { total: 8 },
+          seenTexts: ["중지", "배포 중지"],
           userId: ids.userId,
           ...over,
         },

@@ -383,6 +383,7 @@ describe("startRunnerConnection", () => {
         "appSettings",
         "documents",
         "boardSelfAdd",
+        "a2ui",
         "projectStatus",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],

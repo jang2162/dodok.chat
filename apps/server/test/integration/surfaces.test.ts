@@ -81,6 +81,7 @@ describe("A2UI 카드의 전 구간", () => {
       componentsRevision: 1,
       inputs: {},
       seenContext: { total: 8 },
+      seenTexts: ["중지", "배포 중지"],
     };
     // 계약이 막는 것 — 큰 값은 서비스까지 가지 않는다
     expect(
@@ -95,7 +96,7 @@ describe("A2UI 카드의 전 구간", () => {
     expect(done.surface?.consumed).toEqual(["stop"]);
     await log.until(async () => log.created.find((m) => m.bodyMd === "답 1"), "누른 뒤의 답");
     const text = scenario.turns[1]?.delivery.message.text ?? "";
-    expect(text).toMatch(/^\[dodok a2ui action\] user=@owner\n\{/);
+    expect(text).toMatch(/^\[dodok a2ui action\] user=@owner — [^\n]+\n\{/);
     expect(JSON.parse(text.split("\n")[1] ?? "")).toMatchObject({
       action: { name: "stop_deploy", surfaceId, context: { total: 8 } },
     });

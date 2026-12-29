@@ -158,6 +158,33 @@ describe("createBridgeClient 큐 flush (가짜 소켓)", () => {
     expect(socket.disconnects).toBe(0);
     await client.stop();
   });
+
+  it("끊긴 동안 보낸 카드와 그 수정은 보낸 순서대로 닿고, 거절은 그 수정만 reject 한다", async () => {
+    const socket = new FakeSocket(async (event, payload) => {
+      if (event === "hello") return helloOk;
+      if (event === "outbound.message") return { ok: true, data: { messageId: "m", surfaceId: "srf_1" } };
+      const { code } = payload as { code: string };
+      return code === "$/a = 2"
+        ? { ok: false, error: { code: "VALIDATION", message: "틀림" } }
+        : { ok: true, data: { surfaceId: "srf_1", revision: 2 } };
+    });
+    const client = clientWith(socket);
+    const { text: _, attachmentIds: __, ...at } = outbound("o-1");
+    const update = (outboundId: string, code: string) =>
+      client.updateSurface({ ...at, outboundId, surfaceId: "srf_1", format: "express", code });
+    const sent = [client.sendOutbound(outbound("o-1")), update("u-1", "$/a = 1")];
+    const bad = update("u-2", "$/a = 2");
+    client.start();
+    await expect(Promise.all(sent)).resolves.toEqual([
+      { messageId: "m", surfaceId: "srf_1" },
+      { surfaceId: "srf_1", revision: 2 },
+    ]);
+    await expect(bad).rejects.toThrow("VALIDATION: 틀림");
+    expect(
+      socket.emitted.map((e) => (e.payload as { outboundId?: string }).outboundId).filter(Boolean),
+    ).toEqual(["o-1", "u-1", "u-2"]);
+    await client.stop();
+  });
 });
 
 describe("createBridgeClient sendControl — 제어 도구 호출", () => {

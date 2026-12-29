@@ -376,6 +376,7 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
       "appSettings",
       "documents",
       "boardSelfAdd",
+      "a2ui",
       "projectStatus",
     ]);
     const info = server.adapter.runnerInfo(TOKEN_ID);

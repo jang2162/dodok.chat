@@ -158,6 +158,20 @@ function propertySchema(schema: z.core.$ZodType): Record<string, unknown> {
   return json;
 }
 
+/** 모델에게 주는 부품 목록 — `Text(text, variant?: caption|body)`. 카탈로그에서 만들어 설명과 변환기가 어긋나지 않게 한다 */
+export function surfaceSignatures(): string {
+  return SURFACE_COMPONENT_NAMES.map((name) => {
+    const args = (Object.entries(PROPS[name]) as [string, z.core.$ZodType][]).map(([key, schema]) => {
+      if (!(schema instanceof z.ZodOptional)) return key;
+      const inner = schema.unwrap();
+      // 배치의 값은 많고 틀려도 오류가 알려 준다 — 매 실행에 싣지 않는다
+      const values = inner instanceof z.ZodEnum && key !== "justify" ? `: ${inner.options.join("|")}` : "";
+      return `${key}?${values}`;
+    });
+    return `${name}(${args.join(", ")})`;
+  }).join(", ");
+}
+
 /** 위 스키마로 만든 A2UI 카탈로그 JSON. 변환기가 읽는다 */
 export function surfaceCatalogJson(): Record<string, unknown> {
   const components = Object.fromEntries(

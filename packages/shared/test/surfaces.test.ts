@@ -242,6 +242,7 @@ describe("같은 데이터를 여러 번 가리켜 부풀리기", () => {
       componentsRevision: 1,
       inputs: {},
       seenContext: { a: 1 },
+      seenTexts: ["확인"],
     };
     expect(SurfaceAction.parse(press)).toEqual(press);
     for (const key of ["inputs", "seenContext"]) {

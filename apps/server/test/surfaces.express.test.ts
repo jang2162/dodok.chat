@@ -1,8 +1,12 @@
 import {
-  applySurfaceMessages,
   SURFACE_COMPONENT_NAMES,
+  SURFACE_CREATE_EXAMPLE,
   SURFACE_LIMITS,
+  SURFACE_UPDATE_EXAMPLE,
   SurfaceError,
+  applySurfaceMessages,
+  findButton,
+  resolveAction,
   type SurfaceState,
 } from "@dodok/shared";
 import { readFileSync } from "node:fs";
@@ -246,4 +250,15 @@ describe("고치기", () => {
   it("null 은 값을 지운다", () => {
     expect(update("$/total = null").surface?.dataModel).not.toHaveProperty("total");
   });
+});
+
+it("도구 설명의 예시를 그대로 쓰면 카드가 되고 고쳐진다", () => {
+  const card = compileCreate(SURFACE_CREATE_EXAMPLE, "srf_x");
+  const { surface } = applySurfaceMessages(
+    { surfaceId: "srf_x", components: card.components, dataModel: card.dataModel },
+    compileUpdate(SURFACE_UPDATE_EXAMPLE, "srf_x"),
+  );
+  expect(surface?.dataModel).toMatchObject({ done: 4, steps: [{ state: "done" }, { state: "done" }] });
+  const stop = findButton(surface!, "stop")!;
+  expect(resolveAction(stop.action, surface!.dataModel)).toMatchObject({ context: { version: "1.4.2" } });
 });
