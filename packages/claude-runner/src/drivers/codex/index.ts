@@ -15,7 +15,8 @@ import { findOnPath, type IsExecutable, isExecutableFile, type ReadVersion } fro
 import type { SdkPort } from "../claude/sdk";
 import { LOGIN_REQUIRED, needsLogin } from "./errors";
 import { appServerArgs, lockdownConfig } from "./lockdown";
-import { codexOwnPath, readProfile } from "./permissions";
+import { readProfile } from "./permissions";
+import { codexOwnPath } from "./reads";
 import { type CodexRpc, openCodexRpc } from "./rpc";
 import { codexEnv, codexHome, initialize, runCodex } from "./run";
 import { canaryIn, checkSandbox } from "./self-check";
@@ -123,7 +124,11 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
     const place = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-codex-")));
     const profile = {
       name: "dodok-detect",
-      rules: readProfile(place, { allowOutside: false, confine: true, own: codexOwnPath(path) }),
+      rules: readProfile(place, {
+        allowOutside: false,
+        confine: true,
+        reads: [codexOwnPath(path)].filter((p) => p !== undefined),
+      }),
     };
     let rpc: CodexRpc | undefined;
     let timer: NodeJS.Timeout | undefined;

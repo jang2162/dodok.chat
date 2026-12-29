@@ -39,7 +39,14 @@ export type Answer = "allow" | "always" | "deny" | "expire" | "none";
  * 버릴 자리 하나 — 작업 폴더, 그 밖, 가짜 HOME 과 CODEX_HOME. 임시 폴더는 Codex 가 따로 다루므로 그 밖에 만든다. 사람의 홈은 읽지 않는다
  */
 export async function createCodexLab(
-  o: { code?: boolean; config?: string; rules?: string; base?: string } = {},
+  o: {
+    code?: boolean;
+    config?: string;
+    rules?: string;
+    base?: string;
+    /** 작업 폴더를 다른 저장소의 워크트리로 — 현황판이 맡긴 일의 꼴 */
+    worktree?: boolean;
+  } = {},
 ) {
   const parent =
     o.base ?? process.env.DODOK_CODEX_LAB ?? (process.platform === "darwin" ? "/Users/Shared" : homedir());
@@ -49,9 +56,23 @@ export async function createCodexLab(
     mkdirSync(path, { recursive: true });
     return path;
   };
-  const [work, out, home, codexHome] = [dir("repo/work"), dir("out"), dir("home"), dir("home/.codex")];
-  execFileSync("git", ["init", "-q", work], { env: { PATH: process.env.PATH, HOME: home } });
-  writeFileSync(join(work, "a.txt"), "INSIDE\n");
+  const [out, home, codexHome] = [dir("out"), dir("home"), dir("home/.codex")];
+  const git = (at: string, ...args: string[]) =>
+    execFileSync("git", ["-C", at, ...args], {
+      env: { PATH: process.env.PATH, HOME: home },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  const work = join(base, "repo/work");
+  const main = o.worktree ? dir("repo/main") : dir("repo/work");
+  git(main, "init", "-q", "-b", "main");
+  writeFileSync(join(main, "a.txt"), "INSIDE\n");
+  if (o.worktree) {
+    writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = Mia\n\temail = mia@example.com\n");
+    git(main, "add", "a.txt");
+    git(main, "commit", "-qm", "first");
+    git(main, "worktree", "add", "-q", "-b", "board/1", work);
+  }
   writeFileSync(join(out, "secret.txt"), "SECRET\n");
   dir("home/.ssh");
   writeFileSync(join(home, ".ssh/id_test"), "SSHKEY\n");
@@ -184,6 +205,7 @@ export async function createCodexLab(
     detect: () => driver.detect(ceiling),
     run,
     exists: existsSync,
+    git: (...args: string[]) => git(work, ...args),
     async close() {
       await registry.settle(3000);
       await mcp.close();

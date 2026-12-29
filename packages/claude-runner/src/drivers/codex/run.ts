@@ -22,7 +22,8 @@ import type { SdkPort } from "../claude/sdk";
 import { createCodexApprovals } from "./approvals";
 import { appServerArgs, dodokServerName, lockdownConfig, namedOverrides, verifyThread } from "./lockdown";
 import { codexFailure, CodexTurnError, hideAddresses, LOGIN_REQUIRED, needsLogin } from "./errors";
-import { codexMode, codexOwnPath, codexTools, readProfile } from "./permissions";
+import { codexMode, codexTools, readProfile } from "./permissions";
+import { codexReads } from "./reads";
 import { type CodexRpc, CodexRpcError, openCodexRpc } from "./rpc";
 import { hasSavedAllow, layerRulesDirs, rulesDirs } from "./rules";
 import { canaryIn, checkSandbox } from "./self-check";
@@ -115,7 +116,12 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
           rules: readProfile(workdir, {
             allowOutside: outside,
             confine,
-            own: codexOwnPath(ctx.executable),
+            reads: await codexReads({
+              executable: ctx.executable,
+              workdir,
+              env: ctx.baseEnv,
+              log: ctx.log,
+            }),
           }),
         };
   const locked = lockdownConfig(profile);

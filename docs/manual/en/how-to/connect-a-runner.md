@@ -72,6 +72,7 @@ The computer needs Codex 0.180.0 or later, signed in with `codex login`. It work
 Commands of a Codex agent run in a sandbox. They can read the project folder. Writing files and using the network need your approval. With `acceptEdits`, edits to files inside the project are not asked about.
 
 - `auto` runs as `acceptEdits`.
+- Git commits need your approval. If `~/.gitconfig` holds a password or token, every git command does.
 - Except in `plan` and `dontAsk`, commands can read `/tmp` without asking. Do not keep secrets there.
 - The text in `~/.codex/AGENTS.md` reaches the agent as instructions. The project's `AGENTS.md` and `.codex` do not.
 - If you chose to always allow a command in Codex in a terminal, commands you approve in dodok cannot use the network. Remove the allow rules in `~/.codex/rules` to lift this.

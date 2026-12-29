@@ -11,13 +11,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CodexApprovalsDeps, createCodexApprovals, placeOf } from "../src/drivers/codex/approvals";
 import { appServerArgs, dodokServerName, namedOverrides, parseFeatures } from "../src/drivers/codex/lockdown";
-import {
-  codexMode,
-  codexOwnPath,
-  codexTools,
-  readProfile,
-  worktreeGitDir,
-} from "../src/drivers/codex/permissions";
+import { codexMode, codexTools, readProfile, worktreeGitDir } from "../src/drivers/codex/permissions";
+import { codexOwnPath, gitConfigPaths } from "../src/drivers/codex/reads";
 import { hasSavedAllow, layerRulesDirs, mayAllow } from "../src/drivers/codex/rules";
 import { createPathMasker } from "../src/mask";
 
@@ -105,8 +100,28 @@ describe("권한 모드", () => {
     expect(codexOwnPath(join(base, "codex-native"), "linux")).toBe(join(base, "codex-native"));
     expect(codexOwnPath(join(base, "none"), "linux")).toBeUndefined();
     expect(codexOwnPath(join(base, "codex"), "darwin")).toBeUndefined();
-    const rules = readProfile(work, { allowOutside: false, confine: true, own: native });
+    const rules = readProfile(work, { allowOutside: false, confine: true, reads: [native] });
     expect(rules.filesystem).toMatchObject({ [native]: "read" });
+  });
+
+  it("git 설정은 부르는 파일까지 열고, 비밀로 보이는 것이 하나라도 있으면 아무것도 열지 않는다", async () => {
+    const env = { PATH: process.env.PATH, HOME: base };
+    const config = join(base, ".gitconfig");
+    const work2 = join(base, "work.inc");
+    writeFileSync(work2, "[user]\n\temail = a@b.c\n");
+    writeFileSync(config, `[include]\n\tpath = ${work2}\n[credential]\n\thelper = osxkeychain\n`);
+    expect(await gitConfigPaths(work, env)).toEqual({ paths: [config, work2], secret: false });
+    for (const secret of [
+      '[url "https://me:tok@github.com/"]\n\tinsteadOf = gh:',
+      '[http "https://x/"]\n\textraheader = Authorization: Basic x',
+      "[sendemail]\n\tsmtppass = x",
+      "# glpat-aaaaaaaaaa",
+    ]) {
+      writeFileSync(work2, `${secret}\n[user]\n\tname = m\n`);
+      expect(await gitConfigPaths(work, env), secret).toEqual({ paths: [], secret: true });
+    }
+    rmSync(config);
+    expect(await gitConfigPaths(work, env)).toEqual({ paths: [], secret: false });
   });
 
   it("프로필 — 쓰기를 여는 자리가 없고, 가둘 때만 deny 가 있다", () => {
