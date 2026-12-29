@@ -233,7 +233,6 @@ describe("createPathMasker — 명령과 코드의 `/` 는 승인 카드에 실�
     ["grep x /tmp/g", `grep x ${OUT}`],
     ["ls packages/*/Users/mina/x", `ls packages/*${OUT}`],
     ["**/etc/passwd**", `**${OUT}`],
-    ["ls /unknown/secret", `ls ${OUT}`],
   ])("진짜 경로는 계속 가린다: %s", (text, masked) => {
     expect(mask(text)).toBe(masked);
   });
@@ -297,5 +296,59 @@ describe("createPathMasker.json — 카드 도구의 글(ui)", () => {
 
   it("다른 키에서는 데이터 경로로 보지 않는다", () => {
     expect(mask.json('{"command":"$/Users/mina/x"}')).toBe(`{"command":"$${OUT}"}`);
+  });
+});
+
+describe("createPathMasker — 최상위 폴더로 시작하지 않으면 웹 주소의 경로다", () => {
+  const mask = createPathMasker([ROOT], { topLevel: ["Users", "data", "My Disk", "사진"] });
+
+  it.each([
+    "GET /health 는 200",
+    "`/api/v1/users`",
+    'fetch("/api/v1/users/1")',
+    "app.get('/:id', f)",
+    "(/login)",
+    "/unknown/secret",
+    "/devtools/x",
+    "/etc-old/x",
+    "/usr2",
+    "/api/v1/users/1/home/2",
+    "**/settings**",
+    "경로: /health, /ready.",
+  ])("그대로: %s", (text) => {
+    expect(mask(text)).toBe(text);
+  });
+
+  it.each([
+    ["ls /etc", `ls ${OUT}`],
+    ['cd "/tmp"', `cd "${OUT}"`],
+    ["/etc에 있다", `${OUT} 있다`],
+    ["보관은 /tmp.", `보관은 ${OUT}`],
+    ["-v /data:/data x", `-v ${OUT} x`],
+    ["cat /ETC/passwd", `cat ${OUT}`],
+    ["cat /../Users/mina/x", `cat ${OUT}`],
+    ["cat /./Users/mina/x", `cat ${OUT}`],
+    ["ls /Us*/mina/x", `ls ${OUT}`],
+    ["ls /?sers/mina/x", `ls ${OUT}`],
+    ["ls /사진/2026", `ls ${OUT}`],
+    ["GET /@fs/Users/mina/x.ts", `GET ${OUT}`],
+    [`GET /@fs${ROOT}/x.ts`, `GET ${OUT}`],
+    ["GET /files//etc/passwd", `GET ${OUT}`],
+    ["GET /f/$(id)/Users/mina/x", `GET ${OUT})${OUT}`],
+    [`ls /${"사진".normalize("NFD")}/2026`, `ls ${OUT}`],
+    ["open /My Disk/x", `open ${OUT} Disk/x`],
+    ["위치는/My Disk/x", `위치는${OUT} Disk/x`],
+  ])("이 컴퓨터의 경로는 이름 하나뿐이어도, 돌려 써도 가린다: %s", (text, masked) => {
+    expect(mask(text)).toBe(masked);
+  });
+
+  it("닫는 태그는 폴더와 이름이 같아도 태그다", () => {
+    expect(mask("<var>x</var> <data>1</data>")).toBe("<var>x</var> <data>1</data>");
+  });
+
+  it("최상위 폴더를 읽지 못했으면 이름을 보지 않고 가린다", () => {
+    const blind = createPathMasker([ROOT], { topLevel: null });
+    expect(blind("ls /unknown/secret /health")).toBe(`ls ${OUT} ${OUT}`);
+    expect(blind("s.replace(/foo/g, 1) // 끝")).toBe("s.replace(/foo/g, 1) // 끝");
   });
 });
