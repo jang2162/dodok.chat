@@ -174,6 +174,8 @@ export async function startFakeResponses(codeMode: boolean) {
       HTTPS_PROXY: proxy,
       http_proxy: proxy,
       https_proxy: proxy,
+      ALL_PROXY: proxy,
+      all_proxy: proxy,
       // NO_PROXY 를 주지 않는다 — 도구의 토큰이 프록시로 가면 덫에 걸린다
     },
     close: () => {
