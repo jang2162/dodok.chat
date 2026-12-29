@@ -1,10 +1,18 @@
-# 데스크톱 앱의 업데이트를 진짜 macOS 에서 끝까지 본다. 비밀 값을 쓰지 않는다.
-# 지금은 첫 단계뿐이다 — 앱의 확인 창을 이 컴퓨터에서 누를 수 있는지
+# 데스크톱 앱의 업데이트를 진짜 macOS 에서 끝까지 본다 — 저절로 받기, 확인 창, 설치, 다시 시작, 그리고 손댄 묶음의 거절. 단위 시험은
+# 확인 창과 설치를 흉내 내므로 여기서만 보인다. 일회용 키와 ad-hoc 서명을 쓰고 비밀 값은 없다. Developer ID 서명과 권한이 이어지는지는
+# 시험 버전(desktop-v…-preview.N)으로 사람이 본다
 name: desktop-update-check
 
 on:
   push:
-    branches: [jang2162/desktop-update-check]
+    branches-ignore: [main]
+    paths:
+      - apps/desktop/src-tauri/src/tray.rs
+      - apps/desktop/src-tauri/src/page_update.rs
+      - apps/desktop/src-tauri/src/schedule.rs
+      - apps/desktop/src-tauri/src/window.rs
+      - scripts/desktop-update-check/**
+      - .github/workflows/desktop-update-check.yml
   workflow_dispatch:
 
 permissions:
@@ -15,23 +23,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dialog:
+  check:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 75
+    env:
+      PORT: "18231"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - name: Press the buttons of the app's kind of alert
-        env:
-          OUT_DIR: ${{ runner.temp }}/dialog
-        run: scripts/desktop-update-check/probe.sh
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
-      - name: Keep the screenshots
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - name: Install the pinned Rust
+        run: |
+          pin=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          [ -n "$pin" ]
+          rustup toolchain install "$pin" --profile minimal --no-self-update
+          rustup default "$pin"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile --filter "@dodok/desktop"
+
+      - name: Build an old and a new version
+        run: OUT_DIR="$RUNNER_TEMP/update-check" scripts/desktop-update-check/build.sh
+
+      - name: Update the app
+        run: OUT_DIR="$RUNNER_TEMP/update-check" node scripts/desktop-update-check/check.mjs
+
+      - name: Keep the result and the screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dialog
-          path: ${{ runner.temp }}/dialog
+          name: update-check
+          path: ${{ runner.temp }}/update-check/result
+          if-no-files-found: ignore
           retention-days: 7
