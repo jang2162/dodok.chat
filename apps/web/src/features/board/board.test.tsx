@@ -881,6 +881,21 @@ describe("프로젝트", () => {
     ]);
   });
 
+  it("담당 봇이 거절되면 프로젝트도 연결하지 않는다 — 저장하지 못했다면서 모두에게 보이지 않게", async () => {
+    connectable = [{ projectId: uid(6_100), name: "서점-앱", runner: "작업실 맥" }];
+    managerAgentId = AGENT;
+    answer.set(`PATCH /boards/${BOARD}`, () => failure("CONFLICT"));
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    const dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /서점-앱/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: /담당 봇/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "없음" }));
+    await click("저장", "button", dialog);
+    expect(await within(dialog).findByText(/저장하지 못했습니다/)).toBeInTheDocument();
+    expect(sent.map((s) => s.key)).toEqual([`PATCH /boards/${BOARD}`]);
+  });
+
   it("관리자가 아닌 러너의 소유자에게는 프로젝트만 보이고, 관리자는 남의 것을 해제만 한다", async () => {
     me = { ...ME, role: "member" };
     connectable = [{ projectId: uid(6_200), name: "내 것", runner: "내 맥" }];

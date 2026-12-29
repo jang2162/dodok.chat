@@ -117,18 +117,19 @@ export function BoardSettingsDialog({
     setBusy(true);
     setError(undefined);
     try {
+      // 담당 봇이 먼저다 — 거절되면 프로젝트가 모두에게 보이기 전에 멈춘다
+      const first = {
+        ...(manager === (current ?? NONE) ? {} : { managerAgentId: manager === NONE ? null : manager }),
+        ...(selfAdd === board.selfAdd ? {} : { selfAdd }),
+      };
+      if (manage && Object.keys(first).length > 0) await patch.mutateAsync(first);
       for (const r of rows) {
         const d = draftOf(r);
         if (r.mine && d.on && (!r.held || r.held.includePrs !== d.prs))
           await connect.mutateAsync({ projectId: r.projectId, includePrs: d.prs });
       }
       // 둘러보기는 연결한 뒤에 켜지고, 마지막 연결을 끊으면 꺼진다
-      const body = {
-        ...(manager === (current ?? NONE) ? {} : { managerAgentId: manager === NONE ? null : manager }),
-        ...(selfAdd === board.selfAdd ? {} : { selfAdd }),
-        ...(nextScan === board.scan ? {} : { scan: nextScan }),
-      };
-      if (manage && Object.keys(body).length > 0) await patch.mutateAsync(body);
+      if (manage && nextScan !== board.scan) await patch.mutateAsync({ scan: nextScan });
       for (const r of rows) if (r.held && !draftOf(r).on) await disconnect.mutateAsync(r.held.id);
       onOpenChange(false);
     } catch (e) {
