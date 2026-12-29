@@ -709,7 +709,10 @@ if (!argv.includes("-p") && !argv.includes("--print")) process.exit(1);
 const at = argv.indexOf("--session-id");
 const session_id = at >= 0 ? argv[at + 1] : "00000000-0000-4000-8000-00000000c0de";
 let buf = "";
-let started = false;
+// 진짜 CLI 처럼 입력이 닫힐 때까지 살아 다음 말에도 답한다 — 답하고 곧 꺼지면 OpenClaw 가 꺼지는 프로세스에 다음 말을 보내 실패한다
+let turns = 0;
+let ended = false;
+const quit = () => { if (ended && turns === 0) process.exit(0); };
 process.stdin.on("data", (d) => {
   buf += d;
   for (let i; (i = buf.indexOf("\\n")) >= 0; ) {
@@ -719,10 +722,10 @@ process.stdin.on("data", (d) => {
     try { m = JSON.parse(line); } catch { continue; }
     if (m.type === "control_request")
       out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
-    if (m.type === "user" && !started) { started = true; turn(JSON.stringify(m)); }
+    if (m.type === "user") { turns += 1; turn(JSON.stringify(m)); }
   }
 });
-process.stdin.on("end", () => { if (!started) process.exit(0); });
+process.stdin.on("end", () => { ended = true; quit(); });
 // Gateway 의 루프백 MCP 로 dodok_* 도구를 부른다. 도구가 없으면 NO_TOOL
 async function useTool(name, args, then) {
   const cfg = JSON.parse(fs.readFileSync(argv[argv.indexOf("--mcp-config") + 1], "utf8")).mcpServers.openclaw;
@@ -752,10 +755,11 @@ function turn(asked) {
     const text = "FAKE_CLI_DONE" + (used ? " " + (await used.catch((e) => "MCP 실패 " + e.message)) : "");
     out({ type: "assistant", session_id, message: { id: "msg_fake", type: "message", role: "assistant", model: "fake", content: [{ type: "text", text }], stop_reason: "end_turn", usage } });
     out({ type: "result", subtype: "success", is_error: false, result: text, session_id, total_cost_usd: 0, usage });
-    setTimeout(() => process.exit(0), 1000);
+    turns -= 1;
+    quit();
   }, 300);
 }
-setTimeout(() => process.exit(0), 60000);
+setTimeout(() => process.exit(0), 300000);
 `;
 
 // ── 데스크톱 앱·바깥 서비스 ──
