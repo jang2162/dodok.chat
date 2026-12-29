@@ -143,9 +143,16 @@ describe("createRunSink", () => {
   it.each([
     [
       "꼬리 숨김",
-      "cat " + "a".repeat(350) + " src/b" + "/c".repeat(10) + "/dd".repeat(7) + "/e f" + " z".repeat(40),
+      "cat " +
+        "a".repeat(350) +
+        " src/etc" +
+        "/c".repeat(10) +
+        "/dd".repeat(5) +
+        "/d" +
+        "/tmp f" +
+        " z".repeat(40),
     ],
-    ["400자 넘김", "cat " + "a".repeat(351) + " q/e f" + " z".repeat(61) + "z"],
+    ["400자 넘김", "cat " + "a".repeat(351) + " q/tmp f" + " z".repeat(60) + "z"],
   ])("승인 요약은 드라이버가 줄인 그대로 — %s", (_, command) => {
     const { bridge, sink } = harness();
     const summary = summarizeToolInput("Bash", { command }, WORKDIR);

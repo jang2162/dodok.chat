@@ -300,6 +300,7 @@ describe("러너 통합 시나리오", () => {
         "documents",
         "board",
         "boardSelfAdd",
+        "a2ui",
       ],
     });
     const retried = await pressRetry(log.socket, notice);
@@ -363,6 +364,7 @@ describe("러너 통합 시나리오", () => {
         "documents",
         "board",
         "boardSelfAdd",
+        "a2ui",
       ],
     });
     expect((await setupStatus()).runners.list.map((r) => r.label)).toEqual(["macbook", "desktop"]);
@@ -732,6 +734,7 @@ describe("러너 통합 시나리오", () => {
           "documents",
           "board",
           "boardSelfAdd",
+          "a2ui",
         ],
       });
       expect(macbook.connected).toBe(true);

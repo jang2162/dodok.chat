@@ -75,6 +75,8 @@ const SINCE_PG: ReadonlySet<unknown> = new Set([
   pgSchema.boardItemReads,
   pgSchema.boardProjects,
   pgSchema.projectSnapshots,
+  pgSchema.messageSurfaces,
+  pgSchema.surfaceUpdates,
   pgSchema.agentProgramSessions,
 ]);
 
@@ -99,6 +101,12 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.runs.modelLabel,
   pgSchema.runs.effort,
   pgSchema.runs.permissionMode,
+  pgSchema.gateways.updateQueuedAt,
+  pgSchema.gateways.updateQueuedBy,
+  pgSchema.gateways.updateSentAt,
+  pgSchema.gateways.updateTarget,
+  pgSchema.runnerTokens.updateSentAt,
+  pgSchema.runnerTokens.updateTarget,
 ]);
 
 function specOf(table: PgTable): TableSpec {

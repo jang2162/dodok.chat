@@ -1082,6 +1082,60 @@ function componentsScript(text: string): FakeComponents | undefined {
   return text.includes("짧게") ? { ...card, ttlMs: SHORT_COMPONENTS_TTL_MS } : card;
 }
 
+/** 대본 「진행률」 — A2UI 카드(`show_ui`)를 보내고 같은 자리에서 고친다. 뒤에 붙는 말이 갈래다 */
+const LIVE_CARD = "진행률";
+const LIVE_STEPS = [
+  "빌드",
+  "시험",
+  "이미지 만들기",
+  "올리기",
+  "마이그레이션",
+  "서버 바꾸기",
+  "헬스 체크",
+  "알리기",
+];
+const liveSteps = (done: number) =>
+  `$/steps = [${LIVE_STEPS.map((label, i) => `{label: "${label}", state: "${i < done ? "done" : i === done ? "running" : "pending"}"}`).join(", ")}]`;
+const liveUpdate = (done: number) => `$/done = ${done}\n${liveSteps(done)}`;
+const LIVE_CARD_UI = `$/version = "1.4.2"
+${liveUpdate(3)}
+root = Column([info, bar, steps, actions])
+info = KeyValue([{label: "버전", value: $/version}, {label: "서버", value: "dodok-1"}])
+bar = Progress(label="배포", value=$/done, max=${LIVE_STEPS.length})
+steps = Checklist($/steps)
+actions = Row([stop, log])
+stop = Button(Text("중지"), variant="danger", action=Event("stop_deploy", {version: $/version}, userMessage="배포 중지"))
+log = Button(Text("기록 열기"), action=openUrl("https://dodok.chat"))`;
+/** 값을 `context` 에 넣지 않은 결제 카드 — 보는 사이 금액이 바뀌면 누를 수 없어야 한다 */
+const PAY_CARD_UI = `$/pay = "3만 원 결제"
+root = Column([Text("서버 비용을 결제할까요?"), pay])
+pay = Button(Text($/pay), variant="primary", action=Event("pay"))`;
+
+/** 「진행률」 의 갈래: 그대로(고치지 않는다)·잠깐(10초 뒤 만료)·여러 번(다시 누를 수 있다)·없앰(3초 뒤 카드를 없앤다)·금액(10초 뒤 금액이 바뀐다) */
+function liveCard(text: string): NonNullable<ScenarioScript["card"]> {
+  const sent = "배포를 시작했습니다.";
+  if (text.includes(`${LIVE_CARD} 금액`))
+    return {
+      text: "결제를 기다립니다.",
+      ui: PAY_CARD_UI,
+      updates: [{ afterMs: 10_000, ui: '$/pay = "5만 원 결제"' }],
+    };
+  if (text.includes(`${LIVE_CARD} 없앰`))
+    return {
+      text: sent,
+      ui: LIVE_CARD_UI,
+      updates: [{ afterMs: 3_000, ui: (id) => `deleteSurface("${id}")` }],
+    };
+  if (text.includes(`${LIVE_CARD} 잠깐`)) return { text: sent, ui: LIVE_CARD_UI, ttlMs: 10_000 };
+  if (text.includes(`${LIVE_CARD} 여러 번`)) return { text: sent, ui: LIVE_CARD_UI, reusable: true };
+  if (text.includes(`${LIVE_CARD} 그대로`)) return { text: sent, ui: LIVE_CARD_UI };
+  return {
+    text: sent,
+    ui: LIVE_CARD_UI,
+    updates: [4, 5, 6, 7, 8].map((done) => ({ afterMs: 1_200, ui: liveUpdate(done) })),
+  };
+}
+
 type FakeFile = NonNullable<ScenarioScript["attachments"]>[number];
 
 /** 대본 그림 — 480×320, 파랑 바탕에 밝은 대각선 줄무늬(단색이면 브라우저 검증에서 그려졌는지 가리기 어렵다) */
@@ -1469,6 +1523,7 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   DELEGATE,
   SUBSESSION,
   CALL_ME,
+  LIVE_CARD,
   ...COMPONENT_CARDS.map(([keyword]) => keyword),
   ...ATTACHMENT_REPLIES.map(([keyword]) => keyword),
 ];
@@ -1569,6 +1624,7 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
       : {}),
     ...(text.includes("승인") ? { approval: approvalScript(text) } : {}),
     ...(components ? { components } : {}),
+    ...(author.type === "user" && text.includes(LIVE_CARD) ? { card: liveCard(text) } : {}),
     ...(media ? { attachments: media[2] } : {}),
   };
 }

@@ -764,6 +764,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
         async (_runId: string, _afterSeq: number, _userId: string, _attributed: boolean) => replay,
       ),
       interact: vi.fn(async () => ({ interactionId })),
+      pressSurface: vi.fn(async () => ({ interactionId })),
     } satisfies RunsFacade;
     const socket = await start({ runs, logger: logger as unknown as Logger });
 

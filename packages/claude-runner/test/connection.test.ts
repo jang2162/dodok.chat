@@ -386,6 +386,7 @@ describe("startRunnerConnection", () => {
         "appSettings",
         "documents",
         "boardSelfAdd",
+        "a2ui",
         "projectStatus",
         "modelsRefresh",
       ],

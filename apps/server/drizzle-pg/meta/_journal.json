@@ -73,9 +73,23 @@
       "breakpoints": true
     },
     {
+      "idx": 10,
+      "version": "7",
+      "when": 1798571969682,
+      "tag": "0010_surfaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798573315123,
+      "tag": "0011_connection_updates",
+      "breakpoints": true
+    },
+    {
       "idx": 12,
       "version": "7",
-      "when": 1798572231215,
+      "when": 1798576311999,
       "tag": "0012_session_program",
       "breakpoints": true
     }

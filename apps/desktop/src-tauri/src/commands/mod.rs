@@ -11,16 +11,18 @@ pub mod types;
 
 pub use names::{ALL_COMMANDS, LOCAL_COMMANDS, REMOTE_COMMANDS};
 
+use std::time::Instant;
+
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, Runtime, Webview};
+use tauri::{AppHandle, Manager, Runtime, Webview, WebviewWindow};
 
 use crate::channel::Channel;
 use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
-use crate::{notify as notifications, server, tray};
+use crate::{notify as notifications, page_update, server, tray};
 use types::{
     CommandError, ConnectResult, DesktopOs, MachineInfo, NotifyArgs, RunnerCheck,
-    RunnerServiceResult, ServiceAction, ServiceState,
+    RunnerServiceResult, ServiceAction, ServiceState, UpdateState,
 };
 
 /// The identifier of the run-time capability for the server origin.
@@ -68,6 +70,15 @@ pub fn ensure_server_origin<R: Runtime>(webview: &Webview<R>) -> Result<String, 
     } else {
         Err(CommandError::origin_mismatch())
     }
+}
+
+/// For the update commands: the server's page in the main window, nowhere else. The ACL gives them
+/// to that window and origin alone; this is the second fence.
+fn ensure_main_page<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), CommandError> {
+    if window.label() != window::MAIN {
+        return Err(CommandError::origin_mismatch());
+    }
+    ensure_server_origin(window.as_ref()).map(|_| ())
 }
 
 /// For the bundled screen's commands: the ACL gives them to it alone; the page check is a second
@@ -244,6 +255,29 @@ pub fn open_document<R: Runtime>(
         .ok_or_else(|| CommandError::invalid_input("not a document id"))?;
     window::open_external(&app, &url);
     Ok(())
+}
+
+/// The newer version of the app the tray shows, if any. Reading only.
+#[tauri::command]
+pub fn update_state<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+) -> Result<Option<UpdateState>, CommandError> {
+    ensure_main_page(&window)?;
+    Ok(page_update::state(&app))
+}
+
+/// Opens the app's own question about installing what it has downloaded. It takes nothing from
+/// the page and tells back only whether the question is open, not the answer: the person gives
+/// that in the native dialog.
+#[tauri::command]
+pub fn update_ask<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+) -> Result<bool, CommandError> {
+    ensure_main_page(&window)?;
+    let in_front = page_update::in_front(&window);
+    Ok(page_update::ask(&app, in_front, Instant::now()))
 }
 
 /// Runs `work` off the main thread (the login shells, npm and the runner take seconds).
@@ -572,6 +606,89 @@ mod tests {
         assert!(info["hostname"].as_str().is_some_and(|h| !h.is_empty()));
     }
 
+    /// The update commands answer the server's page in the main window only, and take nothing
+    /// from it.
+    #[test]
+    fn update_commands_answer_the_main_page_only() {
+        let server = "https://dodok.example.com";
+        let origin = ServerOrigin::default();
+        origin.set(Some(server.to_string()));
+        let app = mock_builder()
+            .manage(origin)
+            .manage(tray::UpdateBusy::default())
+            .manage(tray::Downloaded::default())
+            .manage(page_update::Shown::default())
+            .manage(page_update::PutOff::default())
+            .invoke_handler(tauri::generate_handler![update_state, update_ask])
+            .build(crate::context())
+            .unwrap();
+        let open = |label: &str| {
+            WebviewWindowBuilder::new(&app, label, WebviewUrl::default())
+                .build()
+                .unwrap()
+        };
+        let main = open(window::MAIN);
+        grant_remote(app.handle(), server).unwrap();
+        let found = UpdateState {
+            version: "9.0.0".into(),
+            ready: true,
+        };
+        page_update::announce(app.handle(), Some(found.clone()));
+        let call = |cmd: &str, body: serde_json::Value| {
+            get_ipc_response(
+                &main,
+                InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: format!("{server}/c/1").parse().unwrap(),
+                    body: InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+            .map_err(|e| e["code"].as_str().unwrap_or_default().to_string())
+        };
+        let nothing = serde_json::json!({});
+        for page in [
+            "https://evil.example.com/",
+            "https://dodok.example.com.evil.com/",
+            "https://dodok.example.com:8443/",
+            "http://dodok.example.com/",
+        ] {
+            main.navigate(page.parse().unwrap()).unwrap();
+            for cmd in ["update_state", "update_ask"] {
+                let refused = Err("origin_mismatch".into());
+                assert_eq!(call(cmd, nothing.clone()), refused, "{cmd} {page}");
+            }
+        }
+        main.navigate(format!("{server}/c/1").parse().unwrap())
+            .unwrap();
+        let state = serde_json::json!({ "version": "9.0.0", "ready": true });
+        assert_eq!(call("update_state", nothing), Ok(state));
+        // Whatever the page sends along changes nothing the app shows or holds.
+        let sent = serde_json::json!({
+            "version": "0.0.1", "url": "https://evil.example.com/x", "channel": "preview"
+        });
+        assert_eq!(call("update_ask", sent), Ok(serde_json::json!(false)));
+        assert_eq!(page_update::state(app.handle()), Some(found));
+
+        // The same origin in another window: refused behind the ACL too.
+        let settings = open(window::SETTINGS);
+        settings.navigate(server.parse().unwrap()).unwrap();
+        assert!(ensure_main_page(&main).is_ok());
+        assert!(ensure_main_page(&settings).is_err());
+        for cmd in ["update_state", "update_ask"] {
+            assert!(not_allowed(&invoke(&settings, cmd, server)), "{cmd}");
+            assert!(not_allowed(&invoke(
+                &main,
+                cmd,
+                "https://evil.example.com/"
+            )));
+        }
+    }
+
     #[test]
     fn a_document_address_stays_on_the_server() {
         let id = "01a2b8c1-8d24-738c-bbb7-92995bba63e9";
@@ -645,6 +762,12 @@ mod tests {
             "plugin:notification|is_permission_granted",
             "plugin:notification|request_permission",
             "plugin:window|set_badge_count",
+            // Updates go through `update_ask` alone.
+            "plugin:updater|check",
+            "plugin:updater|download",
+            "plugin:updater|install",
+            "plugin:updater|download_and_install",
+            "plugin:dialog|message",
         ] {
             let result = invoke(&main, plugin_command, &format!("{server}/c/1"));
             assert!(not_allowed(&result), "{plugin_command}: {result:?}");

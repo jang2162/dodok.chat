@@ -567,6 +567,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
         "documents",
         "board",
         "boardSelfAdd",
+        "a2ui",
       ],
     });
     const first = (r.helloResult as { settings?: RunnerSettingsApply }).settings;

@@ -5,7 +5,7 @@ import type { App } from "../src/app";
 import { messages } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
-import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
+import { createAgentMessage, createUserMessage, getMessage } from "../src/modules/messages/service";
 import { bootTestApp, login } from "./helpers/app";
 import { connectWire, type WireClient } from "./helpers/wire";
 import { channelConversation } from "./helpers/seed";
@@ -144,8 +144,11 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
       });
 
     const { message } = await legacyCard(buttons, { old: bad });
-    expect(await interact(message, "go", {})).toMatchObject({ ok: true });
     expect(await interact(message, bad, {})).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    expect(await interact(message, "go", {})).toMatchObject({ ok: true });
+    // 함께 잠그며 옛 id 도 소비 기록에 들어간다 — 그 행이 읽혀야 한다
+    expect(await interact(message, bad, {})).toMatchObject({ ok: false, error: { code: "CONSUMED" } });
+    expect((await getMessage(app.db, message.id))?.componentState?.consumed).toEqual([bad, "go"]);
 
     const form = (await legacyCard(modal, { old: bad })).message;
     expect(await interact(form, "form", { fields: { note: "x" } })).toMatchObject({

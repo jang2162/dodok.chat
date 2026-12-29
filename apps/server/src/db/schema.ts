@@ -37,6 +37,8 @@ import {
   type SessionPolicy,
   type SidebarLayout,
   type StatusMode,
+  type StoredSurfaceComponent,
+  type SurfacePolicy,
   type RunEvent,
   type RunUsage,
   type SystemMeta,
@@ -268,6 +270,11 @@ export const gateways = pgTable(
     approvedAt: ts("approved_at"),
     approvedBy: uuid("approved_by"),
     lastVersion: str("last_version"),
+    /** 플러그인 「업데이트 대기」 — runner_tokens 의 같은 열과 뜻이 같다(modules/connections/update-queue.ts) */
+    updateQueuedAt: ts("update_queued_at"),
+    updateQueuedBy: uuid("update_queued_by"),
+    updateSentAt: ts("update_sent_at"),
+    updateTarget: str("update_target"),
     createdAt: ts("created_at").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },
@@ -277,6 +284,7 @@ export const gateways = pgTable(
     foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
     foreignKey({ columns: [t.workspaceId, t.ownerUserId], foreignColumns: [users.workspaceId, users.id] }),
     foreignKey({ columns: [t.workspaceId, t.approvedBy], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.updateQueuedBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -1392,6 +1400,66 @@ export const componentInteractions = pgTable(
 );
 
 /**
+ * 메시지에 붙은 A2UI 카드 — 합친 결과 하나만 둔다(A2UI 스펙 5.4). 고치기가 잦아 메시지 행과 검색 색인을 건드리지 않게 따로 둔다. 누른
+ * 기록은 `component_interactions` 다(`component_id` 가 이 id). 메시지 행은 지우지 않으므로(지운 글도 흔적이 남는다) 그것과 같이
+ * cascade 를 두지 않는다. 에이전트가 없앤 카드는 내용을 비우고 `deleted_at` 만 남긴다 — 다시 보낸 수정에 같은 답을 한다
+ */
+export const messageSurfaces = pgTable(
+  "message_surfaces",
+  {
+    workspaceId: orgId(),
+    /** `srf_<uuid>` — 서버가 짓는다 */
+    id: str("id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    catalogId: str("catalog_id").notNull(),
+    components: json<StoredSurfaceComponent[]>("components_json").notNull(),
+    dataModel: json<Record<string, unknown>>("data_model_json").notNull(),
+    policy: json<SurfacePolicy>("policy_json").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    /** 1회용 카드에서 잠긴 버튼들 — 하나를 누를 때 카드에 있던 것 모두 */
+    consumed: json<string[]>("consumed_json").notNull(),
+    revision: integer("revision").notNull(),
+    componentsRevision: integer("components_revision").notNull(),
+    deletedAt: ts("deleted_at"),
+    createdAt: ts("created_at").notNull(),
+    /** 에이전트가 마지막으로 고친 때 — 누르기는 바꾸지 않는다(수정 간격을 이것으로 잰다) */
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.id] }),
+    uniqueIndex("message_surfaces_message").on(t.workspaceId, t.messageId),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
+  ],
+);
+
+/**
+ * 카드에 적용한 수정의 중복 제거 키. 카드마다 유일하다 — 조직 전체에서 유일하면 다른 에이전트가 같은 키를 먼저 써서 남의 수정을 막을 수
+ * 있다. 카드마다 최근 것만 남긴다(surfaces/store.ts)
+ */
+export const surfaceUpdates = pgTable(
+  "surface_updates",
+  {
+    workspaceId: orgId(),
+    surfaceId: str("surface_id").notNull(),
+    outboundId: str("outbound_id").notNull(),
+    revision: integer("revision").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.surfaceId, t.outboundId] }),
+    foreignKey({
+      columns: [t.workspaceId, t.surfaceId],
+      foreignColumns: [messageSurfaces.workspaceId, messageSurfaces.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
  * 사람이 메시지에 단 리액션 — 한 사람이 같은 이모지는 한 번뿐. created_at 은 에이전트에게 안 알린 것을 가르는 커서 비교에 쓴다.
  * 사용자 행은 지워지지 않으므로(비활성화) 사용자 cascade 는 정합성용이다
  */
@@ -1571,11 +1639,14 @@ export const runnerTokens = pgTable(
     lastUsedAt: ts("last_used_at"),
     revokedAt: ts("revoked_at"),
     /**
-     * 「업데이트 대기」(러너 봇 2부 스펙 T16) — 봇의 request_runner_update 가 둔 시각·시킨 사람. 그 러너의 열린 런이 모두 끝나면(러너가
-     * 붙어 있을 때) 서버가 웹 「업데이트」와 같은 요청을 보내고 비운다. 서버 재시작을 넘어 남는다
+     * 「업데이트 대기」 — 웹의 「업데이트」 나 봇의 request_runner_update 가 둔 시각·시킨 사람. 차례가 오고 그 러너의 실행이 모두 끝나면
+     * 서버가 보내고 비운다(modules/connections/update-queue.ts). 서버 재시작을 넘어 남는다
      */
     updateQueuedAt: ts("update_queued_at"),
     updateQueuedBy: uuid("update_queued_by"),
+    /** 보낸 업데이트 — 끝나거나 실패하면 비운다. 서버가 다시 떠도 다음 것을 겹쳐 보내지 않게 남긴다. 올릴 버전은 모르면 null */
+    updateSentAt: ts("update_sent_at"),
+    updateTarget: str("update_target"),
     // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
     hiddenAt: ts("hidden_at"),
   },

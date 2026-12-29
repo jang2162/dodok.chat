@@ -74,6 +74,8 @@ export async function issueRunnerToken(
     revokedAt: null,
     updateQueuedAt: null,
     updateQueuedBy: null,
+    updateSentAt: null,
+    updateTarget: null,
     hiddenAt: null,
   };
   await db.insert(runnerTokens).values(row);

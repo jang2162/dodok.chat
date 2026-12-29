@@ -1,6 +1,8 @@
 import {
+  mapExpressStrings,
   RUNNER_SHUTDOWN_STOP_REASON,
   type ErrorCode,
+  type OutboundSurface,
   type RunEventBody,
   type RunnerApprovalRequested,
   type RunnerApprovalResolve,
@@ -8,6 +10,7 @@ import {
   type RunnerOutboundAck,
   type RunnerOutboundPost,
   type RunnerRunFinal,
+  type RunnerSurfaceAck,
 } from "@dodok/shared";
 import type { AttachmentsHttp } from "./attachments-http";
 import type { ControlCallOutcome } from "./control-tools";
@@ -64,7 +67,11 @@ export type RunBridge = {
   /** 서버가 현황판 도구를 받는다(기능 board) */
   board: boolean;
   boardSelfAdd: boolean;
+  /** 서버가 카드 도구를 받는다(기능 a2ui) */
+  a2ui: boolean;
   post(message: RunnerOutboundPost): Promise<RunnerOutboundAck>;
+  /** 보낸 카드를 고친다 */
+  updateSurface(update: OutboundSurface): Promise<RunnerSurfaceAck>;
   /** 제어 도구 호출 — 던지지 않는다. 보낸 뒤 답을 못 받으면 unknown(서버가 실행했을 수 있다) */
   control(call: RunnerControlCall): Promise<ControlCallOutcome>;
   requestApproval(request: RunnerApprovalRequested): void;
@@ -110,6 +117,7 @@ export function createRunSink(o: {
     documents: bridge.documents,
     board: bridge.board,
     boardSelfAdd: bridge.boardSelfAdd,
+    a2ui: bridge.a2ui,
     event(event) {
       const masked = maskEvent(event, mask);
       if (masked) emit.event(masked);
@@ -128,8 +136,13 @@ export function createRunSink(o: {
         ...(message.components === undefined
           ? {}
           : { components: mask.value(message.components) as RunnerOutboundPost["components"] }),
+        ...(message.surface === undefined
+          ? {}
+          : { surface: { ...message.surface, code: mapExpressStrings(message.surface.code, mask) } }),
       });
     },
+    updateSurface: (update) =>
+      bridge.updateSurface({ ...update, code: mapExpressStrings(update.code, mask) }),
     control: (call) => bridge.control(call),
     requestApproval: (request) => bridge.requestApproval(request),
     withdrawApproval: (id) => bridge.withdrawApproval(id),

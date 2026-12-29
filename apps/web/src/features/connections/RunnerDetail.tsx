@@ -19,6 +19,7 @@ import { DetailCard, OverflowMenu } from "./DetailCard";
 import { DetailHeader } from "./DetailHeader";
 import { DetailPending, NotFoundDetail } from "./NotFoundDetail";
 import { RunnerUpdateButton, RunnerUpdateStatus, useRunnerUpdate } from "./RemoteUpdate";
+import { queuedNote, useConnectionUpdate } from "./updates";
 import { RunnerRestart } from "./RunnerRestart";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
@@ -152,17 +153,15 @@ function ManagedRunnerBody({
 /** 「업데이트 대기」 문구(러너 봇 2부 스펙 T16) */
 export const UPDATE_QUEUED_TEXT = "실행이 끝나면 업데이트합니다";
 
-/**
- * 봇이 request_runner_update 로 둔 대기(T16) — 그 러너의 런이 모두 끝나면 서버가 「업데이트」와 같은 요청을 보낸다. 「취소」로 지운다.
- * 웹 「업데이트」 단추는 대기와 상관없이 지금처럼 바로 보낸다(바쁘면 러너가 거절)
- */
+/** 업데이트의 줄에서 기다린다 — 사람이 눌렀거나 봇이 부탁했다. 왜 기다리는지는 서버가 안다. 「취소」로 뺀다 */
 function UpdateQueued({ runner }: { runner: RunnerSummary }) {
   const cancel = useCancelRunnerUpdateQueue(runner.id);
+  const item = useConnectionUpdate({ kind: "runner", id: runner.id });
   if (!runner.updateQueued) return null;
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="update-queued">
       <p role="status" className="text-sm text-ui-muted">
-        {UPDATE_QUEUED_TEXT}
+        {(item && queuedNote(item)) ?? UPDATE_QUEUED_TEXT}
       </p>
       <Button size="sm" color="neutral" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
         취소

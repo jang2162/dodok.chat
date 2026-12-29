@@ -14,6 +14,7 @@ import {
 } from "../modules/messages/service";
 import { setupStatusFor } from "../modules/setup/status";
 import { withReactions } from "../modules/reactions/service";
+import { withSurfaces } from "../modules/surfaces/store";
 import { TERMINAL_STATUSES } from "../modules/runs/machine";
 import { getRun, toRunState, withoutAttribution } from "../modules/runs/store";
 import type { BusEvents, ServerBus } from "./bus";
@@ -179,7 +180,10 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
           opts.db,
           await withAutomationNames(
             opts.db,
-            await withReactions(opts.db, await withInteractions(opts.db, [message])),
+            await withReactions(
+              opts.db,
+              await withInteractions(opts.db, await withSurfaces(opts.db, [message])),
+            ),
           ),
         ),
       )
@@ -190,7 +194,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
 
   const offs = [
     on("message.created", async ({ message }) => {
-      // 하이드레이션(상호작용·리액션 질의)이 던지면 원본으로 낸다 — 방금 저장한 글에는 붙일 행이 아직 없어 잃는 것이 없고, 안 내면
+      // 하이드레이션(카드·상호작용·리액션 질의)이 던지면 원본으로 낸다 — 방금 저장한 글이라 잃는 것은 A2UI 카드뿐이고(다시 불러오면 보인다), 안 내면
       // 채널 룸 구독자는 그 글을 다시 불러오기 전까지 못 본다
       let hydrated: Message;
       try {
@@ -235,6 +239,22 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
         authorId: message.authorId,
         mentionedUserIds,
       });
+    }),
+    // 누가 답해야 하는지는 본인에게만 간다 — 나머지에게는 needsReply 가 거짓인 같은 값이고, needs 자체는 싣지 않는다
+    on("channel.work", async ({ channelId, agentIds, needs, only }) => {
+      const audience = await audienceOf(channelId);
+      const readable = (userId: string) =>
+        audience.includes(rooms.everyone) || audience.includes(rooms.user(userId));
+      const mine = needs.filter(readable);
+      const to = (only ?? mine).filter((id) => mine.includes(id)).map(rooms.user);
+      const rest = only === undefined ? audience : only.filter(readable).map(rooms.user);
+      const others = rest.filter((room) => !to.includes(room));
+      toAudience(to)?.emit("channel.work", { channelId, agentIds, needsReply: true });
+      if (others.length > 0)
+        opts.db.afterCommit(
+          () =>
+            void io.to(others).except(to).emit("channel.work", { channelId, agentIds, needsReply: false }),
+        );
     }),
     on("conversation.read", async ({ userId, ...update }) =>
       sendTo(rooms.user(userId)).emit("conversation.read", update),

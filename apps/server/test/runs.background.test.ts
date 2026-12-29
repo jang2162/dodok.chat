@@ -3,6 +3,8 @@
  * 추가 응답 런(run.followup)의 자리·관문·거절 알림, 작업 목록(tasks.update → tasks.updated·구독 스냅샷), 끄기(task.stop), 함께 끄기
  * (session.release), 러너가 다시 붙은 뒤 사라진 작업의 알림, 러너 상세의 작업 수, 그리고 러너 소유 대조. 모델 런 0
  */
+import type { AppDeps } from "../src/app";
+import { createLatestRunnerVersion } from "../src/modules/runners/latest";
 import {
   type BackgroundTask,
   type Channel,
@@ -105,8 +107,8 @@ describe("러너 백그라운드 작업 — 서버", () => {
     return { runner, agent, tokenId: issued.record.id };
   }
 
-  async function start() {
-    live = await bootLiveApp({ deps: { backgroundResyncMs: RESYNC_MS } });
+  async function start(deps: AppDeps = {}) {
+    live = await bootLiveApp({ deps: { backgroundResyncMs: RESYNC_MS, ...deps } });
     const { runner, agent: coder, tokenId } = await addRunner("coder");
     const { channel } = (await rest<{ channel: Channel }>(live, "POST", "/channels", { name: "bg" })).body;
     await rest(live, "POST", `/channels/${channel.id}/members`, { memberType: "agent", memberId: coder.id });
@@ -262,6 +264,20 @@ describe("러너 백그라운드 작업 — 서버", () => {
     expect(text).toBe("백그라운드 작업이 끝났지만 세션이 닫혀 이어서 답하지 못했습니다");
     await ctx.log.until(async () => systemIn(ctx.log, reply.id, text).length === 1, "거절 알림");
     // 런을 만들지 않았다
+    expect(ctx.log.states.slice(before).filter((s) => s.agentId === ctx.coder.id)).toEqual([]);
+  });
+
+  it("업데이트하는 중인 러너의 추가 응답은 열지 않는다 — 곧 다시 시작해 끊긴다", async () => {
+    const ctx = await start({ latestRunner: createLatestRunnerVersion({ fixed: "99.0.0" }) });
+    const { run, reply } = await originRun(ctx);
+    ctx.runner.disconnect();
+    await ctx.runner.reconnect({ hello: { capabilities: [...BG_CAPABILITIES, "remoteUpdate"] } });
+    expect((await rest(live, "POST", `/runners/${ctx.tokenId}/update`)).status).toBe(202);
+    const before = ctx.log.states.length;
+    const ask = { sessionKey: run.sessionKey, originRunId: run.id, taskIds: ["bash_1"] };
+    expect((await ctx.runner.followup(ask)).result).toEqual({ ok: false, reason: "unknown" });
+    const text = followupRefusedText("러너를 업데이트하는 중이라");
+    await ctx.log.until(async () => systemIn(ctx.log, reply.id, text).length === 1, "거절 알림");
     expect(ctx.log.states.slice(before).filter((s) => s.agentId === ctx.coder.id)).toEqual([]);
   });
 
@@ -498,6 +514,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
         "documents",
         "board",
         "boardSelfAdd",
+        "a2ui",
       ],
     });
   });

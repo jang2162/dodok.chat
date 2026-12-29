@@ -4,6 +4,7 @@ import type {
   ChannelSubscribeResult,
   ClientToServerEvents,
   ComponentInteract,
+  SurfaceAction,
   RunEventsReplayResult,
   RunState,
   ServerToClientEvents,
@@ -55,4 +56,6 @@ export type RunsFacade = {
     attributed?: boolean,
   ): Promise<RunEventsReplayResult>;
   interact(input: ComponentInteract & { userId: string }): Promise<{ interactionId: string }>;
+  /** A2UI 카드의 버튼(surfaces/action.ts) */
+  pressSurface(input: SurfaceAction & { userId: string }): Promise<{ interactionId: string }>;
 };

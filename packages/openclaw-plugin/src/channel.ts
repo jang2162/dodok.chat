@@ -108,6 +108,7 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "messageChanges",
   "documents",
   "boardSelfAdd",
+  "a2ui",
   "launchdUpdate",
 ];
 

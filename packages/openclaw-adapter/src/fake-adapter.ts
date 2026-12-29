@@ -387,7 +387,14 @@ export class FakeAdapter<P extends AdapterProvider = "openclaw"> implements Agen
   supports(
     _providerAgentId: string,
     connectionId: ConnectionId | null,
-    capability: "threads" | "commands" | "threadUpdates" | "messageChanges" | "documents" | "boardSelfAdd",
+    capability:
+      | "threads"
+      | "commands"
+      | "threadUpdates"
+      | "messageChanges"
+      | "documents"
+      | "boardSelfAdd"
+      | "a2ui",
   ): boolean {
     this.calls.connections.supports.push(connectionId);
     const detail: AdapterSetupDetail = this.currentSetupDetail;

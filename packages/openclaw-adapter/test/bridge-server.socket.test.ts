@@ -799,3 +799,82 @@ describe("attachBridge — control.call", () => {
     expect(await emit(socket, call())).toMatchObject({ ok: false, error: { code: "ADAPTER_UNAVAILABLE" } });
   });
 });
+
+describe("A2UI 카드", () => {
+  const update = {
+    outboundId: "u-1",
+    surfaceId: "srf_1",
+    conversationId: CH,
+    agentId: "main",
+    sessionKey: `agent:main:dodok:channel:${CH}`,
+    format: "express",
+    code: "$/done = 4",
+    ts: "2026-12-29T00:00:00.000Z",
+  };
+
+  it("보낸 카드의 id 는 다시 보낸 것에도, 다시 붙은 뒤에도 같은 ack 로 온다", async () => {
+    await stop();
+    let stored = 0;
+    await start({
+      onOutboundMessage: async () => ({ messageId: `m-${++stored}`, surfaceId: `srf_${stored}` }),
+    });
+    const ack = { ok: true, data: { messageId: "m-1", surfaceId: "srf_1" } };
+    const socket = await readyClient();
+    expect(await socket.emitWithAck("outbound.message", outbound("o-card"))).toEqual(ack);
+    expect(await socket.emitWithAck("outbound.message", outbound("o-card"))).toEqual(ack);
+    socket.disconnect();
+    const again = await readyClient();
+    expect(await again.emitWithAck("outbound.message", outbound("o-card"))).toEqual(ack);
+    expect(stored).toBe(1);
+  });
+
+  it("고치기는 세션과 함께 콜백으로 가고, 같은 outboundId 도 다시 넘긴다 — 적용했는지는 저장소가 안다", async () => {
+    await stop();
+    const seen: Array<[string | null, string]> = [];
+    await start({
+      onOutboundSurface: async (session, p) => {
+        seen.push([session.gatewayId, p.outboundId]);
+        return { surfaceId: p.surfaceId, revision: 2 };
+      },
+    });
+    const socket = await readyClient();
+    for (let i = 0; i < 2; i++)
+      expect(await socket.emitWithAck("outbound.surface", update)).toEqual({
+        ok: true,
+        data: { surfaceId: "srf_1", revision: 2 },
+      });
+    expect(seen).toEqual([
+      [GATEWAY, "u-1"],
+      [GATEWAY, "u-1"],
+    ]);
+  });
+
+  it("거절은 코드와 고칠 곳을 적은 문구 그대로, 모르는 오류는 INTERNAL", async () => {
+    await stop();
+    let error: Error = new AdapterError("VALIDATION", "2번째 줄: `Colum` 은 없는 부품입니다");
+    await start({
+      onOutboundSurface: () => Promise.reject(error),
+      onOutboundMessage: () => Promise.reject(error),
+    });
+    const socket = await readyClient();
+    const rejection = { ok: false, error: { code: "VALIDATION", message: error.message } };
+    expect(await socket.emitWithAck("outbound.surface", update)).toEqual(rejection);
+    expect(await socket.emitWithAck("outbound.message", outbound("o-bad"))).toEqual(rejection);
+    error = new Error("db is locked");
+    expect(await socket.emitWithAck("outbound.surface", update)).toMatchObject({
+      ok: false,
+      error: { code: "INTERNAL" },
+    });
+  });
+
+  it("hello 전이면 PROTOCOL_MISMATCH, 모양이 틀리면 VALIDATION, 콜백이 없으면 ADAPTER_UNAVAILABLE", async () => {
+    const early = client(TOKEN);
+    await waitFor(early, "connect");
+    const code = async (socket: Socket, p: unknown) =>
+      ((await socket.emitWithAck("outbound.surface", p)) as { error?: { code: string } }).error?.code;
+    expect(await code(early, update)).toBe("PROTOCOL_MISMATCH");
+    const socket = await readyClient();
+    expect(await code(socket, { ...update, code: undefined })).toBe("VALIDATION");
+    expect(await code(socket, update)).toBe("ADAPTER_UNAVAILABLE");
+  });
+});

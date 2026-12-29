@@ -602,6 +602,34 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
   });
 });
 
+describe("업데이트하는 동안 끊긴 러너", () => {
+  const sent = { startedAt: "2026-11-23T00:00:00.000Z", targetVersion: "0.9.0" };
+  const offline = (update: RunnerSummary["update"]) => {
+    stubSetupServer({
+      runnerTokens: [tokenOf(1, { label: "맥북", lastUsedAt: "2026-09-26T00:00:00.000Z" })],
+      runnerSummary: (s) => ({ ...s, connected: false, runnerVersion: null, remoteUpdate: null, update }),
+    });
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+  };
+  const group = async () => within(await detail()).findByRole("group", { name: "러너 업데이트" });
+
+  it("진행 줄이 남는다 — 상한이 지나면 「응답이 없습니다」 와 직접 설치하는 명령", async () => {
+    offline({ state: "updating", ...sent, deadline: "2999-01-01T00:00:00.000Z" });
+    expect(await group()).toHaveTextContent("업데이트 중");
+    cleanup();
+    vi.unstubAllGlobals();
+    offline({ state: "timeout", at: sent.startedAt });
+    expect(await group()).toHaveTextContent("응답이 없습니다");
+    expect(await group()).toHaveTextContent("npm i -g @dodok/runner@latest");
+  });
+
+  it("진행이 없으면 끊긴 러너에는 업데이트 줄이 없다", async () => {
+    offline(null);
+    await within(await detail()).findByRole("region", { name: "러너 토큰" });
+    expect(screen.queryByRole("group", { name: "러너 업데이트" })).toBeNull();
+  });
+});
+
 describe("업데이트 대기(러너 봇 2부 스펙 T16)", () => {
   it("대기가 있으면 「실행이 끝나면 업데이트합니다」와 「취소」 — 누르면 DELETE /runners/:id/update-queue", async () => {
     let queued = true;

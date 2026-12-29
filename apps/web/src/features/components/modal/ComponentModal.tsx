@@ -4,7 +4,7 @@ import { type FormEvent, useId, useRef, useState } from "react";
 import { useMe } from "@/api/queries";
 import { focusBack } from "@/ui/focusBack";
 import { CARD_BUTTON_WRAP } from "../cardButton";
-import { DisabledHint, reasonProps } from "../DisabledHint";
+import { DisabledHint, reasonProps, useSpentHint } from "../DisabledHint";
 import { itemState } from "../state";
 import type { Interact } from "../useInteract";
 import { ModalField, unreadableFieldIds } from "./fields";
@@ -55,6 +55,7 @@ export function ComponentModal({ modal, message, io, expired }: Props) {
     allowedUsers: modal.allowedUsers,
     itemId: modal.id,
   });
+  const spent = useSpentHint(state);
   const busy = io.busy.has(modal.id);
 
   function onOpenChange(next: boolean) {
@@ -135,7 +136,7 @@ export function ComponentModal({ modal, message, io, expired }: Props) {
               ref={triggerRef}
               className={CARD_BUTTON_WRAP}
               disabled={state.disabled}
-              {...reasonProps(state, hintId)}
+              {...reasonProps(state, spent ?? hintId)}
             >
               {modal.triggerLabel}
             </Button>
@@ -173,7 +174,7 @@ export function ComponentModal({ modal, message, io, expired }: Props) {
           </form>
         </AppDialog>
       </>
-      <DisabledHint state={state} id={hintId} />
+      {!spent && <DisabledHint state={state} id={hintId} />}
     </div>
   );
 }

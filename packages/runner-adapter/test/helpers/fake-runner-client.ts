@@ -11,6 +11,7 @@ import {
   type RunnerRunAbort,
   type RunnerRunAck,
   type RunnerRunStart,
+  type RunnerSurfaceAck,
 } from "@dodok/shared";
 import { io as connect, type Socket } from "socket.io-client";
 
@@ -30,6 +31,7 @@ export type FakeRunner = {
   /** 서버 검사를 거치지 않은 날 프레임도 보낸다 — 경계 파싱을 재려고 */
   send(event: string, payload: unknown): void;
   post(payload: unknown): Promise<RunnerOutboundAck>;
+  updateSurface(payload: unknown): Promise<RunnerSurfaceAck>;
   close(): void;
 };
 
@@ -78,6 +80,7 @@ export function connectRunner(url: string, token: string): Promise<FakeRunner> {
       socket.emit(event, payload);
     },
     post: (payload) => socket.emitWithAck("outbound.post", payload),
+    updateSurface: (payload) => socket.emitWithAck("outbound.surface", payload),
     close: () => {
       socket.disconnect();
     },

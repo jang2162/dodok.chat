@@ -38,7 +38,7 @@ import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
 import type { Logger } from "../../logger";
 import { runs } from "../../db/schema";
-import { gatewayUpdateKey, type RemoteUpdates, sendUpdate } from "../connections/remote-updates";
+import type { PreparedUpdate, UpdateQueue } from "../connections/update-queue";
 import type { PluginFile } from "../setup/plugin-file";
 import type { LatestPluginRelease } from "../setup/plugin-latest";
 import { npmGate } from "../setup/status";
@@ -77,13 +77,13 @@ export type GatewayRouteContext = {
   agentsChanged(): Promise<void>;
   /** 서버가 품은 플러그인 tgz(원격 업데이트가 설치시킬 것) — 없으면 업데이트할 것이 없다 */
   pluginFile: PluginFile | null;
-  /** 원격 업데이트 진행(원격 업데이트 스펙 U9) — 러너 라우트와 같은 것 */
-  remoteUpdates: RemoteUpdates;
+  /** 업데이트의 줄 — 러너 라우트와 같은 것 */
+  updateQueue: UpdateQueue;
   /** npm 판(플러그인 npm 배포 D3·D6) — 능력 npmUpdate 가 있는 플러그인의 업데이트가 깔 판 */
   latestPlugin: LatestPluginRelease;
 };
 
-/** 그 Gateway(연결)의 끝나지 않은 런 수 — 플러그인 업데이트가 Gateway 를 내리면 끊긴다(U6) */
+/** 그 Gateway(연결)의 끝나지 않은 런 수 — 플러그인 업데이트는 이것이 끝나기를 기다린다 */
 async function openRunCount(db: Db, gatewayId: string): Promise<number> {
   return (
     (
@@ -97,6 +97,55 @@ async function openRunCount(db: Db, gatewayId: string): Promise<number> {
       )
     )?.n ?? 0
   );
+}
+
+/** 플러그인 업데이트를 보낼 준비 — 지금 할 수 없으면 그 까닭을 던진다. 줄에 설 때와 보내기 직전에 부른다 */
+export async function prepareGatewayUpdate(
+  ctx: Pick<GatewayRouteContext, "db" | "workspaceId" | "gateways" | "latestPlugin" | "pluginFile">,
+  id: string,
+): Promise<PreparedUpdate> {
+  const row = await getGatewayRow(ctx.db, ctx.workspaceId, id);
+  if (!row) throw apiError("NOT_FOUND", "gateway not found");
+  if (!row.enabled || row.approvedAt === null)
+    throw apiError("CONFLICT", "꺼 두었거나 승인 전인 Gateway 입니다");
+  const plugin = ctx.gateways.gatewaySetupDetails().find((d) => d.id === id)?.bridge.plugin ?? null;
+  if (!plugin) throw apiError("ADAPTER_UNAVAILABLE", "플러그인이 연결되어 있지 않습니다");
+  if (plugin.remoteUpdate !== "on")
+    throw apiError(
+      "CONFLICT",
+      plugin.remoteUpdate === "off"
+        ? "이 Gateway 에서 원격 업데이트를 껐습니다"
+        : "이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. 그 호스트에서 설치 명령을 실행하세요",
+      { reason: plugin.remoteUpdate === "off" ? "disabled" : "unsupported" },
+    );
+  let payload: PluginUpdate;
+  if (plugin.npmUpdate) {
+    const release = await released(() => ctx.latestPlugin.get());
+    const gate = npmGate(release, plugin.gatewayVersion, ctx.latestPlugin.peek().failed);
+    if (!release || !gate.installable)
+      throw apiError("CONFLICT", gate.reason ?? PLUGIN_NPM_NONE_MESSAGE, { reason: "unsupported" });
+    if (!(compareVersions(release.version, plugin.version) > 0))
+      throw apiError("CONFLICT", `이미 최신 버전입니다(${plugin.version})`, {
+        reason: "invalid_version",
+      });
+    payload = { npm: { version: release.version, integrity: release.integrity } };
+  } else {
+    const file = ctx.pluginFile;
+    if (!file) throw apiError("NOT_FOUND", "PLUGIN_FILE_MISSING");
+    if (plugin.bundleSha256 === file.bundleSha256)
+      throw apiError("CONFLICT", "이미 서버와 같은 빌드입니다", { reason: "invalid_version" });
+    payload = { sha256: file.sha256 };
+  }
+  return {
+    targetVersion: "npm" in payload ? payload.npm.version : null,
+    deadlineMs: PLUGIN_UPDATE_DEADLINE_MS,
+    prevLastUpdateAt: plugin.lastUpdate?.at ?? null,
+    send: async () => {
+      const result = await ctx.gateways.updatePlugin(id, payload);
+      if (!result.ok) throw apiError(result.error.code, result.error.message);
+      return result.data;
+    },
+  };
 }
 
 const GatewayParams = z.object({ id: Id });
@@ -232,7 +281,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     }),
   );
 
-  /** 업데이트 확인 대화상자의 「진행 중인 런 N개가 끊깁니다」(원격 업데이트 스펙 U6) — 그 Gateway 의 주인·admin 이상 */
+  /** 업데이트 확인 대화상자의 「진행 중인 실행 N개」(원격 업데이트 스펙 U6) — 그 Gateway 의 주인·admin 이상 */
   fastify.get(
     "/api/v1/orgs/:orgSlug/gateways/:id/update",
     session,
@@ -247,67 +296,17 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
    * 플러그인 원격 업데이트(U5·U7·U9) — 그 Gateway 의 주인·admin 이상. 플러그인이 붙어 있고(503) 능력이 있고 켜져 있어야(409). 능력
    * npmUpdate 가 있으면 npm 갈래(플러그인 npm 배포 D3·D6) — 서버가 고른 판이 있고(없으면 409), 그 Gateway 판에 깔 수 있고(409),
    * 지금 판보다 높을 때만(409). 없으면(옛 플러그인, D5) 서버가 품은 파일이 있고 그것과 다른 빌드일 때만(409). 진행 중이면 409.
-   * 플러그인의 거절은 409 와 그 사유, 받아들여지면 202 — 상한 5분
+   * 플러그인의 거절은 409 와 그 사유, 받아들여지면 202 — 상한 5분. 그 Gateway 에서 도는 실행이 있거나 다른 업데이트가 진행 중이면
+   * 끊지 않고 줄에 둔다 — 202 에 update 가 null(connections/update-queue.ts)
    */
   fastify.post(
     "/api/v1/orgs/:orgSlug/gateways/:id/update",
     session,
     inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(GatewayParams, request.params);
-      const { row } = await manageable(request, id);
-      if (!row.enabled || row.approvedAt === null)
-        throw apiError("CONFLICT", "꺼 두었거나 승인 전인 Gateway 입니다");
-      const plugin = ctx.gateways.gatewaySetupDetails().find((d) => d.id === id)?.bridge.plugin ?? null;
-      if (!plugin) throw apiError("ADAPTER_UNAVAILABLE", "플러그인이 연결되어 있지 않습니다");
-      if (plugin.remoteUpdate !== "on")
-        throw apiError(
-          "CONFLICT",
-          plugin.remoteUpdate === "off"
-            ? "이 Gateway 에서 원격 업데이트를 껐습니다"
-            : "이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. 그 호스트에서 설치 명령을 실행하세요",
-          { reason: plugin.remoteUpdate === "off" ? "disabled" : "unsupported" },
-        );
-      let payload: PluginUpdate;
-      if (plugin.npmUpdate) {
-        const release = await released(() => ctx.latestPlugin.get());
-        const gate = npmGate(release, plugin.gatewayVersion, ctx.latestPlugin.peek().failed);
-        if (!release || !gate.installable)
-          throw apiError("CONFLICT", gate.reason ?? PLUGIN_NPM_NONE_MESSAGE, { reason: "unsupported" });
-        if (!(compareVersions(release.version, plugin.version) > 0))
-          throw apiError("CONFLICT", `이미 최신 버전입니다(${plugin.version})`, {
-            reason: "invalid_version",
-          });
-        payload = { npm: { version: release.version, integrity: release.integrity } };
-      } else {
-        const file = ctx.pluginFile;
-        if (!file) throw apiError("NOT_FOUND", "PLUGIN_FILE_MISSING");
-        if (plugin.bundleSha256 === file.bundleSha256)
-          throw apiError("CONFLICT", "이미 서버와 같은 빌드입니다", { reason: "invalid_version" });
-        payload = { sha256: file.sha256 };
-      }
-      const key = gatewayUpdateKey(id);
-      const { view, startedAt } = ctx.remoteUpdates.begin(key, {
-        targetVersion: "npm" in payload ? payload.npm.version : null,
-        deadlineMs: PLUGIN_UPDATE_DEADLINE_MS,
-        prevLastUpdateAt: plugin.lastUpdate?.at ?? null,
-      });
-      ctx.logger.info(
-        { userId: sessionUser(request).id, gatewayId: id, activeRuns: await openRunCount(ctx.db, id) },
-        "plugin remote update requested",
-      );
-      await sendUpdate({
-        updates: ctx.remoteUpdates,
-        key,
-        startedAt,
-        send: async () => {
-          const result = await ctx.gateways.updatePlugin(id, payload);
-          if (!result.ok) throw apiError(result.error.code, result.error.message);
-          return result.data;
-        },
-        onLate: ctx.changed,
-      });
-      await ctx.changed();
-      return reply.status(202).send({ update: view });
+      await manageable(request, id);
+      const update = await ctx.updateQueue.requestOne({ kind: "gateway", id }, sessionUser(request).id);
+      return reply.status(202).send({ update });
     }),
   );
 

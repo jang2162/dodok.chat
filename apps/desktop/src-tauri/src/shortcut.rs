@@ -42,8 +42,8 @@ pub struct Settings {
     /// `None`: never decided — the first run of a release build turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autostart: Option<bool>,
-    /// The quiet check after launch (src/tray.rs `start_update_check`). The tray's
-    /// 「업데이트 확인…」 works either way.
+    /// The checks and downloads the app does by itself (src/tray.rs `start_update_check`).
+    /// The tray's 「업데이트 확인…」 works either way.
     #[serde(default = "on")]
     pub update_check: bool,
     #[serde(default)]

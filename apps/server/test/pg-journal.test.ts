@@ -7,7 +7,7 @@ it("마이그레이션의 when 은 번호 순서대로 커진다", () => {
   const { entries } = JSON.parse(
     readFileSync(new URL("../drizzle-pg/meta/_journal.json", import.meta.url), "utf8"),
   ) as { entries: { when: number; tag: string }[] };
-  expect(entries.length).toBeGreaterThan(9);
+  expect(entries.length).toBeGreaterThan(12);
   for (const [i, e] of entries.entries())
     if (i > 0) expect(e.when, e.tag).toBeGreaterThan(entries[i - 1]!.when);
 });

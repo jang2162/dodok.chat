@@ -167,6 +167,8 @@ export const qk = {
   setupStatus: ["setup", "status"] as const,
   /** 누구나 읽는 연결 목록(연결 탭 통합 스펙 5.3) — wire `connections.changed` 가 낡게 한다. 오프라인 사본에 담지 않는다(허용 목록 밖) */
   connections: ["connections"] as const,
+  /** 업데이트할 연결 — 관리하는 연결만 온다. 오프라인 사본에 담지 않는다(허용 목록 밖) */
+  updates: ["updates"] as const,
   bridgeTokens: ["setup", "bridge-tokens"] as const,
   runnerTokens: ["setup", "runner-tokens"] as const,
   /** 운영(admin 이상) — 오프라인 사본에 담지 않는다(pwa/persist). 상태의 `unacked` 가 사이드바 배지다 */

@@ -30,6 +30,7 @@ import { ENV_ALLOWLIST } from "../../env";
 import { imageFailureNote, loadImageBlocks, type SdkImageBlock } from "../../images";
 import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../../document-tools";
 import { createDodokMcpServer, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
+import { createSurfaceTools, SURFACE_TOOL_FULL_NAMES } from "../../surface-tools";
 import { abortedFinal, abortStopReason, type RunSink } from "../../sink";
 import { type AlwaysAllowed, alwaysAllowKey, createCanUseTool } from "./approvals";
 import { type CommandWrapperPlugin, type CommandWrappers, createCommandWrappers } from "./command-wrappers";
@@ -276,6 +277,8 @@ export function buildQueryOptions(
     documents?: boolean;
     /** 서버가 현황판 도구를 받는다 — 위와 같다 */
     board?: boolean;
+    /** 서버가 카드 도구를 받는다 — 위와 같다 */
+    a2ui?: boolean;
     /** 서버가 서브에이전트 활동을 안다(BackgroundHooks.subagentEventsEnabled) — 서브에이전트의 글·생각도 받는다 */
     forwardSubagentText?: boolean;
     /**
@@ -313,6 +316,7 @@ export function buildQueryOptions(
         ...CONTROL_TOOL_FULL_NAMES,
         ...(deps.documents ? DOCUMENT_TOOL_FULL_NAMES : []),
         ...(deps.board ? BOARD_TOOL_FULL_NAMES : []),
+        ...(deps.a2ui ? SURFACE_TOOL_FULL_NAMES : []),
         ...(runnerControl ? RUNNER_CONTROL_TOOL_FULL_NAMES : []),
         // 앱에서 「묻지 않음」으로 고른 봇 MCP 도구(T15) — 나머지는 권한 모드·승인 카드를 지난다
         ...botMcp.allowedTools,
@@ -874,6 +878,22 @@ async function attempt(
             },
           })
         : []),
+      ...(ctx.sink.a2ui
+        ? createSurfaceTools({
+            binding: async () => {
+              const b = await sp.liveBinding();
+              return (
+                b && {
+                  deliver: b.deliver,
+                  signal: b.signal,
+                  post: (m) => b.sink.post(m),
+                  updateSurface: (u) => b.sink.updateSurface(u),
+                }
+              );
+            },
+            unbound: FOLLOWUP_UNBOUND_MESSAGE,
+          })
+        : []),
     ],
   });
   const options = buildQueryOptions(spec, {
@@ -884,6 +904,7 @@ async function attempt(
     mcpServer: dodokServer,
     documents: ctx.sink.documents,
     board: ctx.sink.board,
+    a2ui: ctx.sink.a2ui,
     canUseTool: async (toolName, input, opts) => {
       const b = await sp.liveBinding();
       return b
@@ -1069,6 +1090,7 @@ async function applyRunSettings(
     mcpServer: opened.dodokServer,
     documents: ctx.sink.documents,
     board: ctx.sink.board,
+    a2ui: ctx.sink.a2ui,
     resume: true,
     plugins: opened.plugins,
     botMcp,

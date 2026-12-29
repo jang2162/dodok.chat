@@ -1,3 +1,4 @@
+import { PLUGIN_UPDATE_DEADLINE_MS, RUNNER_UPDATE_DEADLINE_MS } from "@dodok/shared";
 import { type RunnerAdapter } from "@dodok/runner-adapter";
 import { eq } from "drizzle-orm";
 import { type FastifyInstance } from "fastify";
@@ -29,7 +30,7 @@ import { registerDmRoutes } from "./modules/dms/routes";
 import type { DocumentToolDeps } from "./modules/documents/tools";
 import { createControlService } from "./modules/control/service";
 import { registerConnectionRoutes } from "./modules/connections/routes";
-import { registerGatewayRoutes } from "./modules/gateways/routes";
+import { prepareGatewayUpdate, registerGatewayRoutes } from "./modules/gateways/routes";
 import { bootGateways, gatewayConfig, getGatewayRow, listGatewayRows } from "./modules/gateways/service";
 import { registerMessageRoutes } from "./modules/messages/routes";
 import {
@@ -46,17 +47,20 @@ import { getOpsSettings } from "./modules/ops/settings";
 import { programsWithAgents } from "./modules/ops/summary";
 import { createPresenceHub, openRunAgentIds, type PresenceHub } from "./modules/presence/hub";
 import { createPresence } from "./modules/push/presence";
+import { createWorkHub } from "./modules/work/hub";
 import { attachPushTriggers, createPushDispatcher, createTriggerLookups } from "./modules/push/service";
 import type { PushTransports } from "./modules/push/transports/types";
 import {
   registerRunnerAdminRoutes,
   type RunnerOpsContext,
-  startRunnerUpdate,
+  prepareRunnerUpdate,
 } from "./modules/runners/projects.routes";
 import { registerRunnerSettingsRoutes } from "./modules/runners/settings.routes";
 import { type LatestRunnerVersion } from "./modules/runners/latest";
 import { type LatestPluginRelease } from "./modules/setup/plugin-latest";
-import { createRemoteUpdates, createRunnerUpdateQueue } from "./modules/connections/remote-updates";
+import { createRemoteUpdates } from "./modules/connections/remote-updates";
+import { createUpdateQueue, type UpdateQueue } from "./modules/connections/update-queue";
+import { registerUpdateRoutes } from "./modules/connections/updates.routes";
 import { createProjectPaths } from "./modules/runners/project-paths";
 import { readRunnerFile } from "./modules/runners/runner-file";
 import { registerModelRefreshRoutes } from "./modules/runners/models.routes";
@@ -144,7 +148,11 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
   if (gatewayCount === 0) logger.info("no OpenClaw gateway configured — add one in the connection page");
   // 명령 목록 캐시는 하나 — 작성기 목록(라우트)과 라우터의 스킬 별칭 판정(에이전트 명령 C4)이 같이 쓴다
   const agentCommands = createAgentCommandsService({ registry, runners: runnerAdapter, logger });
+  // 줄은 이 서비스들을 받아 뒤에 만들어진다 — 그전에는 보낼 런이 없다
+  const holds: { queue?: Pick<UpdateQueue, "held" | "updating"> } = {};
   const services = await createServices({
+    held: (connectionId) => holds.queue?.held(connectionId) ?? false,
+    updating: (connectionId) => holds.queue?.updating(connectionId) ?? false,
     db,
     bus,
     logger,
@@ -226,15 +234,38 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     return { value: held.value, failed: held.failed ?? false };
   };
   const remoteUpdates = createRemoteUpdates({ now: deps.remoteUpdateClock ?? Date.now });
-  // 「업데이트 대기」(러너 봇 2부 스펙 T16) — 런이 끝나거나 러너가 다시 붙을 때 판정해 웹 「업데이트」와 같은 요청을 보낸다
-  const updateQueue = createRunnerUpdateQueue({
+  // 러너와 플러그인의 업데이트는 하나씩, 하던 실행이 끝난 뒤에(connections/update-queue.ts)
+  const updateQueue: UpdateQueue = createUpdateQueue({
     db,
     workspaceId,
     logger,
-    connected: (tokenId) => runnerAdapter?.runnerInfo(tokenId) != null,
-    start: (tokenId, userId) => startRunnerUpdate(runnerOps, tokenId, userId),
-    onChanged: async () => bus.emit("connections.changed", {}),
+    updates: remoteUpdates,
+    targets: {
+      runner: {
+        connected: (id) => runnerAdapter?.runnerInfo(id) != null,
+        prepare: (id) => prepareRunnerUpdate(runnerOps, id),
+        view: (id) => remoteUpdates.runnerView(id, runnerAdapter?.runnerInfo(id) ?? null),
+        deadlineMs: RUNNER_UPDATE_DEADLINE_MS,
+      },
+      gateway: {
+        connected: (id) => pluginOf(id) !== null,
+        prepare: (id) =>
+          prepareGatewayUpdate({ db, workspaceId, gateways: openclaw, latestPlugin, pluginFile }, id),
+        view: (id) => remoteUpdates.gatewayView(id, pluginOf(id), pluginFile?.bundleSha256 ?? null),
+        deadlineMs: PLUGIN_UPDATE_DEADLINE_MS,
+      },
+    },
+    runs: {
+      sent: (id) => services.orchestrator.sentRunsOn(id),
+      resume: () => services.orchestrator.resume(),
+    },
+    // 플러그인의 진행은 설정 상태에 실린다
+    onChanged: async () => emitSetupStatus(),
+    ...(deps.remoteUpdateClock === undefined ? {} : { now: deps.remoteUpdateClock }),
   });
+  holds.queue = updateQueue;
+  const pluginOf = (id: string) =>
+    openclaw.gatewaySetupDetails().find((entry) => entry.id === id)?.bridge.plugin ?? null;
   const runnerOps: RunnerOpsContext = {
     db,
     logger,
@@ -286,8 +317,8 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     if (event.kind !== "setup") return;
     later(async () => {
       await emitSetupStatus();
-      // 러너가 붙거나 끊겼다 — 대기가 있는 러너를 판정한다(끊긴 사이 런이 끝났으면 다시 붙을 때 나간다)
-      await updateQueue.onRunnersChanged();
+      // 업데이트가 끝나 다시 붙었거나, 줄에 선 연결이 돌아왔다
+      updateQueue.onConnectionsChanged();
       for (const { tokenId } of runnerDetail()) db.detached(() => void projectPaths.check(tokenId));
     }, eventFailed);
   });
@@ -403,6 +434,13 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     hub.close();
   };
   undo.push({ step: "presence", run: closePresence });
+  // 채널에서 도는 일 — 부팅 정리(recoverOnBoot)가 닫는 실행도 보게 그보다 먼저 듣는다
+  const work = createWorkHub({
+    db,
+    bus,
+    onError: (err) => logger.error({ err }, "channel work recompute failed"),
+  });
+  undo.push({ step: "work", run: async () => work.close() });
   const fanout = attachWireFanout(io, bus, { logger, db, workspaceId, maxPending: deps.wireMaxPending });
   undo.push({ step: "fanout", run: async () => fanout.close() });
   const watch = watchGatewayReconnecting(openclaw, bus, logger);
@@ -447,6 +485,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     control,
     presence,
     presenceSnapshot: () => hub.snapshot(),
+    workSnapshot: async (userId: string) => work.snapshotFor(userId),
     automationPost,
     acceptBridgeGateway,
     acceptInstallerGateway,
@@ -515,8 +554,22 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         changed: emitSetupStatus,
         agentsChanged: async () => bus.emit("agents.changed", {}),
         pluginFile,
-        remoteUpdates,
+        updateQueue,
         latestPlugin,
+      });
+      registerUpdateRoutes(scope, {
+        auth,
+        db,
+        workspaceId,
+        logger,
+        updateQueue,
+        runners: runnerAdapter,
+        status: setupStatus,
+        latestRunner,
+        remoteUpdates,
+        background: services.background,
+        sentRuns: (id) => services.orchestrator.sentRunsOn(id),
+        changed: async () => bus.emit("connections.changed", {}),
       });
       registerConnectionRoutes(scope, {
         auth,
@@ -576,6 +629,8 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
 
     /** 앞 프로세스가 남긴 런·닫기·위임을 정리한다 — 어댑터가 붙기 전에 */
     async recover(): Promise<void> {
+      // 부팅 정리가 닫는 런이 줄을 깨우기 전에, 앞의 서버가 보낸 업데이트를 되살린다
+      await updateQueue.boot();
       await services.orchestrator.recoverOnBoot();
       // 닫기 예약 중이던 서브세션 — 예약한 런이 이미 끝났으면 닫는다. 위임 복구보다 먼저(닫힘이 위임을 풀 수 있다)
       await services.subsessions.recoverOnBoot();
@@ -641,6 +696,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await step("status-expiry", () => statusExpiry.close());
       // io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다
       await step("presence", closePresence);
+      await step("work", () => work.close());
       await step("ops", closeOps);
       await step("subsessions", () => services.subsessions.stop());
       await step("delegations", () => services.delegations.stop()); // 마감 타이머 — 다음 부팅이 다시 건다

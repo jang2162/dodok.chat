@@ -269,7 +269,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
     // ① 새 탭 — 상호작용 뒤에 연 새 소켓. 이 소켓은 message.updated 를 받은 적이 없으니 결과 줄은 ack 에서만 온다
     const fresh = await cardInFreshSubscribe(setup, card);
     expect(fresh?.interactions).toEqual(expected);
-    expect(fresh?.componentState?.consumed).toEqual(["yes"]);
+    expect(fresh?.componentState?.consumed).toEqual(["yes", "no"]);
     // ② 누른 자리의 message.updated
     expect(updatesOf(log, card).at(-1)?.interactions).toEqual(expected);
     // ③ REST 히스토리 재조회(새로고침) — 그 카드의 세션

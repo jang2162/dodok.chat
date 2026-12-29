@@ -141,6 +141,7 @@ describe("/runner 상수(P1)", () => {
       "documents",
       "boardSelfAdd",
       "projectStatus",
+      "a2ui",
       "boardTrees",
       "modelsRefresh",
     ]);

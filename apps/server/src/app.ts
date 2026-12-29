@@ -1,6 +1,6 @@
 import { BridgeAuthGuard, createOpenClawAdapter } from "@dodok/openclaw-adapter";
 import { createRunnerAdapter, type RunnerAdapter, type RunnerTokenVerifier } from "@dodok/runner-adapter";
-import type { ApiError, ControlResult } from "@dodok/shared";
+import { type ApiError, BRIDGE_SERVER_FEATURES, type ControlResult } from "@dodok/shared";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, {
@@ -389,7 +389,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
               clientAddress,
               logAddress: ipPrefix,
               serverVersion,
-              features: ["documents", "board", "boardSelfAdd"],
+              features: BRIDGE_SERVER_FEATURES,
               authGuard: bridgeGuard,
               onBlocked: onBridgeBlocked,
               now: limitClock,
@@ -399,6 +399,10 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
               orgs
                 .ofConnection(connectionId)
                 .services.orchestrator.onCanonical(message, "openclaw", connectionId),
+            onSurface: async (update, connectionId) =>
+              orgs
+                .ofConnection(connectionId)
+                .services.orchestrator.onSurface(update, "openclaw", connectionId),
             onControlCall: async (connectionId, call, peer) =>
               controlCall(
                 connectionId,
@@ -439,12 +443,14 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         channelName: (channelId) =>
           db.section(async () => (await getChannel(db, channelId, workspaceId))?.name),
         onOutbound: async (message, connectionId) => {
-          const { messageId } = await orgs
+          const { messageId, surfaceId } = await orgs
             .ofConnection(connectionId)
             .services.orchestrator.onCanonical(message, "runner", connectionId);
           if (messageId === undefined) throw new Error("canonical store returned no message id");
-          return { messageId };
+          return { messageId, ...(surfaceId ? { surfaceId } : {}) };
         },
+        onSurface: async (update, connectionId) =>
+          orgs.ofConnection(connectionId).services.orchestrator.onSurface(update, "runner", connectionId),
         tokenCount: () => runnerTokenCount,
         onControlCall: async (connectionId, call, peer) =>
           controlCall(
@@ -885,6 +891,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       appOrigin: config.PUBLIC_URL,
       presence: org.presence,
       presenceSnapshot: () => org.presenceSnapshot(),
+      workSnapshot: (userId) => org.workSnapshot(userId),
       limits,
       now: limitClock,
       ops,

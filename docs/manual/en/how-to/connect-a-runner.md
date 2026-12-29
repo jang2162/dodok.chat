@@ -107,7 +107,9 @@ Only the fields in `ceiling` are limited. Select **다시 시작** (Restart) on 
 
 ## Update the runner
 
-When a newer version exists, the runner's page shows **러너 업데이트** (Update runner). Select it, then **업데이트** (Update). The runner refuses while an agent is working.
+When a newer version exists, the runner's page shows **러너 업데이트** (Update runner). Select it, then **업데이트** (Update). If an agent is working, the update starts after the work is done.
+
+To update several runners and Gateways at once, open **설정** (Settings) → **연결** (Connections), select **업데이트** (Update) at the top, choose the ones to update, and select **N개 업데이트** (Update N). They are updated one at a time, and running work is not interrupted. For the ones the app cannot update, you get a command to run on that computer.
 
 ## Replace the token
 

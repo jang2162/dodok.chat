@@ -1,4 +1,5 @@
 import type { SidebarSection } from "@dodok/shared";
+import type { ReactNode } from "react";
 import type { useSectionDnd } from "@/features/grouping/dnd";
 import { GroupHeader, GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { moveSection, removeSection, renameSection, setCollapsed } from "./layout";
@@ -13,6 +14,8 @@ export function SectionHeader({
   index: number;
   count: number;
   unread: boolean;
+  /** 접었을 때 이름 줄의 끝 — 안의 채널에서 도는 일 */
+  marks: ReactNode;
   listId: string;
   dnd: Pick<ReturnType<typeof useSectionDnd>, "headerRef" | "headerProps" | "handleRef" | "handleProps">;
 }) {

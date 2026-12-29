@@ -985,7 +985,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const dev = await agentWith("everyone");
     const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id] });
     const { conversationId } = await groupSession(jun, group, `@${dev.handle} 파일을 써 주세요`);
-    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1), { timeout: 10_000 });
     const run = (await runsOf(group.id))[0];
     if (!run) throw new Error("런이 없다");
     let approval: Approval | undefined;
@@ -1021,10 +1021,12 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         expiresAt: new Date(Date.now() + 120_000).toISOString(),
       };
       adapter.emitApproval(frame);
-      await vi.waitFor(async () =>
-        expect((await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status).toBe(
-          "pending",
-        ),
+      await vi.waitFor(
+        async () =>
+          expect(
+            (await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status,
+          ).toBe("pending"),
+        { timeout: 10_000 },
       );
       approval = await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
     }

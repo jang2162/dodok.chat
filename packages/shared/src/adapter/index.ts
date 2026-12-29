@@ -215,7 +215,14 @@ export interface AgentAdapter {
   supports(
     providerAgentId: string,
     connectionId: ConnectionId | null,
-    capability: "threads" | "commands" | "threadUpdates" | "messageChanges" | "documents" | "boardSelfAdd",
+    capability:
+      | "threads"
+      | "commands"
+      | "threadUpdates"
+      | "messageChanges"
+      | "documents"
+      | "boardSelfAdd"
+      | "a2ui",
   ): boolean;
   /** ok:false 는 throw AdapterError(code) */
   send(input: InboundDeliver, opts: SendOptions): Promise<AdapterSendResult>;

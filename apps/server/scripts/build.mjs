@@ -44,15 +44,20 @@ const coreMigrations = {
   },
 };
 
+// `build.mjs <소스> <폴더>` — 운영 번들과 같은 설정으로 파일 하나만 묶는다(bundle-smoke 가 부팅으로 볼 수 없는 것을 본다)
+const [probe, probeDir] = process.argv.slice(2);
+
 await build({
   // backup: 옛 백업 명령의 자리 — 새 명령을 알리고 실패한다
   // documents-worker: 문서를 정리하는 워커 스레드(src/modules/documents/cleaner.ts 가 main 옆에서 찾는다)
-  entryPoints: {
-    main: "src/main.ts",
-    backup: "src/backup-main.ts",
-    "documents-worker": "src/modules/documents/worker.ts",
-  },
-  outdir: "dist",
+  entryPoints: probe
+    ? { probe }
+    : {
+        main: "src/main.ts",
+        backup: "src/backup-main.ts",
+        "documents-worker": "src/modules/documents/worker.ts",
+      },
+  outdir: probeDir ?? "dist",
   bundle: true,
   platform: "node",
   target: "node24",
@@ -78,4 +83,4 @@ await build({
   },
   logLevel: "info",
 });
-writeFileSync("dist/runtime-deps.json", `${JSON.stringify(runtimeDeps)}\n`);
+if (!probe) writeFileSync("dist/runtime-deps.json", `${JSON.stringify(runtimeDeps)}\n`);

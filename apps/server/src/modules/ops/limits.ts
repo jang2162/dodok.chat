@@ -43,7 +43,7 @@ export const LIMITS = {
   controlWritePerMin: 10,
   /** wire 이벤트 — 소켓마다 토큰 버킷 */
   wire: {
-    heavy: { perMin: 30, burst: 10 }, // message.send·component.interact·run.abort
+    heavy: { perMin: 30, burst: 10 }, // message.send·component.interact·surface.action·run.abort
     // run.events.replay — 웹이 채널 입장·재접속·resync 때 활성 런마다 스스로 부른다. heavy 와 나누면 채널을 몇 번 오가는 것만으로
     // message.send 가 막힌다(o3-t3 리뷰 I1). 읽기 전용이라 쓰기 경로보다 넉넉하다
     replay: { perMin: 120, burst: 30 },

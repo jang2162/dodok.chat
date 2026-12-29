@@ -37,7 +37,8 @@ dodok.chat/
 │  ├─ superpowers/            # 스펙·구현계획·리포트 (specs/, plans/, reports/ — 실연 결과·단계 이력) — 발행 시점 기록
 │  └─ adr/                    # 결정 기록 (스파이크 결과마다 한 장; 0001 = Gateway 클라이언트 스파이크)
 ├─ .github/workflows/         # ci.yml(main 푸시·PR — 검사·시험·데스크톱 Rust), runner-publish.yml·plugin-publish.yml(npm 배포 태그),
-│                            # desktop-release.yml(desktop-v* 태그 — 데스크톱 앱 서명·공증·릴리스, docs/guides/desktop-release.md)
+│                            # desktop-release.yml(desktop-v* 태그 — 데스크톱 앱 서명·공증·릴리스, docs/guides/desktop-release.md),
+│                            # desktop-update-check.yml(손으로 또는 데스크톱이 바뀐 PR — 앱의 업데이트를 끝까지)
 ├─ scripts/
 │  ├─ orca-worker.sh          # Orca 워커 수명주기 (spawn/attach/wait/status/reap/stop/keep/sync-config)
 │  ├─ preflight.sh            # 배포 전 검사 — 옛 서버를 켜 둔 채 백업·빌드·설정·옛 자료·디스크를 본다. Komodo 의 Pre Deploy 가 부른다(시험 `scripts/test/preflight.test.sh`)
@@ -89,6 +90,8 @@ src/
 │                 `NewConversation`{ title? }·`ConversationPatch`{ title?, closed? }·`ConversationList`{ conversations, nextCursor? }·`Channel.sessionPolicy`(`SessionPolicy`{ create members|managers },
 │                 기본 members)·`ChannelMember.role`(사람 행 member|manager), 그리고 `Message`·`Run`·`RunState`·`Approval` 의 `conversationId`.
 │                 ErrorCode `CONVERSATION_CLOSED`(409)는 `common.ts` 에
+├─ surfaces/      A2UI 카드(스펙 `docs/superpowers/specs/2026-12-29-a2ui-design.md`). catalog.ts(부품과 상한, 카탈로그 JSON) · eval.ts(경로와 동작을 푼다, 크기 재기) ·
+│                 apply.ts(검사, 고치기, `seenTexts`) · policy.ts · tools.ts(도구 `show_ui`·`update_ui` 의 정의와 처리 — 러너와 플러그인이 함께 쓴다) · express-text.ts(글의 따옴표 안만 고친다)
 ├─ components/    components v1 스키마 (blocks/actions/button/select/modal/media/file) + 제약 검증 — Phase 2 ② 는 이 파일을 안 바꿨다
 ├─ events/        RunEvent 유니온 (AG-UI 이벤트명 채택: TEXT_MESSAGE_START/CONTENT/END,
 │                 TOOL_CALL_START/ARGS/END, RUN_STARTED/FINISHED/ERROR, STATE_SNAPSHOT, CUSTOM)
@@ -148,6 +151,7 @@ src/
 │                 ConversationReadUpdate({ conversationId, channelId, lastReadSeq } — 서버 → 그 사용자의 user 룸)·
 │                 ChannelActivity({ channelId, conversationId, seq, threadRootId?, authorType user|agent|automation(자동화면 authorId 는 자동화 id), authorId, mentionedUserIds } — 본문 없음, workspace 룸). 이벤트 이름은 `wire/` 에.
 │                 공용 `Channel` 에는 읽음 값을 넣지 않는다 — `channel.updated` 는 워크스페이스 전원(DM 이면 주인)에게 가서 사람마다 다른 값을 실을 수 없다
+├─ work/          ChannelWork(channelId·agentIds·needsReply) — 채널에서 도는 일. 받는 사람마다 다르다
 ├─ sidebar/       사이드바 개인 섹션 — SidebarSection(id 클라이언트 UUID·name trim 1~40·collapsed·items 채널 id ≤1000)·SidebarLayout({ sections ≤50 } — 섹션 id·항목 id 는
 │                 섹션 사이에서도 겹치면 거절)·EMPTY_SIDEBAR_LAYOUT·SIDEBAR_LIMITS. wire server→client `me.sidebar`({ layout } — user 룸)는 `wire/` 에
 ├─ session-layout/ 세션 고정과 그룹 — SessionGroup(id 클라이언트 UUID·name trim 1~40·collapsed·items 최상위 세션 id)·SessionLayout({ pinned, groups ≤50 } — 그룹 id, `pinned` 안, 그룹 사이에서 겹치면
@@ -396,6 +400,12 @@ src/
 │  │                      행이 없으면 R = 0, 결과 순서는 정하지 않는다 — 웹은 conversationId 로 찾는다, 스냅숏에 보관하지 않은 채널 id 목록도. 쓰는 인덱스와 다시 재는 법은 그 함수 머리 주석) ·
 │  │                      routes.ts(`GET /api/v1/me/unread` — requireSession, 사용자 id 는 세션에서만).
 │  │                      wire 는 realtime/ 이 맡는다 — `conversation.read` 처리기와 작성자 읽음은 socket.ts, `channel.activity`·`conversation.read` 팬아웃은 events.ts
+│  ├─ connections/        「연결」 이 함께 쓰는 것 — owner.ts(주인) · remote-updates.ts(원격 업데이트의 진행 — 다시 붙은 hello 로 끝을 가른다) ·
+│  │                      update-queue.ts(업데이트의 줄 — 러너와 플러그인이 하나씩, 하던 실행이 끝난 뒤에. 붙드는 연결은 오케스트레이터의 `held` 가 묻는다) ·
+│  │                      updates.routes.ts(`/updates` — 관리하는 연결만 모아 보고 한 번에 줄에 둔다)
+│  ├─ work/               채널마다 도는 일(사이드바의 「작업 중」·「답 필요」). hub.ts createWorkHub — run.state·승인·board.changed·보관·참여자·역할이 바뀔 때 그 채널만 DB 에서 다시
+│  │                      읽고, 앞에 낸 값과 다르면 버스 `channel.work` 를 낸다. 답할 사람만 바뀌면 그 사람에게만. 받는 사람은 realtime/events.ts 가 channelAudience 로 정하고
+│  │                      `needsReply` 를 사람마다 가른다. 연결 직후의 `channel.work.snapshot` 은 snapshotFor
 │  ├─ sidebar/            사이드바 개인 섹션(0038 user_sidebar_layouts — user_id 기본 키·FK ON DELETE CASCADE, layout_json, updated_at). store.ts(getSidebarLayout — 행이 없으면 빈 배치 ·
 │  │                      saveSidebarLayout — 통째로 upsert. 둘 다 읽을 수 있는 채널의 자리만 돌려준다: 넣어 둔 뒤 읽을 수 없게 된 채널의 자리는 저장만 해 두고 다시 읽게 되면 그 자리로) · routes.ts(`GET`·`PUT /api/v1/me/sidebar` —
 │  │                      requireSession, 본인 것만, PUT 뒤 버스 `me.sidebar` → events.ts 가 그 사람의 user 룸으로)
@@ -434,8 +444,10 @@ src/
 │  ├─ sessions/           agent_sessions — 대화×에이전트(스레드면 ×루트) 세션 키 보장(키는 어댑터 sessionKeyFor → shared dodokSessionKey(providerAgentId, conversationId, rootId?)), 서버가 정하는 러너 세션 id(ensureProviderSessionId — 채널 규칙 리비전이 바뀌면 renewSessionOnPromptChange 가 비우고 오케스트레이터가 info 한 번).
 │  │                      리액션 커서 reactions_seen_at 은 새 세션 행(ensureSession)·러너 세션 새로 열기(renewSessionOnPromptChange)가 지금으로 둔다. getSessionRow(id 로 한 행)
 │  │                      세션 시작 리비전은 행마다(스레드 세션 행도 따로). providerAgentId 가 규칙 밖이면 키를 만들기 전에 VALIDATION(INVALID_AGENT_ID_REASON — run_error 카드와 같은 문장)
+│  ├─ surfaces/           A2UI 카드. express.ts(글 → A2UI JSON. `@a2ui/agent` 를 부르는 유일한 파일) · store.ts(`message_surfaces`·`surface_updates`, 메시지에 붙이기) ·
+│  │                      service.ts(고치기 — 읽기부터 저장까지 한 구역) · action.ts(누르기 — 값은 저장된 카드에서 계산하고 웹의 값은 견주기만 한다)
 │  ├─ components/         interact.ts(순수: 검사 순서·값 스키마·인바운드 텍스트) + service.ts(저장·소비·continue/interaction/retry 런.
-│  │                      상호작용마다 message.updated — reusable 카드도 결과 줄이 실시간으로 는다. 소비(consumed)는 1회용만.
+│  │                      상호작용마다 message.updated — reusable 카드도 결과 줄이 실시간으로 는다. 소비(consumed)는 1회용만이고 카드의 아이템 모두를 넣는다.
 │  │                      검사(트랜잭션 밖) → 관문 check(막히면 RUN_LIMIT, 소비 안 함) → 트랜잭션 안 재검사·저장·소비 → 관문 enqueue.
 │  │                      retry_run: 원래 런이 error 이고 트리거 메시지가 있을 때만, 같은 트리거·rootMessageId·relayDepth 로 parentRunId 를 단 새 런 — relay 런이면 쌍(트리거를 쓴 에이전트 → 대상)을
 │  │                      지금 allowPairs 로 다시 본다(턴 상한·반복은 안 본다))
@@ -835,6 +847,7 @@ SDK import 경로: `openclaw/plugin-sdk/plugin-entry`, `openclaw/plugin-sdk/chan
 - `src/env.ts`(자식에게 넘기는 환경 변수) · `src/approval-text.ts`(카드에 실을 글 다듬기) — 드라이버가 함께 쓴다.
 - `src/dodok-mcp-http.ts` — 같은 dodok MCP 서버를 127.0.0.1 의 HTTP 로 연다. SDK 안의 서버를 쓸 수 없는 프로그램(Codex·OpenCode 드라이버)의 것이고 Claude Code 는 쓰지 않는다. 실행마다 토큰이 다르고 실행이 끝나면 거절한다. 토큰을 로그·명령 인수·자식의 환경에 싣지 않는다.
 - `src/post-tool.ts`·`src/files.ts` — `mcp__dodok__post`(카드·파일, 작업 디렉터리 경계, macOS `O_NOFOLLOW_ANY`·Linux `/proc/self/fd`). `src/images.ts`·`src/attachments-http.ts` — 트리거 이미지 받기·파일 올리기(헤더 `x-dodok-conversation-id`). 나가는 글 `RunnerOutboundPost` 는 `conversationId` 를 싣는다.
+- `src/surface-tools.ts` — 카드 도구 `mcp__dodok__show_ui`·`mcp__dodok__update_ui`. 정의와 처리는 shared `surfaces/tools.ts` 이고 여기는 지금 실행의 이름으로 보내는 길만 준다. 서버가 기능 `a2ui` 를 알린 연결에서만 싣는다.
 - `src/control-tools.ts` — 제어 도구 24개를 `mcp__dodok__<tool>` 로(런마다 그 런의 runId 에 묶는다, `allowedTools` 에 늘 — 러너 도구 승인과 확인 카드로 두 번 묻지 않게). 실행은 `connection.ts` 의 `RunBridge.control` — 그 런을 시작한 연결 세대가 끊겼으면 `ADAPTER_UNAVAILABLE`, 아니면 `emitWithAck("control.call")` 을 `CONTROL_CALL_TIMEOUT_MS` 까지(끊김·초과는 「결과를 모른다」).
 - `scripts/build.mjs` — esbuild 단일 번들 `dist/main.js`(SDK external, 정확 핀 확인). `scripts/fake-messages-api.ts` — 런 0회 하네스의 로컬 가짜 Messages API(`docs/guides/live-smoke.md` 「Claude 러너 런 0회 하네스」 절).
 
@@ -1001,6 +1014,7 @@ src/
 │  │                       서버가 그 사람이 발급한 링크를 폐기한다). 날짜는 로컬 시간대(`Intl.DateTimeFormat("ko-KR")`) ·
 │  │                       deactivated.ts(isDeactivated — `Boolean(deactivatedAt)`, 열 이전 오프라인 사본에는 키가 없다. 비활성 판정 한곳: 작성자·멘션 칩·멘션 후보·멤버 표) ·
 │  │                       DeactivatedTag.tsx(멘션 칩의 「비활성」 — 보이는 글자는 aria-hidden, 스크린 리더에는 「 (비활성)」. agents 의 ArchivedTag 와 글자만 다른 같은 꼴)
+│  ├─ surfaces/            A2UI 카드. Surface.tsx(카드 전체, 잠금) · registry.tsx(부품 이름 → 화면) · tree.ts · interactions.ts(결과 줄) · useSurfaceAction.ts(`surface.action`). 변환기는 넣지 않는다
 │  ├─ components/          components v1 카드 렌더러(Phase 2 ②). 사람·에이전트 메시지(MessageItem)와 시스템 카드(SystemCard 의 「이어가기」)가 함께 쓴다.
 │  │                       Components.tsx(카드 전체: 블록을 배열 순서대로 → 모달 트리거 → 결과 줄 `@핸들 — 라벨: 값`(오래된 것부터, 20건이면 「최근 20건」).
 │  │                       결정 뒤 초점은 ack 이 돌려준 **내** 상호작용 id 의 결과 줄로만) ·
@@ -1030,6 +1044,7 @@ src/
 │  │                       다음 요청이 다시 보낸다 — `docs/guides/docker-deploy.md` 「운영 화면」 레이트리밋 표의 conversation.read 줄이 같은 규칙을 가르친다 · useReadAtEnd — 끝이 보이고 탭이 보이고 연결돼
 │  │                       있으면 타임라인 lastSeq 를 요청, 끝 보임을 activity 처리에 알린다) · entryRead.ts(captureEntryRead — 세션에 들어갈 때의 읽음 위치, 현황이 `ready` 가 아니거나 그 세션 항목이
 │  │                       없으면 undefined(구분선 없음))
+│  ├─ work/                목록의 작업 중 표시 — store.ts(useWork — 0.5초보다 짧은 일은 안 보인다, 끊기면 지운다) · RowMarks.tsx(줄의 오른쪽 끝: 「답 필요」 → 도는 원 → 멘션 수)
 │  ├─ grouping/            이름 붙인 묶음의 공용 코드 — 사이드바 개인 섹션(sidebar/)과 세션 고정·그룹(conversations/)이 함께 쓴다. groups.ts(순수 — moveItem·addGroup·patchGroup·removeGroup·moveGroup·dropIndex) ·
 │  │                       layoutSync.ts(createLayoutSync — 배치 하나의 저장. 지금 배치에 바꿈을 적용해 낙관적으로 그리고 PUT, 한 배치의 저장은 하나씩 나간다, 실패면 서버가 아는 마지막 배치로 되돌리고 토스트,
 │  │                       저장·끌기 중 온 다른 탭의 배치는 끝난 뒤 그린다, 세션이 끝나면 상태를 비운다. 같은 배치를 만지는 자리는 한 sync 를 함께 쓴다) · dnd.tsx(@dnd-kit — GroupDndProvider, 마우스 6px·터치 300ms·
@@ -1243,7 +1258,7 @@ src/
 - `src-tauri/tauri.conf.json` — 번들 id `com.develma.dodok`(바꾸지 않는다 — 로그인·WebKit 저장소가 묶인다), macOS 최소 14.0·hardened runtime, `plugins.updater`(`desktop-latest` 릴리스의 `latest.json`·공개 키·`requireSignedVersion`), 딥 링크 스킴 `dodok`. `Cargo.toml` — `tauri`·`tauri-build` 정확 핀, 플러그인은 `2` 계열. Rust 판은 루트 `mise.toml`.
 - 아이콘 — 원본은 루트 `assets/logo/*.svg`. `src-tauri/icons/`·`docs/manual/images/logo.png` 는 `pnpm icons`(`scripts/build-icons.ts`)가, 웹의 아이콘은 대부분 mintage 가 만든다(docs/guides/icons.md). 손으로 고치지 않는다. 32px 이하는 `favicon.svg`, `.icns` 는 둘레를 비운 `app-icon-macos.svg`(1x 16·32 칸은 두지 않는다 — 까닭은 스크립트 주석), macOS 메뉴 막대는 템플릿 이미지 `tray-template.png` 다.
 - `src-tauri/capabilities/local.json` — 앱에 든 화면의 권한만(정적). 서버 출처의 권한은 실행 중에 그 출처 하나로 만든다(`src/commands/mod.rs` `grant_remote` — 와일드카드 없음, 업데이트·대화상자 권한은 주지 않는다). `build.rs` 가 앱 명령마다 `allow-*` 권한을 만든다(이름 목록 `src/commands/names.rs`).
-- `src/server.rs`(주소 정규화·출처 비교·저장·딥 링크) · `src/window.rs`(메인 창 — 서버 출처와 앱 화면 밖 링크는 시스템 브라우저, 닫기는 숨기기, 첫 로드 실패 화면) · `src/commands/`(앱 명령과 계약 타입 `types.rs`, 위험 명령은 페이지 출처를 다시 비교) · `src/menu.rs`(macOS 메뉴 막대의 한국어 — macOS 가 넣는 항목의 언어는 `Info.plist` 의 `CFBundleLocalizations`) · `src/notify.rs`(네이티브 알림 — 누르면 `desktop://navigate`) · `src/tray.rs`(트레이·배지·「업데이트 확인…」 — 업데이트 확인·받기·설치는 Rust 만 한다) · `src/shortcut.rs`(앱 설정 `settings.json` — 전역 단축키·로그인 때 자동 실행).
+- `src/server.rs`(주소 정규화·출처 비교·저장·딥 링크) · `src/window.rs`(메인 창 — 서버 출처와 앱 화면 밖 링크는 시스템 브라우저, 닫기는 숨기기, 첫 로드 실패 화면) · `src/commands/`(앱 명령과 계약 타입 `types.rs`, 위험 명령은 페이지 출처를 다시 비교) · `src/menu.rs`(macOS 메뉴 막대의 한국어 — macOS 가 넣는 항목의 언어는 `Info.plist` 의 `CFBundleLocalizations`) · `src/notify.rs`(네이티브 알림 — 누르면 `desktop://navigate`) · `src/tray.rs`(트레이·배지·「업데이트 확인…」 — 업데이트 확인·받기·설치는 Rust 만 한다) · `src/schedule.rs`(언제 다시 확인하나 — 벽시계로 재서 잠자기 뒤에 밀린 것을 한다) · `src/page_update.rs`(서버의 페이지가 업데이트에 할 수 있는 일 전부 — 읽기와, 앱의 확인 창을 열어 달라고 하기) · `src/shortcut.rs`(앱 설정 `settings.json` — 전역 단축키·로그인 때 자동 실행).
 - `src/runner/` — 이 컴퓨터를 러너로 붙이기(macOS·Linux — Windows 는 `unsupported`): `path.rs`(로그인 셸의 PATH, 5초 넘으면 다음 방법), `probe.rs`(Node 22+·npm 전역 자리·claude 점검), `config.rs`(기존 러너 설정 분류·토큰 id 조회), `connect.rs`(설치 → 토큰 파일 → `setup --non-interactive` → `service install`), `service.rs`(설치된 러너의 `service` 명령). 실행하는 프로그램은 고정 목록, env 는 허용 목록(`ANTHROPIC_*` 를 넘기지 않는다).
 - 명령: `pnpm -F @dodok/desktop dev` · `pnpm -F @dodok/desktop build:debug`(디버그 번들) — 둘 다 `src-tauri/tauri.dev.conf.json` 을 얹어 식별자가 `com.develma.dodok.dev` 다 · Rust 검사는 `apps/desktop/src-tauri` 에서 `cargo fmt --check`·`cargo clippy --all-targets -- -D warnings`·`cargo test`(CI 의 `desktop` 잡과 같다). 스모크는 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절.
 

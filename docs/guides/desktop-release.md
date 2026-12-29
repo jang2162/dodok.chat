@@ -146,7 +146,7 @@ git push origin desktop-v<판>
   ```bash
   diff <(codesign -d -r- "<새 앱>/dodok.app" 2>/dev/null) <(codesign -d -r- "<앞 정식>/dodok.app" 2>/dev/null)
   ```
-- 옛 판이 설치된 컴퓨터에서 앱을 실행하면 10초쯤 뒤 트레이의 「업데이트 확인…」 이 「업데이트 <판> 설치…」 로 바뀐다. 누르면 「다운로드」 를, 다 받으면 「설치하고 다시 시작」 을 묻고, 고르면 새 판으로 다시 뜬다(로그인 때 창 없이 뜬 앱이어도 창이 보인다). 받는 중 60초 동안 아무것도 오지 않으면 「업데이트를 다운로드하지 못했습니다」 로 끝나고 다시 누를 수 있다.
+- 옛 판이 설치된 컴퓨터에서 앱을 실행하면 10초쯤 뒤 새 판을 조용히 받고, 다 받으면 트레이의 「업데이트 확인…」 이 「업데이트 <판> 설치하고 다시 시작…」 으로 바뀌고 사이드바 맨 아래에 「새 버전 <판>」 이 뜬다(그 줄은 서버도 새 판이어야 한다). 어느 쪽이든 누르면 「설치하고 다시 시작」 을 묻고, 고르면 새 판으로 다시 뜬다(로그인 때 창 없이 뜬 앱이어도 창이 보인다). Linux 와 desktop-v0.2.0 이하는 미리 받지 않아 「업데이트 <판> 설치…」 로 바뀌고, 누르면 「다운로드」 를 먼저 묻는다. 눌러서 받는 중 60초 동안 아무것도 오지 않으면 「업데이트를 다운로드하지 못했습니다」 로 끝나고 다시 누를 수 있다.
 - Windows 에서 설치본을 실행하면 SmartScreen 이 뜬다(코드 서명 없음 — 사용자 매뉴얼 「데스크톱 앱」 절). Linux 는 AppImage 를 실행해 본다.
 
 ## 비밀 없이 흐름만 시험하기
@@ -159,6 +159,10 @@ git push origin desktop-v<판>
   ```
   산출물은 `apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/dodok_<판>_universal.dmg` 다. 에이전트 샌드박스처럼 Finder 자동화가 막힌 셸에서는 DMG 창 꾸미기(AppleScript)가 실패한다 — `CI=true` 로 돌리면 건너뛴다.
 - 디버그 빌드는 업데이트를 확인하지 않는다(`DODOK_DESKTOP_UPDATE_CHECK=1` 일 때만).
+
+### GitHub 의 macOS 에서 업데이트를 끝까지 보기
+
+`apps/desktop` 의 업데이트 코드를 고쳤으면 Actions → **desktop-update-check** → **Run workflow** 로 돌린다(약 14분). `apps/desktop` 이 바뀐 PR 에서는 저절로 돈다. 일회용 키로 두 판을 빌드해, 조용히 받기, 확인 창과 「나중에」, 설치하고 다시 시작, 한 바이트를 바꾼 묶음과 판을 속인 묶음의 거절을 진짜 앱으로 본다. 비밀을 쓰지 않아 Developer ID 서명, 공증, 권한이 이어지는지는 보지 못한다 — 시험 버전으로 본다. 스크립트는 `scripts/desktop-update-check/` 이고 `/Applications` 를 고치므로 GitHub 밖에서는 돌지 않는다.
 
 ### 로컬에서 업데이트 돌려 보기
 
@@ -192,8 +196,8 @@ git push origin desktop-v<판>
 | updater / Point the updater at this release | 판 릴리스는 공개됐는데 `latest.json` 을 못 갈았다. 그 실행의 「Re-run failed jobs」 — 이 잡만 다시 돈다(판 릴리스에서 `latest.json` 을 받아 올린다) |
 | updater / `desktop-latest 가 이미 더 높은 판 … 을 가리킨다` | 오류가 아니다(알림). 낮은 판 태그가 높은 판보다 늦게 끝났다 — `desktop-latest` 는 높은 판에 그대로 둔다 |
 | updater 가 「Canceled」 | 두 태그가 겹쳐 기다리던 이 잡이 더 늦은 실행에 밀렸다(같은 그룹 `desktop-release-updater` 는 하나씩 돌고, 기다리는 것은 하나만 남는다). 판 릴리스는 공개됐다 — `desktop-latest` 의 `latest.json` 의 `version` 이 가장 높은 판이 아니면 그 판 실행의 updater 를 「Re-run」 |
-| 앱 / `업데이트를 설치하지 못했습니다 — … Read-only file system` | 앱을 DMG 안이나 「다운로드」 폴더에서(격리된 채) 실행했다. 앱을 「응용 프로그램」 폴더로 옮겨 실행한다 |
-| 앱 / `업데이트를 확인하지 못했습니다 — …` | `desktop-latest` 릴리스나 그 `latest.json` 이 없다(첫 릴리스 전이거나 지웠다). 「바꾸면 안 되는 것」 |
+| 앱 / `업데이트를 설치하지 못했습니다. … Read-only file system` | 앱을 DMG 안이나 「다운로드」 폴더에서(격리된 채) 실행했다. 앱을 「응용 프로그램」 폴더로 옮겨 실행한다 |
+| 앱 / `업데이트를 확인하지 못했습니다. …` | `desktop-latest` 릴리스나 그 `latest.json` 이 없다(첫 릴리스 전이거나 지웠다). 「바꾸면 안 되는 것」 |
 
 공개되기 전에 실패한 실행은 사용자에게 아무 영향이 없다 — 「정식」 채널의 앱은 `desktop-latest` 의 `latest.json` 만 보고 그것은 판 릴리스가 공개된 뒤에만 바뀌며, 「시험」 채널의 앱은 드래프트를 건너뛴다.
 

@@ -32,6 +32,7 @@ const DISTINCT = {
 type AckEvent =
   | "message.send"
   | "component.interact"
+  | "surface.action"
   | "run.abort"
   | "run.events.replay"
   | "approval.resolve"
@@ -40,6 +41,7 @@ type AckEvent =
 const ACK_EVENTS: AckEvent[] = [
   "message.send",
   "component.interact",
+  "surface.action",
   "run.abort",
   "run.events.replay",
   "approval.resolve",
@@ -120,6 +122,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
     expect(WIRE_BUCKET).toEqual({
       "message.send": "heavy",
       "component.interact": "heavy",
+      "surface.action": "heavy",
       "run.abort": "heavy",
       "task.stop": "heavy",
       "run.events.replay": "replay",

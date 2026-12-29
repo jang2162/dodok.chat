@@ -72,7 +72,7 @@ type Harness = {
   runners: FakeRunner[];
   setNow(ms: number): void;
   setChannelName(channelId: string, name: string): void;
-  failOutbound(on: boolean): void;
+  failOutbound(on: boolean | Error): void;
   /** frameLimit.onLimited 가 받은 것 — [주소, 프레임, 버린 수] */
   limited: Array<[string, string, number]>;
   /**
@@ -153,6 +153,8 @@ async function setup(
     settingsFor?: RunnerAdapterOptions["settingsFor"];
     onSettingsReport?: RunnerAdapterOptions["onSettingsReport"];
     verifyToken?: RunnerAdapterOptions["verifyToken"];
+    /** 카드 고치기 — 없으면 옵션을 주지 않는다 */
+    onSurface?: RunnerAdapterOptions["onSurface"];
     /** 서버가 에이전트 정의를 읽는 동안 붙든다 */
     reading?: () => Promise<void> | undefined;
   } = {},
@@ -170,7 +172,7 @@ async function setup(
   const blocked: string[] = [];
   const runners: FakeRunner[] = [];
   let nowMs = Date.parse("2026-09-27T00:00:00.000Z");
-  let outboundFails = false;
+  let outboundFails: boolean | Error = false;
   const channelNames = new Map([[CH, "general"]]);
   const limited: Array<[string, string, number]> = [];
   const owners = new Map<string, string | null>(Object.entries(opts.owners ?? {}));
@@ -206,11 +208,12 @@ async function setup(
     logger: { info: log("info"), warn: log("warn"), error: log("error"), debug: log("debug") },
     channelName: (channelId) => channelNames.get(channelId),
     onOutbound: async (m, connectionId) => {
-      if (outboundFails) throw new Error("db is locked");
+      if (outboundFails) throw outboundFails === true ? new Error("db is locked") : outboundFails;
       outbound.push(m);
       outboundConnections.push(connectionId);
-      return { messageId: randomUUID() };
+      return { messageId: randomUUID(), ...(m.surface ? { surfaceId: "srf_1" } : {}) };
     },
+    ...(opts.onSurface ? { onSurface: opts.onSurface } : {}),
     tokenCount: () => 2,
     ...(control === undefined
       ? {}
@@ -2868,6 +2871,7 @@ describe("러너 프레임 속도 제한 — 소켓마다 버킷, 넘치면 버�
       "run.final": "control",
       "run.error": "control",
       "outbound.post": "control",
+      "outbound.surface": "control",
       "approval.requested": "control",
       "approval.withdrawn": "control",
       "control.call": "control",
@@ -3718,5 +3722,99 @@ describe("createRunnerAdapter — 토큰 확인을 기다리는 사이", () => {
     } finally {
       socket.close();
     }
+  });
+});
+
+describe("A2UI 카드", () => {
+  const surface = { format: "express", code: 'root = Text("a")', ttlMs: 60_000, reusable: false };
+  const sent = (d: InboundDeliver, over: object = {}) => ({
+    outboundId: `runner-post:${randomUUID()}`,
+    conversationId: d.conversationId,
+    agentId: d.agentId,
+    sessionKey: d.sessionKey,
+    runId: d.runId,
+    ts: "2026-12-29T00:00:00.000Z",
+    ...over,
+  });
+  const update = (d: InboundDeliver, over: object = {}) =>
+    sent(d, { surfaceId: "srf_1", format: "express", code: "$/done = 4", ...over });
+
+  /** 열린 런이 있는 러너 */
+  async function running(opts: Parameters<typeof setup>[0] = {}) {
+    const h = await setup(opts);
+    const r = await readyRunner(h);
+    return { h, r, d: await startRun(h, r) };
+  }
+
+  it("서버가 카드를 받을 때만 hello 결과에 a2ui 를 알린다", async () => {
+    const features = async (opts: Parameters<typeof setup>[0]) => {
+      const h = await setup(opts);
+      const res = await (await h.runner(TOKEN_A)).hello();
+      await teardown();
+      return res.ok ? (res.features ?? []) : undefined;
+    };
+    expect(await features({ onSurface: async () => ({ surfaceId: "srf_1", revision: 2 }) })).toContain(
+      "a2ui",
+    );
+    expect(await features({})).not.toContain("a2ui");
+  });
+
+  it("보내기의 ack 에 카드 id 가 있고, 틀린 카드의 문구는 그대로, 다른 오류의 문구는 감춘다", async () => {
+    const { h, r, d } = await running();
+    const post = (over: object = {}) => r.post(sent(d, { text: "배포", surface, ...over }));
+    expect(await post()).toMatchObject({ ok: true, surfaceId: "srf_1" });
+    h.failOutbound(new AdapterError("VALIDATION", "2번째 줄: `Colum` 은 없는 부품입니다"));
+    expect(await post()).toEqual({
+      ok: false,
+      code: "VALIDATION",
+      message: "2번째 줄: `Colum` 은 없는 부품입니다",
+    });
+    h.failOutbound(true);
+    expect(await post()).toEqual({ ok: false, code: "INTERNAL", message: "outbound message failed" });
+  });
+
+  it("고치기는 연결 id 와 함께 서버로 가고, 거절은 코드와 문구가 ack 로 온다", async () => {
+    const seen: unknown[] = [];
+    let error: Error | undefined;
+    const { r, d } = await running({
+      onSurface: async (p, connectionId) => {
+        seen.push([connectionId, p.surfaceId, p.code]);
+        if (error) throw error;
+        return { surfaceId: p.surfaceId, revision: 2 };
+      },
+    });
+    expect(await r.updateSurface(update(d))).toEqual({ ok: true, surfaceId: "srf_1", revision: 2 });
+    expect(seen).toEqual([[RUNNER_A_CONNECTION, "srf_1", "$/done = 4"]]);
+    error = new AdapterError("RATE_LIMITED", "카드는 1초에 한 번만 고칠 수 있습니다");
+    expect(await r.updateSurface(update(d))).toEqual({
+      ok: false,
+      code: "RATE_LIMITED",
+      message: error.message,
+    });
+    error = new Error("db is locked");
+    expect(await r.updateSurface(update(d))).toEqual({
+      ok: false,
+      code: "INTERNAL",
+      message: "surface update failed",
+    });
+  });
+
+  it("남의 에이전트·남의 대화·모르는 런·런 없는 고치기는 서버까지 가지 않는다", async () => {
+    const onSurface = vi.fn(async () => ({ surfaceId: "srf_1", revision: 2 }));
+    const { r, d } = await running({ onSurface });
+    for (const over of [
+      { agentId: "writer", sessionKey: dodokSessionKey("writer", CH) },
+      { conversationId: randomUUID() },
+      { runId: randomUUID() },
+      { runId: undefined },
+    ])
+      expect(await r.updateSurface(update(d, over))).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    expect(await r.updateSurface(update(d, { code: 1 }))).toMatchObject({ ok: false, code: "VALIDATION" });
+    expect(onSurface).not.toHaveBeenCalled();
+  });
+
+  it("서버가 카드를 받지 않으면 ADAPTER_UNAVAILABLE", async () => {
+    const { r, d } = await running();
+    expect(await r.updateSurface(update(d))).toMatchObject({ ok: false, code: "ADAPTER_UNAVAILABLE" });
   });
 });

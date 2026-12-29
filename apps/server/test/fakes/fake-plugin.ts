@@ -18,6 +18,8 @@ import {
   InboundDeliver,
   type InboundDeliverResult,
   type OutboundMessage,
+  type OutboundSurface,
+  type OutboundSurfaceResult,
   PluginUpdate,
   type PluginUpdateResult,
   type Result,
@@ -63,7 +65,11 @@ export type FakePlugin = {
   /** 마지막 hello ack */
   readonly helloResult: BridgeHelloResult | undefined;
   /** `outbound.message` 를 보내고 서버가 준 messageId 를 돌려준다. outboundId(uuid)·ts(now)는 없으면 채운다 */
-  sendOutbound(message: OutboundInput): Promise<{ messageId: string }>;
+  sendOutbound(message: OutboundInput): Promise<{ messageId: string; surfaceId?: string }>;
+  /** `outbound.surface` 를 보내고 서버의 답을 그대로 돌려준다 */
+  updateSurface(
+    update: Omit<OutboundSurface, "outboundId" | "ts" | "format"> & { outboundId?: string },
+  ): Promise<Result<OutboundSurfaceResult>>;
   /** `control.call` 을 보내고 ack 를 기다린다 — 확인 카드를 기다리는 동안 늦게 온다. callId 는 없으면 채운다 */
   control(call: Omit<BridgeControlCall, "callId"> & { callId?: string }): Promise<ControlResult>;
   /** 브리지 HTTP 로 첨부를 올린다(실제 플러그인 `uploadMedia` 와 같은 헤더). 2xx 가 아니면 상태·본문을 싣고 던진다 */
@@ -108,6 +114,7 @@ export const FAKE_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
     "outOfScope",
     "messageChanges",
     "boardSelfAdd",
+    "a2ui",
   ],
 });
 
@@ -235,9 +242,18 @@ export async function startFakePlugin(opts: FakePluginOptions): Promise<FakePlug
       };
       const res = (await socket.timeout(ACK_TIMEOUT_MS).emitWithAck("outbound.message", payload)) as Result<{
         messageId: string;
+        surfaceId?: string;
       }>;
       if (!res.ok) throw new Error(`${res.error.code}: ${res.error.message}`);
       return res.data;
+    },
+    async updateSurface(update) {
+      return (await socket.timeout(ACK_TIMEOUT_MS).emitWithAck("outbound.surface", {
+        ...update,
+        format: "express",
+        outboundId: update.outboundId ?? randomUUID(),
+        ts: new Date().toISOString(),
+      })) as Result<OutboundSurfaceResult>;
     },
     async control(call) {
       return (await socket.emitWithAck("control.call", {

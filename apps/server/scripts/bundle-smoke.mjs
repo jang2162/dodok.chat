@@ -11,6 +11,7 @@
 // 단계 1 앞: 0.1.0 의 표본을 `migrate` 로 옮기고(better-sqlite3 가 external 이라 프로드 설치 위에서 실제로 적재되는지는 이것으로만 안다)
 //   `grant-app-login` 한 로그인으로 띄운다. 시험용 PostgreSQL 이 있어야 한다(scripts/test-db.sh)
 // 단계 3: dist/backup.js 는 새 명령을 알리고 exit 1
+// 단계 5: 카드 변환기(@a2ui/agent)가 번들에서 도는지
 // deploy 는 --prefer-offline 이다 — legacy deploy 는 패키지 메타데이터 캐시를 찾는데 install·fetch 는 그 캐시를 채우지 않아,
 // 캐시가 빈 머신(새 CI 러너)에서 --offline 이면 ERR_PNPM_NO_OFFLINE_META 로 실패한다. 판본은 lockfile 을 따른다(Dockerfile 도 같은 까닭으로 --offline 을 뺐다)
 import pg from "pg";
@@ -455,6 +456,25 @@ async function stage4() {
   if (existsSync(untouched)) failures.push("단계 4: 설정 오류인데 데이터 폴더를 만들었다");
 }
 
+// 단계 5: 카드 변환기를 운영 번들과 같은 설정으로 묶어 node_modules 가 없는 자리에서 한 번 부른다 — 부팅은 변환기를 부르지 않는다
+async function stage5() {
+  const built = await runChild(
+    process.execPath,
+    ["scripts/build.mjs", "src/modules/surfaces/express.ts", join(appDir, "dist")],
+    { cwd: serverDir },
+  );
+  if (built.code !== 0) return failures.push(`단계 5: 변환기를 묶지 못했다 — ${built.output.slice(-600)}`);
+  const code = 'root = Column([go])\ngo = Button(Text("a"), action=Event("go"))';
+  const script = `const { compileCreate } = await import("./dist/probe.js");
+    console.log(JSON.stringify(compileCreate(${JSON.stringify(code)}, "srf_smoke")))`;
+  const r = await runChild(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: appDir,
+    env: { PATH: process.env.PATH },
+  });
+  if (r.code !== 0 || !r.output.includes('"action":{"event":{"name":"go"}}'))
+    failures.push(`단계 5: 번들의 카드 변환이 exit ${r.code ?? r.signal} — ${r.output.slice(-600)}`);
+}
+
 async function stage2() {
   const run = startBundle(await freePort(), {});
   const timeout = setTimeout(() => run.child.kill("SIGKILL"), 15_000);
@@ -474,6 +494,7 @@ try {
   await stage2();
   await stage3();
   await stage4();
+  await stage5();
 } catch (e) {
   failures.push(e instanceof Error ? e.message : String(e));
 } finally {
@@ -484,7 +505,7 @@ try {
 if (!interrupted) {
   console.log(
     failures.length === 0
-      ? "bundle smoke: 0) 0.1.0 의 표본을 옮긴다  1) /healthz 200 · /socket.io/socket.io.js 400 · /mcp 401·initialize·tools/call · SIGTERM exit 0·clean 표지  2) DODOK_MIGRATIONS_DIR 없으면 설정 오류로 종료  3) 옛 백업 명령은 exit 1  4) config check · 옛 이름이면 exit 1"
+      ? "bundle smoke: 0) 0.1.0 의 표본을 옮긴다  1) /healthz 200 · /socket.io/socket.io.js 400 · /mcp 401·initialize·tools/call · SIGTERM exit 0·clean 표지  2) DODOK_MIGRATIONS_DIR 없으면 설정 오류로 종료  3) 옛 백업 명령은 exit 1  4) config check · 옛 이름이면 exit 1  5) 카드 변환"
       : `bundle smoke: FAILED — ${failures.join(", ")}`,
   );
   process.exit(failures.length === 0 ? 0 : 1);

@@ -120,6 +120,7 @@ export async function createCodexLab(
     session?: string;
     signal?: AbortSignal;
     http?: AttachmentsHttp;
+    bridge?: Parameters<typeof createFakeBridge>[0];
   }) {
     api.script(p.steps);
     const first = api.requests.length;
@@ -127,7 +128,7 @@ export async function createCodexLab(
     const askedAt: number[] = [];
     const abort = new AbortController();
     p.signal?.addEventListener("abort", () => abort.abort(), { once: true });
-    const bridge = createFakeBridge();
+    const bridge = createFakeBridge(p.bridge);
     const asked: RunnerApprovalRequested[] = [];
     const waitDecision = (id: string, signal: AbortSignal) =>
       new Promise<ApprovalOutcome>((resolve, reject) => {

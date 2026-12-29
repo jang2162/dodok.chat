@@ -1,4 +1,4 @@
-import type { DmReadOnlyReason, Message } from "@dodok/shared";
+import { type DmReadOnlyReason, type Message, SURFACE_POLICY_KEY } from "@dodok/shared";
 import { CHANNEL_ARCHIVED_TEXT, CONVERSATION_CLOSED_TEXT } from "@/api/formErrors";
 import { DM_READ_ONLY_TEXT } from "@/features/dms/queries";
 
@@ -66,6 +66,23 @@ export function reasonText(state: ItemState): string | undefined {
   return DISABLED_REASON_TEXT[state.reason];
 }
 
+/** 메시지에 붙은 카드의 잠금에 드는 값 — components v1 이나 A2UI 카드. 없거나 id 가 없으면 undefined */
+export function cardOf(
+  m: Message,
+): { id: string; reusable: boolean; consumed: readonly string[] } | undefined {
+  if (m.surface) {
+    const { surfaceId, metadata } = m.surface.message.createSurface;
+    const { reusable } = metadata.extensions[SURFACE_POLICY_KEY];
+    return { id: surfaceId, reusable, consumed: m.surface.consumed };
+  }
+  if (!m.components?.id) return undefined;
+  return {
+    id: m.components.id,
+    reusable: m.components.reusable,
+    consumed: m.componentState?.consumed ?? [],
+  };
+}
+
 /**
  * 버튼·셀렉트·모달이 함께 쓰는 비활성 규칙 한 곳(스펙 5.5, 순수).
  * 사유가 겹치면 먼저 나온 것을 돌려준다: 보관 → 닫힘 → 읽기 전용 DM → 연결 → 만료 → 소비 → 권한 → 전송 중. 보관·닫힘·읽기 전용 DM 이
@@ -74,13 +91,13 @@ export function reasonText(state: ItemState): string | undefined {
  */
 export function itemState(input: StateInput): ItemState {
   const { message, itemId } = input;
-  const c = message.components;
+  const card = cardOf(message);
   if (input.archived) return { disabled: true, reason: "archived" };
   if (input.closed) return { disabled: true, reason: "closed" };
   if (input.dmReadOnly) return { disabled: true, reason: "dm_read_only", dmReason: input.dmReadOnly };
-  if (!input.hasSocket || !input.connected || !c?.id) return { disabled: true, reason: "disconnected" };
+  if (!input.hasSocket || !input.connected || !card) return { disabled: true, reason: "disconnected" };
   if (input.expired) return { disabled: true, reason: "expired" };
-  if (!c.reusable && message.componentState?.consumed.includes(itemId)) {
+  if (!card.reusable && card.consumed.includes(itemId)) {
     return { disabled: true, reason: "consumed" };
   }
   // 서버 interact 와 같다 — 빈 배열은 제한 없음

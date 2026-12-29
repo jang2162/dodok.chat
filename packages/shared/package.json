@@ -11,7 +11,8 @@
     "./components": "./src/components/index.ts",
     "./events": "./src/events/index.ts",
     "./wire": "./src/wire/index.ts",
-    "./bridge": "./src/bridge/index.ts"
+    "./bridge": "./src/bridge/index.ts",
+    "./surfaces": "./src/surfaces/index.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -21,6 +22,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "ajv": "8.20.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }

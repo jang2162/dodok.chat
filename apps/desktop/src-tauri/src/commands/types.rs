@@ -36,6 +36,15 @@ pub struct MachineInfo {
     pub open_document: bool,
 }
 
+/// A newer version of the app. `ready`: downloaded and its signature checked, so `update_ask`
+/// has something to ask about; otherwise the person installs it from the tray.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateState {
+    pub version: String,
+    pub ready: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceState {

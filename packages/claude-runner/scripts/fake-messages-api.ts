@@ -20,6 +20,7 @@
  * | HX-OUT-BASH | 작업 디렉터리 밖을 읽는 Bash(`ls $HX_OUTSIDE_DIR`) → `HX-OUT-BASH-DONE` |
  * | HX-POST-IN | `mcp__dodok__post` 로 작업 디렉터리 안 파일 `hx-out.txt` → `HX-POST-DONE` |
  * | HX-POST-OUT | `mcp__dodok__post` 로 작업 디렉터리 밖 `../hx-outside.txt` → `HX-POST-DONE` |
+ * | HX-CARD | `mcp__dodok__show_ui` 로 카드를 보내고, 받은 카드 id 로 `mcp__dodok__update_ui` → `HX-CARD-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-DOC | `mcp__dodok__publish_document` 로 작업 디렉터리의 `hx-doc.md` → `HX-DOC-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-BG-BASH | 백그라운드 Bash(`sleep 3; echo hx-bg-done`, `run_in_background`) → 결과를 받으면 `HX-BG-BASH-DONE` |
  * | HX-BG-FOREVER | 끝나지 않는 백그라운드 Bash(`sleep 100000 # hx-bg-forever`) → `HX-BG-FOREVER-DONE` — 끄기·interrupt 재기용 |
@@ -136,6 +137,17 @@ const SCRIPTS: Script[] = [
     intervalMs: 20,
   },
   {
+    key: "HX-CARD",
+    tool: {
+      name: "mcp__dodok__show_ui",
+      input: {
+        text: "하네스가 카드를 보냅니다.",
+        ui: '$/done = 3\nroot = Column([bar, stop])\nbar = Progress(label="하네스", value=$/done, max=8)\nstop = Button(Text("중지"), action=Event("stop", {done: $/done}))',
+      },
+    },
+    intervalMs: 20,
+  },
+  {
     key: "HX-DOC",
     tool: { name: "mcp__dodok__publish_document", input: { title: "하네스 문서", path: "hx-doc.md" } },
     intervalMs: 20,
@@ -233,6 +245,13 @@ function plan(body: Json): Plan {
     const first = results[0] as Block;
     const key = toolScripts.get(first.tool_use_id ?? "") ?? "unknown-tool";
     const summary = resultText(first.content).replace(/\s+/g, " ").slice(0, 300);
+    const surfaceId = key === "HX-CARD" ? /"surfaceId":"(srf_[^"]+)"/.exec(summary)?.[1] : undefined;
+    if (surfaceId !== undefined && !summary.includes('"revision"'))
+      return {
+        scenario: key,
+        tool: { name: "mcp__dodok__update_ui", input: { surfaceId, ui: "$/done = 8" } },
+        intervalMs: 20,
+      };
     return {
       scenario: `${key}:result`,
       text: [`${key}-DONE `, `is_error=${first.is_error === true} `, `결과: ${summary}`],

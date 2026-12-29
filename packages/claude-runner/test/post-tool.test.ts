@@ -299,7 +299,7 @@ describe("createPoster — 파일 검사 → 올리기 → outbound.post", () =>
 
   it("가린 표지 때문에 components 가 길이 제한을 넘으면 보내지 않고 도구 결과로 알린다", async () => {
     const h = harness();
-    const label = `${"a".repeat(76)} /x`;
+    const label = `${"a".repeat(75)} /etc`;
     const components = ComponentsV1.parse({
       blocks: [{ type: "actions", items: [{ type: "button", id: "b", label }] }],
     });

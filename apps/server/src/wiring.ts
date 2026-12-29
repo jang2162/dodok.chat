@@ -9,6 +9,7 @@ import { apiError } from "./http/errors";
 import type { Logger } from "./logger";
 import { type ApprovalsService, createApprovalsService } from "./modules/approvals/service";
 import { interact } from "./modules/components/service";
+import { pressSurface } from "./modules/surfaces/action";
 import { createDelegationService, type DelegationService } from "./modules/delegations/service";
 import { createRunGate } from "./modules/ops/budget";
 import type { ControlService } from "./modules/control/service";
@@ -30,6 +31,10 @@ import type { ServerBus } from "./realtime/bus";
 import type { RunsFacade } from "./realtime/types";
 
 export type ServicesDeps = {
+  /** 지금 새 런을 보내지 않는 연결(OrchestratorDeps.held) */
+  held?: (connectionId: string) => boolean;
+  /** 업데이트하는 중인 러너(BackgroundService) */
+  updating?: (connectionId: string) => boolean;
   db: Db;
   bus: ServerBus;
   logger: Logger;
@@ -185,6 +190,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
     onAgentMessage: (message) => router.routeMessage(message),
     onRunEnded: async (runId) => control?.onRunEnded(runId),
+    ...(deps.held === undefined ? {} : { held: deps.held }),
   });
 
   const visibleRun = async (runId: string, userId: string) => {
@@ -198,6 +204,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     bus,
     orchestrator,
     gate,
+    ...(deps.updating === undefined ? {} : { updating: deps.updating }),
     registry,
     logger,
     ...(deps.backgroundResyncMs === undefined ? {} : { resyncMs: deps.backgroundResyncMs }),
@@ -272,6 +279,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
       };
     },
     interact: (input) => interact({ db, bus, workspaceId, gate }, input),
+    pressSurface: (input) => pressSurface({ db, bus, workspaceId, gate }, input),
   };
 
   return {

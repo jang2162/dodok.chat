@@ -1,9 +1,11 @@
 import type {
   Attachment,
+  OutboundSurface,
   RunnerApprovalRequested,
   RunnerControlCall,
   RunnerOutboundAck,
   RunnerOutboundPost,
+  RunnerSurfaceAck,
 } from "@dodok/shared";
 import type { ControlCallOutcome } from "../../src/control-tools";
 import type { ApprovalOutcome, RunBridge } from "../../src/sink";
@@ -11,6 +13,7 @@ import type { ApprovalOutcome, RunBridge } from "../../src/sink";
 /** 러너 연결 대신 런이 서버와 주고받는 것을 적어 두는 가짜 — 결정은 decide 로 돌려준다 */
 export type FakeBridge = RunBridge & {
   posts: RunnerOutboundPost[];
+  updates: OutboundSurface[];
   controls: RunnerControlCall[];
   requested: RunnerApprovalRequested[];
   withdrawn: string[];
@@ -26,11 +29,14 @@ export function createFakeBridge(
     documents?: boolean;
     board?: boolean;
     boardSelfAdd?: boolean;
+    a2ui?: boolean;
+    surfaceAck?: RunnerSurfaceAck;
     upload?: (name: string) => Attachment;
     control?: (call: RunnerControlCall) => ControlCallOutcome;
   } = {},
 ): FakeBridge {
   const posts: RunnerOutboundPost[] = [];
+  const updates: OutboundSurface[] = [];
   const controls: RunnerControlCall[] = [];
   const requested: RunnerApprovalRequested[] = [];
   const withdrawn: string[] = [];
@@ -38,6 +44,7 @@ export function createFakeBridge(
   const waiting = new Map<string, (o: ApprovalOutcome) => void>();
   return {
     posts,
+    updates,
     controls,
     requested,
     withdrawn,
@@ -45,6 +52,7 @@ export function createFakeBridge(
     documents: opts.documents ?? false,
     board: opts.board ?? false,
     boardSelfAdd: opts.boardSelfAdd ?? false,
+    a2ui: opts.a2ui ?? false,
     http: {
       upload: async ({ name }) => {
         if (!opts.upload) throw new Error("fake: upload not scripted");
@@ -60,6 +68,10 @@ export function createFakeBridge(
     post: async (m) => {
       posts.push(m);
       return opts.ack ?? { ok: true, messageId: "0192f000-0000-7000-8000-0000000000aa" };
+    },
+    updateSurface: async (u) => {
+      updates.push(u);
+      return opts.surfaceAck ?? { ok: true, surfaceId: u.surfaceId, revision: 2 };
     },
     control: async (c) => {
       controls.push(c);

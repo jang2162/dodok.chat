@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
+  apiErrorOfProblem,
   type Agent,
   type Channel,
   type ControlResult,
@@ -1152,6 +1153,42 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 503,
       request: async () => ({ method: "POST", url: `/api/v1/gateways/${await newGateway()}/update` }),
     },
+    // 업데이트 한꺼번에 — 관리하는 연결만. 목록은 멤버면 누구나 부르고 자기 것만 받는다(updates.routes.test)
+    {
+      name: "GET /updates",
+      min: "member",
+      ok: 200,
+      request: async () => ({ method: "GET", url: "/api/v1/orgs/default/updates" }),
+    },
+    {
+      name: "POST /updates",
+      min: "admin",
+      ok: 202,
+      request: async () => ({
+        method: "POST",
+        url: "/api/v1/orgs/default/updates",
+        payload: { items: [{ kind: "runner", id: runnerA() }] },
+      }),
+    },
+    {
+      name: "POST /updates/resume",
+      min: "admin",
+      ok: 204,
+      request: async () => ({
+        method: "POST",
+        url: "/api/v1/orgs/default/updates/resume",
+        payload: { items: [{ kind: "gateway", id: await newGateway() }] },
+      }),
+    },
+    {
+      name: "DELETE /updates/:kind/:id",
+      min: "admin",
+      ok: 404,
+      request: async () => ({
+        method: "DELETE",
+        url: `/api/v1/orgs/default/updates/gateway/${await newGateway()}`,
+      }),
+    },
     {
       name: "GET /gateways/:id/bridge-tokens",
       min: "admin",
@@ -1502,6 +1539,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
     },
   ];
 
+  /** 조직 주소에만 있는 라우트의 오류는 problem+json 이다 — 웹과 같은 함수로 옛 이름을 푼다 */
+  const errorOf = (res: { json(): unknown }) => apiErrorOfProblem(res.json()) ?? res.json();
+
   it.each(CASES.flatMap((c) => ROLES.map((role) => [c.name, role, c] as const)))(
     "%s — %s",
     async (_name, role, c) => {
@@ -1510,8 +1550,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(res.statusCode, res.body).toBe(c.ok);
       } else {
         expect(res.statusCode, res.body).toBe(403);
-        // 조직 주소에만 있는 라우트는 새 오류 모양이다
-        expect(["FORBIDDEN", "permission_denied"]).toContain(res.json().code);
+        expect(errorOf(res)).toMatchObject({ code: "FORBIDDEN" });
       }
     },
   );
@@ -1750,7 +1789,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
       const res = await call(gone.token, await c.request());
       expect(res.statusCode).toBe(401);
-      expect(["UNAUTHORIZED", "unauthenticated"]).toContain(res.json().code);
+      expect(errorOf(res)).toMatchObject({ code: "UNAUTHORIZED" });
     });
 
     it("wire 핸드셰이크 거절(UNAUTHORIZED)", async () => {
@@ -1880,7 +1919,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
       const res = await call(inactive.token, await c.request());
       expect(res.statusCode).toBe(401);
-      expect(["UNAUTHORIZED", "unauthenticated"]).toContain(res.json().code);
+      expect(errorOf(res)).toMatchObject({ code: "UNAUTHORIZED" });
     });
 
     it("/auth/me 401·wire 핸드셰이크 거절(UNAUTHORIZED)", async () => {

@@ -52,6 +52,8 @@ Select **파일 첨부** (Attach file), paste, or drop files on the message box.
 
 Agents can ask with buttons, lists, and forms. Select a button, or fill in the form and select **제출** (Submit). Your answer goes to the agent, and the agent continues.
 
+A card usually takes one answer. When someone selects a button or submits a form, the other buttons, lists, and forms on that card lock too, and the card shows **이미 처리되었습니다** (Already handled). Link buttons still open. If the agent adds a new button to the card, you can select it.
+
 ## Approve a tool
 
 When an agent needs approval for a tool, the run waits and an approval card appears inside that agent's answer. If the card is off the screen, a bar above the message box shows who is waiting. Select **보기** (View) to go to the card.

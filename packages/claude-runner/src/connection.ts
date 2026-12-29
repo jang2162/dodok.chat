@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import {
   CONTROL_CALL_TIMEOUT_MS,
@@ -13,6 +14,9 @@ import {
   ceilingMessage,
   RunnerHelloResult,
   RunnerOutboundAck,
+  type RunnerOutboundPost,
+  RunnerSurfaceAck,
+  type OutboundSurface,
   RunnerPathCheck,
   RunnerSettingsApply,
   type RunnerSettingsReport,
@@ -92,6 +96,7 @@ const CAPABILITIES: RunnerCapability[] = [
   "appSettings",
   "documents",
   "boardSelfAdd",
+  "a2ui",
   "projectStatus",
   "modelsRefresh",
 ];
@@ -243,29 +248,38 @@ export function createRunBridge(o: {
   documents?: boolean;
   board?: boolean;
   boardSelfAdd?: boolean;
+  a2ui?: boolean;
   /** 결정을 기다리는 승인(id 는 toolUseID) — 연결이 approval.resolve 를 여기로 넘긴다 */
   decisions: Map<string, (outcome: ApprovalOutcome) => void>;
   postAckTimeoutMs?: number;
 }): RunBridge {
+  /** 보내고 ack 를 기다린다. 던지지 않는다 */
+  async function send<T>(
+    event: "outbound.post" | "outbound.surface",
+    payload: RunnerOutboundPost | OutboundSurface,
+    ack: z.ZodType<T>,
+  ): Promise<T | Extract<RunnerOutboundAck, { ok: false }>> {
+    if (!o.live()) return { ok: false, code: "ADAPTER_UNAVAILABLE", message: "서버와 연결이 끊겼습니다" };
+    try {
+      const raw: unknown = await o.socket
+        .timeout(o.postAckTimeoutMs ?? POST_ACK_TIMEOUT_MS)
+        .emitWithAck(event, payload as never);
+      const parsed = ack.safeParse(raw);
+      return parsed.success
+        ? parsed.data
+        : { ok: false, code: "INTERNAL", message: "서버 응답이 계약과 다릅니다" };
+    } catch {
+      return { ok: false, code: "ADAPTER_UNAVAILABLE", message: "서버가 제때 답하지 않았습니다" };
+    }
+  }
   return {
     http: o.http,
     documents: o.documents ?? false,
     board: o.board ?? false,
     boardSelfAdd: o.boardSelfAdd ?? false,
-    async post(message) {
-      if (!o.live()) return { ok: false, code: "ADAPTER_UNAVAILABLE", message: "서버와 연결이 끊겼습니다" };
-      try {
-        const raw: unknown = await o.socket
-          .timeout(o.postAckTimeoutMs ?? POST_ACK_TIMEOUT_MS)
-          .emitWithAck("outbound.post", message);
-        const parsed = RunnerOutboundAck.safeParse(raw);
-        return parsed.success
-          ? parsed.data
-          : { ok: false, code: "INTERNAL", message: "서버 응답이 계약과 다릅니다" };
-      } catch {
-        return { ok: false, code: "ADAPTER_UNAVAILABLE", message: "서버가 제때 답하지 않았습니다" };
-      }
-    },
+    a2ui: o.a2ui ?? false,
+    post: (message) => send("outbound.post", message, RunnerOutboundAck),
+    updateSurface: (update) => send("outbound.surface", update, RunnerSurfaceAck),
     async control(call) {
       // 보내기 전에 끊겨 있었으면 서버에 닿지 않았다 — 실패로 알려도 된다
       if (!o.live()) {
@@ -402,6 +416,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverDocuments = false;
   let serverBoard = false;
   let serverBoardSelfAdd = false;
+  let serverA2ui = false;
   let serverPrograms = false;
   const projectReads = new Map<string, Promise<RunnerProjectStatusResult>>();
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
@@ -720,6 +735,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       documents: serverDocuments,
       board: serverBoard,
       boardSelfAdd: serverBoardSelfAdd,
+      a2ui: serverA2ui,
       decisions,
       ...(opts.postAckTimeoutMs === undefined ? {} : { postAckTimeoutMs: opts.postAckTimeoutMs }),
     });
@@ -752,6 +768,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         serverBoard = result.features?.includes("board") ?? false;
         serverPrograms = result.features?.includes("programsUpdate") ?? false;
         serverBoardSelfAdd = result.features?.includes("boardSelfAdd") ?? false;
+        serverA2ui = result.features?.includes("a2ui") ?? false;
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(
