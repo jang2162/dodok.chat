@@ -419,7 +419,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     expect(runner.runStarts).toEqual([]);
   });
 
-  it.each(["path", "program", "permissionMode", "allowedTools"])(
+  it.each(["program", "permissionMode", "allowedTools"])(
     "RUNNER_CEILING(%s) 도 같은 꼴의 카드",
     async (item) => {
       const { coder, log, channel } = await start({ script: (run) => run.error("RUNNER_CEILING", item) });
@@ -434,6 +434,42 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       expect(card.bodyMd).toBe(CEILING_CARD(item));
     },
   );
+
+  it.each([
+    [
+      "path:not_found",
+      "프로젝트 `dodok`의 폴더가 러너에 없습니다. 같은 위치에 폴더를 다시 만들거나, 다른 프로젝트에서 에이전트를 새로 만드세요",
+    ],
+    [
+      "path:not_directory",
+      "프로젝트 `dodok`의 위치에 폴더가 아니라 파일이 있습니다. 같은 위치에 폴더를 다시 만들거나, 다른 프로젝트에서 에이전트를 새로 만드세요",
+    ],
+    [
+      "path:outside_root",
+      "프로젝트 `dodok`의 폴더가 러너에서 허용한 루트 밖에 있습니다. 폴더를 루트 안으로 옮기거나, 러너 상세에서 루트를 추가한 뒤 그 루트에 프로젝트를 새로 만드세요",
+    ],
+    // 옛 러너는 항목만 보낸다
+    [
+      "path",
+      "프로젝트 `dodok`의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 까닭을 보세요",
+    ],
+    [
+      "path:/Users/someone/secret",
+      "프로젝트 `dodok`의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 까닭을 보세요",
+    ],
+  ])("프로젝트 폴더를 못 쓰면 까닭과 할 일을 말한다 — %s", async (message, text) => {
+    const { coder, log, channel } = await start({ script: (run) => run.error("RUNNER_CEILING", message) });
+    await sendMessage(log.socket, channel.id, "@coder 해 줘");
+    const run = await runOf(log, coder.id);
+    await log.terminal(run.id);
+    const card = await log.until(
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
+      "카드",
+    );
+    expect(card.bodyMd).toBe(`@coder 실행이 실패했습니다: ${text}`);
+    expect(card.components?.blocks).toHaveLength(1);
+  });
 
   it("러너가 보낸 추론 이벤트는 저장되고 REST 런 이벤트로 돌아온다 — 추론 조각은 합쳐지고 답 글은 그대로 [응답 안의 활동 E3]", async () => {
     const { coder, log, channel } = await start({
