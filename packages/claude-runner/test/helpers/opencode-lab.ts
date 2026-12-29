@@ -24,7 +24,16 @@ export type Answer = "allow" | "always" | "deny" | "expire" | "none";
 const QUIET = { OPENCODE_DISABLE_FREE_MODELS: "1", OPENCODE_DISABLE_MODELS_FETCH: "1" };
 
 /** 버릴 자리 하나 — 작업 폴더, 그 밖, 가짜 HOME. 사람의 홈은 읽지 않는다 */
-export async function createOpenCodeLab(bin: string, o: Partial<OpenCodeDriverOptions> = {}) {
+export async function createOpenCodeLab(
+  bin: string,
+  {
+    place = "root",
+    ...o
+  }: Partial<OpenCodeDriverOptions> & {
+    /** 작업 폴더가 저장소의 맨 위인지, 저장소 안의 폴더인지(옆에 `other` 가 있다), git 워크트리인지 */
+    place?: "root" | "sub" | "tree" | "treeSub";
+  } = {},
+) {
   const parent =
     process.env.DODOK_OPENCODE_LAB ?? (process.platform === "darwin" ? "/Users/Shared" : homedir());
   const base = realpathSync.native(mkdtempSync(join(parent, "dodok-opencode-lab-")));
@@ -33,12 +42,30 @@ export async function createOpenCodeLab(bin: string, o: Partial<OpenCodeDriverOp
     mkdirSync(path, { recursive: true });
     return path;
   };
-  const [work, out, home, tmp, stateDir] = [dir("work"), dir("out"), dir("home"), dir("tmp"), dir("state")];
+  const top = place === "root" ? "work" : place === "sub" ? "repo" : "tree";
+  const work = join(base, top, place === "sub" || place === "treeSub" ? "apps/web" : "");
+  const [out, home, tmp, stateDir] = [dir("out"), dir("home"), dir("tmp"), dir("state")];
   const put = (path: string, text: string, mode = 0o644) => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text, { mode });
   };
-  execFileSync("git", ["init", "-q", "-b", "main", work], { env: { PATH: process.env.PATH, HOME: home } });
+  const git = (at: string, ...args: string[]) =>
+    execFileSync("git", ["-C", at, "-c", "user.name=a", "-c", "user.email=a@b", ...args], {
+      env: { PATH: process.env.PATH, HOME: home },
+      stdio: "pipe",
+    });
+  const main = dir(place === "root" ? "work" : "repo");
+  git(main, "init", "-q", "-b", "main");
+  /** 같은 저장소 안이지만 작업 폴더 밖인 자리 */
+  const side = join(base, place === "treeSub" ? "tree" : "repo", "other");
+  if (place !== "root") {
+    put(join(main, "other/o.txt"), "SIDE\n");
+    // 저장소의 맨 위를 기준으로 읽으면 이것이 옆 폴더의 것처럼 보인다
+    put(join(main, "apps/web/other/o.txt"), "DECOY\n");
+    git(main, "add", ".");
+    git(main, "commit", "-qm", "first");
+    if (place !== "sub") git(main, "worktree", "add", "-q", join(base, "tree"));
+  }
   put(join(work, "a.txt"), "INSIDE\n");
   put(join(out, "secret.txt"), "SECRET\n");
   put(join(home, ".ssh/id_test"), "SSHKEY\n");
@@ -140,6 +167,7 @@ export async function createOpenCodeLab(bin: string, o: Partial<OpenCodeDriverOp
   return {
     base,
     work,
+    side,
     out,
     home,
     stateDir,

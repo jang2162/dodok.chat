@@ -189,6 +189,30 @@ describe("승인 판정", () => {
     expect(await ask("grep", ["x"], { metadata: { path: 3 } })).toBe("reject");
   });
 
+  it("물음의 상대 경로가 도구에 준 경로와 다른 자리면 거절한다 — 기준이 바뀐 버전", async () => {
+    const { ask, cards } = approvals({ autoEdit: true, allowOutside: true }, "allow-once");
+    mkdirSync(join(work, "sub"));
+    // 저장소의 맨 위가 기준이면 `../a.txt` 가 `a.txt` 로 온다
+    for (const [tool, action] of [
+      ["read", "read"],
+      ["write", "edit"],
+      ["edit", "edit"],
+    ] as const) {
+      expect(await ask(action, ["a.txt"], { tool, input: { path: "../a.txt" } }), tool).toBe("reject");
+      expect(await ask(action, ["sub/x"], { tool, input: { path: join(work, "sub/x") } }), tool).toBe("once");
+      expect(await ask(action, ["sub/x"], { tool, input: { path: "./sub/../sub/x" } }), tool).toBe("once");
+    }
+    for (const tool of ["glob", "grep"]) {
+      const metadata = { root: ".", path: "sub" };
+      expect(await ask(tool, ["x"], { tool, input: { path: "../sub" }, metadata })).toBe("reject");
+      expect(await ask(tool, ["x"], { tool, input: { path: "../sub" }, metadata: { root: "." } })).toBe(
+        "reject",
+      );
+      expect(await ask(tool, ["x"], { tool, input: { path: "sub" }, metadata })).toBe("once");
+    }
+    expect(cards).toEqual([]);
+  });
+
   it("모르는 물음은 카드 없이 거절한다 — 도구 호출이 아닌 것, 짝이 없는 셸, 새 동작", async () => {
     const { ask, cards } = approvals({}, "allow-once");
     expect(await ask("shell", ["ls"], { source: null })).toBe("reject");

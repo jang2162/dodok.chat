@@ -140,6 +140,8 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
           }),
         ).data,
       );
+      // 상대 경로의 기준이다
+      if (record(made.location).directory !== workdir) throw new Refused("settings");
       if (typeof made.id !== "string") throw new Error("OpenCode가 세션 번호를 주지 않았습니다");
       sessionId = made.id;
       sink.session(sessionId, start.providerSessionId);

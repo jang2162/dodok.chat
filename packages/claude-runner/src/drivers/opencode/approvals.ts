@@ -150,6 +150,17 @@ export function createOpenCodeApprovals(deps: OpenCodeApprovalsDeps): {
     if (callId === undefined || resources === undefined) return blocked("unknown request");
     const metadata = record(data.metadata);
     const call = calls.get(keyOf(data.sessionID, callId));
+    // 물음의 상대 경로는 작업 디렉터리가 기준이다(잰 것). 도구에 준 경로와 다른 자리를 가리키면 기준이 바뀐 것이라 믿지 않는다
+    const given = text(call?.input?.path);
+    const place = (path: string) => finalPath(resolve(deps.workdir, path)) ?? resolve(deps.workdir, path);
+    const told = data.action === "glob" || data.action === "grep" ? text(metadata.path) : resources[0];
+    if (
+      ["read", "glob", "grep", "edit"].includes(String(data.action)) &&
+      given !== undefined &&
+      !given.startsWith("~") &&
+      (told === undefined || place(told) !== place(given))
+    )
+      return blocked("unreadable path");
     const inside = (ok: boolean): Reply => {
       if (ok || deps.allowOutside) return ONCE;
       deps.onRefused?.(callId, "작업 디렉터리 밖을 읽으려고 해 거절했습니다");
