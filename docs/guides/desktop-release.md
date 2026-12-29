@@ -160,6 +160,10 @@ git push origin desktop-v<판>
   산출물은 `apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/dodok_<판>_universal.dmg` 다. 에이전트 샌드박스처럼 Finder 자동화가 막힌 셸에서는 DMG 창 꾸미기(AppleScript)가 실패한다 — `CI=true` 로 돌리면 건너뛴다.
 - 디버그 빌드는 업데이트를 확인하지 않는다(`DODOK_DESKTOP_UPDATE_CHECK=1` 일 때만).
 
+### GitHub 의 macOS 에서 업데이트를 끝까지 보기
+
+`apps/desktop` 의 업데이트 코드를 고쳤으면 Actions → **desktop-update-check** → **Run workflow** 로 돌린다(약 14분). `apps/desktop` 이 바뀐 PR 에서는 저절로 돈다. 일회용 키로 두 판을 빌드해, 조용히 받기, 확인 창과 「나중에」, 설치하고 다시 시작, 한 바이트를 바꾼 묶음과 판을 속인 묶음의 거절을 진짜 앱으로 본다. 비밀을 쓰지 않아 Developer ID 서명, 공증, 권한이 이어지는지는 보지 못한다 — 시험 버전으로 본다. 스크립트는 `scripts/desktop-update-check/` 이고 `/Applications` 를 고치므로 GitHub 밖에서는 돌지 않는다.
+
 ### 로컬에서 업데이트 돌려 보기
 
 쓰는 앱의 자료와 섞이지 않게 **다른 식별자, 임시 HOME, 일회용 키**로 한다(`docs/guideline/github-release/macos/tauri/02-app-update.md` 「첫 공개 전에 로컬 서버로 업데이트를 끝까지 돌린다」). 「시험」 채널이 보는 릴리스 목록은 빌드할 때 `DODOK_DESKTOP_RELEASES_API=http://127.0.0.1:<포트>/releases` 로 바꾼다. 실행 중에는 바꿀 수 없다.
@@ -192,8 +196,8 @@ git push origin desktop-v<판>
 | updater / Point the updater at this release | 판 릴리스는 공개됐는데 `latest.json` 을 못 갈았다. 그 실행의 「Re-run failed jobs」 — 이 잡만 다시 돈다(판 릴리스에서 `latest.json` 을 받아 올린다) |
 | updater / `desktop-latest 가 이미 더 높은 판 … 을 가리킨다` | 오류가 아니다(알림). 낮은 판 태그가 높은 판보다 늦게 끝났다 — `desktop-latest` 는 높은 판에 그대로 둔다 |
 | updater 가 「Canceled」 | 두 태그가 겹쳐 기다리던 이 잡이 더 늦은 실행에 밀렸다(같은 그룹 `desktop-release-updater` 는 하나씩 돌고, 기다리는 것은 하나만 남는다). 판 릴리스는 공개됐다 — `desktop-latest` 의 `latest.json` 의 `version` 이 가장 높은 판이 아니면 그 판 실행의 updater 를 「Re-run」 |
-| 앱 / `업데이트를 설치하지 못했습니다 — … Read-only file system` | 앱을 DMG 안이나 「다운로드」 폴더에서(격리된 채) 실행했다. 앱을 「응용 프로그램」 폴더로 옮겨 실행한다 |
-| 앱 / `업데이트를 확인하지 못했습니다 — …` | `desktop-latest` 릴리스나 그 `latest.json` 이 없다(첫 릴리스 전이거나 지웠다). 「바꾸면 안 되는 것」 |
+| 앱 / `업데이트를 설치하지 못했습니다. … Read-only file system` | 앱을 DMG 안이나 「다운로드」 폴더에서(격리된 채) 실행했다. 앱을 「응용 프로그램」 폴더로 옮겨 실행한다 |
+| 앱 / `업데이트를 확인하지 못했습니다. …` | `desktop-latest` 릴리스나 그 `latest.json` 이 없다(첫 릴리스 전이거나 지웠다). 「바꾸면 안 되는 것」 |
 
 공개되기 전에 실패한 실행은 사용자에게 아무 영향이 없다 — 「정식」 채널의 앱은 `desktop-latest` 의 `latest.json` 만 보고 그것은 판 릴리스가 공개된 뒤에만 바뀌며, 「시험」 채널의 앱은 드래프트를 건너뛴다.
 

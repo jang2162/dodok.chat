@@ -37,7 +37,8 @@ dodok.chat/
 │  ├─ superpowers/            # 스펙·구현계획·리포트 (specs/, plans/, reports/ — 실연 결과·단계 이력) — 발행 시점 기록
 │  └─ adr/                    # 결정 기록 (스파이크 결과마다 한 장; 0001 = Gateway 클라이언트 스파이크)
 ├─ .github/workflows/         # ci.yml(main 푸시·PR — 검사·시험·데스크톱 Rust), runner-publish.yml·plugin-publish.yml(npm 배포 태그),
-│                            # desktop-release.yml(desktop-v* 태그 — 데스크톱 앱 서명·공증·릴리스, docs/guides/desktop-release.md)
+│                            # desktop-release.yml(desktop-v* 태그 — 데스크톱 앱 서명·공증·릴리스, docs/guides/desktop-release.md),
+│                            # desktop-update-check.yml(손으로 또는 데스크톱이 바뀐 PR — 앱의 업데이트를 끝까지)
 ├─ scripts/
 │  ├─ orca-worker.sh          # Orca 워커 수명주기 (spawn/attach/wait/status/reap/stop/keep/sync-config)
 │  ├─ preflight.sh            # 배포 전 검사 — 옛 서버를 켜 둔 채 백업·빌드·설정·옛 자료·디스크를 본다. Komodo 의 Pre Deploy 가 부른다(시험 `scripts/test/preflight.test.sh`)
