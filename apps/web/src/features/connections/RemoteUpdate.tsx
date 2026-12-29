@@ -179,6 +179,16 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
   );
 }
 
+/** 실패했거나 응답이 없는 뒤의 안내 */
+function ManualUpdate({ version }: { version: string }) {
+  return (
+    <>
+      <p className="text-ui-muted">계속 안 되면 Gateway 호스트의 터미널에서 직접 설치하세요:</p>
+      <CopyBlock text={pluginUpdateCommand(version)} label="업데이트 명령 복사" />
+    </>
+  );
+}
+
 /**
  * Gateway 플러그인 — 서버가 품은 빌드와 다르면 업데이트(U4·U5). 확인 대화상자는 그 Gateway 의 끝나지 않은 런 수를 먼저 받아 「진행 중인
  * 런 N개가 끊깁니다」(U6)
@@ -205,7 +215,17 @@ export function PluginUpdate({
     onSuccess: () => setOpen(false),
   });
   const plugin = gateway.bridge.plugin;
-  if (!plugin || plugin.remoteUpdate === undefined) return null;
+  if (!plugin) {
+    // Gateway 를 내렸다 올리는 동안과, 올라오지 않은 채 상한이 지난 뒤 — 플러그인이 없다고 진행 줄까지 지우지 않는다
+    if (view?.state !== "updating" && view?.state !== "timeout") return null;
+    return (
+      <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
+        <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
+        {view.state === "timeout" && npmRelease !== null && <ManualUpdate version={npmRelease} />}
+      </div>
+    );
+  }
+  if (plugin.remoteUpdate === undefined) return null;
   // npm 갈래(D3) — 「플러그인 X · 최신 Y」, 최신이 더 높을 때만 단추. 깔 수 없으면 단추를 잠그고 까닭(Gateway 판·맞는 판 없음)
   const npm = plugin.npmUpdate === true;
   const npmBehind = npm && npmRelease !== null && compareVersions(npmRelease, plugin.version) > 0;
@@ -214,7 +234,7 @@ export function PluginUpdate({
   // 같은 빌드면 할 것이 없다. 진행·실패가 남아 있으면 그 줄은 보인다
   const behind = npm ? npmBehind : pluginFileAvailable && gateway.pluginMatches !== true;
   const updating = view?.state === "updating";
-  const command = npmBehind && !npmLocked && npmRelease !== null ? pluginUpdateCommand(npmRelease) : null;
+  const manualVersion = npmBehind && !npmLocked ? npmRelease : null;
   const openDialog = () => {
     start.reset();
     setActiveRuns(null);
@@ -263,12 +283,12 @@ export function PluginUpdate({
       )}
       {behind &&
         plugin.remoteUpdate === "unsupported" &&
-        (command ? (
+        (manualVersion ? (
           <>
             <p className="text-ui-muted">
               이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. Gateway 호스트의 터미널에서 실행하세요:
             </p>
-            <CopyBlock text={command} label="업데이트 명령 복사" />
+            <CopyBlock text={pluginUpdateCommand(manualVersion)} label="업데이트 명령 복사" />
           </>
         ) : (
           <p className="text-ui-muted">
@@ -277,12 +297,9 @@ export function PluginUpdate({
           </p>
         ))}
       <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
-      {command && plugin.remoteUpdate === "on" && (view?.state === "failed" || view?.state === "timeout") && (
-        <>
-          <p className="text-ui-muted">다시 해도 안 되면 Gateway 호스트의 터미널에서 직접 설치하세요:</p>
-          <CopyBlock text={command} label="업데이트 명령 복사" />
-        </>
-      )}
+      {manualVersion &&
+        plugin.remoteUpdate === "on" &&
+        (view?.state === "failed" || view?.state === "timeout") && <ManualUpdate version={manualVersion} />}
       {start.isError && !open && (
         <p role="alert" className="font-medium text-ui-danger-text">
           {updateError(start.error)}

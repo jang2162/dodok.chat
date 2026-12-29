@@ -5,6 +5,7 @@ import type { SuggestionOptions, SuggestionProps } from "@tiptap/suggestion";
 import { type Ref, useEffect, useId, useImperativeHandle, useState } from "react";
 import { cn } from "@/lib/utils";
 import { CANDIDATE_ROW_CLASS, candidateName, CheckMark, MentionCandidateRow } from "./MentionCandidateRow";
+import { pointTo } from "./popup";
 import { type MentionCandidate, matchMentions, mentionContent, mentionIdsIn } from "./mentions";
 
 export type MentionListHandle = { onKeyDown(event: KeyboardEvent): boolean };
@@ -142,14 +143,6 @@ export function MentionList({
 }
 
 type MentionSuggestion = Omit<SuggestionOptions<MentionCandidate, MentionNodeAttrs>, "editor">;
-
-/** 편집기(role=textbox)가 팝업을 가리키게 한다 — 텍스트 상자에는 aria-expanded 를 달 수 없어(ARIA 1.2) 목록·지금 줄만 가리킨다 */
-function pointTo(editorDom: HTMLElement, listboxId: string | undefined, activeId: string | undefined) {
-  if (listboxId === undefined) editorDom.removeAttribute("aria-controls");
-  else editorDom.setAttribute("aria-controls", listboxId);
-  if (activeId === undefined) editorDom.removeAttribute("aria-activedescendant");
-  else editorDom.setAttribute("aria-activedescendant", activeId);
-}
 
 /**
  * Mention 확장의 `suggestion` 설정. 후보는 부를 때마다 `getCandidates()` 로 읽는다(채널·멤버가 바뀌어도 편집기를 다시 만들지 않게).

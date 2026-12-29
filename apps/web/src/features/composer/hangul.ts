@@ -28,7 +28,8 @@ const JOINED = Object.fromEntries(Object.entries(PAIRS).map(([one, two]) => [two
 export const isLoneConsonant = (ch: string) => /^[ㄱ-ㅎ]$/.test(ch);
 export const isLoneVowel = (ch: string) => /^[ㅏ-ㅣ]$/.test(ch);
 
-function keysOf(text: string): string[] {
+/** 글쇠 하나하나로 푼 호환 자모. 한글이 아닌 글자는 그대로 */
+export function keysOf(text: string): string[] {
   const out: string[] = [];
   for (const ch of text) {
     const at = ch.charCodeAt(0) - 0xac00;

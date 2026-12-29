@@ -147,7 +147,9 @@ describe("createWorktree", () => {
       expect(r.ok).toBe(true);
     }
     await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/t") }, { git: recording });
-    const pathCalls = calls.filter((a) => a.includes("worktree") && (a.includes("add") || a.includes("remove")));
+    const pathCalls = calls.filter(
+      (a) => a.includes("worktree") && (a.includes("add") || a.includes("remove")),
+    );
     expect(pathCalls).toHaveLength(3);
     for (const a of pathCalls) {
       const i = a.findIndex((x) => x.startsWith(target));

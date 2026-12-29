@@ -1,4 +1,4 @@
-import type { ConnectionsResponse } from "@dodok/shared";
+import type { ConnectionsResponse, GatewaySetup } from "@dodok/shared";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -397,6 +397,34 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       const box = await group();
       expect(await within(box).findByRole("alert")).toBeInTheDocument();
       expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+    });
+
+    // Gateway 를 내린 뒤 올라오지 않으면 플러그인이 끊긴 채 상한이 지난다 — 이때 안내가 가장 필요하다
+    it("플러그인이 끊긴 채여도 업데이트 중과 응답 없음을 보이고, 응답이 없으면 명령도 보인다", async () => {
+      const gone = (update: NonNullable<GatewaySetup["update"]>) =>
+        stubSetupServer({
+          status: statusOf({
+            plugin: null,
+            pluginMatches: null,
+            pluginRelease: { state: "available", version: "0.6.0", minHostVersion: null },
+            first: { pluginNpm: null, update },
+          }),
+        });
+      const deadline = new Date(Date.now() + 60_000).toISOString();
+      gone({ state: "updating", targetVersion: "0.6.0", startedAt: PAST, deadline });
+      renderConnection();
+      expect(within(await group()).getByRole("status")).toHaveTextContent("업데이트 중…");
+      expect(within(await group()).queryByText(COMMAND)).toBeNull();
+      cleanup();
+      vi.unstubAllGlobals();
+      gone({ state: "timeout", at: PAST });
+      renderConnection();
+      const box = await group();
+      expect(within(box).getByRole("alert")).toHaveTextContent(
+        "응답이 없습니다. Gateway 호스트에서 확인하세요.",
+      );
+      expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+      expect(within(box).queryByRole("button", { name: "업데이트" })).toBeNull();
     });
 
     it("평소에는 없고, 이 Gateway 버전에 설치할 수 없으면 명령을 보이지 않는다", async () => {

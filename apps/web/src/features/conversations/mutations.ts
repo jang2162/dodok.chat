@@ -9,6 +9,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError, api } from "@/api/http";
 import { qk } from "@/api/queries";
+import type { RequestMeta } from "@/app/queryClient";
 import { applyConversation } from "./cache";
 
 /**
@@ -24,9 +25,10 @@ export function usePatchConversation(conversationId: string) {
 }
 
 /** 같은 일을 누를 때 고른 세션에 — 목록처럼 한 자리에서 여러 세션을 다룬다 */
-export function usePatchAnyConversation() {
+export function usePatchAnyConversation(meta: RequestMeta = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta,
     mutationFn: ({ id, ...patch }: ConversationPatch & { id: string }) => sendPatch(id, patch),
     onSuccess: (conversation) => applyConversation(qc, conversation),
   });

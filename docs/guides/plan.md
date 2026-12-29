@@ -420,7 +420,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 첨부 파일 보기(PDF·텍스트를 내려받지 않고 창에서 읽는다 — 작성기 칩·메시지·카드·파일함) → **구현 완료**(2026-12-20 — 실기기·데스크톱 앱 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`, 사용 `docs/guides/web-behavior.md` 「파일 보기」 절. 남은 것은 아래 「이월」 의 「첨부 파일 보기」.
    - 서브에이전트 보기(러너 에이전트가 띄운 서브에이전트의 활동을 작성기 위 알약·오른쪽 패널·활동 탭에서 실시간으로 보고, 끝난 뒤에도 다시 본다) → **구현·브라우저 확인까지**(2026-12-22 — 러너 0.20.0 배포와 실제 CLI 실연 전) — 스펙 `docs/superpowers/specs/2026-12-21-subagent-view-design.md`, 계획 `docs/superpowers/plans/2026-12-21-subagent-view.md`, 사용 `docs/guides/web-behavior.md` 「서브에이전트 보기」 절. 남은 것은 아래 「이월」 의 「서브에이전트 보기」.
    - 문서(에이전트나 사람이 만든 HTML·마크다운을 카드·패널·전체 화면에서 읽고, 같은 주소에 버전을 쌓고, 사람이 켠 버전만 기간을 정해 링크로 공개한다) → **1단계와 3단계 배포**(서버 0.4.0), **2단계 구현**(2026-12-28 — 에이전트의 문서 도구, 새 버전 알림, 메시지로 만들기, 데스크톱의 「브라우저로 열기」, 공개 화면의 인쇄. 배포·모델 확인 전) — 스펙 `docs/superpowers/specs/2026-12-27-documents-design.md`, 사용 `docs/guides/web-behavior.md` 「문서」 절. 남은 것은 그 스펙 7장의 단계.
-   - 현황판(채널마다 일의 목록을 두고, 항목을 에이전트에게 맡기고, 결과를 확인해 닫는다) → **1단계와 2단계 완료, 3단계 구현**(2026-12-29 — 1단계 서버 0.6.0. 2단계 서버 0.7.0, 러너 0.21.0, 플러그인 0.4.0. 3단계 서버 0.8.0, 러너 0.22.0, 플러그인 0.5.0. 고침 서버 0.8.1, 러너 0.22.1, 플러그인 0.5.1 은 배포 전) — 스펙 `docs/superpowers/specs/2026-12-28-board-design.md`, 계획 `docs/superpowers/plans/2026-12-28-board-stage1.md`·`2026-12-28-board-stage2.md`·`2026-12-29-board-stage3.md`, 사용 `docs/guides/web-behavior.md` 「현황」 절. 남은 것은 그 스펙 8장의 4단계와, 러너를 서비스로 실행할 때 `gh` 로그인이 보이는지 확인하는 것.
+   - 현황판(채널마다 일의 목록을 두고, 항목을 에이전트에게 맡기고, 결과를 확인해 닫는다) → **1단계와 2단계 완료, 3단계 구현**(2026-12-29 — 1단계 서버 0.6.0. 2단계 서버 0.7.0, 러너 0.21.0, 플러그인 0.4.0. 3단계 서버 0.8.0, 러너 0.22.0, 플러그인 0.5.0. 고침 서버 0.9.0, 러너 0.22.1, 플러그인 0.5.1 은 배포 전) — 스펙 `docs/superpowers/specs/2026-12-28-board-design.md`, 계획 `docs/superpowers/plans/2026-12-28-board-stage1.md`·`2026-12-28-board-stage2.md`·`2026-12-29-board-stage3.md`, 사용 `docs/guides/web-behavior.md` 「현황」 절. 남은 것은 그 스펙 8장의 4단계와, 러너를 서비스로 실행할 때 `gh` 로그인이 보이는지 확인하는 것.
    - 작은 개선 셋(목록의 작업 중 표시, 러너와 플러그인의 일괄 업데이트, 데스크톱 앱의 주기 확인과 미리 받기) → **첫째와 셋째 구현**(2026-12-29 — 서버와 데스크톱 앱의 새 버전은 아직). 둘째는 플러그인 업데이트의 고침이 병합된 뒤에 한다 — 스펙 `docs/superpowers/specs/2026-12-29-small-three-design.md`, 사용 `docs/guides/web-behavior.md` 「목록의 작업 중 표시」·「데스크톱 앱」 절.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
    - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **0.2.0 릴리스**(2026-12-26 `desktop-v0.2.0`. 시험 버전 `desktop-v0.2.0-preview.1` 을 주인이 macOS 에서 써 보고 냈다. 첫 릴리스는 2026-12-21 `desktop-v0.1.0`, 러너 0.19.0 도 그때 npm 에 나갔다) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
@@ -818,6 +818,11 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 **작성기 도구 줄·러너 에이전트 여럿(2026-11-18)** — 스펙 `docs/superpowers/specs/2026-11-18-composer-toolbar-design.md`, 계획 `docs/superpowers/plans/2026-11-18-composer-toolbar.md`.
 
 - **2명 이상이면 알약에 노력치·권한이 보이지 않는다** — 알약은 모델과 컨텍스트만 싣고 노력치·권한은 패널을 열어야 보인다(T8 이 받아들인 대가). 기본값이 아닌 노력치·권한을 알약에 표시하는 보완은 쓰면서 필요하면 한다(T9, `apps/web/src/features/composer/AgentPills.tsx`).
+
+**dodok 명령(2026-12-29)** — 스펙 `docs/superpowers/specs/2026-12-29-app-commands-design.md`.
+
+- **실제 휴대폰에서 보지 않았다** — 화면 키보드가 올라온 채 목록을 고르기, 안드로이드 입력기의 빈칸으로 칩이 되는지(조합이 끝난 뒤의 변경에서 바뀐다)와 Backspace 로 풀기(`keydown` 이 오지 않는 자판에서는 칩이 통째로 지워진다).
+- **`/model` 은 지금의 설정 패널을 연다** — 프로그램과 모델을 고르는 창이 병합되면 `useRunAppCommand` 의 `model()` 을 그 창으로 바꾼다. Codex·OpenCode 의 명령을 넘기게 되면 `catalog.test.ts` 의 겹침 시험에 그 목록을 더한다.
 
 **에이전트 명령(2026-11-21)** — 스펙 `docs/superpowers/specs/2026-11-21-agent-commands-design.md`.
 
