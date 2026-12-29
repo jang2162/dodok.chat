@@ -3,6 +3,7 @@ import { ErrorCode, Id } from "../common";
 import { InboundDeliver, OutboundMessage } from "../bridge";
 import type { ControlResult, RunnerControlCall } from "../control";
 import {
+  EffortName,
   ApprovalDecision,
   BACKGROUND_TASKS_MAX,
   BackgroundTask,
@@ -10,6 +11,9 @@ import {
   RUNNER_PERMISSION_MODES,
   RunnerContextBreakdown,
   RunnerEffort,
+  RUNNER_EFFORTS,
+  RUNNER_MODEL_CATALOG_MAX,
+  RunnerModelEntry,
   RunnerModelOption,
   RunnerPermissionMode,
   RunnerProgram,
@@ -398,14 +402,24 @@ export type RunnerProgramLogin = z.infer<typeof RunnerProgramLogin>;
 export const RunnerProgramCli = z.enum(["installed", "bundled"]);
 export type RunnerProgramCli = z.infer<typeof RunnerProgramCli>;
 
+/** 모르는 추론 강도만 뺀다 — 새 러너의 값 하나로 hello 전체를 거절하지 않게 */
+const KNOWN_EFFORTS: ReadonlySet<unknown> = new Set(RUNNER_EFFORTS);
+const KnownModelOption = z.preprocess((row) => {
+  const efforts = (row as { efforts?: unknown } | null)?.efforts;
+  return Array.isArray(efforts)
+    ? { ...(row as object), efforts: efforts.filter((e) => KNOWN_EFFORTS.has(e)) }
+    : row;
+}, RunnerModelOption);
+
 export const RunnerProgramStatus = z.object({
   program: RunnerProgram,
   /** 이 러너가 그 프로그램을 돌릴 수 있나 — 드라이버가 있고 설치돼 있다 */
   available: z.boolean(),
   version: z.string().max(64).optional(),
   auth: z.enum(["ok", "missing", "unknown"]),
-  login: RunnerProgramLogin.optional(),
-  cli: RunnerProgramCli.optional(),
+  // 모르는 값이면 없는 것으로 읽는다 — 새 러너의 값 하나로 hello 전체를 거절하지 않게
+  login: RunnerProgramLogin.optional().catch(undefined),
+  cli: RunnerProgramCli.optional().catch(undefined),
   /** 못 쓰는 까닭·로그인 안내 — 경로 원문은 싣지 않는다 */
   reason: z.string().max(200).optional(),
   // 문자열이면 받는다 — 모르는 값은 서버가 버린다(hello capabilities 와 같은 까닭)
@@ -430,9 +444,36 @@ export const RunnerProgramStatus = z.object({
    * 그 프로그램이 받는 모델(SDK supportedModels — 작성기 칩 스펙 C3). 받지 못했으면 없다. 옛 러너는 싣지 않는다 — 이 객체는
    * strict 가 아니라 옛 서버는 이 키를 지운다(hello 최상위에는 새 키를 두지 않는다)
    */
-  models: z.array(RunnerModelOption).max(32).optional(),
+  models: z.array(KnownModelOption).max(32).optional(),
+  /**
+   * `models` 에 다 담지 못했을 때의 전체 목록 — 있으면 이것을 쓴다(programModels). 옛 서버는 이 키를 지우고 `models` 만 본다. 모양이
+   * 틀리면 없는 것으로 읽는다
+   */
+  modelCatalog: z.array(RunnerModelEntry).max(RUNNER_MODEL_CATALOG_MAX).optional().catch(undefined),
 });
 export type RunnerProgramStatus = z.infer<typeof RunnerProgramStatus>;
+
+/** 그 프로그램이 받는 모델 — 넓은 목록이 있으면 그것 */
+export const programModels = (
+  status: Pick<RunnerProgramStatus, "models" | "modelCatalog"> | undefined,
+): RunnerModelEntry[] => status?.modelCatalog ?? status?.models ?? [];
+
+/** 러너가 hello 에 실을 모델 칸 — 옛 서버도 받는 `models` 와, 거기 다 담지 못했을 때만 `modelCatalog` */
+export function helloModels(
+  all: readonly RunnerModelEntry[],
+): Pick<RunnerProgramStatus, "models" | "modelCatalog"> {
+  const catalog = all.slice(0, RUNNER_MODEL_CATALOG_MAX);
+  const models = catalog.slice(0, 32).map(({ value, displayName, efforts, resolvedLabel }) => ({
+    value,
+    displayName,
+    efforts: efforts.filter((e): e is RunnerEffort => KNOWN_EFFORTS.has(e)),
+    ...(resolvedLabel === undefined ? {} : { resolvedLabel }),
+  }));
+  const fits =
+    models.length === catalog.length &&
+    catalog.every((m, i) => m.group === undefined && m.efforts.length === models[i]?.efforts.length);
+  return { models, ...(fits ? {} : { modelCatalog: catalog }) };
+}
 
 /** hello 의 그 프로그램 천장에서 MCP 판정 천장(appMcpVerdict 의 첫 인자)을 꺼낸다 — 옛 러너(appMcp 없음)는 "off" */
 export function appMcpCeilingOf(status: Pick<RunnerProgramStatus, "ceiling"> | undefined): AppMcpCeiling {
@@ -533,7 +574,7 @@ export const RunnerRunAgent = z
     model: z.string().min(1).max(128).nullable(),
     permissionMode: RunnerPermissionMode,
     /** null·없음이면 프로그램 기본. 옛 서버는 싣지 않는다 — strict 가 아니라 옛 러너는 이 키를 버린다 */
-    effort: RunnerEffort.nullable().optional(),
+    effort: EffortName.nullable().optional(),
     /** 묻지 않고 허용하는 도구. null 이면 미리 허용한 도구가 없다(상한 안에서 프로그램 기본). 서버는 늘 null 을 보낸다 — 옛 러너가 이 키를 요구한다 */
     allowedTools: RunnerToolNames.nullable(),
     disallowedTools: RunnerToolNames,

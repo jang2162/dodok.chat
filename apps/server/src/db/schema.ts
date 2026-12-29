@@ -491,8 +491,12 @@ export const agentSessions = pgTable(
     // 이 시각 뒤에 고쳐지거나 지워진 글(그 세션이 이미 받았을 수 있는 것)을 다음 런의 「고쳐지거나 지워진 글」에 싣는다(메시지 수정·삭제 5.4).
     // null 이면 싣지 않고 지금으로 채운다 — 리액션 커서와 같은 규칙
     editsSeenAt: ts("edits_seen_at"),
+    // 위의 세션 id·커서·리비전이 어느 프로그램의 것인가 — 다른 프로그램의 것은 agent_program_sessions 에서 쉰다. null 이면(0.8.0 까지의
+    // 행, OpenClaw) 에이전트의 프로그램이다
+    program: str("program").$type<RunnerProgram>(),
   },
   (t) => [
+    unique("agent_sessions_org_id_id").on(t.workspaceId, t.id),
     uniqueIndex("agent_sessions_conversation_agent_thread").on(
       t.workspaceId,
       t.conversationId,
@@ -513,6 +517,34 @@ export const agentSessions = pgTable(
       foreignColumns: [conversations.workspaceId, conversations.id],
     }),
     foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
+  ],
+);
+
+/**
+ * 쉬고 있는 프로그램 세션(실행 프로그램 스펙 5.3) — 세션이 다른 프로그램으로 바뀌면 agent_sessions 의 값을 여기 두고, 돌아오면 되찾아
+ * 이어 간다. 지금 프로그램의 것은 agent_sessions 에만 있어, 이 표를 모르는 앞 버전으로 되돌려도 대화가 이어진다
+ */
+export const agentProgramSessions = pgTable(
+  "agent_program_sessions",
+  {
+    workspaceId: orgId(),
+    sessionId: uuid("session_id").notNull(),
+    program: str("program").$type<RunnerProgram>().notNull(),
+    providerSessionId: str("provider_session_id"),
+    promptRevisionAtStart: integer("prompt_revision_at_start").notNull(),
+    instructionsRevisionAtStart: integer("instructions_revision_at_start").notNull(),
+    deliveredUpTo: ts("delivered_up_to"),
+    reactionsSeenAt: ts("reactions_seen_at"),
+    threadRepliesSeenAt: ts("thread_replies_seen_at"),
+    editsSeenAt: ts("edits_seen_at"),
+    parkedAt: ts("parked_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.sessionId, t.program] }),
+    foreignKey({
+      columns: [t.workspaceId, t.sessionId],
+      foreignColumns: [agentSessions.workspaceId, agentSessions.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -854,6 +886,13 @@ export const runs = pgTable(
     requestedBy: uuid("requested_by"),
     // 추가 응답 런(trigger_kind background)이면 그 작업을 띄운 원래 런(백그라운드 작업 스펙 5.5) — 그 밖은 null
     backgroundOriginRunId: uuid("background_origin_run_id"),
+    // 이 실행이 쓴 것(실행 프로그램 스펙 5.3) — 에이전트의 설정이 바뀌어도 지난 실행의 표시와 집계가 그대로이게 남긴다. 만들 때 에이전트의
+    // 프로그램, 보낸 뒤 러너로 실제 나간 값. program 이 null 이면 OpenClaw 이거나 0.8.0 까지의 서버가 만든 행이다
+    program: str("program").$type<RunnerProgram>(),
+    model: str("model"), // 고른 값(별칭일 수 있다). null 이면 프로그램 기본
+    modelLabel: str("model_label"), // 그때 러너가 알린 표시 이름
+    effort: str("effort"),
+    permissionMode: str("permission_mode").$type<RunnerPermissionMode>(),
     createdAt: ts("created_at").notNull(),
     startedAt: ts("started_at"),
     endedAt: ts("ended_at"),

@@ -57,6 +57,13 @@
       "when": 1798510993391,
       "tag": "0007_board_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798527794528,
+      "tag": "0009_agent_programs",
+      "breakpoints": true
     }
   ]
 }

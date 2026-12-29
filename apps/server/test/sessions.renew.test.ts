@@ -93,8 +93,8 @@ describe("renewSessionOnPromptChange — 지시 리비전", () => {
 describe("storeProgramSessionId — 프로그램이 지은 세션 id(run.session)", () => {
   it("비어 있을 때만 저장한다 — 이미 있으면 덮지 않고 false", async () => {
     const { db, sessionId } = await setup();
-    expect(await storeProgramSessionId(db, sessionId, "thread_a")).toBe(true);
-    expect(await storeProgramSessionId(db, sessionId, "thread_b")).toBe(false);
+    expect(await storeProgramSessionId(db, sessionId, "thread_a", "codex")).toBe(true);
+    expect(await storeProgramSessionId(db, sessionId, "thread_b", "codex")).toBe(false);
     expect(
       (await one(db.select().from(agentSessions).where(eq(agentSessions.id, sessionId))))?.providerSessionId,
     ).toBe("thread_a");

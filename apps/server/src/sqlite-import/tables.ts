@@ -64,22 +64,24 @@ function specOf(table: PgTable): TableSpec {
   const { name, columns, primaryKeys, foreignKeys } = pgConfig(table);
   const old = sqliteTables.get(name);
   if (!old) throw new Error(`SQLite에 없는 테이블입니다: ${name}`);
-  const specs = columns.map((column): ColumnSpec => {
-    const kind = kindOf(column);
-    const secret = SECRETS.get(column);
-    const spec = {
-      name: column.name,
-      kind,
-      nullable: !column.notNull,
-      ...(secret === undefined ? {} : { secret }),
-    };
-    if (column.name === "org_id") return { ...spec, from: null };
-    // 반응의 순서 — SQLite 에서는 넣은 순서인 rowid 가 정했다
-    if (name === "message_reactions" && column.name === "position") return { ...spec, from: "rowid" };
-    if (!old.has(column.name)) throw new Error(`SQLite에 없는 열입니다: ${name}.${column.name}`);
-    // PostgreSQL 의 uuid 는 소문자로 나온다
-    return { ...spec, from: kind === "uuid" ? `lower(${quote(column.name)})` : quote(column.name) };
-  });
+  const specs = columns
+    .filter((c) => !COLUMNS_SINCE_PG.has(c))
+    .map((column): ColumnSpec => {
+      const kind = kindOf(column);
+      const secret = SECRETS.get(column);
+      const spec = {
+        name: column.name,
+        kind,
+        nullable: !column.notNull,
+        ...(secret === undefined ? {} : { secret }),
+      };
+      if (column.name === "org_id") return { ...spec, from: null };
+      // 반응의 순서 — SQLite 에서는 넣은 순서인 rowid 가 정했다
+      if (name === "message_reactions" && column.name === "position") return { ...spec, from: "rowid" };
+      if (!old.has(column.name)) throw new Error(`SQLite에 없는 열입니다: ${name}.${column.name}`);
+      // PostgreSQL 의 uuid 는 소문자로 나온다
+      return { ...spec, from: kind === "uuid" ? `lower(${quote(column.name)})` : quote(column.name) };
+    });
   const key =
     primaryKeys[0]?.columns.map((c) => c.name) ?? columns.filter((c) => c.primary).map((c) => c.name);
   const self = foreignKeys.map((f) => f.reference()).find((r) => r.foreignTable === table);
@@ -120,6 +122,17 @@ const SINCE_PG: ReadonlySet<unknown> = new Set([
   pgSchema.boardItemReads,
   pgSchema.boardProjects,
   pgSchema.projectSnapshots,
+  pgSchema.agentProgramSessions,
+]);
+
+/** 옮기는 테이블에 PostgreSQL 뒤로 생긴 열 — SQLite 에 없으니 비운 채로 옮긴다. 비울 수 있는 열만 적는다 */
+const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
+  pgSchema.agentSessions.program,
+  pgSchema.runs.program,
+  pgSchema.runs.model,
+  pgSchema.runs.modelLabel,
+  pgSchema.runs.effort,
+  pgSchema.runs.permissionMode,
 ]);
 
 /**

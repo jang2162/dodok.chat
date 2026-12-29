@@ -13,6 +13,8 @@ import type {
   ApprovalReason,
   ApprovalSeverity,
   ApprovalStatus,
+  RunnerPermissionMode,
+  RunnerProgram,
 } from "../domain";
 import type { RunEvent, RunSignal } from "../events";
 import type { RunnerConnection, RemoteUpdateOutcome, RemoteUpdateSupport } from "../setup";
@@ -160,6 +162,17 @@ export type AdapterSendResult = InboundDeliverResult & {
    * 대조한다(러너가 묶임 없는 에이전트를 가져간 런도 그 러너의 토큰 id 로)
    */
   connectionId?: ConnectionId;
+  /** 러너로 실제 나간 값 — 서버가 그 실행의 행에 남긴다. 러너가 받아들이지 않은 실행에도 싣는다 */
+  execution?: RunExecution;
+};
+
+/** 실행 하나가 쓴 프로그램과 설정. model 은 고른 값(null 이면 프로그램 기본), modelLabel 은 그때 러너가 알린 표시 이름 */
+export type RunExecution = {
+  program: RunnerProgram;
+  model: string | null;
+  modelLabel: string | null;
+  effort: string | null;
+  permissionMode: RunnerPermissionMode;
 };
 
 export interface AgentAdapter {

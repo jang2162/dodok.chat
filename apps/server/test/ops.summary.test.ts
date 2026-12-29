@@ -325,6 +325,22 @@ describe("runsSummary usage", () => {
     }
   });
 
+  it("에이전트의 프로그램이 바뀌어도 지난 실행의 집계가 그대로이고, 남긴 값이 없는 앞 버전의 실행은 에이전트의 것으로 본다", async () => {
+    const usage = { inputTokens: 7, outputTokens: 3, costUsd: 0.125 };
+    await run(general, coder, DAY(25, 10), "done", usage);
+    const before = row((await summary(1)).byAgent, coder);
+    expect(before?.tokens).toBe(10);
+    await db.update(agents).set({ program: "codex" }).where(eq(agents.id, coder));
+    expect(row((await summary(1)).byAgent, coder)?.tokens).toBe(10);
+    // 바뀐 뒤의 실행은 codex 라 더하지 않는다
+    await run(general, coder, DAY(25, 11), "done", { ...usage, inputTokens: 1000 });
+    expect(row((await summary(1)).byAgent, coder)?.tokens).toBe(10);
+    // 0.8.0 이 만든 행
+    await db.update(runs).set({ program: null });
+    await db.update(agents).set({ program: "claude" }).where(eq(agents.id, coder));
+    expect(row((await summary(1)).byAgent, coder)?.tokens).toBe(10 + 1003);
+  });
+
   it("믿는 프로그램의 런만 입력+출력 토큰과 costUsd 를 더한다 — 채널 행도 그 런만", async () => {
     await run(general, coder, DAY(25, 10), "done", { inputTokens: 7, outputTokens: 3, costUsd: 0.125 });
     await run(general, coder, DAY(25, 10), "error"); // usage 없음 — 0 으로 더한다

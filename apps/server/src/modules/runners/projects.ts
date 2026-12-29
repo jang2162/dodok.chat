@@ -16,7 +16,14 @@ import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray } from 
 import { v7 as uuidv7 } from "uuid";
 import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { agents, agentSessions, runnerProjects, runnerTokens, runs } from "../../db/schema";
+import {
+  agentProgramSessions,
+  agents,
+  agentSessions,
+  runnerProjects,
+  runnerTokens,
+  runs,
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { TERMINAL_STATUSES } from "../runs/machine";
 
@@ -342,12 +349,22 @@ export async function moveProject(
         .where(and(eq(agents.workspaceId, input.workspaceId), eq(agents.runnerProjectId, project.id)))
         .returning({ id: agents.id })
     ).map((r) => r.id);
-    if (agentIds.length > 0)
-      await tx
+    if (agentIds.length > 0) {
+      const sessions = await tx
         .update(agentSessions)
         // 다른 러너는 그 전사가 없다 — 새 세션으로 열고 전달 커서도 비워 다음 런이 최근 대화를 전부 싣는다
         .set({ providerSessionId: null, deliveredUpTo: null })
-        .where(inArray(agentSessions.agentId, agentIds));
+        .where(inArray(agentSessions.agentId, agentIds))
+        .returning({ id: agentSessions.id });
+      // 쉬고 있는 다른 프로그램의 세션도 옛 러너에 있다
+      if (sessions.length > 0)
+        await tx.delete(agentProgramSessions).where(
+          inArray(
+            agentProgramSessions.sessionId,
+            sessions.map((s) => s.id),
+          ),
+        );
+    }
     return { project: moved, agentIds };
   });
 }

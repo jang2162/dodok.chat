@@ -225,6 +225,13 @@ export async function importSqlite(
             `${REFUSED} 가져온 내용이 원본과 다릅니다: ${different.map((d) => d.table).join(", ")}.`,
           );
         }
+        // 마이그레이션은 빈 DB 에 먼저 돌았다 — 옮긴 실행과 세션의 프로그램은 여기서 적는다(0009 와 같은 일)
+        for (const table of ["runs", "agent_sessions"])
+          await query(
+            trx,
+            `UPDATE public.${table} t SET program = a.program FROM public.agents a
+             WHERE a.org_id = t.org_id AND a.id = t.agent_id AND a.program IS NOT NULL`,
+          );
         await opts.files?.(await fileRefs(trx), log);
         if ((await hashSourceFiles(file)) !== source.files) {
           throw new SqliteImportError(

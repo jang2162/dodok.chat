@@ -80,6 +80,7 @@ import {
   getSessionRow,
   INVALID_AGENT_ID_REASON,
   renewSessionOnPromptChange,
+  useProgramSession,
   storeProgramSessionId,
 } from "../sessions/service";
 import { buildInboundDeliver, deliveredCursorOf, requesterOf, withDeliveredUpTo } from "./context";
@@ -937,7 +938,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         kind: "run_error",
         bodyMd: runErrorBody(code, {
           handle: agent?.handle ?? "unknown",
-          program: agent?.program ?? null,
+          program: (await store.getRunProgram(db, run.id)) ?? agent?.program ?? null,
           message: run.error?.message ?? "",
         }),
         systemMeta: { kind: "run_error", runId: run.id },
@@ -1182,6 +1183,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         (await getAgent(db, run.agentId))?.providerAgentId ?? "",
         connectionId,
       )) ?? adapter.capabilities();
+    // 러너 세션은 프로그램마다 따로다 — 아래에서 다시 읽는 커서가 모두 이 프로그램의 것이 되게 먼저 맞춘다
+    const program = (await getAgent(db, run.agentId))?.program ?? null;
+    if (capabilities.promptEveryRun && program !== null) await useProgramSession(db, session.id, program);
     // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
     // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)
     const builtAt = now();
@@ -1321,6 +1325,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (stopped) return;
 
     const current = await store.getRun(db, runId);
+    // 이미 끝난 실행에도 남긴다 — 러너가 곧바로 거절한 실행도 무엇으로 돌리려 했는지 안다
+    if (current && result.execution !== undefined) await store.updateRun(db, runId, result.execution);
     if (!current || TERMINAL_STATUSES.has(current.status)) return; // 기다리는 사이 abort·Gateway 오류로 끝났다
     if (result.admission === "drop") {
       const reason = result.reason ?? "unknown";
@@ -2153,7 +2159,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         logger.warn({ runId }, "run session id for a run without a session — dropped");
         return;
       }
-      if (!(await storeProgramSessionId(db, session.id, providerSessionId)))
+      if (
+        !(await storeProgramSessionId(
+          db,
+          session.id,
+          providerSessionId,
+          await store.getRunProgram(db, runId),
+        ))
+      )
         logger.warn({ runId, sessionId: session.id }, "run session id ignored — the session already has one");
     } catch (err) {
       logger.error({ err, runId }, "run session id store failed");

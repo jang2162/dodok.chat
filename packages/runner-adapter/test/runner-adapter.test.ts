@@ -120,6 +120,15 @@ function definition(agentId: string): RunnerAgentDefinition {
   };
 }
 
+/** 보낸 값 — 이 러너의 hello 는 모델 목록이 없어 이름을 모른다 */
+const EXECUTION = {
+  program: "claude",
+  model: "sonnet",
+  modelLabel: null,
+  effort: null,
+  permissionMode: "default",
+};
+
 let current: { http: HttpServer; io: Server; adapter: RunnerAdapter; runners: FakeRunner[] } | undefined;
 
 /** 소켓마다 새 버킷 — 각 버킷은 처음 n 번만 통과한다(시간으로 차지 않는다) */
@@ -679,6 +688,7 @@ describe("send", () => {
       admission: "dispatch",
       providerRunId: input.runId,
       connectionId: RUNNER_A_CONNECTION,
+      execution: EXECUTION,
       queued: true,
     });
     const [start] = r.runStarts;
@@ -1235,6 +1245,7 @@ describe("send", () => {
       admission: "drop",
       reason: "busy",
       connectionId: RUNNER_A_CONNECTION,
+      execution: EXECUTION,
     });
     r.send("run.event", {
       runId: input.runId,
@@ -1285,6 +1296,7 @@ describe("send", () => {
       admission: "dispatch",
       providerRunId: input.runId,
       connectionId: RUNNER_A_CONNECTION,
+      execution: EXECUTION,
     });
     await until(() => signals(h, input.runId).includes("gateway_error"), "run error");
     await until(() => h.adapter.status().runners.connected === 0, "runner gone");
