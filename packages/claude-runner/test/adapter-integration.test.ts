@@ -378,6 +378,7 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
       "boardSelfAdd",
       "a2ui",
       "projectStatus",
+      "modelsRefresh",
     ]);
     const info = server.adapter.runnerInfo(TOKEN_ID);
     expect(info).toMatchObject({ roots: [{ id: "src", label: "my-repo" }], browse: true });
