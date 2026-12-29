@@ -193,6 +193,8 @@ describe("업데이트 화면", () => {
     const a = item(1);
     const b = item(2, { queued: queued("turn") });
     expect(groupUpdates([b], [a, b])).toMatchObject({ done: [a], progress: [b] });
+    // 그사이 폐기했거나 꺼 둔 것은 끝난 것이 아니다
+    expect(groupUpdates([b], [a, b], () => false).done).toEqual([]);
     items = [item(1)];
     open();
     afterPost = [item(2, { queued: queued("turn") })];

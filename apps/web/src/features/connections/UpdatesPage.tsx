@@ -1,5 +1,5 @@
 import { Alert, Badge, Button, Checkbox, Spinner } from "@develma/ui";
-import type { ConnectionUpdate } from "@dodok/shared";
+import type { ConnectionUpdate, UpdateRef } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpCircleIcon, CheckIcon, LaptopIcon, ServerIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +9,8 @@ import { NAV_ROW } from "@/ui/selected";
 import { DetailCard } from "./DetailCard";
 import { DetailHeader } from "./DetailHeader";
 import { DetailPending } from "./NotFoundDetail";
-import { useViewer } from "./permissions";
+import { canManageConnection, useViewer } from "./permissions";
+import { useConnectionList } from "./queries";
 import {
   backgroundTasksOffText,
   GATEWAY_NO_RESPONSE_TEXT,
@@ -34,8 +35,18 @@ const NO_ITEMS: ConnectionUpdate[] = [];
 function useGroups() {
   const updates = useUpdates();
   const batch = useUpdateBatch((s) => s.items);
+  const list = useConnectionList().data;
+  const { role, meId } = useViewer();
   const items = updates.data?.items ?? NO_ITEMS;
-  return { updates, groups: groupUpdates(items, batch) };
+  const inUse = ({ kind, id }: UpdateRef) => {
+    if (!list) return true;
+    const found =
+      kind === "runner"
+        ? list.runners.find((r) => r.id === id && !r.revoked)
+        : list.gateways.find((g) => g.id === id && g.enabled && g.approved);
+    return found !== undefined && canManageConnection(role, meId, found.owner?.id ?? null);
+  };
+  return { updates, groups: groupUpdates(items, batch, inUse) };
 }
 
 /** 연결 목록 맨 위의 한 줄 — 할 것도 진행 중인 것도 없으면 없다 */
@@ -130,6 +141,11 @@ export function UpdatesPage() {
       {start.isError && (
         <Alert color="danger">업데이트를 시작하지 못했습니다. 잠시 뒤 다시 시도하세요.</Alert>
       )}
+      {(cancel.isError || resume.isError) && (
+        <Alert color="danger">
+          변경하지 못했습니다. 이미 시작했을 수 있습니다. 상태를 확인하고 다시 시도하세요.
+        </Alert>
+      )}
       {start.data && start.data.refused.length > 0 && (
         <Alert color="danger">
           {start.data.refused.map((r) => {
@@ -204,7 +220,7 @@ export function UpdatesPage() {
             {ready.map((item) => (
               <li
                 key={updateKey(item)}
-                className="flex min-w-0 items-start gap-3 py-2.5 first:pt-0 last:pb-0"
+                className="flex min-w-0 items-center gap-3 py-2.5 first:pt-0 last:pb-0"
               >
                 <Checkbox
                   aria-label={item.name}
@@ -278,7 +294,10 @@ function manualReason(item: ConnectionUpdate): string {
 function Note({ children, danger = false }: { children: string | undefined; danger?: boolean }) {
   if (!children) return null;
   return (
-    <span className={cn("text-sm break-words", danger ? "text-ui-danger-text" : "text-ui-muted")}>
+    <span
+      role={danger ? "alert" : undefined}
+      className={cn("text-sm break-words", danger ? "text-ui-danger-text" : "text-ui-muted")}
+    >
       {children}
     </span>
   );
@@ -325,7 +344,7 @@ function ProgressRow({
   const failed = !item.queued && item.update?.state === "failed" ? item.update : null;
   return (
     <>
-      <div className="flex min-w-0 items-start gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Name item={item} />
           {state === "queued" && <Note>{queuedNote(item)}</Note>}

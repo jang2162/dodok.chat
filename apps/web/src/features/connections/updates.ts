@@ -74,13 +74,15 @@ export type UpdateGroups = {
 export function groupUpdates(
   items: readonly ConnectionUpdate[],
   batch: readonly ConnectionUpdate[],
+  /** 지금도 쓰는 연결인가 — 그사이 폐기했거나 꺼 두었으면 목록에서 빠져도 끝난 것이 아니다 */
+  inUse: (ref: UpdateRef) => boolean = () => true,
 ): UpdateGroups {
   const progress = items.filter((i) => i.queued !== null || i.update !== null);
   const rest = items.filter((i) => i.queued === null && i.update === null);
   const listed = new Set(items.map(updateKey));
   return {
     progress,
-    done: batch.filter((i) => !listed.has(updateKey(i))),
+    done: batch.filter((i) => !listed.has(updateKey(i)) && inUse(i)),
     ready: rest.filter((i) => i.state === "ready"),
     manual: rest.filter((i) => i.state === "manual"),
     offline: rest.filter((i) => i.state === "offline"),

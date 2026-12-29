@@ -396,6 +396,9 @@ src/
 │  │                      행이 없으면 R = 0, 결과 순서는 정하지 않는다 — 웹은 conversationId 로 찾는다, 스냅숏에 보관하지 않은 채널 id 목록도. 쓰는 인덱스와 다시 재는 법은 그 함수 머리 주석) ·
 │  │                      routes.ts(`GET /api/v1/me/unread` — requireSession, 사용자 id 는 세션에서만).
 │  │                      wire 는 realtime/ 이 맡는다 — `conversation.read` 처리기와 작성자 읽음은 socket.ts, `channel.activity`·`conversation.read` 팬아웃은 events.ts
+│  ├─ connections/        「연결」 이 함께 쓰는 것 — owner.ts(주인) · remote-updates.ts(원격 업데이트의 진행 — 다시 붙은 hello 로 끝을 가른다) ·
+│  │                      update-queue.ts(업데이트의 줄 — 러너와 플러그인이 하나씩, 하던 실행이 끝난 뒤에. 붙드는 연결은 오케스트레이터의 `held` 가 묻는다) ·
+│  │                      updates.routes.ts(`/updates` — 관리하는 연결만 모아 보고 한 번에 줄에 둔다)
 │  ├─ work/               채널마다 도는 일(사이드바의 「작업 중」·「답 필요」). hub.ts createWorkHub — run.state·승인·board.changed·보관·참여자·역할이 바뀔 때 그 채널만 DB 에서 다시
 │  │                      읽고, 앞에 낸 값과 다르면 버스 `channel.work` 를 낸다. 답할 사람만 바뀌면 그 사람에게만. 받는 사람은 realtime/events.ts 가 channelAudience 로 정하고
 │  │                      `needsReply` 를 사람마다 가른다. 연결 직후의 `channel.work.snapshot` 은 snapshotFor
