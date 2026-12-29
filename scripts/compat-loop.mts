@@ -1,9 +1,9 @@
 /**
  * compat-loop — 이미 공개한 러너·플러그인·데스크톱 앱이 떠 있는 서버에 그대로 붙는지 끝까지 돌려 본다.
  *
- *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface]
+ *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards]
  *
- * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다.
+ * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다. `--no-cards` 는 카드 도구(a2ui)를 모르는 서버에 붙일 때 준다.
  *
  * - 러너: npm 의 `@dodok/runner` 를 설치해 붙이고 글·파일·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude 이고 모델 자리는
  *   packages/claude-runner/scripts/fake-messages-api.ts 다.
@@ -41,6 +41,7 @@ const { values: opts, positionals } = parseArgs({
     runner: { type: "string", default: "0.19.0" },
     plugin: { type: "string", default: "0.2.0" },
     only: { type: "string" },
+    "no-cards": { type: "boolean", default: false },
   },
 });
 /** npm 의 판이나 묶음 파일의 경로 */
@@ -431,6 +432,7 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
     `${talked(bash)} ${bash.events.join(",")}`,
   );
   await documentPart("HX-DOC", channel.id, agent.id, (line.capabilities as string[]).includes("documents"));
+  await cardPart("HX-CARD", channel.id, agent.id, (line.capabilities as string[]).includes("a2ui"));
 }
 
 /**
@@ -471,6 +473,56 @@ async function documentPart(
     content.status === 200 && content.bytes.toString().includes('src="data:image/png;base64,'),
     `${content.status}`,
   );
+}
+
+/**
+ * 에이전트가 카드를 보내고 고치고, 사람이 누른다(A2UI 스펙 5.7). 문서와 같이 한쪽이 옛것이면 그 도구가 없을 뿐 실행은 끝까지 돈다.
+ * 옛 서버는 모르는 능력을 버리므로 러너의 `able` 은 서버까지 안다는 뜻이다. 플러그인은 `--no-cards` 로 서버가 모른다고 알려 준다
+ */
+async function cardPart(prompt: string, channelId: string, agentId: string, able: boolean): Promise<void> {
+  const said = await talk(channelId, agentId, prompt);
+  const stored = async (id: string) =>
+    ((await emit("channel.subscribe", { channelId, lastSeq: 0 })).messages as Json[]).find(
+      (m) => m.id === id,
+    );
+  if (!able) {
+    check(
+      "카드 도구가 없다(한쪽이 옛것) — 실행은 끝난다",
+      said.run.status === "done" &&
+        said.answers.every((m) => m.surface === undefined) &&
+        /is_error=true|NO_TOOL/.test(talked(said)),
+      talked(said),
+    );
+    return;
+  }
+  const sent = said.answers.find((m) => m.surface);
+  const card = sent && (await stored(sent.id));
+  const surface = card?.surface?.message.createSurface as Json | undefined;
+  check(
+    "에이전트가 카드를 보내고 같은 자리에서 고친다",
+    said.run.status === "done" && surface?.dataModel.done === 8 && card?.surface.revision === 2,
+    `${talked(said)} ${JSON.stringify(card?.surface)}`,
+  );
+  if (!card || !surface) return;
+  const press = (done: number) =>
+    emit("surface.action", {
+      messageId: card.id,
+      surfaceId: surface.surfaceId,
+      sourceComponentId: "stop",
+      componentsRevision: 1,
+      inputs: {},
+      seenContext: { done },
+      seenTexts: ["중지"],
+    });
+  const stale = await press(3).catch((e: Error) => e.message);
+  check("고치기 전 값을 보고 누른 것은 거절한다", /CONFLICT/.test(String(stale)), JSON.stringify(stale));
+  await press(8);
+  const done = await until("누른 뒤의 실행", 60_000, async () =>
+    ((await api("GET", `/channels/${channelId}/runs`)).runs as Json[]).find(
+      (r) => r.triggerKind === "interaction" && r.status === "done",
+    ),
+  );
+  check("누른 것이 에이전트의 다음 실행이 된다", done.agentId === agentId, JSON.stringify(done));
 }
 
 // ── 플러그인 ──
@@ -605,13 +657,16 @@ async function pluginPart(): Promise<void> {
   mkdirSync(workspace, { recursive: true });
   writeFileSync(join(workspace, "hx-doc.md"), "# 결론\n\n![그림](hx-doc.png)\n");
   writeFileSync(join(workspace, "hx-doc.png"), PNG);
-  await documentPart(
-    "HX-DOC",
+  const pluginManifest = readFileSync(
+    join(work, "openclaw/.openclaw/extensions/dodok/openclaw.plugin.json"),
+    "utf8",
+  );
+  await documentPart("HX-DOC", channel.id, agent.id, pluginManifest.includes("dodok_publish_document"));
+  await cardPart(
+    "HX-CARD",
     channel.id,
     agent.id,
-    readFileSync(join(work, "openclaw/.openclaw/extensions/dodok/openclaw.plugin.json"), "utf8").includes(
-      "dodok_publish_document",
-    ),
+    !opts["no-cards"] && pluginManifest.includes("dodok_show_ui"),
   );
 
   const uploaded = await http("POST", "/bridge/attachments", {
@@ -636,6 +691,11 @@ async function pluginPart(): Promise<void> {
     `${packed.status}`,
   );
 }
+
+const CARD_UI = `$/done = 3
+root = Column([bar, stop])
+bar = Progress(label="하네스", value=$/done, max=8)
+stop = Button(Text("중지"), action=Event("stop", {done: $/done}))`;
 
 /** Gateway 가 띄우는 claude 자리 — 제어 요청에는 빈 답을, 사용자 턴에는 정한 글을 준다 */
 const FAKE_CLAUDE = `#!__NODE__
@@ -663,8 +723,8 @@ process.stdin.on("data", (d) => {
   }
 });
 process.stdin.on("end", () => { if (!started) process.exit(0); });
-// Gateway 의 루프백 MCP 로 dodok_publish_document 를 부른다. 도구가 없으면 NO_TOOL
-async function publish() {
+// Gateway 의 루프백 MCP 로 dodok_* 도구를 부른다. 도구가 없으면 NO_TOOL
+async function useTool(name, args, then) {
   const cfg = JSON.parse(fs.readFileSync(argv[argv.indexOf("--mcp-config") + 1], "utf8")).mcpServers.openclaw;
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
   for (const [k, v] of Object.entries(cfg.headers || {})) headers[k] = String(v).replace(/\\$\\{([A-Z0-9_]+)\\}/g, (_, n) => process.env[n] || "");
@@ -676,15 +736,20 @@ async function publish() {
   };
   await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "0" } });
   const tools = (await rpc("tools/list", {})).result.tools.map((t) => t.name);
-  if (!tools.includes("dodok_publish_document")) return "NO_TOOL";
-  const called = await rpc("tools/call", { name: "dodok_publish_document", arguments: { title: "하네스 문서", path: "hx-doc.md" } });
+  if (!tools.includes(name)) return "NO_TOOL";
+  let called = await rpc("tools/call", { name, arguments: args });
+  if (then) called = await rpc("tools/call", then(called.result.content[0].text));
   return JSON.stringify(called.result || called.error).slice(0, 400);
 }
 function turn(asked) {
   const usage = { input_tokens: 0, output_tokens: 0 };
   out({ type: "system", subtype: "init", session_id, model: "fake", tools: [] });
   setTimeout(async () => {
-    const text = asked.includes("HX-DOC") ? "FAKE_CLI_DONE " + (await publish().catch((e) => "MCP 실패 " + e.message)) : "FAKE_CLI_DONE";
+    const used = asked.includes("HX-DOC") ? useTool("dodok_publish_document", { title: "하네스 문서", path: "hx-doc.md" })
+      : asked.includes("HX-CARD") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 카드를 보냅니다.", ui: ${JSON.stringify(CARD_UI)} },
+          (sent) => ({ name: "dodok_update_ui", arguments: { surfaceId: JSON.parse(sent).surfaceId, ui: "$/done = 8" } }))
+      : undefined;
+    const text = "FAKE_CLI_DONE" + (used ? " " + (await used.catch((e) => "MCP 실패 " + e.message)) : "");
     out({ type: "assistant", session_id, message: { id: "msg_fake", type: "message", role: "assistant", model: "fake", content: [{ type: "text", text }], stop_reason: "end_turn", usage } });
     out({ type: "result", subtype: "success", is_error: false, result: text, session_id, total_cost_usd: 0, usage });
     setTimeout(() => process.exit(0), 1000);

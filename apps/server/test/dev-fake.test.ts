@@ -716,6 +716,7 @@ describe("fakeAgentScript", () => {
           s.reply.replace(/「[^」]*」/g, "「」"),
           ...(s.attachments ?? []).map((a) => a.name),
           ...stringsIn(s.components),
+          ...stringsIn(s.card),
           ...stringsIn(s.approval),
           ...stringsIn(s.tool),
           ...stringsIn(s.control),

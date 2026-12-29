@@ -82,6 +82,14 @@ export type ScenarioScript = {
    * 플러그인이 검증해 기본값을 채운 뒤 보낸다. 서버가 `id`·`componentState` 를 부여한다
    */
   components?: z.input<typeof ComponentsV1>;
+  /** 답 앞에 A2UI 카드를 보내고(`show_ui`) 순서대로 고친다(`update_ui`). `update` 의 글이 함수면 카드 id 를 받는다 */
+  card?: {
+    text: string;
+    ui: string;
+    ttlMs?: number;
+    reusable?: boolean;
+    updates?: Array<{ afterMs: number; ui: string | ((surfaceId: string) => string) }>;
+  };
   /**
    * 정본 전에 브리지 HTTP 로 올려 `attachmentIds` 에 실을 파일(실제 플러그인이 미디어를 먼저 올리고 정본을 보낸다, 스펙 5.2).
    * `reply: ""` 와 함께 쓰면 미디어만 있는 정본이다
@@ -185,6 +193,36 @@ export function createScenario(opts: {
     return true;
   }
 
+  async function playCard(
+    { conversationId, agentId, sessionKey, threadId, runId, message }: InboundDeliver,
+    card: NonNullable<ScenarioScript["card"]>,
+    stopped: () => boolean,
+  ): Promise<void> {
+    const at = {
+      conversationId,
+      agentId,
+      sessionKey,
+      ...(threadId === undefined ? {} : { threadId }),
+      runId,
+    };
+    const { text, ui, updates = [], ttlMs = 1_800_000, reusable = false } = card;
+    const { surfaceId } = await plugin.sendOutbound({
+      ...at,
+      replyToInboundId: message.id,
+      text,
+      attachmentIds: [],
+      surface: { format: "express", code: ui, ttlMs, reusable },
+    });
+    if (surfaceId === undefined) throw new Error("scenario: the server did not return a surfaceId");
+    for (const { afterMs, ui: next } of updates) {
+      await new Promise((resolve) => setTimeout(resolve, afterMs));
+      if (stopped()) return;
+      const code = typeof next === "string" ? next : next(surfaceId);
+      const sent = await plugin.updateSurface({ ...at, surfaceId, code });
+      if (!sent.ok) fail(new Error(`update_ui: ${sent.error.code} ${sent.error.message}`));
+    }
+  }
+
   async function play(delivery: InboundDeliver, script: ScenarioScript): Promise<void> {
     const { runId, sessionKey, agentId, conversationId } = delivery;
     const stopped = () => abortRequested(runId);
@@ -215,6 +253,7 @@ export function createScenario(opts: {
         else last = result.data;
         if (stopped()) return;
       }
+      if (script.card) await playCard(delivery, script.card, stopped);
       for (const delta of script.deltas ?? []) {
         if (script.deltaDelayMs) await new Promise((resolve) => setTimeout(resolve, script.deltaDelayMs));
         if (stopped()) return;
