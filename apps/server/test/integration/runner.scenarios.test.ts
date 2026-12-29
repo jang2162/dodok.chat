@@ -292,7 +292,15 @@ describe("러너 통합 시나리오", () => {
     expect(again).toEqual({
       ok: true,
       serverVersion: expect.any(String),
-      features: ["backgroundTasks", "runnerSettings", "subagentEvents", "documents", "board", "boardSelfAdd"],
+      features: [
+        "programsUpdate",
+        "backgroundTasks",
+        "runnerSettings",
+        "subagentEvents",
+        "documents",
+        "board",
+        "boardSelfAdd",
+      ],
     });
     const retried = await pressRetry(log.socket, notice);
     if (!retried.ok) throw new Error(`다시 실행 실패: ${retried.error.code}`);
@@ -347,7 +355,15 @@ describe("러너 통합 시나리오", () => {
     expect(other.helloResult).toEqual({
       ok: true,
       serverVersion: expect.any(String),
-      features: ["backgroundTasks", "runnerSettings", "subagentEvents", "documents", "board", "boardSelfAdd"],
+      features: [
+        "programsUpdate",
+        "backgroundTasks",
+        "runnerSettings",
+        "subagentEvents",
+        "documents",
+        "board",
+        "boardSelfAdd",
+      ],
     });
     expect((await setupStatus()).runners.list.map((r) => r.label)).toEqual(["macbook", "desktop"]);
 
@@ -709,6 +725,7 @@ describe("러너 통합 시나리오", () => {
         ok: true,
         serverVersion: expect.any(String),
         features: [
+          "programsUpdate",
           "backgroundTasks",
           "runnerSettings",
           "subagentEvents",
