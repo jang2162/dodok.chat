@@ -92,6 +92,17 @@ export async function askQuestions(
       .update(boardQuestions)
       .set({ status: "superseded" })
       .where(and(eq(boardQuestions.itemId, item.id), eq(boardQuestions.status, "open")));
+    // 항목을 알리기 전에 넣는다 — 그 알림을 받고 누가 답할지 읽는 곳(modules/work/hub.ts)이 있다
+    await db.insert(boardQuestions).values({
+      id: uuidv7(),
+      itemId: item.id,
+      questions,
+      askedTo,
+      agentId: caller.by.id,
+      runId: caller.run.id,
+      status: "open",
+      createdAt: nowOf(deps),
+    });
     const next = await apply(
       deps,
       item,
@@ -109,16 +120,6 @@ export async function askQuestions(
       },
       { kind: "asked", by: caller.by, text: questions.map((q, i) => `${i + 1}. ${q.prompt}`).join("\n") },
     );
-    await db.insert(boardQuestions).values({
-      id: uuidv7(),
-      itemId: item.id,
-      questions,
-      askedTo,
-      agentId: caller.by.id,
-      runId: caller.run.id,
-      status: "open",
-      createdAt: nowOf(deps),
-    });
     for (const userId of askedTo) await callPerson(deps, next, userId, caller.run.conversationId);
     return next;
   });

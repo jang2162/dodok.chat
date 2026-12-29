@@ -12,6 +12,8 @@ import { TERMINAL_STATUSES } from "../runs/machine";
 const TERMINAL = [...TERMINAL_STATUSES];
 /** 승인이 만료된 뒤 다시 재기까지 — 만료 시각과 같은 순간에 재면 아직 살아 있는 것으로 읽힐 수 있다 */
 const EXPIRY_SLACK_MS = 50;
+/** setTimeout 은 이보다 길면 곧바로 울린다. 먼저 울리면 다시 재고 다시 건다 */
+const TIMER_MAX_MS = 2 ** 31 - 1;
 
 type ChannelFacts = { id: string; workspaceId: string; kind: string; dmOwnerId: string | null };
 type Work = {
@@ -30,8 +32,12 @@ const channelFacts = {
   dmOwnerId: channels.dmOwnerId,
 };
 
-/** 도는 일이 있는 채널만. `channelId` 를 주면 그 채널만. 보관한 채널과 지운 채널은 없다 */
-async function loadWork(db: DbOrTx, now: Date, channelId?: string): Promise<Map<string, Work>> {
+/** 도는 일이 있는 채널만. `channelId` 면 그 채널만, `userId` 면 답할 사람을 그 사람만 본다. 보관한 채널과 지운 채널은 없다 */
+async function loadWork(
+  db: DbOrTx,
+  now: Date,
+  { channelId, userId }: { channelId?: string; userId?: string } = {},
+): Promise<Map<string, Work>> {
   const live = and(
     isNull(channels.archivedAt),
     isNull(channels.hiddenAt),
@@ -96,16 +102,20 @@ async function loadWork(db: DbOrTx, now: Date, channelId?: string): Promise<Map<
   }
   // 관리자도 답할 수 있지만 물은 사람에게만 — 남에게 온 질문이 관리자의 목록을 채우지 않게
   for (const row of asked) for (const id of row.askedTo) at(row.channel).people.add(id);
-  return finish(db, found, new Set(members.map((m) => m.userId)));
+  const active = members.map((m) => m.userId).filter((id) => userId === undefined || id === userId);
+  return finish(db, found, new Set(active));
 }
 
-/** 그 승인을 결정할 수 있는 사람 — wire `approval.resolve`(realtime/socket.ts)와 승인 서비스의 판정과 같은 표다 */
+/** 그 승인을 결정할 수 있는 사람 — wire `approval.resolve`(realtime/socket.ts)와 승인 서비스의 판정을 합친 것이다 */
 function deciders(
   row: { channel: ChannelFacts; kind: string; requestedBy: string | null },
   admins: readonly string[],
 ): readonly string[] {
   const requester = row.requestedBy === null ? [] : [row.requestedBy];
-  if (row.channel.kind === "dm") return row.channel.dmOwnerId === null ? [] : [row.channel.dmOwnerId];
+  if (row.channel.kind === "dm") {
+    const owner = row.channel.dmOwnerId;
+    return owner === null || (row.kind === "dodok_control" && row.requestedBy !== owner) ? [] : [owner];
+  }
   if (row.channel.kind === "direct" || row.kind === "dodok_control") return requester;
   return row.channel.kind === "channel" ? admins : [];
 }
@@ -123,7 +133,12 @@ async function finish(
   for (const [id, { channel, agents, people, expiresAt }] of found) {
     const needs: string[] = [];
     for (const userId of [...people].sort())
-      if (active.has(userId) && (await canReadChannel(db, { userId }, channel))) needs.push(userId);
+      // 일반 채널은 멤버면 읽는다(지운 채널은 loadWork 가 뺐다) — 사람마다 묻지 않는다
+      if (
+        active.has(userId) &&
+        (channel.kind === "channel" || (await canReadChannel(db, { userId }, channel)))
+      )
+        needs.push(userId);
     out.set(id, { channel, agentIds: [...agents].sort(), needs, expiresAt });
   }
   return out;
@@ -144,8 +159,11 @@ export function createWorkHub(deps: {
 }): WorkHub {
   const { db, bus } = deps;
   const now = deps.now ?? (() => new Date());
-  /** 채널마다 마지막으로 보낸 값. 모르는 채널이면 빈 값이어도 보낸다 — 서버가 다시 뜨는 사이 붙은 소켓이 앞의 값을 들고 있을 수 있다 */
-  const last = new Map<string, { agents: string; needs: ReadonlySet<string> }>();
+  /**
+   * 채널마다 마지막으로 낸 값. 모르는 채널이면 빈 값이어도 보낸다 — 서버가 다시 뜨는 사이 붙은 소켓이 앞의 값을 들고 있을 수 있다.
+   * `sent` 는 그 구역이 저장돼 소켓으로 나갔는가다. 되돌려진 구역의 값은 나가지 않았으므로 모르는 것으로 본다
+   */
+  const last = new Map<string, { agents: string; needs: ReadonlySet<string>; sent: boolean }>();
   /** 이미 센 열린 실행 — 도구를 쓸 때마다 오는 상태 변화로 다시 읽지 않게 */
   const open = new Set<string>();
   const expiry = new Map<string, ReturnType<typeof setTimeout>>();
@@ -157,8 +175,12 @@ export function createWorkHub(deps: {
     schedule(channel.id, work?.expiresAt);
     const before = last.get(channel.id);
     const agents = agentIds.join();
-    last.set(channel.id, { agents, needs: new Set(needs) });
-    if (everyone || before === undefined || before.agents !== agents) {
+    const entry = { agents, needs: new Set(needs), sent: false };
+    last.set(channel.id, entry);
+    db.afterCommit(() => {
+      entry.sent = true;
+    });
+    if (everyone || !before?.sent || before.agents !== agents) {
       await bus.emit("channel.work", { channelId: channel.id, agentIds, needs });
       return;
     }
@@ -180,7 +202,7 @@ export function createWorkHub(deps: {
         expiry.delete(channelId);
         db.later(async () => recompute(channelId), deps.onError);
       },
-      Math.max(0, at.getTime() - now().getTime()) + EXPIRY_SLACK_MS,
+      Math.min(Math.max(0, at.getTime() - now().getTime()) + EXPIRY_SLACK_MS, TIMER_MAX_MS),
     );
     timer.unref?.();
     expiry.set(channelId, timer);
@@ -191,16 +213,17 @@ export function createWorkHub(deps: {
 
   async function recompute(channelId: string, everyone = false): Promise<void> {
     if (closed) return;
-    const work = (await loadWork(db, now(), channelId)).get(channelId);
+    const work = (await loadWork(db, now(), { channelId })).get(channelId);
     const channel = work?.channel ?? (await factsOf(channelId));
     if (channel) await publish(channel, work, everyone);
   }
 
   const offs = [
     bus.on("run.state", async ({ run }) => {
-      if (TERMINAL_STATUSES.has(run.status)) open.delete(run.id);
-      else if (open.has(run.id)) return;
-      else open.add(run.id);
+      const ended = TERMINAL_STATUSES.has(run.status);
+      if (!ended && open.has(run.id)) return;
+      // 되돌려진 구역의 시작을 센 것으로 치면 다음 시작을 건너뛴다
+      db.afterCommit(() => void (ended ? open.delete(run.id) : open.add(run.id)));
       await recompute(run.channelId);
     }),
     bus.on("approval.requested", async ({ approval }) => recompute(approval.channelId)),
@@ -227,7 +250,7 @@ export function createWorkHub(deps: {
 
   return {
     async snapshotFor(userId) {
-      const works = await loadWork(db, now());
+      const works = await loadWork(db, now(), { userId });
       if (works.size === 0) return [];
       const readable = await db
         .select({ id: channels.id })

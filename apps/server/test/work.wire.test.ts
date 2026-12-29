@@ -8,13 +8,14 @@ import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { canReadChannel } from "../src/auth/channel-access";
-import { boardItems, boardQuestions, channelMembers, channels, memberships } from "../src/db/schema";
+import { boardQuestions, channelMembers, channels, memberships, runs } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { upsertApproval } from "../src/modules/approvals/store";
+import { answerQuestions, askQuestions } from "../src/modules/board/questions";
 import { addItems, createBoard } from "../src/modules/board/service";
 import { archiveChannelAndNotify } from "../src/modules/channels/actions";
 import { createChannel, getChannel } from "../src/modules/channels/service";
-import { insertRun } from "../src/modules/runs/store";
+import { getRun, insertRun } from "../src/modules/runs/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { createDirectChannelForTest, createDmChannelForTest, seedConversation } from "./helpers/seed";
@@ -302,7 +303,7 @@ describe("채널에서 도는 일", () => {
       await expect.poll(() => needed(p.channelId), { timeout: 3_000 }).toEqual([]);
     });
 
-    it("현황판의 질문은 받은 사람에게만 — 답하면 꺼지고, 비활성 멤버는 빠진다", async () => {
+    it("현황판의 질문은 받은 사람에게만 — 묻자마자 켜지고, 다시 물어도 켜져 있고, 비활성 멤버는 빠지고, 답하면 꺼진다", async () => {
       await connectAll();
       const p = await plain();
       const deps = app.services.board.deps;
@@ -312,35 +313,48 @@ describe("채널에서 도는 일", () => {
         { title: "정하기", description: "", doneMeans: "" },
       ]);
       const run = await start(p);
-      await app.orchestrator.signal(run.id, { kind: "gateway_aborted" });
-      const question = uuid();
-      await app.db
-        .update(boardItems)
-        .set({ status: "needs_you", attentionReason: "question" })
-        .where(eq(boardItems.id, item!.id));
-      await app.db.insert(boardQuestions).values({
-        id: question,
-        itemId: item!.id,
-        questions: [],
-        askedTo: [ids.member, ids.mia],
-        agentId: p.agentId,
-        runId: run.id,
-        status: "open",
-        createdAt: new Date(),
-      });
-      const changed = async () =>
-        app.db.section(async () => app.bus.emit("board.changed", { channelId: p.channelId }));
-      await changed();
+      const bot = {
+        reader: ids.owner,
+        by: { type: "agent" as const, id: p.agentId },
+        userId: null,
+        run: (await getRun(app.db, run.id))!,
+      };
+      const ask = async (version: number) =>
+        askQuestions(deps, bot, item!.id, {
+          version,
+          questions: [{ prompt: "어느 쪽?", options: [{ label: "왼쪽" }, { label: "오른쪽" }] }],
+          askTo: [ids.member, ids.mia],
+        });
+      const first = await ask(item!.version);
       await settle();
+      // 물은 실행이 아직 도는 중이다
       expect(needed(p.channelId)).toEqual(["member", "mia"]);
+      const before = got("mia", p.channelId).length;
+      await ask(first.version);
+      await settle();
+      expect(
+        got("mia", p.channelId)
+          .slice(before)
+          .every((w) => w.needsReply),
+      ).toBe(true);
+      expect(needed(p.channelId)).toEqual(["member", "mia"]);
+      await app.orchestrator.signal(run.id, { kind: "gateway_aborted" });
       const mine = eq(memberships.userId, ids.mia);
       await app.db.update(memberships).set({ deactivatedAt: new Date() }).where(mine);
       await app.db.section(async () => app.bus.emit("people.changed", { people: [] }));
       await settle();
       expect(needed(p.channelId)).toEqual(["member"]);
       await app.db.update(memberships).set({ deactivatedAt: null }).where(mine);
-      await app.db.update(boardQuestions).set({ status: "answered" }).where(eq(boardQuestions.id, question));
-      await changed();
+      const [open] = await app.db
+        .select()
+        .from(boardQuestions)
+        .where(and(eq(boardQuestions.itemId, item!.id), eq(boardQuestions.status, "open")));
+      const answerer = {
+        reader: ids.member,
+        by: { type: "user" as const, id: ids.member },
+        userId: ids.member,
+      };
+      await answerQuestions(deps, answerer, open!.id, [{ questionId: "q1", optionId: "o1" }]);
       await settle();
       expect(needed(p.channelId)).toEqual([]);
     });
@@ -422,6 +436,40 @@ describe("채널에서 도는 일", () => {
       await settle();
       expect(got("mia", p.channelId).map((w) => w.agentIds.length)).toEqual([1, 0]);
     });
+  });
+
+  it("되돌려진 구역의 시작과 끝은 센 것으로 치지 않는다 — 다음 것이 그대로 나간다", async () => {
+    await connectAll();
+    const p = await plain();
+    const boom = async (work: () => Promise<unknown>) =>
+      expect(
+        app.db.section(async () => {
+          await work();
+          await app.db.execute(sql`select 1 / 0`);
+        }),
+      ).rejects.toThrow();
+    const run = await start(p);
+    await settle();
+    expect(last("mia", p.channelId)?.agentIds).toEqual([p.agentId]);
+    await boom(() => app.orchestrator.signal(run.id, { kind: "gateway_aborted" }));
+    await settle();
+    expect(last("mia", p.channelId)?.agentIds).toEqual([p.agentId]);
+    const row = (await getRun(app.db, run.id))!;
+    await app.db.update(runs).set({ status: "aborted" }).where(eq(runs.id, run.id));
+    await app.db.section(async () => app.bus.emit("run.state", { run: { ...row, status: "aborted" } }));
+    await settle();
+    expect(last("mia", p.channelId)?.agentIds).toEqual([]);
+    // 시작이 되돌려졌다가 같은 실행이 다시 시작한다
+    const open = { run: { ...row, status: "streaming" as const } };
+    const running = () => app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, run.id));
+    await boom(async () => {
+      await running();
+      await app.bus.emit("run.state", open);
+    });
+    await running();
+    await app.db.section(async () => app.bus.emit("run.state", open));
+    await settle();
+    expect(last("mia", p.channelId)?.agentIds).toEqual([p.agentId]);
   });
 
   it("지운 채널은 도는 일이 있어도 싣지 않는다", async () => {
