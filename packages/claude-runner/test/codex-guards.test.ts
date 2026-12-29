@@ -9,7 +9,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type CodexApprovalsDeps, createCodexApprovals, placeOf } from "../src/drivers/codex/approvals";
+import { type CodexApprovalsDeps, createCodexApprovals } from "../src/drivers/codex/approvals";
+import { placeOf } from "../src/edit-places";
 import { appServerArgs, dodokServerName, namedOverrides, parseFeatures } from "../src/drivers/codex/lockdown";
 import { codexMode, codexTools, readProfile, worktreeGitDir } from "../src/drivers/codex/permissions";
 import { codexOwnPath, gitReads } from "../src/drivers/codex/reads";
