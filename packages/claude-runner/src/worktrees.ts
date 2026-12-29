@@ -10,6 +10,7 @@ import type {
 } from "@dodok/shared";
 import { isInside, resolveProject } from "./ceiling";
 import type { ResolvedRoot, ResolvedRunnerConfig } from "./config";
+import { gitEnv } from "./git-env";
 import { createPathMasker } from "./mask";
 
 // git 워크트리(워크트리 스펙 5.3) — 서버가 worktree.create·worktree.remove 로 묻는다. git 은 execFile 로만 부르고(셸 없음)
@@ -32,11 +33,10 @@ export const execGit: GitRunner = (args, cwd) =>
     execFile(
       "git",
       args,
-      // 자격 증명 물음 같은 대화형 입력으로 멈추지 않게, 사유 판정(dirty·branch_in_use)이 읽는 stderr 가 번역되지 않게
       {
         cwd,
         timeout: GIT_CALL_TIMEOUT_MS,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
+        env: gitEnv(),
       },
       (err, stdout, stderr) => {
         if (err && (err as NodeJS.ErrnoException).code === "ENOENT") return reject(err);
