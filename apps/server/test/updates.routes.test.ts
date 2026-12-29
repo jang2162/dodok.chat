@@ -164,6 +164,18 @@ describe("업데이트 한꺼번에 /updates", () => {
     );
   });
 
+  it("실패한 뒤 손으로 올려 최신이 되면 목록에서 빠진다", async () => {
+    const r = await runner("owner");
+    await post("owner", [r.ref]);
+    r.fake.disconnect();
+    await r.fake.reconnect();
+    const at = async () => (await list("owner")).find((i) => i.id === r.ref.id);
+    await vi.waitFor(async () => expect((await at())?.update).toMatchObject({ state: "failed" }));
+    r.fake.disconnect();
+    await r.fake.reconnect({ hello: { runnerVersion: NEW, capabilities: CAPS } });
+    await vi.waitFor(async () => expect(await at()).toBeUndefined());
+  });
+
   it("꺼 두었거나 승인 전인 Gateway 는 없고, 플러그인이 끊긴 Gateway 는 끊긴 것으로 보인다", async () => {
     const id = uuid();
     await insertGateway(app.db, app.workspaceId, { id, name: `gw-${id.slice(-6)}`, url: "ws://127.0.0.1:9" });

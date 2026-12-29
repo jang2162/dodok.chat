@@ -5,7 +5,7 @@
 import type { RemoteUpdateAck } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { one } from "../src/db/client";
 import { gateways, memberships, runnerTokens } from "../src/db/schema";
 import { apiError } from "../src/http/errors";
@@ -59,12 +59,15 @@ async function setup() {
   const refuse = new Map<string, unknown>();
   let ack: (ref: UpdateRef) => Promise<RemoteUpdateAck> = async () => ({ ok: true });
   let resumed = 0;
+  let onResume: (() => Promise<void>) | undefined;
+  let duringPrepare: (() => Promise<void>) | undefined;
   const make = () => {
     const deferred: Array<() => void> = [];
     const updates = createRemoteUpdates({ now: () => clock });
     const target = (kind: UpdateRef["kind"]) => ({
       connected: (id: string) => live.has(id),
       prepare: async (id: string) => {
+        await duringPrepare?.();
         if (refuse.has(id)) throw refuse.get(id);
         return {
           targetVersion: NEW,
@@ -96,7 +99,13 @@ async function setup() {
       logger: { info: () => {}, warn: () => {} },
       updates,
       targets: { runner: target("runner"), gateway: target("gateway") },
-      runs: { sent: async (id) => busy.get(id) ?? 0, resume: async () => void (resumed += 1) },
+      runs: {
+        sent: async (id) => busy.get(id) ?? 0,
+        resume: async () => {
+          await onResume?.();
+          resumed += 1;
+        },
+      },
       onChanged: async () => {},
       now: () => clock,
       defer: (fn) => void deferred.push(fn),
@@ -119,6 +128,12 @@ async function setup() {
     sent,
     refuse,
     resumes: () => resumed,
+    setResume: (fn: typeof onResume) => void (onResume = fn),
+    setDuringPrepare: (fn: typeof duringPrepare) => void (duringPrepare = fn),
+    hello: (ref: UpdateRef) => {
+      const now = live.get(ref.id)!;
+      return { runnerVersion: now.version, connectedAt: new Date(now.at).toISOString() };
+    },
     setAck: (fn: typeof ack) => void (ack = fn),
     forward: (ms: number) => void (clock += ms),
     /** 새 버전으로(또는 그대로) 다시 붙었다 */
@@ -269,9 +284,84 @@ describe("업데이트의 줄", () => {
     await next.queue.check();
     expect(h.sent).toEqual([h.a]);
     expect(next.queue.held(h.a.id)).toBe(true);
+    const before = h.resumes();
     h.back(h.a);
     await next.queue.check();
     expect(h.sent).toEqual([h.a, h.b]);
+    // 그사이 줄에 선 실행을 푼다
+    expect(h.resumes()).toBe(before + 1);
+  });
+
+  it("붙드는 중에 보낼 수 없게 되면 곧바로 푼다 — 줄이 비어도", async () => {
+    const h = await setup();
+    h.busy.set(h.a.id, 1);
+    await h.queue.request([h.a], h.admin);
+    h.forward(PATIENCE_MS);
+    await h.queue.check();
+    expect(h.queue.held(h.a.id)).toBe(true);
+    h.busy.clear();
+    h.refuse.set(h.a.id, apiError("ADAPTER_UNAVAILABLE", "npm 레지스트리에 연결할 수 없습니다"));
+    await h.queue.check();
+    expect(h.queue.held(h.a.id)).toBe(false);
+    expect(h.resumes()).toBe(1);
+    expect(h.failure(h.a)).toBe("failed");
+  });
+
+  it("기다리는 사이 이미 최신이 됐으면 실패로 남기지 않는다", async () => {
+    const h = await setup();
+    h.busy.set(h.a.id, 1);
+    await h.queue.request([h.a], h.admin);
+    h.busy.clear();
+    h.refuse.set(h.a.id, apiError("CONFLICT", "이미 최신 버전입니다", { reason: "invalid_version" }));
+    await h.queue.check();
+    expect(h.failure(h.a)).toBeUndefined();
+    expect(await h.row(h.a)).toEqual({ queued: null, sent: null });
+  });
+
+  it("푸는 것이 던져도 다시 보고, 다음에 다시 푼다", async () => {
+    const h = await setup();
+    await h.queue.request([h.a], h.admin);
+    h.back(h.a);
+    h.setResume(async () => {
+      throw new Error("DB");
+    });
+    h.deferred.length = 0;
+    await expect(h.queue.check()).rejects.toThrow("DB");
+    expect(h.resumes()).toBe(0);
+    h.setResume(undefined);
+    await h.queue.check();
+    expect(h.resumes()).toBe(1);
+  });
+
+  it("준비하는 사이 실행이 시작됐거나 취소했으면 보내지 않는다", async () => {
+    for (const cut of ["run", "cancel"] as const) {
+      const h = await setup();
+      h.busy.set(h.a.id, 1);
+      await h.queue.request([h.a], h.admin);
+      h.busy.clear();
+      h.setDuringPrepare(async () => {
+        if (cut === "run") h.busy.set(h.a.id, 1);
+        else await h.queue.cancel(h.a);
+      });
+      await h.queue.check();
+      expect(h.sent).toEqual([]);
+      expect((await h.row(h.a))?.queued === null).toBe(cut === "cancel");
+    }
+  });
+
+  it("설치하는 동안 연결만 잠깐 끊긴 것은 실패가 아니다 — 받아들였다는 답이 오기 전에 옛 버전으로 붙었다", async () => {
+    const h = await setup();
+    let answer: (a: RemoteUpdateAck) => void = () => {};
+    h.setAck(() => new Promise((resolve) => (answer = resolve)));
+    const asked = h.queue.request([h.a, h.b], h.admin);
+    await vi.waitFor(() => expect(h.sent).toHaveLength(1));
+    h.back(h.a, "1.0.0");
+    expect(h.updates.runnerView(h.a.id, h.hello(h.a))).toMatchObject({ state: "updating" });
+    expect(h.queue.held(h.a.id)).toBe(true);
+    answer({ ok: true });
+    await asked;
+    h.back(h.a, "1.0.0");
+    expect(h.updates.runnerView(h.a.id, h.hello(h.a))).toMatchObject({ state: "failed" });
   });
 
   it("보내기 전에 줄을 비운다 — 보내다가 서버가 죽어도 두 번 보내지 않는다", async () => {

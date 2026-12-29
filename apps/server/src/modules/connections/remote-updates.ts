@@ -21,8 +21,13 @@ type Updating = {
   deadline: number;
   /** 요청 때 그 플러그인 hello 의 lastUpdate.at — 다시 붙은 hello 의 결과가 이번 것인지 가른다(두 머신의 시계를 견주지 않는다) */
   prevLastUpdateAt: string | null;
-  /** 서버가 다시 떠서 되살린 것 — 서버가 꺼지면 모두 다시 붙으므로, 옛 버전으로 붙은 것만으로 실패로 치지 않고 상한까지 본다 */
+  /** 서버가 다시 떠서 되살린 것 — 요청 때의 lastUpdate 를 모른다 */
   restored?: true;
+  /**
+   * 그 컴퓨터가 「설치했다」고 답했다(러너는 설치를 마친 뒤 답하고 다시 뜬다). 답하기 전에 옛 버전으로 다시 붙은 것은 연결만 잠깐 끊긴
+   * 것이라 실패로 치지 않고 상한까지 본다 — 아직 설치하는 중이다
+   */
+  accepted?: true;
 };
 type Entry =
   | Updating
@@ -120,6 +125,12 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
     forget(key: string): void {
       entries.delete(key);
     },
+    /** 그 시작을 그 컴퓨터가 받아들였다 */
+    accept(key: string, startedAt: number): void {
+      const entry = entries.get(key);
+      if (entry?.state === "updating" && entry.startedAt === startedAt)
+        entries.set(key, { ...entry, accepted: true });
+    },
     /** 그 시작의 진행을 실패로 — 그 사이 새로 시작했으면 건드리지 않는다 */
     fail(key: string, startedAt: number, message: string): void {
       const entry = entries.get(key);
@@ -145,7 +156,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
           entries.delete(key);
           return null;
         }
-        if (sent.restored && entry.state === "updating") return toView(entry);
+        if (!sent.accepted && entry.state === "updating") return toView(entry);
         return toView(sameVersion(key, live.runnerVersion));
       }
       return toView(entry);
@@ -253,11 +264,12 @@ async function sendOutside(input: Parameters<typeof sendUpdate>[0]): Promise<voi
       input.updates.cancel(input.key, input.startedAt);
       throw rejectedUpdate(early.result);
     }
+    input.updates.accept(input.key, input.startedAt);
     return;
   }
   void sent.then(
     async (result) => {
-      if (result.ok) return;
+      if (result.ok) return input.updates.accept(input.key, input.startedAt);
       input.updates.fail(
         input.key,
         input.startedAt,

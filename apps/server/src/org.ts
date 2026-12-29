@@ -147,9 +147,10 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
   // 명령 목록 캐시는 하나 — 작성기 목록(라우트)과 라우터의 스킬 별칭 판정(에이전트 명령 C4)이 같이 쓴다
   const agentCommands = createAgentCommandsService({ registry, runners: runnerAdapter, logger });
   // 줄은 이 서비스들을 받아 뒤에 만들어진다 — 그전에는 보낼 런이 없다
-  const holds: { current: (connectionId: string) => boolean } = { current: () => false };
+  const holds: { queue?: Pick<UpdateQueue, "held" | "updating"> } = {};
   const services = await createServices({
-    held: (connectionId) => holds.current(connectionId),
+    held: (connectionId) => holds.queue?.held(connectionId) ?? false,
+    updating: (connectionId) => holds.queue?.updating(connectionId) ?? false,
     db,
     bus,
     logger,
@@ -260,7 +261,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     onChanged: async () => emitSetupStatus(),
     ...(deps.remoteUpdateClock === undefined ? {} : { now: deps.remoteUpdateClock }),
   });
-  holds.current = updateQueue.held;
+  holds.queue = updateQueue;
   const pluginOf = (id: string) =>
     openclaw.gatewaySetupDetails().find((entry) => entry.id === id)?.bridge.plugin ?? null;
   const runnerOps: RunnerOpsContext = {

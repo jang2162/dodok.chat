@@ -305,8 +305,11 @@ export function createUpdateQueue(deps: {
               .update(tableOf(row.kind))
               .set({ ...CLEAR_QUEUE, ...CLEAR_SENT })
               .where(whereOf(row));
+            patience.delete(key);
+            retryAt.delete(key);
             const message = err instanceof HttpError ? err.body.message : "업데이트를 시작하지 못했습니다";
-            updates.failed(key, message);
+            // 기다리는 사이 이미 최신이 됐다 — 실패가 아니다
+            if (reasonOf(err) !== "invalid_version") updates.failed(key, message);
             errors.set(key, err);
             deps.logger.warn({ kind: row.kind, connectionId: row.id, err }, "remote update not sent");
           }
@@ -336,7 +339,7 @@ export function createUpdateQueue(deps: {
   /** 지금 판정한다 — 보내지 못한 것은 까닭을 돌려준다 */
   async function check(): Promise<Map<string, unknown>> {
     const errors = new Map<string, unknown>();
-    if (closed || !active) return errors;
+    if (closed || !(active || holding.size > 0)) return errors;
     if (running) {
       again = true;
       return errors;
@@ -348,21 +351,19 @@ export function createUpdateQueue(deps: {
           again = false;
           await pass(errors);
         } while (again && !closed);
-        let freed = false;
-        for (const [key, ref] of holding)
-          if (!isHeld(ref)) {
-            holding.delete(key);
-            freed = true;
-          }
-        if (freed && !closed) {
+        const freed = [...holding].filter(([, ref]) => !isHeld(ref)).map(([key]) => key);
+        if (freed.length > 0 && !closed) {
           await deps.runs.resume();
+          // 던지면 남겨 다음에 다시 푼다
+          for (const key of freed) holding.delete(key);
           await deps.onChanged();
         }
       });
     } finally {
       running = false;
+      // 판정이 던져도 다시 본다 — 상한이 지난 것과 붙들기의 끝은 아무도 알려 주지 않는다
+      if (active || holding.size > 0) poll();
     }
-    if (active) poll();
     return errors;
   }
 
@@ -418,12 +419,15 @@ export function createUpdateQueue(deps: {
     async boot(): Promise<void> {
       await db.section(async () => {
         for (const row of await rows())
-          if (row.sentAt !== null)
+          if (row.sentAt !== null) {
+            // 그사이 부른 실행이 줄에 선다 — 끝나면 풀어야 한다
+            holding.set(updateKey(row), row);
             updates.restore(updateKey(row), {
               targetVersion: row.target,
               startedAt: row.sentAt.getTime(),
               deadlineMs: targets[row.kind].deadlineMs,
             });
+          }
       });
       later();
     },
@@ -497,6 +501,9 @@ export function createUpdateQueue(deps: {
     /** 새 실행을 보내지 않는 연결인가 — 오케스트레이터가 보낼 때마다 묻는다 */
     held: (connectionId: string): boolean =>
       isHeld({ kind: "runner", id: connectionId }) || isHeld({ kind: "gateway", id: connectionId }),
+    /** 업데이트를 보냈고 아직 끝나지 않았다 — 줄에 세울 수 없는 실행(추가 응답)은 열지 않는다. 곧 다시 시작한다 */
+    updating: (connectionId: string): boolean =>
+      updates.stateOf(updateKey({ kind: "runner", id: connectionId }))?.state === "updating",
     /** 실행 하나가 끝났다 — 종료 쓰기는 이 뒤에 있으니 미룬다 */
     onRunEnded(): void {
       if (active && !closed) later();

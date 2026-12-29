@@ -31,6 +31,8 @@ import type { RunsFacade } from "./realtime/types";
 export type ServicesDeps = {
   /** 지금 새 런을 보내지 않는 연결(OrchestratorDeps.held) */
   held?: (connectionId: string) => boolean;
+  /** 업데이트하는 중인 러너(BackgroundService) */
+  updating?: (connectionId: string) => boolean;
   db: Db;
   bus: ServerBus;
   logger: Logger;
@@ -199,6 +201,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     bus,
     orchestrator,
     gate,
+    ...(deps.updating === undefined ? {} : { updating: deps.updating }),
     registry,
     logger,
     ...(deps.backgroundResyncMs === undefined ? {} : { resyncMs: deps.backgroundResyncMs }),

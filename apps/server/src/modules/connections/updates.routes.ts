@@ -113,9 +113,16 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
         item: Omit<ConnectionUpdate, "queued" | "activeRuns" | "backgroundTasks">,
         backgroundTasks = 0,
       ) => {
-        const queued = queue.get(updateKey(item)) ?? null;
-        if (item.state === "current" && queued === null && item.update === null) return;
-        items.push({ ...item, queued, activeRuns: await ctx.sentRuns(item.id), backgroundTasks });
+        const key = updateKey(item);
+        const queued = queue.get(key) ?? null;
+        let { update } = item;
+        // 실패한 뒤 손으로 올렸거나 늦게 성공했다 — 더는 할 것이 없다
+        if (item.state === "current" && update?.state === "failed") {
+          ctx.remoteUpdates.forget(key);
+          update = null;
+        }
+        if (item.state === "current" && queued === null && update === null) return;
+        items.push({ ...item, update, queued, activeRuns: await ctx.sentRuns(item.id), backgroundTasks });
       };
 
       for (const gateway of status.gateways) {
@@ -142,7 +149,8 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
           name: gateway.name,
           owner: ownerOf(owner),
           version: p?.version ?? null,
-          latest: plugin,
+          // npm 으로 올리지 못하는 옛 플러그인은 서버에 포함된 빌드로 올라간다. 직접 할 때의 명령은 npm 버전을 쓴다
+          latest: p && !npm && reason.state === "ready" ? null : plugin,
           ...reason,
           update: gateway.update ?? null,
         });
