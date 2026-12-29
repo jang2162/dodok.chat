@@ -1,0 +1,366 @@
+/**
+ * 플러그인 원격 업데이트를 진짜 OpenClaw 서비스(launchd·systemd) 위에서 확인한다 — GitHub 의 일회용 러너에서만 돈다
+ * (.github/workflows/plugin-update-check.yml). 서비스를 등록하고 `~/.openclaw` 를 쓰므로 사람의 컴퓨터에서는 돌리지 않는다.
+ *
+ * 브리지와 Gateway 연결은 서버가 쓰는 어댑터 그대로이고, 새 플러그인은 이 커밋의 빌드에 판만 바꿔 넣은 것(0.5.901·0.5.902)이다. 모델은 부르지 않는다.
+ *
+ * env: OPENCLAW_VERSION(필수), GATEWAY_RUNTIME(node·bun)
+ */
+import { execFile, execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import type { AddressInfo } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import Fastify from "fastify";
+import { Server } from "socket.io";
+import { createOpenClawAdapter } from "../openclaw-adapter";
+
+if (process.env.GITHUB_ACTIONS !== "true") {
+  console.error(
+    "GitHub Actions 의 일회용 러너에서만 돈다 — 이 스크립트는 OS 서비스를 등록하고 ~/.openclaw 를 쓴다",
+  );
+  process.exit(2);
+}
+const VERSION = process.env.OPENCLAW_VERSION ?? "";
+if (!/^\d+\.\d+\.\d+$/.test(VERSION)) throw new Error("OPENCLAW_VERSION 이 필요하다(예: 2026.12.21)");
+const RUNTIME = process.env.GATEWAY_RUNTIME || "node";
+const mac = process.platform === "darwin";
+/** 주인이 쓰던 판과, 고치기 전 마지막 판 */
+const OWNER_VERSION = "0.1.1";
+const LAST_OLD_VERSION = "0.5.0";
+const PORT = 18_789;
+const GATEWAY_ID = "check";
+const JOB_PREFIX = "chat.dodok.plugin-update.";
+
+const work = mkdtempSync(join(tmpdir(), "dodok-update-check-"));
+const prefix = join(work, "openclaw");
+const localBin = join(homedir(), ".local", "bin");
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  PATH: [localBin, dirname(process.execPath), process.env.PATH].join(delimiter),
+};
+const stateDir = join(homedir(), ".openclaw");
+const updateDir = join(stateDir, "dodok-update");
+const updateLog = join(updateDir, "update.log");
+const lastFile = join(updateDir, "last.json");
+
+const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 브리지가 같은 프로세스에 있으므로 이벤트 루프를 막지 않는다 */
+function run(file: string, args: string[]): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    execFile(file, args, { env, timeout: 240_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+      resolve({ code, out: `${stdout}${stderr}`.trim() });
+    });
+  });
+}
+async function must(file: string, args: string[]): Promise<string> {
+  const { code, out } = await run(file, args);
+  if (code !== 0) throw new Error(`${file} ${args.slice(0, 3).join(" ")} → ${code}\n${out}`);
+  return out;
+}
+const openclaw = (...args: string[]) => must("openclaw", args);
+
+async function until<T>(what: string, read: () => T | Promise<T>, ms = 180_000): Promise<NonNullable<T>> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`기다리다 끝남: ${what}`);
+    await sleep(250);
+  }
+}
+
+let failures = 0;
+function check(name: string, ok: boolean, detail: unknown = ""): void {
+  if (!ok) failures += 1;
+  log(`${ok ? "PASS" : "FAIL"} ${name}${detail === "" ? "" : ` — ${JSON.stringify(detail)}`}`);
+}
+
+// --- 꾸러미 -----------------------------------------------------------------------------------------------------------
+
+/** 이 커밋의 빌드를 풀어 판만 바꿔 다시 싼다. broken 이면 매니페스트를 빼 설치가 실패하게 한다 */
+function stamp(source: string, version: string, broken = false): string {
+  const dir = join(work, `pack-${version}${broken ? "-broken" : ""}`);
+  mkdirSync(dir);
+  execFileSync("tar", ["xzf", source, "-C", dir]);
+  const root = join(dir, "package");
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string };
+  const entry = join(root, "dist", "index.js");
+  const pattern = /(\bPLUGIN_VERSION\s*=\s*(?:true\s*\?\s*)?")[^"]*"/;
+  const bundle = readFileSync(entry, "utf8");
+  if (!pattern.test(bundle)) throw new Error("번들에서 PLUGIN_VERSION 을 찾지 못했다");
+  writeFileSync(entry, bundle.replace(pattern, `$1${version}"`));
+  writeFileSync(join(root, "package.json"), JSON.stringify({ ...pkg, version }, null, 2));
+  if (broken) rmSync(join(root, "openclaw.plugin.json"));
+  const out = join(work, `plugin-${version}${broken ? "-broken" : ""}.tgz`);
+  execFileSync("tar", ["czf", out, "-C", dir, "package"]);
+  return out;
+}
+
+const repo = fileURLToPath(new URL("../../../../", import.meta.url));
+const pluginDir = join(repo, "packages", "openclaw-plugin");
+const packed = readdirSync(join(pluginDir, "dist")).find((name) => name.endsWith(".tgz"));
+if (!packed) throw new Error("먼저 pnpm -F @dodok/openclaw-plugin run pack:plugin");
+const source = join(pluginDir, "dist", packed);
+const NEW_A = { version: "0.5.901", tgz: stamp(source, "0.5.901") };
+const NEW_B = { version: "0.5.902", tgz: stamp(source, "0.5.902") };
+const BROKEN = stamp(source, "0.5.903", true);
+
+// --- 서버 노릇 --------------------------------------------------------------------------------------------------------
+
+const bridgeToken = `dbt_${randomBytes(32).toString("base64url")}`;
+const gatewayToken = randomBytes(24).toString("hex");
+let served = NEW_A.tgz;
+const app = Fastify({ logger: false });
+app.get("/api/v1/setup/plugin.tgz", async (request, reply) => {
+  if (request.headers.authorization !== `Bearer ${bridgeToken}`) return reply.status(401).send();
+  return reply.type("application/gzip").send(readFileSync(served));
+});
+const io = new Server(app.server, { transports: ["websocket"] });
+const quiet = { debug: () => undefined, info: () => undefined };
+const adapter = createOpenClawAdapter({
+  gatewaysDir: join(work, "gateways"),
+  bridge: {
+    io,
+    serverVersion: "check",
+    verifyToken: (presented) =>
+      presented === bridgeToken ? { tokenId: "check", gatewayId: GATEWAY_ID } : null,
+  },
+  logger: {
+    ...quiet,
+    warn: (...args: unknown[]) => log(`adapter ${JSON.stringify(args.at(-1))}`),
+    error: (...args: unknown[]) => log(`adapter ${JSON.stringify(args.at(-1))}`),
+  } as Parameters<typeof createOpenClawAdapter>[0]["logger"],
+  onCanonical: async () => ({}),
+});
+adapter.upsertGateway({
+  id: GATEWAY_ID,
+  name: "check",
+  url: `ws://127.0.0.1:${PORT}`,
+  token: gatewayToken,
+  enabled: true,
+});
+await app.listen({ host: "127.0.0.1", port: 0 });
+const bridgeUrl = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/bridge`;
+
+const detail = () => adapter.gatewaySetupDetails().find((entry) => entry.id === GATEWAY_ID)!;
+const plugin = () => detail().bridge.plugin;
+
+/** 서비스가 띄운 Gateway 의 pid — 내려가 있으면 undefined */
+async function gatewayPid(): Promise<number | undefined> {
+  const { out } = await run("openclaw", ["gateway", "status", "--json", "--no-probe"]);
+  try {
+    const status = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)) as {
+      service?: { runtime?: { pid?: number } };
+    };
+    return status.service?.runtime?.pid;
+  } catch {
+    return undefined;
+  }
+}
+const jobs = async () =>
+  mac
+    ? (await run("/bin/launchctl", ["list"])).out.split("\n").filter((line) => line.includes(JOB_PREFIX))
+    : [];
+const readLast = () =>
+  existsSync(lastFile)
+    ? (JSON.parse(readFileSync(lastFile, "utf8")) as { ok: boolean; at: string; message?: string })
+    : null;
+const readLog = () => (existsSync(updateLog) ? readFileSync(updateLog, "utf8") : "");
+const leftovers = () =>
+  existsSync(updateDir)
+    ? readdirSync(updateDir).filter((name) => !["last.json", "update.log", "update.sh"].includes(name))
+    : [];
+
+/** 원격 업데이트를 보낸다. 느린 러너에서는 `gateway status` 상한(5초)에 걸릴 수 있어 그 답이면 다시 한다 */
+async function update(tgz: string): Promise<void> {
+  served = tgz;
+  const sha256 = createHash("sha256").update(readFileSync(tgz)).digest("hex");
+  for (let attempt = 1; ; attempt += 1) {
+    const answer = await adapter.updatePlugin(GATEWAY_ID, { sha256 });
+    log(`plugin.update 답 ${JSON.stringify(answer)}`);
+    if (answer.ok && answer.data.ok) return;
+    if (attempt === 5) throw new Error("업데이트가 시작되지 않았다");
+    await sleep(3_000);
+  }
+}
+const settled = async () => {
+  await until(
+    "업데이트 작업과 파일이 사라짐",
+    async () => leftovers().length === 0 && (await jobs()).length === 0,
+    30_000,
+  ).catch(() => undefined);
+  return { files: leftovers(), jobs: await jobs() };
+};
+const isClean = (left: { files: string[]; jobs: string[] }) => left.files.length + left.jobs.length === 0;
+
+// --- 확인 -------------------------------------------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  log(`준비 — openclaw ${VERSION}, runtime ${RUNTIME}, ${process.platform}`);
+  await must("npm", ["install", "-g", "--prefix", prefix, `openclaw@${VERSION}`]);
+  mkdirSync(localBin, { recursive: true });
+  const real = join(prefix, "bin", "openclaw");
+  const shim = join(localBin, "openclaw");
+  rmSync(shim, { force: true });
+  symlinkSync(real, shim);
+  log(await openclaw("--version"));
+  const patch = join(work, "patch.json");
+  writeFileSync(
+    patch,
+    JSON.stringify({
+      gateway: { mode: "local", port: PORT, bind: "loopback", auth: { mode: "token", token: gatewayToken } },
+      cron: { enabled: false },
+    }),
+    { mode: 0o600 },
+  );
+  await openclaw("config", "patch", "--file", patch);
+  await must("npm", ["pack", `@dodok/openclaw-plugin@${OWNER_VERSION}`, "--pack-destination", work]);
+  await openclaw(
+    "plugins",
+    "install",
+    join(work, `dodok-openclaw-plugin-${OWNER_VERSION}.tgz`),
+    "--force",
+    "--accept-capabilities",
+  );
+  writeFileSync(
+    patch,
+    JSON.stringify({ channels: { dodok: { accounts: { default: { bridgeUrl, token: bridgeToken } } } } }),
+    { mode: 0o600 },
+  );
+  await openclaw("config", "patch", "--file", patch);
+  rmSync(patch);
+  log(await openclaw("gateway", "install", "--port", String(PORT), "--runtime", RUNTIME, "--force"));
+  await adapter.connect();
+  await until(`플러그인 ${OWNER_VERSION} 이 붙음`, () => plugin()?.version === OWNER_VERSION);
+  await until("Gateway WS", async () => {
+    const pairing = detail().gateway.pairing;
+    if (pairing?.requestId) await run("openclaw", ["devices", "approve", pairing.requestId]);
+    return detail().gateway.state === "connected";
+  });
+
+  log("1. 옛 플러그인 — 서버가 미리 안다, 그리고 실제로 실패한다(고장 재현)");
+  check(
+    "원격 업데이트 지원",
+    plugin()?.remoteUpdate === (mac ? "unsupported" : "on"),
+    plugin()?.remoteUpdate,
+  );
+  if (mac) {
+    const pid = await gatewayPid();
+    await update(NEW_A.tgz);
+    const last = await until("옛 스크립트의 결과", readLast, 60_000);
+    check("주인의 고장과 같다", !last.ok && readLog().includes("from inside the same launchd service"), last);
+    check("Gateway 는 그대로", pid !== undefined && (await gatewayPid()) === pid, pid);
+    await sleep(3_000);
+    check("옛 플러그인은 실패를 알리지 않는다", plugin()?.lastUpdate === null, plugin()?.lastUpdate);
+  }
+
+  log("2. 화면에 보이는 명령(apps/web RemoteUpdate.tsx pluginUpdateCommand 와 같은 줄)");
+  const manual = (spec: string) =>
+    `openclaw gateway stop --force && openclaw plugins install ${spec} --force --accept-capabilities; openclaw gateway start`;
+  log(await must("bash", ["-c", manual(`@dodok/openclaw-plugin@${LAST_OLD_VERSION}`)]));
+  await until(`플러그인 ${LAST_OLD_VERSION}`, () => plugin()?.version === LAST_OLD_VERSION);
+  check("npm 판으로 올라감", true, plugin()?.version);
+  await must("bash", ["-c", manual(`'${NEW_A.tgz}'`)]);
+  await until(`플러그인 ${NEW_A.version}`, () => plugin()?.version === NEW_A.version);
+  check("새 플러그인은 원격 업데이트를 한다", plugin()?.remoteUpdate === "on", plugin()?.remoteUpdate);
+
+  log("3. 새 플러그인의 원격 업데이트");
+  let pid = await gatewayPid();
+  await update(NEW_B.tgz);
+  await until(`플러그인 ${NEW_B.version}`, () => plugin()?.version === NEW_B.version);
+  check("결과가 hello 로 온다", plugin()?.lastUpdate?.ok === true, plugin()?.lastUpdate);
+  check("Gateway 가 다시 시작됐다", (await gatewayPid()) !== pid);
+  let left = await settled();
+  check("작업과 파일이 남지 않는다", isClean(left), left);
+
+  log("4. 설치 실패 — 옛 플러그인으로 다시 올라온다");
+  pid = await gatewayPid();
+  let previous = plugin()?.lastUpdate?.at;
+  await update(BROKEN);
+  await until("실패 결과", () => plugin()?.lastUpdate && plugin()?.lastUpdate?.at !== previous);
+  check("실패를 알린다", plugin()?.lastUpdate?.ok === false, plugin()?.lastUpdate);
+  check("옛 플러그인 그대로", plugin()?.version === NEW_B.version, plugin()?.version);
+  const after = await gatewayPid();
+  check("Gateway 가 다시 떠 있다", after !== undefined && after !== pid, after);
+  left = await settled();
+  check("작업과 파일이 남지 않는다", isClean(left), left);
+
+  log("5. Gateway 를 내리지 못한 실패 — 지금의 연결로 곧바로");
+  rmSync(shim);
+  writeFileSync(
+    shim,
+    `#!/bin/sh\nif [ "$1 $2" = "gateway stop" ]; then echo "check: stop refused" >&2; exit 1; fi\nexec '${real}' "$@"\n`,
+  );
+  chmodSync(shim, 0o755);
+  previous = plugin()?.lastUpdate?.at;
+  const connectedAt = plugin()?.connectedAt;
+  await update(NEW_A.tgz);
+  const asked = Date.now();
+  await until("실패 결과", () => plugin()?.lastUpdate?.at !== previous, 90_000);
+  check("실패를 알린다", plugin()?.lastUpdate?.ok === false, plugin()?.lastUpdate);
+  check("연결을 끊지 않았다", plugin()?.connectedAt === connectedAt, `${Date.now() - asked}ms`);
+  check("Gateway 는 그대로", (await gatewayPid()) === after);
+  rmSync(shim);
+  symlinkSync(real, shim);
+  left = await settled();
+  check("작업과 파일이 남지 않는다", isClean(left), left);
+
+  if (mac) {
+    log("6. 중간에 죽은 작업 — 되풀이되지 않고, 다음 업데이트가 치운다");
+    await update(NEW_A.tgz);
+    const line = await until("도는 작업", async () => (await jobs()).find((job) => /^\d+/.test(job)), 10_000);
+    process.kill(Number(line.split(/\s+/)[0]), "SIGKILL");
+    const before = readLog();
+    await sleep(15_000);
+    const stale = await jobs();
+    check("다시 돌지 않는다", readLog() === before && stale.every((job) => job.startsWith("-")), stale);
+    check("Gateway 는 그대로", (await gatewayPid()) === after);
+    const old = Date.now() / 1000 - 3_600;
+    utimesSync(join(updateDir, "running.lock"), old, old);
+    await update(NEW_A.tgz);
+    await until(`플러그인 ${NEW_A.version}`, () => plugin()?.version === NEW_A.version);
+    left = await settled();
+    check("다음 업데이트가 되고, 죽은 작업도 치웠다", isClean(left), left);
+  }
+}
+
+try {
+  await main();
+} catch (error) {
+  failures += 1;
+  log(`FAIL ${error instanceof Error ? error.message : String(error)}`);
+  log(`상태 ${JSON.stringify(detail())}`);
+  log((await run("openclaw", ["gateway", "status", "--no-probe"])).out);
+} finally {
+  log(`update.log\n${readLog()}`);
+  await run("openclaw", ["gateway", "uninstall"]);
+  await adapter.close();
+  io.close();
+  await app.close();
+  const summary = failures === 0 ? "모두 통과" : `실패 ${failures}건`;
+  log(summary);
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `${process.platform} openclaw ${VERSION} ${RUNTIME}: ${summary}\n`,
+    );
+}
+process.exit(failures === 0 ? 0 : 1);
