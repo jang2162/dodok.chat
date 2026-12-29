@@ -127,3 +127,151 @@ describe("createPathMasker.safeCut — 스트리밍 글은 어디까지 가려 �
     expect(spaced.safeCut("open /Users/me/Myth ")).toBe(20);
   });
 });
+
+describe("createPathMasker — 앞 글에 이어진 `/` 는 최상위 폴더 이름이 이어질 때만 경로다", () => {
+  // /data 는 이 컴퓨터에 없을 수 있다 — 최상위 폴더 이름은 넘겨서 정한다
+  const mask = createPathMasker([ROOT], { topLevel: ["Users", "data"] });
+
+  it.each([
+    "단면/양면",
+    "예/아니요",
+    "서울/부산/대구",
+    "東京/大阪",
+    "ひらがな/カタカナ",
+    "café/thé",
+    "cafe\u0301/the\u0301",
+    "１/２",
+    "3/4",
+    "개발/dev 서버",
+    "https://ko.wikipedia.org/wiki/서울/부산",
+    "**예**/아니요",
+    "「예」/「아니요」",
+    "10%/20%",
+    "C++/Rust",
+  ])("글자에 이어진 빗금은 그대로: %s", (text) => {
+    expect(mask(text)).toBe(text);
+    expect(mask.json(JSON.stringify({ command: text }))).toBe(JSON.stringify({ command: text }));
+  });
+
+  it.each([
+    ["경로는/Users/mina/secret.txt", `경로는${OUT}`],
+    ["파일은/etc/passwd", `파일은${OUT}`],
+    ["위치:/home/mina/x", `위치:${OUT}`],
+    ["경로는/users/mina/x", `경로는${OUT}`],
+    ["パスは/private/tmp/x", `パスは${OUT}`],
+    ["le café/var/log/x", `le café${OUT}`],
+    ["경로는/data/secret", `경로는${OUT}`],
+    ["경로는~/secret/x", `경로는${OUT}`],
+    ["단면/양면/Users/mina/x", `단면/양면${OUT}`],
+    ["경로는/Users/me/proj/src/a.ts", "경로는src/a.ts"],
+    ["경로는/Users/me/proj", "경로는."],
+    ["(참고)/etc/hosts", `(참고)${OUT}`],
+    ["**경로**/etc/hosts", `**경로**${OUT}`],
+  ])("글자에 바로 붙은 진짜 경로는 가린다: %s", (text, masked) => {
+    expect(mask(text)).toBe(masked);
+  });
+
+  it("작업 디렉터리의 최상위 폴더도 안다 — 알려진 이름이 아니어도", () => {
+    expect(createPathMasker(["/weird/proj"], { topLevel: [] })("경로는/weird/other/x")).toBe(`경로는${OUT}`);
+  });
+
+  it("밖 경로 안의 괄호·따옴표 뒤에 이어지는 꼬리도 가린다", () => {
+    expect(mask("/Users/mina/app/[id]/private.ts")).toBe(`${OUT}]${OUT}`);
+    expect(mask("/Users/mina/a(1)/private/b.txt")).toBe(`${OUT})${OUT}`);
+    expect(mask("/Users/mina/{a,b}/private")).toBe(`${OUT},b}${OUT}`);
+    expect(mask('ls "/Users/mina"/private/x')).toBe(`ls "${OUT}"${OUT}`);
+  });
+});
+
+describe("createPathMasker — 명령과 코드의 `/` 는 승인 카드에 실제 그대로 보인다", () => {
+  const mask = createPathMasker([ROOT], { topLevel: ["Users"] });
+
+  it.each([
+    "npm test // 시험",
+    "// TODO: 고치기",
+    "//주석",
+    "/// 문서",
+    "x = 1; //note",
+    "/* 주석 */",
+    "/** 문서 */",
+    "/*주석*/ x",
+    "rm -rf /*",
+    "a / b",
+    "(a+b)/c",
+    "x[0]/2",
+    "s.replace(/foo/g, 1)",
+    "x.match(/^foo$/)",
+    "/a|b/.test(x)",
+    String.raw`/https?:\/\/x/.test(u)`,
+    "sed 's/a/b/'",
+    "sed 's/한글/영어/'",
+    "sed 's/^ *//'",
+    "sed 's/[^a]/b/'",
+    "sed 's/foo$/bar/'",
+    "sed -n '/foo/p' x",
+    "sed '/^#/d' x",
+    "awk '/foo/{print}' x",
+    "<div>a</div>",
+    "ls src/**/*.ts",
+    "ls packages/*/src",
+    "*/5 * * * *",
+    '"$DIR"/build/x',
+    "{a,b}/src/x",
+    "src/app/[id]/page.tsx",
+    "src/(group)/page.tsx",
+  ])("%s", (text) => {
+    expect(mask(text)).toBe(text);
+  });
+
+  it.each([
+    ["//etc/passwd", OUT],
+    ["cat //Users/mina/x", `cat ${OUT}`],
+    ["// /etc/passwd", `// ${OUT}`],
+    ["cat </etc/passwd", `cat <${OUT}`],
+    ["ls /*/mina/secret", `ls ${OUT}`],
+    ["ls /Users/*/secret", `ls ${OUT}`],
+    ["grep x /tmp/g", `grep x ${OUT}`],
+    ["ls packages/*/Users/mina/x", `ls packages/*${OUT}`],
+    ["**/etc/passwd**", `**${OUT}`],
+    ["ls /unknown/secret", `ls ${OUT}`],
+  ])("진짜 경로는 계속 가린다: %s", (text, masked) => {
+    expect(mask(text)).toBe(masked);
+  });
+});
+
+describe("createPathMasker — 조각이 어디서 끊겨도 한 번에 가린 것과 같다", () => {
+  const mask = createPathMasker([ROOT, "/Users/me/My Project"], { topLevel: ["Users"] });
+  // stream-map 이 하는 것과 같다 — 쥔 꼬리에 조각을 붙이고 safeCut 까지만 낸다
+  const stream = (chunks: readonly string[]) => {
+    let pending = "";
+    const out: string[] = [];
+    for (const chunk of chunks) {
+      const text = pending + chunk;
+      const cut = mask.safeCut(text);
+      out.push(mask(text.slice(0, cut)));
+      pending = text.slice(cut);
+    }
+    out.push(mask(pending));
+    return out;
+  };
+  const TEXT = [
+    "인쇄는 단면/양면 가운데 고르고 경로는/Users/mina/secret.txt 이며 파일은/etc/passwd 다.",
+    "작업은/Users/me/proj/src/a.ts 와 /Users/me/My Project/b.md 에서, 집은~/x 와 //etc/hosts // 끝",
+    "x.match(/^foo$/g) <b>a</b> /* 주석 */ src/**/*.ts */5 (참고)/etc/hosts /Users/a/[id]/b 예/아니요",
+  ].join("\n");
+
+  it("두 조각 — 모든 자리에서", () => {
+    for (let i = 0; i <= TEXT.length; i++) {
+      expect(stream([TEXT.slice(0, i), TEXT.slice(i)]).join(""), `자리 ${i}`).toBe(mask(TEXT));
+    }
+  });
+
+  it.each([1, 2, 3, 5, 7])("%i 글자씩", (size) => {
+    const chunks = TEXT.match(new RegExp(`[^]{1,${size}}`, "g"))!;
+    expect(stream(chunks).join("")).toBe(mask(TEXT));
+  });
+
+  it("경로의 앞부분이 먼저 나가지 않는다", () => {
+    expect(stream(["경로는/Us", "ers/mina/secret"])).toEqual(["", "", `경로는${OUT}`]);
+  });
+});
