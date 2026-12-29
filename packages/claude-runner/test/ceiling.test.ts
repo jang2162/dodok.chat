@@ -86,10 +86,14 @@ describe("checkCeiling", () => {
   });
 
   it("path — 없는 디렉터리·파일", () => {
-    for (const relPath of ["nope", "file.txt"]) {
+    for (const [relPath, reason] of [
+      ["nope", "not_found"],
+      ["file.txt", "not_directory"],
+    ] as const) {
       expect(checkCeiling(cfg(), agent({ project: { rootId: "src", relPath } }), always)).toEqual({
         ok: false,
         item: "path",
+        reason,
       });
     }
   });
@@ -98,6 +102,7 @@ describe("checkCeiling", () => {
     expect(checkCeiling(cfg(), agent({ project: { rootId: "src", relPath: "escape" } }), always)).toEqual({
       ok: false,
       item: "path",
+      reason: "outside_root",
     });
   });
 
@@ -105,7 +110,11 @@ describe("checkCeiling", () => {
     expect(checkCeiling(cfg(), agent(), always).ok).toBe(true);
     rmSync(join(root, "repo"), { recursive: true });
     symlinkSync(outside, join(root, "repo"));
-    expect(checkCeiling(cfg(), agent(), always)).toEqual({ ok: false, item: "path" });
+    expect(checkCeiling(cfg(), agent(), always)).toEqual({
+      ok: false,
+      item: "path",
+      reason: "outside_root",
+    });
   });
 
   it("path — 루트 이름을 접두로 가진 형제(`…/root` 옆 `…/root-secret`)를 가리키는 링크 [태스크 2 리뷰 L1]", () => {
@@ -114,6 +123,7 @@ describe("checkCeiling", () => {
     expect(checkCeiling(cfg(), agent({ project: { rootId: "src", relPath: "sib" } }), always)).toEqual({
       ok: false,
       item: "path",
+      reason: "outside_root",
     });
   });
 
@@ -126,6 +136,7 @@ describe("checkCeiling", () => {
       expect(checkCeiling(cfg(), agent({ project: { rootId: "src", relPath } }), always)).toEqual({
         ok: false,
         item: "path",
+        reason: "outside_root",
       });
     }
   });

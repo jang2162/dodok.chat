@@ -34,6 +34,16 @@ export type NewSubsession = {
   agents: { agentId: string; role: SubsessionAgentRole }[];
   createdAt: Date;
 };
+/** 워크트리에서 하던 에이전트가 연 서브세션은 같은 워크트리에서 — 다른 프로젝트의 에이전트면 실행할 때 쓰이지 않는다(definition.ts) */
+const worktreeOf = async (db: DbOrTx, conversationId: string): Promise<string | null> =>
+  (
+    await one(
+      db
+        .select({ id: conversations.worktreeProjectId })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId)),
+    )
+  )?.id ?? null;
 
 /** 서브세션 하나를 만든다 — 대화 행과 참여 에이전트. 권한·대상 검사는 부르는 쪽(서비스)이 본다 */
 export async function insertSubsession(tx: DbOrTx, input: NewSubsession): Promise<Conversation> {
@@ -52,6 +62,7 @@ export async function insertSubsession(tx: DbOrTx, input: NewSubsession): Promis
         originMessageId: input.originMessageId,
         depth: input.depth,
         brief: input.brief,
+        worktreeProjectId: await worktreeOf(tx, input.parentConversationId),
       })
       .returning(),
   );

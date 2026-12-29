@@ -591,6 +591,11 @@ export async function archiveRunnerProject(
 ): Promise<RunnerProjectRow> {
   const project = await getProject(db, input.workspaceId, input.id);
   if (!project) throw apiError("NOT_FOUND", "runner project not found");
+  if (project.origin === "board" && project.archivedAt === null)
+    // 그 서브세션이 쓰는 중일 수 있고, 지우는 규칙이 다르다(board/trees.ts)
+    throw apiError("CONFLICT", "현황의 항목에서 맡긴 워크트리입니다. 그 항목을 닫으면 삭제합니다", {
+      reason: "board_tree",
+    });
   if (project.parentProjectId === null || project.archivedAt !== null || input.keepFolder)
     return archiveProject(db, input);
   await assertWorktreeIdle(db, project.id);

@@ -44,6 +44,7 @@ import { matchPrs, trustedPrs } from "./pr-links";
 import { projectsOf } from "./project-store";
 import { canMove, isClosed, leftoverText } from "./rules";
 import { nextScan } from "./scan-times";
+import { cancelRemoval, closeTrees, type TreeRunners } from "./trees";
 import {
   type BoardItem,
   type BoardRow,
@@ -70,6 +71,10 @@ export type BoardDeps = {
   appOrigin?: string;
   /** 넣어 둔 깨우기를 지금 실행하게 한다 — 이 구역이 저장된 뒤에 돈다(wakes.ts) */
   kick?: () => void;
+  /** 러너의 워크트리를 만들고 지우는 길. 없으면 나란히 할 수 없다 */
+  trees?: TreeRunners | null;
+  /** 지워 달라고 적은 워크트리를 지금 본다 — 이 구역이 저장된 뒤에 돈다(trees.ts) */
+  kickTrees?: () => void;
   now?: () => Date;
 };
 export const nowOf = (deps: Pick<BoardDeps, "now">): Date => (deps.now ?? (() => new Date()))();
@@ -561,6 +566,7 @@ export async function closeItem(
       });
     const forced = leftovers.length > 0;
     const isResult = input.status === "done" && !forced;
+    await closeTrees(deps, item.id, input.treeIgnoredKey ?? null);
     return apply(
       deps,
       item,
@@ -588,6 +594,7 @@ export async function reopenItem(
     const item = await writableItem(deps, caller, itemId);
     if (version !== item.version) throw await conflict(deps, caller, item);
     if (!canMove("reopen", item.status)) throw apiError("CONFLICT", "이미 열린 항목입니다");
+    await cancelRemoval(deps, item.id);
     return apply(
       deps,
       item,

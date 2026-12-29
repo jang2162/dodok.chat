@@ -86,6 +86,10 @@ export function activityText(a: BoardActivity, agent: string): string {
       return "다시 확인할 때가 됐습니다";
     case "wake_failed":
       return a.text ?? "에이전트를 실행하지 못했습니다";
+    case "tree_removed":
+      return `워크트리를 삭제했습니다. ${a.text ?? ""}`.trim();
+    case "tree_kept":
+      return `워크트리를 남겼습니다. ${a.text ?? ""}`.trim();
     case "comment":
       return a.text ?? "";
   }

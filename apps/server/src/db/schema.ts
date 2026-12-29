@@ -10,6 +10,8 @@ import {
   type BoardSelfAdd,
   type BoardLink,
   type BoardQuestion,
+  type BoardTreeStatus,
+  type ProjectPathIssue,
   type ProjectError,
   type ProjectPr,
   type ProjectPrError,
@@ -54,6 +56,7 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  type PgTableExtraConfigValue,
 } from "drizzle-orm/pg-core";
 import { mapBotSecrets, seal, unseal } from "./secrets";
 import { jsonText, storable } from "./storable";
@@ -424,8 +427,19 @@ export const conversations = pgTable(
     resultText: str("result_text"), // 닫을 때의 결과(예약 때 먼저 저장한다)
     closePendingRunId: uuid("close_pending_run_id"), // close_subsession 을 부른 런 — 그 런이 끝나면 닫힌다(닫기 예약)
     attentionNotifiedAt: ts("attention_notified_at"), // 「확인 필요」 알림을 보낸 시각 — 새 런이 서면 비운다(알림 중복 방지)
+    /** 이 서브세션이 실행되는 현황판의 워크트리. 열 때 정하고 바꾸지 않는다 — Claude 의 세션이 폴더마다 따로다 */
+    worktreeProjectId: uuid("worktree_project_id"),
   },
-  (t) => [
+  // 서로를 가리키는 테이블이라 타입을 적어 둔다 — 추론하면 고리가 된다
+  (t): PgTableExtraConfigValue[] => [
+    index("conversations_worktree")
+      .on(t.workspaceId, t.worktreeProjectId)
+      .where(sql`worktree_project_id IS NOT NULL`),
+    foreignKey({
+      name: "conversations_worktree_fk",
+      columns: [t.workspaceId, t.worktreeProjectId],
+      foreignColumns: [runnerProjects.workspaceId, runnerProjects.id],
+    }),
     index("conversations_channel_open_recent").on(t.workspaceId, t.channelId, t.closedAt, t.lastMessageAt),
     index("conversations_parent").on(t.workspaceId, t.parentConversationId),
     unique("conversations_org_id_id").on(t.workspaceId, t.id),
@@ -1623,8 +1637,31 @@ export const runnerProjects = pgTable(
     worktreeCleanup: str("worktree_cleanup"),
     // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
     hiddenAt: ts("hidden_at"),
+    // 현황판이 맡긴 일의 워크트리(현황판 스펙 15절). id 가 러너에 남긴 표식이기도 하다 — 저절로 지우는 것은 origin 이 board 인 것뿐이다
+    origin: str("origin").$type<"board">(),
+    boardItemId: uuid("board_item_id"),
+    /** 지워 달라고 한 때 — 지울 수 있을 때까지 남는다(러너가 꺼짐, 아직 쓰는 중). 다시 열면 비운다 */
+    removeRequestedAt: ts("remove_requested_at"),
+    /** 사람이 함께 지우기로 한, git 이 무시하는 파일의 목록의 지문. null 이면 그런 파일이 있을 때 남긴다 */
+    removeIgnoredKey: str("remove_ignored_key"),
+    treeStatus: json("tree_status_json").$type<BoardTreeStatus>(),
+    treeStatusAt: ts("tree_status_at"),
+    /** 커밋이 없어 브랜치도 지웠다 */
+    branchDeleted: boolean("branch_deleted").notNull().default(false),
+    /** 폴더를 못 쓰는 까닭(없음, 폴더가 아님, 루트 밖). 멀쩡하면 null */
+    pathIssue: str("path_issue").$type<ProjectPathIssue>(),
+    pathCheckedAt: ts("path_checked_at"),
   },
-  (t) => [
+  // 서로를 가리키는 테이블이라 타입을 적어 둔다 — 추론하면 고리가 된다
+  (t): PgTableExtraConfigValue[] => [
+    index("runner_projects_board_item")
+      .on(t.workspaceId, t.boardItemId)
+      .where(sql`board_item_id IS NOT NULL`),
+    foreignKey({
+      name: "runner_projects_board_item_fk",
+      columns: [t.workspaceId, t.boardItemId],
+      foreignColumns: [boardItems.workspaceId, boardItems.id],
+    }),
     uniqueIndex("runner_projects_runner_root_path")
       .on(t.workspaceId, t.runnerTokenId, t.rootId, t.relPath)
       .where(sql`archived_at IS NULL`),

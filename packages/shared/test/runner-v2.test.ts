@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  ceilingMessage,
   ErrorCode,
+  parseCeilingMessage,
   permissionModeRank,
   RUNNER_PERMISSION_MODES,
   RUNNER_PROTOCOL,
@@ -404,6 +406,16 @@ describe("둘러보기·프로젝트 확인·세션 프레임", () => {
   it("run.session", () => {
     expect(RunnerRunSession.safeParse({ runId: ID, providerSessionId: "thread_abc" }).success).toBe(true);
     expect(RunnerRunSession.safeParse({ runId: ID, providerSessionId: "" }).success).toBe(false);
+  });
+
+  it("천장 거절의 글 — 자리의 까닭은 항목 뒤에 붙고, 옛 러너의 항목만 온 글과 모르는 글도 읽는다", () => {
+    expect(ceilingMessage("path", "not_found")).toBe("path:not_found");
+    expect(ceilingMessage("root")).toBe("root");
+    expect(parseCeilingMessage("path:not_directory")).toEqual({ item: "path", reason: "not_directory" });
+    expect(parseCeilingMessage("path")).toEqual({ item: "path" });
+    expect(parseCeilingMessage("path:/Users/someone/secret")).toEqual({ item: "path" });
+    expect(parseCeilingMessage("root:not_found")).toEqual({ item: "root" });
+    expect(parseCeilingMessage("/Users/someone/secret")).toBeNull();
   });
 
   it("ErrorCode 에 RUNNER_CEILING", () => {

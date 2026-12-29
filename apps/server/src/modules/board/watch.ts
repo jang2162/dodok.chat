@@ -1,4 +1,11 @@
-import { BOARD_LIMITS, type Conversation, type RunState, type RunTriggerKind } from "@dodok/shared";
+import {
+  BOARD_LIMITS,
+  type Conversation,
+  parseCeilingMessage,
+  type RunnerPathReason,
+  type RunState,
+  type RunTriggerKind,
+} from "@dodok/shared";
 import { and, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { one } from "../../db/client";
@@ -47,13 +54,28 @@ const STALLED_TEXT: Record<string, string> = {
   PROVIDER_AUTH: "러너의 Claude 로그인이 풀려 실행하지 못했습니다.",
 };
 const STALLED_OTHER = "실행이 오류로 끝났습니다.";
+/** 러너가 거절한 실행 — 프로젝트 폴더를 못 쓰는 까닭 */
+const STALLED_PATH: Record<RunnerPathReason, string> = {
+  not_found: "프로젝트 폴더가 러너에 없어 실행하지 못했습니다.",
+  not_directory: "프로젝트의 위치에 폴더가 아니라 파일이 있어 실행하지 못했습니다.",
+  tree_elsewhere: "다른 워크트리에서 하던 대화라 실행하지 못했습니다.",
+  outside_root: "프로젝트 폴더가 러너에서 허용한 루트 밖에 있어 실행하지 못했습니다.",
+};
+const ceilingText = (message: string): string => {
+  const at = parseCeilingMessage(message);
+  if (at?.item !== "path") return "러너 설정이 이 에이전트를 허용하지 않아 실행하지 못했습니다.";
+  return at.reason ? STALLED_PATH[at.reason] : "프로젝트 폴더를 사용할 수 없어 실행하지 못했습니다.";
+};
 export const STALLED_ABORTED = "실행을 중지했습니다.";
 /** 끝난 실행이 정상이 아닐 때의 까닭 */
 export const runFailureText = (run: {
   status: string;
-  error?: { code: string } | null | undefined;
-}): string =>
-  run.status === "aborted" ? STALLED_ABORTED : (STALLED_TEXT[run.error?.code ?? ""] ?? STALLED_OTHER);
+  error?: { code: string; message?: string } | null | undefined;
+}): string => {
+  if (run.status === "aborted") return STALLED_ABORTED;
+  if (run.error?.code === "RUNNER_CEILING") return ceilingText(run.error.message ?? "");
+  return STALLED_TEXT[run.error?.code ?? ""] ?? STALLED_OTHER;
+};
 export const STALLED_NO_RUN = "실행이 시작되지 않았습니다.";
 export const STALLED_GATHER =
   "맡긴 결과를 정리할 실행을 시작하지 못했습니다. 실행 한도와 에이전트를 확인하세요.";

@@ -327,7 +327,7 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
             onClick={() =>
               seen !== undefined &&
               start.mutate(
-                { agentId, contentVersion: seen },
+                { agentId, contentVersion: seen, place: "project" },
                 {
                   onSuccess: () => onOpenChange(false),
                   // 글이 바뀌었거나 그사이 다른 사람이 맡겼다 — 지금의 글과 바쁜 에이전트를 다시 받는다

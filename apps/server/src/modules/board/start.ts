@@ -3,20 +3,33 @@ import {
   type BoardItemBrief,
   type BoardItemStartBody,
   boardBrief,
+  boardTreeNote,
+  type BoardPlace,
   type Run,
   type SubsessionTarget,
 } from "@dodok/shared";
 import { and, eq, ne, notExists } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { one } from "../../db/client";
-import { agents, boardItemLinks, boardItems, boards, boardWakes } from "../../db/schema";
+import { agents, boardItemLinks, boardItems, boards, boardWakes, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { getAgent, isAgentActive } from "../agents/service";
 import { listMembers } from "../channels/service";
 import { isConversationClosed } from "../conversations/store";
 import type { OpenSubsessionsResult, SubsessionService } from "../subsessions/service";
 import type { AgentBoardCaller } from "./agent-tools";
+import type { RunnerProjectRow } from "../runners/projects";
 import { canMove, isClosed } from "./rules";
+import {
+  branchOf,
+  isUsed,
+  makeTree,
+  requestRemoval,
+  startsFrom,
+  type TreeOption,
+  treeOption,
+  UNAVAILABLE,
+} from "./trees";
 import {
   announceSession,
   apply,
@@ -31,6 +44,8 @@ import {
 } from "./service";
 import {
   type BoardItem,
+  currentConversation,
+  linksOf,
   getItem,
   isWokenBy,
   itemDetail,
@@ -52,12 +67,19 @@ export const NOT_STARTED = {
   open_failed: "서버 오류로 에이전트를 실행하지 못했습니다.",
 } as const;
 
-type Busy = { agentId: string; projectId: string | null; number: number | null; channelId: string };
+type Busy = {
+  itemId: string;
+  agentId: string;
+  projectId: string | null;
+  number: number | null;
+  channelId: string;
+};
 
-/** 에이전트가 하고 있는 다른 항목 — 조직 전체에서. 같은 폴더를 쓰면 채널이 달라도 섞인다 */
+/** 에이전트가 하고 있는 다른 항목 — 조직 전체에서. 같은 폴더를 쓰면 채널이 달라도 섞인다. 워크트리에서 하는 것은 자리를 차지하지 않는다 */
 async function busyAgents(deps: BoardDeps, exceptItemId: string): Promise<Busy[]> {
-  return deps.db
+  const busy = await deps.db
     .select({
+      itemId: boardItems.id,
       agentId: agents.id,
       projectId: agents.runnerProjectId,
       number: boardItems.number,
@@ -80,6 +102,21 @@ async function busyAgents(deps: BoardDeps, exceptItemId: string): Promise<Busy[]
         ),
       ),
     );
+  const out: Busy[] = [];
+  for (const b of busy) if (!(await inTree(deps, b.itemId))) out.push(b);
+  return out;
+}
+/** 지금 맡긴 서브세션이 워크트리에서 도는가 */
+async function inTree(deps: BoardDeps, itemId: string): Promise<boolean> {
+  const current = currentConversation(await linksOf(deps.db, itemId));
+  if (current === undefined) return false;
+  const row = await one(
+    deps.db
+      .select({ tree: conversations.worktreeProjectId })
+      .from(conversations)
+      .where(eq(conversations.id, current)),
+  );
+  return row?.tree != null;
 }
 const busyWith = (busy: readonly Busy[], agent: { id: string; projectId: string | null }) =>
   busy.find((b) => b.agentId === agent.id || (b.projectId !== null && b.projectId === agent.projectId));
@@ -109,13 +146,26 @@ export async function briefFor(
 ): Promise<BoardItemBrief> {
   const item = await readableItem(deps.db, caller.reader, itemId);
   const busy = await busyAgents(deps, item.id);
+  const all = await candidates(deps, item.channelId);
+  const places: BoardItemBrief["places"] = [];
+  for (const agent of all) {
+    if (agent.projectId === null) continue;
+    const option = await treeOption(deps, item, agent.projectId);
+    places.push({
+      agentId: agent.id,
+      ...(await startsFrom(deps.db, agent.projectId)),
+      tree: option.ok ? { ok: true, branch: branchOf(item), resumes: option.kept !== undefined } : option,
+      ...(option.ok ? { note: boardTreeNote(branchOf(item)) } : {}),
+    });
+  }
   return {
     brief: briefOf(item),
     contentVersion: item.contentVersion,
     updatedBy: { type: item.contentUpdatedByType, id: item.contentUpdatedById },
     updatedAt: item.contentUpdatedAt.toISOString(),
     othersWrote: await othersWrote(deps.db, item.id, caller.by.id),
-    busy: (await candidates(deps, item.channelId)).flatMap((agent) => {
+    places,
+    busy: all.flatMap((agent) => {
       const at = busyWith(busy, agent);
       // 다른 채널의 번호는 이 채널의 번호와 헷갈린다
       return at ? [{ agentId: agent.id, number: at.channelId === item.channelId ? at.number : null }] : [];
@@ -129,7 +179,8 @@ async function assertStartable(
   caller: BoardCaller,
   item: BoardItem,
   agentId: string,
-): Promise<{ id: string }> {
+  want: BoardPlace,
+): Promise<{ id: string; tree?: TreeOption & { ok: true } }> {
   // 답을 받고 이어 하는 실행은 그 항목이 이미 진행 중이다 — 도는 것이 자기뿐이면 그 자리에서 맡길 수 있다
   const root = caller.run?.rootMessageId;
   const continuing =
@@ -148,25 +199,64 @@ async function assertStartable(
   const agent = (await candidates(deps, item.channelId)).find((a) => a.id === agentId);
   if (!agent) throw apiError("VALIDATION", "이 채널에서 맡길 수 없는 에이전트입니다");
   const busy = busyWith(await busyAgents(deps, item.id), agent);
-  if (busy) {
-    const number = busy.channelId === item.channelId ? busy.number : null;
+  const option = agent.projectId === null ? undefined : await treeOption(deps, item, agent.projectId);
+  if (want === "worktree") {
+    if (option?.ok) return { id: agent.id, tree: option };
     throw apiError(
       "CONFLICT",
+      option ? UNAVAILABLE[option.why] : "이 에이전트는 새 워크트리에서 일할 수 없습니다",
+    );
+  }
+  // 하던 워크트리가 남아 있으면 거기서 이어 한다
+  if (want === "auto" && option?.ok && (busy || option.kept)) return { id: agent.id, tree: option };
+  if (busy) {
+    const number = busy.channelId === item.channelId ? busy.number : null;
+    const doing =
       number === null
         ? "이 에이전트는 다른 채널의 항목을 하고 있습니다"
-        : `이 에이전트는 ${number}번을 하고 있습니다`,
+        : `이 에이전트는 ${number}번을 하고 있습니다`;
+    throw apiError(
+      "CONFLICT",
+      want === "auto" && option && !option.ok ? `${doing}. ${UNAVAILABLE[option.why]}` : doing,
       { busy: { number } },
     );
   }
-  return agent;
+  return { id: agent.id };
+}
+
+/** 이미 자리를 만들었다 — 기다리는 사이 다른 사람이 먼저 맡겼거나 글을 고쳤으면 던진다 */
+async function assertStill(
+  deps: BoardDeps,
+  caller: BoardCaller,
+  before: BoardItem,
+  agentId: string,
+): Promise<BoardItem> {
+  const item = await writableItem(deps, caller, before.id);
+  if (item.contentVersion !== before.contentVersion)
+    throw apiError("CONFLICT", "맡길 내용이 바뀌었습니다. 다시 읽고 맡기세요", {
+      item: await itemDetail(deps.db, item, caller.userId),
+    });
+  await assertStartable(deps, caller, item, agentId, "worktree");
+  return item;
 }
 
 /** 서브세션을 항목에 잇고 진행 중으로 — 첫 글과 실행이 서기 전에 부른다(보내는 글을 만들 때 이미 현황판의 일인 것을 알아야 한다) */
 async function attach(
   deps: BoardDeps,
   item: BoardItem,
-  o: { conversationId: string; agentId: string; by: BoardActor; sponsorUserId: string },
+  o: {
+    conversationId: string;
+    agentId: string;
+    by: BoardActor;
+    sponsorUserId: string;
+    /** 이 워크트리에서. 없으면 프로젝트에서 — 워크트리에서 도는 에이전트가 열었어도 */
+    treeId: string | null;
+  },
 ): Promise<void> {
+  await deps.db
+    .update(conversations)
+    .set({ worktreeProjectId: o.treeId })
+    .where(eq(conversations.id, o.conversationId));
   await deps.db.insert(boardItemLinks).values({
     id: uuidv7(),
     itemId: item.id,
@@ -210,20 +300,25 @@ export async function startItem(
   deps: BoardStartDeps,
   caller: BoardCaller,
   itemId: string,
-  input: BoardItemStartBody,
+  input: Omit<BoardItemStartBody, "place"> & { place?: BoardPlace },
 ): Promise<BoardItem> {
   const { db } = deps;
   const { userId } = caller;
   if (userId === null) throw apiError("FORBIDDEN", "사람만 맡길 수 있습니다");
   return db.section(async () => {
-    const item = await writableItem(deps, caller, itemId);
+    let item = await writableItem(deps, caller, itemId);
     if (input.contentVersion !== item.contentVersion)
       throw apiError("CONFLICT", "맡길 내용이 바뀌었습니다. 다시 읽고 맡기세요", {
         item: await itemDetail(db, item, caller.userId),
       });
-    const agent = await assertStartable(deps, caller, item, input.agentId);
-    // 현황판 세션을 새로 만들기 전에 — 거절된 요청이 세션을 남기지 않게
+    const agent = await assertStartable(deps, caller, item, input.agentId, input.place ?? "auto");
+    // 현황판 세션이나 워크트리를 새로 만들기 전에 — 거절된 요청이 아무것도 남기지 않게
     await deps.subsessions.assertCanOpen(item.channelId, userId);
+    const tree = agent.tree && (await makeTree(deps, item, agent.tree, userId));
+    if (tree)
+      item = await assertStill(deps, caller, item, agent.id).catch(async (err: unknown) =>
+        abandon(deps, tree, err),
+      );
     const parent = await boardSession(deps, item, userId);
     const opened = await deps.subsessions.openByPerson({
       userId,
@@ -231,7 +326,7 @@ export async function startItem(
       targets: [
         {
           agentId: agent.id,
-          brief: briefOf(item),
+          brief: withNote(briefOf(item), tree),
           title: Array.from(item.title).slice(0, SUBSESSION_TITLE_MAX).join("").trim(),
         },
       ],
@@ -241,6 +336,7 @@ export async function startItem(
           agentId: agent.id,
           by: caller.by,
           sponsorUserId: userId,
+          treeId: tree?.id ?? null,
         }),
     });
     const subsession = opened.subsessions[0];
@@ -250,6 +346,14 @@ export async function startItem(
     await refreshSubsessions(deps, item.id);
     return next;
   });
+}
+
+const withNote = (brief: string, tree: { branch: string | null } | undefined): string =>
+  tree?.branch ? `${brief}\n\n${boardTreeNote(tree.branch)}` : brief;
+/** 자리는 만들었지만 맡기지 못했다 — 다른 사람이 이 항목에서 쓰고 있지 않으면 치운다(쓰는지는 trees.ts 가 본다) */
+async function abandon(deps: BoardDeps, tree: { id: string }, err: unknown): Promise<never> {
+  if (!(await isUsed(deps.db, tree.id))) await requestRemoval(deps, tree.id, null);
+  throw err;
 }
 
 type AgentTarget = SubsessionTarget & { boardItemId?: string | undefined };
@@ -272,20 +376,50 @@ export async function openForItems(
 ): Promise<OpenSubsessionsResult> {
   const { db } = deps;
   return db.section(async () => {
-    const items = new Map<number, { item: BoardItem; agentId: string }>();
+    const items = new Map<
+      number,
+      { item: BoardItem; agentId: string; option?: TreeOption & { ok: true }; tree?: RunnerProjectRow }
+    >();
     for (const [i, t] of targets.entries()) {
       if (t.boardItemId === undefined) continue;
       const item = await writableItem(deps, caller, t.boardItemId);
       if (item.channelId !== caller.channelId) throw itemNotFound();
       const agentId = t.agentId ?? (await agentIdOf(deps, item.workspaceId, t.handle ?? ""));
-      const { id } = await assertStartable(deps, caller, item, agentId);
+      const { id, tree: option } = await assertStartable(deps, caller, item, agentId, "auto");
       if ([...items.values()].some((x) => x.item.id === item.id || x.agentId === id))
         throw apiError("VALIDATION", "한 항목은 한 대상에게, 한 에이전트에게는 한 항목만 맡길 수 있습니다");
-      items.set(i, { item, agentId: id });
+      items.set(i, { item, agentId: id, ...(option ? { option } : {}) });
+    }
+    const made: RunnerProjectRow[] = [];
+    try {
+      for (const at of items.values()) {
+        if (!at.option) continue;
+        at.tree = await makeTree(deps, at.item, at.option, caller.userId);
+        made.push(at.tree);
+      }
+      // 만드는 동안 구역을 비웠다
+      if (made.length > 0)
+        for (const at of items.values())
+          at.item = at.tree
+            ? await assertStill(deps, caller, at.item, at.agentId)
+            : (await assertStartable(
+                deps,
+                caller,
+                await writableItem(deps, caller, at.item.id),
+                at.agentId,
+                "project",
+              ),
+              at.item);
+    } catch (err) {
+      for (const tree of made) if (!(await isUsed(db, tree.id))) await requestRemoval(deps, tree.id, null);
+      throw err;
     }
     const opened = await deps.subsessions.openByAgent({
       run,
-      targets: targets.map(plainTarget),
+      targets: targets.map((t, i) => {
+        const plain = plainTarget(t);
+        return { ...plain, brief: withNote(plain.brief, items.get(i)?.tree) };
+      }),
       onCreated: async (conversationId, index) => {
         const at = items.get(index);
         if (at)
@@ -294,6 +428,7 @@ export async function openForItems(
             agentId: at.agentId,
             by: caller.by,
             sponsorUserId: caller.userId,
+            treeId: at.tree?.id ?? null,
           });
       },
     });
