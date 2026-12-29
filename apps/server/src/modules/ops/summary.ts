@@ -69,8 +69,10 @@ export async function runsSummary(
   const trustedPrograms = [...(opts.usageTrustedPrograms ?? USAGE_TRUSTED_PROGRAMS)].sort();
   const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
 
-  // 런의 에이전트가 믿는 프로그램인가 — 채널 행도 에이전트를 조인해 그 런만 더한다. program 이 null(OpenClaw)이면 IN 이 거짓이다
-  const trusted = trustedPrograms.length > 0 ? inArray(agents.program, trustedPrograms) : sql`false`;
+  // 그 런이 믿는 프로그램의 것인가 — 실행 때 남긴 값으로 본다(에이전트의 프로그램은 바뀔 수 있다). 남긴 값이 없는 행은 앞 버전의 서버가
+  // 만든 것이라 에이전트의 것으로 본다. 둘 다 null(OpenClaw)이면 IN 이 거짓이다
+  const program = sql`coalesce(${runs.program}, ${agents.program})`;
+  const trusted = trustedPrograms.length > 0 ? inArray(program, trustedPrograms) : sql`false`;
   const tally = {
     runs: sql<number>`count(*)::int`,
     failed: sql<number>`(count(*) filter (where ${runs.status} = 'error'))::int`,

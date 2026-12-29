@@ -5,7 +5,6 @@ import type {
   InboundDeliver,
   RunnerFollowupRequest,
   RunnerFollowupResult,
-  RunnerEffort,
   RunnerPermissionMode,
   RunnerProgram,
   RunnerProgramCapability,
@@ -65,8 +64,8 @@ export type RunSpec = {
   /** 그 프로그램의 전용 로그인 디렉터리(설정 programs.<program>.configDir). 없으면 평소 로그인(러너 프로세스의 CLAUDE_CONFIG_DIR 또는 ~/.claude) */
   configDir?: string;
   model: string | null;
-  /** null·없음이면 프로그램 기본 — 천장이 없다(세션 설정 스펙 5.6) */
-  effort?: RunnerEffort | null;
+  /** null·없음이면 프로그램 기본 — 천장이 없다(세션 설정 스펙 5.6). 단계의 이름은 프로그램마다 달라 드라이버가 자기 것인지 본다 */
+  effort?: string | null;
   permissionMode: RunnerPermissionMode;
   /** null 이면 미리 허용한 도구가 없다 */
   allowedTools: string[] | null;
@@ -80,7 +79,7 @@ export type RunSpec = {
 
 export type ProgramDetection = Pick<
   RunnerProgramStatus,
-  "available" | "version" | "auth" | "reason" | "login" | "cli" | "models"
+  "available" | "version" | "auth" | "reason" | "login" | "cli" | "models" | "modelCatalog"
 >;
 
 export interface ProgramDriver {

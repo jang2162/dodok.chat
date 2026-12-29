@@ -1,10 +1,10 @@
-import { isOpenClawAgentId } from "@dodok/shared";
+import { isOpenClawAgentId, type RunnerProgram } from "@dodok/shared";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import type { AgentAdapter } from "../../adapters/types";
 import { type Db, type DbOrTx, one, changed, sole } from "../../db/client";
-import { agentSessions, agents, channels, conversations } from "../../db/schema";
+import { agentProgramSessions, agentSessions, agents, channels, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 export type AgentSessionRow = typeof agentSessions.$inferSelect;
@@ -130,6 +130,69 @@ export async function findSessionRow(
 /** id 로 세션 행 하나 — 디스패치가 갱신 판정 뒤의 리액션 커서를 다시 읽는다 */
 export async function getSessionRow(db: DbOrTx, sessionId: string): Promise<AgentSessionRow | undefined> {
   return one(db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)));
+}
+
+/**
+ * 보내기 직전 — 세션 행을 그 프로그램의 것으로 맞춘다(실행 프로그램 스펙 5.3). 다른 프로그램이 쓰던 세션 id·커서·리비전은 쉬게 두고, 이
+ * 프로그램이 전에 쓰던 것이 있으면 되찾아 이어 간다. 처음이면 새 세션처럼 비운다 — 전달 커서가 비어 다음 실행이 최근 대화를 전부 싣는다.
+ * program 이 빈 행(0.8.0 까지의 서버가 만든 것)은 에이전트의 프로그램이 쓰던 것이라 그대로 적기만 한다.
+ * 같은 세션의 실행은 하나씩 나가므로 도는 실행의 값을 바꾸지 않는다. 바꿨으면 true
+ */
+export async function useProgramSession(db: Db, sessionId: string, program: RunnerProgram): Promise<boolean> {
+  return db.tx(async (tx) => {
+    const row = await one(tx.select().from(agentSessions).where(eq(agentSessions.id, sessionId)));
+    if (!row) throw apiError("NOT_FOUND", "agent session not found");
+    if (row.program === program) return false;
+    const mine = eq(agentSessions.id, sessionId);
+    if (row.program === null) {
+      await tx.update(agentSessions).set({ program }).where(mine);
+      return false;
+    }
+    const now = new Date();
+    const parked = {
+      providerSessionId: row.providerSessionId,
+      promptRevisionAtStart: row.promptRevisionAtStart,
+      instructionsRevisionAtStart: row.instructionsRevisionAtStart,
+      deliveredUpTo: row.deliveredUpTo,
+      reactionsSeenAt: row.reactionsSeenAt,
+      threadRepliesSeenAt: row.threadRepliesSeenAt,
+      editsSeenAt: row.editsSeenAt,
+      parkedAt: now,
+    };
+    await tx
+      .insert(agentProgramSessions)
+      .values({ sessionId, program: row.program, ...parked })
+      .onConflictDoUpdate({
+        target: [
+          agentProgramSessions.workspaceId,
+          agentProgramSessions.sessionId,
+          agentProgramSessions.program,
+        ],
+        set: parked,
+      });
+    const back = await one(
+      tx
+        .delete(agentProgramSessions)
+        .where(and(eq(agentProgramSessions.sessionId, sessionId), eq(agentProgramSessions.program, program)))
+        .returning(),
+    );
+    await tx
+      .update(agentSessions)
+      .set({
+        program,
+        providerSessionId: back?.providerSessionId ?? null,
+        promptRevisionAtStart:
+          back?.promptRevisionAtStart ?? (await currentPromptRevision(tx, row.channelId)),
+        instructionsRevisionAtStart:
+          back?.instructionsRevisionAtStart ?? (await currentInstructionsRevision(tx, row.agentId)),
+        deliveredUpTo: back?.deliveredUpTo ?? null,
+        reactionsSeenAt: back ? back.reactionsSeenAt : now,
+        threadRepliesSeenAt: back ? back.threadRepliesSeenAt : now,
+        editsSeenAt: back?.editsSeenAt ?? null,
+      })
+      .where(mine);
+    return true;
+  });
 }
 
 /** 서버가 짓는 세션 id 꼴 — randomUUID 가 내는 소문자 UUID */
@@ -261,19 +324,29 @@ async function currentInstructionsRevision(db: DbOrTx, agentId: string): Promise
 
 /**
  * 프로그램이 스스로 지은 세션 id(러너 run.session — 계획 판정 PR3)를 그 세션 행에 저장한다. 이미 값이 있으면 덮지 않는다 — 한
- * 세션 행은 세션 하나이고, 비우는 것은 renewSessionOnPromptChange 뿐이다. 저장했으면 true
+ * 세션 행은 세션 하나이고, 비우는 것은 renewSessionOnPromptChange 뿐이다. 세션이 그사이 다른 프로그램으로 바뀌었으면 늦게 온 것이라 버린다.
+ * 저장했으면 true
  */
 export async function storeProgramSessionId(
   db: Db,
   sessionId: string,
   providerSessionId: string,
+  program: RunnerProgram | null,
 ): Promise<boolean> {
   return (
     (await changed(
       db
         .update(agentSessions)
         .set({ providerSessionId })
-        .where(and(eq(agentSessions.id, sessionId), isNull(agentSessions.providerSessionId))),
+        .where(
+          and(
+            eq(agentSessions.id, sessionId),
+            isNull(agentSessions.providerSessionId),
+            program === null
+              ? undefined
+              : or(isNull(agentSessions.program), eq(agentSessions.program, program)),
+          ),
+        ),
     )) > 0
   );
 }

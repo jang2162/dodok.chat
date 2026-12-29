@@ -1,3 +1,8 @@
+import {
+  advanceDeliveredCursor,
+  storeProgramSessionId,
+  useProgramSession,
+} from "../src/modules/sessions/service";
 import { inOrg } from "./helpers/db";
 /**
  * 러너 일반화 계획 태스크 4 — 「러너」 탭 REST(러너 목록·둘러보기·프로젝트·옮기기), 러너 에이전트 만들기·고치기의 천장 대조, 토큰
@@ -19,7 +24,7 @@ import { io } from "socket.io-client";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents, agentSessions, runnerProjects, workspaces } from "../src/db/schema";
+import { agents, agentProgramSessions, agentSessions, runnerProjects, workspaces } from "../src/db/schema";
 import { runnerAgentDefinition } from "../src/modules/runners/definition";
 import { RUNNER_TOKEN_FILE } from "../src/modules/runners/routes";
 import {
@@ -790,6 +795,13 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
           .update(agentSessions)
           .set({ providerSessionId: uuid(), deliveredUpTo: new Date("2026-11-27T00:00:00.000Z") })
           .where(eq(agentSessions.agentId, who.id));
+        const session = await one(
+          app.db.select().from(agentSessions).where(eq(agentSessions.agentId, who.id)),
+        );
+        await useProgramSession(app.db, session!.id, "claude");
+        await useProgramSession(app.db, session!.id, "codex");
+        await storeProgramSessionId(app.db, session!.id, uuid(), "codex");
+        await advanceDeliveredCursor(app.db, session!.id, new Date("2026-11-27T00:00:00.000Z"));
       }
       const changed: unknown[] = [];
       const off = app.bus.on("agents.changed", (p) => changed.push(p));
@@ -810,6 +822,12 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
           ?.providerSessionId;
       expect(await sessionOf(agent.id)).toBeNull();
       expect(await sessionOf(bystander.id)).not.toBeNull();
+      // 쉬던 프로그램의 세션도 옛 러너에 있다 — 옮긴 에이전트의 것만 지운다
+      const resting = await app.db
+        .select({ agentId: agentSessions.agentId })
+        .from(agentProgramSessions)
+        .innerJoin(agentSessions, eq(agentSessions.id, agentProgramSessions.sessionId));
+      expect(resting).toEqual([{ agentId: bystander.id }]);
       // 전달 커서도 비운다 — 다음 런은 최근 대화를 전부 싣는다
       const cursorOf = async (agentId: string) =>
         (await one(app.db.select().from(agentSessions).where(eq(agentSessions.agentId, agentId))))

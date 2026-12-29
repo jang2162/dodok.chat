@@ -512,7 +512,19 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
       connectionId: TOKEN_ID,
       providerSessionId: SESSION_ID,
     });
-    expect(sent).toEqual({ admission: "dispatch", providerRunId: RUN_1, connectionId: TOKEN_ID });
+    expect(sent).toEqual({
+      admission: "dispatch",
+      providerRunId: RUN_1,
+      connectionId: TOKEN_ID,
+      // 이름은 hello 의 모델 목록에서 온다
+      execution: {
+        program: "claude",
+        model: "sonnet",
+        modelLabel: "Sonnet 5.5",
+        effort: null,
+        permissionMode: "default",
+      },
+    });
 
     // 승인 카드가 서버에 뜬다 — 요약(description)은 명령, 전체 보기(detail)는 입력 JSON, 항상 허용 가능
     await waitFor(() => approvals(server).some((a) => a.status === "pending"), "승인 요청");

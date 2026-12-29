@@ -590,6 +590,8 @@ export const Message = z.object({
   alsoInChannel: z.literal(true).optional(),
   runId: Id.optional(), // agent 메시지: 만들어 낸 런
   runRoot: MessageRunRoot.optional(),
+  /** 러너 에이전트의 보통 글이면 그 글을 쓴 실행의 프로그램과 모델 이름. 모델을 모르면(목록을 못 받은 러너, 0.8.0 까지의 실행) 프로그램만 */
+  answeredBy: z.object({ program: RunnerProgram, model: z.string().max(80).optional() }).optional(),
   /**
    * 사람·에이전트 보통 글(최상위 또는 채널에도 보낸 답글)이면 그 글이 부른 런(`triggerMessageId`, 없으면 `rootMessageId` 가 그 글 — 런 id
    * 순, 최대 ROOT_RUNS_MAX). 옛 서버·대상 아닌 글이면 없다
@@ -655,6 +657,30 @@ export const RunnerModelOption = z.object({
   resolvedLabel: z.string().max(80).optional(),
 });
 export type RunnerModelOption = z.infer<typeof RunnerModelOption>;
+
+/** 추론 강도의 넓은 꼴 — 프로그램마다 단계가 달라(Codex 의 ultra 등) 이름을 정해 두지 않는다. 화면이 모르는 값은 그대로 보인다 */
+export const EffortName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
+
+/**
+ * 프로그램이 받는 모델 한 줄의 넓은 꼴(실행 프로그램 스펙 6장). hello 의 `models` 는 모르는 추론 강도 하나로 옛 서버가 hello 전체를
+ * 거절하므로 그대로 좁게 두고, 거기 담을 수 없는 것이 있을 때만 이 꼴로 `modelCatalog` 에 함께 싣는다
+ */
+export const RunnerModelEntry = z.object({
+  value: z.string().min(1).max(128),
+  displayName: z.string().max(80),
+  /** 묶어 보일 이름 — OpenCode 의 공급자 */
+  group: z.string().max(80).optional(),
+  efforts: z.array(EffortName).max(16),
+  resolvedLabel: z.string().max(80).optional(),
+});
+export type RunnerModelEntry = z.infer<typeof RunnerModelEntry>;
+export const RUNNER_MODEL_CATALOG_MAX = 256;
+
+/** 모델 값의 표시 이름 — 「기본」(null)이면 default 줄이 가리키는 모델. 목록이나 그 줄이 없으면 null */
+export function runnerModelLabel(models: readonly RunnerModelEntry[], model: string | null): string | null {
+  const row = models.find((m) => m.value === (model ?? "default"));
+  return (model === null ? row?.resolvedLabel : row?.displayName) || null;
+}
 
 export const RunUsage = z.object({
   inputTokens: z.int().optional(),

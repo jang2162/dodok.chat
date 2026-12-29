@@ -1,5 +1,12 @@
 import { mapAsync } from "../../async";
-import { Run, RunEvent, RunState, type RunTriggerKind, subagentRunIdOf } from "@dodok/shared";
+import {
+  Run,
+  RunEvent,
+  type RunnerProgram,
+  RunState,
+  type RunTriggerKind,
+  subagentRunIdOf,
+} from "@dodok/shared";
 import {
   and,
   asc,
@@ -18,7 +25,7 @@ import {
 import { v7 as uuidv7 } from "uuid";
 import type { RunEventBody } from "../../adapters/types";
 import { type DbOrTx, one, sole } from "../../db/client";
-import { channels, messages, runEvents, runs } from "../../db/schema";
+import { agents, channels, messages, runEvents, runs } from "../../db/schema";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
@@ -66,6 +73,11 @@ export type RunRowPatch = Partial<
     | "connectionId"
     | "startedAt"
     | "endedAt"
+    | "program"
+    | "model"
+    | "modelLabel"
+    | "effort"
+    | "permissionMode"
   >
 >;
 
@@ -108,6 +120,26 @@ export function toRunState(run: Run): RunState {
   return run.triggerKind === "gather" ? { ...state, gather: true } : state;
 }
 
+/** 만들 때 아는 실행의 프로그램과 설정 — 추가 응답은 원래 실행과 같은 프로세스가 답하니 그 값을, 나머지는 에이전트의 프로그램만(보낸 뒤 채운다) */
+async function initialExecution(db: DbOrTx, input: InsertRunInput) {
+  if (input.backgroundOriginRunId !== undefined) {
+    const origin = await one(
+      db
+        .select({
+          program: runs.program,
+          model: runs.model,
+          modelLabel: runs.modelLabel,
+          effort: runs.effort,
+          permissionMode: runs.permissionMode,
+        })
+        .from(runs)
+        .where(eq(runs.id, input.backgroundOriginRunId)),
+    );
+    if (origin) return origin;
+  }
+  return one(db.select({ program: agents.program }).from(agents).where(eq(agents.id, input.agentId)));
+}
+
 export async function insertRun(db: DbOrTx, input: InsertRunInput): Promise<Run> {
   const row = await sole(
     db
@@ -133,6 +165,7 @@ export async function insertRun(db: DbOrTx, input: InsertRunInput): Promise<Run>
         status: "queued",
         hasCanonical: false,
         createdAt: input.createdAt,
+        ...(await initialExecution(db, input)),
       })
       .returning(),
   );
@@ -153,6 +186,11 @@ export async function getRun(db: DbOrTx, id: string): Promise<Run | undefined> {
 /** 그 런을 맡은 연결(runs.connection_id) — 공유 Run 에는 싣지 않는다(REST·wire 로 나가지 않게). 런이 없거나 비었으면 null */
 export async function getRunConnectionId(db: DbOrTx, id: string): Promise<string | null> {
   return (await one(db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, id))))?.c ?? null;
+}
+
+/** 그 실행의 프로그램 — null 이면 OpenClaw 이거나 0.8.0 까지의 서버가 만든 행이다 */
+export async function getRunProgram(db: DbOrTx, id: string): Promise<RunnerProgram | null> {
+  return (await one(db.select({ p: runs.program }).from(runs).where(eq(runs.id, id))))?.p ?? null;
 }
 
 /**

@@ -23,6 +23,7 @@ import { assertChannelReadable, type ChannelReader, readerSql } from "../../auth
 import { canDeleteMessage, canEditMessage } from "../../auth/message-access";
 import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import {
+  agents,
   attachments,
   automations,
   channels,
@@ -504,6 +505,29 @@ export async function withRootRuns(db: DbOrTx, msgs: Message[]): Promise<Message
 }
 
 /**
+ * 러너 에이전트의 글에 그것을 쓴 실행의 프로그램과 모델 이름을 붙인다(실행 프로그램 스펙 7장). 앞 버전의 서버가 남긴 행(program 이 null)은
+ * 에이전트의 것으로 본다. 지운 글은 작성자와 시각만 나가므로 붙이지 않는다
+ */
+async function withAnsweredBy(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
+  const of = (m: Message) =>
+    m.authorType === "agent" && m.kind === "normal" && m.deletedAt === undefined ? m.runId : undefined;
+  const ids = [...new Set(msgs.flatMap((m) => of(m) ?? []))];
+  if (ids.length === 0) return msgs;
+  const rows = await db
+    .select({ id: runs.id, ran: runs.program, agent: agents.program, model: runs.modelLabel })
+    .from(runs)
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(inArray(runs.id, ids));
+  const byRun = new Map(rows.map((r) => [r.id, r]));
+  return msgs.map((m) => {
+    const run = byRun.get(of(m) ?? "");
+    const program = run?.ran ?? run?.agent;
+    if (!run || !program) return m;
+    return { ...m, answeredBy: { program, ...(run.model === null ? {} : { model: run.model }) } };
+  });
+}
+
+/**
  * 위임 글에 위임 요약(delegation)을 붙인다(위임 모아 받기 스펙 「진행 상태」) — 위임 글은 런이 낸 에이전트 글뿐이라 그런 글이 없으면
  * 질의하지 않고, 있으면 위임이 있는 글을 질의 한 번으로 고른 뒤 그 글마다 위임·구성원·런을 읽는다(한 페이지에 위임은 몇 개다)
  */
@@ -539,19 +563,22 @@ async function withOwnItems(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
 
 /** 클라이언트가 볼 Message — A2UI 카드·상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트·위임 요약. REST·구독 ack·wire 팬아웃이 쓴다 */
 export async function hydrateForClient(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
-  return withOwnItems(
+  return withAnsweredBy(
     db,
-    await withDelegations(
+    await withOwnItems(
       db,
-      await withRootRuns(
+      await withDelegations(
         db,
-        await withRunRoots(
+        await withRootRuns(
           db,
-          await withAutomationNames(
+          await withRunRoots(
             db,
-            await withThreadSummaries(
+            await withAutomationNames(
               db,
-              await withReactions(db, await withInteractions(db, await withSurfaces(db, msgs))),
+              await withThreadSummaries(
+                db,
+                await withReactions(db, await withInteractions(db, await withSurfaces(db, msgs))),
+              ),
             ),
           ),
         ),

@@ -108,7 +108,7 @@ describe("스키마의 규칙", () => {
   afterAll(() => db.drop());
 
   it("조직의 테이블은 모두 org_id(NOT NULL, 기본값 없음)와 강제된 정책을 갖는다", async () => {
-    expect(tenantTables).toHaveLength(46);
+    expect(tenantTables).toHaveLength(47);
     const { rows } = await db.pg.pool.query(`
       SELECT c.relname AS name, c.relrowsecurity AND c.relforcerowsecurity AS forced,
         (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
@@ -255,6 +255,53 @@ describe.each(["roles", "single"] as const)("조직 둘 — %s 모드", (mode) =
         mode,
       ),
     ).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("쉬고 있는 프로그램 세션도 조직의 것이다 — 남의 것이 보이지 않고, 남의 세션에 걸지 못한다", async () => {
+    const sessions = new Map<string, string>();
+    for (const org of [a, b])
+      await withTenant(
+        app.pg.db,
+        org.id,
+        async (trx) => {
+          const agent = uuidv7();
+          const session = uuidv7();
+          sessions.set(org.id, session);
+          await sql`INSERT INTO agents (org_id, id, provider, provider_agent_id, handle, name, created_at) VALUES (${org.id}, ${agent}, 'runner', ${agent}, 'coder', 'Coder', now())`.execute(
+            trx,
+          );
+          await sql`INSERT INTO agent_sessions (org_id, id, channel_id, conversation_id, agent_id, session_key, prompt_revision_at_start) VALUES (${org.id}, ${session}, ${org.channel}, ${org.conversation}, ${agent}, ${session}, 0)`.execute(
+            trx,
+          );
+          await sql`INSERT INTO agent_program_sessions (org_id, session_id, program, provider_session_id, prompt_revision_at_start, instructions_revision_at_start, parked_at) VALUES (${org.id}, ${session}, 'claude', ${`sess-${org.id}`}, 0, 0, now())`.execute(
+            trx,
+          );
+        },
+        mode,
+      );
+    await withTenant(
+      app.pg.db,
+      a.id,
+      async (trx) => {
+        const { rows } = await sql`SELECT provider_session_id AS s FROM agent_program_sessions`.execute(trx);
+        expect(rows).toEqual([{ s: `sess-${a.id}` }]);
+        const gone = await sql`DELETE FROM agent_program_sessions WHERE org_id = ${b.id}`.execute(trx);
+        expect(gone.numAffectedRows).toBe(0n);
+      },
+      mode,
+    );
+    const into = (org: string, session: string) =>
+      withTenant(
+        app.pg.db,
+        a.id,
+        (trx) =>
+          sql`INSERT INTO agent_program_sessions (org_id, session_id, program, prompt_revision_at_start, instructions_revision_at_start, parked_at) VALUES (${org}, ${session}, 'codex', 0, 0, now())`.execute(
+            trx,
+          ),
+        mode,
+      );
+    await expect(into(b.id, sessions.get(b.id)!)).rejects.toMatchObject({ code: "42501" });
+    await expect(into(a.id, sessions.get(b.id)!)).rejects.toMatchObject({ code: "23503" });
   });
 
   it("조직 없이 부른 질의는 드러나거나 비어 있다", async () => {

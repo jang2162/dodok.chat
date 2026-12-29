@@ -7,6 +7,9 @@
  */
 import {
   AdapterError,
+  programModels,
+  runnerModelLabel,
+  type RunExecution,
   type AdapterCapabilities,
   type AdapterEvent,
   type AdapterLogger,
@@ -1712,11 +1715,19 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       if (definition.agent.bot !== undefined && !runner.capabilities.includes("bots"))
         throw new AdapterError("VALIDATION", RUNNER_BOTS_UPDATE_MESSAGE);
       const bot = definition.agent.bot === undefined ? undefined : botForRunner(definition.agent.bot, runner);
-      const ceiling = runner.programs.find((p) => p.program === definition.agent.program)?.ceiling;
+      const status = runner.programs.find((p) => p.program === definition.agent.program);
+      const ceiling = status?.ceiling;
       const agent = {
         ...definition.agent,
         ...(bot === undefined ? {} : { bot }),
         permissionMode: resolvePermissionMode(definition.agent.permissionMode, ceiling?.maxPermissionMode),
+      };
+      const execution: RunExecution = {
+        program: agent.program,
+        model: agent.model,
+        modelLabel: runnerModelLabel(programModels(status), agent.model),
+        effort: agent.effort ?? null,
+        permissionMode: agent.permissionMode,
       };
       // acceptEdits 위의 모드(auto·bypassPermissions)는 그 모드를 아는 러너만 상한으로 알릴 수 있다. 알린 상한 위면 보내지 않고 러너의
       // 천장 거절과 같은 RUNNER_CEILING 으로 닫는다 — 옛 러너는 그 값을 몰라 run.start 를 VALIDATION 으로 버리고, 카드에는 코드만 남는다.
@@ -1734,7 +1745,12 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         );
         emitEvent(runner.tokenId, input.runId, { type: "RUN_ERROR", runId: input.runId, code, message });
         emitSignal(runner.tokenId, input.runId, { kind: "gateway_error", code, message });
-        return { admission: "dispatch", providerRunId: input.runId, connectionId: runner.tokenId };
+        return {
+          admission: "dispatch",
+          providerRunId: input.runId,
+          connectionId: runner.tokenId,
+          execution,
+        };
       }
       // 작업 디렉터리 밖 허용은 그 상한을 연 러너에만 보낸다. 옛 러너(상한을 알리지 않음)는 이 키를 버리고 밖을 계속 묻는다 — 켠 값이
       // 조용히 안 먹지 않게 러너의 천장 거절과 같은 RUNNER_CEILING 으로 닫는다. 그 프로그램을 알리지 않은 러너는 program 으로 러너가 닫는다
@@ -1751,7 +1767,12 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         );
         emitEvent(runner.tokenId, input.runId, { type: "RUN_ERROR", runId: input.runId, code, message });
         emitSignal(runner.tokenId, input.runId, { kind: "gateway_error", code, message });
-        return { admission: "dispatch", providerRunId: input.runId, connectionId: runner.tokenId };
+        return {
+          admission: "dispatch",
+          providerRunId: input.runId,
+          connectionId: runner.tokenId,
+          execution,
+        };
       }
       const serverSessionIds = capabilitiesOf(runner, definition).serverSessionIds;
       if (serverSessionIds && sendOpts.providerSessionId === undefined) {
@@ -1763,6 +1784,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
           ? {}
           : { providerSessionId: sendOpts.providerSessionId }),
         channelRulesAppend: buildChannelRulesAppend({
+          program: definition.agent.program,
           agentInstructions: definition.instructions,
           ...(definition.botDefinition === undefined ? {} : { bot: definition.botDefinition }),
           channelName: channelName ?? input.channelId,
@@ -1845,8 +1867,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       if (ack.admission === "drop") {
         runs.delete(run.runId);
         return ack.reason === undefined
-          ? { admission: "drop", connectionId: runner.tokenId }
-          : { admission: "drop", reason: ack.reason, connectionId: runner.tokenId };
+          ? { admission: "drop", connectionId: runner.tokenId, execution }
+          : { admission: "drop", reason: ack.reason, connectionId: runner.tokenId, execution };
       }
       if (ack.queuedPosition !== undefined && runs.get(run.runId) === run) {
         emitEvent(run.runner.tokenId, run.runId, {
@@ -1871,6 +1893,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         admission: "dispatch",
         providerRunId: run.runId,
         connectionId: runner.tokenId,
+        execution,
         ...(ack.queuedPosition === undefined ? {} : { queued: true }),
       };
     },

@@ -50,7 +50,7 @@ The agent now appears in the participant button at the top of the channel.
 1. Type `@` in the message box and pick the agent.
 2. Write your question and press Enter. Shift+Enter starts a new line.
 
-Your first message creates a session, and the session is named after it. The agent's answer appears below and grows while the agent writes.
+Your first message creates a session, and the session is named after it. The agent's answer appears below and grows while the agent writes. A runner agent's answer shows its program and model next to the time.
 
 ## Next
 

@@ -38,6 +38,21 @@ describe("groupRows", () => {
     expect(heads(groupRows(timeline({ items }), [], [], TZ))).toEqual([true, true, false, true]);
   });
 
+  it("답한 프로그램이나 모델이 바뀌면 머리 — 같으면 이어 붙인다", () => {
+    const by = (program: "claude" | "codex", model?: string) => ({
+      authorType: "agent" as const,
+      authorId: AGENT,
+      answeredBy: { program, ...(model === undefined ? {} : { model }) },
+    });
+    const items = [
+      by("claude", "Opus"),
+      by("claude", "Opus"),
+      by("claude", "Sonnet"),
+      by("codex", "Sonnet"),
+    ].map((over, i) => msg(i + 1, { ...at(`2027-01-15T08:00:0${i}Z`), ...over }));
+    expect(heads(groupRows(timeline({ items }), [], [], TZ))).toEqual([true, false, true, true]);
+  });
+
   it("시스템 메시지는 늘 머리이고 다음 사람 메시지도 머리", () => {
     const system = {
       kind: "system" as const,

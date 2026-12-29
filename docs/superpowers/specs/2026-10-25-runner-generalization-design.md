@@ -166,6 +166,7 @@ interface ProgramDriver {
 
 ## 11. 열린 문제·후속
 
+- → Codex·OpenCode 드라이버와 프로그램 전환은 `docs/superpowers/specs/2026-12-29-agent-programs-design.md`(PR10 「프로그램은 바꾸지 않는다」 를 바꾼다)
 - **Codex 드라이버** — 후보는 Codex 의 앱 서버(JSON-RPC, 승인·세션 이어 가기를 IDE 에 내주는 경로)나 TypeScript SDK. 스파이크로 볼 것: 도구 승인을 바깥에 물을 수 있나, 세션 id 를 누가 짓나, 스트리밍 단위, MCP 도구(`post`·제어)를 붙이는 법, 로그인 디렉터리 분리, 비용 값.
 - **OpenCode 드라이버** — 후보는 `opencode serve` 의 HTTP·이벤트 스트림과 그 SDK. 같은 질문 + 모델 공급자 키를 어디서 읽는가(env 허용 목록과 부딪힌다).
 - 두 프로그램의 위 사실은 이 스펙을 쓰며 확인하지 않았다 — 각 스파이크가 판본을 정확 핀하고 ADR 로 남긴다.

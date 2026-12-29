@@ -46,6 +46,9 @@ function continues(prev: Message, m: Message): boolean {
   // 채널에도 보낸 답글은 링크 줄이 붙으므로 앞 글과 이어 붙이지 않고 늘 머리 줄(이름·시각)을 그린다
   if (m.threadRootId !== undefined) return false;
   if (prev.authorType !== m.authorType || prev.authorId !== m.authorId) return false;
+  // 답한 프로그램이나 모델이 바뀌면 머리 줄을 다시 그린다 — 거기에만 이름이 보인다
+  if (prev.answeredBy?.program !== m.answeredBy?.program || prev.answeredBy?.model !== m.answeredBy?.model)
+    return false;
   const gap = Date.parse(m.createdAt) - Date.parse(prev.createdAt);
   return gap >= 0 && gap < GROUP_GAP_MS;
 }

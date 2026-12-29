@@ -189,20 +189,22 @@ describe("RunnerHello", () => {
     expect(RunnerHello.parse(HELLO).programs[0]?.login).toBeUndefined();
   });
 
-  it("hello 프로그램 상태 — cli 는 installed·bundled 를 받고 없어도(옛 러너) 받는다, 모르는 값은 거절", () => {
+  it("hello 프로그램 상태 — cli 는 installed·bundled 를 받고 없어도(옛 러너) 받는다", () => {
     for (const cli of ["installed", "bundled"] as const) {
       const programs = [{ ...HELLO.programs[0], cli }];
       expect(RunnerHello.parse({ ...HELLO, programs }).programs[0]?.cli).toBe(cli);
     }
     expect(RunnerHello.parse(HELLO).programs[0]?.cli).toBeUndefined();
-    expect(
-      RunnerHello.safeParse({ ...HELLO, programs: [{ ...HELLO.programs[0], cli: "npm" }] }).success,
-    ).toBe(false);
   });
 
-  it("hello 프로그램 상태 — 모르는 login 값은 거절", () => {
-    const programs = [{ ...HELLO.programs[0], login: "shared" }];
-    expect(RunnerHello.safeParse({ ...HELLO, programs }).success).toBe(false);
+  it("새 러너의 모르는 값 하나로 hello 전체를 거절하지 않는다 — cli·login·추론 강도·넓은 목록", () => {
+    const models = [{ value: "gpt", displayName: "GPT", efforts: ["low", "ultra", "max"] }];
+    const programs = [{ ...HELLO.programs[0], cli: "npm", login: "shared", models, modelCatalog: "x" }];
+    const status = RunnerHello.parse({ ...HELLO, programs }).programs[0]!;
+    expect(status.cli).toBeUndefined();
+    expect(status.login).toBeUndefined();
+    expect(status.models).toEqual([{ value: "gpt", displayName: "GPT", efforts: ["low", "max"] }]);
+    expect(status.modelCatalog).toBeUndefined();
   });
 
   it("상한 권한 모드는 auto·bypassPermissions 까지 받는다, 모르는 값은 거절", () => {
@@ -283,11 +285,14 @@ describe("봇 런 — project 대신 bot(러너 봇 스펙 B2·B7)", () => {
 });
 
 describe("세션 설정 — effort·컨텍스트 사용량", () => {
-  it("effort 없는 옛 run.start.agent 도 받고, 있으면 다섯 값만", () => {
+  it("effort 없는 옛 run.start.agent 도 받고, 단계의 이름은 프로그램의 것이라 꼴만 본다", () => {
     expect(RunnerRunStart.parse(START).agent.effort).toBeUndefined();
     expect(RunnerRunStart.parse({ ...START, agent: { ...AGENT, effort: "high" } }).agent.effort).toBe("high");
     expect(RunnerRunStart.parse({ ...START, agent: { ...AGENT, effort: null } }).agent.effort).toBeNull();
-    expect(RunnerRunStart.safeParse({ ...START, agent: { ...AGENT, effort: "extreme" } }).success).toBe(
+    expect(RunnerRunStart.parse({ ...START, agent: { ...AGENT, effort: "ultra" } }).agent.effort).toBe(
+      "ultra",
+    );
+    expect(RunnerRunStart.safeParse({ ...START, agent: { ...AGENT, effort: "--yolo x" } }).success).toBe(
       false,
     );
   });

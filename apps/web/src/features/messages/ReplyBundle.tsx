@@ -11,6 +11,7 @@ import { useNoteThreadOpener, useThreadOpenSearch } from "@/features/threads/thr
 import { buttonsIn, surfaceTree } from "@/features/surfaces/tree";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
+import { AnsweredBy, answeredByText } from "./AnsweredBy";
 import { useBundleExpansion } from "./bundleExpansion";
 import { type Bundle, type BundleLane, laneKey, previewOf } from "./bundles";
 import { DELETED_MESSAGE_TEXT } from "./useMessageMutations";
@@ -217,6 +218,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
   const first = messages[0];
   // 지운 답은 흔적 줄의 말 그대로(메시지 수정·삭제 스펙 결정 3)
   const preview = first ? (first.deletedAt ? DELETED_MESSAGE_TEXT : previewOf(first.bodyMd, mention)) : "";
+  const answeredBy = first?.answeredBy;
   const handle = me.handle ?? "?";
   const statusText = lane.waitingBelow
     ? WAITING_BELOW
@@ -239,7 +241,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`@${handle} 답 · ${statusText}${awaitingText}${from ? ` · @${from.handle ?? "?"}의 호출` : ""}${followText ? ` · ${followText}` : ""}`}
+        aria-label={`@${handle} 답 · ${statusText}${answeredBy ? ` · ${answeredByText(answeredBy)}` : ""}${awaitingText}${from ? ` · @${from.handle ?? "?"}의 호출` : ""}${followText ? ` · ${followText}` : ""}`}
         onClick={() => setOpen(key, !open)}
         className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
       >
@@ -260,6 +262,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
           className="size-5 shrink-0"
         />
         <span className="shrink-0 font-medium">@{handle}</span>
+        <AnsweredBy by={answeredBy} compact className="max-w-40 shrink-0" />
         {from && (
           <span className="shrink-0 text-xs text-ui-muted">
             @{from.handle ?? "?"} → @{handle}

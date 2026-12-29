@@ -77,6 +77,7 @@ const SINCE_PG: ReadonlySet<unknown> = new Set([
   pgSchema.projectSnapshots,
   pgSchema.messageSurfaces,
   pgSchema.surfaceUpdates,
+  pgSchema.agentProgramSessions,
 ]);
 
 /** 있던 테이블에 PostgreSQL 로 옮긴 뒤에 더한 열 — 기본값으로 둔다. 여기에 적지 않으면 서버가 뜨지 않는다 */
@@ -91,6 +92,12 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.runnerProjects.branchDeleted,
   pgSchema.runnerProjects.pathIssue,
   pgSchema.runnerProjects.pathCheckedAt,
+  pgSchema.agentSessions.program,
+  pgSchema.runs.program,
+  pgSchema.runs.model,
+  pgSchema.runs.modelLabel,
+  pgSchema.runs.effort,
+  pgSchema.runs.permissionMode,
 ]);
 
 function specOf(table: PgTable): TableSpec {
