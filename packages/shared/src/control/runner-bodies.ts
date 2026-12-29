@@ -136,7 +136,7 @@ export type RenameRunnerProjectBody = z.infer<typeof RenameRunnerProjectBody>;
 export const MoveRunnerProjectBody = z.object({ runnerId: Id });
 export type MoveRunnerProjectBody = z.infer<typeof MoveRunnerProjectBody>;
 
-/** POST /api/v1/runner-projects/:id/relocate — 같은 러너의 다른 폴더로. 에이전트의 러너 세션은 새로 연다 */
+/** POST /api/v1/orgs/:orgSlug/runner-projects/:id/relocate — 같은 러너의 다른 폴더로. 에이전트의 러너 세션은 새로 연다 */
 export const RelocateRunnerProjectBody = z.object({ rootId: RunnerRootId, relPath: RunnerRelPath }).strict();
 export type RelocateRunnerProjectBody = z.infer<typeof RelocateRunnerProjectBody>;
 

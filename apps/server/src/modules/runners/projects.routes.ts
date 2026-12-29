@@ -711,7 +711,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   /** 위치 변경 — 옮긴 폴더를 다시 고른다. 러너의 project.check 를 지나야 하고, 기다리는 사이 바뀐 것은 저장할 때 다시 본다 */
   fastify.post(
     "/api/v1/orgs/:orgSlug/runner-projects/:id/relocate",
-    { preHandler: session },
+    { preHandler: session, config: { orgOnly: true } },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
       const place = parseBody(RelocateRunnerProjectBody, request.body);
