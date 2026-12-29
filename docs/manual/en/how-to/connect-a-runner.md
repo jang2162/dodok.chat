@@ -67,7 +67,7 @@ The computer needs Codex 0.180.0 or later, signed in with `codex login`. It work
 
 1. In **실행 설정** (Run settings) on the runner's page, turn on **Codex 켜기** (Turn on Codex) and select **저장** (Save).
 2. Check that **에이전트 프로그램** (Agent programs) shows its version and sign-in.
-3. When you create an agent, choose **Codex** under **프로그램** (Program). You cannot change it later.
+3. When you create an agent, choose a **Codex** model under **프로그램과 모델** (Program and model). You can change it later.
 
 Commands of a Codex agent run in a sandbox. They can read the project folder. Writing files and using the network need your approval. With `acceptEdits`, edits to files inside the project are not asked about.
 

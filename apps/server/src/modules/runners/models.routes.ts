@@ -2,7 +2,7 @@
  * 모델 목록 새로고침 — 러너가 프로그램의 설치·로그인·모델을 다시 확인한다. 바뀐 것은 러너 어댑터가 알려 모든 화면이 다시 받는다.
  * 대화의 설정 창은 에이전트로, 에이전트 만들기와 설정은 러너로 부른다. 상한은 러너마다 하나다
  */
-import { Id, RUNNER_MODELS_REFRESH_PER_MIN } from "@dodok/shared";
+import { Id } from "@dodok/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -16,6 +16,7 @@ import { parseParams } from "../../http/validate";
 import { runnerPlacement } from "../agents/service";
 import { findRunner, isOwner } from "../connections/owner";
 import { recordRateLimit } from "../ops/http-limits";
+import type { Limits } from "../ops/limits";
 import { KeyedLimiter } from "../ops/ratelimit";
 import type { OpsService } from "../ops/service";
 import { askRunner, liveRunner, type RunnerLiveApi } from "./live";
@@ -25,6 +26,7 @@ export type ModelRefreshRouteContext = {
   db: Db;
   workspaceId: string;
   runners: RunnerLiveApi | null;
+  limits: Pick<Limits, "runnerModelsRefreshPerMin">;
   ops: Pick<OpsService, "record">;
   now: () => number;
 };
@@ -32,7 +34,7 @@ export type ModelRefreshRouteContext = {
 const Params = z.object({ id: Id });
 
 export function registerModelRefreshRoutes(fastify: FastifyInstance, ctx: ModelRefreshRouteContext): void {
-  const limiter = new KeyedLimiter({ perMin: RUNNER_MODELS_REFRESH_PER_MIN, now: ctx.now });
+  const limiter = new KeyedLimiter({ perMin: ctx.limits.runnerModelsRefreshPerMin, now: ctx.now });
   const config = { orgOnly: true };
 
   async function refresh(request: FastifyRequest, runnerId: string): Promise<{ ok: true }> {

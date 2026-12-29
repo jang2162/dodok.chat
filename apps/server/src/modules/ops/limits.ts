@@ -28,6 +28,8 @@ export const LIMITS = {
    * 머신의 러너에 fs.list 를 묻는다
    */
   runnerBrowsePerMin: 60,
+  /** 모델 목록 새로고침 — 러너마다 분당. 누르는 사람이 여럿이어도 합친다. 요청마다 러너가 프로그램을 모두 띄워 확인한다 */
+  runnerModelsRefreshPerMin: 6,
   /**
    * POST /hooks/<token>(로그인 없음) — 웹훅 토큰마다 분당. 게시 하나가 멘션 런을 만들 수 있어 런 비용을 바깥 서비스가 정하지 않게
    * 막는다(자동화 스펙 「웹훅」 절). 토큰을 맞혀 보는 것은 상한이 아니라 실패 카운터(bridgeFail)가 막는다
@@ -81,6 +83,7 @@ export type Limits = {
   avatarUploadPerMin: number;
   searchPerMin: number;
   runnerBrowsePerMin: number;
+  runnerModelsRefreshPerMin: number;
   webhookPerMin: number;
   controlPerMin: number;
   controlWritePerMin: number;

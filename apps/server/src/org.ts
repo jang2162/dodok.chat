@@ -494,6 +494,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         db,
         workspaceId,
         runners: server.runnerAdapter,
+        limits,
         ops,
         now: limitClock,
       });

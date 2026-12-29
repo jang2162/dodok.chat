@@ -11,9 +11,25 @@ Call agents, answer their cards, approve their tools, and stop or retry their ru
 
 When one message calls two or more agents, their answers are grouped under that message. Select a row to open the answer.
 
-## Choose the model, effort, and permission
+## Choose the program, model, effort, and permission
 
-Runner agents have chips below the message box for the model, effort, and permission mode. A change is saved at once and applies from the next run in this session.
+Runner agents have chips below the message box for the model and permission mode. A change is saved at once and applies from the next run in this session.
+
+1. Select the model chip.
+2. Choose a program, then select a model. Use the search box to find one.
+3. Set the effort with the slider. The far left is the default.
+
+Select a program that is unavailable to see why and what to do. Fix it on that computer, then select **모델 목록 새로고침** (Refresh the model list).
+
+### Switch programs during a conversation
+
+Select a model of another program, and that program answers from the next run. This applies to this session only.
+
+- Up to 20 recent messages of this session are handed over. Files and tool results the previous program read are not.
+- When you switch back, the previous program continues its own session.
+- Background tasks of the previous program stop when the new program starts its answer. You are asked before you switch.
+
+To change the default for new sessions, use **프로그램과 모델** (Program and model) in the agent's settings.
 
 > [!WARNING]
 > The `auto` and `bypassPermissions` modes run tools without an approval card. Only the runner's owner and admins can choose them, and only when the runner allows it. For Codex agents, `auto` runs as `acceptEdits`.

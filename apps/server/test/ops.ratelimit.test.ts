@@ -23,6 +23,7 @@ describe("LIMITS — 스펙 4장 숫자", () => {
       inviteIssuePerMin: 20,
       searchPerMin: 60,
       runnerBrowsePerMin: 60,
+      runnerModelsRefreshPerMin: 6,
       // 자동화 스펙 「웹훅」 장 — 토큰마다
       webhookPerMin: 30,
       // 제어 MCP 스펙 「실행 흐름」 장 — 주체마다
