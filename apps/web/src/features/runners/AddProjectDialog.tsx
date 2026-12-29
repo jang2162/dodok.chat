@@ -32,7 +32,13 @@ export const NO_ROOTS =
   "사용할 수 있는 루트가 없습니다. 러너 상세의 실행 설정에서 루트를 추가하거나 확인하세요.";
 
 /** 고른 자리 — `git` 은 둘러보기에서 고른 디렉터리만 안다(직접 입력·루트 자신은 모른다) */
-type Picked = { rootId: string; relPath: string; git?: boolean };
+export type Picked = {
+  /** 직접 입력으로 골랐다 — 「뒤로」 가면 거기로 돌아간다 */
+  typed: boolean;
+  rootId: string;
+  relPath: string;
+  git?: boolean;
+};
 
 /** 더하기 실패 문구 — 서버가 먼저 러너 project.check 를 묻는다(실패면 400 `details.reason`) */
 function createError(e: unknown): string {
@@ -69,26 +75,20 @@ export function AddProjectDialog({
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const create = useCreateRunnerProject(runner.id);
-  const [rootId, setRootId] = useState<string>();
-  const [denied, setDenied] = useState(false);
-  const [mode, setMode] = useState<"browse" | "type">("browse");
   const [picked, setPicked] = useState<Picked>();
+  const [last, setLast] = useState<Picked>();
   // 마지막 보고가 쓸 수 없다고 한 루트(없음·디렉터리 아님·천장 밖)는 고르지 않는다 — 「확인 전」은 러너가 판정한다
   const roots = runner.roots.filter(isSelectableRoot);
   const live = runner.connected && !runner.revoked && roots.length > 0;
-  const root = roots.find((r) => r.id === rootId) ?? roots[0];
-  const browseOff = runner.browse === false || denied;
-  const typing = browseOff || mode === "type";
+  const root = roots.find((r) => r.id === picked?.rootId) ?? roots[0];
 
   function onOpenChange(next: boolean) {
     if (!next && create.isPending) return;
     if (next) {
       // 지난번에 받은 둘러보기는 버린다 — 그새 디렉터리가 바뀌었을 수 있다
       qc.removeQueries({ queryKey: qk.runnerFsOf(runner.id) });
-      setRootId(undefined);
-      setDenied(false);
-      setMode("browse");
       setPicked(undefined);
+      setLast(undefined);
       create.reset();
     }
     setOpen(next);
@@ -128,6 +128,7 @@ export function AddProjectDialog({
           error={create.isError ? createError(create.error) : undefined}
           onBack={() => {
             create.reset();
+            setLast(picked);
             setPicked(undefined);
           }}
           onSubmit={(label) =>
@@ -138,54 +139,78 @@ export function AddProjectDialog({
           }
         />
       ) : (
-        <div className="flex min-w-0 flex-col gap-4">
-          {roots.length > 1 && (
-            <Field label="루트">
-              <RadioGroup value={root.id} onChange={setRootId} orientation="horizontal">
-                {roots.map((r) => (
-                  <Radio key={r.id} value={r.id}>
-                    {r.label}
-                  </Radio>
-                ))}
-              </RadioGroup>
-            </Field>
-          )}
-          {browseOff ? (
-            <p role="note" className="text-sm text-ui-muted">
-              {BROWSE_OFF}
-            </p>
-          ) : (
-            <SegmentedControl
-              aria-label="선택 방법"
-              size="sm"
-              className="self-start"
-              value={mode}
-              onChange={(v) => setMode(v as "browse" | "type")}
-            >
-              <Segment value="browse">둘러보기</Segment>
-              <Segment value="type">직접 입력</Segment>
-            </SegmentedControl>
-          )}
-          {typing ? (
-            <TypedPath
-              key={root.id}
-              rootLabel={root.label}
-              onPick={(relPath) => setPicked({ rootId: root.id, relPath })}
-            />
-          ) : (
-            <DirectoryBrowser
-              key={root.id}
-              runnerId={runner.id}
-              root={root}
-              onDenied={() => setDenied(true)}
-              onPick={(relPath, git) =>
-                setPicked({ rootId: root.id, relPath, ...(git === undefined ? {} : { git }) })
-              }
-            />
-          )}
-        </div>
+        <PickPlace runner={runner} last={last} onPick={setPicked} />
       )}
     </AppDialog>
+  );
+}
+
+/** 루트를 고르고 둘러보거나 직접 입력해 폴더 하나를 고른다 — 「프로젝트 추가」와 「위치 변경」이 같이 쓴다 */
+export function PickPlace({
+  runner,
+  last,
+  onPick,
+}: {
+  runner: RunnerSummary;
+  /** 앞에 골랐던 것 — 「뒤로」 돌아왔을 때 */
+  last: Picked | undefined;
+  onPick: (picked: Picked) => void;
+}) {
+  const [rootId, setRootId] = useState(last?.rootId);
+  const [denied, setDenied] = useState(false);
+  const [mode, setMode] = useState<"browse" | "type">(last?.typed ? "type" : "browse");
+  const roots = runner.roots.filter(isSelectableRoot);
+  const root = roots.find((r) => r.id === rootId) ?? roots[0];
+  const browseOff = runner.browse === false || denied;
+  const typing = browseOff || mode === "type";
+  if (!root) return <p className="text-sm text-ui-muted">{NO_ROOTS}</p>;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {roots.length > 1 && (
+        <Field label="루트">
+          <RadioGroup value={root.id} onChange={setRootId} orientation="horizontal">
+            {roots.map((r) => (
+              <Radio key={r.id} value={r.id}>
+                {r.label}
+              </Radio>
+            ))}
+          </RadioGroup>
+        </Field>
+      )}
+      {browseOff ? (
+        <p role="note" className="text-sm text-ui-muted">
+          {BROWSE_OFF}
+        </p>
+      ) : (
+        <SegmentedControl
+          aria-label="선택 방법"
+          size="sm"
+          className="self-start"
+          value={mode}
+          onChange={(v) => setMode(v as "browse" | "type")}
+        >
+          <Segment value="browse">둘러보기</Segment>
+          <Segment value="type">직접 입력</Segment>
+        </SegmentedControl>
+      )}
+      {typing ? (
+        <TypedPath
+          key={root.id}
+          rootLabel={root.label}
+          onPick={(relPath) => onPick({ typed: true, rootId: root.id, relPath })}
+        />
+      ) : (
+        <DirectoryBrowser
+          key={root.id}
+          runnerId={runner.id}
+          root={root}
+          onDenied={() => setDenied(true)}
+          onPick={(relPath, git) =>
+            onPick({ typed: false, rootId: root.id, relPath, ...(git === undefined ? {} : { git }) })
+          }
+        />
+      )}
+    </div>
   );
 }
 

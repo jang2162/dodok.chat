@@ -43,17 +43,26 @@ function lineOf(item: BoardItemSummary, me: string | undefined, name: (who: Boar
   return item.assignee ? name(item.assignee) : "";
 }
 
-function Row({ item, at }: { item: BoardItemSummary; at: At }) {
+/** 항목 한 줄. `at` 이 없으면 여러 채널의 현황이라 채널 이름을 앞에 적고, 누르면 그 채널에서 연다 */
+export function Row({ item, at, channel }: { item: BoardItemSummary; at?: At; channel?: string }) {
   const { name } = useNames();
-  const current = item.id === at.currentId;
+  const current = item.id === at?.currentId;
   const me = useMe().data?.user.id;
   const who = lineOf(item, me, name);
   const meta = [item.number === null ? "" : `${item.number}번`, who].filter(Boolean).join(" · ");
+  const link = at
+    ? ({
+        to: "/c/$channelId/s/$conversationId/board/$itemId",
+        params: { channelId: at.channelId, conversationId: at.conversationId, itemId: item.id },
+        search: at.view ? { view: at.view } : {},
+      } as const)
+    : ({
+        to: "/c/$channelId/board/$itemId",
+        params: { channelId: item.channelId, itemId: item.id },
+      } as const);
   return (
     <Link
-      to="/c/$channelId/s/$conversationId/board/$itemId"
-      params={{ channelId: at.channelId, conversationId: at.conversationId, itemId: item.id }}
-      search={at.view ? { view: at.view } : {}}
+      {...link}
       className={cn(
         "flex min-w-0 flex-col gap-0.5 rounded-ui px-2 py-2 hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none focus-visible:ring-inset",
         current && SELECTED_ROW,
@@ -64,7 +73,14 @@ function Row({ item, at }: { item: BoardItemSummary; at: At }) {
         <StateBadge item={item} />
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-ui-muted">
-        <span className="min-w-0 flex-1 truncate">{meta}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {channel !== undefined && (
+            <span className="text-ui-fg/80">
+              #<bdi>{channel}</bdi> ·{" "}
+            </span>
+          )}
+          {meta}
+        </span>
         {item.unread && !current && (
           <span className="size-2 shrink-0 rounded-full bg-ui-accent">
             <span className="sr-only">읽지 않음</span>
@@ -86,12 +102,47 @@ const Rows = ({ id, items, at }: { id?: string; items: BoardItemSummary[]; at: A
   </ul>
 );
 
-const MoreButton = ({ busy, onClick }: { busy: boolean; onClick: () => void }) => (
+/** 묶음의 머리 — 누르면 접고 편다 */
+export function GroupHeading({
+  level,
+  label,
+  total,
+  open,
+  listId,
+  onToggle,
+}: {
+  level: 2 | 3;
+  label: string;
+  total: number;
+  open: boolean;
+  listId: string;
+  onToggle: () => void;
+}) {
+  const Icon = open ? ChevronDownIcon : ChevronRightIcon;
+  const Heading = `h${level}` as const;
+  return (
+    <Heading>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={onToggle}
+        className="flex w-full items-center gap-1 rounded-ui px-1 py-1.5 text-left text-sm font-semibold hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:min-h-11"
+      >
+        <Icon aria-hidden className="size-4 text-ui-muted" />
+        {label}
+        <span className="font-normal text-ui-muted tabular-nums">{total}</span>
+      </button>
+    </Heading>
+  );
+}
+
+export const MoreButton = ({ busy, onClick }: { busy: boolean; onClick: () => void }) => (
   <Button size="sm" color="neutral" buttonStyle="plain" className="w-full" loading={busy} onClick={onClick}>
     더 보기
   </Button>
 );
-const MoreFailed = ({ retry }: { retry: () => void }) => (
+export const MoreFailed = ({ retry }: { retry: () => void }) => (
   <Alert
     color="danger"
     action={
@@ -126,22 +177,16 @@ function Group({
   const rest = useBoardItems(boardId, { group }, open && all);
   const items = rest.data?.pages.flatMap((p) => p.data) ?? first;
   const listId = `board-${group}`;
-  const Icon = open ? ChevronDownIcon : ChevronRightIcon;
   return (
     <section aria-label={label}>
-      <h3>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? listId : undefined}
-          onClick={() => setOpen((v) => !v)}
-          className="flex w-full items-center gap-1 rounded-ui px-1 py-1.5 text-left text-sm font-semibold hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:min-h-11"
-        >
-          <Icon aria-hidden className="size-4 text-ui-muted" />
-          {label}
-          <span className="font-normal text-ui-muted tabular-nums">{total}</span>
-        </button>
-      </h3>
+      <GroupHeading
+        level={3}
+        label={label}
+        total={total}
+        open={open}
+        listId={listId}
+        onToggle={() => setOpen((v) => !v)}
+      />
       {open && (
         <>
           <Rows id={listId} items={items} at={at} />
@@ -229,7 +274,7 @@ function BoardList({
           </span>
         </div>
       )}
-      <Projects projects={projects} />
+      <Projects projects={projects} at={{ channelId: at.channelId, conversationId: at.conversationId }} />
       {(count > SEARCH_FROM || text !== "") && (
         <TextInput
           type="search"

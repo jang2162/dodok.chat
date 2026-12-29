@@ -340,6 +340,12 @@ export const legacyChannelThreadRoute = createRoute({
     });
   },
 });
+/** 여러 채널의 현황 — 사이드바 「현황」이 연다 */
+export const overviewRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/board",
+  component: lazyPage(() => import("@/features/board/OverviewPage"), "OverviewPage"),
+});
 /** 파일 전체 화면(파일함 스펙 「어디서 여나」) — 내가 읽을 수 있는 모든 대화의 사진·파일. 사이드바 「파일」이 연다 */
 export const filesRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -503,6 +509,7 @@ const routeTree = rootRoute.addChildren([
       legacyChannelThreadRoute,
     ]),
     dmRoute,
+    overviewRoute,
     filesRoute,
     settingsRoute.addChildren([
       settingsIndexRoute,

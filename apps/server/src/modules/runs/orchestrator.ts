@@ -15,6 +15,7 @@ import {
   type RunEvent,
   RUNNER_PROGRAM_NAME,
   parseCeilingMessage,
+  ProjectPathIssue,
   type RunnerPathReason,
   RUNNER_BOT_MCP_UPDATE_MESSAGE,
   RUNNER_BOTS_UPDATE_MESSAGE,
@@ -29,6 +30,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
 import { treeBranchOf } from "../board/trees";
+import { notePathIssue } from "../runners/project-paths";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
   type AdapterEvent,
@@ -933,6 +935,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       // 답(정본·스냅샷)이 이미 채널에 있으면 다시 실행하지 않는다 — 누르면 같은 일이 두 번 돈다(정본 뒤 런 상한으로 닫힌 런 등)
       const answered = (await store.listRunMessageIds(db, run.id)).length > 0;
       const agent = await getAgent(db, run.agentId);
+      const tree = code === RUNNER_CEILING ? await treeBranchOf(db, run.conversationId) : undefined;
+      if (code === RUNNER_CEILING && tree === undefined) {
+        const issue = ProjectPathIssue.safeParse(parseCeilingMessage(run.error?.message ?? "")?.reason);
+        if (issue.success) await notePathIssue(db, run.agentId, issue.data);
+      }
       await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
@@ -942,7 +949,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           program: agent?.program ?? null,
           message: run.error?.message ?? "",
           project: code === RUNNER_CEILING ? await agentProjectLabel(db, run.agentId) : undefined,
-          tree: code === RUNNER_CEILING ? await treeBranchOf(db, run.conversationId) : undefined,
+          tree,
         }),
         systemMeta: { kind: "run_error", runId: run.id },
         ...(run.triggerMessageId === undefined || NO_RETRY_CODES.has(code) || answered

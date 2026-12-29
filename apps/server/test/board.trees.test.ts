@@ -3,14 +3,26 @@ import { AdapterError } from "@dodok/shared";
 import type { BoardTreeKept, Run } from "@dodok/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { agents, conversations, memberships, runnerProjects, runnerTokens } from "../src/db/schema";
+import {
+  agents,
+  agentSessions,
+  conversations,
+  memberships,
+  runnerProjects,
+  runnerTokens,
+} from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { type BoardCaller, closeItem, reopenItem } from "../src/modules/board/service";
 import { briefFor, startItem } from "../src/modules/board/start";
 import { addMember } from "../src/modules/channels/service";
 import { setConversationClosed } from "../src/modules/conversations/service";
 import { runnerAgentDefinition } from "../src/modules/runners/definition";
-import { archiveRunnerProject } from "../src/modules/runners/projects";
+import { archiveRunnerProject, assertRelocatable, relocateProject } from "../src/modules/runners/projects";
+import { notePathIssue } from "../src/modules/runners/project-paths";
+import { watchBackgroundWork } from "../src/modules/subsessions/working";
+import { connectProject } from "../src/modules/board/projects";
+import { projectsOf } from "../src/modules/board/project-store";
+import { treesByProject } from "../src/modules/board/trees";
 import { bootBoard, closing, codeOf } from "./helpers/board";
 import { quiet } from "./helpers/db";
 import { addTestUser, createRunnerAgentForTest } from "./helpers/seed";
@@ -516,6 +528,121 @@ describe("닫을 때", () => {
   });
 });
 
+describe("프로젝트의 위치 변경", () => {
+  it("도는 실행이나 워크트리가 있으면 거절한다. 없으면 바꾸고 에이전트의 러너 세션을 새로 연다", async () => {
+    const t = await boot();
+    const { a, b } = await t.two();
+    const row = async () =>
+      (await t.db.select().from(runnerProjects).where(eq(runnerProjects.id, t.projectId)))[0]!;
+    const move = async () =>
+      relocateProject(t.db, {
+        workspaceId: t.workspaceId,
+        id: t.projectId,
+        rootId: (await row()).rootId,
+        relPath: "moved",
+        byUserId: t.userId,
+        isGit: true,
+      });
+    const reason = async (p: Promise<unknown>) =>
+      p.then(
+        () => "ok",
+        (e: { body: { details?: { reason?: string } } }) => e.body.details?.reason,
+      );
+    expect(await reason(move())).toBe("active_worktrees");
+    await t.done(b.id);
+    await t.close(b.id);
+    // 하나는 아직 프로젝트 폴더에서 도는 중이다
+    expect(await reason(move())).toBe("running");
+    await t.done(a.id);
+    await t.db.update(agentSessions).set({ providerSessionId: "old", deliveredUpTo: new Date() });
+    await t.db
+      .update(runnerProjects)
+      .set({ pathIssue: "not_found" })
+      .where(eq(runnerProjects.id, t.projectId));
+    expect((await row()).relPath).toBe("app");
+    expect(await reason(move())).toBe("ok");
+    expect(await row()).toMatchObject({ relPath: "moved", pathIssue: null });
+    const sessions = await t.db.select().from(agentSessions).where(eq(agentSessions.agentId, t.coder.id));
+    expect(sessions.length).toBeGreaterThan(0);
+    for (const s of sessions) expect([s.providerSessionId, s.deliveredUpTo]).toEqual([null, null]);
+    // 워크트리에서 하던 일은 앞 자리 그대로다
+    expect(await t.placeOf(await t.subOf(b.id))).toContain("app/.worktrees");
+  });
+  it("백그라운드 작업이 남아 있으면 거절한다", async () => {
+    const t = await boot();
+    const a = await t.add("하나");
+    await t.start(a.id, t.coder);
+    await t.done(a.id);
+    const at = (await t.db.select().from(runnerProjects).where(eq(runnerProjects.id, t.projectId)))[0]!;
+    watchBackgroundWork(t.db, () => true);
+    await expect(assertRelocatable(t.db, at, t.userId)).rejects.toMatchObject({
+      body: { details: { reason: "running" } },
+    });
+    watchBackgroundWork(t.db, () => false);
+    await assertRelocatable(t.db, at, t.userId);
+  });
+  it("현황판에 연결한 프로젝트는 러너의 소유자만 바꾼다", async () => {
+    const t = await boot();
+    const other = "0199a000-0000-7000-8000-00000000beef";
+    const at = (await t.db.select().from(runnerProjects).where(eq(runnerProjects.id, t.projectId)))[0]!;
+    await assertRelocatable(t.db, at, other);
+    await connectProject(t.deps, { ...t.caller, userId: t.userId }, t.board.id, {
+      projectId: t.projectId,
+      includePrs: false,
+    });
+    await expect(assertRelocatable(t.db, at, other)).rejects.toMatchObject({ body: { code: "FORBIDDEN" } });
+    await assertRelocatable(t.db, at, t.userId);
+  });
+  it("현황판의 워크트리는 서브세션을 닫은 뒤 폴더를 두고 목록에서만 뺄 수 있다. 러너에 지우라고 하지 않는다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    const [tree] = await t.live();
+    const keep = async () =>
+      archiveRunnerProject(t.db, null, { workspaceId: t.workspaceId, id: tree!.id, keepFolder: true });
+    await expect(keep()).rejects.toMatchObject({ body: { details: { reason: "board_tree_open" } } });
+    await t.done(b.id);
+    expect((await keep()).archivedAt).not.toBeNull();
+    await t.close(b.id);
+    expect(t.runners.removals).toEqual([]);
+    expect(t.runners.folders.size).toBe(1);
+  });
+});
+
+describe("화면에 보이는 것", () => {
+  it("프로젝트 줄 — 이 현황판의 워크트리는 항목과 함께, 다른 채널의 것은 수만", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    await connectProject(t.deps, { ...t.caller, userId: t.userId }, t.board.id, {
+      projectId: t.projectId,
+      includePrs: false,
+    });
+    expect((await projectsOf(t.db, t.board.id))[0]).toMatchObject({
+      trees: [{ itemId: b.id, number: 2, status: "in_progress", state: "active" }],
+      otherTrees: 0,
+    });
+    const elsewhere = await treesByProject(t.db, "0199a000-0000-7000-8000-00000000dead", [t.projectId]);
+    expect(elsewhere.get(t.projectId)).toEqual({ trees: [], otherTrees: 1 });
+  });
+  it("아직 시작하지 않은 실행은 순서를 기다리는 것으로", async () => {
+    const t = await boot();
+    const a = await t.add("하나");
+    await t.start(a.id, t.coder);
+    expect((await t.at(a.id)).queuedSince).toBeDefined();
+    const run = await t.runOf(await t.subOf(a.id));
+    await t.services.orchestrator.signal(run.id, { kind: "gateway_started" });
+    await quiet(t.db);
+    expect((await t.at(a.id)).queuedSince).toBeUndefined();
+  });
+  it("폴더가 없는 프로젝트의 에이전트를 맡기기 전에", async () => {
+    const t = await boot();
+    const a = await t.add("하나");
+    expect((await briefFor(t.deps, t.caller, a.id)).gone).toEqual([]);
+    await notePathIssue(t.db, t.coder.id, "not_found");
+    const { gone } = await briefFor(t.deps, t.caller, a.id);
+    expect(gone.map((g) => g.agentId)).toContain(t.coder.id);
+  });
+});
+
 describe("사람의 것은 건드리지 않는다", () => {
   it("러너에 보내는 것은 현황판이 만든 것뿐이다. 사람의 워크트리와 프로젝트는 어떤 길로도 가지 않는다", async () => {
     const t = await boot();
@@ -552,7 +679,7 @@ describe("사람의 것은 건드리지 않는다", () => {
     for (const keepFolder of [false, true])
       await expect(
         archiveRunnerProject(t.db, null, { workspaceId: t.workspaceId, id: made!.id, keepFolder }),
-      ).rejects.toThrow(/그 항목을 닫으면/);
+      ).rejects.toThrow(keepFolder ? /서브세션이 열려/ : /그 항목을 닫으면/);
     await expect(
       createAgent(t.db, {
         workspaceId: t.workspaceId,

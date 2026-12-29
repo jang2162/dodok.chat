@@ -46,6 +46,7 @@ import {
   useAnswerQuestions,
   useResendAnswer,
 } from "./queries";
+import { Queued, TreeSection } from "./Trees";
 import { QuestionForm, useCanAnswer } from "./QuestionForm";
 
 const ROW =
@@ -692,6 +693,8 @@ export function ItemView({
         onWait={() => setDialog("wait")}
         onMoved={() => heading.current?.focus()}
       />
+      <Queued key={item.queuedSince} since={item.queuedSince} />
+      <TreeSection key={item.id} item={item} writable={writable} />
       {item.description !== "" && (
         <Section title="설명">
           <MessageBody bodyMd={item.description} />

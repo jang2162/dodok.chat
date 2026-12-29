@@ -4,6 +4,7 @@ import {
   RunnerCapability,
   RunnerFsEntry,
   RunnerProgramStatus,
+  ProjectPathIssue,
   RunnerProjectCheckResult,
   RunnerProjectRef,
   RunnerRelPath,
@@ -94,6 +95,10 @@ export const RunnerProject = z.object({
   isGit: z.boolean(),
   /** 마지막 워크트리 정리(보관) 시도가 실패한 사유 코드 — 화면 표시용(W12) */
   cleanupIssue: z.string().nullable(),
+  /** 폴더를 쓸 수 없는 까닭 — 러너가 붙거나 이 목록을 열 때 확인한다 */
+  pathIssue: ProjectPathIssue.nullable(),
+  /** 현황판이 맡긴 일의 워크트리 — 항목을 닫으면 저절로 지운다 */
+  board: z.boolean(),
 });
 export type RunnerProject = z.infer<typeof RunnerProject>;
 
@@ -130,6 +135,10 @@ export type RenameRunnerProjectBody = z.infer<typeof RenameRunnerProjectBody>;
  */
 export const MoveRunnerProjectBody = z.object({ runnerId: Id });
 export type MoveRunnerProjectBody = z.infer<typeof MoveRunnerProjectBody>;
+
+/** POST /api/v1/runner-projects/:id/relocate — 같은 러너의 다른 폴더로. 에이전트의 러너 세션은 새로 연다 */
+export const RelocateRunnerProjectBody = z.object({ rootId: RunnerRootId, relPath: RunnerRelPath }).strict();
+export type RelocateRunnerProjectBody = z.infer<typeof RelocateRunnerProjectBody>;
 
 /** POST /api/v1/runner-projects/:id/check 응답 — 러너 project.check 결과 그대로 */
 export const RunnerProjectCheck = RunnerProjectCheckResult;

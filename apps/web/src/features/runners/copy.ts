@@ -1,4 +1,5 @@
 import type {
+  ProjectPathIssue,
   RunnerPermissionMode,
   RunnerProject,
   RunnerProjectCheck,
@@ -55,6 +56,22 @@ export const PROJECT_LABEL_RULE = "이름은 1~64자로 입력하세요";
 
 /** 루트 라벨이 없는 프로젝트(Review Focus 2 — 머신 주인이 루트 id 를 바꾸거나 지움). 러너가 끊겼을 때는 「연결 끊김」이 카드에 있다 */
 export const ROOT_MISSING = "루트 없음";
+
+/** 프로젝트의 폴더를 쓸 수 없는 까닭 — 배지와, 할 일 */
+export const PATH_ISSUE: Record<ProjectPathIssue, { badge: string; note: string }> = {
+  not_found: {
+    badge: "폴더 없음",
+    note: "폴더가 러너에 없습니다. 폴더를 옮겼으면 ‘위치 변경’으로 다시 선택하고, 지웠으면 보관하세요.",
+  },
+  not_directory: {
+    badge: "폴더 아님",
+    note: "이 위치에 폴더가 아니라 파일이 있습니다. ‘위치 변경’으로 폴더를 다시 선택하세요.",
+  },
+  outside_root: {
+    badge: "루트 밖",
+    note: "폴더가 러너에서 허용한 루트 밖에 있습니다. ‘위치 변경’으로 루트 안의 폴더를 선택하세요.",
+  },
+};
 
 /** 권한 모드 이름 — 값(SDK 의 permissionMode)과 뜻을 함께 */
 export const PERMISSION_MODE_LABEL: Record<RunnerPermissionMode, string> = {
@@ -113,10 +130,13 @@ export const WORKTREE_CLEANUP_REASON: Record<string, string> = {
   runner_revoked: "러너가 폐기되어 폴더를 정리할 수 없습니다",
   not_worktree: "정리하지 못했습니다. 이 폴더는 워크트리가 아닙니다.",
   git_failed: "정리하지 못했습니다. git이 실패했습니다.",
+  board_tree:
+    "현황의 항목에서 맡긴 워크트리입니다. 그 항목을 닫으면 저절로 삭제합니다. 저장소를 옮기거나 지워 삭제할 수 없을 때만 폴더를 유지하고 보관하세요.",
 };
 export const KEEP_FOLDER = "폴더를 유지하고 보관";
 /** 보관이 막힌 사유(서버 409 `details.reason`) — W9·W11 */
 export const ARCHIVE_BLOCKED: Record<string, string> = {
+  board_tree_open: "이 워크트리를 쓰는 서브세션이 열려 있습니다. 서브세션을 먼저 닫으세요.",
   active_worktrees: "워크트리를 먼저 보관하세요",
   active_agents: "에이전트를 먼저 보관하세요",
 };

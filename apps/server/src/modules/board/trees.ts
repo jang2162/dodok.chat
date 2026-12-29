@@ -1,5 +1,6 @@
 import {
   BOARD_TREES_MAX,
+  type BoardProjectTree,
   type BoardTree,
   type BoardTreeKept,
   type BoardTreeUnavailable,
@@ -27,7 +28,15 @@ import { v7 as uuidv7 } from "uuid";
 import { roleOf } from "../../auth/roles";
 import { type DbOrTx, one, sole } from "../../db/client";
 import { released } from "../../db/section";
-import { agents, conversations, projectSnapshots, runnerProjects, runnerTokens, runs } from "../../db/schema";
+import {
+  agents,
+  boardItems,
+  conversations,
+  projectSnapshots,
+  runnerProjects,
+  runnerTokens,
+  runs,
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { RunnerProjectRow } from "../runners/projects";
@@ -305,6 +314,44 @@ export async function startsFrom(db: DbOrTx, projectId: string) {
     ...(row?.status?.branch ? { from: row.status.branch } : {}),
     ...(row?.status?.changed ? { changed: row.status.changed } : {}),
   };
+}
+
+/** 프로젝트마다 살아 있는 워크트리 — 다른 현황판의 항목은 수만. 번호와 상태가 그 채널의 것이다 */
+export async function treesByProject(
+  db: DbOrTx,
+  boardId: string,
+  projectIds: string[],
+): Promise<Map<string, { trees: BoardProjectTree[]; otherTrees: number }>> {
+  const out = new Map<string, { trees: BoardProjectTree[]; otherTrees: number }>();
+  if (projectIds.length === 0) return out;
+  const rows = await db
+    .select({ tree: runnerProjects, item: boardItems })
+    .from(runnerProjects)
+    .innerJoin(boardItems, eq(boardItems.id, runnerProjects.boardItemId))
+    .where(and(ours, inArray(runnerProjects.parentProjectId, projectIds)))
+    .orderBy(runnerProjects.id);
+  for (const { tree, item } of rows) {
+    const at = out.get(tree.parentProjectId!) ?? { trees: [], otherTrees: 0 };
+    out.set(tree.parentProjectId!, at);
+    if (item.boardId !== boardId) {
+      at.otherTrees += 1;
+      continue;
+    }
+    at.trees.push({
+      branch: tree.branch!,
+      itemId: item.id,
+      number: item.number,
+      ...(item.assigneeType === null || item.assigneeId === null
+        ? {}
+        : { assignee: { type: item.assigneeType, id: item.assigneeId } }),
+      status: item.status,
+      ...(item.attentionReason === null ? {} : { attentionReason: item.attentionReason }),
+      state: tree.removeRequestedAt !== null ? "removing" : tree.worktreeCleanup !== null ? "kept" : "active",
+      ...(tree.worktreeCleanup === null ? {} : { reason: tree.worktreeCleanup as BoardTreeKept }),
+      ...(tree.treeStatus === null ? {} : { changed: tree.treeStatus.changed }),
+    });
+  }
+  return out;
 }
 
 export type BoardTreeKeeper = {

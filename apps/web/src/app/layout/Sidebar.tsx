@@ -10,6 +10,7 @@ import { OpsBadge } from "@/features/settings-shell/OpsBadge";
 import { useBaseZone } from "@/features/grouping/dnd";
 import { SidebarDndProvider } from "@/features/sidebar/dnd";
 import { CreateSectionButton, SidebarSections } from "@/features/sidebar/SidebarSections";
+import { OverviewLink } from "@/features/board/OverviewPage";
 import { ConnectionDots } from "./ConnectionDots";
 
 /**
@@ -47,6 +48,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             ⌘K
           </kbd>
         </button>
+        <OverviewLink onNavigate={onNavigate} />
         {/* 내가 읽을 수 있는 모든 대화의 파일(파일함 스펙 「어디서 여나」) */}
         <Link
           to="/files"

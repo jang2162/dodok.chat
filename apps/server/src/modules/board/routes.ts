@@ -15,6 +15,8 @@ import {
   BoardItemReopenBody,
   BoardTreeRemoveBody,
   BoardItemsQuery,
+  BoardOverviewGroup,
+  BoardOverviewQuery,
   BoardItemStartBody,
   BoardLinkBody,
   Id,
@@ -49,6 +51,7 @@ import {
   waitItem,
 } from "./service";
 import { type BoardConnections, boardSettings } from "./settings";
+import { myTurnTotal, overview, overviewItems } from "./overview";
 import type { BoardTreeKeeper } from "./trees";
 import { type BoardStartDeps, briefFor, startItem } from "./start";
 import {
@@ -197,6 +200,26 @@ export function registerBoardRoutes(
         addItem(ctx, caller, idOf(request), parseBody(BoardItemCreateBody, request.body)),
       ),
     ),
+  );
+  fastify.get(
+    `${ROOT}/board-items/overview`,
+    opts,
+    inSection(db, async (request) => overview(db, sessionUser(request).id)),
+  );
+  // 사이드바의 숫자
+  fastify.get(
+    `${ROOT}/board-items/my-turn`,
+    opts,
+    inSection(db, async (request) => ({ total: await myTurnTotal(db, sessionUser(request).id) })),
+  );
+  fastify.get(
+    `${ROOT}/board-items/overview/:group`,
+    opts,
+    inSection(db, async (request) => {
+      const { group } = parseParams(z.object({ group: BoardOverviewGroup }), request.params);
+      const { cursor } = parseQuery(BoardOverviewQuery, request.query);
+      return overviewItems(db, sessionUser(request).id, group, cursor);
+    }),
   );
   fastify.get(
     `${ROOT}/board-items/:id`,

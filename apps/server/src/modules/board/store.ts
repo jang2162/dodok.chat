@@ -18,6 +18,7 @@ import {
 import {
   and,
   asc,
+  notInArray,
   count,
   desc,
   eq,
@@ -51,6 +52,7 @@ import {
   users,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
+import { TERMINAL_STATUSES } from "../runs/machine";
 import { treeOf } from "./trees";
 import { trustedPrs } from "./pr-links";
 import { ownsProjects, projectsOf } from "./project-store";
@@ -139,14 +141,14 @@ const actor = (type: "user" | "agent" | null, id: string | null): BoardActor | u
 async function awaitingApproval(
   db: DbOrTx,
   itemIds: readonly string[],
-  channelId: string | undefined,
+  channelIds: string[],
 ): Promise<Set<string>> {
-  if (itemIds.length === 0 || channelId === undefined) return new Set();
+  if (itemIds.length === 0) return new Set();
   let level = (
     await db
       .selectDistinct({ id: runs.conversationId })
       .from(runs)
-      .where(and(eq(runs.channelId, channelId), eq(runs.status, "awaiting_approval")))
+      .where(and(inArray(runs.channelId, channelIds), eq(runs.status, "awaiting_approval")))
   ).map((r) => r.id);
   const all = new Set(level);
   while (level.length > 0) {
@@ -327,7 +329,7 @@ async function originPlaces(
 }
 
 /** `userId` 가 없으면(사람 없이 깨어난 봇) 안 읽음을 묻지 않는다 */
-async function toSummaries(
+export async function toSummaries(
   db: DbOrTx,
   rows: BoardItem[],
   userId: string | null,
@@ -348,7 +350,7 @@ async function toSummaries(
   const pending = await awaitingApproval(
     db,
     agentItems.map((r) => r.id),
-    rows[0]?.channelId,
+    [...new Set(agentItems.map((r) => r.channelId))],
   );
   return rows.map((r) => {
     const assignee = actor(r.assigneeType, r.assigneeId);
@@ -380,14 +382,18 @@ async function toSummaries(
 }
 
 /** 내 차례 — 확인이 필요한데, 질문 묶음이 있으면 답할 사람이 나이고 없으면 맡긴 사람이 나다 */
-const mine = (userId: string | null): SQL<number> => {
+export const mine = (userId: string | null): SQL<number> => {
   const me = asUuid(userId ?? "");
   const asked = sql`SELECT 1 FROM ${boardQuestions} WHERE ${boardQuestions.itemId} = ${boardItems.id} AND ${boardQuestions.status} = 'open'`;
   return sql<number>`CASE WHEN ${boardItems.status} <> 'needs_you' THEN 0 WHEN EXISTS (${asked}) THEN CASE WHEN EXISTS (${asked} AND ${boardQuestions.askedTo} @> to_jsonb(${me}::text)) THEN 1 ELSE 0 END WHEN ${boardItems.sponsorUserId} = ${me}::uuid THEN 1 ELSE 0 END`;
 };
 
 const Cursor = z.object({ mine: z.int(), at: z.int().min(0).max(8.64e15), id: z.uuid() });
-function readCursor(raw: string): z.infer<typeof Cursor> {
+export const cursorOf = (last: ItemRow, mineOf: number): string =>
+  Buffer.from(JSON.stringify({ mine: mineOf, at: last.lastActivityAt.getTime(), id: last.id })).toString(
+    "base64url",
+  );
+export function readCursor(raw: string): z.infer<typeof Cursor> {
   try {
     return Cursor.parse(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")));
   } catch {
@@ -431,17 +437,7 @@ export async function listItems(
       page.map((r) => ({ ...r.item, channelId: board.channelId })),
       userId,
     ),
-    ...(rows.length > q.limit && last
-      ? {
-          nextCursor: Buffer.from(
-            JSON.stringify({
-              mine: Number(last.mine),
-              at: last.item.lastActivityAt.getTime(),
-              id: last.item.id,
-            }),
-          ).toString("base64url"),
-        }
-      : {}),
+    ...(rows.length > q.limit && last ? { nextCursor: cursorOf(last.item, Number(last.mine)) } : {}),
   };
 }
 
@@ -581,6 +577,8 @@ export async function itemDetail(
     item.status === "needs_you" && item.attentionReason === "stalled"
       ? await unsentAnswer(db, item.id)
       : undefined;
+  const links = await linksOf(db, item.id);
+  const queued = await queuedSince(db, item, links);
   return {
     ...summary!,
     description: item.description,
@@ -595,11 +593,28 @@ export async function itemDetail(
     ...(question ? { question: toQuestionSet(question) } : {}),
     ...(question && item.priorResult !== null ? { priorResult: item.priorResult } : {}),
     ...(unsent ? { unsentAnswer: { questionSetId: unsent.id, askedTo: unsent.askedTo } } : {}),
-    links: await toLinks(db, item.boardId, await linksOf(db, item.id)),
+    links: await toLinks(db, item.boardId, links),
     ...(tree ? { tree } : {}),
+    ...(queued ? { queuedSince: queued.toISOString() } : {}),
     activities,
     earlierActivities: (activities[0]?.seq ?? 1) - 1,
   };
+}
+
+/** 맡은 서브세션의 실행이 모두 아직 시작하지 않았으면, 가장 먼저 넣은 때 */
+async function queuedSince(
+  db: DbOrTx,
+  item: BoardItem,
+  links: readonly LinkRow[],
+): Promise<Date | undefined> {
+  const conversationId = currentConversation(links);
+  if (item.status !== "in_progress" || conversationId === undefined) return undefined;
+  const live = await db
+    .select({ status: runs.status, at: runs.createdAt })
+    .from(runs)
+    .where(and(eq(runs.conversationId, conversationId), notInArray(runs.status, [...TERMINAL_STATUSES])))
+    .orderBy(asc(runs.createdAt));
+  return live.every((r) => r.status === "queued") ? live[0]?.at : undefined;
 }
 
 /** 이 사람이 아닌 사람이 항목의 글을 쓰거나 고친 적이 있는가 */

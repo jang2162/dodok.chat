@@ -11,7 +11,15 @@ import {
 import { and, eq, ne, notExists } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { one } from "../../db/client";
-import { agents, boardItemLinks, boardItems, boards, boardWakes, conversations } from "../../db/schema";
+import {
+  agents,
+  boardItemLinks,
+  boardItems,
+  boards,
+  boardWakes,
+  conversations,
+  runnerProjects,
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { getAgent, isAgentActive } from "../agents/service";
 import { listMembers } from "../channels/service";
@@ -148,8 +156,16 @@ export async function briefFor(
   const busy = await busyAgents(deps, item.id);
   const all = await candidates(deps, item.channelId);
   const places: BoardItemBrief["places"] = [];
+  const gone: BoardItemBrief["gone"] = [];
   for (const agent of all) {
     if (agent.projectId === null) continue;
+    const row = await one(
+      deps.db
+        .select({ issue: runnerProjects.pathIssue })
+        .from(runnerProjects)
+        .where(eq(runnerProjects.id, agent.projectId)),
+    );
+    if (row?.issue) gone.push({ agentId: agent.id, issue: row.issue });
     const option = await treeOption(deps, item, agent.projectId);
     places.push({
       agentId: agent.id,
@@ -165,6 +181,7 @@ export async function briefFor(
     updatedAt: item.contentUpdatedAt.toISOString(),
     othersWrote: await othersWrote(deps.db, item.id, caller.by.id),
     places,
+    gone,
     busy: all.flatMap((agent) => {
       const at = busyWith(busy, agent);
       // 다른 채널의 번호는 이 채널의 번호와 헷갈린다

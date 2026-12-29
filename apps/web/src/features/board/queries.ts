@@ -8,6 +8,8 @@ import {
   type BoardItemList,
   type BoardItemPatchBody,
   type BoardItemStartBody,
+  type BoardOverview,
+  type BoardOverviewGroup,
   type BoardItemWaitBody,
   BoardLeftover,
   type BoardLinkBody,
@@ -86,8 +88,41 @@ const itemQuery = (id: string) =>
     },
     meta: { silent: true },
   });
-export const useBoardItem = (id: string) => useQuery(itemQuery(id));
+export const useBoardItem = (id: string) =>
+  useQuery({
+    ...itemQuery(id),
+    // 실행이 시작한 것은 항목의 상태가 바뀌지 않아 실시간으로 오지 않는다 — 순서를 기다리는 동안만 다시 묻는다
+    refetchInterval: ({ state }) => (state.data?.queuedSince === undefined ? false : 5_000),
+  });
 export const useBoardItemsById = (ids: readonly string[]) => useQueries({ queries: ids.map(itemQuery) });
+
+/** 여러 채널의 현황. 목록과 같은 뿌리라 어느 채널의 것이 바뀌어도 새로 받는다 */
+export const useOverview = () =>
+  useQuery({
+    queryKey: [...LISTS, "overview"] as const,
+    queryFn: async () => api<BoardOverview>("GET", "/board-items/overview"),
+    meta: { silent: true },
+  });
+export const useOverviewItems = (group: BoardOverviewGroup, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: [...LISTS, "overview", group] as const,
+    queryFn: async ({ pageParam }) =>
+      api<BoardItemList>(
+        "GET",
+        `/board-items/overview/${group}${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ""}`,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+    meta: { silent: true },
+  });
+/** 사이드바의 숫자 — 내가 할 것 */
+export const useMyTurnTotal = () =>
+  useQuery({
+    queryKey: [...LISTS, "my-turn"] as const,
+    queryFn: async () => (await api<{ total: number }>("GET", "/board-items/my-turn")).total,
+    meta: { silent: true },
+  });
 
 /** 에이전트가 받을 글 — 서버가 만든 그대로 보인다. 창을 열 때마다 새로 받는다 */
 export const useBrief = (id: string) =>
@@ -156,6 +191,14 @@ export const useReopenItem = (id: string) =>
   );
 export const useWaitItem = (id: string) =>
   useChange(async (body: BoardItemWaitBody) => api<BoardItemDetail>("POST", `/board-items/${id}/wait`, body));
+/** 워크트리의 지금 상태를 읽는다. 읽지 못하면 앞의 것이 남는다 */
+export const useRefreshTree = (id: string) =>
+  useChange<void>(async () => api<BoardItemDetail>("POST", `/board-items/${id}/tree/refresh`));
+/** 남긴 워크트리를 지운다 — 본 목록의 지문과 함께 */
+export const useRemoveTree = (id: string) =>
+  useChange(async (ignoredKey: string | null) =>
+    api<BoardItemDetail>("POST", `/board-items/${id}/tree/remove`, { ignoredKey }),
+  );
 /** 제안을 예정으로 */
 export const useAcceptItem = (id: string) =>
   useChange(async (version: number) =>
