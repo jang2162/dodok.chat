@@ -3,7 +3,7 @@ import { RevealButton } from "@/ui/reveal-button";
 import { Field } from "@/ui/field";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
@@ -37,6 +37,7 @@ export function GroupHeader({
   index,
   count,
   unread,
+  marks,
   listId,
   noun,
   removeNote,
@@ -52,6 +53,8 @@ export function GroupHeader({
   count: number;
   /** 접힌 묶음 안에 안 읽은 것이 있는가 */
   unread: boolean;
+  /** 접힌 묶음의 이름 줄 끝에 보일 것 */
+  marks?: ReactNode;
   /** 접고 펴는 목록의 id(aria-controls) */
   listId: string;
   /** 「섹션」·「그룹」 — 메뉴와 대화상자의 이름 */
@@ -108,6 +111,7 @@ export function GroupHeader({
             <span className="sr-only"> (안 읽음)</span>
           </>
         )}
+        {group.collapsed && marks}
       </button>
       <AppMenu
         trigger={

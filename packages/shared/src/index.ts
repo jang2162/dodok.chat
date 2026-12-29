@@ -26,6 +26,7 @@ export * from "./ops";
 export * from "./orgs";
 export * from "./search";
 export * from "./reads";
+export * from "./work";
 export * from "./reactions";
 export * from "./thread-updates";
 export * from "./session-key";

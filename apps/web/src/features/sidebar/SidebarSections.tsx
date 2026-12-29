@@ -11,6 +11,7 @@ import { directTitle, dmEntryChannelId, mergeDmEntries, useDirects } from "@/fea
 import { DmLink } from "@/features/dms/DmSection";
 import { useDms } from "@/features/dms/queries";
 import { useUnread } from "@/features/reads/useUnread";
+import { RowMarks } from "@/features/work/RowMarks";
 import { ItemsContext, SectionsContext, useSectionDnd } from "@/features/grouping/dnd";
 import { GROUP_CREATE_ATTR } from "@/features/grouping/GroupHeader";
 import { addSection } from "./layout";
@@ -119,6 +120,7 @@ function SectionBlock({
         index={index}
         count={count}
         unread={unread}
+        marks={<RowMarks channelIds={items.map((i) => i.id)} />}
         listId={listId}
         dnd={dnd}
       />

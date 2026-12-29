@@ -31,6 +31,7 @@ import type { SetupStatus } from "../setup";
 import type { SessionLayout } from "../session-layout";
 import type { SidebarLayout } from "../sidebar";
 import type { SurfaceAction } from "../surfaces";
+import type { ChannelWork } from "../work";
 
 /** 한 대화의 그 러너 세션 몫 백그라운드 작업 전체(백그라운드 작업 스펙 5.5) — 받은 쪽은 대화마다 바꿔 끼운다 */
 export const ConversationBackgroundTasks = z.object({
@@ -231,6 +232,10 @@ export interface ServerToClientEvents {
   "conversation.agents": (p: { channelId: Id; conversationId: Id; invited: InvitedAgent[] }) => void;
   "conversation.read": (p: ConversationReadUpdate) => void; // user 룸 — 같은 사용자의 다른 기기·탭이 읽음을 맞춘다(보낸 소켓도 받는다)
   "channel.activity": (p: ChannelActivity) => void; // workspace 룸 — 본문 없음, 구독하지 않은 채널·보지 않는 세션의 새 글을 사이드바·세션 목록이 안다
+  // 그 채널에서 도는 일이 바뀌었다 — 읽을 수 있는 사람에게만(DM 은 주인, 그룹 DM 은 참여자). snapshot 은 연결 직후 그 소켓에만(재접속
+  // 포함, 통째로 바꾼다)이고 도는 일이 있는 채널만 싣는다
+  "channel.work": (p: ChannelWork) => void;
+  "channel.work.snapshot": (p: { channels: ChannelWork[] }) => void;
   "people.changed": (p: { people: Person[] }) => void; // workspace 룸 — 가입·역할·표시 이름·비활성화·다시 활성화 뒤 전체 목록
   // workspace 룸 — 에이전트 등록·수정·옮기기·보관·되살리기 뒤. 본문이 없다: 받은 쪽이 에이전트·채널 멤버 목록을 다시 받는다
   "agents.changed": (p: Record<string, never>) => void;

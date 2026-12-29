@@ -15,6 +15,7 @@ import { qk } from "@/api/queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { CopyBlock } from "@/features/setup/sections";
 import { ArrowUpCircleIcon } from "lucide-react";
+import { queuedNote, useCancelUpdates, useConnectionUpdate } from "./updates";
 
 // 원격 업데이트(원격 업데이트 스펙 U8·U9) — 러너 상세 머리의 「러너 업데이트」와 「판 X · 최신 Y」, Gateway 상세의 「[업데이트]」. 누르면 확인 → 「업데이트 중…」 →
 // 다시 붙으면 새 판(진행이 사라진다) / 실패면 사유 한 줄 / 상한 안에 다시 붙지 않으면 「응답이 없습니다. …에서 확인하세요.」
@@ -87,7 +88,7 @@ function ProgressLine({
 
 /**
  * 러너 업데이트의 상태(U2·U3) — 머리의 「러너 업데이트」 단추(`RunnerUpdateButton`)와 머리 아래 상태 줄(`RunnerUpdateStatus`)이 함께 쓴다
- * (연결 재설계 스펙 목표 2 — 자주 쓰는 동작 하나는 머리 오른쪽). 붙어 있지 않거나 판을 모르면 `null`
+ * (연결 재설계 스펙 목표 2 — 자주 쓰는 동작 하나는 머리 오른쪽). 붙어 있지 않거나 판을 모르면 `null`(진행 중이거나 응답이 없으면 아니다)
  */
 export function useRunnerUpdate(runner: RunnerSummary) {
   const qc = useQueryClient();
@@ -97,13 +98,33 @@ export function useRunnerUpdate(runner: RunnerSummary) {
   const view = useProgressView(runner.update, refresh);
   const start = useMutation({
     mutationFn: () => api<RemoteUpdateStarted>("POST", `/runners/${runner.id}/update`),
-    onSettled: () => qc.invalidateQueries({ queryKey: qk.runners() }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.updates });
+      return qc.invalidateQueries({ queryKey: qk.runners() });
+    },
     onSuccess: () => setOpen(false),
   });
-  if (!runner.connected || runner.runnerVersion === null || runner.latestVersion === undefined) return null;
-  const latest = runner.latestVersion;
-  const newer = latest !== null && compareVersions(latest, runner.runnerVersion) > 0;
-  return { runner, button, open, setOpen, view, start, latest, newer, updating: view?.state === "updating" };
+  const live = runner.connected && runner.runnerVersion !== null && runner.latestVersion !== undefined;
+  // 러너는 업데이트하는 동안 끊겨 있다 — 끊겼다고 진행 줄까지 지우지 않는다
+  if (!live && view?.state !== "updating" && view?.state !== "timeout") return null;
+  const latest = runner.latestVersion ?? null;
+  const newer =
+    live &&
+    latest !== null &&
+    runner.runnerVersion !== null &&
+    compareVersions(latest, runner.runnerVersion) > 0;
+  return {
+    runner,
+    live,
+    button,
+    open,
+    setOpen,
+    view,
+    start,
+    latest,
+    newer,
+    updating: view?.state === "updating",
+  };
 }
 export type RunnerUpdateState = NonNullable<ReturnType<typeof useRunnerUpdate>>;
 
@@ -131,6 +152,18 @@ export function RunnerUpdateButton({ update: u }: { update: RunnerUpdateState | 
 export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | null }) {
   if (!u) return null;
   const { runner, latest, newer, start, open } = u;
+  if (!u.live)
+    return (
+      <div aria-label="러너 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
+        <ProgressLine view={u.view} />
+        {u.view?.state === "timeout" && (
+          <>
+            <p className="text-ui-muted">계속 안 되면 러너 머신에서 직접 설치하고 러너를 다시 시작하세요:</p>
+            <CopyBlock text={RUNNER_UPDATE_COMMAND} label="업데이트 명령 복사" />
+          </>
+        )}
+      </div>
+    );
   return (
     <div aria-label="러너 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
       <p className="text-ui-muted">
@@ -166,7 +199,7 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
         description={
           start.isError
             ? updateError(start.error)
-            : `설치한 뒤 러너가 다시 시작됩니다. 진행 중인 실행이 있으면 업데이트할 수 없습니다.${runner.backgroundTasks !== undefined && runner.backgroundTasks > 0 ? ` ${backgroundTasksOffText(runner.backgroundTasks)}` : ""}`
+            : `설치한 뒤 러너가 다시 시작됩니다. 진행 중인 실행이 있으면 끝난 뒤에 업데이트합니다.${runner.backgroundTasks !== undefined && runner.backgroundTasks > 0 ? ` ${backgroundTasksOffText(runner.backgroundTasks)}` : ""}`
         }
         confirmLabel="업데이트"
         pendingLabel="보내는 중…"
@@ -175,6 +208,23 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
         returnFocus={u.button}
         onConfirm={() => start.mutate()}
       />
+    </div>
+  );
+}
+
+/** 업데이트의 줄에서 기다리는 플러그인 — 왜 기다리는지와 「취소」 */
+function PluginQueued({ gatewayId }: { gatewayId: string }) {
+  const item = useConnectionUpdate({ kind: "gateway", id: gatewayId });
+  const cancel = useCancelUpdates();
+  if (!item?.queued) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p role="status" className="text-ui-muted">
+        {queuedNote(item)}
+      </p>
+      <Button size="sm" color="neutral" disabled={cancel.isPending} onClick={() => cancel.mutate([item])}>
+        취소
+      </Button>
     </div>
   );
 }
@@ -190,8 +240,8 @@ function ManualUpdate({ version }: { version: string }) {
 }
 
 /**
- * Gateway 플러그인 — 서버가 품은 빌드와 다르면 업데이트(U4·U5). 확인 대화상자는 그 Gateway 의 끝나지 않은 런 수를 먼저 받아 「진행 중인
- * 런 N개가 끊깁니다」(U6)
+ * Gateway 플러그인 — 서버가 품은 빌드와 다르면 업데이트(U4·U5). 확인 대화상자는 그 Gateway 의 끝나지 않은 런 수를 먼저 받아 「실행
+ * N개가 끝난 뒤에 업데이트합니다」 라고 한다(U6)
  */
 export function PluginUpdate({
   gateway,
@@ -211,7 +261,10 @@ export function PluginUpdate({
   const view = useProgressView(gateway.update, refresh);
   const start = useMutation({
     mutationFn: () => api<RemoteUpdateStarted>("POST", `/gateways/${gateway.id}/update`),
-    onSettled: () => qc.invalidateQueries({ queryKey: qk.setupStatus }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.updates });
+      return qc.invalidateQueries({ queryKey: qk.setupStatus });
+    },
     onSuccess: () => setOpen(false),
   });
   const plugin = gateway.bridge.plugin;
@@ -248,7 +301,7 @@ export function PluginUpdate({
     activeRuns === null
       ? "진행 중인 실행을 확인하는 중…"
       : activeRuns > 0
-        ? `진행 중인 실행 ${activeRuns}개가 끊깁니다.`
+        ? `진행 중인 실행 ${activeRuns}개가 끝난 뒤에 업데이트합니다.`
         : "진행 중인 실행이 없습니다.";
   return (
     <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
@@ -296,6 +349,7 @@ export function PluginUpdate({
             호스트에서 실행하세요.
           </p>
         ))}
+      <PluginQueued gatewayId={gateway.id} />
       <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
       {manualVersion &&
         plugin.remoteUpdate === "on" &&
@@ -316,17 +370,10 @@ export function PluginUpdate({
             ? `플러그인을 ${npmRelease} 버전으로 업데이트할까요?`
             : "플러그인을 서버에 포함된 빌드로 업데이트할까요?"
         }
-        description={
-          start.isError
-            ? updateError(start.error)
-            : npm
-              ? `Gateway가 다시 시작됩니다. ${runsLine}`
-              : `Gateway가 다시 시작됩니다. ${runsLine}`
-        }
+        description={start.isError ? updateError(start.error) : `Gateway가 다시 시작됩니다. ${runsLine}`}
         confirmLabel="업데이트"
         pendingLabel="보내는 중…"
         pending={start.isPending}
-        destructive={activeRuns !== null && activeRuns > 0}
         returnFocus={button}
         onConfirm={() => start.mutate()}
       />

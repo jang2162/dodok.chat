@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IsoDateTime } from "../common";
+import { Id, IsoDateTime } from "../common";
 
 // 러너·플러그인 원격 업데이트(원격 업데이트 스펙 U1~U9) — 서버 → 러너 `runner.update`·서버 → 플러그인 `plugin.update` 의
 // 응답과, 웹이 러너·Gateway 상세에서 보는 업데이트 상태. 기본 허용이고 그 머신의 로컬 설정 `remoteUpdate: false` 로 끈다(U1)
@@ -61,8 +61,8 @@ export const RemoteUpdateProgress = z.discriminatedUnion("state", [
 ]);
 export type RemoteUpdateProgress = z.infer<typeof RemoteUpdateProgress>;
 
-/** POST /api/v1/runners/:id/update·POST /api/v1/gateways/:id/update 응답(202) */
-export const RemoteUpdateStarted = z.object({ update: RemoteUpdateProgress });
+/** POST /runners/:id/update·POST /gateways/:id/update 응답(202) — null 이면 줄에서 기다린다(실행이 있거나 다른 업데이트가 진행 중) */
+export const RemoteUpdateStarted = z.object({ update: RemoteUpdateProgress.nullable() });
 export type RemoteUpdateStarted = z.infer<typeof RemoteUpdateStarted>;
 
 /** GET /api/v1/gateways/:id/update — 확인 대화상자의 「진행 중인 런 N개가 끊깁니다」(U6) */
@@ -98,3 +98,59 @@ export function compareVersions(a: string, b: string): number {
   }
   return 0;
 }
+
+// ── 연결 여럿의 업데이트(작은 개선 셋 스펙 2장) ─────────────────────────────
+
+export const UpdateKind = z.enum(["runner", "gateway"]);
+export type UpdateKind = z.infer<typeof UpdateKind>;
+/** 업데이트할 연결 하나 — 러너면 토큰 id, 플러그인이면 Gateway id */
+export const UpdateRef = z.object({ kind: UpdateKind, id: Id });
+export type UpdateRef = z.infer<typeof UpdateRef>;
+
+/** 줄에서 기다리는 까닭 — turn(앞의 업데이트)·runs(실행이 끝나기를)·offline(연결되기를)·halted(앞의 것이 응답하지 않아 멈췄다) */
+export const UpdateWaiting = z.enum(["turn", "runs", "offline", "halted"]);
+export type UpdateWaiting = z.infer<typeof UpdateWaiting>;
+
+/**
+ * 업데이트 화면의 한 줄. state — ready(앱에서 할 수 있다)·manual(그 컴퓨터에서 직접 — 까닭은 reason)·offline(끊겨서 버전을 모른다)·
+ * current(최신이지만 진행이나 실패가 남아 있다)
+ */
+export const ConnectionUpdate = UpdateRef.extend({
+  name: z.string(),
+  owner: z.object({ id: Id, name: z.string() }).nullable(),
+  version: z.string().nullable(),
+  /** 올릴 버전 — null 이면 서버에 포함된 플러그인 빌드이거나 모른다 */
+  latest: z.string().nullable(),
+  state: z.enum(["ready", "manual", "offline", "current"]),
+  /** off — 그 컴퓨터가 껐다, unsupported — 원격 업데이트를 못 하는 옛 버전, blocked — reasonText */
+  reason: z.enum(["off", "unsupported", "blocked"]).optional(),
+  reasonText: z.string().optional(),
+  /** 보낸, 끝나지 않은 실행 */
+  activeRuns: z.int().min(0),
+  /** 업데이트하면 꺼지는 백그라운드 작업 */
+  backgroundTasks: z.int().min(0),
+  queued: z
+    .object({
+      requestedAt: IsoDateTime,
+      waiting: UpdateWaiting,
+      /** 새 실행을 잠시 붙들고 있다 */
+      pausing: z.boolean(),
+    })
+    .nullable(),
+  update: RemoteUpdateProgress.nullable(),
+});
+export type ConnectionUpdate = z.infer<typeof ConnectionUpdate>;
+
+/** GET /updates — 보는 사람이 관리하는 연결 가운데 업데이트할 것이 있거나, 진행 중이거나, 끊긴 것 */
+export const UpdatesResponse = z.object({
+  latest: z.object({ runner: z.string().nullable(), plugin: z.string().nullable() }),
+  items: z.array(ConnectionUpdate),
+});
+export type UpdatesResponse = z.infer<typeof UpdatesResponse>;
+
+/** POST /updates·POST /updates/resume 의 본문 — 관리할 수 없는 것이 하나라도 있으면 아무것도 하지 않는다 */
+export const UpdatesBody = z.object({ items: z.array(UpdateRef).min(1).max(200) });
+export type UpdatesBody = z.infer<typeof UpdatesBody>;
+/** POST /updates 의 답(202) — 줄에 두지 못한 것과 그 까닭 */
+export const UpdatesStarted = z.object({ refused: z.array(UpdateRef.extend({ message: z.string() })) });
+export type UpdatesStarted = z.infer<typeof UpdatesStarted>;

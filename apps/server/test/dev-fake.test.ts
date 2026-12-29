@@ -4106,14 +4106,14 @@ describe("startDevFake 원격 업데이트 — 가짜 러너·플러그인이 �
     expect((await update(DEV_FAKE_RUNNER_ID)).status).toBe(409);
   });
 
-  it("훅 — latest null 이면 「최신을 알 수 없음」 503, busy 면 409, 플러그인은 사무실 켜짐·집 꺼짐", async () => {
+  it("훅 — latest null 이면 「최신을 알 수 없음」 503, busy 면 줄에서 기다림, 플러그인은 사무실 켜짐·집 꺼짐", async () => {
     expect((await hook({ latest: null })).status).toBe(200);
     expect((await runners()).find((r) => r.id === DEV_FAKE_RUNNER_ID)).toMatchObject({ latestVersion: null });
     expect((await update(DEV_FAKE_RUNNER_ID)).status).toBe(503);
     expect((await hook({ latest: "9.9.9", runner: "busy" })).status).toBe(200);
     const busy = await update(DEV_FAKE_RUNNER_ID);
-    expect(busy.status).toBe(409);
-    await expect(busy.json()).resolves.toMatchObject({ message: "런이 끝난 뒤 다시 시도하세요" });
+    expect(busy.status).toBe(202);
+    await expect(busy.json()).resolves.toEqual({ update: null });
     expect((await hook({ latest: "nope" })).status).toBe(400);
     await hook({ latest: DEV_FAKE_RUNNER_LATEST, runner: "ok" });
     const status = await restAs<{

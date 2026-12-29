@@ -1,6 +1,7 @@
 import {
   type ApiError,
   ApprovalResolve,
+  type ChannelWork,
   type Conversation,
   ConversationRead,
   ChannelSubscribe,
@@ -95,6 +96,8 @@ export type WireContext = {
   presence?: Pick<Presence, "set" | "drop">;
   /** 접속 점 전체(프로필 스펙 3.3) — 연결 직후 그 소켓에 presence.snapshot 으로 보낸다. 없으면 보내지 않는다 */
   presenceSnapshot?: () => Promise<PresenceEntry[]>;
+  /** 그 사람이 읽을 수 있는 채널에서 도는 일 — 연결 직후 그 소켓에 channel.work.snapshot 으로 보낸다. 없으면 보내지 않는다 */
+  workSnapshot?: (userId: string) => Promise<ChannelWork[]>;
   /** wire 레이트리밋(운영 보강 스펙 4.2). 없으면 LIMITS */
   limits?: Pick<Limits, "wire" | "socketsPerUser">;
   /** 버킷의 시계(ms) — 테스트 주입. 기본 단조 시계(monotonicNow) */
@@ -247,6 +250,8 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
         void socket.join(rooms.everyone);
         // 재접속 포함 — 웹은 통째로 바꾼다. 끊긴 동안 놓친 presence.changed 를 이것으로 맞춘다
         if (ctx.presenceSnapshot) socket.emit("presence.snapshot", { entries: await ctx.presenceSnapshot() });
+        if (ctx.workSnapshot)
+          socket.emit("channel.work.snapshot", { channels: await ctx.workSnapshot(userId) });
         return true;
       } catch (err) {
         ctx.logger.error({ err }, "wire admission failed");

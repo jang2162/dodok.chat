@@ -31,6 +31,9 @@ export type BusEvents = {
   // 러너 에이전트의 세션 설정이 바뀌었다 — 그 채널 룸으로(events.ts, conversations/agent-settings.routes.ts)
   "conversation.agent_settings": Payload<"conversation.agent_settings">;
   "conversation.agents": Payload<"conversation.agents">;
+  // 채널에서 도는 일(modules/work/hub.ts) — 팬아웃이 channelAudience 로 받을 사람을 정하고, needs 는 받는 사람마다 「내가 답할 것」 하나로
+  // 바꿔 싣는다. only 가 있으면 그 사람들에게만
+  "channel.work": { channelId: Id; agentIds: Id[]; needs: Id[]; only?: Id[] };
   // 사람 목록 — 워크스페이스 방으로(가입·역할·표시 이름·비활성화·다시 활성화 뒤, members/people.ts broadcastPeople)
   "people.changed": Payload<"people.changed">;
   // 에이전트가 바뀌었다(등록·수정·옮기기·보관·되살리기) — 워크스페이스 방으로, 본문 없음(agents/routes.ts)

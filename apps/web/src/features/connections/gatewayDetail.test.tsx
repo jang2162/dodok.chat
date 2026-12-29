@@ -308,8 +308,10 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     renderConnection();
     const box = await group();
     await userEvent.click(within(box).getByRole("button", { name: "업데이트" }));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(await within(dialog).findByText(/진행 중인 실행 2개가 끊깁니다/)).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(/진행 중인 실행 2개가 끝난 뒤에 업데이트합니다/),
+    ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "업데이트" }));
     await waitFor(() =>
       expect(server.count("POST", `/api/v1/orgs/default/gateways/${GATEWAY_ID}/update`)).toBe(1),

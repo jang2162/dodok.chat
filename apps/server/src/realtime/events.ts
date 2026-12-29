@@ -235,6 +235,22 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
         mentionedUserIds,
       });
     }),
+    // 누가 답해야 하는지는 본인에게만 간다 — 나머지에게는 needsReply 가 거짓인 같은 값이고, needs 자체는 싣지 않는다
+    on("channel.work", async ({ channelId, agentIds, needs, only }) => {
+      const audience = await audienceOf(channelId);
+      const readable = (userId: string) =>
+        audience.includes(rooms.everyone) || audience.includes(rooms.user(userId));
+      const mine = needs.filter(readable);
+      const to = (only ?? mine).filter((id) => mine.includes(id)).map(rooms.user);
+      const rest = only === undefined ? audience : only.filter(readable).map(rooms.user);
+      const others = rest.filter((room) => !to.includes(room));
+      toAudience(to)?.emit("channel.work", { channelId, agentIds, needsReply: true });
+      if (others.length > 0)
+        opts.db.afterCommit(
+          () =>
+            void io.to(others).except(to).emit("channel.work", { channelId, agentIds, needsReply: false }),
+        );
+    }),
     on("conversation.read", async ({ userId, ...update }) =>
       sendTo(rooms.user(userId)).emit("conversation.read", update),
     ),

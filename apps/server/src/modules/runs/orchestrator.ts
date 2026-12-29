@@ -245,6 +245,10 @@ export interface Orchestrator {
    * 있지 않으면(러너·플러그인 없음) true — 보낼 때 ADAPTER_UNAVAILABLE 로 닫힌다(lacksThreads 와 같은 까닭)
    */
   supportsCommands(agent: Pick<Agent, "id" | "provider" | "providerAgentId">): Promise<boolean>;
+  /** 그 연결에 보낸, 아직 끝나지 않은 런의 수 — 줄에만 서 있고 보내지 않은 것은 세지 않는다 */
+  sentRunsOn(connectionId: string): Promise<number>;
+  /** 붙들던 연결이 풀렸다(OrchestratorDeps.held) — 줄에 선 런을 보낸다 */
+  resume(): Promise<void>;
   recoverOnBoot(): Promise<number>;
   /** 타이머 전부 해제·어댑터 구독 해제 */
   stop(): Promise<void>;
@@ -268,6 +272,11 @@ export type OrchestratorDeps = {
    * 닫고 기다리던 도구 호출을 EXPIRED 로 끝낸다(wiring.ts 가 잇는다)
    */
   onRunEnded?: (runId: string) => Promise<void>;
+  /**
+   * 지금 그 연결에 새 런을 보내지 않는가(업데이트 중이거나 곧 업데이트한다 — connections/update-queue.ts). 줄에 선 채 기다리고, 상한은
+   * 보낸 뒤에 재므로 기다렸다고 실패하지 않는다
+   */
+  held?: (connectionId: string) => boolean;
   now?: () => Date;
   timeouts?: Partial<RunTimeouts>;
   /** 웹 오리진(PUBLIC_URL) — buildInboundDeliver 가 트리거 글의 메시지 링크를 펼친다(메시지 링크 스펙). 없으면 펼치지 않는다 */
@@ -344,7 +353,13 @@ export const REASONING_MAX_CHARS = 20_000;
 export const REASONING_TRUNCATED_EVENT = "reasoning_truncated";
 type TextFilter = { channelId: string; messageId: string; state: MediaLineFilter };
 /** command 는 명령 런만(RunPlan.command) — 보낼 때 InboundDeliver.command 로 싣는다 */
-type Pending = { queueKey: string; order: number; trigger: EnqueueTrigger; command?: DeliverCommand };
+type Pending = {
+  queueKey: string;
+  connectionId: string | null;
+  order: number;
+  trigger: EnqueueTrigger;
+  command?: DeliverCommand;
+};
 
 /**
  * 세션 큐 키 — 연결 id + 세션 키(멀티 Gateway 계획 판정 PG3). 두 Gateway 의 같은 id 에이전트는 세션 키가 같지만 서로 다른 Gateway
@@ -1136,7 +1151,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       for (const queue of sessionQueues.values()) {
         const head = queue[0];
         if (head === undefined || inflight.has(head)) continue;
-        const headOrder = pending.get(head)?.order ?? Number.MAX_SAFE_INTEGER;
+        const info = pending.get(head);
+        if (info && info.connectionId !== null && deps.held?.(info.connectionId)) continue;
+        const headOrder = info?.order ?? Number.MAX_SAFE_INTEGER;
         if (!pick || headOrder < pick.order) pick = { runId: head, order: headOrder };
       }
       if (!pick) return;
@@ -1849,6 +1866,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         }
         pending.set(run.id, {
           queueKey,
+          connectionId,
           order: ++order,
           trigger,
           ...(plan.command === undefined ? {} : { command: plan.command }),
@@ -1897,7 +1915,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           // 러너 어댑터의 제공자 런 id 는 우리 런 id 다 — abort 가 어댑터로 간다(inflight 이기도 하다)
           return store.updateRun(tx, inserted.id, { providerRunId: inserted.id });
         });
-        pending.set(run.id, { queueKey, order: ++order, trigger });
+        pending.set(run.id, { queueKey, connectionId: trigger.connectionId, order: ++order, trigger });
         // 이미 보낸(어댑터에 간) 런 뒤, 아직 보내지 않은 런 앞 — 러너도 한 번에 한 턴이라 그 순서로 돈다
         const queue = sessionQueues.get(queueKey) ?? [];
         const at = queue.findIndex((id) => !inflight.has(id));
@@ -2199,6 +2217,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return db.section(async () => (await store.listOpenRuns(db, { channelId })).map(store.toRunState));
     },
 
+    async sentRunsOn(connectionId) {
+      return (await store.openRunIdsOn(db, connectionId)).filter((id) => !pending.has(id) || inflight.has(id))
+        .length;
+    },
+
+    async resume() {
+      await db.section(pump);
+    },
+
     async recoverOnBoot() {
       return db.section(async () => {
         // 부팅 시 메모리 큐는 비어 있다 — 대기 중이던 런도 다시 보내지 않고 닫는다
@@ -2361,7 +2388,7 @@ function runErrorBody(
         const name = project === undefined ? "프로젝트" : `프로젝트 \`${project.replace(/[`\s]+/g, " ")}\``;
         const text = at.reason
           ? PATH_TEXT[at.reason](name)
-          : `${name}의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 까닭을 보세요`;
+          : `${name}의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 이유를 확인하세요`;
         return `@${handle} 실행이 실패했습니다: ${text}`;
       }
       return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${at ? `(${at.item})` : ""}. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;

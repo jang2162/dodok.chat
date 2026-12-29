@@ -19,6 +19,7 @@ import { useBundleExpansion } from "@/features/messages/bundleExpansion";
 import { resetApprovalNotices } from "@/features/approvals/notify";
 import { createReadSender, type ReadSender, ReadSenderContext } from "@/features/reads/readSender";
 import { useUnread } from "@/features/reads/useUnread";
+import { useWorkStore } from "@/features/work/store";
 import { useRunStore } from "@/features/runs/runStore";
 import { dropLocalPush, syncPushSubscription } from "@/pwa/push";
 import { attachHandlers, type NotifyTarget } from "./handlers";
@@ -112,6 +113,7 @@ export function WireProvider({
       resetApprovalNotices();
       // 읽지 않음 현황도 — 다음 사람에게 앞 사람의 굵게·배지가 남지 않게
       useUnread.getState().reset();
+      useWorkStore.getState().reset();
       // 답 묶음 줄의 펼침도 — 다른 사람으로 다시 로그인하면 앞 사람이 펼친 값이 남지 않게
       useBundleExpansion.getState().reset();
       useWireStatus.getState().setStatus("idle");

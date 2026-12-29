@@ -65,8 +65,43 @@ pub fn finish_restart<R: Runtime>(app: &AppHandle<R>) {
     if app.state::<RestartShown>().0.load(Ordering::SeqCst) {
         // Lets go of the single-instance lock, or the new process hands over to this one and ends.
         app.cleanup_before_exit();
-        tauri::process::restart(&shown_env(app.env()));
+        let env = shown_env(app.env());
+        #[cfg(target_os = "macos")]
+        if !background() && reopen_in_front(&env) {
+            std::process::exit(0);
+        }
+        tauri::process::restart(&env);
     }
+}
+
+/// Opens the app's bundle again and lets it come forward. Tauri's `restart` opens it with
+/// `open -g`, which leaves the window behind whatever app is next in line, though the person
+/// just clicked 「설치하고 다시 시작」. `false` when it did not start (not a bundle, `open` failed).
+#[cfg(target_os = "macos")]
+fn reopen_in_front(env: &tauri::Env) -> bool {
+    let Ok(binary) = tauri::process::current_binary(env) else {
+        return false;
+    };
+    let Some(bundle) = bundle_of(&binary) else {
+        return false;
+    };
+    std::process::Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(bundle)
+        .arg("--args")
+        .args(env.args_os.iter().skip(1))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+/// `X.app` of `X.app/Contents/MacOS/<binary>`; `None` for a binary run outside a bundle.
+#[cfg(target_os = "macos")]
+fn bundle_of(binary: &Path) -> Option<&Path> {
+    let macos = binary.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    (macos.ends_with("Contents/MacOS") && bundle.extension()? == "app").then_some(bundle)
 }
 
 fn shown_env(mut env: tauri::Env) -> tauri::Env {
@@ -686,6 +721,19 @@ mod tests {
                 .map(|(_, v)| v.into_owned()),
             Some("https://dodok.example.com".to_string())
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_binary_inside_an_app_bundle_is_opened_as_one() {
+        let bundle = |path| bundle_of(Path::new(path));
+        assert_eq!(
+            bundle("/Applications/dodok.app/Contents/MacOS/dodok"),
+            Some(Path::new("/Applications/dodok.app"))
+        );
+        assert_eq!(bundle("/src/target/debug/dodok"), None);
+        assert_eq!(bundle("/src/plain/Contents/MacOS/dodok"), None);
+        assert_eq!(bundle("dodok"), None);
     }
 
     #[test]
