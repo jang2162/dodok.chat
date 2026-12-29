@@ -50,7 +50,7 @@ export const execGit: GitRunner = (args, cwd) =>
 
 const isGitMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
-const realpathOr = (p: string): string => {
+export const realpathOr = (p: string): string => {
   try {
     return realpathSync.native(p);
   } catch {
@@ -113,7 +113,7 @@ function resolveTarget(roots: readonly ResolvedRoot[], ref: RunnerProjectRef): T
 export const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 
 /** porcelain 목록의 워크트리 경로 → 브랜치(분리된 HEAD 면 null). 첫 항목은 주 작업 트리다(git 이 그렇게 낸다) */
-async function listWorktrees(git: GitRunner, repo: string): Promise<Map<string, string | null>> {
+export async function listWorktrees(git: GitRunner, repo: string): Promise<Map<string, string | null>> {
   const r = await git(["worktree", "list", "--porcelain"], repo);
   const out = new Map<string, string | null>();
   if (r.code !== 0) return out;
@@ -137,7 +137,7 @@ const escapeIgnore = (rel: string): string =>
  * 워크트리 폴더가 저장소 안이면 그 자리를 저장소의 무시 규칙에 넣는다(W5) — 추적 파일(.gitignore)은 건드리지 않고
  * `git rev-parse --git-path info/exclude` 의 파일에만, 이미 무시되면 쓰지 않는다. 기본 위치(.worktrees/<이름>)는 `/.worktrees/`
  */
-async function excludeTarget(git: GitRunner, repo: string, target: string): Promise<void> {
+export async function excludeTarget(git: GitRunner, repo: string, target: string): Promise<void> {
   if (!isInside(repo, target) || target === repo) return;
   const rel = relative(repo, target).split(sep).join("/");
   const first = rel.split("/")[0];
@@ -269,7 +269,7 @@ const LOST_CHECK_MAX = 500;
  * 떠나거나(checkout) 버린(reset) 커밋 가운데 어느 브랜치에도 닿지 않는 것을 찾는다. amend 와 rebase 로 고쳐 쓴 것은 잃은 것이 아니다.
  * 알 수 없으면 던진다
  */
-async function hasLostCommits(git: GitRunner, dir: string): Promise<boolean> {
+export async function hasLostCommits(git: GitRunner, dir: string): Promise<boolean> {
   const ok = (r: GitResult): string => {
     if (r.code !== 0) throw new GitFailed(r.stderr);
     return r.stdout;
@@ -286,10 +286,10 @@ async function hasLostCommits(git: GitRunner, dir: string): Promise<boolean> {
   if (shas.length > LOST_CHECK_MAX || shas.some((s) => !/^[0-9a-f]{40,64}$/.test(s))) throw new GitFailed("");
   return ok(await git(["rev-list", "--max-count=1", ...shas, "--not", "--branches"], dir)).trim() !== "";
 }
-class GitFailed extends Error {}
+export class GitFailed extends Error {}
 
 /** 바뀌어도 git 이 말하지 않는 파일(assume-unchanged, skip-worktree)이 있는가 — 있으면 깨끗한지 알 수 없다 */
-async function hidesChanges(git: GitRunner, dir: string): Promise<boolean> {
+export async function hidesChanges(git: GitRunner, dir: string): Promise<boolean> {
   const r = await git(["ls-files", "-v"], dir);
   if (r.code !== 0) throw new GitFailed(r.stderr);
   return /^(?:[a-z]|S) /m.test(r.stdout);

@@ -58,6 +58,7 @@ const STALLED_OTHER = "실행이 오류로 끝났습니다.";
 const STALLED_PATH: Record<RunnerPathReason, string> = {
   not_found: "프로젝트 폴더가 러너에 없어 실행하지 못했습니다.",
   not_directory: "프로젝트의 위치에 폴더가 아니라 파일이 있어 실행하지 못했습니다.",
+  tree_elsewhere: "다른 워크트리에서 하던 대화라 실행하지 못했습니다.",
   outside_root: "프로젝트 폴더가 러너에서 허용한 루트 밖에 있어 실행하지 못했습니다.",
 };
 const ceilingText = (message: string): string => {

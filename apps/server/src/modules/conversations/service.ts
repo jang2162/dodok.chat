@@ -5,6 +5,7 @@ import {
   SUBSESSION_MAX_DEPTH,
   type TeamRole,
 } from "@dodok/shared";
+import { isTreeGone } from "../board/trees";
 import { and, asc, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { authorizeConversationCreate } from "../../auth/policies";
 import { type Db, type DbOrTx, one } from "../../db/client";
@@ -311,6 +312,11 @@ export async function setConversationClosed(
     // 닫힌 조상 아래 서브세션을 다시 열면 닫힌 부모에 결과 글이 서게 된다 — 부모부터 다시 열게 한다
     if (!input.closed && current.closedAt !== undefined && (await hasClosedAncestor(db, current)))
       throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);
+    if (!input.closed && current.closedAt !== undefined && (await isTreeGone(db, current.id)))
+      throw apiError(
+        "CONFLICT",
+        "이 서브세션의 워크트리를 삭제해 다시 열 수 없습니다. 현황의 항목에서 다시 맡기세요",
+      );
     if (input.closed !== (current.closedAt !== undefined)) {
       const openDescendants = input.closed
         ? (await descendantsOf(db, current.id)).filter((c) => c.closedAt === undefined)

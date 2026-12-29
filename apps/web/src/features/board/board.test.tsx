@@ -424,7 +424,11 @@ describe("맡기기", () => {
     );
     await userEvent.click(go);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(bodyOf(`POST /board-items/${id}/start`)).toEqual({ agentId: AGENT, contentVersion: 2 });
+    expect(bodyOf(`POST /board-items/${id}/start`)).toEqual({
+      agentId: AGENT,
+      contentVersion: 2,
+      place: "project",
+    });
   });
 
   it("다른 항목을 하는 에이전트는 고르지 못하고 그 번호가 보인다", async () => {

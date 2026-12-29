@@ -1,6 +1,17 @@
 /** 현황판 시험의 무대 — 실제 서브세션, 위임, 오케스트레이터를 묶은 createServices 위에서 FakeAdapter 로 실행을 돌린다. 모델은 부르지 않는다 */
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import type { Agent, BoardItemDetail, ControlResult, Run, RunnerProjectStatusResult } from "@dodok/shared";
+import type {
+  Agent,
+  BoardItemDetail,
+  BoardTreeStatus,
+  ControlResult,
+  Run,
+  RunnerBoardTree,
+  RunnerBoardTreeCreateResult,
+  RunnerBoardTreeRemove,
+  RunnerBoardTreeRemoveResult,
+  RunnerProjectStatusResult,
+} from "@dodok/shared";
 import { asc, desc, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, vi } from "vitest";
@@ -21,7 +32,7 @@ import { ServerBus } from "../../src/realtime/bus";
 import { createServices, type Services } from "../../src/wiring";
 import { newTestDb, quiet } from "./db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./gateways";
-import { seedWorkspace } from "./seed";
+import { insertRunnerToken, seedWorkspace } from "./seed";
 
 export const ORIGIN = "https://dodok.example";
 const stops: Array<() => Promise<void>> = [];
@@ -61,6 +72,9 @@ export async function bootBoard() {
   const fin = await member("fin");
   const adapter = new FakeAdapter();
   adapter.setPluginCapabilities(["run_id_in_outbound", "config.set", "threads", "commands", "boardSelfAdd"]);
+  /** 러너의 에이전트가 붙는 곳 — createRunnerAgentForTest 의 runnerTokenId 로 준다 */
+  const runnerTokenId = await insertRunnerToken(db, workspaceId);
+  const runnerAdapter = new FakeAdapter({ provider: "runner", connectionId: runnerTokenId });
   let now = Date.now();
   /** 러너 흉내 — 붙었는지, 읽기를 아는지, 무엇이라고 답하는지를 시험이 정한다 */
   const runners = {
@@ -83,6 +97,42 @@ export async function bootBoard() {
       runners.asked.push({ tokenId, relPath: req.relPath, prs: req.prs });
       return runners.answer(req);
     },
+    /** 워크트리 — 만들고 지운 것이 `folders` 에 남는다. 답은 시험이 바꾼다 */
+    folders: new Map<string, RunnerBoardTree>(),
+    removals: [] as RunnerBoardTreeRemove[],
+    onCreate: async (_req: RunnerBoardTree): Promise<RunnerBoardTreeCreateResult> => ({ ok: true }),
+    onRemove: async (_req: RunnerBoardTreeRemove): Promise<RunnerBoardTreeRemoveResult> => ({
+      ok: true,
+      branchDeleted: false,
+    }),
+    treeStatus: {
+      commits: 0,
+      unpushed: null,
+      changed: 0,
+      lost: false,
+      ignored: { names: [], count: 0, key: "" },
+    } as BoardTreeStatus,
+    boardTreeCreate: async (_token: string, req: RunnerBoardTree) => {
+      const result = await runners.onCreate(req);
+      if (result.ok) runners.folders.set(req.target.relPath, req);
+      return result;
+    },
+    boardTreeStatus: async (_token: string, req: RunnerBoardTree) =>
+      runners.folders.has(req.target.relPath)
+        ? ({ ok: true, status: runners.treeStatus } as const)
+        : ({ ok: false, reason: "gone" } as const),
+    boardTreeRemove: async (
+      _token: string,
+      req: RunnerBoardTreeRemove,
+    ): Promise<RunnerBoardTreeRemoveResult> => {
+      runners.removals.push(req);
+      const at = runners.folders.get(req.target.relPath);
+      if (!at) return { ok: true, branchDeleted: false };
+      if (at.mark !== req.mark || at.branch !== req.branch) return { ok: false, reason: "not_ours" };
+      const result = await runners.onRemove(req);
+      if (result.ok) runners.folders.delete(req.target.relPath);
+      return result;
+    },
   };
   const services: Services = await make();
   async function make() {
@@ -90,7 +140,7 @@ export async function bootBoard() {
       db,
       bus: new ServerBus(),
       logger: logger as unknown as Logger,
-      registry: createAdapterRegistry([adapter]),
+      registry: createAdapterRegistry([adapter, runnerAdapter]),
       appOrigin: ORIGIN,
       workspaceId,
       boardNow: () => new Date(now),
@@ -169,6 +219,7 @@ export async function bootBoard() {
     await services.board.wakes.reconcile();
     await services.board.watch.tick();
     await services.board.wakes.pump();
+    await services.board.trees.sweep();
     await services.board.scan.tick();
     await quiet(db);
     await services.board.wakes.pump();
@@ -235,6 +286,8 @@ export async function bootBoard() {
     lastRun,
     now: () => now,
     runners,
+    runnerAdapter,
+    runnerTokenId,
   };
 }
 

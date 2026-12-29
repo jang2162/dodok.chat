@@ -470,6 +470,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         auth,
         workspaceId,
         reads: services.board.reads,
+        treeKeeper: services.board.trees,
         connections: {
           registry,
           gatewayDetails: () => server.openclaw.gatewaySetupDetails(),
@@ -586,6 +587,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
           ["wakes", async () => wakes.pump()],
         ] as const)
           await run().catch((err: unknown) => logger.error({ err, step }, "board tick failed"));
+        void services.board.trees.sweep();
         // 러너의 답을 기다리는 일이라 멈춤 판정의 주기를 붙들지 않게 따로. 앞의 것이 끝나기 전에는 다시 시작하지 않는다
         scanning ??= services.board.scan
           .tick()

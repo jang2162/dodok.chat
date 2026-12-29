@@ -13,6 +13,9 @@ export function watchBackgroundWork(db: DbOrTx, hasTasks: (conversationId: strin
   backgroundWork.set(db, hasTasks);
 }
 
+export const hasBackgroundWork = (db: DbOrTx, conversationId: string): boolean =>
+  backgroundWork.get(db)?.(conversationId) === true;
+
 /**
  * 주어진 대화 가운데 일이 진행 중인 것. 서브세션의 「확인 필요」와 현황판의 「멈춤」이 함께 쓴다 — 따로 재면 한 화면에서 서로 다르게 보인다.
  * 그 대화나 열린 자손에 끝나지 않은 런, 닫기 예약, 정리 런을 넣는 중인 위임, 연결된 러너의 백그라운드 작업이 있으면 진행 중이다.

@@ -541,7 +541,11 @@ async function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Promise
   return db.tx(async (tx) => {
     const project = await one(
       tx
-        .select({ runnerTokenId: runnerProjects.runnerTokenId, archivedAt: runnerProjects.archivedAt })
+        .select({
+          runnerTokenId: runnerProjects.runnerTokenId,
+          archivedAt: runnerProjects.archivedAt,
+          origin: runnerProjects.origin,
+        })
         .from(runnerProjects)
         .where(
           and(
@@ -554,6 +558,10 @@ async function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Promise
     // 보관한 프로젝트로는 새 에이전트를 만들지 않는다 — 이미 있는 에이전트는 남고 런도 돈다(스펙 8장)
     if (project.archivedAt !== null)
       throw apiError("VALIDATION", "runner project is archived", { field: "runnerProjectId" });
+    if (project.origin === "board")
+      throw apiError("VALIDATION", "현황의 항목에서 맡긴 워크트리에는 에이전트를 만들 수 없습니다", {
+        field: "runnerProjectId",
+      });
     // 워크트리를 보관(폴더 정리)하는 중이면 409 — 러너가 폴더를 지운 뒤 그 에이전트의 런이 깨진다
     assertNotArchiving(input.runnerProjectId);
     await assertHandleFree(tx, input.workspaceId, input.handle);

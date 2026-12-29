@@ -20,6 +20,9 @@ import {
   RunnerProjectStatusRead,
   type RunnerProjectStatusResult,
   RunnerWorktreeCreate,
+  RunnerBoardTree,
+  RunnerBoardTreeRemove,
+  parseDodokSessionKey,
   RunnerWorktreeRemove,
   RunnerRunAbort,
   RunnerRunStart,
@@ -56,6 +59,7 @@ import {
 } from "./driver";
 import { checkProject, listDirectory } from "./fs-browse";
 import { readProject } from "./project-status";
+import { conversationElsewhere, createBoardTrees, noteConversation } from "./board-trees";
 import { createWorktree, removeWorktree } from "./worktrees";
 import { createScheduler } from "./scheduler";
 import { checkPath, effectiveSettings, readSettingsCache, writeSettingsCache } from "./settings";
@@ -74,6 +78,7 @@ const CAPABILITIES: RunnerCapability[] = [
   "approvals",
   "attachments",
   "worktrees",
+  "boardTrees",
   "commands",
   "bots",
   // 봇 도구(러너 봇 2부 스펙 T5·T7) — 앱의 MCP 서버를 appMcp 천장으로 다시 판정해 붙이고, runnerControl 켠 봇에 러너 제어 도구를 싣는다
@@ -395,6 +400,15 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
   // 서브에이전트 활동을 run.event 로 보낼지 subagent.events 로 보낼지 이것으로 가른다
   const openRuns = new Map<string, RunEmitter>();
+  /** 열린 실행의 폴더와, 세션마다 마지막 실행의 폴더(붙든 프로세스는 세션으로만 안다) — 지우려는 워크트리가 쓰이는지 본다 */
+  const runPlaces = new Map<string, string>();
+  const sessionPlaces = new Map<string, string>();
+  const boardTrees = createBoardTrees({
+    inUse: () => [
+      ...runPlaces.values(),
+      ...(background?.held() ?? []).flatMap((h) => sessionPlaces.get(h.sessionKey) ?? []),
+    ],
+  });
   // 끝난 런의 서브에이전트 활동 — 세션마다 tasksThrottleMs 동안 묶고, 끊긴 동안은 다시 붙을 때까지 쥔다
   const lateSubagents = new Map<
     string,
@@ -842,6 +856,22 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       emit.error("RUNNER_CEILING", message);
       return;
     }
+    const conversationId = parseDodokSessionKey(start.deliver.sessionKey)?.conversationId;
+    const refused = boardTrees.removing(ceiling.workdir)
+      ? "not_found"
+      : agent.project !== undefined &&
+          conversationId !== undefined &&
+          conversationElsewhere(ceiling.workdir, conversationId)
+        ? "tree_elsewhere"
+        : undefined;
+    if (refused) {
+      logger.warn(`dodok-runner: 워크트리에서 하던 대화라 거절 ${runId}(${refused})`);
+      ack({ runId, admission: "dispatch" });
+      emit.error("RUNNER_CEILING", ceilingMessage("path", refused));
+      return;
+    }
+    if (agent.project !== undefined && conversationId !== undefined)
+      noteConversation(ceiling.workdir, conversationId);
     // 천장 검사가 그 프로그램이 켜져 있고 드라이버가 있음을 확인했다
     const driver = drivers.get(agent.program)!;
     const programCeiling = config.programs[agent.program]!;
@@ -870,21 +900,30 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       bridge: bridgeFor(generation),
     });
     openRuns.set(runId, emit);
+    runPlaces.set(runId, spec.workdir);
+    sessionPlaces.set(start.deliver.sessionKey, spec.workdir);
     const submitted = scheduler.submit(
       runId,
       // 세션 id 를 프로그램이 짓는 드라이버면 첫 런에는 id 가 없다 — dodok 세션 키로 같은 세션의 겹침을 막는다
       start.providerSessionId ?? start.deliver.sessionKey,
       async (signal) => {
         logger.info(`dodok-runner: 실행 시작 ${runId}(${start.deliver.agentId})`);
-        await driver.startRun(spec, sink, signal).finally(() => closeRun(runId, emit));
+        await driver.startRun(spec, sink, signal).finally(() => {
+          runPlaces.delete(runId);
+          closeRun(runId, emit);
+        });
         logger.info(`dodok-runner: 실행 종료 ${runId}(${start.deliver.agentId})`);
       },
       // 대기열에서 중지된 런 — 어댑터가 dispatch 뒤 추적하던 런을 놓게 final 로 닫는다(판정 R1)
-      (reason) => sink.final(abortedFinal(undefined, reason)),
+      (reason) => {
+        runPlaces.delete(runId);
+        sink.final(abortedFinal(undefined, reason));
+      },
       // 붙든 세션이면 그 프로세스의 자리를 이어 쓴다(자리를 더 쓰지 않는다)
       start.deliver.sessionKey,
     );
     if ("busy" in submitted) {
+      runPlaces.delete(runId);
       ack({ runId, admission: "dispatch" });
       emit.error("CONFLICT", "같은 세션에서 이미 실행 중입니다");
       return;
@@ -988,6 +1027,23 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     const parsed = RunnerWorktreeRemove.safeParse(payload);
     if (!parsed.success) return ack({ ok: false, reason: "git_failed" });
     void removeWorktree(config, parsed.data).then(ack);
+  });
+
+  // 현황판이 맡긴 일의 워크트리(현황판 스펙 15절)
+  socket.on("boardTree.create", (payload, ack) => {
+    const parsed = RunnerBoardTree.safeParse(payload);
+    if (!parsed.success) return ack({ ok: false, reason: "git_failed" });
+    void boardTrees.create(config, parsed.data).then(ack);
+  });
+  socket.on("boardTree.status", (payload, ack) => {
+    const parsed = RunnerBoardTree.safeParse(payload);
+    if (!parsed.success) return ack({ ok: false, reason: "git_failed" });
+    void boardTrees.status(config, parsed.data).then(ack);
+  });
+  socket.on("boardTree.remove", (payload, ack) => {
+    const parsed = RunnerBoardTreeRemove.safeParse(payload);
+    if (!parsed.success) return ack({ ok: false, reason: "git_failed" });
+    void boardTrees.remove(config, parsed.data).then(ack);
   });
 
   // 업데이트·다시 시작 공통 — 연결을 닫은 뒤 다시 띄운다. 성공이면 beforeRestart 가 ok 를 답하고 끊은 뒤 새 러너를 띄우고 끝난다

@@ -60,8 +60,40 @@ const SECRETS = new Map<PgColumn, SecretField>([
   [pgSchema.agents.runnerBot, "agents.runner_bot"],
 ]);
 
+/** PostgreSQL 로 옮긴 뒤에 생긴 테이블 — SQLite 에 없으니 옮기지 않는다. 새 테이블을 더하면 여기에도 적는다(빠뜨리면 서버가 뜨지 않는다) */
+const SINCE_PG: ReadonlySet<unknown> = new Set([
+  pgSchema.sqliteImport,
+  pgSchema.documents,
+  pgSchema.documentVersions,
+  pgSchema.documentLinks,
+  pgSchema.boards,
+  pgSchema.boardItems,
+  pgSchema.boardItemLinks,
+  pgSchema.boardItemActivities,
+  pgSchema.boardQuestions,
+  pgSchema.boardWakes,
+  pgSchema.boardItemReads,
+  pgSchema.boardProjects,
+  pgSchema.projectSnapshots,
+]);
+
+/** 있던 테이블에 PostgreSQL 로 옮긴 뒤에 더한 열 — 기본값으로 둔다. 여기에 적지 않으면 서버가 뜨지 않는다 */
+const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
+  pgSchema.conversations.worktreeProjectId,
+  pgSchema.runnerProjects.origin,
+  pgSchema.runnerProjects.boardItemId,
+  pgSchema.runnerProjects.removeRequestedAt,
+  pgSchema.runnerProjects.removeIgnoredKey,
+  pgSchema.runnerProjects.treeStatus,
+  pgSchema.runnerProjects.treeStatusAt,
+  pgSchema.runnerProjects.branchDeleted,
+  pgSchema.runnerProjects.pathIssue,
+  pgSchema.runnerProjects.pathCheckedAt,
+]);
+
 function specOf(table: PgTable): TableSpec {
-  const { name, columns, primaryKeys, foreignKeys } = pgConfig(table);
+  const { name, columns: all, primaryKeys, foreignKeys } = pgConfig(table);
+  const columns = all.filter((c) => !COLUMNS_SINCE_PG.has(c));
   const old = sqliteTables.get(name);
   if (!old) throw new Error(`SQLite에 없는 테이블입니다: ${name}`);
   const specs = columns.map((column): ColumnSpec => {
@@ -82,7 +114,9 @@ function specOf(table: PgTable): TableSpec {
   });
   const key =
     primaryKeys[0]?.columns.map((c) => c.name) ?? columns.filter((c) => c.primary).map((c) => c.name);
-  const self = foreignKeys.map((f) => f.reference()).find((r) => r.foreignTable === table);
+  const self = foreignKeys
+    .map((f) => f.reference())
+    .find((r) => r.foreignTable === table && !r.columns.some((c) => COLUMNS_SINCE_PG.has(c)));
   return {
     name,
     columns: specs,
@@ -96,7 +130,7 @@ function inInsertOrder(tables: PgTable[]): PgTable[] {
   const done = new Set<Table>();
   const out: PgTable[] = [];
   const visit = (table: PgTable) => {
-    if (done.has(table)) return;
+    if (done.has(table) || SINCE_PG.has(table)) return;
     done.add(table);
     for (const fk of pgConfig(table).foreignKeys) visit(fk.reference().foreignTable as PgTable);
     out.push(table);
@@ -104,23 +138,6 @@ function inInsertOrder(tables: PgTable[]): PgTable[] {
   tables.forEach(visit);
   return out;
 }
-
-/** PostgreSQL 로 옮긴 뒤에 생긴 테이블 — SQLite 에 없으니 옮기지 않는다. 새 테이블을 더하면 여기에도 적는다(빠뜨리면 서버가 뜨지 않는다) */
-const SINCE_PG: ReadonlySet<unknown> = new Set([
-  pgSchema.sqliteImport,
-  pgSchema.documents,
-  pgSchema.documentVersions,
-  pgSchema.documentLinks,
-  pgSchema.boards,
-  pgSchema.boardItems,
-  pgSchema.boardItemLinks,
-  pgSchema.boardItemActivities,
-  pgSchema.boardQuestions,
-  pgSchema.boardWakes,
-  pgSchema.boardItemReads,
-  pgSchema.boardProjects,
-  pgSchema.projectSnapshots,
-]);
 
 /**
  * 옮기는 테이블 — 새 스키마에서 뽑는다. 손으로 적으면 새 열을 빠뜨려도 드러나지 않는다. SQLite 에만 있는 테이블·열은

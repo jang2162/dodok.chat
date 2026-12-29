@@ -7,7 +7,7 @@ import type { RunnerAgentDefinition } from "@dodok/runner-adapter";
 import { renderBotSoul } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { type DbOrTx, one } from "../../db/client";
-import { agents, runnerProjects } from "../../db/schema";
+import { agents, conversations, runnerProjects } from "../../db/schema";
 import { normalizeBot, providerAgentIdIs } from "../agents/service";
 import { getEffectiveSettings, sessionDefaultsOf } from "../conversations/agent-settings";
 
@@ -59,7 +59,25 @@ export async function runnerAgentDefinition(
   } else {
     // 프로젝트도 그 토큰의 것이어야 한다(태스크 3 리뷰 D1). 프로젝트 없는 옛 에이전트는 정의가 없다
     if (row.project === null || row.project.runnerTokenId !== runnerTokenId) return null;
-    place = { project: { rootId: row.project.rootId, relPath: row.project.relPath } };
+    // 현황판이 새 워크트리에서 맡긴 서브세션 — 이 에이전트의 프로젝트에서 갈라진 것일 때만. 지운 뒤에도 그 자리를 보낸다: 프로젝트 폴더에서
+    // 이어 하면 다른 일과 섞이고, 없는 폴더면 러너가 거절한다
+    const tree =
+      conversationId === undefined
+        ? undefined
+        : await one(
+            db
+              .select({ rootId: runnerProjects.rootId, relPath: runnerProjects.relPath })
+              .from(conversations)
+              .innerJoin(runnerProjects, eq(runnerProjects.id, conversations.worktreeProjectId))
+              .where(
+                and(
+                  eq(conversations.id, conversationId),
+                  eq(runnerProjects.parentProjectId, row.project.id),
+                  eq(runnerProjects.runnerTokenId, runnerTokenId),
+                ),
+              ),
+          );
+    place = { project: tree ?? { rootId: row.project.rootId, relPath: row.project.relPath } };
   }
   const settings =
     conversationId === undefined

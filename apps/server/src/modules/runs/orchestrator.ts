@@ -28,6 +28,7 @@ import {
 } from "@dodok/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
+import { treeBranchOf } from "../board/trees";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
   type AdapterEvent,
@@ -941,6 +942,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           program: agent?.program ?? null,
           message: run.error?.message ?? "",
           project: code === RUNNER_CEILING ? await agentProjectLabel(db, run.agentId) : undefined,
+          tree: code === RUNNER_CEILING ? await treeBranchOf(db, run.conversationId) : undefined,
         }),
         systemMeta: { kind: "run_error", runId: run.id },
         ...(run.triggerMessageId === undefined || NO_RETRY_CODES.has(code) || answered
@@ -2207,6 +2209,8 @@ const REMAKE = "같은 위치에 폴더를 다시 만들거나, 다른 프로젝
 const PATH_TEXT: Record<RunnerPathReason, (project: string) => string> = {
   not_found: (p) => `${p}의 폴더가 러너에 없습니다. ${REMAKE}`,
   not_directory: (p) => `${p}의 위치에 폴더가 아니라 파일이 있습니다. ${REMAKE}`,
+  tree_elsewhere: (p) =>
+    `이 대화는 ${p}의 다른 워크트리에서 하던 일이라 여기서 이어 할 수 없습니다. 현황의 항목에서 다시 맡기세요`,
   outside_root: (p) =>
     `${p}의 폴더가 러너에서 허용한 루트 밖에 있습니다. 폴더를 루트 안으로 옮기거나, 러너 상세에서 루트를 추가한 뒤 그 루트에 프로젝트를 새로 만드세요`,
 };
@@ -2219,7 +2223,15 @@ function runErrorBody(
     program,
     message,
     project,
-  }: { handle: string; program: RunnerProgram | null; message: string; project: string | undefined },
+    tree,
+  }: {
+    handle: string;
+    program: RunnerProgram | null;
+    message: string;
+    project: string | undefined;
+    /** 새 워크트리에서 하는 서브세션이면 그 브랜치 */
+    tree: string | undefined;
+  },
 ): string {
   switch (code) {
     case "DROPPED:bot-loop-protection":
@@ -2233,6 +2245,8 @@ function runErrorBody(
     case RUNNER_CEILING: {
       // 러너가 보낸 글이다 — 아는 항목과 까닭만 읽는다(카드에 아무 글이나 오르지 않게)
       const at = parseCeilingMessage(message);
+      if (at?.item === "path" && tree !== undefined)
+        return `@${handle} 실행이 실패했습니다: 이 서브세션의 워크트리(브랜치 \`${tree}\`)를 사용할 수 없습니다. 현황의 항목에서 다시 맡기세요`;
       if (at?.item === "path") {
         // 이름은 사람이 지은 글이라 링크나 멘션으로 풀리지 않게 코드로 싼다
         const name = project === undefined ? "프로젝트" : `프로젝트 \`${project.replace(/[`\s]+/g, " ")}\``;
