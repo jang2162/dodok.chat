@@ -509,7 +509,7 @@ export async function withRootRuns(db: DbOrTx, msgs: Message[]): Promise<Message
  * 러너 에이전트의 글에 그것을 쓴 실행의 프로그램과 모델 이름을 붙인다(실행 프로그램 스펙 7장). 앞 버전의 서버가 남긴 행(program 이 null)은
  * 에이전트의 것으로 본다. 지운 글은 작성자와 시각만 나가므로 붙이지 않는다
  */
-async function withAnsweredBy(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
+export async function withAnsweredBy(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const of = (m: Message) =>
     m.authorType === "agent" && m.kind === "normal" && m.deletedAt === undefined ? m.runId : undefined;
   const ids = [...new Set(msgs.flatMap((m) => of(m) ?? []))];

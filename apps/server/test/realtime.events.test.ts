@@ -7,7 +7,7 @@ import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
-import { insertRun } from "../src/modules/runs/store";
+import { insertRun, updateRun } from "../src/modules/runs/store";
 import { withReactions } from "../src/modules/reactions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { attachWireFanout } from "../src/realtime/events";
@@ -113,6 +113,36 @@ describe("attachWireFanout — message.created", () => {
       payload: {
         message: { id: reply.id, runRoot: { runId: wake.id, triggerMessageId: m.id, gather: true } },
       },
+    });
+    t.fanout.close();
+  });
+
+  it("방금 온 답에도 답한 프로그램과 모델이 실린다 — 새로 고쳐야 보이지 않게", async () => {
+    const t = await setup();
+    const m = await t.say("@dev 봐 줘");
+    const run = await insertRun(t.db, {
+      channelId: t.ids.channelId,
+      conversationId: t.ids.conversationId,
+      agentId: t.ids.agentId,
+      triggerKind: "mention",
+      triggerMessageId: m.id,
+      rootMessageId: m.id,
+      relayDepth: 0,
+      sessionKey: "k",
+      createdAt: new Date(),
+    });
+    await updateRun(t.db, run.id, { program: "codex", modelLabel: "GPT-6.3" });
+    t.emitted.length = 0;
+    await createAgentMessage(t.db, t.bus, {
+      conversationId: t.ids.conversationId,
+      agentId: t.ids.agentId,
+      runId: run.id,
+      externalId: "o-codex",
+      bodyMd: "답",
+    });
+    expect(t.emitted[0]).toMatchObject({
+      event: "message.created",
+      payload: { message: { answeredBy: { program: "codex", model: "GPT-6.3" } } },
     });
     t.fanout.close();
   });
