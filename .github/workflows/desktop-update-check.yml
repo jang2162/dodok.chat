@@ -1,0 +1,37 @@
+# 데스크톱 앱의 업데이트를 진짜 macOS 에서 끝까지 본다. 비밀 값을 쓰지 않는다.
+# 지금은 첫 단계뿐이다 — 앱의 확인 창을 이 컴퓨터에서 누를 수 있는지
+name: desktop-update-check
+
+on:
+  push:
+    branches: [jang2162/desktop-update-check]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-update-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dialog:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Press the buttons of the app's kind of alert
+        env:
+          OUT_DIR: ${{ runner.temp }}/dialog
+        run: scripts/desktop-update-check/probe.sh
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dialog
+          path: ${{ runner.temp }}/dialog
+          retention-days: 7
