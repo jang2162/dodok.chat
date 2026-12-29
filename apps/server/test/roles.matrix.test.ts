@@ -24,6 +24,8 @@ import { getRunnerSettings } from "../src/modules/runners/settings";
 import type { Principal } from "../src/modules/control/principal";
 import {
   agents,
+  boardItems,
+  boardProjects,
   channelMembers,
   channels,
   conversations,
@@ -31,6 +33,7 @@ import {
   messageReactions,
   messages,
   runnerProjects,
+  runnerTokens,
   runs,
   users,
 } from "../src/db/schema";
@@ -1492,6 +1495,98 @@ describe("역할 매트릭스(스펙 2장)", () => {
       }
     },
   );
+
+  /** 조직 주소에만 여는 것 — 현황판의 새 워크트리와 여러 채널의 현황, 프로젝트의 위치 변경 */
+  describe("조직 주소에만 여는 경로", () => {
+    const ORG = "/api/v1/orgs/default";
+    const made = async (url: string, payload: object) => {
+      const res = await call(tokens.owner, { method: "POST", url: `${ORG}${url}`, payload });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      return res.json() as { id: string; board: { id: string } };
+    };
+    const newBoard = async () => (await made(`/channels/${(await newChannel()).id}/board`, {})).board.id;
+    const newItem = async () => (await made(`/boards/${await newBoard()}/items`, { title: "항목" })).id;
+    /** 닫은 항목에 남은 워크트리. 맡긴 사람과 러너의 소유자가 없다 */
+    const itemWithTree = async () => {
+      const id = await newItem();
+      const parent = await newRunnerProject({ isGit: true });
+      const tree = await newRunnerProject({ parentProjectId: parent.id, branch: `dodok/t${n}` });
+      await app.db
+        .update(runnerProjects)
+        .set({ origin: "board", boardItemId: id, treeReady: true, worktreeCleanup: "ignored" })
+        .where(eq(runnerProjects.id, tree.id));
+      await app.db.update(boardItems).set({ status: "done" }).where(eq(boardItems.id, id));
+      return id;
+    };
+    const relocate = async (projectId: string) => ({
+      method: "POST" as const,
+      url: `${ORG}/runner-projects/${projectId}/relocate`,
+      payload: { rootId: "src", relPath: `moved-${++n}` },
+    });
+    const get = (url: string) => async () => ({ method: "GET" as const, url: `${ORG}${url}` });
+    const ONLY_ORG: { name: string; min: TeamRole; request: Case["request"] }[] = [
+      { name: "GET /board-items/overview", min: "member", request: get("/board-items/overview") },
+      { name: "GET /board-items/my-turn", min: "member", request: get("/board-items/my-turn") },
+      { name: "GET /board-items/overview/:group", min: "member", request: get("/board-items/overview/mine") },
+      {
+        name: "POST /board-items/:id/tree/refresh",
+        min: "member",
+        request: async () => ({
+          method: "POST",
+          url: `${ORG}/board-items/${await itemWithTree()}/tree/refresh`,
+        }),
+      },
+      {
+        name: "POST /board-items/:id/tree/remove",
+        min: "admin",
+        request: async () => ({
+          method: "POST",
+          url: `${ORG}/board-items/${await itemWithTree()}/tree/remove`,
+          payload: { ignoredKey: null },
+        }),
+      },
+      {
+        name: "POST /runner-projects/:id/relocate",
+        min: "admin",
+        request: async () => relocate((await newRunnerProject()).id),
+      },
+    ];
+    it.each(ONLY_ORG.flatMap((c) => ROLES.map((role) => [c.name, role, c] as const)))(
+      "%s — %s",
+      async (_name, role, c) => {
+        const req = await c.request();
+        const res = await call(tokens[role], req);
+        expect(res.statusCode, res.body).toBe(RANK[role] >= RANK[c.min] ? 200 : 403);
+        const old = await call(tokens[role], { ...req, url: req.url.replace("/orgs/default", "") });
+        expect(old.statusCode, "옛 주소").toBe(404);
+        expect((await call(undefined, req)).statusCode, "세션 없음").toBe(401);
+      },
+    );
+
+    it("위치 변경 — 러너의 소유자는 member 여도 된다. 현황판에 연결한 프로젝트는 소유자만이고 관리자도 안 된다", async () => {
+      const runner = runnerA();
+      const own = async (ownerUserId: string | null) =>
+        app.db.update(runnerTokens).set({ ownerUserId }).where(eq(runnerTokens.id, runner));
+      await own(ids.member);
+      try {
+        const { id } = await newRunnerProject();
+        const go = async (role: TeamRole) => (await call(tokens[role], await relocate(id))).statusCode;
+        for (const role of ROLES) expect(await go(role), role).toBe(200);
+        const connect = await call(tokens.member, {
+          method: "POST",
+          url: `${ORG}/boards/${await newBoard()}/projects`,
+          payload: { projectId: id, includePrs: false },
+        });
+        expect(connect.statusCode, connect.body).toBeLessThan(300);
+        expect(await app.db.select().from(boardProjects).where(eq(boardProjects.projectId, id))).toHaveLength(
+          1,
+        );
+        expect([await go("owner"), await go("admin"), await go("member")]).toEqual([403, 403, 200]);
+      } finally {
+        await own(null);
+      }
+    });
+  });
 
   it.each(ROLES)("POST /channels/:id/agents/:agentId/reset 은 없다 — %s 도 404", async (role) => {
     const { channel, agent } = await channelWithAgent();

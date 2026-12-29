@@ -15,7 +15,12 @@ describe("프로젝트의 폴더", () => {
   let runnerId: string;
   const missing = new Set<string>();
   const call = async (method: "GET" | "POST", url: string, payload?: object, headers = owner) =>
-    app.fastify.inject({ method, url: `/api/v1${url}`, headers, ...(payload ? { payload } : {}) });
+    app.fastify.inject({
+      method,
+      url: `/api/v1/orgs/default${url}`,
+      headers,
+      ...(payload ? { payload } : {}),
+    });
   const list = async () =>
     ((await call("GET", `/runners/${runnerId}/projects`)).json() as { projects: unknown[] }).projects.map(
       (p) => RunnerProject.parse(p),
