@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { ProgramDetection, ProgramDriver } from "../../driver";
+import { EFFORT_LEVELS } from "../../effort-levels";
 import type { CliSpawner } from "../claude/cli-processes";
 import { findOnPath, type IsExecutable, isExecutableFile, type ReadVersion } from "../claude/executable";
 import type { SdkPort } from "../claude/sdk";
@@ -47,12 +48,6 @@ const LABEL = RUNNER_PROGRAM_NAME.codex;
 const record = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
 
-/**
- * 받는 추론 강도 — 여기 없는 이름은 강도가 아니라 다른 방식이다. 0.180.0 에서 재니 `ultra` 는 여러 에이전트를 띄우는 모드라 그 기능을 끈
- * 우리에게서는 `xhigh` 로, `persistent` 는 `disabled` 로 갔다. 고른 사람은 더 세다고 믿는다
- */
-const LEVELS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
-
 /** `model/list` 의 한 쪽 — 모르는 모양의 줄은 뺀다 */
 export function toModelEntries(answer: unknown): RunnerModelEntry[] {
   const data = record(answer).data;
@@ -70,7 +65,7 @@ export function toModelEntries(answer: unknown): RunnerModelEntry[] {
         ),
         efforts: efforts
           .map((e) => record(e).reasoningEffort)
-          .filter((e): e is string => typeof e === "string" && LEVELS.has(e)),
+          .filter((e): e is string => typeof e === "string" && EFFORT_LEVELS.has(e)),
       },
     ];
   });

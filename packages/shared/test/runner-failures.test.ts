@@ -6,6 +6,8 @@ it("여기서 만든 글만 카드에 싣는다", () => {
     runnerFailureText("untested", "codex", "0.181.2"),
     runnerFailureText("sandbox", "codex"),
     runnerFailureText("usageLimit", "opencode"),
+    runnerFailureText("untestedVersion", "opencode", "2.9.0 2.5.1 2.6.7 2.7.0"),
+    runnerFailureText("answered", "opencode"),
   ])
     expect(readRunnerFailure(text, text.includes("OpenCode") ? "opencode" : "codex")).toBe(text);
   for (const text of ["", "INTERNAL", "[눌러](https://x)", `${runnerFailureText("sandbox", "codex")} @all`])

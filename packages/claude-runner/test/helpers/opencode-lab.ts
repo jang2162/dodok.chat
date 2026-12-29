@@ -1,5 +1,10 @@
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import type { RunEventBody, RunnerApprovalRequested, RunnerPermissionMode } from "@dodok/shared";
+import type {
+  RunEventBody,
+  RunnerApprovalRequested,
+  RunnerPermissionMode,
+  RunnerRunFinal,
+} from "@dodok/shared";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -12,6 +17,7 @@ import { createCliProcessRegistry } from "../../src/drivers/claude/cli-processes
 import type { SdkPort } from "../../src/drivers/claude/sdk";
 import { createOpenCodeDriver, type OpenCodeDriverOptions } from "../../src/drivers/opencode";
 import { openOpenCodeServer } from "../../src/drivers/opencode/server";
+import type { AttachmentsHttp } from "../../src/attachments-http";
 import { type ApprovalOutcome, createRunSink } from "../../src/sink";
 import { createFakeBridge } from "./fake-bridge";
 import { type ChatStep, startFakeChat } from "./fake-chat";
@@ -92,6 +98,7 @@ export async function createOpenCodeLab(
     mcp,
     baseEnv: env,
     harness: { config: api.config, env: QUIET },
+    subagents: () => true,
     logger: { info: (m) => void logs.push(m) },
     ...o,
   });
@@ -109,6 +116,7 @@ export async function createOpenCodeLab(
     spec?: Partial<RunSpec>;
     session?: string;
     signal?: AbortSignal;
+    http?: AttachmentsHttp;
   }) {
     api.script(p.steps);
     const asked: RunnerApprovalRequested[] = [];
@@ -119,12 +127,14 @@ export async function createOpenCodeLab(
       error: "",
       session: "",
       events: [] as RunEventBody[],
+      usage: undefined as RunnerRunFinal["usage"],
     };
     const sink = createRunSink({
       workdir: work,
       allowOutsideWorkdir: p.spec?.allowOutsideWorkdir === true,
       bridge: {
         ...bridge,
+        ...(p.http ? { http: p.http } : {}),
         requestApproval: (r) => void asked.push(r),
         waitDecision: (id, signal) =>
           new Promise<ApprovalOutcome>((resolve, reject) => {
@@ -142,7 +152,7 @@ export async function createOpenCodeLab(
       },
       emit: {
         event: (e) => void result.events.push(e),
-        final: (f) => ((result.final = f.text), (result.stop = f.stopReason)),
+        final: (f) => ((result.final = f.text), (result.stop = f.stopReason), (result.usage = f.usage)),
         error: (code, message) => (result.error = `${code} ${message}`),
         session: (id) => (result.session = id),
       },

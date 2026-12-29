@@ -4,11 +4,11 @@ import {
   renderRunnerPrompt,
   RUNNER_PROGRAM_NAME,
   type RunnerFailure,
-  runnerFailureDetail,
   runnerFailureText,
 } from "@dodok/shared";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
+import { imageFailureNote, loadImageBlocks } from "../../images";
 import { createPathMasker, workdirRoots } from "../../mask";
 import { createRunMcpServer } from "../../run-tools";
 import { abortedFinal, type RunSink } from "../../sink";
@@ -18,10 +18,13 @@ import { hideAddresses } from "../codex/errors";
 import { createOpenCodeApprovals } from "./approvals";
 import { lockdownConfig, writeConfig } from "./config";
 import { lockdownEnv, openCodeEnv, shellEnv } from "./env";
+import { LOGIN_REQUIRED, openCodeFailure, OpenCodeRunError } from "./errors";
+import { modelValue, readModels } from "./models";
 import { AGENT, deniedActions, DODOK_SERVER, openCodeMode, openCodeRules } from "./permissions";
 import { at, verifyServer } from "./self-check";
 import { OpenCodeApiError, type OpenCodeServer, openOpenCodeServer } from "./server";
-import { OPENCODE_TESTED_VERSIONS } from "./version";
+import { createOpenCodeMapper } from "./stream-map";
+import { OPENCODE_TESTED_VERSIONS, untested } from "./version";
 
 const LABEL = RUNNER_PROGRAM_NAME.opencode;
 const record = (v: unknown): Record<string, unknown> =>
@@ -40,6 +43,8 @@ export type OpenCodeRunContext = {
   sdk: Pick<SdkPort, "createMcpServer">;
   mcp: DodokMcpHttp;
   harness?: OpenCodeHarness;
+  /** 서버가 서브에이전트의 소속을 안다 */
+  subagents: boolean;
   sink: RunSink;
   signal: AbortSignal;
   log?: (line: string) => void;
@@ -52,32 +57,24 @@ class Refused extends Error {
   }
 }
 
-/** `공급자/모델` — 모델 이름에도 `/` 가 있다 */
-export function modelRef(model: string, effort?: string | null): Record<string, string> | undefined {
-  const cut = model.indexOf("/");
-  if (cut <= 0 || cut === model.length - 1) return undefined;
-  return {
-    providerID: model.slice(0, cut),
-    id: model.slice(cut + 1),
-    ...(effort == null ? {} : { variant: effort }),
-  };
-}
+/** 매 실행에 붙는 글 — 백그라운드 셸이 끝나면 알려 준다는 OpenCode 의 말이 여기서는 맞지 않는다 */
+const SHELL_NOTE =
+  "Background and persistent shell commands are stopped when you finish your reply. Wait for any result you need before replying.";
 
 export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promise<void> {
   const { start } = spec;
   const { deliver } = start;
   const { sink, signal } = ctx;
-  const refuse = (kind: RunnerFailure) =>
-    sink.error("INTERNAL", runnerFailureText(kind, "opencode", ctx.version));
-  if (!OPENCODE_TESTED_VERSIONS.includes(ctx.version)) return refuse("untestedVersion");
+  if (!OPENCODE_TESTED_VERSIONS.includes(ctx.version)) {
+    sink.error("INTERNAL", runnerFailureText("untestedVersion", "opencode", untested(ctx.version)));
+    return;
+  }
   const denied = deniedActions(spec.disallowedTools);
   if ("unknown" in denied) {
     ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL}에 적용할 수 없는 금지 도구: ${denied.unknown}`);
     sink.error("VALIDATION", runnerFailureText("tool", "opencode"));
     return;
   }
-  const model = spec.model === null ? null : modelRef(spec.model, spec.effort);
-  if (model === undefined) return refuse("model");
 
   const mode = openCodeMode(spec.permissionMode);
   const allowOutside = spec.allowOutsideWorkdir === true;
@@ -91,6 +88,12 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
   let endpoint: Awaited<ReturnType<DodokMcpHttp["open"]>> | undefined;
   let sessionId: string | undefined;
   let running = false;
+  let mapper: ReturnType<typeof createOpenCodeMapper> | undefined;
+  const refusals = new Map<string, string>();
+  const measured = () => {
+    const usage = mapper?.usage();
+    return usage === undefined ? {} : { usage };
+  };
   const interrupt = async () => {
     // 멈추지 않고 끄면 「끊긴 세션」 으로 남는다
     if (server && sessionId !== undefined && running)
@@ -126,17 +129,28 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
     }
     signal.throwIfAborted();
 
+    // 로그인한 공급자가 없거나 없는 모델이면 요청을 내보내지 않는다
+    const known = await readModels(api, workdir);
+    if (known.models.length === 0) {
+      sink.error("PROVIDER_AUTH", LOGIN_REQUIRED);
+      return;
+    }
+    const chosen = spec.model === null ? known.basic : known.models.find((m) => modelValue(m) === spec.model);
+    if (!chosen) throw new Refused("model");
+    const model = { ...chosen.ref, ...(spec.effort == null ? {} : { variant: spec.effort }) };
+    signal.throwIfAborted();
+
     const resumed = await resume(api, start.providerSessionId, workdir);
     if (resumed !== undefined) {
       sessionId = resumed;
-      if (model !== null) await api.request("POST", `/api/session/${sessionId}/model`, { model });
+      await api.request("POST", `/api/session/${sessionId}/model`, { model });
     } else {
       const made = record(
         record(
           await api.request("POST", "/api/session", {
             agent: AGENT,
             location: { directory: workdir },
-            ...(model === null ? {} : { model }),
+            model,
           }),
         ).data,
       );
@@ -150,8 +164,9 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
     // 서버의 환경에는 비밀번호와 설정의 자리가 있다
     await api.request("PUT", `${session}/environment`, { variables: shellEnv(ctx.baseEnv) });
     await api.request("PUT", `/api/experimental/session/${sessionId}/instructions/entries/dodok`, {
-      value: start.channelRulesAppend,
+      value: `${start.channelRulesAppend}\n\n${SHELL_NOTE}`,
     });
+    const images = await loadImageBlocks(deliver, sink.http, signal);
 
     const root = sessionId;
     let foreign!: () => void;
@@ -172,27 +187,43 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
         await api.request("POST", `/api/session/${session}/permission/${request}/reply`, reply);
       },
       onForeignAnswer: () => foreign(),
-      onRefused: (_, reason) =>
-        ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`),
+      onRefused: (callId, reason) => {
+        refusals.set(callId, reason);
+        ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`);
+      },
     });
-    let answer: string[] = [];
-    let settle!: (event: { type: string; data: Record<string, unknown> }) => void;
-    const settled = new Promise<{ type: string; data: Record<string, unknown> }>((r) => (settle = r));
+    mapper = createOpenCodeMapper({
+      runId: deliver.runId,
+      root,
+      mask: sink.mask,
+      contextWindow: chosen.contextWindow,
+      refusalOf: (callId) => refusals.get(callId),
+      subagents: ctx.subagents,
+      emit: (event) => {
+        if (!signal.aborted) sink.event(event);
+      },
+    });
+    const { onEvent, settled } = mapper;
     api.onEvent((event) => {
+      // 활동의 줄이 먼저 있어야 승인 카드가 그 줄에 붙는다
+      onEvent(event);
       approvals.onEvent(event);
-      if (event.data.sessionID !== root) return;
-      if (event.type === "session.step.started") answer = [];
-      else if (event.type === "session.text.ended" && typeof event.data.text === "string")
-        answer.push(event.data.text);
-      else if (/^session\.execution\.(succeeded|failed|interrupted)$/.test(event.type)) {
-        running = false;
-        settle(event);
-      }
     });
     signal.throwIfAborted();
     running = true;
     await api.request("POST", `${session}/prompt`, {
-      text: `${start.turnFacts}\n\n${renderRunnerPrompt(deliver, { continuing: resumed !== undefined })}`,
+      text: [
+        `${start.turnFacts}\n\n${renderRunnerPrompt(deliver, { continuing: resumed !== undefined })}`,
+        ...(images.failed > 0 ? [imageFailureNote(images.failed)] : []),
+      ].join("\n\n"),
+      ...(images.blocks.length === 0
+        ? {}
+        : {
+            files: images.blocks.map(({ source }, i) => ({
+              uri: `data:${source.media_type};base64,${source.data}`,
+              name: `image-${i + 1}.${source.media_type.slice(6)}`,
+            })),
+          }),
     });
     const aborted = new Promise<"aborted">((resolve) => {
       const stop = () => resolve("aborted");
@@ -208,17 +239,17 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
     if (result === "foreign") throw new Refused("answered");
     signal.throwIfAborted();
     if (result === "ended" || result === "aborted") throw new Refused("exited");
-    if (result.type !== "session.execution.succeeded") {
-      const { message } = record(result.data.error);
-      throw new Error(typeof message === "string" ? message : "알 수 없는 오류");
-    }
+    running = false;
+    if (result.error !== undefined) throw new OpenCodeRunError(result.error);
     sink.final({
-      text: answer.join("\n\n"),
+      text: mapper.answer(),
       stopReason: "end_turn",
       costKind: "subscription_estimate",
+      ...measured(),
     });
   } catch (error) {
-    if (signal.aborted) sink.final(abortedFinal("subscription_estimate", signal.reason));
+    if (signal.aborted)
+      sink.final({ ...abortedFinal("subscription_estimate", signal.reason), ...measured() });
     else if (error instanceof Refused) sink.error("INTERNAL", error.message);
     else {
       const raw = error instanceof Error ? error.message : String(error);
@@ -227,9 +258,11 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
           .replaceAll(ctx.baseEnv.HOME || homedir(), "~")
           .slice(0, 1000),
       );
-      sink.error("INTERNAL", runnerFailureDetail("opencode", hideAddresses(raw, workdir)));
+      const { code, message } = openCodeFailure(error, (t) => hideAddresses(t, workdir));
+      sink.error(code, message);
     }
   } finally {
+    mapper?.close();
     await interrupt();
     await server?.close();
     await endpoint?.close();

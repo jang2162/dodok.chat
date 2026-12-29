@@ -8,8 +8,11 @@ const TEXT = {
   leak: (p: string) => `${p}의 샌드박스가 막아야 할 것을 막지 못해 실행하지 않았습니다`,
   untested: (p: string, version: string) =>
     `${p} ${version}은(는) 저장된 허용 규칙을 막는지 확인하지 않은 버전이라 실행하지 않았습니다. 이 컴퓨터의 Codex 폴더(.codex/rules)에서 허용 규칙을 지우거나, 러너 설정의 programs.codex.configDir로 전용 로그인을 쓰세요`,
-  untestedVersion: (p: string, version: string) =>
-    `${p} ${version}은(는) 저장소의 코드가 저절로 실행되지 않는지 확인하지 않은 버전이라 실행하지 않았습니다. 러너를 업데이트하거나, 확인한 ${p} 버전을 설치하세요`,
+  /** version 은 지금 버전과 쓸 수 있는 버전들을 빈칸으로 이은 것 */
+  untestedVersion: (p: string, version: string) => {
+    const [now, ...usable] = version.split(" ");
+    return `${p} ${now}은(는) 저장소의 코드가 저절로 실행되지 않는지 확인하지 않은 버전이라 실행하지 않았습니다. 쓸 수 있는 버전은 ${usable.join(", ")}입니다. 러너를 업데이트하거나, 러너 머신에서 \`opencode upgrade ${usable.at(-1)}\`을 실행하세요`;
+  },
   answered: (p: string) => `러너가 아닌 다른 곳에서 ${p}의 승인 요청에 답해 실행을 중지했습니다`,
   updated: (p: string) => `실행을 준비하는 동안 ${p}가 업데이트되어 실행하지 않았습니다. 다시 실행하세요`,
   rulesSaved: (p: string) =>
@@ -45,7 +48,13 @@ const VERSION = /\b\d+\.\d+\.\d+\b/;
  */
 export function readRunnerFailure(message: string, program: RunnerProgram): string | undefined {
   const version = VERSION.exec(message)?.[0] ?? "";
-  if ((Object.keys(TEXT) as RunnerFailure[]).some((k) => runnerFailureText(k, program, version) === message))
+  // 쓸 수 있는 버전의 목록은 러너가 안다 — 글에서 되읽는다
+  const all = [...new Set(message.match(new RegExp(VERSION, "g")) ?? [])].join(" ");
+  if (
+    (Object.keys(TEXT) as RunnerFailure[]).some((k) =>
+      [version, all].some((v) => runnerFailureText(k, program, v) === message),
+    )
+  )
     return message;
   const head = detailHead(program);
   if (!message.startsWith(head)) return undefined;

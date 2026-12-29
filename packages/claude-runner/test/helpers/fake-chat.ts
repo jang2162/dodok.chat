@@ -3,7 +3,8 @@ import type { AddressInfo } from "node:net";
 
 /** 모델이 할 일 하나. `sub` 는 서브에이전트의 차례 */
 export type ChatStep = { sub?: boolean } & (
-  | { text: string }
+  | { text: string; reasoning?: string }
+  | { status: number }
   | { tool: string; args: Record<string, unknown>; id?: string }
   | { hang: true }
 );
@@ -37,6 +38,10 @@ export async function startFakeChat() {
       ? { text: "제목" }
       : (steps.find((s) => !s.used && s.sub === (sub || undefined)) ?? { text: "끝" });
     step.used = true;
+    if ("status" in step)
+      return void res
+        .writeHead(step.status, { "content-type": "application/json" })
+        .end(JSON.stringify({ error: { message: `거절 http://127.0.0.1:${port}/v1`, type: "x" } }));
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (delta: object, finish: string | null = null) =>
       res.write(
@@ -44,6 +49,7 @@ export async function startFakeChat() {
       );
     if ("hang" in step) return void send({ role: "assistant", content: "…" });
     if ("text" in step) {
+      if (step.reasoning) send({ role: "assistant", reasoning_content: step.reasoning });
       send({ role: "assistant", content: step.text });
       send({}, "stop");
     } else {
@@ -100,7 +106,15 @@ export async function startFakeChat() {
           package: "@opencode/ai/providers/openai-compatible",
           settings: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: "x" },
           // GPT 이름이면 OpenCode 가 `write` 와 `edit` 대신 `patch` 를 준다
-          models: { m1: { name: "M1", ...model }, "gpt-5.5": { name: "GPT", ...model } },
+          models: {
+            m1: { name: "M1", ...model },
+            "gpt-5.5": {
+              name: "GPT",
+              ...model,
+              variants: [{ id: "low" }, { id: "high" }, { id: "persistent" }],
+            },
+            eye: { name: "Eye", ...model, capabilities: { ...model.capabilities, input: ["text", "image"] } },
+          },
         },
       },
     },

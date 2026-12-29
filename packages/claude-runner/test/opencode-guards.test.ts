@@ -2,7 +2,7 @@ import { RunnerPermissionMode } from "@dodok/shared";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DodokMcpHttp } from "../src/dodok-mcp-http";
 import { createOpenCodeDriver } from "../src/drivers/opencode";
 import {
@@ -20,7 +20,9 @@ import {
   openCodeRules,
   type Rule,
 } from "../src/drivers/opencode/permissions";
-import { modelRef } from "../src/drivers/opencode/run";
+import { readModels, toModelEntries } from "../src/drivers/opencode/models";
+import type { OpenCodeEvent } from "../src/drivers/opencode/server";
+import { createOpenCodeMapper, patchCalls } from "../src/drivers/opencode/stream-map";
 import { OPENCODE_TESTED_VERSIONS, parseOpenCodeVersion } from "../src/drivers/opencode/version";
 import { createPathMasker, workdirRoots } from "../src/mask";
 import type { ApprovalOutcome, RunSink } from "../src/sink";
@@ -261,6 +263,175 @@ describe("승인 판정", () => {
   });
 });
 
+describe("모델 목록", () => {
+  const model = (id: string, more: object = {}) => ({
+    id,
+    providerID: "b",
+    name: id.toUpperCase(),
+    type: "chat",
+    enabled: true,
+    status: "active",
+    capabilities: { tools: true },
+    variants: [],
+    limit: { context: 1000 },
+    ...more,
+  });
+  const server = (models: object[], basic?: object) => ({
+    request: async (_: string, path: string) => {
+      if (path.startsWith("/api/model/default")) return { data: basic ?? null };
+      if (path.startsWith("/api/provider")) return { data: [{ id: "a", name: "가나" }] };
+      return { data: models };
+    },
+  });
+
+  it("쓸 수 있는 것만, 「기본」 의 공급자를 앞에. 강도가 아닌 이름은 뺀다", async () => {
+    const basic = model("m2", {
+      providerID: "a",
+      variants: [{ id: "low" }, { id: "persistent" }, { id: "max" }],
+    });
+    const found = await readModels(
+      server(
+        [
+          model("m1"),
+          basic,
+          model("off", { enabled: false }),
+          model("old", { status: "deprecated" }),
+          model("paint", { type: "image" }),
+          model("mute", { capabilities: { tools: false } }),
+          { id: 3 },
+        ],
+        basic,
+      ),
+      work,
+      0,
+    );
+    expect(toModelEntries(found)).toEqual([
+      { value: "default", displayName: "Default", efforts: ["low", "max"], resolvedLabel: "M2" },
+      { value: "a/m2", displayName: "M2", group: "가나", efforts: ["low", "max"] },
+      { value: "b/m1", displayName: "M1", group: "b", efforts: [] },
+    ]);
+  });
+
+  it("없으면 빈 목록이고, 많으면 상한에서 자른다", async () => {
+    expect(toModelEntries(await readModels(server([]), work, 0))).toEqual([]);
+    const many = Array.from({ length: 400 }, (_, i) => model(`m${i}`));
+    expect(toModelEntries(await readModels(server(many), work, 0))).toHaveLength(256);
+  });
+});
+
+describe("이벤트 옮기기", () => {
+  const mapper = () => {
+    const events: { type: string }[] = [];
+    const m = createOpenCodeMapper({
+      runId: "0192f000-0000-7000-8000-00000000a001",
+      root: "R",
+      mask: createPathMasker(workdirRoots(work)),
+      refusalOf: () => undefined,
+      subagents: true,
+      emit: (e) => void events.push(e),
+    });
+    let done: { error?: unknown } | undefined;
+    void m.settled.then((r) => (done = r));
+    const on = (type: string, sessionID: string, data: object = {}) =>
+      m.onEvent({ type: `session.${type}`, data: { sessionID, ...data } } as OpenCodeEvent);
+    const isDone = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return done;
+    };
+    return { m, on, events, isDone };
+  };
+  const spawn = (on: ReturnType<typeof mapper>["on"], child: string) => {
+    on("tool.input.started", "R", { id: `c-${child}`, name: "subagent" });
+    on("tool.called", "R", { id: `c-${child}`, input: { description: child } });
+    on("tool.progress", "R", { id: `c-${child}`, metadata: { sessionID: child } });
+    on("execution.started", child);
+  };
+
+  it("맡긴 일이 하나라도 남으면 끝이 아니고, 받을 글이 남아도 끝이 아니다", async () => {
+    const { on, isDone } = mapper();
+    on("execution.started", "R");
+    spawn(on, "A");
+    spawn(on, "B");
+    on("execution.succeeded", "R");
+    expect(await isDone()).toBeUndefined();
+    on("execution.succeeded", "A");
+    on("inbox.enqueued", "R", { inboxID: "1" });
+    on("execution.started", "R");
+    on("inbox.delivered", "R", { inboxID: "1" });
+    on("execution.succeeded", "R");
+    expect(await isDone()).toBeUndefined();
+    on("execution.failed", "B", { error: { type: "x", message: "y" } });
+    on("inbox.enqueued", "R", { inboxID: "2" });
+    expect(await isDone()).toBeUndefined();
+    on("execution.started", "R");
+    on("inbox.delivered", "R", { inboxID: "2" });
+    on("execution.succeeded", "R");
+    expect(await isDone()).toEqual({});
+  });
+
+  it("맡긴 쪽이 깨어나지 않으면 조금 기다렸다가 끝낸다. 실패는 기다리지 않는다", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { on, isDone } = mapper();
+      on("execution.started", "R");
+      spawn(on, "A");
+      on("execution.succeeded", "R");
+      on("execution.succeeded", "A");
+      expect(await isDone()).toBeUndefined();
+      vi.advanceTimersByTime(2_000);
+      expect(await isDone()).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+    const failed = mapper();
+    failed.on("execution.started", "R");
+    spawn(failed.on, "A");
+    failed.on("execution.failed", "R", { error: { type: "provider.auth" } });
+    expect(await failed.isDone()).toEqual({ error: { type: "provider.auth" } });
+    failed.m.close();
+    expect(failed.events.at(-1)).toMatchObject({ type: "SUBAGENT_ERROR", code: "stopped" });
+  });
+
+  it("마지막 단계의 글이 답이고, 캐시까지 더해 센다", () => {
+    const { m, on } = mapper();
+    const say = (text: string) => on("text.ended", "R", { assistantMessageID: text, ordinal: 0, text });
+    on("step.started", "R");
+    say("보는 중");
+    on("step.ended", "R", { tokens: { input: 1, output: 2, reasoning: 3, cache: { read: 10, write: 100 } } });
+    on("step.started", "R");
+    say("답 하나");
+    say("답 둘");
+    expect(m.answer()).toBe("답 하나\n\n답 둘");
+    expect(m.usage()).toEqual({ inputTokens: 111, outputTokens: 5 });
+  });
+
+  it("patch 의 글을 파일마다 — 옮기기, 지우기, 읽지 못하는 글", () => {
+    const patch = [
+      "*** Begin Patch",
+      "*** Update File: a",
+      "*** Move to: b",
+      "@@",
+      "-x",
+      "+y",
+      "*** Delete File: c",
+      "*** Add File: d",
+      "+1",
+      "+2",
+      "*** End Patch",
+    ].join("\n");
+    expect(patchCalls("p", patch)).toEqual([
+      {
+        id: "p",
+        name: "MultiEdit",
+        args: { file_path: "a", moved_to: "b", edits: [{ old_string: "x", new_string: "y" }] },
+      },
+      { id: "p:1", name: "Delete", args: { file_path: "c" } },
+      { id: "p:2", name: "Write", args: { file_path: "d", content: "1\n2" } },
+    ]);
+    expect(patchCalls("p", "?")).toEqual([{ id: "p", name: "patch", args: { patchText: "?" } }]);
+  });
+});
+
 describe("환경과 버전", () => {
   it("허용 목록만 넘기고, 우리 서버로 가는 요청은 프록시를 지나지 않는다", () => {
     const from = {
@@ -288,15 +459,13 @@ describe("환경과 버전", () => {
     expect(lockdownEnv("/f").OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
   });
 
-  it("버전과 모델 이름", () => {
+  it("버전", () => {
     expect(["2.7.0\n", "v2.7.0", "opencode 2.7.0"].map(parseOpenCodeVersion)).toEqual(Array(3).fill("2.7.0"));
     expect(["2.8.0-beta.1", "", "x 2.7.0"].map(parseOpenCodeVersion)).toEqual([
       undefined,
       undefined,
       undefined,
     ]);
-    expect(modelRef("a/b/c", "high")).toEqual({ providerID: "a", id: "b/c", variant: "high" });
-    expect(["x", "/x", "x/"].map((m) => modelRef(m))).toEqual([undefined, undefined, undefined]);
   });
 
   it("재지 않은 버전은 띄우지도 않는다. 켜 둔 사이 바뀌어도 거절하고 까닭을 말한다", async () => {
@@ -324,6 +493,9 @@ describe("환경과 버전", () => {
       issue: "unusable",
       version: "2.99.0",
     });
+    const { reason } = await driver.detect(ceiling);
+    for (const part of ["2.99.0", OPENCODE_TESTED_VERSIONS.join(", "), "opencode upgrade 2.7.0"])
+      expect(reason).toContain(part);
     version = "2.0.0";
     expect(await driver.detect(ceiling)).toMatchObject({ available: false, issue: "outdated" });
     expect(spawned).toBe(0);

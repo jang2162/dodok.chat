@@ -10,6 +10,12 @@ export const OPENCODE_MIN_VERSION = "2.5.1";
  */
 export const OPENCODE_TESTED_VERSIONS: readonly string[] = ["2.5.1", "2.6.7", "2.7.0"];
 
+/** 채널의 카드에 싣는 값(shared runner/failures.ts untestedVersion) */
+export const untested = (now: string): string => [now, ...OPENCODE_TESTED_VERSIONS].join(" ");
+export const usableVersions = (): string => OPENCODE_TESTED_VERSIONS.join(", ");
+/** 쓸 수 있는 버전으로 맞추는 명령. `upgrade` 는 설치한 방법을 스스로 찾는다 */
+export const installCommand = (): string => `opencode upgrade ${OPENCODE_TESTED_VERSIONS.at(-1)}`;
+
 /** 시험판(`2.8.0-beta.1`)은 재지 않은 것이라 읽지 못한 것으로 본다 */
 export const parseOpenCodeVersion = (output: string): string | undefined =>
   /^\s*(?:opencode\s+)?v?(\d+\.\d+\.\d+)\s*$/m.exec(output)?.[1];

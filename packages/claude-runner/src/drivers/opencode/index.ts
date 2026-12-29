@@ -1,4 +1,4 @@
-import { compareVersions, RUNNER_PROGRAM_NAME, runnerFailureText } from "@dodok/shared";
+import { compareVersions, helloModels, RUNNER_PROGRAM_NAME, runnerFailureText } from "@dodok/shared";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,19 +9,30 @@ import { findOnPath, type IsExecutable, isExecutableFile, type ReadVersion } fro
 import type { SdkPort } from "../claude/sdk";
 import { lockdownConfig, writeConfig } from "./config";
 import { lockdownEnv, openCodeEnv } from "./env";
+import { LOGIN_REQUIRED } from "./errors";
+import { readModels, toModelEntries } from "./models";
 import { openCodeMode, openCodeRules } from "./permissions";
 import { type OpenCodeHarness, runOpenCode } from "./run";
 import { plantCanary, verifyServer } from "./self-check";
 import { openOpenCodeServer } from "./server";
-import { OPENCODE_MIN_VERSION, OPENCODE_TESTED_VERSIONS, readOpenCodeVersion } from "./version";
+import {
+  installCommand,
+  OPENCODE_MIN_VERSION,
+  OPENCODE_TESTED_VERSIONS,
+  readOpenCodeVersion,
+  untested,
+  usableVersions,
+} from "./version";
 
-// OpenCode 드라이버(실행 프로그램 스펙 15장) — 실행마다 `opencode serve` 를 하나 띄우고 끝나면 끈다. 아직 main.ts 에 잇지 않았다
+// OpenCode 드라이버(실행 프로그램 스펙 15장) — 실행마다 `opencode serve` 를 하나 띄우고 끝나면 끈다
 
 export type OpenCodeDriverOptions = {
   sdk: Pick<SdkPort, "createMcpServer">;
   spawnCli: CliSpawner;
   mcp: DodokMcpHttp;
   harness?: OpenCodeHarness;
+  /** 서버가 서브에이전트의 소속을 안다 — 연결할 때마다 달라질 수 있다 */
+  subagents?: () => boolean;
   baseEnv?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   isExecutable?: IsExecutable;
@@ -58,19 +69,23 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
       return no(`${LABEL}가 설치되어 있지 않습니다. 러너 머신에 설치하세요`, { issue: "missing" });
     const version = await readVersion(path, openCodeEnv(env, ceiling.configDir));
     if (version === undefined || compareVersions(version, OPENCODE_MIN_VERSION) < 0)
-      return no(`${LABEL} ${OPENCODE_MIN_VERSION} 이상이 필요합니다. 러너 머신에서 업데이트하세요`, {
-        issue: "outdated",
-        ...(version === undefined ? {} : { version }),
-      });
+      return no(
+        `${LABEL} ${OPENCODE_MIN_VERSION} 이상이 필요합니다. 러너 머신에서 ${installCommand()}을(를) 실행하세요`,
+        {
+          issue: "outdated",
+          ...(version === undefined ? {} : { version }),
+        },
+      );
     if (!OPENCODE_TESTED_VERSIONS.includes(version))
       return no(
-        `${LABEL} ${version}은(는) 확인하지 않은 버전이라 실행할 수 없습니다. 러너를 업데이트하거나 ${LABEL} ${OPENCODE_TESTED_VERSIONS.at(-1)}을(를) 설치하세요`,
+        `${LABEL} ${version}은(는) 확인하지 않은 버전이라 실행할 수 없습니다. 쓸 수 있는 버전: ${usableVersions()}. 러너를 업데이트하거나, 러너 머신에서 ${installCommand()}을(를) 실행하세요`,
         { version },
       );
 
     const place = realpathSync.native(mkdtempSync(join(env.TMPDIR || tmpdir(), "dodok-opencode-check-")));
     const config = lockdownConfig(
       openCodeRules({ mode: openCodeMode("plan"), denied: [], allowOutside: false }),
+      opts.harness?.config,
     );
     const files = writeConfig(config, env);
     let server: Awaited<ReturnType<typeof openOpenCodeServer>> | undefined;
@@ -89,8 +104,17 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
         return no(`${LABEL}가 저장소의 설정이나 코드를 막지 못해 쓸 수 없습니다`, { version });
       }
       chosen = { executable: path, version };
-      // 로그인과 모델 목록은 3-5 에서 채운다
-      return { available: true, version, login, cli: "installed", auth: "unknown" };
+      const found = await readModels(server, place);
+      const models = toModelEntries(found);
+      return {
+        available: true,
+        version,
+        login,
+        cli: "installed",
+        ...(models.length > 0
+          ? { auth: "ok", ...helloModels(models) }
+          : { auth: "missing", reason: LOGIN_REQUIRED }),
+      };
     } catch (error) {
       const why = `${error instanceof Error ? error.message : String(error)} ${server?.stderrTail() ?? ""}`;
       opts.logger?.info(`dodok-runner: ${LABEL} 확인 실패: ${why.trim().slice(0, 500)}`);
@@ -108,7 +132,7 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
     capabilities: {
       serverSessionIds: false,
       approvals: true,
-      images: false,
+      images: true,
       interrupt: true,
       mcpTools: true,
       costs: false,
@@ -127,7 +151,10 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
         if (!again.available || !chosen) {
           opts.logger?.info(`dodok-runner: ${LABEL}를 쓸 수 없습니다: ${again.reason ?? "까닭 모름"}`);
           if (again.version !== undefined && !OPENCODE_TESTED_VERSIONS.includes(again.version))
-            return sink.error("INTERNAL", runnerFailureText("untestedVersion", "opencode", again.version));
+            return sink.error(
+              "INTERNAL",
+              runnerFailureText("untestedVersion", "opencode", untested(again.version)),
+            );
           return unavailable();
         }
       }
@@ -138,6 +165,7 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
         sdk: opts.sdk,
         mcp: opts.mcp,
         ...(opts.harness ? { harness: opts.harness } : {}),
+        subagents: opts.subagents?.() ?? false,
         sink,
         signal,
         ...(opts.logger ? { log: (line: string) => opts.logger?.info(line) } : {}),

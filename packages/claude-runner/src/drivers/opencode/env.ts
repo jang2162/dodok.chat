@@ -32,4 +32,6 @@ export const lockdownEnv = (configFolder: string): Record<string, string> => ({
   OPENCODE_DISABLE_PROJECT_CONFIG: "1",
   OPENCODE_DISABLE_CLAUDE_CODE: "1",
   OPENCODE_DISABLE_AUTOUPDATE: "1",
+  // 로그인하지 않아도 opencode.ai 의 무료 모델이 목록에 들어온다. 사람이 고르지 않은 곳으로 대화를 보내지 않는다
+  OPENCODE_DISABLE_FREE_MODELS: "1",
 });
