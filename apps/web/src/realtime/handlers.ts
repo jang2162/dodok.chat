@@ -54,6 +54,7 @@ import { usePresenceStore } from "@/features/presence/store";
 import { receiveSidebar, sidebarKey } from "@/features/sidebar/queries";
 import { isViewingAtEnd, needsResync, useUnread } from "@/features/reads/useUnread";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
+import { useWorkStore } from "@/features/work/store";
 import type { Subscriptions } from "./subscriptions";
 import {
   getChannelSeq,
@@ -446,6 +447,9 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     // 접속 점(프로필 스펙 3.3) — 스냅숏은 연결마다(재접속 포함) 통째로, 변화는 바뀐 줄만
     "presence.snapshot": ({ entries }) => usePresenceStore.getState().applySnapshot(entries),
     "presence.changed": ({ entries }) => usePresenceStore.getState().applyChanged(entries),
+    // 채널마다 도는 일 — 스냅숏은 연결마다 통째로, 변화는 그 채널의 지금 값
+    "channel.work.snapshot": ({ channels }) => useWorkStore.getState().applySnapshot(channels),
+    "channel.work": (work) => useWorkStore.getState().apply(work),
     // 본인 상태 — 다른 탭·기기에서 바꾼 것을 「내 계정」·내 패널이 맞춘다
     "me.status": ({ status }) => {
       qc.setQueryData<MeResponse>(qk.me, (prev) => prev && { ...prev, status });
@@ -627,6 +631,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     // 끊긴 동안 오는 activity 가 없다 — 낡아 갈 숫자를 그리지 않는다. 나가 있던 현황 요청의 응답도 버린다
     unreadRequest += 1;
     useUnread.getState().failSnapshot();
+    useWorkStore.getState().reset();
     subscriptions.runReplay.disconnected();
     if (STOPPED.has(useWireStatus.getState().status)) return;
     setStatus(reason === "io client disconnect" ? "offline" : "reconnecting");
