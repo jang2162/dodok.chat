@@ -9,7 +9,7 @@ import { useConversationView } from "./queries";
 /**
  * 바로 닫기와 다시 열기. 멈출 일이 없으면 묻지 않고 닫고 「되돌리기」를 보인다. 도는 일이나 열린 서브세션이 있으면 닫지 않고 `ask` 를
  * 부른다 — 되돌려도 멈춘 실행과 함께 닫힌 서브세션은 돌아오지 않는다. 가르는 것은 서버다(`ifIdle`): 화면이 아는 것은 낡았을 수 있다.
- * 서브세션은 결과를 적고 닫으므로 늘 `ask`.
+ * 서브세션은 결과를 적고 닫으므로 늘 `ask`. 닫지 못했으면 `onFailed` 에 까닭을 준다 — 없으면 알림으로 보인다.
  * 「다시 열기」의 권한은 닫기와 같다(서버 authorizeConversationManage) — 닫은 사람은 되돌릴 수 있다
  */
 export function useCloseNow() {
@@ -29,10 +29,15 @@ export function useCloseNow() {
     [mutateAsync],
   );
   const closeNow = useCallback(
-    (conversation: Conversation, ask: (blocked: CloseBlocked) => void, onClosed?: () => void) => {
+    (
+      conversation: Conversation,
+      ask: (blocked: CloseBlocked) => void,
+      onClosed?: () => void,
+      onFailed?: (e: unknown) => void,
+    ) => {
       const { id, title } = conversation;
       if (conversation.subsession) return ask({});
-      if (sending.current.has(id)) return;
+      if (sending.current.has(id)) return onFailed?.(undefined);
       sending.current.add(id);
       mutateAsync({ id, closed: true, ifIdle: true })
         .then(
@@ -44,6 +49,7 @@ export function useCloseNow() {
             const blocked = closeBlockedOf(err);
             const text = formError(err);
             if (blocked) ask(blocked);
+            else if (onFailed) onFailed(err);
             else if (text !== undefined) toast.error(text);
           },
         )

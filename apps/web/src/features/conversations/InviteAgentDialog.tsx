@@ -1,5 +1,11 @@
 import { Alert, IconButton } from "@develma/ui";
-import { type Agent, MAX_INVITED_AGENTS } from "@dodok/shared";
+import {
+  type Agent,
+  type ChannelMember,
+  MAX_INVITED_AGENTS,
+  type Person,
+  type TeamRole,
+} from "@dodok/shared";
 import { UserPlusIcon } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { ApiRequestError } from "@/api/http";
@@ -21,6 +27,40 @@ function connectionName(agent: Agent): string | undefined {
  */
 export function useInviteFull(channelId: string, conversationId: string): boolean {
   return useSessionInvites(channelId, conversationId).invitedIds.length >= MAX_INVITED_AGENTS;
+}
+
+/**
+ * 이 세션에 초대할 수 있는 에이전트(이름순) — 그 채널에도 이 세션에도 없고 보관하지 않은 것. `people` 을 주면 DM·그룹 DM 이다: 사람 참여자
+ * 모두(나 포함)가 DM 을 열 수 있는 에이전트만(I15, 서버 everyoneMayDm)
+ */
+export function sessionInviteCandidates({
+  agents,
+  members,
+  people,
+  myRole,
+  invitedIds,
+}: {
+  agents: readonly Agent[];
+  members: readonly ChannelMember[];
+  people?: readonly Person[];
+  myRole: TeamRole | undefined;
+  invitedIds: readonly string[];
+}): Agent[] {
+  const taken = new Set([
+    ...members.filter((m) => m.memberType === "agent").map((m) => m.memberId),
+    ...invitedIds,
+  ]);
+  const roleById = new Map(people?.map((p) => [p.id, p.role]));
+  const roles = [
+    myRole,
+    ...members.filter((m) => m.memberType === "user").map((m) => roleById.get(m.memberId)),
+  ];
+  return agents
+    .filter(
+      (a) =>
+        !isArchived(a) && !taken.has(a.id) && (people === undefined || roles.every((r) => canOpenDm(a, r))),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 }
 
 /**
@@ -63,27 +103,15 @@ export function InviteAgentDialog({
   const session = useSessionInvites(channelId, conversationId);
   const invite = useInviteAgent(conversationId);
   const addPending = useNewSessionInvites((st) => st.add);
-  const inChannel = new Set(
-    (members.data ?? []).filter((m) => m.memberType === "agent").map((m) => m.memberId),
-  );
-  const invitedIds = new Set(session.invitedIds);
-  // DM·그룹 DM 은 사람 참여자 모두(나 포함)가 DM 을 열 수 있어야 한다 — 그룹 DM 을 열 때와 같은 기준(I15, 서버 everyoneMayDm)
   const people = usePeople();
-  const roleById = new Map((people.data ?? []).map((p) => [p.id, p.role]));
-  const humanRoles = [
-    role,
-    ...(members.data ?? []).filter((m) => m.memberType === "user").map((m) => roleById.get(m.memberId)),
-  ];
-  const candidates = (agents.data ?? [])
-    .filter(
-      (a) =>
-        !isArchived(a) &&
-        !inChannel.has(a.id) &&
-        !invitedIds.has(a.id) &&
-        (!dmOnly || humanRoles.every((r) => canOpenDm(a, r))),
-    )
-    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
-  const full = invitedIds.size >= MAX_INVITED_AGENTS;
+  const candidates = sessionInviteCandidates({
+    agents: agents.data ?? [],
+    members: members.data ?? [],
+    ...(dmOnly ? { people: people.data ?? [] } : {}),
+    myRole: role,
+    invitedIds: session.invitedIds,
+  });
+  const full = session.invitedIds.length >= MAX_INVITED_AGENTS;
 
   function pick(agent: Agent) {
     setError(undefined);

@@ -818,6 +818,11 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 - **2명 이상이면 알약에 노력치·권한이 보이지 않는다** — 알약은 모델과 컨텍스트만 싣고 노력치·권한은 패널을 열어야 보인다(T8 이 받아들인 대가). 기본값이 아닌 노력치·권한을 알약에 표시하는 보완은 쓰면서 필요하면 한다(T9, `apps/web/src/features/composer/AgentPills.tsx`).
 
+**dodok 명령(2026-12-29)** — 스펙 `docs/superpowers/specs/2026-12-29-app-commands-design.md`.
+
+- **실제 휴대폰에서 보지 않았다** — 화면 키보드가 올라온 채 목록을 고르기, 안드로이드 입력기의 빈칸으로 칩이 되는지(조합이 끝난 뒤의 변경에서 바뀐다)와 Backspace 로 풀기(`keydown` 이 오지 않는 자판에서는 칩이 통째로 지워진다).
+- **`/model` 은 지금의 설정 패널을 연다** — 프로그램과 모델을 고르는 창이 병합되면 `useRunAppCommand` 의 `model()` 을 그 창으로 바꾼다. Codex·OpenCode 의 명령을 넘기게 되면 `catalog.test.ts` 의 겹침 시험에 그 목록을 더한다.
+
 **에이전트 명령(2026-11-21)** — 스펙 `docs/superpowers/specs/2026-11-21-agent-commands-design.md`.
 
 - **PreToolUse 판정은 스펙 C15(조율자 판정 2026-11-21 로 고침)대로다** — 안전 도구 목록 밖만 default·acceptEdits 는 묻고 dontAsk 는 거절, plan 은 CLI 그대로. 그래서 default 모드에서 읽기 전용 Bash(`ls`·`git status`)도 승인 카드가 된다(fail-safe 의 대가).
