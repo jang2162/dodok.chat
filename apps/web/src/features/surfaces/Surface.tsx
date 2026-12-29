@@ -8,10 +8,15 @@ import { reasonHints } from "@/features/components/DisabledHint";
 import { itemState, reasonText } from "@/features/components/state";
 import { buttonLabel, summarizeAction } from "./interactions";
 import { type ButtonView, renderNode } from "./registry";
-import { buttonsIn, surfaceTree } from "./tree";
+import { buttonsIn, hasUnsupported, surfaceTree } from "./tree";
 import { useSurfaceAction } from "./useSurfaceAction";
 
 export const CONFLICT_TEXT = "내용이 바뀌었습니다. 다시 확인하세요";
+
+/**
+ * 못 그린 부품이 있으면 보내는 버튼을 잠근다 — 보이지 않는 조건이나 금액에 동의하게 된다. 캐시된 옛 웹이면 새로고침으로 풀린다
+ */
+export const UNSUPPORTED_LOCK_TEXT = "표시할 수 없는 항목이 있어 누를 수 없습니다. 새로고침하세요";
 
 /**
  * 메시지에 붙은 A2UI 카드 — 에이전트가 같은 자리에서 고친다(A2UI 스펙 5.5). 구조와 데이터는 shared 의 함수로 풀고, 잠금 규칙과 결과
@@ -24,6 +29,7 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
   const expired = useExpired(surface.expiresAt);
   const io = useSurfaceAction(message, surface);
   const root = useMemo(() => surfaceTree(surface), [surface]);
+  const partial = hasUnsupported(root);
 
   const rows = buttonsIn(root).map((node) => {
     const label = buttonLabel(node, dataModel);
@@ -49,7 +55,13 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
     });
     // 보내는 중은 버튼의 도는 표시로 충분하다
     const busy = state.reason === "busy";
-    return { id, label, busy, why: busy ? undefined : reasonText(state), press: () => io.press(id, action) };
+    return {
+      id,
+      label,
+      busy,
+      why: busy ? undefined : (reasonText(state) ?? (partial ? UNSUPPORTED_LOCK_TEXT : undefined)),
+      press: () => io.press(id, action),
+    };
   });
   const { hintId, hints } = reasonHints(hintBase, rows);
   const buttons = new Map<string, ButtonView>(

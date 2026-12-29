@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
-import { utf8Bytes } from "./apply";
 import { A2UI_VERSION, StoredSurfaceComponent, SURFACE_LIMITS } from "./catalog";
+import { fitsJson, utf8Bytes } from "./eval";
 
 export * from "./apply";
 export * from "./catalog";
@@ -50,6 +50,13 @@ export type OutboundSurface = z.infer<typeof OutboundSurface>;
 export const OutboundSurfaceResult = z.object({ surfaceId: SurfaceId, revision: z.int().min(1) });
 export type OutboundSurfaceResult = z.infer<typeof OutboundSurfaceResult>;
 
+const SentValues = z
+  .unknown()
+  .refine((v) => fitsJson(v, SURFACE_LIMITS.actionBytes), {
+    message: `값은 ${SURFACE_LIMITS.actionBytes / 1024}KB까지입니다`,
+  })
+  .pipe(z.record(z.string(), z.unknown()));
+
 /** 웹이 버튼을 눌렀다(`surface.action`). 동작의 이름과 값은 서버가 저장된 카드에서 계산한다(설계 A7) */
 export const SurfaceAction = z.object({
   messageId: Id,
@@ -58,9 +65,9 @@ export const SurfaceAction = z.object({
   /** 사용자가 본 화면 구조의 번호 */
   componentsRevision: z.int().min(1),
   /** 입력 부품 id 와 값 */
-  inputs: z.record(z.string(), z.unknown()),
+  inputs: SentValues,
   /** 웹이 계산한 동작 값 — 서버의 계산과 비교하는 데만 쓴다 */
-  seenContext: z.record(z.string(), z.unknown()),
+  seenContext: SentValues,
 });
 export type SurfaceAction = z.infer<typeof SurfaceAction>;
 

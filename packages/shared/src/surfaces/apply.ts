@@ -16,7 +16,10 @@ import {
   type DataModel,
   isReservedKey,
   isSafeUrl,
+  actionFits,
+  fitsJson,
   parsePointer,
+  resolveAction,
   resolveValue,
   sameJson,
 } from "./eval";
@@ -67,16 +70,6 @@ export const SurfaceUpdateMessage = z.union([
   z.strictObject({ version, deleteSurface: z.strictObject({ surfaceId: z.string() }) }),
 ]);
 export type SurfaceUpdateMessage = z.infer<typeof SurfaceUpdateMessage>;
-
-/** UTF-8 바이트 수 — shared 에는 Node 와 DOM 의 타입이 없다 */
-export function utf8Bytes(s: string): number {
-  let n = 0;
-  for (const ch of s) {
-    const c = ch.codePointAt(0) ?? 0;
-    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-  }
-  return n;
-}
 
 /** 부품이 가리키는 자식들. 못 읽는 부품은 자식이 없다 */
 export function childrenOf(c: StoredSurfaceComponent): readonly string[] {
@@ -143,6 +136,8 @@ function checkValues(id: string, raw: StoredSurfaceComponent, data: DataModel): 
     if (url !== undefined && !isSafeUrl(url))
       fail(`\`${id}\` 의 주소는 https:// 나 artifact:// 로 시작해야 합니다`);
   }
+  if (c?.component === "Button" && !actionFits(resolveAction(c.action, data)))
+    fail(`\`${id}\` 가 보내는 값이 너무 큽니다(최대 ${SURFACE_LIMITS.actionBytes / 1024}KB)`);
   if (c?.component !== "Checklist" && c?.component !== "KeyValue") return;
   const items = resolveValue(c.items, data) ?? [];
   if (!Array.isArray(items)) return fail(`\`${id}\` 의 items 는 배열이어야 합니다`);
@@ -166,8 +161,8 @@ export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
   if (s.components.length > SURFACE_LIMITS.components)
     fail(`부품은 ${SURFACE_LIMITS.components}개까지입니다`);
   checkData(s.dataModel);
-  if (utf8Bytes(JSON.stringify([s.components, s.dataModel])) > SURFACE_LIMITS.bytes)
-    fail(SURFACE_TOO_BIG_MESSAGE);
+  checkData(s.components);
+  if (!fitsJson([s.components, s.dataModel], SURFACE_LIMITS.bytes)) fail(SURFACE_TOO_BIG_MESSAGE);
 
   const byId = new Map<string, StoredSurfaceComponent>();
   for (const c of s.components) {
@@ -210,6 +205,9 @@ export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
   };
   walk("root", []);
   for (const id of byId.keys()) if (!seen.has(id)) fail(`\`${id}\` 를 \`root\` 안에 넣지 않았습니다`);
+  // 같은 데이터를 여러 번 가리키면 푼 카드가 부풀어, 그리는 웹이 멈춘다
+  if (!fitsJson(resolveValue(s.components, s.dataModel), SURFACE_LIMITS.bytes))
+    fail(`같은 데이터를 너무 여러 번 가리킵니다. 펼친 카드는 ${SURFACE_LIMITS.bytes / 1024}KB까지입니다`);
   for (const [id, c] of byId) checkValues(id, c, s.dataModel);
 }
 

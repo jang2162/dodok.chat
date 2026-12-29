@@ -11,6 +11,8 @@ export const SURFACE_LIMITS = {
   depth: 10,
   /** 부품과 데이터를 합친 JSON 의 UTF-8 바이트 */
   bytes: 32 * 1024,
+  /** 버튼이 보내는 값(`context` 와 `userMessage`)을 푼 JSON 의 UTF-8 바이트 — DB 와 에이전트에게 가는 글에 그대로 실린다 */
+  actionBytes: 8 * 1024,
   /** `Checklist`·`KeyValue` 의 항목 */
   items: 50,
   /** 도구가 받는 Express 글의 UTF-8 바이트. 변환 전에 잰다 */

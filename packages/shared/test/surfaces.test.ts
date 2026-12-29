@@ -4,12 +4,14 @@ import { OutboundMessage } from "../src/bridge";
 import { Message } from "../src/domain";
 import { RUNNER_POST_ID_PREFIX, RunnerOutboundPost } from "../src/runner";
 import {
+  actionFits,
   applySurfaceMessages,
   BUTTON_ID_MESSAGE,
   CATALOG_ID,
   CreateSurfaceMessage,
   type DataModel,
   findButton,
+  fitsJson,
   isSafeUrl,
   MessageSurface,
   readComponent,
@@ -21,6 +23,7 @@ import {
   SURFACE_LIMITS,
   SURFACE_POLICY_KEY,
   surfaceCatalogJson,
+  SurfaceAction,
   SurfaceError,
   type SurfaceState,
   SurfaceUpdateMessage,
@@ -185,6 +188,70 @@ describe("상한 — 경계는 되고 하나 넘으면 거절한다", () => {
   });
 });
 
+describe("같은 데이터를 여러 번 가리켜 부풀리기", () => {
+  const big = { "@path": "/big" };
+  const model = { big: "가".repeat(5000) };
+  it("버튼이 보내는 값은 8KB까지 — context 와 userMessage 를 합쳐서", () => {
+    const send = (context: object, userMessage?: unknown) => [
+      column("root", ["b"]),
+      ...button("b", { event: { name: "x", context, ...(userMessage ? { userMessage } : {}) } }),
+    ];
+    const at = (n: number) => ({ v: "x".repeat(n) });
+    const path = { v: { "@path": "/v" } };
+    // `["",{"v":"…"}]` 에서 값이 아닌 글자는 13바이트
+    const room = SURFACE_LIMITS.actionBytes - 13;
+    check(send(path), at(room));
+    expect(() => check(send(path), at(room + 1))).toThrow("`b` 가 보내는 값이 너무 큽니다(최대 8KB)");
+    expect(() => check(send({}, { "@path": "/v" }), at(SURFACE_LIMITS.actionBytes))).toThrow(
+      "보내는 값이 너무 큽니다",
+    );
+  });
+  it("경로 500개가 12KB 를 가리켜도 곧바로 거절한다", () => {
+    const context = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${i}`, big]));
+    const card = [column("root", ["b"]), ...button("b", { event: { name: "x", context } })];
+    expect(() => check(card, { big: "x".repeat(12_000) })).toThrow("너무 여러 번 가리킵니다");
+  });
+  it("Text 의 글과 Checklist·KeyValue 의 항목도 펼친 크기로 본다", () => {
+    const ids = ["a", "b", "c"];
+    expect(() => check([column("root", ids), ...ids.map((id) => text(id, big))], model)).toThrow(
+      "너무 여러 번",
+    );
+    check([column("root", ["a", "b"]), text("a", big), text("b", big)], model);
+    const items = [1, 2, 3].map(() => ({ label: big, state: "done", value: big }));
+    for (const name of ["Checklist", "KeyValue"])
+      expect(() => check(list(name, items), model)).toThrow("너무 여러 번");
+  });
+  it("fitsJson 은 JSON 의 크기를 정확히 세고, 깊은 값은 거절한다", () => {
+    for (const v of [{ a: [1, "가\n", null, true], 'b"': {} }, [], "x", 12.5, [[["y"]]]]) {
+      const size = utf8Bytes(JSON.stringify(v));
+      expect(fitsJson(v, size - 1)).toBe(false);
+      expect(fitsJson(v, size)).toBe(true);
+    }
+    let deep: unknown = 1;
+    for (let i = 0; i < 5000; i++) deep = [deep];
+    expect(fitsJson(deep, 1e9)).toBe(false);
+  });
+  it("누를 때도 같은 상한을 쓰고, 웹이 보낸 값의 크기를 막는다", () => {
+    expect(actionFits({ kind: "event", name: "x", context: { v: "x".repeat(9000) } })).toBe(false);
+    expect(actionFits({ kind: "event", name: "x", context: { v: 1 } })).toBe(true);
+    const id = "01a00000-0000-7000-8000-000000000001";
+    const press = {
+      messageId: id,
+      surfaceId: "srf_1",
+      sourceComponentId: "b",
+      componentsRevision: 1,
+      inputs: {},
+      seenContext: { a: 1 },
+    };
+    expect(SurfaceAction.parse(press)).toEqual(press);
+    for (const key of ["inputs", "seenContext"]) {
+      expect(SurfaceAction.safeParse({ ...press, [key]: { v: "x".repeat(9000) } }).success).toBe(false);
+      expect(SurfaceAction.safeParse({ ...press, [key]: [1] }).success).toBe(false);
+      expect(SurfaceAction.safeParse({ ...press, [key]: undefined }).success).toBe(false);
+    }
+  });
+});
+
 describe("validateSurface", () => {
   it.each<[string, StoredSurfaceComponent[], string]>([
     ["root 없음", [text("a")], "`root` 가 없습니다"],
@@ -240,7 +307,11 @@ describe("validateSurface", () => {
     expect(() => check(link, { u: "javascript:alert(1)" })).toThrow("https://");
   });
 
-  it("데이터에 위험한 이름이 있으면 거절한다", () => {
+  it("데이터나 버튼의 context 에 위험한 이름이 있으면 거절한다", () => {
+    const context = JSON.parse('{"__proto__":1}') as object;
+    expect(() => check([column("root", ["b"]), ...button("b", { event: { name: "x", context } })])).toThrow(
+      "__proto__",
+    );
     for (const key of ["__proto__", "constructor", "prototype"])
       expect(() => check([text("root")], JSON.parse(`{"a":[{"${key}":1}]}`) as DataModel)).toThrow(key);
   });

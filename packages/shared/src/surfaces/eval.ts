@@ -1,5 +1,5 @@
 import { SafeUrl } from "../components";
-import type { SurfaceButtonAction } from "./catalog";
+import { SURFACE_LIMITS, type SurfaceButtonAction } from "./catalog";
 
 /** 카드의 데이터 */
 export type DataModel = Record<string, unknown>;
@@ -73,6 +73,10 @@ export type ResolvedAction =
   /** `url` 이 없으면 열 수 없는 주소다 */
   | { kind: "link"; url?: string };
 
+/** 버튼이 보내는 값의 상한 안인가 — 카드를 받을 때와 누를 때 함께 본다 */
+export const actionFits = (a: ResolvedAction): boolean =>
+  a.kind === "link" || fitsJson([a.userMessage ?? "", a.context], SURFACE_LIMITS.actionBytes);
+
 /** 버튼을 누르면 일어날 일. 웹이 보여 주고 서버가 저장된 카드로 다시 계산한다(설계 A7) */
 export function resolveAction(action: SurfaceButtonAction, data: DataModel): ResolvedAction {
   if ("functionCall" in action) {
@@ -90,6 +94,41 @@ export function resolveAction(action: SurfaceButtonAction, data: DataModel): Res
     ),
   };
 }
+
+/** UTF-8 바이트 수 — shared 에는 Node 와 DOM 의 타입이 없다 */
+export function utf8Bytes(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+/**
+ * JSON 으로 쓰면 `max` 바이트 안인가. 넘는 순간 멈춘다 — `@path` 로 푼 값은 같은 객체를 여러 번 가리켜, 메모리에서는 작아도 JSON 으로
+ * 쓰면 수십 MB 가 된다. 너무 깊은 것도 거절한다
+ */
+export function fitsJson(value: unknown, max: number): boolean {
+  let left = max;
+  const take = (n: number) => (left -= n) >= 0;
+  const walk = (v: unknown, depth: number): boolean => {
+    if (typeof v === "string") return take(v.length) && take(utf8Bytes(JSON.stringify(v)) - v.length);
+    if (typeof v !== "object" || v === null) return take(String(v ?? null).length);
+    if (depth > MAX_JSON_DEPTH) return false;
+    // 괄호 둘과 쉼표들. 객체는 이름마다 쌍점 하나를 더한다
+    const punctuation = (n: number) => 2 + Math.max(0, n - 1);
+    if (Array.isArray(v)) return take(punctuation(v.length)) && v.every((x) => walk(x, depth + 1));
+    const entries = Object.entries(v);
+    return (
+      take(punctuation(entries.length) + entries.length) &&
+      entries.every(([key, x]) => walk(key, depth) && walk(x, depth + 1))
+    );
+  };
+  return walk(value, 0);
+}
+/** 부품의 겹(동작, context, 항목) 안에 데이터의 중첩 상한만큼 */
+const MAX_JSON_DEPTH = SURFACE_LIMITS.nesting * 2;
 
 /** 키 순서를 보지 않고 같은 JSON 인가 — DB 의 jsonb 는 키 순서를 바꾼다 */
 export function sameJson(a: unknown, b: unknown): boolean {

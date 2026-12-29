@@ -26,6 +26,9 @@ export function surfaceTree(surface: MessageSurface): SurfaceNode {
   return node("root");
 }
 
+/** 이 웹이 그리지 못하는 부품이 들어 있는가 */
+export const hasUnsupported = (node: SurfaceNode): boolean => !node.c || node.children.some(hasUnsupported);
+
 /** 나무의 버튼들, 화면에 나오는 순서로 */
 export function buttonsIn(
   node: SurfaceNode,

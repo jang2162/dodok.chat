@@ -25,7 +25,7 @@ import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
 import { AGENT, msg, uid, USER } from "../../../test/fixtures";
 import { renderWithClient } from "../../../test/messages";
 import { UNSUPPORTED_TEXT } from "./registry";
-import { CONFLICT_TEXT, Surface } from "./Surface";
+import { CONFLICT_TEXT, Surface, UNSUPPORTED_LOCK_TEXT } from "./Surface";
 
 // 소켓은 테스트가 쥔 가짜 — WireProvider 의 나머지는 원본
 let fake: FakeSocket | undefined;
@@ -335,6 +335,25 @@ describe("누르기", () => {
     renderWithClient(<ChannelArchivedContext value>{show(deploy(3))}</ChannelArchivedContext>);
     expect(screen.getByRole("button", { name: "중지" })).toHaveAccessibleDescription(
       DISABLED_REASON_TEXT.archived,
+    );
+  });
+  it("잠김 — 못 그린 부품이 있으면 보내는 버튼만. 만료 같은 다른 까닭이 먼저다", async () => {
+    const parts = [
+      column("x", "send", "link"),
+      { id: "x", component: "DateTimeInput" },
+      ...button("send", "예약", event("book")),
+      ...button("link", "안내", open("https://example.com")),
+    ];
+    const { unmount } = render(card(parts));
+    const send = screen.getByRole("button", { name: "예약" });
+    expect(send).toHaveAccessibleDescription(UNSUPPORTED_LOCK_TEXT);
+    await userEvent.click(send);
+    expect(fake?.sentOf("surface.action")).toEqual([]);
+    expect(screen.getByRole("link", { name: "안내" })).toBeInTheDocument();
+    unmount();
+    render(card(parts, {}, { expiresAt: "2020-01-01T00:00:00.000Z" }));
+    expect(screen.getByRole("button", { name: "예약" })).toHaveAccessibleDescription(
+      DISABLED_REASON_TEXT.expired,
     );
   });
   it("재사용 카드는 누른 뒤에도 눌리고, 나를 허용한 카드는 눌린다", () => {
