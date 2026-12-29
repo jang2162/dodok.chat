@@ -2,6 +2,7 @@ import type { Channel, ChannelMember, RelayPolicy, SessionPolicy } from "@dodok/
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/http";
 import { qk } from "@/api/queries";
+import type { RequestMeta } from "@/app/queryClient";
 
 /**
  * 채널 설정 패널의 뮤테이션. 성공하면 응답으로 캐시를 직접 고친다(다시 불러오지 않는다).
@@ -33,9 +34,10 @@ function withPatched<T extends object>(current: T | undefined, fresh: T, keys: r
   return next as T;
 }
 
-export function usePatchChannel(channelId: string) {
+export function usePatchChannel(channelId: string, meta: RequestMeta = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta,
     mutationFn: async (patch: ChannelPatch) =>
       (await api<{ channel: Channel }>("PATCH", `/channels/${channelId}`, patch)).channel,
     onSuccess: (channel, patch) => {
@@ -60,9 +62,10 @@ function updateMembers(qc: QueryClient, channelId: string, fn: (prev: ChannelMem
 export type MemberRef = { memberType: ChannelMember["memberType"]; memberId: string };
 
 /** 그 사이 wire 로 먼저 들어와 있으면 바꿔 끼우기만 */
-export function useAddMember(channelId: string) {
+export function useAddMember(channelId: string, meta: RequestMeta = {}) {
   const qc = useQueryClient();
   return useMutation({
+    meta,
     mutationFn: async ({ memberType, memberId }: MemberRef) =>
       (
         await api<{ member: ChannelMember }>("POST", `/channels/${channelId}/members`, {

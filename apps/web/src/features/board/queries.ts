@@ -50,6 +50,10 @@ export function useBoardView(channelId: string) {
 export const useKnownBoard = (channelId: string) =>
   useQuery({ ...viewQuery(channelId), enabled: false }).data?.board ?? undefined;
 
+/** 받아 둔 현황판 — 없는 채널이면 null, 아직 받지 않았으면 undefined */
+export const cachedBoard = (qc: QueryClient, channelId: string): BoardView["board"] | undefined =>
+  qc.getQueryData(viewQuery(channelId).queryKey)?.board;
+
 /** 묶음의 나머지나 찾은 것 — 쪽은 커서로 잇는다 */
 export const useBoardItems = (
   boardId: string,

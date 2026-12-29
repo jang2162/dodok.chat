@@ -1,12 +1,13 @@
 import { Checkbox, IconButton } from "@develma/ui";
 import { findMessageLinks } from "@dodok/shared";
-import type { JSONContent } from "@tiptap/core";
+import type { Editor, JSONContent } from "@tiptap/core";
 import Mention from "@tiptap/extension-mention";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { EDITOR_BOX } from "@/ui/leaveEditor";
 import { toast } from "@/ui/toast";
@@ -35,7 +36,17 @@ import { MentionPicker } from "./MentionPicker";
 import { draftsOf } from "./drafts";
 import { registerComposer } from "./insertMention";
 import { mentionSuggestion } from "./MentionList";
-import { AgentCommandSuggestion, type AgentCommandsLookup, commandSuggestion } from "./CommandList";
+import {
+  AgentCommandSuggestion,
+  agentListKnown,
+  type AgentCommandsLookup,
+  commandSuggestion,
+} from "./CommandList";
+import { InviteSuggestion } from "./appCommands/InvitePicker";
+import { AppCommandNode, headChip } from "./appCommands/node";
+import { type ParsedAppCommand, parseAppCommand, whereTo } from "./appCommands/parse";
+import { agentsHere, appCommandsAt, channelInviteOff, inviteTargets, type Place } from "./appCommands/place";
+import { useRunAppCommand } from "./appCommands/useRunAppCommand";
 import { commandBlock, useAgentCommands } from "./commands";
 import { PendingAttachments, usePendingViews } from "./PendingAttachments";
 import { onMentionRequest } from "@/features/profile/openProfile";
@@ -51,6 +62,9 @@ const PLACEHOLDER = "메시지 입력. @로 에이전트 멘션";
 const THREAD_PLACEHOLDER = "답글 입력. @로 에이전트 멘션";
 /** 에이전트 DM 에는 멘션이 없다(에이전트 DM 계획 판정 PD6) — 모든 글이 그 에이전트에게 간다. 에이전트 없는 사람 DM 도 이 문구 */
 const DM_PLACEHOLDER = "메시지 보내기";
+
+const NO_AGENTS: ReadonlySet<string> = new Set();
+const NO_ATTACHMENTS = "명령에는 파일을 첨부할 수 없습니다";
 
 /** 보내기를 막는 사유 — 우선순위 순(끊김이 먼저) */
 const BLOCKED = {
@@ -205,6 +219,15 @@ export function Composer({
   const canPick = candidates.some((c) => c.kind === "agent");
   // 에이전트 DM 은 초대가 있는 세션에서만 @ 를 받는다(후보가 그때만 있다 — I16)
   const plain = dmKind !== undefined && !candidates.some((c) => c.kind === "agent");
+  // dodok 명령(dodok 명령 설계) — 이 자리에서 무엇을 할 수 있는지는 칠 때 받아 둔 것으로 읽는다(appCommands/place)
+  const router = useRouter({ warn: false });
+  const appPlace: Place = {
+    channelId,
+    conversationId,
+    threadRootId,
+    dmKind,
+    invitedIds: sessionInvites.invitedIds,
+  };
   // 에이전트별 명령 목록(에이전트 명령 스펙 5.5) — 처음 명령 모양으로 `/` 를 칠 때 받기 시작한다(그 전에는 묻지 않는다)
   const [commandsWanted, setCommandsWanted] = useState(false);
   const agentCommands = useAgentCommands(channelId, conversationId, { enabled: commandsWanted });
@@ -223,7 +246,17 @@ export function Composer({
     wantCommands: () => {},
     insertMentions: (_picked: readonly MentionCandidate[]) => false as boolean,
     onFocus: () => {},
+    place: appPlace,
+    draftKey,
   });
+  live.current.place = appPlace;
+  live.current.draftKey = draftKey;
+  // 명령 목록이나 대상 목록이 열려 있다 — 그동안은 아래의 「어디로 가나」 를 보이지 않는다
+  const [commandOpen, setCommandOpen] = useState(false);
+  const inviteMenu = useRef({ open: false }).current;
+  const editorRef = useRef<Editor | null>(null);
+  const inviting = () =>
+    editorRef.current !== null && headChip(editorRef.current.state.doc)?.name === "invite";
   const menu = useRef({ open: false }).current;
   const commandMenu = useRef({ open: false }).current;
   const commandsUi = useRef(
@@ -232,8 +265,29 @@ export function Composer({
       directAgentId: () => live.current.directAgentId,
       onTrigger: () => live.current.wantCommands(),
       menu: commandMenu,
+      app: {
+        rows: () => appCommandsAt(qc, live.current.place),
+        agents: () => agentsHere(qc, live.current.place),
+        run: () => live.current.submit(),
+      },
+      onOpenChange: setCommandOpen,
     }),
   ).current;
+  /**
+   * 친 `/이름 ` 을 칩으로 바꿔도 되나. 에이전트 DM 에서는 그 이름이 그 에이전트의 것이 아님을 확인한 때만이다 — 목록을 모르거나 같은 이름의
+   * 스킬이 있으면 글자로 두어 지금처럼 그 에이전트에게 간다
+   */
+  const canConvert = useRef((name: string): boolean => {
+    const row = appCommandsAt(qc, live.current.place).find((c) => c.name === name);
+    if (!row || row.off !== undefined) return false;
+    const agentId = live.current.directAgentId;
+    if (agentId === undefined || name === "stop") return true;
+    const entry = live.current.commands(agentId);
+    return (
+      agentListKnown(entry) &&
+      !entry?.commands.some((c) => [c.name, ...(c.aliases ?? [])].some((n) => n.toLowerCase() === name))
+    );
+  }).current;
   const [drafts] = useState(() => draftsOf(qc));
 
   const editor = useEditor(
@@ -245,13 +299,26 @@ export function Composer({
         Mention.configure({
           HTMLAttributes: { class: "rounded-ui-sm bg-ui-accent-soft px-0.5 font-medium text-ui-accent-text" },
           renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
-          suggestion: mentionSuggestion(() => live.current.candidates, menu),
+          // `/invite` 뒤의 `@` 는 초대할 대상의 목록이 받는다
+          suggestion: mentionSuggestion(() => (inviting() ? [] : live.current.candidates), menu),
+        }),
+        AppCommandNode.configure({ canConvert }),
+        InviteSuggestion.configure({
+          source: {
+            targets: (scope) => inviteTargets(qc, live.current.place, scope),
+            channel: () => ({
+              shown: live.current.place.dmKind === undefined,
+              off: channelInviteOff(qc),
+            }),
+          },
+          onHolds: (holds) => (inviteMenu.open = holds),
+          onOpenChange: setCommandOpen,
         }),
         AgentCommandSuggestion.configure({ suggestion: commandsUi.suggestion }),
         BrokenHangul,
         SubmitKeys.configure({
           onSubmit: () => live.current.submit(),
-          menuOpen: () => menu.open || commandMenu.open,
+          menuOpen: () => menu.open || commandMenu.open || inviteMenu.open,
         }),
       ],
       editorProps: {
@@ -285,6 +352,7 @@ export function Composer({
     },
     [],
   );
+  editorRef.current = editor;
   const empty = useEditorState({ editor, selector: ({ editor: ed }) => ed.isEmpty });
   // 접어도 되는 빈 편집기 — `isEmpty` 는 글 없는 목록·코드 블록·인용도 비었다고 치는데, 접힌 한 줄에는 그 모양이 들지 않는다
   const blank = useEditorState({
@@ -309,8 +377,20 @@ export function Composer({
   // 초안이 부르는 에이전트 — 도구 줄 알약의 강조(작성기 도구 줄 스펙 T6). 같은 집합이면 다시 그리지 않는다
   const mentioned = useEditorState({
     editor,
-    selector: ({ editor: ed }) => mentionedAgentIds(ed.getJSON()),
+    selector: ({ editor: ed }) => (headChip(ed.state.doc) ? NO_AGENTS : mentionedAgentIds(ed.getJSON())),
     equalityFn: (a, b) => b !== null && sameIds(a, b),
+  });
+
+  // 맨 앞이 `/이름` 이면 보내기 전에 어디로 가는지
+  const attachedCount = attachments.items.length;
+  const destination = useEditorState({
+    editor,
+    selector: ({ editor: ed }) =>
+      whereTo(ed.getJSON(), {
+        ...(directAgentId === undefined ? {} : { directAgentId }),
+        handleOf: (id) => agents.data?.find((a) => a.id === id)?.handle,
+        attachments: attachedCount,
+      }),
   });
 
   // 스레드 작성기의 「채널에도 보내기」(스레드 글 채널에도 보이기 설계) — 기본값은 초안이 서로 다른 에이전트 둘 이상을 멘션할 때 켜짐. 사람이
@@ -438,12 +518,83 @@ export function Composer({
       : attachments.failed
         ? BLOCKED.failed
         : undefined;
+  const editorDom = useRef<HTMLElement | null>(null);
+  editorDom.current = editor.isDestroyed ? null : editor.view.dom;
+  const appCommand = useRunAppCommand(appPlace, {
+    returnFocus: editorDom,
+    onClosed: () => {
+      if (!editor.isDestroyed) editor.commands.clearContent();
+    },
+  });
+  const runningCommand = useRef(false);
+  /** 새 세션 창으로 — 칩 뒤의 글을 그 창의 초안으로 들고 간다. 그 창에 쓰던 글이 있으면 덮지 않고 뒤에 잇는다 */
+  const openNewSession = (rest: JSONContent | undefined) => {
+    const key = `${channelId}:${NEW_CONVERSATION}`;
+    const held = drafts.get(key);
+    if (rest)
+      drafts.set(key, {
+        ...held,
+        doc: { type: "doc", content: [...(held?.doc.content ?? []), ...(rest.content ?? [])] },
+      });
+    editor.commands.clearContent();
+    void router
+      ?.navigate({
+        to: "/c/$channelId/s/$conversationId",
+        params: { channelId, conversationId: NEW_CONVERSATION },
+      })
+      .then(() => {
+        if (!editor.isDestroyed) editor.commands.focus("end");
+      });
+  };
+  /** dodok 명령을 실행한다. 된 것을 확인한 뒤에 입력을 비우고, 안 되면 글을 남긴 채 까닭을 보인다 */
+  const runAppCommand = async (command: ParsedAppCommand, doc: JSONContent) => {
+    if (runningCommand.current) return;
+    if (attachments.items.length > 0) return setCommandError(NO_ATTACHMENTS);
+    if (command.name === "stop") {
+      if (socket) stopRuns(socket, channelId, conversationId, threadRootId);
+      editor.commands.clearContent();
+      return;
+    }
+    const key = draftKey;
+    const before = JSON.stringify(doc);
+    const same = (now: JSONContent | undefined) => JSON.stringify(now) === before;
+    runningCommand.current = true;
+    const result = await appCommand.run(command).finally(() => (runningCommand.current = false));
+    if (result === "waiting") return;
+    const here = !editor.isDestroyed && live.current.draftKey === key;
+    if (result === "done") {
+      if (command.name === "new" && here) return openNewSession(command.rest);
+      if (!here) {
+        // 실행하는 사이 자리를 옮겼다 — 거기 남겨 둔 초안이 그 명령이면 걷는다(다시 실행되지 않게)
+        if (same(drafts.get(key)?.doc)) drafts.delete(key);
+      } else if (same(editor.getJSON())) editor.commands.clearContent();
+      // 그사이 고친 글은 지우지 않고 칩만 뺀다
+      else if (headChip(editor.state.doc)) editor.commands.deleteRange({ from: 1, to: 2 });
+      return;
+    }
+    if (!here) {
+      if (result.keep && same(drafts.get(key)?.doc)) drafts.set(key, { doc: result.keep });
+      toast.error(result.error);
+      return;
+    }
+    if (result.keep && same(editor.getJSON())) {
+      editor.commands.setContent(result.keep);
+      editor.commands.setTextSelection(editor.state.doc.content.size);
+    }
+    setCommandError(result.error);
+  };
   live.current.submit = () => {
     mendBrokenHangul(editor);
     const doc: JSONContent = editor.getJSON();
     const cmd = parseSlash(doc);
-    // 메시지·/stop 은 wire 로 간다 — 붙어 있을 때만(입력은 그대로 둔다)
+    // 메시지·명령은 붙어 있을 때만(입력은 그대로 둔다)
     if (!connected || !socket) return;
+    // dodok 명령은 칩일 때만이다 — 글자로 적힌 `/이름` 은 아래로 흘러 지금처럼 간다
+    const app = parseAppCommand(doc);
+    if (app) {
+      void runAppCommand(app, doc);
+      return;
+    }
     if (cmd?.kind === "stop") {
       stopRuns(socket, channelId, conversationId, threadRootId);
       editor.commands.clearContent();
@@ -631,11 +782,15 @@ export function Composer({
         </div>
       </div>
       {views.viewer}
+      {appCommand.dialog}
       {blocked && (
         <p id={hintId} className="mt-1 text-xs text-ui-muted">
           {blocked}
         </p>
       )}
+      <p aria-live="polite" className="mt-1 text-xs text-ui-muted empty:hidden">
+        {!blocked && !commandError && !commandOpen && destination}
+      </p>
       {!blocked && commandError && (
         <p role="alert" className="mt-1 text-xs text-ui-danger-text">
           {commandError}
