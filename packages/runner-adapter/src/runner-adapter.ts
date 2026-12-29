@@ -22,6 +22,8 @@ import {
   ErrorCode,
   type InboundDeliver,
   type OutboundMessage,
+  OutboundSurface,
+  type OutboundSurfaceResult,
   permissionModeRank,
   resolvePermissionMode,
   type RunEventBody,
@@ -63,6 +65,7 @@ import {
   type RunnerServerFeature,
   RunnerOutboundPost,
   type RunnerOutboundAck,
+  type RunnerSurfaceAck,
   RunnerProjectCheckResult,
   RunnerProjectRef,
   RunnerProjectStatusRead,
@@ -180,7 +183,12 @@ export type RunnerAdapterOptions = {
   /** run.start 에 실을 채널 이름·새 세션 제목 */
   channelName: (channelId: string) => MaybePromise<string | undefined>;
   /** outbound.post·최종 답을 서버가 받아 메시지를 만든다 — 오케스트레이터의 onCanonical 과 같은 자리. connectionId 는 보낸 러너의 토큰 id */
-  onOutbound: (m: OutboundMessage, connectionId: string) => Promise<{ messageId: string }>;
+  onOutbound: (
+    m: OutboundMessage,
+    connectionId: string,
+  ) => Promise<{ messageId: string; surfaceId?: string }>;
+  /** 보낸 카드를 고친다 — 있으면 hello 결과에 기능 a2ui 를 알린다 */
+  onSurface?: (update: OutboundSurface, connectionId: string) => Promise<OutboundSurfaceResult>;
   /** AdapterStatus.runners.tokens */
   tokenCount: () => number;
   /**
@@ -320,6 +328,7 @@ const RUNNER_FRAMES: ReadonlySet<string> = new Set<keyof RunnerClientToServerEve
   "run.final",
   "run.error",
   "outbound.post",
+  "outbound.surface",
   "approval.requested",
   "approval.withdrawn",
   "control.call",
@@ -456,7 +465,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   const helloTimers = new Set<ReturnType<typeof setTimeout>>();
   const rejectLog = new Map<string, { at: number; suppressed: number }>();
   const limitLog = new Map<string, { at: number; suppressed: number }>();
-  const inflightPosts = new Map<string, Promise<{ messageId: string }>>();
+  const inflightPosts = new Map<string, Promise<{ messageId: string; surfaceId?: string }>>();
   let closed = false;
   // nextHello 의 기다림 — 토큰별. hello 를 받아들이면 그 토큰의 기다림을 모두 푼다
   const helloWaiters = new Map<string, Set<(hello: RunnerHello | null) => void>>();
@@ -683,6 +692,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
     ...(opts.documents ? (["documents"] as const) : []),
     ...(opts.board ? (["board", "boardSelfAdd"] as const) : []),
+    ...(opts.onSurface ? (["a2ui"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,
@@ -1043,40 +1053,78 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     const parsed = RunnerOutboundPost.safeParse(payload);
     if (!parsed.success) return reply({ ok: false, code: "VALIDATION", message: issues(parsed.error) });
     const post = parsed.data;
-    const deny = (message: string) => {
-      logger.warn({ tokenId: runner.tokenId, agentId: post.agentId, runId: post.runId }, message);
-      reply({ ok: false, code: "FORBIDDEN", message });
-    };
-    // 러너는 자기에게 배정된 열린 런에만, 그 런의 대화·에이전트·세션·스레드 그대로 쓴다. 끝난 런 id 를 실으면 서버가 그 런의
-    // 에이전트 글로 저장하고, 런 없는 글은 다른 채널에도 저장된다 — 어느 쪽도 이 러너가 흉내 낼 자리가 아니다
-    const run = post.runId === undefined ? undefined : runs.get(post.runId);
-    if (!run || run.runner !== runner || run.aborted)
-      return deny("post must belong to an open run of this runner");
-    const d = run.deliver;
-    if (
-      post.conversationId !== d.conversationId ||
-      post.agentId !== d.agentId ||
-      post.sessionKey !== d.sessionKey ||
-      post.threadId !== d.threadId
-    ) {
-      return deny("post does not match its run");
-    }
+    const denied = notOwnRun(runner, post);
+    if (denied !== undefined) return reply({ ok: false, code: "FORBIDDEN", message: denied });
     let pending = inflightPosts.get(post.outboundId);
     if (!pending) {
       pending = opts.onOutbound(post, runner.tokenId).finally(() => inflightPosts.delete(post.outboundId));
       inflightPosts.set(post.outboundId, pending);
     }
     try {
-      const { messageId } = await pending;
+      const { messageId, surfaceId } = await pending;
       emit({ kind: "canonical", connectionId: runner.tokenId, message: post });
-      reply({ ok: true, messageId });
+      reply({ ok: true, messageId, ...(surfaceId ? { surfaceId } : {}) });
     } catch (error) {
       const code = ErrorCode.safeParse((error as { code?: unknown } | null)?.code).data ?? "INTERNAL";
       logger.warn(
         { err: error, tokenId: runner.tokenId, outboundId: post.outboundId },
         "runner outbound.post failed",
       );
-      reply({ ok: false, code, message: "outbound message failed" });
+      // 카드의 틀린 곳은 모델이 읽고 고친다 — 그 문구만 그대로 싣는다
+      const fixable = post.surface !== undefined && code === "VALIDATION" && error instanceof Error;
+      reply({ ok: false, code, message: fixable ? error.message : "outbound message failed" });
+    }
+  }
+
+  /**
+   * 러너는 자기에게 배정된 열린 런에만, 그 런의 대화·에이전트·세션·스레드 그대로 쓴다. 끝난 런 id 를 실으면 서버가 그 런의 에이전트 글로
+   * 저장하고, 런 없는 글은 다른 채널에도 저장된다 — 어느 쪽도 이 러너가 흉내 낼 자리가 아니다. 어긋나면 그 까닭
+   */
+  function notOwnRun(
+    runner: Runner,
+    sent: Pick<OutboundMessage, "runId" | "conversationId" | "agentId" | "sessionKey" | "threadId">,
+  ): string | undefined {
+    const run = sent.runId === undefined ? undefined : runs.get(sent.runId);
+    const d = run?.deliver;
+    let why: string | undefined;
+    if (!run || !d || run.runner !== runner || run.aborted)
+      why = "post must belong to an open run of this runner";
+    else if (
+      sent.conversationId !== d.conversationId ||
+      sent.agentId !== d.agentId ||
+      sent.sessionKey !== d.sessionKey ||
+      sent.threadId !== d.threadId
+    )
+      why = "post does not match its run";
+    if (why !== undefined)
+      logger.warn({ tokenId: runner.tokenId, agentId: sent.agentId, runId: sent.runId }, why);
+    return why;
+  }
+
+  /** 보낸 카드 고치기 — 보내기와 같은 런 검사를 지난다. 카드가 그 에이전트와 대화의 것인지는 서버가 본다 */
+  async function onOutboundSurface(runner: Runner, payload: unknown, ack: unknown) {
+    const reply = (r: RunnerSurfaceAck) => {
+      if (typeof ack === "function") ack(r);
+    };
+    const parsed = OutboundSurface.safeParse(payload);
+    if (!parsed.success) return reply({ ok: false, code: "VALIDATION", message: issues(parsed.error) });
+    const update = parsed.data;
+    const denied = notOwnRun(runner, update);
+    if (denied !== undefined) return reply({ ok: false, code: "FORBIDDEN", message: denied });
+    if (!opts.onSurface)
+      return reply({ ok: false, code: "ADAPTER_UNAVAILABLE", message: "surfaces are not served" });
+    try {
+      reply({ ok: true, ...(await opts.onSurface(update, runner.tokenId)) });
+    } catch (error) {
+      const thrown = error as { code?: unknown; body?: { code?: unknown } } | null;
+      const code = ErrorCode.safeParse(thrown?.code ?? thrown?.body?.code).data;
+      logger.warn(
+        { err: error, tokenId: runner.tokenId, surfaceId: update.surfaceId },
+        "runner outbound.surface failed",
+      );
+      // 계약 코드가 있는 거절은 모델이 읽고 고친다. 모르는 오류의 문구는 싣지 않는다
+      if (code !== undefined && error instanceof Error) reply({ ok: false, code, message: error.message });
+      else reply({ ok: false, code: "INTERNAL", message: "surface update failed" });
     }
   }
 
@@ -1393,7 +1441,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       if (buckets[FRAME_BUCKET[event]].take()) return true;
       onFrameLimited(address, event, tokenId);
       const ack = args.at(-1);
-      if (event === "outbound.post" && typeof ack === "function")
+      if ((event === "outbound.post" || event === "outbound.surface") && typeof ack === "function")
         (ack as (r: RunnerOutboundAck) => void)({
           ok: false,
           code: "RATE_LIMITED",
@@ -1449,6 +1497,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     on("run.final", onRunFinal);
     on("run.error", onRunError);
     on("outbound.post", onOutboundPost);
+    on("outbound.surface", onOutboundSurface);
     on("approval.requested", onApprovalRequested);
     on("approval.withdrawn", onApprovalWithdrawn);
     on("control.call", onControlCall);

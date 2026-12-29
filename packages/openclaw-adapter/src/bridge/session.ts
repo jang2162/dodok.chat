@@ -3,7 +3,15 @@
  * Socket.IO·Fastify 에 닿지 않는다(단위 테스트 대상). 배선은 `server.ts`.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { BridgeHello, BridgeStatus, Id, OutboundMessage, type ErrorCode, type Result } from "@dodok/shared";
+import {
+  BridgeHello,
+  BridgeStatus,
+  Id,
+  OutboundMessage,
+  OutboundSurface,
+  type ErrorCode,
+  type Result,
+} from "@dodok/shared";
 import { z } from "zod";
 
 /** 길이가 달라도 비교 시간이 새지 않게 해시끼리 비교한다 */
@@ -55,6 +63,7 @@ const OutboundTyping = z.object({ channelId: Id, agentId: z.string().min(1) });
 const CLIENT_EVENT_SCHEMAS = {
   hello: BridgeHello,
   "outbound.message": OutboundMessage,
+  "outbound.surface": OutboundSurface,
   "outbound.typing": OutboundTyping,
   status: BridgeStatus,
 } as const;
@@ -84,7 +93,8 @@ export type BridgeCloseReason = "disconnect" | "replaced" | "shutdown" | "revoke
 
 export type OutboundAcceptance =
   | { kind: "new" }
-  | { kind: "duplicate"; messageId: string }
+  /** 카드를 보낸 것이면 그 카드 id 도 — 빠지면 다시 보낸 쪽이 카드를 고칠 수 없다 */
+  | { kind: "duplicate"; messageId: string; surfaceId?: string }
   | { kind: "reject"; code: ErrorCode };
 
 /**
@@ -93,6 +103,7 @@ export type OutboundAcceptance =
  */
 export class OutboundDedupe {
   readonly #seen = new Map<string, string>();
+  readonly #surfaces = new Map<string, string>();
   readonly #max: number;
 
   constructor(opts: { max?: number } = {}) {
@@ -111,12 +122,18 @@ export class OutboundDedupe {
     return messageId;
   }
 
-  record(outboundId: string, messageId: string): void {
+  surfaceOf(outboundId: string): string | undefined {
+    return this.#surfaces.get(outboundId);
+  }
+
+  record(outboundId: string, messageId: string, surfaceId?: string): void {
     this.#seen.delete(outboundId);
     this.#seen.set(outboundId, messageId);
+    if (surfaceId !== undefined) this.#surfaces.set(outboundId, surfaceId);
     while (this.#seen.size > this.#max) {
       const oldest = this.#seen.keys().next().value as string;
       this.#seen.delete(oldest);
+      this.#surfaces.delete(oldest);
     }
   }
 }
@@ -156,11 +173,13 @@ export class BridgeSessionState {
   acceptOutbound(outboundId: string): OutboundAcceptance {
     if (this.phase !== "ready") return { kind: "reject", code: "PROTOCOL_MISMATCH" };
     const messageId = this.#dedupe.lookup(outboundId);
-    return messageId ? { kind: "duplicate", messageId } : { kind: "new" };
+    if (!messageId) return { kind: "new" };
+    const surfaceId = this.#dedupe.surfaceOf(outboundId);
+    return { kind: "duplicate", messageId, ...(surfaceId ? { surfaceId } : {}) };
   }
 
-  recordOutbound(outboundId: string, messageId: string): void {
-    this.#dedupe.record(outboundId, messageId);
+  recordOutbound(outboundId: string, messageId: string, surfaceId?: string): void {
+    this.#dedupe.record(outboundId, messageId, surfaceId);
   }
 
   close(reason: BridgeCloseReason): void {

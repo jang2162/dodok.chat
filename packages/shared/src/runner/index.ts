@@ -516,6 +516,7 @@ export const RUNNER_SERVER_FEATURES = [
   "documents",
   "board",
   "boardSelfAdd",
+  "a2ui",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 

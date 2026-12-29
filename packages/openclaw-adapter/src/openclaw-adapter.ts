@@ -15,6 +15,8 @@ import type {
   ConfigSetResult,
   ControlResult,
   OutboundMessage,
+  OutboundSurface,
+  OutboundSurfaceResult,
 } from "@dodok/shared";
 import type { Server } from "socket.io";
 import {
@@ -74,7 +76,12 @@ export type OpenClawAdapterOptions = {
   };
   logger: AdapterLogger;
   /** 서버가 정본을 저장하고 id 를 돌려준다. 그 id 가 플러그인 ack 의 messageId 가 된다. connectionId 는 정본이 온 연결 */
-  onCanonical: (message: OutboundMessage, connectionId: string) => Promise<{ messageId?: string }>;
+  onCanonical: (
+    message: OutboundMessage,
+    connectionId: string,
+  ) => Promise<{ messageId?: string; surfaceId?: string }>;
+  /** 보낸 카드를 고친다. 없으면 호출마다 ADAPTER_UNAVAILABLE */
+  onSurface?: (update: OutboundSurface, connectionId: string) => Promise<OutboundSurfaceResult>;
   /**
    * 플러그인의 제어 도구 호출을 서버가 처리한다 — connectionId 는 그 플러그인의 브리지 토큰이 묶인 Gateway(계획 판정 PC3). 확인 카드를
    * 기다리는 동안 늦게 끝나고, 던지지 않고 결과를 돌려준다. 없으면 호출마다 ADAPTER_UNAVAILABLE. peer.outOfScope 는 그 플러그인이 hello
@@ -167,6 +174,11 @@ export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAda
       if (!connection) throw new AdapterError("ADAPTER_UNAVAILABLE", "gateway connection is gone");
       return connection.onOutbound(message);
     },
+    onOutboundSurface: async (session, update) => {
+      const connection = connectionOf(session.gatewayId);
+      if (!connection) throw new AdapterError("ADAPTER_UNAVAILABLE", "gateway connection is gone");
+      return connection.onSurface(update);
+    },
     // 받으면 버린다 — 플러그인은 typing 을 내지 않고(capability "typing" 없음), 에이전트가 일하는 중이라는 표시는 웹 런 버블이 맡는다
     onTyping: () => undefined,
     onStatus: (_session, pluginStatus) => logger.debug({ pluginStatus }, "bridge plugin status"),
@@ -194,6 +206,7 @@ export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAda
     ...(opts.sessionKeysToRecover ? { sessionKeysToRecover: opts.sessionKeysToRecover } : {}),
     ...(opts.frameDumpPath === undefined ? {} : { frameDumpPath: opts.frameDumpPath }),
     onCanonical: opts.onCanonical,
+    ...(opts.onSurface ? { onSurface: opts.onSurface } : {}),
     emit,
     onStatusChange: () => emitStatus(),
     onDetailChange: () => queueSetupCheck(),

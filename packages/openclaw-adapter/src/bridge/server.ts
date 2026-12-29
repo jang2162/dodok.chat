@@ -2,7 +2,7 @@
  * 플러그인이 아웃바운드로 붙는 브리지 엔드포인트 — Socket.IO 네임스페이스 `/bridge`.
  *
  * 최소 표면: 토큰 인증(handshake `auth.token` 을 검증 함수에 넘긴다 — 통과한 토큰 id 와 그 토큰의 Gateway 를 세션이 기억한다), 플러그인 → 서버 이벤트
- * (`hello`·`outbound.message`·`outbound.typing`·`status`·`control.call`) 수신, 서버 → 플러그인 요청
+ * (`hello`·`outbound.message`·`outbound.surface`·`outbound.typing`·`status`·`control.call`) 수신, 서버 → 플러그인 요청
  * (`inbound.deliver`·`config.set`·`agents.list`) 송신. 저장·라우팅 같은 런타임 로직은 콜백으로 밖에 둔다.
  * 네임스페이스는 하나이고 Gateway 마다 자리(`forGateway`)를 따로 둔다 — 「활성 플러그인 하나」·중복 흡수·ready 대기는 그 자리 안에서만
  * 오간다(멀티 Gateway 스펙 「브리지」 절).
@@ -27,6 +27,8 @@ import {
   type InboundDeliver,
   InboundDeliverResult,
   type OutboundMessage,
+  type OutboundSurface,
+  type OutboundSurfaceResult,
   type PluginUpdate,
   PluginUpdateResult,
   type Result,
@@ -39,6 +41,9 @@ import { BridgeSessionState, OutboundDedupe, parseBridgeClientEvent, RejectLogTh
 export const BRIDGE_NAMESPACE = "/bridge";
 
 export type BridgeSocket = Socket<BridgeClientToServerEvents, BridgeServerToClientEvents>;
+
+/** 저장한 메시지, 카드를 보냈으면 그 카드 */
+export type StoredOutbound = { messageId: string; surfaceId?: string };
 
 export type BridgeServerCallbacks = {
   onHello?: (session: BridgeSessionState, hello: BridgeHello) => void;
@@ -53,10 +58,15 @@ export type BridgeServerCallbacks = {
    * 실패(reject)한 id 는 기록하지 않아 재전송이 다시 온다. 창 밖으로 밀린 id·서버 재시작 전 id 는 다시 올 수 있으므로
    * 최종 방어선은 저장소 유니크(`messages.external_id`)다.
    */
-  onOutboundMessage: (
+  onOutboundMessage: (session: BridgeSessionState, message: OutboundMessage) => Promise<StoredOutbound>;
+  /**
+   * 보낸 카드 고치기 — ready 연결의 것만 온다. 다시 보낸 같은 `outboundId` 도 그대로 넘긴다: 이미 적용했는지는 저장소가 안다. 없으면
+   * 호출마다 ADAPTER_UNAVAILABLE
+   */
+  onOutboundSurface?: (
     session: BridgeSessionState,
-    message: OutboundMessage,
-  ) => Promise<{ messageId: string }>;
+    update: OutboundSurface,
+  ) => Promise<OutboundSurfaceResult>;
   onTyping?: (session: BridgeSessionState, payload: { channelId: string; agentId: string }) => void;
   onStatus?: (session: BridgeSessionState, status: BridgeStatus) => void;
   /**
@@ -191,7 +201,7 @@ type Slot = {
   readyWaiters: Set<{ resolve: (session: BridgeSessionState) => void; reject: (error: Error) => void }>;
   // 중복 흡수는 연결이 아니라 Gateway(플러그인 id) 단위 — 플러그인은 ack 를 못 받은 head 를 재연결 뒤 같은 outboundId 로 다시 보낸다
   dedupe: OutboundDedupe;
-  inflight: Map<string, Promise<{ messageId: string }>>;
+  inflight: Map<string, Promise<StoredOutbound>>;
   // ack 를 기다리는 inbound.deliver(`deliveryId` → 끝내기). 소켓을 끊어도 socket.io 의 ack 대기는 제한시간까지 남는다
   deliveries: Map<string, (result: Result<never>) => void>;
 };
@@ -364,21 +374,36 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
       if (acceptance.kind === "reject") {
         return reply({ ok: false, error: { code: acceptance.code, message: "hello first" } });
       }
-      if (acceptance.kind === "duplicate")
-        return reply({ ok: true, data: { messageId: acceptance.messageId } });
+      if (acceptance.kind === "duplicate") {
+        const { kind: _, ...data } = acceptance;
+        return reply({ ok: true, data });
+      }
       const { outboundId } = parsed.data;
       let pending = slot.inflight.get(outboundId);
       if (!pending) {
         pending = opts
           .onOutboundMessage(session, parsed.data)
           .then((data) => {
-            session.recordOutbound(outboundId, data.messageId);
+            session.recordOutbound(outboundId, data.messageId, data.surfaceId);
             return data;
           })
           .finally(() => slot.inflight.delete(outboundId));
         slot.inflight.set(outboundId, pending);
       }
       pending.then(
+        (data) => reply({ ok: true, data }),
+        (error: unknown) => reply({ ok: false, error: outboundError(error) }),
+      );
+    });
+
+    socket.on("outbound.surface", (payload, ack) => {
+      const reply = ackOrNoop(ack);
+      const parsed = parseBridgeClientEvent("outbound.surface", payload);
+      if (!parsed.ok) return reply(parsed);
+      const fail = (code: ErrorCode, message: string) => reply({ ok: false, error: { code, message } });
+      if (session.phase !== "ready") return fail("PROTOCOL_MISMATCH", "hello first");
+      if (!opts.onOutboundSurface) return fail("ADAPTER_UNAVAILABLE", "surfaces are not served");
+      opts.onOutboundSurface(session, parsed.data).then(
         (data) => reply({ ok: true, data }),
         (error: unknown) => reply({ ok: false, error: outboundError(error) }),
       );

@@ -2,7 +2,7 @@
  * Gateway 연결 목록 — 멀티 Gateway 스펙 「연결 관리자」 절. 연결을 만들고·바꾸고·지우고, 연결 id 로 찾는다. 브리지는 어댑터가 쥐고 넘겨준다.
  */
 import { join } from "node:path";
-import type { OutboundMessage } from "@dodok/shared";
+import type { OutboundMessage, OutboundSurface, OutboundSurfaceResult } from "@dodok/shared";
 import {
   AdapterError,
   type AdapterCapabilities,
@@ -25,7 +25,11 @@ export type GatewayManagerOptions = {
   backoff?: { initialMs?: number; maxMs?: number; pairingRetryMs?: number };
   sessionKeysToRecover?: (connectionId: string) => RecoverTarget[] | Promise<RecoverTarget[]>;
   frameDumpPath?: string;
-  onCanonical: (message: OutboundMessage, connectionId: string) => Promise<{ messageId?: string }>;
+  onCanonical: (
+    message: OutboundMessage,
+    connectionId: string,
+  ) => Promise<{ messageId?: string; surfaceId?: string }>;
+  onSurface?: (update: OutboundSurface, connectionId: string) => Promise<OutboundSurfaceResult>;
   emit: (event: AdapterEvent) => void;
   onStatusChange: () => void;
   onDetailChange: () => void;
@@ -69,6 +73,7 @@ export function createGatewayManager(opts: GatewayManagerOptions): GatewayManage
   function create(config: GatewayConnectionConfig): GatewayConnection {
     const { id } = config;
     const recover = opts.sessionKeysToRecover;
+    const { onSurface } = opts;
     return createGatewayConnection({
       config,
       deviceDir: join(opts.gatewaysDir, id),
@@ -79,6 +84,7 @@ export function createGatewayManager(opts: GatewayManagerOptions): GatewayManage
       ...(recover ? { sessionKeysToRecover: () => recover(id) } : {}),
       ...(opts.frameDumpPath === undefined ? {} : { frameDumpPath: opts.frameDumpPath }),
       onCanonical: (message) => opts.onCanonical(message, id),
+      ...(onSurface ? { onSurface: (update) => onSurface(update, id) } : {}),
       emit: opts.emit,
       onStatusChange: opts.onStatusChange,
       onDetailChange: opts.onDetailChange,

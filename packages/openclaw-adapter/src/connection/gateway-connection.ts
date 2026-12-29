@@ -19,6 +19,8 @@ import type {
   InboundDeliverResult,
   OpenClawGatewayStatus,
   OutboundMessage,
+  OutboundSurface,
+  OutboundSurfaceResult,
 } from "@dodok/shared";
 import type { EventFrame } from "@openclaw/gateway-protocol";
 import { z } from "zod";
@@ -124,7 +126,8 @@ export type GatewayConnectionDeps = {
   backoff?: { initialMs?: number; maxMs?: number; pairingRetryMs?: number };
   sessionKeysToRecover?: () => RecoverTarget[] | Promise<RecoverTarget[]>;
   frameDumpPath?: string;
-  onCanonical: (message: OutboundMessage) => Promise<{ messageId?: string }>;
+  onCanonical: (message: OutboundMessage) => Promise<{ messageId?: string; surfaceId?: string }>;
+  onSurface?: (update: OutboundSurface) => Promise<OutboundSurfaceResult>;
   /** 런·승인·정본 이벤트 — 연결 id 는 이 연결이 싣는다 */
   emit: (event: AdapterEvent) => void;
   /** 상태(WS·플러그인)가 바뀌었다 */
@@ -168,7 +171,8 @@ export type GatewayConnection = {
   /** 프로토콜이 달라 거절한 hello(플러그인 npm 배포 D6) — 상세의 bridge.rejected 로 남는다 */
   onPluginRejected(hello: BridgeHello & { protocol: number }): void;
   onPluginClose(session: BridgeSessionState): void;
-  onOutbound(message: OutboundMessage): Promise<{ messageId: string }>;
+  onOutbound(message: OutboundMessage): Promise<{ messageId: string; surfaceId?: string }>;
+  onSurface(update: OutboundSurface): Promise<OutboundSurfaceResult>;
   /** 어댑터 close() — 기다리는 send 를 끝내고 WS 를 닫는다. 브리지는 어댑터가 먼저 닫는다 */
   close(): Promise<void>;
   /** 열린 런을 닫고, 플러그인을 끊고, WS 를 닫고, 디바이스 디렉터리를 지운다 */
@@ -818,7 +822,15 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
       const stored = await deps.onCanonical(message);
       if (message.runId !== undefined && knownRunIds.has(message.runId)) canonicalRuns.add(message.runId);
       deps.emit({ kind: "canonical", connectionId: id, message });
-      return { messageId: stored.messageId ?? message.outboundId };
+      return {
+        messageId: stored.messageId ?? message.outboundId,
+        ...(stored.surfaceId ? { surfaceId: stored.surfaceId } : {}),
+      };
+    },
+
+    async onSurface(update) {
+      if (!deps.onSurface) throw new AdapterError("ADAPTER_UNAVAILABLE", "surfaces are not served");
+      return deps.onSurface(update);
     },
 
     async close() {
