@@ -13,6 +13,8 @@ You need to be an admin.
 1. Open the channel and select **현황** (Board) at the top. On a phone, select **더 보기** (More) first.
 2. Select **만들기** (Create).
 
+In a channel without a board, an admin can also ask an agent to put work on the board. Select **허용** (Allow) on the confirmation card to create the board and its items together.
+
 ## Add an item
 
 1. Select **항목 추가** (Add item).
@@ -20,6 +22,16 @@ You need to be an admin.
 3. Select **추가** (Add).
 
 You can also open **더 보기** (More) on a message and select **현황에 항목 추가** (Add item to board). The item links back to the message.
+
+## Accept suggestions from agents
+
+When an agent finds leftover work or an open decision, it adds a suggestion under its reply. Select **예정에 추가** (Add to planned) to make it an item, or **제거** (Remove) to drop it.
+
+Admins can change this for each channel with **에이전트가 스스로 추가** (Agents add on their own) in **현황판 설정** (Board settings).
+
+- **안 함** (Never): agents add items only when asked.
+- **제안으로** (As suggestions): a person accepts each one. This is the default.
+- **바로 항목으로** (As items): they become items right away.
 
 ## Hand an item to an agent
 
@@ -67,12 +79,32 @@ You need to be an admin. The board bot runs on its own when a result arrives or 
 - If it finds new work, it leaves a **제안** (Suggestion). It becomes an item when you select **예정에 추가** (Add to planned).
 - It runs on its own up to 20 times a day. After that, results come straight to you.
 
+## See the state of a project
+
+Connect a project on your runner to show its branch, changed files, and unpushed commits at the top of the board. **Everyone who can see the channel can see them.**
+
+1. Select **현황판 설정** (Board settings). You see it if you are an admin or have your own runner.
+2. Under **프로젝트** (Projects), choose what to connect.
+3. To show pull requests, choose **GitHub PR도 읽기** (Also read GitHub PRs). The runner computer needs the GitHub CLI (`gh`), signed in.
+4. Select **저장** (Save).
+
+Only the runner's owner can connect a project. Admins can also disconnect it. If you link a PR address to an item, the item shows whether the PR is open, merged, or closed. A waiting item is checked again when that PR is merged or closed.
+
+## Turn on the board check
+
+The board bot can look at the connected projects on a schedule and suggest work. This is off at first.
+
+1. In **현황판 설정** (Board settings), choose a board bot and connect a project.
+2. Choose how often under **둘러보기** (Board check), and select **저장** (Save).
+
+The bot runs only when there is something new to see: a PR with failing checks, a PR with no change for 7 days, or a commit not pushed for 2 days. Each run uses the agent's quota.
+
 ## Close and reopen an item
 
 1. Open **더 보기** (More) on the item and select **닫기** (Close).
 2. Choose **완료** (Done) or **취소** (Canceled), and enter the result or the reason.
 
-You cannot close an item while its agent is working, its subsession is open, a question is unanswered, or it is waiting for something. **강제로 닫기** (Force close) closes it anyway, but does not stop the agent.
+You cannot close an item while its agent is working, its subsession is open, a question is unanswered, it is waiting for something, or a linked PR is open. **강제로 닫기** (Force close) closes it anyway, but does not stop the agent.
 
 To continue a closed item, select **다시 열기** (Reopen). The earlier result stays in the history.
 
