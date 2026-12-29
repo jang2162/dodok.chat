@@ -206,6 +206,7 @@ describe.skipIf(!POSIX)("cli-processes", () => {
       table: () => rows,
       alive: (pid) => rows.some((r) => r.pid === pid),
       kill: (pid, signal) => kills.push([pid, signal]),
+      bootedAt: () => Date.parse("Tue Nov 24 09:00:00 2026"),
     };
     return { ops, kills };
   }
@@ -217,26 +218,84 @@ describe.skipIf(!POSIX)("cli-processes", () => {
     command: "claude",
   });
 
-  it("CLI 는 없고 그 셸의 그룹만 남았으면 그룹을 끈다 — 번호를 다시 받은 남의 그룹은 끄지 않는다", async () => {
-    // 700: 셸은 끝나고 남긴 것만 있다. 710: 셸이 아직 그 셸이다. 720: 같은 번호의 남이다. 500: 내 그룹이다
+  it("CLI 가 띄운 셸의 그룹 — 적어 둔 구성원이 아직 있을 때만 끄고, 근거가 없으면 남기고 알린다", async () => {
+    // 셸이 끝난 뒤 남긴 것 700 과 뒤에 갈라진 것, 도는 셸 710, 번호를 다시 받은 남의 그룹 720(우두머리 있음)과 730(없음), 남의 pid 로 바뀐
+    // 740, 아무것도 적지 못한 750, 이미 없는 760, 내 그룹 500
     const rows = [
       { pid: 500, ppid: 1, pgid: 500 },
       { pid: 701, ppid: 1, pgid: 700 },
+      { pid: 702, ppid: 701, pgid: 700 },
       { pid: 710, ppid: 1, pgid: 710 },
       { pid: 720, ppid: 1, pgid: 720 },
+      { pid: 721, ppid: 720, pgid: 720 },
+      { pid: 731, ppid: 1, pgid: 730 },
+      { pid: 741, ppid: 1, pgid: 740 },
+      { pid: 751, ppid: 1, pgid: 750 },
     ];
+    const others = [720, 721, 731, 741];
     const { ops, kills } = fakeOps(rows, (pid) => ({
-      startedAt: pid === 720 ? "다른 때" : "그때",
+      startedAt: others.includes(pid) ? "나중" : "그때",
       command: "sh",
     }));
-    const groups = [700, 710, 720, 500, 730].map((pgid) => ({ pgid, startedAt: "그때" }));
-    writeCliProcesses(dir, [{ ...fakeEntry(600), groups }]);
-    expect(await cleanupLeftoverClis({ stateDir: dir, ops, selfPid: 500, graceMs: 50 })).toEqual({
-      killed: 0,
-      dropped: 1,
+    const was = (pgid: number, ...pids: number[]) => ({
+      pgid,
+      members: pids.map((pid) => ({ pid, startedAt: "그때" })),
     });
+    const groups = [
+      was(700, 700, 701),
+      was(710, 710),
+      was(720, 720),
+      was(730, 730, 732),
+      was(740, 740, 741),
+      was(750),
+      was(760, 760),
+      was(500, 500),
+    ];
+    const left: number[][] = [];
+    const clean = () =>
+      cleanupLeftoverClis({ stateDir: dir, ops, selfPid: 500, graceMs: 50, onLeft: (g) => left.push(g) });
+    writeCliProcesses(dir, [{ ...fakeEntry(600), groups }]);
+    expect(await clean()).toEqual({ killed: 0, dropped: 1 });
     expect([...new Set(kills.map(([pid]) => pid))].sort()).toEqual([-700, -710]);
+    expect(left).toEqual([[720, 730, 740, 750]]);
     expect(readCliProcesses(dir)).toEqual([]);
+
+    // 기록한 뒤 다시 켠 컴퓨터 — 번호와 시각이 같아 보여도 버린다
+    kills.length = 0;
+    for (const startedAt of ["Tue Nov 24 08:00:00 2026", "읽지 못하는 때"]) {
+      writeCliProcesses(dir, [{ ...fakeEntry(600), startedAt, groups }]);
+      await clean();
+    }
+    expect(kills).toEqual([]);
+  });
+
+  it("실행이 끝날 때 — 적기 전에 셸이 끝났어도 그때 있던 것만 근거가 된다", async () => {
+    const rows = [
+      { pid: 801, ppid: 1, pgid: 800 },
+      { pid: 810, ppid: 1, pgid: 810 },
+    ];
+    let born = "그때";
+    const { ops, kills } = fakeOps(rows, () => ({ startedAt: born, command: "sh" }));
+    const left: number[][] = [];
+    const registry = createCliProcessRegistry({ stateDir: dir, ops, onLeft: (g) => left.push(g) });
+    const child = registry.spawn({
+      command: "/usr/bin/true",
+      args: [],
+      env: {},
+      signal: new AbortController().signal,
+    });
+    await new Promise<void>((resolve) => child.on("exit", () => resolve()));
+    child.trackShell(800); // 셸은 끝났고 남긴 801 이 있다
+    child.trackShell(810);
+    child.trackShell(820); // 아무것도 없다
+    await child.killShells();
+    expect([...new Set(kills.map(([pid]) => pid))].sort()).toEqual([-800, -810]);
+    expect(left).toEqual([]);
+    kills.length = 0;
+    born = "나중";
+    await child.killShells();
+    expect(kills).toEqual([]);
+    expect(left).toEqual([[800, 810]]);
   });
 
   it("never signals pid 1, itself or its own process group", async () => {

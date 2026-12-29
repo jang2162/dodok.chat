@@ -109,6 +109,8 @@ describe.skipIf(OPENCODE_BINS.length === 0).each(OPENCODE_BINS)(
         await until(() => sleeping(tag).length === 2, 5_000);
         // 도구로 돌리던 것은 바로 끝난다. 셸이 `&` 로 남긴 것(1)과 세션까지 떼어 낸 것(2)은 남는다
         expect(sleeping(tag)).toEqual([`sleep ${tag}1`, `sleep ${tag}2`]);
+        // 서버는 명령을 끈 뒤에 끝난다
+        await until(() => !alive(entry!.pid), 5_000);
         expect(alive(entry!.pid)).toBe(false);
         // 다음에 뜬 러너가 앞의 것을 끈다. 뒤의 것은 찾을 길이 없다(막지 못함)
         expect(await cleanupLeftoverClis({ stateDir: join(base!, "state") })).toEqual({
@@ -128,7 +130,7 @@ describe.skipIf(OPENCODE_BINS.length === 0).each(OPENCODE_BINS)(
       const lab = await open();
       const tag = newTag();
       const steps = [
-        sh(`nohup sleep ${tag}1 >/dev/null 2>&1 & echo x`),
+        sh(`sleep 0.4; nohup sleep ${tag}1 >/dev/null 2>&1 & echo x`),
         sh(`perl -e 'use POSIX; exit if fork; POSIX::setsid(); exec qw(sleep ${tag}2)'`),
         sh(`sleep ${tag}3`, { background: true }),
         sh(`sleep ${tag}5`, { background: true, persistent: true }),

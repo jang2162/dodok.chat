@@ -17,7 +17,7 @@ const sh = (command: string, more: object = {}) => ({
 void lab.run({
   mode: "bypassPermissions",
   steps: [
-    sh(`nohup sleep ${tag}1 >/dev/null 2>&1 & echo x`),
+    sh(`sleep 0.4; nohup sleep ${tag}1 >/dev/null 2>&1 & echo x`),
     sh(`perl -e 'use POSIX; exit if fork; POSIX::setsid(); exec qw(sleep ${tag}2)'`),
     sh(`sleep ${tag}3`, { background: true }),
     sh(`sleep ${tag}6`, { background: true, persistent: true }),

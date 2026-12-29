@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
@@ -40,12 +41,19 @@ const CliProcessEntry = z.object({
   /** ps 의 command 그대로 — 로그에 찍지 않는다 */
   command: z.string(),
   /**
-   * 그 CLI 가 띄운 셸의 그룹(OpenCode) — 셸이 `&` 로 남긴 것은 부모가 1 로 바뀌어 트리로 찾지 못하지만 그룹은 그대로다. startedAt 은
-   * 셸의 것이고, 적기 전에 끝났으면 비어 있다
+   * 그 CLI 가 띄운 셸의 그룹(OpenCode) — 셸이 `&` 로 남긴 것은 부모가 1 로 바뀌어 트리로 찾지 못하지만 그룹은 그대로다. members 는 도는
+   * 동안 본 구성원이다. 그룹 번호는 다시 쓰이므로, 이 가운데 하나가 아직 그 그룹에 있을 때만 우리 것이다
    */
-  groups: z.array(z.object({ pgid: z.number().int().positive(), startedAt: z.string() })).optional(),
+  groups: z
+    .array(
+      z.object({
+        pgid: z.number().int().positive(),
+        members: z.array(z.object({ pid: z.number().int().positive(), startedAt: z.string().min(1) })),
+      }),
+    )
+    .optional(),
 });
-export type ProcessGroup = { pgid: number; startedAt: string };
+export type ProcessGroup = { pgid: number; members: { pid: number; startedAt: string }[] };
 export type CliProcessEntry = z.infer<typeof CliProcessEntry>;
 
 export type ProcessInfo = { startedAt: string; command: string };
@@ -60,6 +68,8 @@ export type ProcessOps = {
   alive(pid: number): boolean;
   /** 음수 pid 는 그 그룹. 실패(이미 없음 등)는 삼킨다 */
   kill(pid: number, signal: NodeJS.Signals): void;
+  /** 이 컴퓨터가 켜진 때(ms) */
+  bootedAt(): number;
 };
 
 // ps 출력의 날짜 꼴이 로캘을 따르지 않게
@@ -67,6 +77,7 @@ const psEnv = (): NodeJS.ProcessEnv => ({ PATH: process.env.PATH ?? "/usr/bin:/b
 const LSTART = /^\s*(\w{3}\s+\w{3}\s+\d{1,2}\s+\d{1,2}:\d{2}:\d{2}\s+\d{4})\s+([\s\S]*?)\s*$/;
 
 export const realProcessOps: ProcessOps = {
+  bootedAt: () => Date.now() - uptime() * 1000,
   info(pid) {
     try {
       const out = execFileSync("ps", ["-ww", "-o", "lstart=", "-o", "command=", "-p", String(pid)], {
@@ -168,7 +179,7 @@ function updateCliProcesses(
 export type TrackedCliProcess = SdkSpawnedProcess & {
   /** stderr 의 마지막 부분 — SDK 기본 spawn 이 exit 오류 문구에 붙이던 것. 커스텀 spawn 이면 SDK 가 붙이지 않는다 */
   stderrTail(): string;
-  /** 이 CLI 가 띄운 셸 — 그 그룹을 기록한다 */
+  /** 이 CLI 가 띄운 셸 — 그 그룹과 지금의 구성원을 기록한다. 셸이 끝났을 때 다시 부르면 남긴 것이 적힌다 */
   trackShell(pid: number): void;
   /** 기록한 셸의 그룹에 남은 것을 끈다. CLI 가 끝난 뒤에 부른다 */
   killShells(): Promise<void>;
@@ -191,6 +202,8 @@ export type CliProcessRegistryOptions = {
   runnerPid?: number;
   /** 기록을 못 쓴 까닭 — 런은 그대로 돈다 */
   onError?: (error: unknown) => void;
+  /** 우리 것이라는 근거가 없어 끄지 않은 그룹 */
+  onLeft?: (pgids: number[]) => void;
 };
 
 /**
@@ -326,17 +339,17 @@ export function createCliProcessRegistry(opts: CliProcessRegistryOptions): CliPr
       },
       stderrTail: () => tail.slice(-STDERR_TAIL),
       trackShell(pid) {
-        if (pid <= 1 || groups.some((g) => g.pgid === pid)) return;
-        const info = ops.info(pid);
-        // 자기 그룹의 우두머리가 아니면 남의 그룹이다
-        if (info && ops.table().find((r) => r.pid === pid)?.pgid !== pid) return;
-        groups.push({ pgid: pid, startedAt: info?.startedAt ?? "" });
+        if (pid <= 1) return;
+        const known = groups.find((g) => g.pgid === pid);
+        const group = known ?? { pgid: pid, members: [] };
+        if (!noteMembers(group, ops)) return;
+        if (!known) groups.push(group);
         if (!entry) return;
-        const next = { ...entry, groups: [...groups] };
+        const next = { ...entry, groups: structuredClone(groups) };
         entry = next;
         update((list) => list.map((x) => (sameEntry(x, next) ? next : x)));
       },
-      killShells: () => killGroups(groups, ops),
+      killShells: () => killGroups(groups, ops, runnerPid, opts.onLeft),
     } satisfies TrackedCliProcess;
     return proc as TrackedCliProcess;
   };
@@ -369,25 +382,49 @@ function treeOf(pid: number, pgid: number, table: readonly ProcessRow[]): Proces
   return out;
 }
 
-/** 그룹에 남은 것을 끈다. 우두머리의 시작 시각이 기록과 다르면 번호를 다시 받은 남의 그룹이다 */
+/** 그룹에 지금 있는 것을 구성원으로 더한다. 새로 적은 것이 있으면 true */
+function noteMembers(group: ProcessGroup, ops: ProcessOps): boolean {
+  let added = false;
+  for (const { pid } of ops.table().filter((r) => r.pgid === group.pgid)) {
+    const startedAt = ops.info(pid)?.startedAt;
+    if (startedAt === undefined || group.members.some((m) => m.pid === pid && m.startedAt === startedAt))
+      continue;
+    group.members.push({ pid, startedAt });
+    added = true;
+  }
+  return added;
+}
+
+/**
+ * 그룹에 남은 것을 끈다. 적어 둔 구성원이 같은 시작 시각으로 그 그룹에 있을 때만이다 — 하나라도 있으면 그 번호는 그동안 비지 않았으므로 그룹
+ * 전체가 우리 것이다. 근거가 없으면 사람의 것일 수 있어 남긴다
+ */
 async function killGroups(
-  groups: readonly ProcessGroup[],
+  recorded: readonly ProcessGroup[],
   ops: ProcessOps,
-  selfPid: number = process.pid,
+  selfPid: number,
+  onLeft?: (pgids: number[]) => void,
 ): Promise<void> {
-  const live = () => {
-    if (groups.length === 0) return [];
+  if (recorded.length === 0) return;
+  const look = (group: ProcessGroup): "ours" | "unknown" | "gone" => {
     const table = ops.table();
     const own = table.find((r) => r.pid === selfPid)?.pgid;
-    return groups.filter(
-      ({ pgid, startedAt }) =>
-        pgid > 1 &&
-        pgid !== own &&
-        table.some((r) => r.pgid === pgid) &&
-        (!table.some((r) => r.pid === pgid) || ops.info(pgid)?.startedAt === startedAt),
+    const rows = table.filter((r) => r.pgid === group.pgid);
+    if (group.pgid <= 1 || group.pgid === own || rows.length === 0) return "gone";
+    const ours = group.members.some(
+      (m) => rows.some((r) => r.pid === m.pid) && ops.info(m.pid)?.startedAt === m.startedAt,
     );
+    return ours ? "ours" : "unknown";
   };
-  for (const { pgid } of live()) ops.kill(-pgid, "SIGTERM");
+  const groups = recorded.map((g) => ({ pgid: g.pgid, members: [...g.members] }));
+  const left = groups.filter((g) => look(g) === "unknown");
+  if (left.length > 0) onLeft?.(left.map((g) => g.pgid));
+  const live = () => groups.filter((g) => look(g) === "ours");
+  for (const group of live()) {
+    // SIGTERM 에 적어 둔 것만 끝나고 나머지가 남아도 알아보게 지금 있는 것을 모두 적는다
+    noteMembers(group, ops);
+    ops.kill(-group.pgid, "SIGTERM");
+  }
   for (const until = Date.now() + GROUP_KILL_GRACE_MS; live().length > 0 && Date.now() < until;)
     await new Promise((resolve) => setTimeout(resolve, 50));
   for (const { pgid } of live()) ops.kill(-pgid, "SIGKILL");
@@ -406,6 +443,7 @@ export async function cleanupLeftoverClis(opts: {
   graceMs?: number;
   selfPid?: number;
   onError?: (error: unknown) => void;
+  onLeft?: (pgids: number[]) => void;
 }): Promise<CleanupResult> {
   const ops = opts.ops ?? realProcessOps;
   const selfPid = opts.selfPid ?? process.pid;
@@ -444,10 +482,13 @@ export async function cleanupLeftoverClis(opts: {
     ops.kill(r.pgid === r.pid ? -r.pid : r.pid, "SIGKILL");
   }
 
+  // 다시 켠 컴퓨터에서 같은 번호는 모두 남의 것이다. 시각을 읽지 못해도 버린다
+  const booted = ops.bootedAt();
   await killGroups(
-    stale.flatMap((e) => e.groups ?? []),
+    stale.flatMap((e) => (Date.parse(e.startedAt) + 1000 >= booted ? (e.groups ?? []) : [])),
     ops,
     selfPid,
+    opts.onLeft,
   );
 
   updateCliProcesses(

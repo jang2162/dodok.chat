@@ -62,10 +62,13 @@ export async function openOpenCodeServer(
   child.on("error", () => child.exitCode === null && exit());
   child.stdin.on("error", () => {});
 
+  const shells = new Map<unknown, number>();
   // 사람의 프록시 설정을 따르지 않는 길 — 비밀번호가 실린다
   const agent = new Agent({ keepAlive: true });
   const close = async () => {
     if (!over) {
+      // 아직 도는 셸이 서버와 함께 끝나면 그 뒤에는 무엇이 남긴 것인지 알 수 없다
+      for (const pid of shells.values()) child.trackShell(pid);
       child.stdin.end();
       const term = setTimeout(() => child.kill("SIGTERM"), EXIT_GRACE_MS);
       const force = setTimeout(() => child.kill("SIGKILL"), 2 * EXIT_GRACE_MS);
@@ -173,8 +176,16 @@ export async function openOpenCodeServer(
               if (typeof event.type !== "string") continue;
               // 이것이 와야 뒤의 이벤트를 놓치지 않는다
               if (event.type === "server.connected") resolve();
-              const shell = event.type === "shell.created" ? record(record(event.data).info).pid : undefined;
-              if (typeof shell === "number") child.trackShell(shell);
+              const shell = record(event.data);
+              const info = record(shell.info);
+              if (event.type === "shell.created" && typeof info.pid === "number") {
+                shells.set(info.id, info.pid);
+                child.trackShell(info.pid);
+              } else if (event.type === "shell.exited" && shells.has(shell.id)) {
+                // 이때 그룹에 있는 것이 셸이 `&` 로 남긴 것이다
+                child.trackShell(shells.get(shell.id)!);
+                shells.delete(shell.id);
+              }
               for (const listener of listeners) listener({ type: event.type, data: record(event.data) });
             }
           });
