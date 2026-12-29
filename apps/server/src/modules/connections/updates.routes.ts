@@ -56,7 +56,7 @@ const bySupport = (support: RemoteUpdateSupport | undefined): Reason =>
   support === "on" ? { state: "ready" } : { state: "manual", reason: support ?? "unsupported" };
 
 export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteContext): void {
-  const session = { preHandler: requireSession(ctx) };
+  const session = { preHandler: requireSession(ctx), config: { orgOnly: true } };
 
   /** 하나라도 없거나 관리할 수 없으면 던진다 — 아무것도 하기 전에 */
   const assertManageable = async (request: FastifyRequest, refs: readonly UpdateRef[]): Promise<void> => {

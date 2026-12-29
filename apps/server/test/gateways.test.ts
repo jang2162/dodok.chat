@@ -868,7 +868,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
       expect((await t.update()).json()).toEqual({ update: null });
       await t.app.fastify.inject({
         method: "DELETE",
-        url: `/api/v1/updates/gateway/${FAKE_GATEWAY_ID}`,
+        url: `/api/v1/orgs/default/updates/gateway/${FAKE_GATEWAY_ID}`,
         headers: t.owner,
       });
       t.adapter.updatePluginScript = async () => ({
