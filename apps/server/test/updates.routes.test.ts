@@ -69,14 +69,18 @@ describe("업데이트 한꺼번에 /updates", () => {
     return { ref, fake, label };
   };
   const list = async (who: Who) => {
-    const res = await app.fastify.inject({ method: "GET", url: "/api/v1/updates", headers: headers[who] });
+    const res = await app.fastify.inject({
+      method: "GET",
+      url: "/api/v1/orgs/default/updates",
+      headers: headers[who],
+    });
     expect(res.statusCode, res.body).toBe(200);
     return UpdatesResponse.parse(res.json()).items;
   };
   const post = (who: Who, items: UpdateRef[], path = "") =>
     app.fastify.inject({
       method: "POST",
-      url: `/api/v1/updates${path}`,
+      url: `/api/v1/orgs/default/updates${path}`,
       headers: headers[who],
       payload: { items },
     });
@@ -93,7 +97,11 @@ describe("업데이트 한꺼번에 /updates", () => {
     expect(await seen("other")).toEqual([]);
     for (const who of ["owner", "admin"] as const)
       expect(await seen(who)).toEqual([mine.label, theirs.label].sort());
-    const res = await app.fastify.inject({ method: "GET", url: "/api/v1/updates", headers: headers.member });
+    const res = await app.fastify.inject({
+      method: "GET",
+      url: "/api/v1/orgs/default/updates",
+      headers: headers.member,
+    });
     expect(res.body).not.toContain(theirs.label);
   });
 
@@ -107,7 +115,7 @@ describe("업데이트 한꺼번에 /updates", () => {
     const del = (who: Who) =>
       app.fastify.inject({
         method: "DELETE",
-        url: `/api/v1/updates/runner/${theirs.ref.id}`,
+        url: `/api/v1/orgs/default/updates/runner/${theirs.ref.id}`,
         headers: headers[who],
       });
     expect((await del("member")).statusCode).toBe(403);
