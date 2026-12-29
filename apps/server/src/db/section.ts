@@ -53,6 +53,9 @@ export async function released<T>(work: () => Promise<T> | T, opts: { next?: boo
   }
 }
 
+/** 구역 안에서 시작하지만 그 구역에 들지 않는 일 — 기다리지 않고 띄우는 일(`void send()`)이 남의 트랜잭션에 섞이지 않게 */
+export const detached = <T>(work: () => T): T => current.run(undefined, work);
+
 export type Sections = {
   /**
    * 끼어들 수 없는 구간 하나 — 조직마다 한 번에 하나만 돌고, 부른 순서대로 선다. 안에서 다시 부르면 그 구역을 이어 쓴다. 안의 질의는
@@ -71,7 +74,7 @@ export type Sections = {
   follow<T>(work: () => T): T;
   /** 줄 뒤에 세우고 기다리지 않는다 — 타이머·이벤트처럼 받아 줄 사람이 없는 일. 던지면 `failed` 로 간다 */
   later(work: () => Promise<unknown>, failed: (err: unknown) => void): void;
-  /** 구역 안에서 시작하지만 그 구역에 들지 않는 일 — 기다리지 않고 띄우는 일(`void send()`)이 남의 구역에 섞이지 않게 */
+  /** 모듈의 `detached` */
   detached<T>(work: () => T): T;
   /** 지금 구역의 트랜잭션으로 문장 하나를 보낸다. 구역 밖이면 던진다 */
   query(query: QueryConfig | string, values?: unknown[]): Promise<QueryResult>;
@@ -287,7 +290,7 @@ export function createSections(open: () => Promise<TenantTx>): Sections {
     later(work, failed) {
       current.run(undefined, () => section(work)).catch(failed);
     },
-    detached: (work) => current.run(undefined, work),
+    detached,
     async query(query, values) {
       const scope = openScope();
       if (!scope) throw new Error("구역 밖에서 질의했습니다. db.section 안에서 호출하세요");

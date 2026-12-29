@@ -1,5 +1,6 @@
 import {
   type Channel,
+  type ChannelWork,
   type ConversationAgentSettings,
   type RunnerProgramStatus,
   type RunnerRunStart,
@@ -13,6 +14,7 @@ import {
   agentSessions,
   conversationAgentSettings,
   messages,
+  opsEvents,
   runs,
 } from "../src/db/schema";
 import { createUserMessage } from "../src/modules/messages/service";
@@ -27,9 +29,11 @@ import {
   startFakeRunner,
 } from "./fakes/fake-runner";
 import { userWithRole } from "./helpers/app";
+import { openTransactions } from "./helpers/pg";
 import { bootLiveApp, type LiveApp } from "./helpers/live-app";
 import { openChannelWire, rest, sendMessage, type WireLog } from "./helpers/scenario-steps";
 import { createRunnerAgentForTest, seedConversation } from "./helpers/seed";
+import { DEPLOY } from "./helpers/surfaces";
 import type { WireClient } from "./helpers/wire";
 
 // 대화 중 프로그램 바꾸기(실행 프로그램 스펙 5장) — 실제 서버와 실제 러너 어댑터, 가짜 러너. 모델은 부르지 않는다
@@ -41,7 +45,13 @@ const CODEX = {
   ...FAKE_CODEX_PROGRAM,
   models: [{ value: "gpt-6-luna", displayName: "GPT-6-Luna", efforts: [] }],
 };
-const CAPABILITIES = fakeRunnerHello().capabilities.concat("backgroundTasks", "commands", "modelsRefresh");
+const CAPABILITIES = fakeRunnerHello().capabilities.concat(
+  "backgroundTasks",
+  "commands",
+  "modelsRefresh",
+  "remoteUpdate",
+);
+const LATEST = "0.99.0";
 const texts = (s: RunnerRunStart) => s.deliver.context.recentMessages.map((m) => m.text);
 
 let live: LiveApp;
@@ -77,7 +87,9 @@ const connect = async (programs: RunnerProgramStatus[]) => {
 
 beforeEach(async () => {
   [sockets, runners, codexThreads] = [[], [], 0];
-  live = await bootLiveApp({});
+  live = await bootLiveApp({
+    deps: { latestRunner: { get: async () => LATEST, peek: () => ({ value: LATEST, fresh: true }) } },
+  });
   const issued = await issueRunnerToken(live.app.db, live.app.workspaceId, "맥", null);
   [token, runnerId] = [issued.token, issued.record.id];
   await connect([CLAUDE, CODEX]);
@@ -357,6 +369,118 @@ describe("실행하는 동안과 함께 바꿀 때", () => {
   });
 });
 
+describe("업데이트, 카드, 목록의 표시와 함께", () => {
+  it("업데이트하는 동안 붙들린 실행은 그사이 바꾼 프로그램으로 나간다. 앞 프로그램으로는 한 번도 나가지 않는다", async () => {
+    const claudeId = (await ask("하나")).start.providerSessionId;
+    const at = runner.runStarts.length;
+    const update = await rest(live, "POST", "/orgs/default/updates", {
+      items: [{ kind: "runner", id: runnerId }],
+    });
+    expect([update.status, runner.updateRequests]).toEqual([202, [{ version: LATEST }]]);
+    const sent = await sendMessage(log.socket, channelId, `<@a:${agentId}> 기다림`, { conversationId });
+    const held = await log.until(
+      async () => log.states.find((s) => s.triggerMessageId === sent.id),
+      "붙들린 실행",
+    );
+    await choose({ program: "codex", model: "gpt-6-luna" });
+    const before = runner;
+    before.close();
+    runner = await startFakeRunner({
+      url: live.app.url,
+      token,
+      script: answer,
+      hello: { runnerVersion: LATEST, programs: [CLAUDE, CODEX], capabilities: CAPABILITIES },
+    });
+    runners.push(runner);
+    await log.terminal(held.id);
+    expect(before.runStarts).toHaveLength(at);
+    expect(runner.runStarts).toHaveLength(1);
+    const [start] = runner.runStarts;
+    expect(start!.agent).toMatchObject({ program: "codex", model: "gpt-6-luna" });
+    expect(start!.providerSessionId).toBeUndefined();
+    expect(texts(start!)).toEqual(["@coder 하나", "claude 답: @coder 하나"]);
+    expect(log.states.findLast((s) => s.id === held.id)).toMatchObject({ status: "done", program: "codex" });
+    await choose({ program: "claude" });
+    expect((await ask("돌아옴")).start.providerSessionId).toBe(claudeId);
+  });
+
+  it("앞 프로그램이 보낸 카드의 버튼은 지금 프로그램이 받고, 그 카드를 고칠 수 있다", async () => {
+    let card = { messageId: "", surfaceId: "" };
+    runner.script = async (run) => {
+      const made = await run.post({
+        text: "배포를 시작했습니다",
+        surface: { format: "express", code: DEPLOY, ttlMs: 60_000, reusable: false },
+      });
+      if (made.ok) card = { messageId: made.messageId, surfaceId: made.surfaceId ?? "" };
+      run.final("카드를 보냈습니다");
+    };
+    await ask("배포해 줘");
+    expect(card.surfaceId).not.toBe("");
+    await choose({ program: "codex" });
+    const edits: unknown[] = [];
+    runner.script = async (run) => {
+      run.session("thread-card");
+      edits.push(await run.surface(card.surfaceId, "$/done = 8"));
+      run.final("멈췄습니다");
+    };
+    const at = runner.runStarts.length;
+    const pressed = await log.socket.emitWithAck("surface.action", {
+      ...card,
+      sourceComponentId: "stop",
+      componentsRevision: 1,
+      inputs: {},
+      seenContext: { total: 8 },
+      seenTexts: ["중지", "배포 중지"],
+    });
+    expect(pressed).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(runner.runStarts).toHaveLength(at + 1));
+    const start = runner.runStarts[at]!;
+    await log.terminal(start.deliver.runId);
+    expect(start.agent.program).toBe("codex");
+    expect(start.providerSessionId).toBeUndefined();
+    const [head, json] = start.deliver.message.text.split("\n");
+    expect(head).toContain("[dodok a2ui action] user=@owner");
+    expect(JSON.parse(json ?? "")).toMatchObject({
+      action: { name: "stop_deploy", surfaceId: card.surfaceId },
+    });
+    expect(texts(start).join("\n")).toContain("배포를 시작했습니다");
+    expect(start.turnFacts).toContain("일부는 Claude Code가 했습니다");
+    expect(edits).toEqual([{ ok: true, surfaceId: card.surfaceId, revision: 2 }]);
+  });
+
+  it("「답 필요」와 「작업 중」은 바꿔도 남은 실행을 따라가고, 새 프로그램의 실행까지 끝나면 꺼진다", async () => {
+    const works: ChannelWork[] = [];
+    log.socket.on("channel.work", (w) => works.push(w));
+    const now = () => {
+      const w = works.at(-1);
+      return w && { working: w.agentIds.length > 0, needsReply: w.needsReply };
+    };
+    let finish = () => {};
+    const codexHeld = new Promise<void>((r) => (finish = r));
+    runner.script = async (run) => {
+      if (run.start.agent.program === "claude") await run.approval({ toolName: "Bash", summary: "ls" });
+      else await codexHeld;
+      answer(run);
+    };
+    const at = runner.runStarts.length;
+    await sendMessage(log.socket, channelId, `<@a:${agentId}> 도는 중`, { conversationId });
+    await vi.waitFor(() => expect(now()).toEqual({ working: true, needsReply: true }));
+    await sendMessage(log.socket, channelId, `<@a:${agentId}> 기다림`, { conversationId });
+    await choose({ program: "codex" });
+    // 바꾼 것만으로는 앞 프로그램이 물은 것이 사라지지 않는다
+    expect(now()).toEqual({ working: true, needsReply: true });
+    const [approval] = log.approvals;
+    expect(
+      await log.socket.emitWithAck("approval.resolve", { approvalId: approval!.id, decision: "allow-once" }),
+    ).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(runner.runStarts).toHaveLength(at + 2));
+    expect(runner.runStarts[at + 1]!.agent.program).toBe("codex");
+    await vi.waitFor(() => expect(now()).toEqual({ working: true, needsReply: false }));
+    finish();
+    await vi.waitFor(() => expect(now()).toEqual({ working: false, needsReply: false }));
+  });
+});
+
 describe("바꿀 수 있는 사람과 프로그램", () => {
   it("한 사람이 프로그램을, 다른 사람이 추론 강도를 함께 바꿔도 서로 지우지 않는다", async () => {
     await choose({ model: "opus", effort: "high" });
@@ -410,6 +534,14 @@ describe("바꿀 수 있는 사람과 프로그램", () => {
     // 두 주소가 한 상한을 나눠 쓴다
     for (let i = 0; i < 4; i++) expect((await refresh()).status).toBe(200);
     expect(await refresh()).toMatchObject({ status: 429, body: { code: "rate_limited" } });
+
+    // 상한의 기록은 기다리지 않는다 — 처리기의 트랜잭션에 섞이면 기록이 사라지고 DB 연결 하나가 열린 채 남는다
+    await vi.waitFor(async () => {
+      const kept = await query(async () => db().select().from(opsEvents));
+      expect(kept.filter((e) => e.kind === "ratelimit")).toHaveLength(1);
+    });
+    const { rows } = await query(async () => db().execute(sql`select current_database() as name`));
+    expect(await openTransactions(String(rows[0]!.name))).toBe(0);
 
     runner.close();
     await vi.waitFor(async () => expect((await refresh()).status).toBe(503));

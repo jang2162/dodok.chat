@@ -30,6 +30,7 @@ import {
   RunnerHelloResult,
   type RunnerOutboundAck,
   type RunnerOutboundPost,
+  type RunnerSurfaceAck,
   RunnerPathCheck,
   type RunnerPathCheckResult,
   type RunnerProgramStatus,
@@ -90,7 +91,10 @@ export type FakeRunnerRun = {
     /** 입력 모양(기본값 전) — 서버가 경계에서 ComponentsV1 로 파싱한다 */
     components?: z.input<typeof ComponentsV1>;
     attachmentIds?: string[];
+    surface?: RunnerOutboundPost["surface"];
   }): Promise<RunnerOutboundAck>;
+  /** outbound.surface — 보낸 A2UI 카드를 고친다 */
+  surface(surfaceId: string, code: string): Promise<RunnerSurfaceAck>;
   /**
    * control.call 을 보내고 ack(서버의 결과)를 기다린다 — 확인 카드를 기다리는 동안 늦게 온다. runId 는 기본 이 런, 런이 끝난 뒤에도
    * 보낼 수 있다(늦은 호출을 잴 때)
@@ -738,10 +742,26 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
           ...(input.components === undefined
             ? {}
             : { components: input.components as RunnerOutboundPost["components"] }),
+          ...(input.surface === undefined ? {} : { surface: input.surface }),
           attachmentIds: input.attachmentIds ?? [],
           ts: new Date().toISOString(),
         };
         return (await s.emitWithAck("outbound.post", post)) as RunnerOutboundAck;
+      },
+      async surface(surfaceId, code) {
+        const d = start.deliver;
+        return (await s.emitWithAck("outbound.surface", {
+          outboundId: `${RUNNER_POST_ID_PREFIX}${randomUUID()}`,
+          conversationId: d.conversationId,
+          agentId: d.agentId,
+          sessionKey: d.sessionKey,
+          ...(d.threadId === undefined ? {} : { threadId: d.threadId }),
+          runId,
+          surfaceId,
+          format: "express",
+          code,
+          ts: new Date().toISOString(),
+        })) as RunnerSurfaceAck;
       },
       async control(tool, args, over = {}) {
         return (await s.emitWithAck("control.call", {

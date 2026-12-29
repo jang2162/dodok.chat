@@ -30,6 +30,16 @@ async function admin<T>(work: (client: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
+/** 끝내지 않은 트랜잭션을 쥔 연결의 수 — 앱의 로그인에는 다른 연결의 상태가 보이지 않는다 */
+export const openTransactions = (database: string): Promise<number> =>
+  admin(async (c) => {
+    const { rows } = await c.query<{ n: number }>(
+      `select count(*)::int as n from pg_stat_activity where datname = $1 and state like 'idle in transaction%'`,
+      [database],
+    );
+    return rows[0]?.n ?? 0;
+  });
+
 /** 이 시험만 쓰는 빈 DB. `drop` 으로 지운다. `owner` 를 주면 그 로그인의 것이고 그 로그인으로 붙는다 */
 export async function createDatabase(owner?: { name: string; password: string }): Promise<TestDb> {
   await admin(async () => {});

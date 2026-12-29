@@ -1,4 +1,5 @@
 import type { FastifyRequest } from "fastify";
+import { detached } from "../../db/section";
 import { apiError } from "../../http/errors";
 import { withoutOrg } from "../../http/org-scope";
 import { ipPrefix } from "./ip";
@@ -49,10 +50,13 @@ export function createRestLimits(deps: {
  */
 export function recordRateLimit(ops: Pick<OpsService, "record">, request: FastifyRequest): void {
   // 기록을 기다리지 않는다 — 막는 판정이 기록에 매이면 await 하나를 빠뜨렸을 때 요청이 그냥 지나간다. record 는 던지지 않는다
-  void ops.record({
-    kind: "ratelimit",
-    key: `rest:${withoutOrg(request.routeOptions.url ?? "unknown")}`,
-    severity: "info",
-    detail: { ipPrefix: ipPrefix(request.ip) },
-  });
+  detached(
+    () =>
+      void ops.record({
+        kind: "ratelimit",
+        key: `rest:${withoutOrg(request.routeOptions.url ?? "unknown")}`,
+        severity: "info",
+        detail: { ipPrefix: ipPrefix(request.ip) },
+      }),
+  );
 }
