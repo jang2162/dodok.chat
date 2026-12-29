@@ -18,6 +18,7 @@ import {
   BoardLinkBody,
   Id,
   PROJECT_FRESH_MS,
+  prOfUrl,
   roleAtLeast,
 } from "@dodok/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -152,7 +153,7 @@ export function registerBoardRoutes(
       const body = parseBody(BoardProjectBody, request.body);
       const board = await connectProject(ctx, { ...caller, userId: userId! }, idOf(request), body);
       // 답을 붙들지 않는다 — 읽으면 board.changed 로 온다
-      db.detached(() => void ctx.reads.refresh(board.id));
+      db.detached(() => void ctx.reads.refresh(board.id, 0));
       return boardView(db, board, userId!);
     }),
   );
@@ -275,9 +276,12 @@ export function registerBoardRoutes(
   fastify.post(
     `${ROOT}/board-items/:id/links`,
     opts,
-    changing((request, caller) =>
-      addLink(ctx, caller, idOf(request), parseBody(BoardLinkBody, request.body)),
-    ),
+    changing(async (request, caller) => {
+      const body = parseBody(BoardLinkBody, request.body);
+      const item = await addLink(ctx, caller, idOf(request), body);
+      if (prOfUrl(body.url)) db.detached(() => void ctx.reads.refresh(item.boardId));
+      return item;
+    }),
   );
   fastify.delete(
     `${ROOT}/board-items/:id/links/:linkId`,

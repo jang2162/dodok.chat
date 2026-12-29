@@ -1,5 +1,5 @@
 import type { ProjectPr, ProjectStatus } from "@dodok/shared";
-import { and, eq, exists, isNotNull, lte, ne } from "drizzle-orm";
+import { and, eq, exists, getTableColumns, isNotNull, isNull, like, lte, ne, or } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import {
   boardItemLinks,
@@ -8,6 +8,7 @@ import {
   boards,
   type BoardSignal,
   boardWakes,
+  channels,
   projectSnapshots,
   runnerProjects,
 } from "../../db/schema";
@@ -49,13 +50,11 @@ export function signalsOf(
       add(`stale:${pr.number}`, `${name}: ${days}일째 그대로 (${pr.url})`);
   }
   const { branch, unpushed } = project.status ?? { branch: null, unpushed: null };
-  const old = (unpushed?.commits ?? []).filter(
-    (c) => now.getTime() - Date.parse(c.at) >= UNPUSHED_DAYS * DAY_MS,
-  );
-  if (unpushed && old.length > 0)
+  const oldest = unpushed?.oldest ?? unpushed?.commits.at(-1);
+  if (unpushed && oldest && now.getTime() - Date.parse(oldest.at) >= UNPUSHED_DAYS * DAY_MS)
     add(
       `unpushed:${branch ?? ""}`,
-      `${branch === null ? "" : `브랜치 ‘${branch}’: `}push하지 않은 커밋 ${unpushed.count}개, 가장 오래된 것은 ${old.at(-1)!.at.slice(0, 10)} ‘${old.at(-1)!.title}’`,
+      `${branch === null ? "" : `브랜치 ‘${branch}’: `}push하지 않은 커밋 ${unpushed.count}개, 가장 오래된 것은 ${oldest.at.slice(0, 10)} ‘${oldest.title}’`,
     );
   return out;
 }
@@ -70,9 +69,17 @@ export function createBoardScan(deps: BoardDeps & { reads: ProjectReads; logger:
     return db.section(async () => {
       const now = nowOf(deps);
       const due = await db
-        .select()
+        .select(getTableColumns(boards))
         .from(boards)
-        .where(and(ne(boards.scan, "off"), isNotNull(boards.nextScanAt), lte(boards.nextScanAt, now)));
+        .innerJoin(channels, eq(channels.id, boards.channelId))
+        .where(
+          and(
+            ne(boards.scan, "off"),
+            isNotNull(boards.nextScanAt),
+            lte(boards.nextScanAt, now),
+            isNull(channels.archivedAt),
+          ),
+        );
       for (const b of due)
         await db
           .update(boards)
@@ -134,15 +141,17 @@ export function createBoardScan(deps: BoardDeps & { reads: ProjectReads; logger:
     });
   }
 
-  /** 대기 중인 항목이 아직 닫히지 않은 PR 을 기다린다 — 읽어야 병합된 것을 안다 */
+  /** 대기 중인 항목에 끝난 것을 모르는 PR 이 연결돼 있다 — 읽어야 병합된 것을 안다 */
   async function waitingOnPrs(): Promise<string[]> {
     return db.section(async () =>
       (
         await db
           .select({ id: boards.id })
           .from(boards)
+          .innerJoin(channels, eq(channels.id, boards.channelId))
           .where(
             and(
+              isNull(channels.archivedAt),
               exists(
                 db
                   .select({ id: boardProjects.id })
@@ -158,7 +167,11 @@ export function createBoardScan(deps: BoardDeps & { reads: ProjectReads; logger:
                     and(
                       eq(boardItems.boardId, boards.id),
                       eq(boardItems.status, "waiting"),
-                      eq(boardItemLinks.prState, "open"),
+                      // 연결한 뒤 아직 읽지 못한 것도 — 방금 만든 PR 이 그렇다
+                      or(
+                        eq(boardItemLinks.prState, "open"),
+                        and(isNull(boardItemLinks.prState), like(boardItemLinks.url, "%/pull/%")),
+                      ),
                     ),
                   ),
               ),

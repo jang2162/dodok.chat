@@ -262,7 +262,7 @@ export function createBoardWakes(
         {
           notice: {
             messageId: notice.id,
-            text: wakeText(kind, item, about),
+            text: wakeText(kind, item, about, board.selfAdd !== "off"),
           },
           requestedBy: null,
         },
@@ -297,7 +297,7 @@ export function createBoardWakes(
     const notice = await createSystemMessage(db, deps.bus, {
       conversationId,
       kind: "info",
-      bodyMd: scanNotice(signals.length, (await getAgent(db, agentId))?.handle ?? ""),
+      bodyMd: scanNotice(signals.length),
       systemMeta: { kind: "info" },
     });
     await mark(wake, { messageId: notice.id });
@@ -317,9 +317,25 @@ export function createBoardWakes(
     const now = await getRun(db, made.id);
     if (now && TERMINAL_STATUSES.has(now.status)) await ended(wake.id, now.id);
   }
+  /** 실행하지 못한 볼 것을 다시 새것으로 둔다. 실행했는데 오류로 끝난 것은 하루에 한 번만 — 늘 실패하는 실행을 되풀이하지 않는다 */
   async function missScan(wake: WakeRow): Promise<void> {
     await mark(wake, { status: "blocked" });
     const missed = new Set((wake.signals ?? []).map((s) => s.key));
+    if (wake.runId !== null)
+      for (const { signals } of await db
+        .select({ signals: boardWakes.signals })
+        .from(boardWakes)
+        .where(
+          and(
+            eq(boardWakes.boardId, wake.boardId),
+            eq(boardWakes.kind, "scan"),
+            eq(boardWakes.status, "blocked"),
+            isNotNull(boardWakes.runId),
+            ne(boardWakes.id, wake.id),
+            gte(boardWakes.createdAt, new Date(nowOf(deps).getTime() - 24 * 60 * 60_000)),
+          ),
+        ))
+        for (const s of signals ?? []) missed.delete(s.key);
     const { scanSeen } = await boardById(db, wake.boardId);
     await db
       .update(boards)
@@ -390,7 +406,8 @@ export function createBoardWakes(
     const item = wake && (await getItem(db, wake.itemId));
     const done = await getRun(db, runId);
     if (wake?.kind === "scan" && done)
-      return done.status === "done" ? mark(wake, { status: "done" }) : missScan(wake);
+      // 사람이 중지했으면 그 볼 것은 그만 보겠다는 뜻이다
+      return done.status === "error" ? missScan(wake) : mark(wake, { status: "done" });
     if (!wake || !item || !done) return;
     // 맡은 서브세션에서 돌던 답의 실행을 사람이 중지했다. 닫으면서 중지한 것이면 곧 그 결과가 오고, 아니면 여느 서브세션처럼 판정한다(watch.ts)
     if (

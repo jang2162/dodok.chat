@@ -38,6 +38,13 @@ const GIT_ENV: readonly string[] = [
   "GIT_CONFIG_SYSTEM",
   "GIT_CONFIG_NOSYSTEM",
   "GIT_EXEC_PATH",
+  // 자격 증명 도우미와 필터가 보는 자리. 값이 비밀인 것(토큰)은 넘기지 않는다
+  "GH_CONFIG_DIR",
+  "KRB5CCNAME",
+  "AWS_PROFILE",
+  "AWS_CONFIG_FILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "GIT_LFS_SKIP_SMUDGE",
   "XDG_CONFIG_HOME",
   "XDG_CACHE_HOME",
   "XDG_DATA_HOME",
@@ -46,9 +53,17 @@ const GIT_ENV: readonly string[] = [
 const pick = (names: readonly string[], base: NodeJS.ProcessEnv): Record<string, string> =>
   Object.fromEntries(names.flatMap((name) => (base[name] === undefined ? [] : [[name, base[name]]])));
 
+/** 환경 변수로 준 git 설정(`GIT_CONFIG_COUNT` 와 번호마다의 이름과 값) — safe.directory 를 이것으로 주는 곳이 있다 */
+const gitConfigEnv = (base: NodeJS.ProcessEnv): Record<string, string> =>
+  pick(
+    Object.keys(base).filter((k) => /^GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)$/.test(k)),
+    base,
+  );
+
 /** 자격 증명을 묻느라 멈추지 않고, 사유 판정이 읽는 stderr 가 번역되지 않게 */
 export const gitEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
   ...pick(GIT_ENV, base),
+  ...gitConfigEnv(base),
   GIT_TERMINAL_PROMPT: "0",
   LC_ALL: "C",
 });
@@ -56,6 +71,7 @@ export const gitEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, st
 /** 읽기만 하는 git — 원격에 닿지 않으므로 접속에 쓰는 것도 넘기지 않는다 */
 export const gitReadEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
   ...pick(["PATH", "HOME", "TMPDIR", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_EXEC_PATH"], base),
+  ...gitConfigEnv(base),
   GIT_TERMINAL_PROMPT: "0",
   GIT_OPTIONAL_LOCKS: "0",
   GIT_NO_LAZY_FETCH: "1",
@@ -64,8 +80,12 @@ export const gitReadEnv = (base: NodeJS.ProcessEnv = process.env): Record<string
   LC_ALL: "C",
 });
 
-/** GitHub CLI — 저장소의 것을 실행하지 않는 프로그램이라 그 로그인에 쓰는 것을 넘긴다 */
-export const ghEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
+/** 읽어도 되는 GitHub — github.com 과 사람이 GH_HOST 로 정한 것. 원격 주소는 저장소에서 온 값이라 아무 호스트에나 묻지 않는다 */
+export const isTrustedGitHub = (host: string, base: NodeJS.ProcessEnv = process.env): boolean =>
+  host === "github.com" || host === base.GH_HOST?.toLowerCase();
+
+/** GitHub CLI — 저장소의 것을 실행하지 않는 프로그램이라 그 로그인에 쓰는 것을 넘긴다. 토큰은 그 호스트의 것만 */
+export const ghEnv = (host: string, base: NodeJS.ProcessEnv = process.env): Record<string, string> => ({
   ...pick(
     [
       ...ENV_ALLOWLIST,
@@ -77,10 +97,9 @@ export const ghEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, str
       "XDG_DATA_HOME",
       "DBUS_SESSION_BUS_ADDRESS",
       "GH_CONFIG_DIR",
-      "GH_TOKEN",
-      "GITHUB_TOKEN",
-      "GH_ENTERPRISE_TOKEN",
-      "GITHUB_ENTERPRISE_TOKEN",
+      ...(host === "github.com"
+        ? ["GH_TOKEN", "GITHUB_TOKEN"]
+        : ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]),
     ],
     base,
   ),

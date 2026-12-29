@@ -9,20 +9,32 @@ import {
   runnerProjects,
   runnerTokens,
 } from "../../db/schema";
+import { active } from "./project-active";
 
 // 연결한 프로젝트를 읽는 질의
 
 type Snapshot = typeof projectSnapshots.$inferSelect;
-/** 보관하지 않은 프로젝트와 폐기하지 않은 러너 */
-export const active = and(isNull(runnerProjects.archivedAt), isNull(runnerTokens.revokedAt));
 
 function toProject(row: {
   link: typeof boardProjects.$inferSelect;
   name: string;
   runner: string;
+  owner: string | null;
   snapshot: Snapshot | null;
 }): BoardProject {
-  const { link, name, runner, snapshot: s } = row;
+  const { link, name, runner } = row;
+  // 러너의 소유자가 바뀌었으면 연결은 앞 사람의 뜻이다 — 새 소유자가 다시 연결하기 전에는 그 사람의 것을 보이지 않는다
+  const s = link.addedBy === row.owner ? row.snapshot : null;
+  if (link.addedBy !== row.owner)
+    return {
+      id: link.id,
+      projectId: link.projectId,
+      name,
+      runner,
+      includePrs: link.includePrs,
+      triedAt: link.createdAt.toISOString(),
+      error: "offline",
+    };
   const open = (s?.prs ?? []).filter((p) => p.state === "open");
   return {
     id: link.id,
@@ -59,6 +71,7 @@ export async function projectsOf(db: DbOrTx, boardId: string): Promise<BoardProj
         link: boardProjects,
         name: runnerProjects.label,
         runner: runnerTokens.label,
+        owner: runnerTokens.ownerUserId,
         snapshot: projectSnapshots,
       })
       .from(boardProjects)

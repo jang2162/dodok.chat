@@ -67,13 +67,19 @@ export async function bootBoard() {
     connected: true,
     knows: true,
     asked: [] as { tokenId: string; relPath: string; prs: boolean }[],
+    /** 마지막으로 번호를 짚어 물은 PR */
+    watched: [] as { repo: string; number: number }[],
     answer: async (_req: { relPath: string; prs: boolean }): Promise<RunnerProjectStatusResult> => ({
       ok: false,
       reason: "failed",
     }),
     runnerInfo: () => (runners.connected ? ({ runnerVersion: "0.22.0" } as never) : null),
     hasCapability: () => runners.knows,
-    projectStatus: async (tokenId: string, req: { relPath: string; prs: boolean }) => {
+    projectStatus: async (
+      tokenId: string,
+      req: { relPath: string; prs: boolean; watch: { repo: string; number: number }[] },
+    ) => {
+      runners.watched = req.watch;
       runners.asked.push({ tokenId, relPath: req.relPath, prs: req.prs });
       return runners.answer(req);
     },

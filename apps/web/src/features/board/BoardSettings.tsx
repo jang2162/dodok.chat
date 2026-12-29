@@ -87,9 +87,11 @@ export function BoardSettingsDialog({
   // 정한 뒤에 꺼지거나 채널에서 빠졌다 — 목록에 없으면 「없음」 으로 보여 모르고 지나친다
   const lost = current !== undefined && !usable.some((a) => a.id === current);
   const lostAgent = lost ? agents.find((a) => a.id === current) : undefined;
-  const [manager, setManager] = useState(current ?? NONE);
-  const [selfAdd, setSelfAdd] = useState<BoardSelfAdd>(board.selfAdd);
-  const [scan, setScan] = useState<BoardScan>(board.scan);
+  // 손댄 칸만 갖는다 — 창을 연 사이 다른 관리자가 바꾼 것을 되돌리지 않게
+  const [picked, setPicked] = useState<{ manager?: string; selfAdd?: BoardSelfAdd; scan?: BoardScan }>({});
+  const manager = picked.manager ?? current ?? NONE;
+  const selfAdd = picked.selfAdd ?? board.selfAdd;
+  const scan = picked.scan ?? board.scan;
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const settings = useBoardSettings(board.id);
   const patch = usePatchBoard(board.id, board.channelId);
@@ -123,14 +125,18 @@ export function BoardSettingsDialog({
         ...(selfAdd === board.selfAdd ? {} : { selfAdd }),
       };
       if (manage && Object.keys(first).length > 0) await patch.mutateAsync(first);
+      // 해제가 연결보다 먼저다(다섯 개까지). 마지막 것을 해제하면 서버가 둘러보기를 끈다
+      let scanning = board.scan;
+      for (const r of rows)
+        if (r.held && !draftOf(r).on)
+          scanning = (await disconnect.mutateAsync(r.held.id)).board?.scan ?? scanning;
       for (const r of rows) {
         const d = draftOf(r);
         if (r.mine && d.on && (!r.held || r.held.includePrs !== d.prs))
           await connect.mutateAsync({ projectId: r.projectId, includePrs: d.prs });
       }
-      // 둘러보기는 연결한 뒤에 켜지고, 마지막 연결을 끊으면 꺼진다
-      if (manage && nextScan !== board.scan) await patch.mutateAsync({ scan: nextScan });
-      for (const r of rows) if (r.held && !draftOf(r).on) await disconnect.mutateAsync(r.held.id);
+      // 둘러보기는 연결한 뒤에 켜진다
+      if (manage && nextScan !== scanning) await patch.mutateAsync({ scan: nextScan });
       onOpenChange(false);
     } catch (e) {
       setError(e);
@@ -161,7 +167,10 @@ export function BoardSettingsDialog({
               label="담당 봇"
               description="결과와 답이 오면 스스로 실행되어 항목을 수정합니다. 다른 일을 맡기거나 항목을 닫지는 못합니다."
             >
-              <Select selectedKey={manager} onSelectionChange={(k) => setManager(String(k))}>
+              <Select
+                selectedKey={manager}
+                onSelectionChange={(k) => setPicked((p) => ({ ...p, manager: String(k) }))}
+              >
                 <SelectItem id={NONE}>없음</SelectItem>
                 {[...usable, ...(lostAgent ? [lostAgent] : [])].map((a) => (
                   <SelectItem key={a.id} id={a.id} textValue={`@${a.handle}`}>
@@ -176,7 +185,10 @@ export function BoardSettingsDialog({
               </Alert>
             )}
             <Field label="에이전트가 스스로 추가" description={SELF_ADD[selfAdd].help}>
-              <Select selectedKey={selfAdd} onSelectionChange={(k) => setSelfAdd(k as BoardSelfAdd)}>
+              <Select
+                selectedKey={selfAdd}
+                onSelectionChange={(k) => setPicked((p) => ({ ...p, selfAdd: k as BoardSelfAdd }))}
+              >
                 {BoardSelfAdd.options.map((id) => (
                   <SelectItem key={id} id={id}>
                     {SELF_ADD[id].label}
@@ -189,6 +201,9 @@ export function BoardSettingsDialog({
         )}
         <fieldset className="flex min-w-0 flex-col gap-3">
           <legend className="mb-1 text-sm font-medium">프로젝트</legend>
+          {settings.isError && (
+            <Alert color="danger">프로젝트를 불러오지 못했습니다. 창을 다시 여세요.</Alert>
+          )}
           {rows.length > 0 ? (
             <ul className="flex max-h-64 flex-col gap-3 overflow-y-auto py-0.5 pl-0.5">
               {rows.map((r) => (
@@ -201,7 +216,7 @@ export function BoardSettingsDialog({
                 />
               ))}
             </ul>
-          ) : (
+          ) : settings.isError ? null : (
             <p className="text-sm text-ui-muted">
               {settings.isPending
                 ? "불러오는 중…"
@@ -231,7 +246,7 @@ export function BoardSettingsDialog({
           >
             <Select
               selectedKey={nextScan}
-              onSelectionChange={(k) => setScan(k as BoardScan)}
+              onSelectionChange={(k) => setPicked((p) => ({ ...p, scan: k as BoardScan }))}
               isDisabled={!canScan}
             >
               {BoardScan.options.map((id) => (

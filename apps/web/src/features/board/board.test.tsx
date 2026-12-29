@@ -881,6 +881,59 @@ describe("프로젝트", () => {
     ]);
   });
 
+  it("손댄 칸만 보낸다 — 창을 연 사이 다른 관리자가 바꾼 것을 되돌리지 않게", async () => {
+    managerAgentId = AGENT;
+    answer.set(`PATCH /boards/${BOARD}`, () => json(200, view()));
+    const { queryClient } = renderRoute(PAGE);
+    await click("현황판 설정");
+    const dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    selfAdd = "off";
+    boardChanged(queryClient, { channelId: CH });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: /스스로 추가/ })).toHaveTextContent("안 함"),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: /담당 봇/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "없음" }));
+    await click("저장", "button", dialog);
+    await waitFor(() => expect(bodyOf(`PATCH /boards/${BOARD}`)).toEqual({ managerAgentId: null }));
+  });
+
+  it("하나를 해제하고 다른 것을 연결하면 해제가 먼저다 — 다섯 개까지라", async () => {
+    connectable = [
+      { projectId: uid(6_100), name: "서점-앱", runner: "작업실 맥" },
+      { projectId: uid(6_200), name: "소개-사이트", runner: "작업실 맥" },
+    ];
+    managerAgentId = AGENT;
+    scan = "h4";
+    projects = [project()];
+    answer.set(`DELETE /boards/${BOARD}/projects/${uid(6_000)}`, () => {
+      projects = [];
+      scan = "off";
+      return json(200, view());
+    });
+    answer.set(`POST /boards/${BOARD}/projects`, () => json(200, view()));
+    answer.set(`PATCH /boards/${BOARD}`, () => json(200, view()));
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    const dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /서점-앱/ }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /소개-사이트/ }));
+    await click("저장", "button", dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.map((s) => s.key.split(" ")[0])).toEqual(["DELETE", "POST", "PATCH"]);
+    // 마지막 것을 해제하면 서버가 둘러보기를 끈다 — 고른 대로 다시 켠다
+    expect(bodyOf(`PATCH /boards/${BOARD}`)).toEqual({ scan: "h4" });
+  });
+
+  it("설정을 받지 못했으면 연결할 것이 없다고 하지 않는다", async () => {
+    answer.set(`GET /boards/${BOARD}/settings`, () => failure("NOT_FOUND", {}, 500));
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    const dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    expect(await within(dialog).findByText(/프로젝트를 불러오지 못했습니다/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/연결할 프로젝트가 없습니다/)).toBeNull();
+  });
+
   it("담당 봇이 거절되면 프로젝트도 연결하지 않는다 — 저장하지 못했다면서 모두에게 보이지 않게", async () => {
     connectable = [{ projectId: uid(6_100), name: "서점-앱", runner: "작업실 맥" }];
     managerAgentId = AGENT;

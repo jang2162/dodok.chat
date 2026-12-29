@@ -239,6 +239,8 @@ export type BoardItemDetail = z.infer<typeof BoardItemDetail>;
 /** 읽은 커밋과 PR 의 수. 넘는 것은 개수로만 안다 */
 export const PROJECT_COMMITS_MAX = 20;
 export const PROJECT_PRS_MAX = 20;
+/** 한 번에 번호로 물어보는, 항목에 연결한 PR 의 수 */
+export const PROJECT_PRS_WATCHED = 10;
 const ProjectText = z.string().max(300);
 export const ProjectPr = z.object({
   number: z.int().min(1),
@@ -248,6 +250,8 @@ export const ProjectPr = z.object({
   draft: z.boolean(),
   checks: z.enum(["pass", "fail", "pending", "none"]),
   updatedAt: IsoDateTime,
+  /** 병합되거나 닫힌 때 */
+  endedAt: IsoDateTime.optional(),
 });
 export type ProjectPr = z.infer<typeof ProjectPr>;
 /**
@@ -264,6 +268,8 @@ export const ProjectStatus = z.object({
     .object({
       count: z.int().min(0),
       commits: z.array(z.object({ title: ProjectText, at: IsoDateTime })).max(PROJECT_COMMITS_MAX),
+      /** commits 에 다 싣지 못했을 때 그 가운데 가장 오래된 것 */
+      oldest: z.object({ title: ProjectText, at: IsoDateTime }).optional(),
     })
     .nullable(),
   /** 원격을 마지막으로 받은 때 — unpushed 는 이때를 기준으로 센 것이다 */
@@ -561,7 +567,9 @@ export function findBoardItemLinks(text: string, origin: string): { channelId: s
 
 const PR_URL = /^https:\/\/([^/@:?#]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/;
 /** PR 의 주소를 하나로 맞춘다 — 뒤에 붙은 /files 나 #… 을 걷는다. PR 이 아니면 undefined */
-export function prOfUrl(url: string): { key: string; number: number } | undefined {
+export function prOfUrl(url: string): { key: string; repo: string; number: number } | undefined {
   const m = PR_URL.exec(url);
-  return m ? { key: `${m[1]}/${m[2]}/${m[3]}`.toLowerCase(), number: Number(m[3]) } : undefined;
+  if (!m) return undefined;
+  const repo = `${m[1]}/${m[2]}`.toLowerCase();
+  return { key: `${repo}/${Number(m[3])}`, repo, number: Number(m[3]) };
 }

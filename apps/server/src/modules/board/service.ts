@@ -13,7 +13,6 @@ import {
   type BoardAttentionReason,
   type BoardLinkBody,
   findDocumentLinks,
-  prOfUrl,
 } from "@dodok/shared";
 import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
@@ -41,7 +40,7 @@ import { createConversation, getConversation } from "../conversations/store";
 import { getOpsSettings } from "../ops/settings";
 import { descendantsOf, hydrateSubsession } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
-import { matchPrs } from "./pr-links";
+import { matchPrs, trustedPrs } from "./pr-links";
 import { projectsOf } from "./project-store";
 import { canMove, isClosed, leftoverText } from "./rules";
 import { nextScan } from "./scan-times";
@@ -250,10 +249,8 @@ export async function leftoversOf(
   }
   if (await openQuestion(deps.db, item.id)) out.push({ kind: "question" });
   if (item.status === "waiting") out.push({ kind: "waiting", waitingOn: item.waitingOn ?? "" });
-  for (const l of links) {
-    const pr = l.prState === "open" ? prOfUrl(l.url ?? "") : undefined;
-    if (pr) out.push({ kind: "pr", number: pr.number });
-  }
+  for (const pr of (await trustedPrs(deps.db, item.boardId, links)).values())
+    if (pr.state === "open") out.push({ kind: "pr", number: pr.number });
   return out;
 }
 

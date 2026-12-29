@@ -14,7 +14,6 @@ import {
   type BoardLink,
   type BoardQuestionSet,
   type BoardView,
-  prOfUrl,
 } from "@dodok/shared";
 import {
   and,
@@ -52,6 +51,7 @@ import {
   users,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
+import { trustedPrs } from "./pr-links";
 import { ownsProjects, projectsOf } from "./project-store";
 import { rowToConversation } from "../conversations/store";
 import { hydrateSubsessions } from "../subsessions/store";
@@ -470,7 +470,8 @@ export async function boardView(db: DbOrTx, board: BoardRow | undefined, userId:
   };
 }
 
-async function toLinks(db: DbOrTx, rows: LinkRow[]): Promise<BoardLink[]> {
+async function toLinks(db: DbOrTx, boardId: string, rows: LinkRow[]): Promise<BoardLink[]> {
+  const prs = await trustedPrs(db, boardId, rows);
   const idsOf = (key: "conversationId" | "documentId" | "messageId") =>
     rows.flatMap((r) => (r[key] === null ? [] : [r[key]]));
   const convIds = idsOf("conversationId");
@@ -536,14 +537,14 @@ async function toLinks(db: DbOrTx, rows: LinkRow[]): Promise<BoardLink[]> {
           ]
         : [];
     }
-    const pr = r.prState === null ? undefined : prOfUrl(r.url ?? "");
+    const pr = prs.get(r);
     return [
       {
         kind: "url",
         id: r.id,
         url: r.url!,
         title: r.title ?? r.url!,
-        ...(pr && r.prState !== null ? { pr: { number: pr.number, state: r.prState } } : {}),
+        ...(pr ? { pr } : {}),
       },
     ];
   });
@@ -592,7 +593,7 @@ export async function itemDetail(
     ...(question ? { question: toQuestionSet(question) } : {}),
     ...(question && item.priorResult !== null ? { priorResult: item.priorResult } : {}),
     ...(unsent ? { unsentAnswer: { questionSetId: unsent.id, askedTo: unsent.askedTo } } : {}),
-    links: await toLinks(db, await linksOf(db, item.id)),
+    links: await toLinks(db, item.boardId, await linksOf(db, item.id)),
     activities,
     earlierActivities: (activities[0]?.seq ?? 1) - 1,
   };

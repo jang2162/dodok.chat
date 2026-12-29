@@ -7,11 +7,13 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunnerProjectStatusRead } from "@dodok/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ghEnv, gitEnv, gitReadEnv } from "../src/git-env";
 import { readProject, repoOfRemote, type StatusRunner } from "../src/project-status";
@@ -59,8 +61,8 @@ beforeEach(() => {
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 const cfg = () => ({ roots: [{ id: "src", path: join(base, "root"), label: "src" }] });
-const read = (over: { prs?: boolean; relPath?: string } = {}, run?: StatusRunner) =>
-  readProject(cfg(), { rootId: "src", relPath: "app", prs: false, ...over }, run);
+const read = (over: Partial<RunnerProjectStatusRead> = {}, run?: StatusRunner) =>
+  readProject(cfg(), { rootId: "src", relPath: "app", prs: false, watch: [], ...over }, run);
 const statusOf = async () => {
   const r = await read();
   if (!r.ok) throw new Error(r.reason);
@@ -114,6 +116,34 @@ describe("읽는 것", () => {
     mkdirSync(other);
     git(repo, "config", "core.worktree", other);
     expect(await read()).toEqual({ ok: false, reason: "not_git" });
+  });
+  it("루트 밖의 저장소를 가리키는 폴더는 읽지 않는다", async () => {
+    const outside = join(base, "private");
+    mkdirSync(outside);
+    git(outside, "init", "-q", "-b", "main");
+    const a = join(base, "root", "a");
+    const b = join(base, "root", "b");
+    for (const dir of [a, b]) mkdirSync(dir);
+    writeFileSync(join(a, ".git"), `gitdir: ${join(outside, ".git")}\n`);
+    symlinkSync(join(outside, ".git"), join(b, ".git"));
+    for (const relPath of ["a", "b"])
+      expect(await read({ relPath })).toEqual({ ok: false, reason: "not_git" });
+  });
+  it("파일을 세다 오래 걸려도 나머지는 읽는다", async () => {
+    const slow: StatusRunner = async (file, args, opts) => {
+      if (args.includes("status")) throw Object.assign(new Error("x"), { killed: true });
+      const r = spawnSync(file, args, { cwd: opts.cwd, encoding: "utf8", input: opts.input ?? "" });
+      return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+    };
+    expect(await read({}, slow)).toMatchObject({ ok: true, status: { branch: "main", changed: null } });
+  });
+  it("커밋이 많으면 가장 오래된 것을 따로 준다. 제목의 주소는 가리지 않는다", async () => {
+    push();
+    commit("Add /health endpoint");
+    for (let i = 0; i < 21; i++) commit(`c${i}`);
+    const { unpushed } = await statusOf();
+    expect(unpushed).toMatchObject({ count: 22, oldest: { title: "Add /health endpoint" } });
+    expect(unpushed!.commits).toHaveLength(20);
   });
   it("git 이 없으면 그렇다고 한다", async () => {
     const none: StatusRunner = async () => {
@@ -222,12 +252,16 @@ describe("저장소의 설정이 명령을 실행하지 못한다", () => {
 });
 
 describe("PR", () => {
-  const gh = (open: object[] | { code: number; stderr?: string }, closed: object[] = []) => {
+  const gh = (
+    open: object[] | { code: number; stderr?: string },
+    views: Record<string, object> = {},
+    remote = "https://user:s3cret@github.com/acme/bookshop.git",
+  ) => {
     const calls: { args: string[]; cwd: string }[] = [];
     const run: StatusRunner = async (file, args, opts) => {
       if (file === "git") {
         const said = args.includes("get-url")
-          ? "https://user:s3cret@github.com/acme/bookshop.git\n"
+          ? `${remote}\n`
           : args.at(-1) === "remote"
             ? "origin\n"
             : undefined;
@@ -237,7 +271,11 @@ describe("PR", () => {
       }
       calls.push({ args, cwd: opts.cwd });
       if (!Array.isArray(open)) return { code: open.code, stdout: "", stderr: open.stderr ?? "" };
-      return { code: 0, stdout: JSON.stringify(args.includes("open") ? open : closed), stderr: "" };
+      if (args[1] === "list") return { code: 0, stdout: JSON.stringify(open), stderr: "" };
+      const one = views[args[2]!];
+      return one
+        ? { code: 0, stdout: JSON.stringify(one), stderr: "" }
+        : { code: 1, stdout: "", stderr: "no pull requests found" };
     };
     return { run, calls };
   };
@@ -264,18 +302,31 @@ describe("PR", () => {
         pr({ number: 29, statusCheckRollup: [{ status: "IN_PROGRESS", conclusion: "" }] }),
         pr({ number: 30, url: "https://evil.example/acme/bookshop/pull/30" }),
       ],
-      [pr({ number: 20, state: "MERGED", statusCheckRollup: undefined })],
+      { "20": pr({ number: 20, state: "MERGED", closedAt: "2026-12-28T01:00:00Z" }) },
     );
-    expect(await prsOf(run)).toMatchObject({
+    const repoKey = "GitHub.com/Acme/bookshop";
+    const watch = [
+      { repo: repoKey, number: 20 },
+      { repo: repoKey, number: 31 },
+      { repo: repoKey, number: 404 },
+      { repo: "github.com/other/repo", number: 7 },
+    ];
+    const r = await read({ prs: true, watch }, run);
+    expect(r.ok && r.prs).toMatchObject({
       ok: true,
       items: [
         { number: 31, checks: "fail", state: "open" },
         { number: 28, checks: "pass" },
         { number: 29, checks: "pending" },
-        { number: 20, checks: "none", state: "merged" },
+        { number: 20, checks: "none", state: "merged", endedAt: "2026-12-28T01:00:00Z" },
       ],
     });
-    expect(calls).toHaveLength(2);
+    // 연결한 PR 가운데 목록에 없는 것만 하나씩 읽는다
+    expect(calls.map((c) => c.args.slice(0, 3))).toEqual([
+      ["pr", "list", "--state"],
+      ["pr", "view", "20"],
+      ["pr", "view", "404"],
+    ]);
     expect(calls[0]!.args).toContain("github.com/acme/bookshop");
     expect(JSON.stringify(calls)).not.toContain("s3cret");
     expect(calls[0]!.cwd.startsWith(join(base, "root"))).toBe(false);
@@ -293,7 +344,27 @@ describe("PR", () => {
     const r = await read({ prs: true });
     expect(r).toMatchObject({ ok: true, prs: { ok: false, reason: "no_remote" } });
   });
+  it("GitHub 이 아닌 호스트는 사람이 GH_HOST 로 정한 것만 읽고, 그 토큰은 그때만 넘긴다", async () => {
+    const calls = gh([], {}, "https://evil.example.com/a/b.git");
+    expect(await prsOf(calls.run)).toEqual({ ok: false, reason: "no_remote" });
+    expect(calls.calls).toEqual([]);
+    vi.stubEnv("GH_HOST", "ghe.example.com");
+    try {
+      const own = gh([], {}, "https://ghe.example.com/a/b.git");
+      expect(await prsOf(own.run)).toEqual({ ok: true, items: [] });
+      expect(own.calls[0]!.args).toContain("ghe.example.com/a/b");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+      vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+    }
+    const env = { GH_TOKEN: "t", GH_ENTERPRISE_TOKEN: "e", GH_HOST: "ghe.example.com" };
+    expect(ghEnv("github.com", env)).not.toHaveProperty("GH_ENTERPRISE_TOKEN");
+    expect(ghEnv("ghe.example.com", env)).toMatchObject({ GH_ENTERPRISE_TOKEN: "e" });
+    expect(ghEnv("ghe.example.com", env)).not.toHaveProperty("GH_TOKEN");
+  });
   it.each([
+    ["git@github-work:acme/bookshop.git", "github.com", "acme/bookshop"],
     ["git@github.com:acme/bookshop.git", "github.com", "acme/bookshop"],
     ["ssh://git@github.com:22/acme/book.shop", "github.com", "acme/book.shop"],
     ["https://tok@ghe.example.com/a/b/", "ghe.example.com", "a/b"],
@@ -331,8 +402,11 @@ describe("git 에 넘기는 환경 변수", () => {
       LC_ALL: "C",
     });
     expect(gitReadEnv(base0)).not.toHaveProperty("SSH_AUTH_SOCK");
-    expect(ghEnv(base0)).toMatchObject({ GH_TOKEN: "gh", HOME: "/h" });
-    for (const env of [gitEnv(base0), gitReadEnv(base0), ghEnv(base0)])
+    // 환경 변수로 준 git 설정(safe.directory 등)
+    const config = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.directory", GIT_CONFIG_VALUE_0: "*" };
+    for (const env of [gitEnv(config), gitReadEnv(config)]) expect(env).toMatchObject(config);
+    expect(ghEnv("github.com", base0)).toMatchObject({ GH_TOKEN: "gh", HOME: "/h" });
+    for (const env of [gitEnv(base0), gitReadEnv(base0), ghEnv("github.com", base0)])
       expect(Object.values(env)).not.toContain("no");
   });
 

@@ -15,7 +15,7 @@ import {
   RunnerProgram,
   RunnerToolNames,
 } from "../domain";
-import { PROJECT_PRS_MAX, ProjectPr, ProjectPrError, ProjectStatus } from "../board";
+import { PROJECT_PRS_MAX, PROJECT_PRS_WATCHED, ProjectPr, ProjectPrError, ProjectStatus } from "../board";
 import { AGENT_COMMANDS_MAX, AgentCommand } from "../commands";
 import { isSubagentLifecycle, readLegacySubagentName, RunEvent, subagentRunIdOf } from "../events";
 import { RemoteUpdateAck, RemoteUpdateVersion } from "../setup";
@@ -350,17 +350,27 @@ export type RunnerRelPath = z.infer<typeof RunnerRelPath>;
 export const RunnerProjectRef = z.object({ rootId: RunnerRootId, relPath: RunnerRelPath });
 export type RunnerProjectRef = z.infer<typeof RunnerProjectRef>;
 
-/** project.status — 자리와 PR 을 읽을지만 받는다. 명령이나 옵션은 받지 않는다 */
-export const RunnerProjectStatusRead = RunnerProjectRef.extend({ prs: z.boolean() });
+/** project.status — 자리와 읽을 PR 만 받는다. 명령이나 옵션은 받지 않는다 */
+export const RunnerProjectStatusRead = RunnerProjectRef.extend({
+  prs: z.boolean(),
+  /** 항목에 연결한 PR — 이 저장소의 것이면 열린 목록에 없어도 읽는다. repo 는 `호스트/소유자/저장소` */
+  watch: z
+    .array(z.object({ repo: z.string().max(300), number: z.int().min(1) }))
+    .max(PROJECT_PRS_WATCHED)
+    .default([]),
+});
 export type RunnerProjectStatusRead = z.infer<typeof RunnerProjectStatusRead>;
 export const RunnerProjectStatusResult = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
     status: ProjectStatus,
-    /** prs 를 물었을 때만. 열린 것과 최근에 닫힌 것 */
+    /** prs 를 물었을 때만. 열린 것과 watch 로 물은 것 */
     prs: z
       .discriminatedUnion("ok", [
-        z.object({ ok: z.literal(true), items: z.array(ProjectPr).max(PROJECT_PRS_MAX * 2) }),
+        z.object({
+          ok: z.literal(true),
+          items: z.array(ProjectPr).max(PROJECT_PRS_MAX + PROJECT_PRS_WATCHED),
+        }),
         z.object({ ok: z.literal(false), reason: ProjectPrError }),
       ])
       .optional(),

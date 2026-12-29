@@ -9,6 +9,7 @@ import {
   boardProjects,
   boards,
   boardWakes,
+  channels,
   channelMembers,
   memberships,
   projectSnapshots,
@@ -22,6 +23,7 @@ import {
   addLink,
   type BoardCaller,
   closeItem,
+  leftoversOf,
   createBoard,
   patchBoard,
   waitItem,
@@ -116,7 +118,7 @@ describe("연결", () => {
     const c2 = await createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.userId, name: "c2" });
     const b2 = await createBoard(t.deps, c2.id, t.userId);
     await connectProject(t.deps, t.me, b2.id, { projectId: t.projectId, includePrs: true });
-    await t.services.board.reads.refresh(b2.id);
+    await t.services.board.reads.refresh(b2.id, 0);
     expect((await boardView(t.db, b2, t.userId)).projects[0]!.prs).toMatchObject({
       total: 1,
       items: [{ number: 31, checks: "fail" }],
@@ -167,6 +169,33 @@ describe("연결", () => {
     expect(t.runners.asked).toHaveLength(1);
   });
 
+  it("PR 을 막 켜면 방금 읽었어도 한 번 더 읽는다. 읽지 못해도 거듭 묻지 않는다", async () => {
+    const t = await boot();
+    await t.connect(false);
+    t.runners.answer = async () => ({ ok: false, reason: "failed" });
+    await connectProject(t.deps, t.me, t.board.id, { projectId: t.projectId, includePrs: true });
+    t.runners.asked.length = 0;
+    for (let i = 0; i < 5; i++) await t.services.board.reads.refresh(t.board.id);
+    expect(t.runners.asked).toEqual([]);
+  });
+
+  it("소유자가 바뀐 러너의 것은 새 소유자가 다시 연결하기 전에는 보이지 않는다", async () => {
+    const t = await boot();
+    t.state.prs = [t.pr(31)];
+    await t.connect();
+    const boss = await t.person("boss", "admin");
+    await t.db.update(runnerTokens).set({ ownerUserId: boss.userId });
+    expect((await t.view()).projects[0]).toMatchObject({ error: "offline" });
+    expect((await t.view()).projects[0]).not.toHaveProperty("status");
+    await connectProject(t.deps, boss, t.board.id, { projectId: t.projectId, includePrs: true });
+    await t.later(HOUR);
+    await t.services.board.reads.refresh(t.board.id);
+    expect((await t.view()).projects[0]).toMatchObject({
+      status: { branch: "gift-wrap" },
+      prs: { total: 1 },
+    });
+  });
+
   it("러너를 넘기거나 폐기하거나 소유자가 비활성이면 더 읽지 않는다", async () => {
     const t = await boot();
     await t.connect();
@@ -192,19 +221,21 @@ describe("연결", () => {
   });
 });
 
+async function waitingOn(t: Stage) {
+  const item = await t.add("선물 포장 옵션 넣기");
+  await addLink(t.deps, t.caller, item.id, { url: `${URL}31/files#diff` });
+  const { version } = await t.at(item.id);
+  await waitItem(t.deps, t.caller, item.id, {
+    version,
+    waitingOn: "PR 31 리뷰",
+    wakeAt: t.iso(30 * DAY),
+  });
+  await quiet(t.db);
+  return item;
+}
+
 describe("항목에 연결한 PR", () => {
-  async function waiting(t: Stage) {
-    const item = await t.add("선물 포장 옵션 넣기");
-    await addLink(t.deps, t.caller, item.id, { url: `${URL}31/files#diff` });
-    const { version } = await t.at(item.id);
-    await waitItem(t.deps, t.caller, item.id, {
-      version,
-      waitingOn: "PR 31 리뷰",
-      wakeAt: t.iso(30 * DAY),
-    });
-    await quiet(t.db);
-    return item;
-  }
+  const waiting = waitingOn;
 
   it("상태를 보이고, 병합되면 기다리던 때가 된 것으로 한 번만 깨운다", async () => {
     const t = await boot();
@@ -254,6 +285,56 @@ describe("항목에 연결한 PR", () => {
     await connectProject(t.deps, t.me, t.board.id, { projectId: t.projectId, includePrs: false });
     expect((await t.at(item.id)).links[0]).not.toHaveProperty("pr");
     expect(await close()).toBe("OK");
+  });
+
+  it("목록에 없는 PR 도 번호로 물어 병합을 안다. 방금 연결해 아직 모르는 PR 도 읽는다", async () => {
+    const t = await boot();
+    await t.connect();
+    await patchBoard(t.deps, t.caller, t.board.id, { managerAgentId: t.fin.id });
+    // 읽은 뒤에 만든 PR 이다
+    const item = await waiting(t);
+    expect((await t.at(item.id)).links[0]).not.toHaveProperty("pr");
+    t.state.prs = [t.pr(31)];
+    await t.later(16 * 60_000);
+    expect(t.runners.watched).toEqual([{ repo: "github.com/acme/bookshop", number: 31 }]);
+    expect((await t.at(item.id)).links[0]).toMatchObject({ pr: { state: "open" } });
+    expect(await t.at(item.id)).toMatchObject({ status: "waiting" });
+    t.state.prs = [t.pr(31, { state: "merged", endedAt: t.iso(60_000) })];
+    await t.later(16 * 60_000);
+    expect(t.sent(await t.lastRun()).message.text).toContain("연결한 PR 31: 병합됨");
+  });
+
+  it("기다리기 전에 병합된 PR 로는 깨우지 않는다. 껐다 켜도, 처음 연결해도", async () => {
+    const t = await boot();
+    const item = await waiting(t);
+    t.state.prs = [t.pr(31, { state: "merged", endedAt: t.iso(-HOUR) })];
+    await t.connect();
+    expect((await t.at(item.id)).links[0]).toMatchObject({ pr: { state: "merged" } });
+    await t.connect(false);
+    await t.later(HOUR);
+    await t.connect(true);
+    await t.later(HOUR);
+    expect(await t.at(item.id)).toMatchObject({ status: "waiting" });
+    // 처음 본 상태가 병합이어도 기다리기 시작한 뒤의 일이면 깨운다
+    const late = await waiting(t);
+    await t.connect(false);
+    t.state.prs = [t.pr(31, { state: "merged", endedAt: t.iso(60_000) })];
+    await t.later(HOUR);
+    await t.connect(true);
+    await t.later(60_000);
+    expect(await t.at(late.id)).not.toMatchObject({ status: "waiting" });
+  });
+
+  it("더 읽을 수 없게 된 PR 은 닫기를 막지 않는다", async () => {
+    const t = await boot();
+    t.state.prs = [t.pr(31)];
+    await t.connect();
+    const item = await t.add();
+    await addLink(t.deps, t.caller, item.id, { url: `${URL}31` });
+    expect(await leftoversOf(t.deps, item)).toEqual([{ kind: "pr", number: 31 }]);
+    await t.db.update(runnerTokens).set({ revokedAt: new Date() });
+    expect(await leftoversOf(t.deps, item)).toEqual([]);
+    expect((await t.at(item.id)).links[0]).not.toHaveProperty("pr");
   });
 
   it("이 현황판이 읽지 않는 저장소의 PR 은 상태를 모른다", async () => {
@@ -404,6 +485,49 @@ describe("둘러보기", () => {
     await t.later(4 * HOUR);
     expect((await t.scans()).filter((s) => s.runId !== null)).toHaveLength(1);
     expect(t.logger.error).not.toHaveBeenCalled();
+  });
+
+  it("사람이 중지한 것은 다시 알리지 않고, 오류로 끝난 것은 한 번만 다시 알린다", async () => {
+    const t = await scanning();
+    t.state.prs = [t.pr(31, { checks: "fail" })];
+    await t.later(4 * HOUR);
+    await t.services.orchestrator.abort((await t.lastRun()).id);
+    for (let i = 0; i < 3; i++) await t.later(4 * HOUR);
+    expect(await t.scans()).toHaveLength(1);
+    t.state.prs = [t.pr(32, { checks: "fail" })];
+    for (let i = 0; i < 4; i++) {
+      await t.later(4 * HOUR);
+      const [live] = await t.db.select().from(boardWakes).where(eq(boardWakes.status, "started"));
+      if (live?.runId)
+        await t.services.orchestrator.signal(live.runId, { kind: "gateway_error", code: "x", message: "" });
+      await quiet(t.db);
+    }
+    expect(await t.scans()).toHaveLength(3);
+  });
+
+  it("보관한 채널은 읽지 않는다", async () => {
+    const t = await scanning();
+    await waitingOn(t);
+    await t.db.update(channels).set({ archivedAt: new Date() });
+    t.runners.asked.length = 0;
+    for (let i = 0; i < 3; i++) await t.later(4 * HOUR);
+    expect(t.runners.asked).toEqual([]);
+    expect(await t.scans()).toEqual([]);
+  });
+
+  it("push 하지 않은 커밋이 많아도 가장 오래된 것으로 본다", async () => {
+    const t = await scanning();
+    t.state.status = {
+      branch: "gift-wrap",
+      changed: 0,
+      unpushed: {
+        count: 40,
+        commits: [{ title: "방금 한 것", at: t.iso(0) }],
+        oldest: { title: "맨 처음 것", at: t.iso(-9 * DAY) },
+      },
+    };
+    await t.later(4 * HOUR);
+    expect(t.sent(await t.lastRun()).message.text).toContain("‘맨 처음 것’");
   });
 
   it("러너가 끊긴 동안은 볼 것이 풀린 것으로 보지 않는다", async () => {

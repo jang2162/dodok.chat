@@ -135,7 +135,7 @@ export const AGENT_BOARD: {
     if (caller.userId === null || (await boardOfChannel(deps.db, channelId)))
       return createBoardItems(deps, caller, { channelId, items });
     // 요청한 관리자가 카드에서 허용했다(needsBoard) — 만들고 추가하는 것이 한 번에 되거나 안 된다
-    return deps.db.section(async () => {
+    return deps.db.tx(async () => {
       if (!(await boardOfChannel(deps.db, channelId))) {
         await assertMayCreateBoard(deps, channelId, caller.userId!);
         await createBoard(deps, channelId, caller.userId!);

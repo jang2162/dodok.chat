@@ -17,8 +17,8 @@ import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import { assertChannelWritable } from "../channels/service";
 import { type BoardCaller, type BoardDeps, boardChanged, nowOf } from "./service";
-import { matchPrs } from "./pr-links";
-import { active } from "./project-store";
+import { matchPrs, watchedPrs } from "./pr-links";
+import { active } from "./project-active";
 import { type BoardRow, boardById, readableBoard } from "./store";
 
 // 현황판에 연결한 프로젝트(현황판 스펙 14절). 러너가 읽은 것을 저장해 두고 보인다 — 읽기는 러너의 소유자의 컴퓨터와 GitHub 계정으로 하므로
@@ -56,7 +56,10 @@ export async function connectProject(
         .where(and(eq(boardProjects.boardId, board.id), eq(boardProjects.projectId, projectId))),
     );
     if (held) {
-      await db.update(boardProjects).set({ includePrs }).where(eq(boardProjects.id, held.id));
+      await db
+        .update(boardProjects)
+        .set({ includePrs, addedBy: caller.userId })
+        .where(eq(boardProjects.id, held.id));
       if (held.includePrs && !includePrs) await forgetPrs(deps, board.id);
     } else {
       const n = await one(
@@ -145,6 +148,13 @@ export function createProjectReads(
 ): ProjectReads {
   const { db, logger } = deps;
   const running = new Map<string, Promise<boolean>>();
+  const start = (id: string): Promise<boolean> => {
+    const reading: Promise<boolean> = readOne(id).finally(() => {
+      if (running.get(id) === reading) running.delete(id);
+    });
+    running.set(id, reading);
+    return reading;
+  };
 
   async function targetOf(projectId: string) {
     return db.section(async () => {
@@ -164,10 +174,12 @@ export function createProjectReads(
       // 연결한 사람이 아직 그 러너의 소유자이고 멤버일 때만 — 넘긴 러너를 앞 사람의 뜻으로 읽지 않는다
       if (!row?.owner || (await roleOf(db, row.workspaceId, row.owner)) === undefined) return undefined;
       const links = await db
-        .select({ prs: boardProjects.includePrs })
+        .select({ boardId: boardProjects.boardId, prs: boardProjects.includePrs })
         .from(boardProjects)
         .where(and(eq(boardProjects.projectId, projectId), eq(boardProjects.addedBy, row.owner)));
-      return links.length === 0 ? undefined : { ...row, prs: links.some((l) => l.prs) };
+      if (links.length === 0) return undefined;
+      const boardIds = links.flatMap((l) => (l.prs ? [l.boardId] : []));
+      return { ...row, prs: boardIds.length > 0, ...(await watchedPrs(db, boardIds)) };
     });
   }
 
@@ -177,8 +189,8 @@ export function createProjectReads(
     if (!runners.hasCapability(target.tokenId, "projectStatus"))
       return { ok: false, reason: "outdated" } as const;
     try {
-      const { rootId, relPath, prs } = target;
-      return await runners.projectStatus(target.tokenId, { rootId, relPath, prs });
+      const { rootId, relPath, prs, watch } = target;
+      return await runners.projectStatus(target.tokenId, { rootId, relPath, prs, watch });
     } catch (err) {
       logger.error({ err, tokenId: target.tokenId }, "project status failed");
       return { ok: false, reason: runners.runnerInfo(target.tokenId) ? "failed" : "offline" } as const;
@@ -188,6 +200,7 @@ export function createProjectReads(
   async function save(
     projectId: string,
     result: RunnerProjectStatusResult | { ok: false; reason: "offline" | "outdated" },
+    linkIds: string[],
   ): Promise<void> {
     await db.section(async () => {
       const now = nowOf(deps);
@@ -220,6 +233,9 @@ export function createProjectReads(
           target: [projectSnapshots.workspaceId, projectSnapshots.projectId],
           set: read,
         });
+      // 답이 없던 것(다른 저장소의 PR)도 물은 때를 적는다 — 늘 맨 앞에 서서 다른 것을 막지 않게
+      if (result.ok && linkIds.length > 0)
+        await db.update(boardItemLinks).set({ checkedAt: now }).where(inArray(boardItemLinks.id, linkIds));
       for (const b of await db
         .select({ id: boards.id, channelId: boards.channelId })
         .from(boardProjects)
@@ -235,7 +251,7 @@ export function createProjectReads(
     try {
       const target = await targetOf(projectId);
       const result = target ? await ask(target) : ({ ok: false, reason: "offline" } as const);
-      await save(projectId, result);
+      await save(projectId, result, target?.linkIds ?? []);
       return result.ok;
     } catch (err) {
       logger.error({ err, projectId }, "project read failed");
@@ -252,30 +268,18 @@ export function createProjectReads(
             .select({
               id: boardProjects.projectId,
               triedAt: projectSnapshots.triedAt,
-              prs: boardProjects.includePrs,
-              had: projectSnapshots.prsFetchedAt,
-              prError: projectSnapshots.prError,
             })
             .from(boardProjects)
             .leftJoin(projectSnapshots, eq(projectSnapshots.projectId, boardProjects.projectId))
             .where(eq(boardProjects.boardId, boardId))
-        ).flatMap((p) =>
-          // PR 을 막 켰으면 방금 읽었어도 다시 읽는다
-          p.triedAt === null ||
-          p.triedAt.getTime() <= before ||
-          (p.prs && p.had === null && p.prError === null)
-            ? [p.id]
-            : [],
-        );
+        ).flatMap((p) => (p.triedAt === null || p.triedAt.getTime() <= before ? [p.id] : []));
       });
       const read = await Promise.all(
         due.map(async (id) => {
           const held = running.get(id);
-          const reading = held ?? readOne(id);
-          if (!held) {
-            running.set(id, reading);
-            void reading.finally(() => running.delete(id));
-          }
+          // 지금 읽으라는 것(0)이면 도는 것은 바꾸기 전의 설정으로 묻고 있을 수 있다 — 끝난 뒤 한 번 더
+          const reading =
+            held === undefined ? start(id) : olderThanMs > 0 ? held : held.then(async () => start(id));
           return (await reading) ? id : undefined;
         }),
       );

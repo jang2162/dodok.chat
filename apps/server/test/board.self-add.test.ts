@@ -235,7 +235,10 @@ describe("답 아래의 카드", () => {
 });
 
 describe("현황판이 없는 채널에서 시켰을 때", () => {
-  async function without(role?: "member") {
+  async function without(
+    role?: "member",
+    items = [{ title: "강연자에게 시간 확인받기" }, { title: "안내문 쓰기" }],
+  ) {
     const t = await bootBoard();
     const channel = await createChannel(t.db, {
       workspaceId: t.workspaceId,
@@ -252,7 +255,7 @@ describe("현황판이 없는 채널에서 시켰을 때", () => {
     }
     const run = await asked(t, channel.id, userId);
     const call = t.tool(run, "create_board_items", {
-      items: [{ title: "강연자에게 시간 확인받기" }, { title: "안내문 쓰기" }],
+      items,
     });
     const card = async () => {
       for (let i = 0; i < 100; i++) {
@@ -275,6 +278,13 @@ describe("현황판이 없는 채널에서 시켰을 때", () => {
     await t.services.approvals.resolve({ approvalId: card.id, decision: "allow-once", userId: t.userId });
     expect(dataOf(await t.call).items.map((i) => i.number)).toEqual([1, 2]);
     expect(await boardOfChannel(t.db, t.channel.id)).toMatchObject({ createdBy: t.userId });
+  });
+  it("항목을 추가하지 못하면 현황판도 생기지 않는다", async () => {
+    const t = await without(undefined, [{ title: "안내문 쓰기" }, { title: "\u200b" }]);
+    const card = await t.card();
+    await t.services.approvals.resolve({ approvalId: card.id, decision: "allow-once", userId: t.userId });
+    expect(await t.call).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    expect(await boardOfChannel(t.db, t.channel.id)).toBeUndefined();
   });
   it("거절하면 아무것도 남지 않는다", async () => {
     const t = await without();
