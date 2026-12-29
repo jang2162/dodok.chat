@@ -441,6 +441,7 @@ dodok 서버는 런에 기본 상한을 두지 않는다 — 에이전트 상세
    ```
    러너 런은 평소 계정으로 돈다 — 계정 이메일이 에이전트에게 보이고(아래 「드러나는 것」 1), 러너 세션의 대화 기록이 이 머신의 `claude --resume` 목록에도 남는다. ⚠ 채널에서 쓰는 러너 세션을 터미널에서 이어 쓰지 않는다 — 대화가 섞인다.
    - **러너 전용 로그인을 따로 쓰려면** — 위 명령 앞에 `CLAUDE_CONFIG_DIR=~/.dodok-runner/claude ` 를 붙여(`CLAUDE_CONFIG_DIR=~/.dodok-runner/claude claude`) 그 디렉터리에 로그인하고, 4번 설정의 `programs.claude` 에 `"configDir": "~/.dodok-runner/claude"` 를 적는다. 전용 로그인이면 대화 기록도 그 디렉터리에 따로 남고, macOS 키체인 항목도 디렉터리마다 따로다(ADR 0007 「함정」). 이메일이 걱정되면 러너 전용 Claude 계정으로 로그인한다.
+   **Codex 도 쓰려면** `codex login` 을 한 번 더 한다. 러너는 평소 로그인(`~/.codex`)을 쓰고, 설정에 `programs.codex.configDir` 을 적으면 전용 로그인이다(`CODEX_HOME=<그 폴더> codex login`). 붙은 뒤 앱의 「실행 설정」 에서 「Codex 켜기」 를 켠다. 샌드박스를 쓸 수 없는 머신(Docker 기본 설정 등)에서는 「사용할 수 없음」 이다. 자세한 것은 `docs/manual/ko/how-to/connect-a-runner.md` 「Codex 쓰기」.
 4. **[R] 설정 — 처음 실행하면 터미널이 묻는다.** 설정 파일(`~/.dodok-runner/config.json`, 다른 자리면 `dodok-runner --config <경로>`)이 없을 때 터미널에서 `dodok-runner` 를 띄우면 차례로 묻는다(대괄호 안은 Enter 로 받는 기본값).
    1. **서버 주소** — 1번의 「서버 주소」 값. `http://`·`https://` 가 아니면 다시 묻는다.
    2. **러너 토큰** — 1번의 원문. 화면에 찍히지 않는다(서버 주소 칸에 토큰까지 한꺼번에 붙여 넣어도 찍히지 않는다). 설정 파일과 같은 디렉터리의 `token`(기본 `~/.dodok-runner/token`, 디렉터리 0700, 파일 0600)에 쓰고 설정에는 `tokenFile` 로만 적는다 — `--config` 로 러너를 둘 띄우면 토큰도 갈린다.
