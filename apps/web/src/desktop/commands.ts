@@ -14,6 +14,9 @@ export type MachineInfo = {
   openDocument?: boolean;
 };
 
+/** 앱의 새 버전. ready 는 받아서 서명까지 확인했다 — 그때만 `update_ask` 가 물어본다 */
+export type UpdateState = { version: string; ready: boolean };
+
 export type ServiceState = "running" | "stopped" | "not_registered" | "unsupported";
 
 export type RunnerCheck = {
@@ -62,6 +65,10 @@ export type DesktopCommands = {
   notify: { args: { title: string; body: string; url: string; tag: string }; result: void };
   /** 이 서버의 문서를 시스템 브라우저로 연다. 주소가 아니라 문서 id 를 주고, 주소는 앱이 짓는다 */
   open_document: { args: { id: string; version?: number }; result: void };
+  /** 옛 앱은 이 둘을 모른다(거절) */
+  update_state: { args: undefined; result: UpdateState | null };
+  /** 앱의 확인 창을 열어 달라고 한다. 버전도 주소도 넘기지 않고, 설치는 그 창에서 사람이 정한다 */
+  update_ask: { args: undefined; result: void };
   tray_update: { args: { unread: number; runner: ServiceState | null }; result: void };
 };
 
@@ -86,4 +93,6 @@ export const DESKTOP_EVENT = {
   openRunnerConnect: "desktop://open-runner-connect",
   /** 알림 누르기 — 페이로드 `{ url }` */
   navigate: "desktop://navigate",
+  /** 앱의 새 버전이 바뀌었다 — 페이로드 `UpdateState` 나 null */
+  updateChanged: "desktop://update-changed",
 } as const;

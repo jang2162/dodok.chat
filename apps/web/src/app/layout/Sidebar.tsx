@@ -2,6 +2,7 @@ import { Button } from "@develma/ui";
 import { Link } from "@tanstack/react-router";
 import { FolderIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { useCanManage, useMe } from "@/api/queries";
+import { DesktopUpdateRow } from "@/desktop/DesktopUpdateRow";
 import { ChannelList } from "@/features/channels/ChannelList";
 import { CreateChannelDialog } from "@/features/channels/CreateChannelDialog";
 import { DmSection } from "@/features/dms/DmSection";
@@ -80,6 +81,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </SidebarDndProvider>
         <CreateSectionButton />
       </div>
+      <DesktopUpdateRow />
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-t pr-2 pl-4">
         <ConnectionDots />
         <Link
