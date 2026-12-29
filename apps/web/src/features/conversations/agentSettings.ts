@@ -1,21 +1,21 @@
-import type {
-  AgentCeiling,
-  AgentSettingsPatch,
-  ConversationAgentSettings,
-  RunnerEffort,
-} from "@dodok/shared";
+import type { AgentCeiling, AgentSettingsPatch, ConversationAgentSettings } from "@dodok/shared";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/http";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 
 /** 노력치(effort) 단계의 화면 이름 — 작성기 칩과 새 에이전트 폼·「새 세션 기본값」이 같은 이름을 쓴다. 저장 값은 영문 그대로 */
-export const EFFORT_LABEL: Record<RunnerEffort, string> = {
+const EFFORT_LABEL: Record<string, string> = {
+  none: "사용 안 함",
+  minimal: "최소",
   low: "낮음",
   medium: "보통",
   high: "높음",
   xhigh: "매우 높음",
   max: "최대",
+  ultra: "울트라",
 };
+/** 단계의 이름은 프로그램마다 는다 — 모르는 것은 받은 글자 그대로 */
+export const effortLabel = (level: string): string => EFFORT_LABEL[level] ?? level;
 
 /**
  * 러너 에이전트의 세션 설정(세션 설정 스펙 5.2) — `GET /conversations/:id/agent-settings[?threadRootId]` 와 `PATCH …/:agentId`.

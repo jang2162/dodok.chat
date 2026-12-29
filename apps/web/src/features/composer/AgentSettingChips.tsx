@@ -5,14 +5,15 @@ import {
   permissionModeRank,
   RUNNER_EFFORTS,
   RUNNER_PERMISSION_MODES,
-  type RunnerEffort,
-  type RunnerModelOption,
+  appliedPermissionMode,
+  type RunnerModelEntry,
   type RunnerPermissionMode,
+  type RunnerProgram,
   resolvePermissionMode,
 } from "@dodok/shared";
 import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
+import { effortLabel as effortName } from "@/features/conversations/agentSettings";
 import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 
@@ -41,7 +42,7 @@ export type ModelChoice = { value: string | null; label: string };
  * 모델 「기본」의 글 — 러너가 default 줄에 지금 도는 모델(resolvedLabel)을 실었으면 「기본 · <이름>」, 옛 러너·끊김·고정 목록이면
  * 「기본」(채널 UI·권한 모드 스펙 2장)
  */
-export function defaultModelLabel(models: readonly RunnerModelOption[]): string {
+export function defaultModelLabel(models: readonly RunnerModelEntry[]): string {
   const resolved = models.find((m) => m.value === DEFAULT_MODEL_VALUE)?.resolvedLabel;
   return resolved ? `${DEFAULT_LABEL} · ${resolved}` : DEFAULT_LABEL;
 }
@@ -49,6 +50,12 @@ export function defaultModelLabel(models: readonly RunnerModelOption[]): string 
 /** 권한 「기본」의 글 — 실행 때 쓰는 값(min(default, 상한) — runner-adapter 와 같은 계산)을 붙인다 */
 export function defaultPermissionLabel(ceiling: RunnerPermissionMode | undefined): string {
   return `${DEFAULT_LABEL} · ${resolvePermissionMode(null, ceiling)}`;
+}
+
+/** 권한 선택지의 글 — 그 프로그램이 다른 모드로 실행하면 그것까지 */
+export function permissionName(program: RunnerProgram, mode: RunnerPermissionMode): string {
+  const applied = appliedPermissionMode(program, mode);
+  return applied === mode ? mode : `${mode}(${applied}로 실행)`;
 }
 
 /** 권한 선택지 하나가 막힌 사유 — 상한 위가 먼저(누구도 못 고른다), 그다음 올리기 권한 */
@@ -66,7 +73,7 @@ export function permissionLock(
  * 모델 칩의 선택지 — 「기본」(null) + 러너가 알린 모델(표시 이름). default 줄은 「기본」에 합친다(C9). 목록이 비면(옛 러너·끊김)
  * 고정 목록(C4). 저장된 값이 목록에 없으면(직접 입력했던 값·다른 러너로 옮긴 프로젝트) 맨 위에 그 값 그대로 — 사라지게 두지 않는다
  */
-export function modelChoices(models: readonly RunnerModelOption[], saved: string | null): ModelChoice[] {
+export function modelChoices(models: readonly RunnerModelEntry[], saved: string | null): ModelChoice[] {
   const listed: ModelChoice[] =
     models.length === 0
       ? MODEL_PRESETS.map((m) => ({ value: m, label: m }))
@@ -84,7 +91,7 @@ export function modelChoices(models: readonly RunnerModelOption[], saved: string
  * 받는다 — 칩은 「기본」만, 저장된 값은 범위 밖 경고 — 스펙 5.4). 줄이 없으면(목록이 없는 옛 러너·끊김, 목록에 없는 모델) 다섯 단계
  * 전부(C4)
  */
-export function effortChoices(models: readonly RunnerModelOption[], model: string | null): RunnerEffort[] {
+export function effortChoices(models: readonly RunnerModelEntry[], model: string | null): string[] {
   const row = models.find((m) => m.value === (model ?? DEFAULT_MODEL_VALUE));
   return row ? row.efforts : [...RUNNER_EFFORTS];
 }
@@ -93,7 +100,7 @@ export function effortChoices(models: readonly RunnerModelOption[], model: strin
  * 칩이 보이는 모델 값 — 「기본」(null)이면 defaultModelLabel, 러너가 알린 표시 이름, 목록에 없으면 저장값 그대로(알약도 같은 값 —
  * 작성기 도구 줄 스펙 T3)
  */
-export function modelLabelOf(row: ConversationAgentSettings, models: readonly RunnerModelOption[]): string {
+export function modelLabelOf(row: ConversationAgentSettings, models: readonly RunnerModelEntry[]): string {
   if (row.model === null) return defaultModelLabel(models);
   return modelChoices(models, row.model).find((c) => c.value === row.model)?.label ?? row.model;
 }
@@ -122,6 +129,7 @@ const DEFAULT_KEY = "+default";
 export function AgentSettingChips({
   handle,
   row,
+  program,
   models,
   canRaise,
   saving = false,
@@ -130,8 +138,9 @@ export function AgentSettingChips({
 }: {
   handle: string;
   row: ConversationAgentSettings;
+  program: RunnerProgram;
   /** 그 에이전트 러너가 알린 모델 — 비면 고정 목록 */
-  models: readonly RunnerModelOption[];
+  models: readonly RunnerModelEntry[];
   canRaise: boolean;
   saving?: boolean;
   onSave: (patch: AgentSettingsPatch) => Promise<boolean>;
@@ -148,9 +157,10 @@ export function AgentSettingChips({
     mode,
     lock: permissionLock(mode, { canRaise, ceiling }),
   }));
-  const effortLabel = row.effort === null ? EFFORT_DEFAULT_LABEL : EFFORT_LABEL[row.effort];
+  const effortLabel = row.effort === null ? EFFORT_DEFAULT_LABEL : effortName(row.effort);
   const permissionDefault = defaultPermissionLabel(ceiling);
-  const permissionLabel = row.permissionMode ?? permissionDefault;
+  const permissionLabel =
+    row.permissionMode === null ? permissionDefault : permissionName(program, row.permissionMode);
 
   const pick = (patch: AgentSettingsPatch) => void onSave(patch);
   // 메뉴 항목의 id 는 문자열이다 — 「기본」(null)은 이 이름으로 싣는다
@@ -260,19 +270,19 @@ export function AgentSettingChips({
             // 고른 것을 다시 고르면 빈 묶음이 온다
             if (key === undefined) return;
             const v = String(key);
-            const next = v === DEFAULT_KEY ? null : (v as RunnerEffort);
+            const next = v === DEFAULT_KEY ? null : v;
             if (next !== row.effort) pick({ effort: next });
           }}
         >
           <MenuItem id={DEFAULT_KEY}>{EFFORT_DEFAULT_LABEL}</MenuItem>
           {efforts.map((level) => (
             <MenuItem key={level} id={level}>
-              {EFFORT_LABEL[level]}
+              {effortName(level)}
             </MenuItem>
           ))}
           {effortOff && row.effort !== null && (
             <MenuItem id={row.effort} isDisabled>
-              {EFFORT_LABEL[row.effort]}: {EFFORT_UNSUPPORTED}
+              {effortName(row.effort)}: {EFFORT_UNSUPPORTED}
             </MenuItem>
           )}
         </MenuSection>
@@ -315,7 +325,7 @@ export function AgentSettingChips({
               id={mode}
               {...(lock === undefined ? {} : { isDisabled: true, disabledReason: lock })}
             >
-              {mode}
+              {permissionName(program, mode)}
             </MenuItem>
           ))}
         </MenuSection>

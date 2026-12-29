@@ -3372,7 +3372,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
     ).toEqual([expect.objectContaining({ rootId: "sandbox", relPath: "demo", archivedAt: null })]);
   });
 
-  it("러너 탭 — dev-fake 는 루트 src·work, Claude Code(상한 acceptEdits)와 「설치되지 않음」 Codex, 제한 러너는 둘러보기 꺼짐·상한 plan", async () => {
+  it("러너 탭 — dev-fake 는 루트 src·work, Claude Code(상한 acceptEdits)와 쓸 수 있는 Codex, 제한 러너는 둘러보기 꺼짐·상한 plan·「설치되지 않음」 Codex", async () => {
     type Summary = {
       id: string;
       connected: boolean;
@@ -3402,8 +3402,15 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
         available: true,
         ceiling: expect.objectContaining({ maxPermissionMode: "acceptEdits" }),
       }),
-      expect.objectContaining({ program: "codex", available: false, reason: "설치되지 않음" }),
-      // 드라이버가 없는 프로그램 — 웹은 「지원 예정」으로 그린다(설치 안 됨 Codex 와 두 길을 다 본다)
+      expect.objectContaining({
+        program: "codex",
+        available: true,
+        // 다섯 밖의 추론 강도는 넓은 목록으로만 온다
+        modelCatalog: expect.arrayContaining([
+          expect.objectContaining({ value: "gpt-5.5", efforts: expect.arrayContaining(["none"]) }),
+        ]),
+      }),
+      // 드라이버가 없는 프로그램 — 웹은 「지원 예정」으로 그린다
       expect.objectContaining({ program: "opencode", available: false, reason: RUNNER_NO_DRIVER_REASON }),
     ]);
     expect(limited).toMatchObject({
@@ -3426,6 +3433,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
           allowOutsideWorkdir: false,
         },
       }),
+      expect.objectContaining({ program: "codex", available: false, reason: "설치되지 않음" }),
     ]);
     // 봇 도구 천장(러너 봇 2부 스펙 T3) — 러너 상세 응답에 hello 의 appMcp 가 그대로. 작업 디렉터리 밖 허용 상한은 dev-fake 만 연다
     expect(main?.programs[0]?.ceiling).toMatchObject({
@@ -3863,6 +3871,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       // 실효 프로그램 상한 — 서버는 다시 붙기를 기다리지 않고 이것으로 에이전트를 검증한다
       programs: {
         claude: expect.objectContaining({ enabled: true, maxPermissionMode: "acceptEdits" }),
+        codex: expect.objectContaining({ enabled: true, maxPermissionMode: "auto" }),
       },
       // 실효 앱 MCP 천장 — 서버는 hello 의 appMcp 대신 이것을 러너 요약에 얹는다
       appMcp: "http",

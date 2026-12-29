@@ -1,9 +1,11 @@
-import type {
-  RunnerPermissionMode,
-  RunnerProject,
-  RunnerProjectCheck,
-  RunnerProjectRef,
-  RunnerSummary,
+import {
+  appliedPermissionMode,
+  type RunnerProgram,
+  type RunnerPermissionMode,
+  type RunnerProject,
+  type RunnerProjectCheck,
+  type RunnerProjectRef,
+  type RunnerSummary,
 } from "@dodok/shared";
 import { ApiRequestError, NetworkError } from "@/api/http";
 
@@ -65,6 +67,12 @@ export const PERMISSION_MODE_LABEL: Record<RunnerPermissionMode, string> = {
   auto: "auto: 모델이 판단해 승인",
   bypassPermissions: "bypassPermissions: 승인 없이 모두 실행",
 };
+
+/** 그 프로그램이 그대로 옮기지 못하는 모드면 실제로 적용하는 것을 말한다 */
+export function permissionModeText(program: RunnerProgram, mode: RunnerPermissionMode): string {
+  const applied = appliedPermissionMode(program, mode);
+  return applied === mode ? PERMISSION_MODE_LABEL[mode] : `${mode}: ${applied}로 실행`;
+}
 
 /** 프로그램 로그인 상태(hello `programs[].auth`) */
 export const AUTH_LABEL = {

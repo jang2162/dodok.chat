@@ -17,7 +17,7 @@ function status(over: Partial<RunnerProgramStatus> = {}): RunnerProgramStatus {
 describe("PROGRAM_META", () => {
   it("이름은 shared 이름표, 배지는 글자 둘", () => {
     expect(PROGRAM_META.claude).toEqual({ name: "Claude Code", short: "CC", tone: "clay", driver: true });
-    expect(PROGRAM_META.codex).toEqual({ name: "Codex", short: "CX", tone: "blue", driver: false });
+    expect(PROGRAM_META.codex).toEqual({ name: "Codex", short: "CX", tone: "blue", driver: true });
     expect(PROGRAM_META.opencode).toEqual({ name: "OpenCode", short: "OC", tone: "violet", driver: false });
   });
 });
@@ -34,7 +34,7 @@ describe("programRows", () => {
       kind: "rows",
       rows: [
         { program: "claude", state: "available", status: claude },
-        { program: "codex", state: "planned" },
+        { program: "codex", state: "off" },
         { program: "opencode", state: "planned" },
       ],
     });

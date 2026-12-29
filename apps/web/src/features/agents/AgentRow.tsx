@@ -21,7 +21,7 @@ import { api, ApiRequestError } from "@/api/http";
 import { useRole } from "@/api/queries";
 import { canOpenDm } from "@/features/dms/queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
-import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
+import { effortLabel } from "@/features/conversations/agentSettings";
 import { josa } from "@/lib/josa";
 import { AvatarPicker } from "@/features/account/AvatarPicker";
 import { ReasonHint } from "@/features/components/DisabledHint";
@@ -462,7 +462,7 @@ export function RunnerSessionDefaults({
     <div className="flex items-start justify-between gap-3">
       <p className="min-w-0 text-sm break-words text-ui-muted">
         새 세션 기본값 · 모델 {orDefault(defaults.model)} · 추론 강도{" "}
-        {defaults.effort === null ? DEFAULT_LABEL : EFFORT_LABEL[defaults.effort]} · 권한{" "}
+        {defaults.effort === null ? DEFAULT_LABEL : effortLabel(defaults.effort)} · 권한{" "}
         {orDefault(defaults.permissionMode)}
       </p>
       <Button

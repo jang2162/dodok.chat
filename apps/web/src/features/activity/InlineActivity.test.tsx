@@ -217,8 +217,8 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     expect(screen.getByRole("button", { name: "원문 보기" })).toBeInTheDocument();
   });
 
-  it("명령은 고정폭 한 줄, title 은 원래 명령", () => {
-    show("Bash", { command: "pnpm test \\\n  --run" });
+  it.each(["Bash", "Shell"])("%s 명령은 고정폭 한 줄, title 은 원래 명령", (tool) => {
+    show(tool, { command: "pnpm test \\\n  --run" });
     const label = screen.getByText("pnpm test \\ --run");
     expect(label).toHaveClass("font-mono");
     expect(label).toHaveAttribute("title", "pnpm test \\\n  --run");

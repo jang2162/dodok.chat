@@ -4,7 +4,7 @@ import type {
   ConversationAgentSettings,
   Message,
   Result,
-  RunnerModelOption,
+  RunnerModelEntry,
   RunnerPermissionMode,
 } from "@dodok/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -77,7 +77,7 @@ const CODER = runnerAgent(1, "coder", { model: "sonnet" });
  * 러너가 알린 모델 목록 — default 줄은 「기본」에 합친다(efforts 를 다섯이 아닌 둘로 — 「기본」이 이 줄을 보는지 가른다, C9),
  * Sonnet 은 effort 셋, Haiku 는 effort 를 안 받는다(빈 목록)
  */
-const MODELS: RunnerModelOption[] = [
+const MODELS: RunnerModelEntry[] = [
   { value: "default", displayName: "Default (recommended)", efforts: ["low", "high"] },
   { value: "opus", displayName: "Opus 5.5", efforts: ["low", "medium", "high", "xhigh", "max"] },
   { value: "sonnet", displayName: "Sonnet 5.5", efforts: ["low", "medium", "high"] },
@@ -123,7 +123,7 @@ function serve(opts: {
   ceiling?: RunnerPermissionMode;
   patchFails?: { status: number; code: string };
   /** 채널의 agent-ceilings 가 싣는 모델 목록(새 세션 창) */
-  models?: RunnerModelOption[];
+  models?: RunnerModelEntry[];
 }) {
   calls = [];
   vi.stubGlobal(
@@ -779,6 +779,35 @@ describe("권한 칩 [S2]", () => {
     expect(menu).toHaveTextContent(RAISE_LOCKED);
   });
 
+  it("Codex 는 auto 를 한 단계 낮춰 실행한다고 적고, 저장하는 값은 그대로다", async () => {
+    const codex = { ...CODER, program: "codex" as const };
+    serve({ settings: { [CONV]: [row(codex, { permissionMode: "auto" })] }, ceiling: "bypassPermissions" });
+    renderAt(CONV, { agents: [codex], role: "admin" });
+    await waitFor(() =>
+      expect(chip("coder", "권한")).toHaveAccessibleName("@coder 권한: auto(acceptEdits로 실행)"),
+    );
+    const { menu } = await openChip("coder", "권한");
+    expect(optionsOf(menu).map((o) => o.name)).toEqual([
+      "기본 · default",
+      "plan",
+      "dontAsk",
+      "default",
+      "acceptEdits",
+      "auto(acceptEdits로 실행)",
+      "bypassPermissions",
+    ]);
+  });
+
+  it("다섯 밖의 추론 강도도 보이고 저장한다", async () => {
+    const models = [{ value: "default", displayName: "Default", efforts: ["low", "ultra", "brand-new"] }];
+    serve({ settings: { [CONV]: [row(CODER, { models })] } });
+    renderAt(CONV, { agents: [CODER] });
+    const { user, menu } = await openChip("coder", "추론 강도");
+    expect(optionsOf(menu).map((o) => o.name)).toEqual(["기본", "낮음", "울트라", "brand-new"]);
+    await user.click(within(menu).getByRole("menuitemradio", { name: "울트라" }));
+    await waitFor(() => expect(patches().map((c) => c.body)).toEqual([{ effort: "ultra" }]));
+  });
+
   it("상한이 열린 러너(bypassPermissions) — member 는 auto·bypassPermissions 도 RAISE_LOCKED, admin 은 고른다", async () => {
     serve({ settings: { [CONV]: [row(CODER)] }, ceiling: "bypassPermissions" });
     renderAt(CONV, { agents: [CODER] });
@@ -972,7 +1001,7 @@ describe("스레드 작성기 [S9 · Review Focus 5]", () => {
 
 describe("「기본」의 실제 값 [채널 UI·권한 모드 스펙 2장]", () => {
   /** 새 러너 — default 줄에 「기본」이 지금 도는 모델의 표시 이름 */
-  const LABELED: RunnerModelOption[] = [{ ...MODELS[0]!, resolvedLabel: "Opus 5.5" }, ...MODELS.slice(1)];
+  const LABELED: RunnerModelEntry[] = [{ ...MODELS[0]!, resolvedLabel: "Opus 5.5" }, ...MODELS.slice(1)];
 
   it("모델 「기본」은 default 줄의 resolvedLabel 로 「기본 · Opus 5.5」 — 칩·메뉴·알약이 같은 글", async () => {
     // 알약은 70% 이상일 때만 선다 — 둘 다 주의 구간으로
