@@ -55,7 +55,7 @@ beforeEach(() => {
   fired = join(base, "fired");
   mkdirSync(repo, { recursive: true });
   git(repo, "init", "-q", "-b", "main");
-  put(repo, ".gitignore", ".env\nnode_modules/\ndata/\n");
+  put(repo, ".gitignore", ".env\nnode_modules/\ndata/\ndist\nbuild/\n.cache/\n*.tsbuildinfo\n");
   git(repo, "add", ".gitignore");
   commit(repo, "a.txt");
 });
@@ -136,10 +136,10 @@ describe("만들기", () => {
 
   it("남은 브랜치가 있으면 그 커밋에서 이어 한다. 그 브랜치는 지우지 않는다", async () => {
     commit(await make(), "work.txt");
-    expect(await remove()).toEqual({ ok: true, branchDeleted: false });
+    expect(await remove()).toMatchObject({ ok: true, branchDeleted: false });
     const dir = await make();
     expect(existsSync(join(dir, "work.txt"))).toBe(true);
-    expect(await remove()).toEqual({ ok: true, branchDeleted: false });
+    expect(await remove()).toMatchObject({ ok: true, branchDeleted: false });
     expect(branches()).toContain("dodok/5-k3f9");
   });
 
@@ -268,14 +268,62 @@ describe("잃을 것이 있으면 남긴다", () => {
       status: { ignored: { names: [".env", "data/"] } },
     });
     rmSync(join(dir, "data"), { recursive: true });
-    expect(await remove({ ignoredKey: key })).toEqual({ ok: true, branchDeleted: true });
+    expect(await remove({ ignoredKey: key })).toMatchObject({ ok: true, branchDeleted: true });
   });
 
   it("무시하는 것이 node_modules 뿐이면 지운다", async () => {
     const dir = await make();
     mkdirSync(join(dir, "node_modules"));
     put(join(dir, "node_modules"), "x");
-    expect(await remove()).toEqual({ ok: true, branchDeleted: true });
+    expect(await remove()).toMatchObject({ ok: true, branchDeleted: true });
+  });
+
+  const folder = (dir: string, name: string, file = "x") => {
+    mkdirSync(join(dir, name), { recursive: true });
+    put(join(dir, name), file);
+  };
+  it("빌드 결과는 함께 지우고 이름을 알린다. 설치한 것은 말하지 않는다", async () => {
+    const dir = await make();
+    folder(dir, "dist");
+    folder(dir, "packages/a/build/js");
+    folder(dir, "node_modules");
+    put(dir, "a.tsbuildinfo");
+    expect(await remove()).toMatchObject({
+      ok: true,
+      status: {
+        built: { names: ["a.tsbuildinfo", "dist/", "packages/a/build/"], count: 3 },
+        ignored: { count: 0 },
+      },
+    });
+    expect(existsSync(dir)).toBe(false);
+  });
+  it.each<[string, string, (dir: string) => void]>([
+    ["환경 변수 파일", "build/api/.env.local", (d) => folder(d, "build/api", ".env.local")],
+    ["데이터베이스", ".cache/dev.sqlite3", (d) => folder(d, ".cache", "dev.sqlite3")],
+    [
+      "따로 받은 저장소",
+      "dist/pages/",
+      (d) => (folder(d, "dist"), git(d, "clone", "-q", repo, join(d, "dist", "pages"))),
+    ],
+    ["볼 수 없는 폴더", "build/", (d) => (folder(d, "build/in"), chmodSync(join(d, "build/in"), 0))],
+    ["이름만 같은 파일", "dist", (d) => put(d, "dist")],
+    ["이름만 같은 링크", "dist", (d) => symlinkSync(base, join(d, "dist"))],
+  ])("빌드 결과의 이름이어도 남긴다 — %s", async (_, name, change) => {
+    const dir = await make();
+    change(dir);
+    const kept = await remove();
+    if (name === "build/") chmodSync(join(dir, "build/in"), 0o755);
+    expect(kept).toMatchObject({ reason: "ignored", status: { ignored: { names: [name], count: 1 } } });
+    expect(existsSync(dir)).toBe(true);
+  });
+  it("남은 브랜치에서 이어 해도 같다 — 커밋한 dist 를 고쳤으면 남긴다", async () => {
+    git(repo, "branch", "dodok/5-k3f9");
+    const dir = await make();
+    folder(dir, "dist");
+    git(dir, "add", "-f", "dist/x");
+    git(dir, "commit", "-q", "-m", "dist");
+    put(join(dir, "dist"), "x", "고침");
+    expect(await remove()).toMatchObject({ reason: "dirty" });
   });
 
   it("알 수 없으면 남긴다", async () => {
@@ -349,7 +397,7 @@ describe("검사와 삭제 사이", () => {
       }
       return execBoardGit(args, cwd, over);
     });
-    expect(await remove({}, t)).toEqual({ ok: true, branchDeleted: false });
+    expect(await remove({}, t)).toMatchObject({ ok: true, branchDeleted: false });
     expect(branches()).toContain("dodok/5-k3f9");
   });
 });
@@ -361,11 +409,11 @@ describe("지운 뒤", () => {
       ok: true,
       status: { commits: 1, unpushed: null, changed: 0, lost: false },
     });
-    expect(await remove()).toEqual({ ok: true, branchDeleted: false });
+    expect(await remove()).toMatchObject({ ok: true, branchDeleted: false });
     expect(git(repo, "log", "-1", "--format=%s", "dodok/5-k3f9")).toBe("work.txt");
-    expect(await remove()).toEqual({ ok: true, branchDeleted: false });
+    expect(await remove()).toMatchObject({ ok: true, branchDeleted: false });
     await make("6-bbbb");
-    expect(await remove(req("6-bbbb"))).toEqual({ ok: true, branchDeleted: true });
+    expect(await remove(req("6-bbbb"))).toMatchObject({ ok: true, branchDeleted: true });
     expect(await trees().status(cfg(), req("6-bbbb"))).toEqual({ ok: false, reason: "gone" });
   });
 

@@ -345,6 +345,22 @@ describe("닫을 때", () => {
     expect((await t.at(b.id)).activities.at(-1)!.text).toMatch(text);
   });
 
+  it("함께 지운 빌드 결과의 이름을 적는다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    await t.done(b.id);
+    t.runners.onRemove = async () => ({
+      ok: true,
+      branchDeleted: false,
+      status: { ...t.runners.treeStatus, built: { names: ["coverage/", "dist/"], count: 12 } },
+    });
+    await t.close(b.id);
+    expect((await t.at(b.id)).activities.at(-1)).toMatchObject({
+      kind: "tree_removed",
+      text: expect.stringContaining("빌드 결과도 삭제했습니다: coverage/, dist/ 외 10개"),
+    });
+  });
+
   it("무시하는 파일은 화면에서 본 목록을 함께 보낼 때만 지운다. 도구로 닫으면 보내지 못한다", async () => {
     const t = await boot();
     const { b } = await t.two();

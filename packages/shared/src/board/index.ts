@@ -225,7 +225,12 @@ export const BoardTreeStatus = z.object({
   changed: z.int().min(0),
   /** 어느 브랜치에도 없는 커밋이 있다 */
   lost: z.boolean(),
-  /** 지우면 함께 사라지는, git 이 무시하는 것. 설치하면 다시 생기는 폴더(node_modules 등)는 세지 않는다 */
+  /** git 이 무시하는 빌드 결과(dist 등) — 묻지 않고 함께 지우고, 지웠다고 이름을 적는다. 설치한 패키지(node_modules 등)는 여기에도 없다 */
+  built: z.object({
+    names: z.array(z.string().max(100)).max(BOARD_TREE_IGNORED_NAMES),
+    count: z.int().min(0),
+  }),
+  /** 지우면 함께 사라지는, git 이 무시하는 것 가운데 다시 만들 수 있는지 모르는 것 */
   ignored: z.object({
     names: z.array(z.string().max(100)).max(BOARD_TREE_IGNORED_NAMES),
     count: z.int().min(0),

@@ -458,7 +458,7 @@ export function createTreeKeeper(
           used
             ? {
                 kind: "tree_removed",
-                text: result.ok && result.branchDeleted ? "" : `커밋은 브랜치 ${tree.branch}에 남아 있습니다`,
+                text: removedText(tree.branch!, result),
               }
             : undefined,
         );
@@ -577,6 +577,16 @@ export function createTreeKeeper(
   };
 }
 
+const listed = ({ names, count: n }: { names: string[]; count: number }): string =>
+  names.join(", ") + (n > names.length ? ` 외 ${n - names.length}개` : "");
+function removedText(branch: string, result: RunnerBoardTreeRemoveResult): string {
+  const built = result.ok ? result.status?.built : undefined;
+  return [
+    ...(result.ok && result.branchDeleted ? [] : [`커밋은 브랜치 ${branch}에 남아 있습니다`]),
+    ...(built !== undefined && built.count > 0 ? [`빌드 결과도 삭제했습니다: ${listed(built)}`] : []),
+  ].join(". ");
+}
+
 /** 남긴 까닭 — 기록에 남는다. 무시하는 파일은 이름까지: 에이전트가 닫으면 창이 없어 여기서만 드러난다 */
 function keptText(reason: BoardTreeKept, status?: RunnerBoardTreeRemoveStatus): string {
   switch (reason) {
@@ -585,9 +595,8 @@ function keptText(reason: BoardTreeKept, status?: RunnerBoardTreeRemoveStatus): 
     case "lost":
       return "어느 브랜치에도 없는 커밋이 있습니다";
     case "ignored": {
-      const { names = [], count: n = 0 } = status?.ignored ?? {};
-      const more = n > names.length ? ` 외 ${n - names.length}개` : "";
-      return `git이 무시하는 파일이 있습니다: ${names.join(", ")}${more}`;
+      const files = status?.ignored;
+      return `git이 무시하는 파일이 있습니다${files ? `: ${listed(files)}` : ""}`;
     }
     case "nested":
       return "이 폴더를 쓰는 다른 워크트리나 프로젝트가 있습니다";

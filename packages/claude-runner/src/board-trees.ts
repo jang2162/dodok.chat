@@ -12,6 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -62,8 +63,8 @@ const Mark = z.object({
 });
 type Mark = z.infer<typeof Mark>;
 
-/** 설치하거나 실행하면 다시 생기는 것 — 이름이 그대로일 때만. 빌드 결과(dist 등)는 사람이 둔 것일 수 있어 넣지 않는다 */
-const REMADE = new Set([
+/** 설치하거나 실행하면 다시 생기는 것 — 지웠다고 말할 것도 없다 */
+const INSTALLED = new Set([
   "node_modules",
   ".pnpm-store",
   "__pycache__",
@@ -73,6 +74,61 @@ const REMADE = new Set([
   ".turbo",
   ".DS_Store",
 ]);
+/** 빌드하거나 시험하면 다시 생기는 폴더. 우리가 빈 채로 만든 워크트리라 그 안에서 만든 것이다 */
+const BUILT = new Set([
+  "dist",
+  "build",
+  "out",
+  "target",
+  "coverage",
+  ".nyc_output",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".svelte-kit",
+  ".astro",
+  ".angular",
+  ".vite",
+  ".cache",
+  ".parcel-cache",
+  ".gradle",
+  ".venv",
+  "venv",
+  ".tox",
+  ".eggs",
+  "test-results",
+  "playwright-report",
+]);
+/** 그런 폴더 안에 있어도 다시 생기지 않는 것 */
+const PRECIOUS = /^\.env(?:\..+)?$|\.(?:db|db3|sqlite|sqlite3)$/i;
+const LOOK_MAX = 200_000;
+
+/**
+ * 빌드 결과의 폴더 안에서 다시 만들 수 없는 것 — 따로 받은 저장소(dist 에 둔 gh-pages 등)는 git 이 말없이 함께 지운다. 끝까지 볼 수 없으면
+ * 폴더째로 그런 것으로 본다. 링크는 따라가지 않는다(git 도 링크만 지운다)
+ */
+async function preciousIn(root: string, folder: string, budget: { left: number }): Promise<string[]> {
+  const found: string[] = [];
+  const rest = [folder];
+  try {
+    for (let dir = rest.pop(); dir !== undefined; dir = rest.pop()) {
+      const entries = await readdir(join(root, dir), { withFileTypes: true });
+      budget.left -= entries.length;
+      if (budget.left < 0) return [folder];
+      if (entries.some((e) => e.name === ".git")) {
+        found.push(dir);
+        continue;
+      }
+      for (const e of entries) {
+        if (e.isDirectory()) rest.push(`${dir}${e.name}/`);
+        else if (PRECIOUS.test(e.name)) found.push(`${dir}${e.name}`);
+      }
+    }
+  } catch {
+    return [folder];
+  }
+  return found;
+}
 
 export const execBoardGit: Git = (args, cwd, over = {}) =>
   new Promise((done, reject) => {
@@ -177,6 +233,9 @@ async function find(cfg: Config, req: RunnerBoardTree, git: Git): Promise<Found 
   return { repo, path, admin, mark };
 }
 
+const shown = (paths: string[]): string[] =>
+  paths.slice(0, BOARD_TREE_IGNORED_NAMES).map((p) => p.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 100));
+
 async function statusOf(git: Git, { path, mark }: Found): Promise<BoardTreeStatus> {
   const count = async (...args: string[]) =>
     Number(must(await git(["rev-list", "--count", `${mark.base}..HEAD`, ...args], path)).trim());
@@ -188,20 +247,30 @@ async function statusOf(git: Git, { path, mark }: Found): Promise<BoardTreeStatu
   )
     .split("\0")
     .filter((e) => e !== "");
-  const ignored = entries
-    .flatMap((e) => (e.startsWith("!! ") ? [e.slice(3)] : []))
-    .filter((p) => !REMADE.has(basename(p)))
-    .sort();
+  const ignored: string[] = [];
+  const built: string[] = [];
+  const budget = { left: LOOK_MAX };
+  for (const p of entries.flatMap((e) => (e.startsWith("!! ") ? [e.slice(3)] : []))) {
+    if (INSTALLED.has(basename(p))) continue;
+    const folder = p.endsWith("/") && BUILT.has(basename(p));
+    if (!folder && !p.endsWith(".tsbuildinfo")) {
+      ignored.push(p);
+      continue;
+    }
+    const precious = folder ? await preciousIn(path, p, budget) : [];
+    if (precious.length > 0) ignored.push(...precious);
+    else built.push(p);
+  }
+  ignored.sort();
   return {
     commits: await count(),
     unpushed: remote === "" ? null : await count("--not", "--remotes"),
     // 숨긴 변경은 수를 알 수 없다 — 있다는 것만
     changed: entries.filter((e) => !e.startsWith("!! ")).length + ((await hidesChanges(git, path)) ? 1 : 0),
     lost: await hasLostCommits(git, path),
+    built: { names: shown(built.sort()), count: built.length },
     ignored: {
-      names: ignored
-        .slice(0, BOARD_TREE_IGNORED_NAMES)
-        .map((p) => p.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 100)),
+      names: shown(ignored),
       count: ignored.length,
       key:
         ignored.length === 0
@@ -370,7 +439,11 @@ export function createBoardTrees(opts: {
           ? keep("dirty", status)
           : keep("git_failed", status);
       lock = undefined;
-      return { ok: true, branchDeleted: await dropBranch(git, repo.path, mark) };
+      return {
+        ok: true,
+        branchDeleted: await dropBranch(git, repo.path, mark),
+        ...(status ? { status } : {}),
+      };
     } catch {
       return keep("git_failed");
     } finally {
