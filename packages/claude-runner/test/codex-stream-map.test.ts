@@ -93,6 +93,23 @@ describe("활동", () => {
     expect(m.answer()).toBe(whole);
   });
 
+  it("실행 도중의 말 여럿은 줄을 띄워 이어진다 — 화면은 델타를 그대로 이어 붙인다", () => {
+    const { events, send, done } = mapper();
+    const delta = (itemId: string, text: string) => send("item/agentMessage/delta", { itemId, delta: text });
+    const message = (id: string, text: string) => done({ type: "agentMessage", id, text });
+    message("빈 말", "");
+    delta("1", "알려");
+    delta("1", "드릴게요.");
+    message("1", "알려드릴게요.");
+    done({ type: "commandExecution", id: "c", command: "ls", status: "completed", cwd: WORK });
+    // 델타 없이 온 말, 아직 내지 않은 꼬리만 있는 말
+    message("2", "막혔습니다.");
+    message("빈 말 둘", "");
+    delta("3", "/Users/me");
+    message("3", "/Users/me/x");
+    expect(joined(events, "TEXT_MESSAGE_CONTENT")).toBe("알려드릴게요.\n\n막혔습니다.\n\n<작업 디렉터리 밖>");
+  });
+
   it("다른 스레드의 알림은 버린다", () => {
     const { events, m } = mapper();
     m.onNotification("item/completed", {
