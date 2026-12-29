@@ -1,0 +1,311 @@
+import { z } from "zod";
+import {
+  A2UI_VERSION,
+  CHECKLIST_STATES,
+  isButtonId,
+  isSurfaceComponentName,
+  parseComponent,
+  readComponent,
+  StoredSurfaceComponent,
+  SURFACE_COMPONENT_NAMES,
+  SURFACE_LIMITS,
+  type SurfaceComponentOf,
+} from "./catalog";
+import {
+  ARRAY_INDEX_RE,
+  type DataModel,
+  isReservedKey,
+  isSafeUrl,
+  parsePointer,
+  resolveValue,
+  sameJson,
+} from "./eval";
+
+/** 카드로 받을 수 없는 까닭. `message` 를 에이전트가 읽고 고친다 — 무엇을 고칠지 적는다 */
+export class SurfaceError extends Error {
+  override readonly name = "SurfaceError";
+}
+function fail(message: string): never {
+  throw new SurfaceError(message);
+}
+
+export const SURFACE_TOO_BIG_MESSAGE = `카드가 너무 큽니다(최대 ${SURFACE_LIMITS.bytes / 1024}KB)`;
+export const BUTTON_ID_MESSAGE = "버튼과 입력 칸은 소문자 변수에 할당하세요(영문 소문자로 시작, 40자까지)";
+
+/** 합친 카드의 구조와 데이터 */
+export type SurfaceState = {
+  surfaceId: string;
+  components: StoredSurfaceComponent[];
+  dataModel: DataModel;
+};
+
+const version = z.literal(A2UI_VERSION);
+const components = z.array(StoredSurfaceComponent).min(1);
+
+/** 변환한 직후의 새 카드. 정책(`metadata`)은 뒤에 서버가 붙인다. `sendDataModel` 은 받지 않는다 */
+export const CreateSurfaceMessage = z.strictObject({
+  version,
+  createSurface: z.strictObject({
+    surfaceId: z.string(),
+    catalogId: z.string(),
+    components,
+    dataModel: z.record(z.string(), z.unknown()).default({}),
+  }),
+});
+export type CreateSurfaceMessage = z.infer<typeof CreateSurfaceMessage>;
+
+export const SurfaceUpdateMessage = z.union([
+  z.strictObject({ version, updateComponents: z.strictObject({ surfaceId: z.string(), components }) }),
+  z.strictObject({
+    version,
+    updateDataModel: z.strictObject({
+      surfaceId: z.string(),
+      path: z.string().default("/"),
+      value: z.unknown(),
+    }),
+  }),
+  z.strictObject({ version, deleteSurface: z.strictObject({ surfaceId: z.string() }) }),
+]);
+export type SurfaceUpdateMessage = z.infer<typeof SurfaceUpdateMessage>;
+
+/** UTF-8 바이트 수 — shared 에는 Node 와 DOM 의 타입이 없다 */
+export function utf8Bytes(s: string): number {
+  let n = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0;
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+/** 부품이 가리키는 자식들. 못 읽는 부품은 자식이 없다 */
+export function childrenOf(c: StoredSurfaceComponent): readonly string[] {
+  const known = readComponent(c);
+  switch (known?.component) {
+    case "Column":
+    case "Row":
+      return known.children;
+    case "Card":
+    case "Button":
+      return [known.child];
+    default:
+      return [];
+  }
+}
+
+/** `root` 에서 닿는 부품들 */
+function reachableFrom(byId: ReadonlyMap<string, StoredSurfaceComponent>): Set<string> {
+  const reachable = new Set<string>();
+  const queue = ["root"];
+  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+    const c = byId.get(id);
+    if (c === undefined || reachable.has(id)) continue;
+    reachable.add(id);
+    queue.push(...childrenOf(c));
+  }
+  return reachable;
+}
+
+/** 화면에 있는 버튼 — 없거나 `root` 에서 닿지 않으면 누를 수 없다 */
+export function findButton(
+  s: Pick<SurfaceState, "components">,
+  id: string,
+): SurfaceComponentOf<"Button"> | undefined {
+  const byId = new Map(s.components.map((c) => [c.id, c]));
+  const raw = byId.get(id);
+  const c = raw && readComponent(raw);
+  return c?.component === "Button" && reachableFrom(byId).has(id) ? c : undefined;
+}
+
+function checkData(value: unknown, depth = 0): void {
+  if (typeof value !== "object" || value === null) return;
+  if (depth >= SURFACE_LIMITS.nesting) fail(`데이터가 너무 깊습니다(최대 ${SURFACE_LIMITS.nesting}단계)`);
+  for (const [key, v] of Object.entries(value)) {
+    if (isReservedKey(key)) fail(`데이터에 \`${key}\` 라는 이름은 쓸 수 없습니다`);
+    checkData(v, depth + 1);
+  }
+}
+
+const isScalar = (v: unknown): boolean =>
+  typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+
+/** 데이터까지 푼 값의 검사 — 경로에 아직 값이 없는 것은 괜찮다 */
+function checkValues(id: string, raw: StoredSurfaceComponent, data: DataModel): void {
+  const c = readComponent(raw);
+  if (c?.component === "Progress") {
+    for (const key of ["value", "max"] as const) {
+      const v = resolveValue(c[key], data) ?? 0;
+      if (typeof v !== "number") fail(`\`${id}\` 의 ${key} 는 숫자여야 합니다`);
+    }
+  }
+  if (c?.component === "Button" && "functionCall" in c.action) {
+    const url = resolveValue(c.action.functionCall.args.url, data);
+    if (url !== undefined && !isSafeUrl(url))
+      fail(`\`${id}\` 의 주소는 https:// 나 artifact:// 로 시작해야 합니다`);
+  }
+  if (c?.component !== "Checklist" && c?.component !== "KeyValue") return;
+  const items = resolveValue(c.items, data) ?? [];
+  if (!Array.isArray(items)) return fail(`\`${id}\` 의 items 는 배열이어야 합니다`);
+  if (items.length > SURFACE_LIMITS.items) fail(`\`${id}\` 의 items 는 ${SURFACE_LIMITS.items}개까지입니다`);
+  items.forEach((item: unknown, i) => {
+    const at = `\`${id}\` 의 items ${i + 1}번째`;
+    if (typeof item !== "object" || item === null || Array.isArray(item))
+      return fail(`${at}는 ${c.component === "Checklist" ? "{label, state}" : "{label, value}"} 여야 합니다`);
+    const { label, state, value } = item as Record<string, unknown>;
+    if (!isScalar(label)) fail(`${at}에 label 이 없습니다`);
+    if (c.component === "KeyValue") {
+      if (value !== undefined && value !== null && !isScalar(value))
+        fail(`${at}의 value 는 글이나 숫자여야 합니다`);
+    } else if (!CHECKLIST_STATES.some((s) => s === state))
+      fail(`${at}의 state 는 ${CHECKLIST_STATES.join(", ")} 가운데 하나여야 합니다`);
+  });
+}
+
+/** 저장할 수 있는 카드인가. 아니면 `SurfaceError` */
+export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
+  if (s.components.length > SURFACE_LIMITS.components)
+    fail(`부품은 ${SURFACE_LIMITS.components}개까지입니다`);
+  checkData(s.dataModel);
+  if (utf8Bytes(JSON.stringify([s.components, s.dataModel])) > SURFACE_LIMITS.bytes)
+    fail(SURFACE_TOO_BIG_MESSAGE);
+
+  const byId = new Map<string, StoredSurfaceComponent>();
+  for (const c of s.components) {
+    const { id, component: name } = c;
+    if (!isSurfaceComponentName(name))
+      return fail(`\`${name}\` 은 없는 부품입니다. 쓸 수 있는 부품: ${SURFACE_COMPONENT_NAMES.join(", ")}`);
+    if (byId.has(id)) fail(`\`${id}\` 가 두 번 나옵니다`);
+    byId.set(id, c);
+    if ((name === "Column" || name === "Row") && !Array.isArray(c.children))
+      fail(`\`${id}\` 의 children 은 배열이어야 합니다. 목록 템플릿은 쓸 수 없습니다`);
+    if ((name === "Checklist" || name === "KeyValue") && c.items === undefined)
+      fail(`\`${id}\` 에 items 가 없습니다`);
+    const parsed = parseComponent({ ...c, component: name });
+    if (!parsed.success) {
+      const [issue] = parsed.error.issues;
+      fail(
+        `\`${id}\`(${name}) 의 ${issue?.path.join(".") || "속성"} 이 올바르지 않습니다: ${issue?.message}`,
+      );
+    }
+    if (name === "Button" && !isButtonId(id)) fail(BUTTON_ID_MESSAGE);
+  }
+  if (!byId.has("root")) fail("`root` 가 없습니다");
+
+  const seen = new Set<string>();
+  const walk = (id: string, parents: readonly string[]): void => {
+    if (parents.includes(id)) fail(`\`${id}\` 가 자기 자신을 담고 있습니다`);
+    // 한 부품을 여러 자리에 두면 그릴 때 거듭제곱으로 불어난다
+    if (seen.has(id)) fail(`\`${id}\` 를 두 자리에 넣었습니다. 한 부품은 한 자리에만 넣으세요`);
+    const c = byId.get(id);
+    if (c === undefined) return fail(`\`${parents.at(-1)}\` 가 가리키는 \`${id}\` 가 없습니다`);
+    if (parents.length >= SURFACE_LIMITS.depth)
+      fail(`부품은 ${SURFACE_LIMITS.depth}단계까지 겹칠 수 있습니다`);
+    seen.add(id);
+    const children = childrenOf(c);
+    if (c.component === "Button") {
+      const child = byId.get(children[0] ?? "");
+      if (child !== undefined && child.component !== "Text") fail(`\`${id}\` 의 child 는 Text 여야 합니다`);
+    }
+    for (const child of children) walk(child, [...parents, id]);
+  };
+  walk("root", []);
+  for (const id of byId.keys()) if (!seen.has(id)) fail(`\`${id}\` 를 \`root\` 안에 넣지 않았습니다`);
+  for (const [id, c] of byId) checkValues(id, c, s.dataModel);
+}
+
+type Container = Record<string, unknown> | unknown[];
+const isContainer = (v: unknown): v is Container => typeof v === "object" && v !== null;
+
+/** `path` 의 값을 바꾼다(`data` 를 고친다). 없는 경로는 만들고 null 은 지운다. 배열에서 지우면 뒤가 당겨진다 */
+function setPointer(data: DataModel, path: string, value: unknown): DataModel {
+  const segments = parsePointer(path) ?? fail(`\`${path}\` 는 쓸 수 없는 경로입니다`);
+  const last = segments.pop();
+  if (last === undefined) {
+    if (value === null) return {};
+    if (!isContainer(value) || Array.isArray(value)) return fail("데이터 전체는 객체여야 합니다");
+    return value;
+  }
+  let at: Container = data;
+  for (const [i, s] of segments.entries()) {
+    checkIndex(at, s, path);
+    const here = at as Record<string, unknown>;
+    let next = Object.hasOwn(here, s) ? here[s] : undefined;
+    if (next === undefined || next === null) {
+      if (value === null) return data;
+      next = ARRAY_INDEX_RE.test(segments[i + 1] ?? last) ? [] : {};
+      here[s] = next;
+    }
+    if (!isContainer(next)) return fail(`\`${path}\` 를 고칠 수 없습니다. \`${s}\` 는 값 하나입니다`);
+    at = next;
+  }
+  if (value === null) {
+    if (!Array.isArray(at)) delete at[last];
+    else if (ARRAY_INDEX_RE.test(last)) at.splice(Number(last), 1);
+    return data;
+  }
+  checkIndex(at, last, path);
+  (at as Record<string, unknown>)[last] = value;
+  return data;
+}
+
+function checkIndex(at: Container, segment: string, path: string): void {
+  if (!Array.isArray(at)) return;
+  if (!ARRAY_INDEX_RE.test(segment)) fail(`\`${path}\` 의 \`${segment}\` 는 배열 번호여야 합니다`);
+  if (Number(segment) > at.length)
+    fail(`\`${path}\` 를 고칠 수 없습니다. 배열에 항목이 ${at.length}개뿐입니다`);
+}
+
+export type SurfaceChange = {
+  /** 카드를 없앴으면 null */
+  surface: SurfaceState | null;
+  /** 부품이 바뀌었는가 — `componentsRevision` 을 올릴지 정한다. 데이터만 바뀌면 false */
+  componentsChanged: boolean;
+};
+
+/**
+ * 수정 메시지를 순서대로 적용하고 결과 전체를 다시 검사한다(설계 5.3). 하나라도 틀리면 `SurfaceError` 이고 받은 카드는 그대로다.
+ * 이번에 `root` 에서 빠진 옛 부품은 버린다 — 남기면 보이지 않는 부품이 상한을 채운다
+ */
+export function applySurfaceMessages(
+  current: SurfaceState,
+  messages: readonly SurfaceUpdateMessage[],
+): SurfaceChange {
+  if (messages.length === 0) fail("고칠 것이 없습니다");
+  if (messages.length > SURFACE_LIMITS.updates)
+    fail(`한 번에 ${SURFACE_LIMITS.updates}개까지 고칠 수 있습니다`);
+  const byId = new Map(current.components.map((c) => [c.id, c]));
+  const written = new Set<string>();
+  let dataModel = JSON.parse(JSON.stringify(current.dataModel)) as DataModel;
+  for (const [i, m] of messages.entries()) {
+    const target =
+      "updateComponents" in m
+        ? m.updateComponents
+        : "updateDataModel" in m
+          ? m.updateDataModel
+          : m.deleteSurface;
+    if (target.surfaceId !== current.surfaceId) fail(`\`${target.surfaceId}\` 는 고치려는 카드가 아닙니다`);
+    if ("deleteSurface" in m) {
+      if (i !== messages.length - 1) fail("deleteSurface 뒤에는 아무것도 쓸 수 없습니다");
+      return { surface: null, componentsChanged: true };
+    }
+    if ("updateDataModel" in m) {
+      // 받은 메시지의 객체를 카드에 그대로 걸지 않는다 — 뒤 메시지가 그 안을 고친다
+      const value: unknown = JSON.parse(JSON.stringify(m.updateDataModel.value ?? null));
+      dataModel = setPointer(dataModel, m.updateDataModel.path, value);
+      continue;
+    }
+    for (const c of m.updateComponents.components) {
+      byId.set(c.id, c);
+      written.add(c.id);
+    }
+  }
+
+  const reachable = reachableFrom(byId);
+  const components = [...byId.values()].filter((c) => reachable.has(c.id) || written.has(c.id));
+  const surface = { surfaceId: current.surfaceId, components, dataModel };
+  validateSurface(surface);
+  const before = new Map(current.components.map((c) => [c.id, c]));
+  const componentsChanged =
+    components.length !== current.components.length || components.some((c) => !sameJson(c, before.get(c.id)));
+  return { surface, componentsChanged };
+}

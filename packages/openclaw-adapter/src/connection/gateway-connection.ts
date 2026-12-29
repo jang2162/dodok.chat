@@ -154,7 +154,14 @@ export type GatewayConnection = {
   ): Promise<ProviderApproval>;
   syncChannelConfig(channelId: string, config: ConfigSet["config"]): Promise<ConfigSetResult>;
   supports(
-    capability: "threads" | "commands" | "threadUpdates" | "messageChanges" | "documents" | "boardSelfAdd",
+    capability:
+      | "threads"
+      | "commands"
+      | "threadUpdates"
+      | "messageChanges"
+      | "documents"
+      | "boardSelfAdd"
+      | "a2ui",
   ): boolean;
   forgetRun(runId: string): void;
   onPluginHello(session: BridgeSessionState, hello: BridgeHello): void;

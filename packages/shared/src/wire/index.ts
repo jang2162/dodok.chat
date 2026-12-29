@@ -30,6 +30,7 @@ import type { ChannelActivity, ConversationRead, ConversationReadUpdate } from "
 import type { SetupStatus } from "../setup";
 import type { SessionLayout } from "../session-layout";
 import type { SidebarLayout } from "../sidebar";
+import type { SurfaceAction } from "../surfaces";
 
 /** 한 대화의 그 러너 세션 몫 백그라운드 작업 전체(백그라운드 작업 스펙 5.5) — 받은 쪽은 대화마다 바꿔 끼운다 */
 export const ConversationBackgroundTasks = z.object({
@@ -158,6 +159,7 @@ export interface ClientToServerEvents {
   "task.stop": (p: TaskStop, ack: Ack<null>) => void;
   "run.events.replay": (p: RunEventsReplay, ack: Ack<RunEventsReplayResult>) => void;
   "component.interact": (p: ComponentInteract, ack: Ack<{ interactionId: Id }>) => void;
+  "surface.action": (p: SurfaceAction, ack: Ack<{ interactionId: Id }>) => void;
   "approval.resolve": (p: ApprovalResolve, ack: Ack<null>) => void;
   "reaction.set": (p: ReactionSet, ack: Ack<null>) => void;
   typing: (p: Typing) => void; // ack 없음, 클라이언트가 3초 스로틀

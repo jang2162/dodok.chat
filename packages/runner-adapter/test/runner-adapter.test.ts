@@ -2813,6 +2813,7 @@ describe("러너 프레임 속도 제한 — 소켓마다 버킷, 넘치면 버�
       "run.final": "control",
       "run.error": "control",
       "outbound.post": "control",
+      "outbound.surface": "control",
       "approval.requested": "control",
       "approval.withdrawn": "control",
       "control.call": "control",

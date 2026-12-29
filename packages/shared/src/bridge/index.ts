@@ -8,6 +8,7 @@ import { ATTACHMENT_LIMITS, Attachment, ConversationTitle, ReactionEmoji } from 
 import { INBOUND_MESSAGE_CHANGES_MAX, InboundMessageChange } from "../messages/changes";
 import { parseDodokSessionKey } from "../session-key";
 import { NpmIntegrity } from "../plugin-npm";
+import { OutboundMessageSurface, type OutboundSurface, type OutboundSurfaceResult } from "../surfaces";
 import { RemoteUpdateAck, RemoteUpdateOutcome, RemoteUpdateVersion, Sha256Hex } from "../setup";
 
 export const BridgeCapability = z.enum([
@@ -25,6 +26,7 @@ export const BridgeCapability = z.enum([
   "documents", // 문서 도구를 낸다 — 서버가 hello 결과 features 로 documents 를 알린 뒤에만(문서 스펙 6.2)
   "messageChanges", // InboundContext.messageChanges 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(메시지 수정·삭제 5.4)
   "boardSelfAdd", // create_board_items 의 onOwnInitiative 와 InboundContext.boardSelfAdd 를 안다
+  "a2ui", // 카드 도구를 낸다 — 서버가 hello 결과 features 로 a2ui 를 알린 뒤에만(A2UI 스펙 5.7)
 ]);
 export type BridgeCapability = z.infer<typeof BridgeCapability>;
 
@@ -274,7 +276,7 @@ export type ConfigSet = z.infer<typeof ConfigSet>;
 export const ConfigSetResult = z.object({ applied: z.enum(["live", "restart_required"]) });
 export type ConfigSetResult = z.infer<typeof ConfigSetResult>;
 
-export const OutboundMessage = z.object({
+const OutboundMessageBase = z.object({
   outboundId: z.string().min(1).max(128), // 중복 제거 키 (messages.external_id)
   conversationId: Id, // 채널은 서버가 대화에서 찾는다
   agentId: z.string(), // providerAgentId
@@ -285,9 +287,18 @@ export const OutboundMessage = z.object({
   replyToInboundId: Id.optional(), // InboundDeliver.message.id
   text: z.string().max(100_000), // 평문 (@handle) — 서버가 tokenize
   components: ComponentsV1.optional(),
+  surface: OutboundMessageSurface.optional(),
   /** 브리지 HTTP 로 먼저 올린 첨부 id(스펙 3장 2). 이름·크기·MIME 은 서버 기록이 정본이다 */
   attachmentIds: z.array(Id).max(ATTACHMENT_LIMITS.perMessage).default([]),
   ts: IsoDateTime,
+});
+/** 카드 하나에 형식 하나, 카드에는 본문 글이 있어야 한다 — 옛 웹·푸시·검색은 글만 본다(A2UI 스펙 A8) */
+export const OutboundMessage = OutboundMessageBase.refine((m) => !(m.components && m.surface), {
+  message: "components와 surface는 함께 보낼 수 없습니다",
+  path: ["surface"],
+}).refine((m) => !m.surface || m.text.trim() !== "", {
+  message: "카드에는 본문 글이 필요합니다",
+  path: ["text"],
 });
 export type OutboundMessage = z.infer<typeof OutboundMessage>;
 
@@ -493,7 +504,9 @@ export type BridgeStatus = z.infer<typeof BridgeStatus>;
 export interface BridgeClientToServerEvents {
   // 플러그인 → 서버
   hello: (p: BridgeHello, ack: Ack<BridgeHelloResult>) => void;
-  "outbound.message": (p: OutboundMessage, ack: Ack<{ messageId: Id }>) => void;
+  // surfaceId 는 카드를 보냈을 때만
+  "outbound.message": (p: OutboundMessage, ack: Ack<{ messageId: Id; surfaceId?: string }>) => void;
+  "outbound.surface": (p: OutboundSurface, ack: Ack<OutboundSurfaceResult>) => void;
   "outbound.typing": (p: { channelId: Id; agentId: string }) => void;
   status: (p: BridgeStatus) => void;
   "control.call": (p: BridgeControlCall, ack: (r: ControlResult) => void) => void;

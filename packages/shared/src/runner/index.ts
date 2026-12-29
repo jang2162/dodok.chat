@@ -19,6 +19,7 @@ import { PROJECT_PRS_MAX, PROJECT_PRS_WATCHED, ProjectPr, ProjectPrError, Projec
 import { AGENT_COMMANDS_MAX, AgentCommand } from "../commands";
 import { isSubagentLifecycle, readLegacySubagentName, RunEvent, subagentRunIdOf } from "../events";
 import { RemoteUpdateAck, RemoteUpdateVersion } from "../setup";
+import { type OutboundSurface, OutboundSurfaceResult, SurfaceId } from "../surfaces";
 import { type AppMcpCeiling, AppMcpMode, McpAutoAllowMap, McpServers, RunnerBotBuiltinTools } from "./mcp";
 
 // `/runner` 계약(러너 스펙 3장, 계획 판정 P1) — Socket.IO 네임스페이스, 프레임은 이벤트 이름 + ack. 경계에서 이 Zod 로 파싱한다.
@@ -78,6 +79,8 @@ export const RunnerCapability = z.enum([
   "boardSelfAdd",
   // 프로젝트의 브랜치·커밋·PR 읽기 — project.status 에 답한다
   "projectStatus",
+  // 카드 도구(A2UI 스펙 5.7) — 서버가 기능 a2ui 를 알리면 show_ui·update_ui 를 싣는다
+  "a2ui",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -162,7 +165,7 @@ export type RunnerRunAbort = z.infer<typeof RunnerRunAbort>;
 export const RUNNER_POST_ID_PREFIX = "runner-post:";
 
 /** dodok 도구 `mcp__dodok__post` — 첨부는 먼저 /runner/attachments 로 올린 artifact id */
-export const RunnerOutboundPost = OutboundMessage.extend({
+export const RunnerOutboundPost = OutboundMessage.safeExtend({
   outboundId: z
     .string()
     .min(RUNNER_POST_ID_PREFIX.length + 1)
@@ -171,10 +174,16 @@ export const RunnerOutboundPost = OutboundMessage.extend({
 });
 export type RunnerOutboundPost = z.infer<typeof RunnerOutboundPost>;
 export const RunnerOutboundAck = z.union([
-  z.object({ ok: z.literal(true), messageId: Id }),
+  // surfaceId 는 카드를 보냈을 때만
+  z.object({ ok: z.literal(true), messageId: Id, surfaceId: SurfaceId.optional() }),
   z.object({ ok: z.literal(false), code: ErrorCode, message: z.string() }),
 ]);
 export type RunnerOutboundAck = z.infer<typeof RunnerOutboundAck>;
+export const RunnerSurfaceAck = z.union([
+  OutboundSurfaceResult.extend({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), code: ErrorCode, message: z.string() }),
+]);
+export type RunnerSurfaceAck = z.infer<typeof RunnerSurfaceAck>;
 
 /** canUseTool 이 불렸다(러너 스펙 6장). summary 는 작업 디렉터리 상대 경로로 — 밖이면 `<작업 디렉터리 밖>`, 밖 접근 허용을 켠 에이전트면 원문 */
 export const RunnerApprovalRequested = z.object({
@@ -266,6 +275,7 @@ export interface RunnerClientToServerEvents {
   "run.final": (p: RunnerRunFinal) => void;
   "run.error": (p: RunnerRunError) => void;
   "outbound.post": (p: RunnerOutboundPost, ack: (r: RunnerOutboundAck) => void) => void;
+  "outbound.surface": (p: OutboundSurface, ack: (r: RunnerSurfaceAck) => void) => void;
   "approval.requested": (p: RunnerApprovalRequested) => void;
   "approval.withdrawn": (p: RunnerApprovalWithdrawn) => void;
   "control.call": (p: RunnerControlCall, ack: (r: ControlResult) => void) => void;

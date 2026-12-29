@@ -20,6 +20,7 @@ describe("wire event maps", () => {
       | "task.stop"
       | "run.events.replay"
       | "component.interact"
+      | "surface.action"
       | "approval.resolve"
       | "typing"
       | "presence.update"

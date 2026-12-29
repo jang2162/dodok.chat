@@ -326,6 +326,7 @@ export const FRAME_BUCKET: Record<keyof RunnerClientToServerEvents, RunnerFrameB
   "run.final": "control",
   "run.error": "control",
   "outbound.post": "control",
+  "outbound.surface": "control",
   "approval.requested": "control",
   "approval.withdrawn": "control",
   "control.call": "control",
