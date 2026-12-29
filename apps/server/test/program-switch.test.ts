@@ -416,6 +416,8 @@ describe("업데이트, 카드, 목록의 표시와 함께", () => {
     };
     await ask("배포해 줘");
     expect(card.surfaceId).not.toBe("");
+    runner.script = answer;
+    await ask("카드 뒤의 글");
     await choose({ program: "codex" });
     const edits: unknown[] = [];
     runner.script = async (run) => {
@@ -446,6 +448,15 @@ describe("업데이트, 카드, 목록의 표시와 함께", () => {
     expect(texts(start).join("\n")).toContain("배포를 시작했습니다");
     expect(start.turnFacts).toContain("일부는 Claude Code가 했습니다");
     expect(edits).toEqual([{ ok: true, surfaceId: card.surfaceId, revision: 2 }]);
+    // 누른 카드까지의 글만 받는다. 그 뒤의 글은 잃지 않고 다음 실행에 간다
+    expect(texts(start).join()).not.toContain("카드 뒤의 글");
+    runner.script = answer;
+    const { start: next } = await ask("이어서");
+    expect(next.providerSessionId).toBe("thread-card");
+    expect(texts(next)).toEqual(
+      expect.arrayContaining(["@coder 카드 뒤의 글", "claude 답: @coder 카드 뒤의 글"]),
+    );
+    expect(next.turnFacts).toContain("일부는 Claude Code가 했습니다");
   });
 
   it("「답 필요」와 「작업 중」은 바꿔도 남은 실행을 따라가고, 새 프로그램의 실행까지 끝나면 꺼진다", async () => {
