@@ -862,7 +862,7 @@ fn fail<R: Runtime>(
     error: &CheckError,
 ) {
     log_update_error(step, error);
-    let message = format!("{what} — {}", error.hint());
+    let message = format!("{what}. {}", error.hint());
     finish(app, channel, MessageDialogKind::Error, message);
 }
 
