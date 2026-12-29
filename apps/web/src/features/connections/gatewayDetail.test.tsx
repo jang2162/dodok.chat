@@ -367,7 +367,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
 
   describe("터미널에서 직접 설치하는 명령", () => {
     const COMMAND =
-      "openclaw gateway stop --force && openclaw plugins install @dodok/openclaw-plugin@0.6.0 --force --accept-capabilities; openclaw gateway start";
+      "openclaw gateway stop --force && openclaw plugins install npm:@dodok/openclaw-plugin@0.6.0 --force --accept-capabilities; openclaw gateway start";
     const npmStatus = (
       remoteUpdate: "on" | "unsupported",
       first: NonNullable<Parameters<typeof statusOf>[0]>["first"] = {},
