@@ -268,15 +268,16 @@ pub fn update_state<R: Runtime>(
 }
 
 /// Opens the app's own question about installing what it has downloaded. It takes nothing from
-/// the page and tells nothing back: the person answers in the native dialog.
+/// the page and tells back only whether the question is open, not the answer: the person gives
+/// that in the native dialog.
 #[tauri::command]
 pub fn update_ask<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     ensure_main_page(&window)?;
-    page_update::ask(&app, page_update::in_front(&window), Instant::now());
-    Ok(())
+    let in_front = page_update::in_front(&window);
+    Ok(page_update::ask(&app, in_front, Instant::now()))
 }
 
 /// Runs `work` off the main thread (the login shells, npm and the runner take seconds).
@@ -670,7 +671,7 @@ mod tests {
         let sent = serde_json::json!({
             "version": "0.0.1", "url": "https://evil.example.com/x", "channel": "preview"
         });
-        assert_eq!(call("update_ask", sent), Ok(serde_json::Value::Null));
+        assert_eq!(call("update_ask", sent), Ok(serde_json::json!(false)));
         assert_eq!(page_update::state(app.handle()), Some(found));
 
         // The same origin in another window: refused behind the ACL too.

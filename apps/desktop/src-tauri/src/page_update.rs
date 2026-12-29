@@ -52,13 +52,12 @@ pub fn put_off<R: Runtime>(app: &AppHandle<R>, now: Instant) {
 }
 
 /// Opens the app's question about the update it has downloaded and checked. Without one, in a
-/// window the person does not see, right after 「나중에」 or while a question is open: nothing.
-pub fn ask<R: Runtime>(app: &AppHandle<R>, in_front: bool, now: Instant) {
+/// window the person does not see or right after 「나중에」: nothing. Returns whether the question
+/// is open, so that the page can point to the tray instead.
+pub fn ask<R: Runtime>(app: &AppHandle<R>, in_front: bool, now: Instant) -> bool {
     let put_off = *app.state::<PutOff>().0.lock().unwrap();
     let quiet = put_off.is_some_and(|at| now.saturating_duration_since(at) < QUIET_AFTER_LATER);
-    if in_front && !quiet {
-        tray::ask_about_downloaded(app);
-    }
+    in_front && !quiet && tray::ask_about_downloaded(app)
 }
 
 /// Whether the person sees the window. An error counts as not.
@@ -67,14 +66,14 @@ pub fn in_front<R: Runtime>(window: &WebviewWindow<R>) -> bool {
         window.is_visible().unwrap_or(false),
         window.is_minimized().unwrap_or(true),
         window.is_focused().unwrap_or(false),
-        cfg!(target_os = "macos"),
+        !cfg!(windows),
     )
 }
 
-/// Only macOS is asked for the focus. On Windows the page itself holds it once clicked, and the
-/// window then says it has none.
-fn seen(visible: bool, minimized: bool, focused: bool, macos: bool) -> bool {
-    visible && !minimized && (focused || !macos)
+/// `tells_focus`: not Windows. There the page itself holds the focus once clicked, and the window
+/// then says it has none, so a window behind another one counts as seen.
+fn seen(visible: bool, minimized: bool, focused: bool, tells_focus: bool) -> bool {
+    visible && !minimized && (focused || !tells_focus)
 }
 
 #[cfg(test)]
@@ -82,13 +81,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_in_front_is_visible_and_on_macos_focused() {
+    fn a_window_in_front_is_visible_and_focused_where_it_tells() {
         assert!(seen(true, false, true, true));
         assert!(!seen(true, false, false, true));
         assert!(seen(true, false, false, false));
-        for macos in [true, false] {
-            assert!(!seen(false, false, true, macos));
-            assert!(!seen(true, true, true, macos));
+        for tells_focus in [true, false] {
+            assert!(!seen(false, false, true, tells_focus));
+            assert!(!seen(true, true, true, tells_focus));
         }
     }
 }
