@@ -9,10 +9,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { App } from "../src/app";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { gateways, runnerTokens, runs } from "../src/db/schema";
+import { createUserMessage } from "../src/modules/messages/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { type FakeRunner, startFakeRunner } from "./fakes/fake-runner";
 import { insertGateway } from "./helpers/gateways";
-import { createRunnerAgentForTest } from "./helpers/seed";
+import { channelConversation, createRunnerAgentForTest } from "./helpers/seed";
 
 const CAPS = ["threads", "interrupt", "approvals", "attachments", "remoteUpdate"];
 const NEW = "0.9.0";
@@ -196,44 +197,66 @@ describe("업데이트 한꺼번에 /updates", () => {
     expect(await at()).toBeUndefined();
   });
 
-  it("업데이트하는 동안 부른 실행은 실패하지 않고 줄에 섰다가, 새 버전으로 다시 붙으면 나간다", async () => {
-    const r = await runner("owner");
+  /** 그 러너의 에이전트를 채널에 두고 부른다 */
+  const mention = async (r: { ref: UpdateRef }, program: "claude" | "codex") => {
+    const handle = `held-${uuid().slice(-6)}`;
     const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
-      handle: "held",
-      name: "held",
+      handle,
+      name: handle,
       runnerTokenId: r.ref.id,
-      relPath: "held",
+      relPath: handle,
+      program,
     });
-    const call = async (method: "POST", url: string, payload: unknown) =>
-      app.fastify.inject({
-        method,
-        url: `/api/v1${url}`,
-        headers: headers.owner,
-        payload: payload as object,
-      });
-    const { channel } = (await call("POST", "/channels", { name: "held" })).json() as { channel: Channel };
-    await call("POST", `/channels/${channel.id}/members`, { memberType: "agent", memberId: agent.id });
-    await post("owner", [r.ref]);
-    expect(r.fake.updateRequests).toHaveLength(1);
-    const { createUserMessage } = await import("../src/modules/messages/service");
-    const { channelConversation } = await import("./helpers/seed");
+    const call = async (url: string, payload: object) =>
+      app.fastify.inject({ method: "POST", url: `/api/v1${url}`, headers: headers.owner, payload });
+    const { channel } = (await call("/channels", { name: handle })).json() as { channel: Channel };
+    await call(`/channels/${channel.id}/members`, { memberType: "agent", memberId: agent.id });
     const message = await createUserMessage(app.db, app.bus, {
       conversationId: await channelConversation(app.db, channel.id),
       authorId: ids.owner,
-      bodyMd: "@held 봐 줘",
+      bodyMd: `@${handle} 봐 줘`,
       clientMsgId: uuid(),
     });
     await app.services.router.routeMessage(message);
-    const statuses = async () =>
+    return async () =>
       (await app.db.select({ s: runs.status }).from(runs).where(eq(runs.agentId, agent.id))).map((x) => x.s);
-    expect(await statuses()).toEqual(["queued"]);
-    r.fake.disconnect();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(await statuses()).toEqual(["queued"]);
-    expect(r.fake.runStarts).toEqual([]);
-    await r.fake.reconnect({ hello: { runnerVersion: NEW, capabilities: CAPS } });
-    await vi.waitFor(() => expect(r.fake.runStarts).toHaveLength(1));
-    await vi.waitFor(async () => expect(await statuses()).toEqual(["done"]));
+  };
+
+  describe.each(["claude", "codex"] as const)("%s 의 실행", (program) => {
+    it("업데이트하는 동안 부르면 실패하지 않고 줄에 섰다가, 새 버전으로 다시 붙으면 나간다", async () => {
+      const r = await runner("owner");
+      await post("owner", [r.ref]);
+      expect(r.fake.updateRequests).toHaveLength(1);
+      const statuses = await mention(r, program);
+      expect(await statuses()).toEqual(["queued"]);
+      r.fake.disconnect();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await statuses()).toEqual(["queued"]);
+      expect(r.fake.runStarts).toEqual([]);
+      await r.fake.reconnect({ hello: { runnerVersion: NEW, capabilities: CAPS } });
+      await vi.waitFor(() => expect(r.fake.runStarts.map((s) => s.agent.program)).toEqual([program]));
+      await vi.waitFor(async () => expect(await statuses()).toEqual(["done"]));
+    });
+
+    it("도는 동안에는 업데이트를 보내지 않고, 끝나면 보낸다", async () => {
+      const r = await runner("owner");
+      let end = () => {};
+      r.fake.script = (run) =>
+        new Promise((resolve) => {
+          end = () => {
+            run.final("끝");
+            resolve();
+          };
+        });
+      const statuses = await mention(r, program);
+      await vi.waitFor(() => expect(r.fake.runStarts.map((s) => s.agent.program)).toEqual([program]));
+      await post("owner", [r.ref]);
+      expect(r.fake.updateRequests).toEqual([]);
+      expect((await list("owner")).find((i) => i.id === r.ref.id)?.queued).toMatchObject({ waiting: "runs" });
+      end();
+      await vi.waitFor(async () => expect(await statuses()).toEqual(["done"]));
+      await vi.waitFor(() => expect(r.fake.updateRequests).toHaveLength(1));
+    });
   });
 });

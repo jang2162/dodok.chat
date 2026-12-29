@@ -114,6 +114,30 @@ describe("0.8.0 의 자료에서 올린다", () => {
       });
   });
 
+  it("뒤의 마이그레이션이 빠짐없이 적용됐다 — 카드의 테이블과 업데이트의 줄", async () => {
+    const applied = await db.pg.pool.query("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations");
+    const { entries } = JSON.parse(readFileSync(join(migrationsFolder(), "meta/_journal.json"), "utf8")) as {
+      entries: unknown[];
+    };
+    expect(applied.rows).toEqual([{ n: entries.length }]);
+    const { rows } = await db.pg.pool.query(
+      `SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+       WHERE (table_name = 'message_surfaces' AND column_name = 'org_id')
+          OR (table_name IN ('gateways', 'runner_tokens') AND column_name LIKE 'update\\_%') ORDER BY 1`,
+    );
+    expect(rows.map((r) => r.c)).toEqual([
+      "gateways.update_queued_at",
+      "gateways.update_queued_by",
+      "gateways.update_sent_at",
+      "gateways.update_target",
+      "message_surfaces.org_id",
+      "runner_tokens.update_queued_at",
+      "runner_tokens.update_queued_by",
+      "runner_tokens.update_sent_at",
+      "runner_tokens.update_target",
+    ]);
+  });
+
   it("옮기느라 푼 정책의 강제가 되돌아와 있다", async () => {
     const { rows } = await db.pg.pool.query(
       "SELECT relname FROM pg_class WHERE relname IN ('agents', 'runs', 'agent_sessions', 'agent_program_sessions') AND relrowsecurity AND relforcerowsecurity ORDER BY relname",

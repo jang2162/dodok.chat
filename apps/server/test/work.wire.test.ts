@@ -92,12 +92,11 @@ describe("채널에서 도는 일", () => {
     agentId,
     conversationId: await seedConversation(app.db, channelId, { createdBy: ids.mia }),
   });
-  const plain = async (over: { visibility?: "private" } = {}) => {
+  const plain = async () => {
     const c = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: ids.owner,
       name: `work-${++n}`,
-      ...over,
     });
     return place(c.id, (await agent()).id);
   };
@@ -192,7 +191,10 @@ describe("채널에서 도는 일", () => {
 
     it("받는 사람은 채널 접근 판정(canReadChannel)과 같다 — private 로 표시한 채널도 그 판정을 따른다", async () => {
       await connectAll();
-      for (const p of [await plain(), await plain({ visibility: "private" }), await dm(), await group()]) {
+      // 지금은 만들 수 없지만 전에 만든 비공개 채널이 남아 있을 수 있다
+      const old = await plain();
+      await app.db.update(channels).set({ visibility: "private" }).where(eq(channels.id, old.channelId));
+      for (const p of [await plain(), old, await dm(), await group()]) {
         const run = await start(p);
         await settle();
         const channel = (await getChannel(app.db, p.channelId))!;
