@@ -120,8 +120,14 @@ export function createCodexMapper(o: {
   let usage: CodexUsage | undefined;
 
   const TYPE = { text: "TEXT_MESSAGE", reasoning: "REASONING_MESSAGE" } as const;
+  /** 글을 낸 말 */
+  const said = new Set<string>();
   const say = (messageId: string, kind: Open["kind"], delta: string) => {
-    if (delta) emit({ type: `${TYPE[kind]}_CONTENT`, runId, messageId, delta });
+    if (!delta) return;
+    // 화면은 실행의 글을 말의 번호와 상관없이 이어 붙인다 — 새 말이면 줄을 띄운다
+    const gap = kind === "text" && said.size > 0 && !said.has(messageId) ? "\n\n" : "";
+    if (kind === "text") said.add(messageId);
+    emit({ type: `${TYPE[kind]}_CONTENT`, runId, messageId, delta: gap + delta });
   };
   function begin(id: string, kind: Open["kind"]): Open {
     const known = open.get(id);
