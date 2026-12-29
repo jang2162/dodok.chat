@@ -614,6 +614,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await step("automations", () => automationTicks?.close());
       clearTimeout(wakeTimer);
       await step("board", () => boardTicks?.close());
+      await step("board-events", () => services.board.close());
       await step("status-expiry", () => statusExpiry.close());
       // io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다
       await step("presence", closePresence);

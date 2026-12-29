@@ -69,6 +69,8 @@ export type Services = {
     wakes: BoardWakes;
     reads: ProjectReads;
     scan: { tick(): Promise<void> };
+    /** 닫힌 뒤에 DB 를 쓰지 않게 — 러너의 답을 기다리던 읽기는 버린다 */
+    close(): void;
   };
   /**
    * 제어 서비스를 잇는다 — 제어 서비스는 이 서비스들과 앱의 운영 상태·라우트 문맥을 받아 뒤에 만들어진다. 잇기 전에는 확인 카드가 열릴
@@ -224,12 +226,14 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
   // 스스로 올린 것의 카드 — 실행이 끝난 뒤, 또는 끝난 뒤 늦게 온 글에. 실패해도 항목은 현황에 있다
   const place = async (runId: string) =>
     placeOwn(boardDeps, runId).catch((err: unknown) => logger.error({ err, runId }, "board card failed"));
-  bus.on("run.state", async ({ run }) => {
-    if (TERMINAL_STATUSES.has(run.status)) await place(run.id);
-  });
-  bus.on("message.created", async ({ message }) => {
-    if (message.authorType === "agent" && message.runId !== undefined) await place(message.runId);
-  });
+  const offPlace = [
+    bus.on("run.state", async ({ run }) => {
+      if (TERMINAL_STATUSES.has(run.status)) await place(run.id);
+    }),
+    bus.on("message.created", async ({ message }) => {
+      if (message.authorType === "agent" && message.runId !== undefined) await place(message.runId);
+    }),
+  ];
   const watch = createBoardWatch({ ...boardDeps, logger });
   const reads = createProjectReads({ ...boardDeps, logger, runners: deps.boardRunners ?? null });
   const scan = createBoardScan({ ...boardDeps, logger, reads });
@@ -274,7 +278,17 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     background,
     delegations,
     subsessions,
-    board: { deps: boardDeps, watch, wakes, reads, scan },
+    board: {
+      deps: boardDeps,
+      watch,
+      wakes,
+      reads,
+      scan,
+      close() {
+        for (const off of offPlace) off();
+        reads.close();
+      },
+    },
     bindControl(c) {
       control = c;
     },

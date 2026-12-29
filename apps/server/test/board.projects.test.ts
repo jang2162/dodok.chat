@@ -2,7 +2,7 @@
 import type { ProjectPr, ProjectStatus } from "@dodok/shared";
 import { AGENT_BOARD_TOOLS, AGENT_DOCUMENT_TOOLS, CONTROL_TOOLS, prOfUrl } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   boardItemLinks,
   boardItems,
@@ -194,6 +194,24 @@ describe("연결", () => {
       status: { branch: "gift-wrap" },
       prs: { total: 1 },
     });
+  });
+
+  it("서버를 닫은 뒤에 온 러너의 답은 저장하지 않는다", async () => {
+    const t = await boot();
+    await t.connect();
+    await t.later(HOUR);
+    const answer = Promise.withResolvers<void>();
+    t.runners.answer = async () => {
+      await answer.promise;
+      return { ok: true, status: { ...t.state.status, branch: "late" } };
+    };
+    const reading = t.services.board.reads.refresh(t.board.id);
+    await vi.waitFor(() => expect(t.runners.asked).toHaveLength(2));
+    t.services.board.close();
+    answer.resolve();
+    expect(await reading).toEqual([]);
+    expect((await t.view()).projects[0]!.status!.branch).toBe("gift-wrap");
+    expect(await t.services.board.reads.refresh(t.board.id)).toEqual([]);
   });
 
   it("러너를 넘기거나 폐기하거나 소유자가 비활성이면 더 읽지 않는다", async () => {

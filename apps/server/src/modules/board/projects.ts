@@ -140,6 +140,8 @@ async function forgetPrs(deps: BoardDeps, boardId: string): Promise<void> {
 export type ProjectReads = {
   /** 이 현황판의 프로젝트를 읽고 저장한다. 어디서도 던지지 않는다 — 못 읽은 까닭도 결과다. 읽은 프로젝트의 id 를 준다 */
   refresh(boardId: string, olderThanMs?: number): Promise<string[]>;
+  closed(): boolean;
+  close(): void;
 };
 
 /** 러너에게 묻는 동안 DB 를 잡지 않는다. 같은 프로젝트를 겹쳐 물으면 도는 것을 함께 기다린다 */
@@ -148,6 +150,7 @@ export function createProjectReads(
 ): ProjectReads {
   const { db, logger } = deps;
   const running = new Map<string, Promise<boolean>>();
+  let closed = false;
   const start = (id: string): Promise<boolean> => {
     const reading: Promise<boolean> = readOne(id).finally(() => {
       if (running.get(id) === reading) running.delete(id);
@@ -251,6 +254,7 @@ export function createProjectReads(
     try {
       const target = await targetOf(projectId);
       const result = target ? await ask(target) : ({ ok: false, reason: "offline" } as const);
+      if (closed) return false;
       await save(projectId, result, target?.linkIds ?? []);
       return result.ok;
     } catch (err) {
@@ -260,7 +264,12 @@ export function createProjectReads(
   }
 
   return {
+    closed: () => closed,
+    close() {
+      closed = true;
+    },
     async refresh(boardId, olderThanMs = AGAIN_MS) {
+      if (closed) return [];
       const due = await db.section(async () => {
         const before = nowOf(deps).getTime() - olderThanMs;
         return (

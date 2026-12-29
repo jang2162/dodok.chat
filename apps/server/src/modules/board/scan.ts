@@ -91,6 +91,7 @@ export function createBoardScan(deps: BoardDeps & { reads: ProjectReads; logger:
 
   async function scan(board: BoardRow): Promise<void> {
     await deps.reads.refresh(board.id);
+    if (deps.reads.closed()) return;
     await db.section(async () => {
       const now = nowOf(deps);
       const held = await boardById(db, board.id);
@@ -183,11 +184,13 @@ export function createBoardScan(deps: BoardDeps & { reads: ProjectReads; logger:
 
   return {
     async tick() {
+      if (deps.reads.closed()) return;
       const due = await claim();
       for (const board of due)
         await scan(board).catch((err: unknown) =>
           logger.error({ err, boardId: board.id }, "board scan failed"),
         );
+      if (deps.reads.closed()) return;
       for (const id of await waitingOnPrs())
         if (!due.some((b) => b.id === id)) await deps.reads.refresh(id, WAITING_READ_MS);
     },
