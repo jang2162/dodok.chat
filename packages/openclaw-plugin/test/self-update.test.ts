@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -34,6 +35,7 @@ import {
   renderPluginUpdateScript,
   startPluginUpdate,
   updatePaths,
+  watchUpdateFailure,
 } from "../src/self-update";
 
 // 원격 업데이트(원격 업데이트 스펙 U5, Review Focus 3) — 받기·sha·서비스 확인은 Gateway 프로세스 안(startPluginUpdate, 리뷰 M2), 내리기·
@@ -191,7 +193,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
         fetch: okFetch(seen),
         run: statusRun(seen),
         launch: async (spec: LaunchSpec) => void seen.launched.push(spec),
-        platform: "darwin" as const,
+        platform: "linux" as const,
         now: () => 1_000_000,
         exists: () => false,
         ...over(seen),
@@ -205,7 +207,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
     expect(readdirSync(paths.dir).filter((n) => n.startsWith("download-"))).toEqual([]);
   };
 
-  it("받기(토큰은 fetch 헤더로만) → sha 대조 → 서비스 확인 → 받은 파일 경로만 스크립트에 넘겨 bash 로 띄운다", async () => {
+  it("받기(토큰은 fetch 헤더로만) → sha 대조 → 서비스 확인 → 받은 파일 경로만 스크립트에 넘겨 띄운다", async () => {
     const { opts, seen, state } = base();
     expect(await startPluginUpdate(opts)).toEqual({ ok: true });
     expect(seen.fetch).toEqual([
@@ -556,7 +558,7 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
         fetch: fetcher,
         run: (async () => ({ stdout: '{"service":{"loaded":true}}' })) as CommandRunner,
         launch: async (spec: LaunchSpec) => void seen.launched.push(spec),
-        platform: "darwin" as const,
+        platform: "linux" as const,
         now: () => 1_000_000,
         exists: () => false,
       },
@@ -609,6 +611,200 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
       },
     );
     expect(calls).toEqual([]);
+  });
+});
+
+// OpenClaw 는 자기 launchd 서비스 안에서 온 gateway stop 을 거부한다(환경 변수·부모 사슬·작업 묶음). launchctl 은 부르지 않고 흉내만 낸다
+describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", () => {
+  const LABEL = "chat.dodok.plugin-update.1000000";
+  const TARGET = `gui/501/${LABEL}`;
+  const GATEWAY_ENV = {
+    PATH: "/opt/x/bin:/usr/bin:/bin",
+    HOME: "/Users/it's me",
+    OPENCLAW_PROFILE: "work",
+    OPENCLAW_STATE_DIR: "/Users/me/.openclaw-work",
+    OPENCLAW_LAUNCHD_LABEL: "ai.openclaw.custom",
+    OPENCLAW_SERVICE_MARKER: "openclaw",
+    OPENCLAW_SERVICE_KIND: "gateway",
+    XPC_SERVICE_NAME: "ai.openclaw.custom",
+    LAUNCH_JOB_LABEL: "ai.openclaw.custom",
+    LAUNCH_JOB_NAME: "ai.openclaw.custom",
+    MULTI: "a\nb",
+    BASH_ENV: "/tmp/evil",
+    IFS: "x",
+    DODOK_BRIDGE_TOKEN: TOKEN,
+  };
+  async function start(over: Partial<Parameters<typeof startPluginUpdate>[0]> = {}, stateDir?: string) {
+    const state = stateDir ?? join(temp(), "state");
+    const launched: LaunchSpec[] = [];
+    const run: string[][] = [];
+    const result = await startPluginUpdate({
+      sha256: SHA,
+      enabled: true,
+      bridgeOrigin: "https://chat.example",
+      token: TOKEN,
+      stateDir: state,
+      env: GATEWAY_ENV,
+      openclawNode: "/usr/bin/node",
+      openclawEntry: "/opt/openclaw/openclaw.mjs",
+      fetch: async () => ({
+        status: 200,
+        arrayBuffer: async () => new TextEncoder().encode(TGZ).buffer as ArrayBuffer,
+      }),
+      run: async (file, args) => {
+        run.push([file, ...args]);
+        return { stdout: '{"service":{"loaded":true}}' };
+      },
+      launch: async (spec) => void launched.push(spec),
+      platform: "darwin",
+      uid: 501,
+      now: () => 1_000_000,
+      exists: () => false,
+      stopDelaySeconds: 0,
+      ...over,
+    });
+    return { result, state, paths: updatePaths(state), launched, run };
+  }
+
+  it("한 번만 도는 plist 를 상태 폴더에 쓰고 gui 도메인에 등록한다 — submit·KeepAlive 를 쓰지 않는다", async () => {
+    const { result, paths, launched } = await start();
+    expect(result).toEqual({ ok: true });
+    const plist = join(paths.dir, `${LABEL}.plist`);
+    expect(launched).toHaveLength(1);
+    expect(launched[0]).toMatchObject({
+      file: "/bin/launchctl",
+      args: ["bootstrap", "gui/501", plist],
+    });
+    const text = readFileSync(plist, "utf8");
+    expect(text).toContain(`<key>Label</key><string>${LABEL}</string>`);
+    expect(text).toContain(`<string>/bin/bash</string><string>${paths.script}</string>`);
+    expect(text).toContain("<key>RunAtLoad</key><true/>");
+    expect(text).not.toContain("KeepAlive");
+    expect(text).toContain(`<key>StandardErrorPath</key><string>${paths.log}</string>`);
+    // 환경 변수는 launchctl print 에 보이는 plist 가 아니라 0600 파일로 넘긴다
+    expect(text).not.toContain("OPENCLAW_PROFILE");
+    const envFile = join(paths.dir, `${LABEL}.env`);
+    expect(statSync(envFile).mode & 0o777).toBe(0o600);
+    expect(readFileSync(envFile, "utf8")).not.toContain(TOKEN);
+  });
+
+  it("스크립트 — PATH·HOME·프로필·상태 폴더는 그대로, 서비스 표시는 빼고 돌고, 끝나면 작업과 파일을 지운다", async () => {
+    const base = temp();
+    const { bin, log } = fakeBin(base);
+    writeFileSync(
+      join(bin, "openclaw"),
+      `#!/bin/sh\nprintf 'openclaw %s\\n' "$*" >> '${log}'\nenv > '${base}/env.txt'\n`,
+    );
+    writeFileSync(join(bin, "launchctl"), `#!/bin/sh\nprintf 'launchctl %s\\n' "$*" >> '${log}'\n`);
+    chmodSync(join(bin, "launchctl"), 0o755);
+    const { paths, state } = await start({
+      env: { ...GATEWAY_ENV, PATH: `${bin}:/usr/bin:/bin` },
+      openclawNode: process.execPath,
+      launchctl: join(bin, "launchctl"),
+    });
+    // launchd 가 띄우는 것처럼 거의 빈 환경에서
+    const env = { PATH: "/usr/bin:/bin", XPC_SERVICE_NAME: LABEL };
+    expect(spawnSync("bash", [paths.script], { env, encoding: "utf8" }).status).toBe(0);
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    expect(calls.map((c) => c.split(" ").slice(0, 3).join(" "))).toEqual([
+      "openclaw gateway stop",
+      "openclaw plugins install",
+      "openclaw gateway start",
+      `launchctl bootout ${TARGET}`,
+    ]);
+    const seen = readFileSync(join(base, "env.txt"), "utf8");
+    expect(seen).toContain(`PATH=${bin}:/usr/bin:/bin\n`);
+    expect(seen).toContain("HOME=/Users/it's me\n");
+    expect(seen).toContain("OPENCLAW_PROFILE=work\n");
+    expect(seen).toContain("OPENCLAW_STATE_DIR=/Users/me/.openclaw-work\n");
+    // 서비스 라벨을 직접 정한 Gateway — 빼면 openclaw 가 다른 서비스를 내린다
+    expect(seen).toContain("OPENCLAW_LAUNCHD_LABEL=ai.openclaw.custom\n");
+    expect(seen).toContain("MULTI=a\nb\n");
+    expect(seen).not.toContain("XPC_SERVICE_NAME=ai.openclaw.custom");
+    for (const name of ["OPENCLAW_SERVICE_MARKER", "OPENCLAW_SERVICE_KIND", "LAUNCH_JOB_LABEL", "BASH_ENV"])
+      expect(seen).not.toContain(`${name}=`);
+    expect(readLastUpdate(state)).toMatchObject({ ok: true });
+    expect(readdirSync(paths.dir).sort()).toEqual(["last.json", "update.sh"]);
+    // 다시 불려도(작업이 남아 되살아나도) 아무것도 하지 않는다 — 환경 파일이 한 번짜리 표다
+    spawnSync("bash", [paths.script], { env });
+    const again = readFileSync(log, "utf8").trim().split("\n").slice(calls.length);
+    expect(again).toEqual([`launchctl bootout ${TARGET}`]);
+  });
+
+  it("설치가 실패해도 Gateway 를 다시 올리고 작업을 지운다", async () => {
+    const base = temp();
+    const { bin, log } = fakeBin(base, "install");
+    writeFileSync(join(bin, "launchctl"), `#!/bin/sh\nprintf 'launchctl %s\\n' "$*" >> '${log}'\n`);
+    chmodSync(join(bin, "launchctl"), 0o755);
+    const { paths, state } = await start({
+      env: { ...GATEWAY_ENV, PATH: `${bin}:/usr/bin:/bin` },
+      openclawNode: process.execPath,
+      launchctl: join(bin, "launchctl"),
+    });
+    spawnSync("bash", [paths.script], { env: { PATH: "/usr/bin:/bin" } });
+    expect(readFileSync(log, "utf8").trim().split("\n").slice(-2)).toEqual([
+      "openclaw gateway start",
+      `launchctl bootout ${TARGET}`,
+    ]);
+    expect(readLastUpdate(state)).toMatchObject({ ok: false });
+  });
+
+  it("등록하지 못하면 failed 로 답하고 plist·환경 파일을 치운다", async () => {
+    const { result, paths } = await start({
+      launch: async () => {
+        throw new Error("launchctl exit 5");
+      },
+    });
+    expect(result).toEqual({ ok: false, reason: "failed", message: LAUNCH_FAILED_MESSAGE });
+    expect(readdirSync(paths.dir)).toEqual(["update.sh"]);
+  });
+
+  it("죽은 업데이트가 남긴 작업은 다음 업데이트가 지운다", async () => {
+    const state = join(temp(), "state");
+    const dir = updatePaths(state).dir;
+    mkdirSync(dir, { recursive: true });
+    for (const ext of ["plist", "env"]) writeFileSync(join(dir, `chat.dodok.plugin-update.7.${ext}`), "x");
+    const { result, run } = await start({}, state);
+    expect(result).toEqual({ ok: true });
+    expect(run).toContainEqual(["/bin/launchctl", "bootout", "gui/501/chat.dodok.plugin-update.7"]);
+    expect(readdirSync(dir).filter((n) => n.includes("update.7."))).toEqual([]);
+  });
+});
+
+describe("watchUpdateFailure — Gateway 가 내려가지 않은 채 난 실패를 지금의 연결로", () => {
+  const write = (state: string, body: object) => {
+    mkdirSync(updatePaths(state).dir, { recursive: true });
+    writeFileSync(updatePaths(state).result, JSON.stringify(body));
+  };
+  const OLD = { ok: false, message: "지난번", at: "2026-12-01T00:00:00.000Z" };
+  const NEW = { ok: false, message: "이번", at: "2026-12-02T00:00:00.000Z" };
+
+  it("새 실패 결과가 생기면 보낼 수 있을 때까지 다시 해 보고 한 번만 보낸다", async () => {
+    const state = join(temp(), "state");
+    write(state, OLD);
+    const tries: unknown[] = [];
+    const done = watchUpdateFailure({
+      stateDir: state,
+      previousAt: OLD.at,
+      signal: new AbortController().signal,
+      intervalMs: 5,
+      report: (outcome) => tries.push(outcome) >= 2,
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(tries).toEqual([]);
+    write(state, NEW);
+    await done;
+    expect(tries).toEqual([NEW, NEW]);
+  });
+
+  it("성공 결과는 보내지 않는다(새 플러그인이 hello 로 알린다). 멈추라면 멈춘다", async () => {
+    const state = join(temp(), "state");
+    write(state, { ok: true, at: NEW.at });
+    const tries: unknown[] = [];
+    const opts = { stateDir: state, previousAt: undefined, intervalMs: 5, report: () => tries.push(1) > 0 };
+    await watchUpdateFailure({ ...opts, signal: new AbortController().signal });
+    await watchUpdateFailure({ ...opts, signal: AbortSignal.abort() });
+    expect(tries).toEqual([]);
   });
 });
 

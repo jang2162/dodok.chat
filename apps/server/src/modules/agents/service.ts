@@ -259,6 +259,20 @@ function projectDisplay(project: ProjectLabelRow | null | undefined): string | u
     : project.label;
 }
 
+/** 에이전트가 묶인 프로젝트의 표시 이름 — 프로젝트가 없으면(봇) undefined */
+export async function agentProjectLabel(db: DbOrTx, agentId: string): Promise<string | undefined> {
+  return projectDisplay(
+    await one(
+      db
+        .select(projectLabelColumns)
+        .from(agents)
+        .innerJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
+        .leftJoin(parentProjects, eq(parentProjects.id, runnerProjects.parentProjectId))
+        .where(eq(agents.id, agentId)),
+    ),
+  );
+}
+
 /** REST 응답용 — 행 하나에 묶인 러너 토큰·Gateway 를 붙인다 */
 export async function apiAgent(db: DbOrTx, row: AgentRow): Promise<Agent> {
   const token =

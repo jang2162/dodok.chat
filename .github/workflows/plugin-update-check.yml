@@ -1,0 +1,62 @@
+# 플러그인 원격 업데이트를 진짜 OpenClaw 서비스 위에서 확인한다 — macOS 의 launchd 와 Linux 의 systemd. OpenClaw 는 자기 서비스 안에서 온
+# `gateway stop` 을 거부하므로 가짜 openclaw 를 쓰는 단위 시험으로는 잡히지 않는다. 모델은 부르지 않고 비밀 값도 쓰지 않는다
+name: plugin-update-check
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - packages/openclaw-plugin/src/self-update.ts
+      - packages/openclaw-adapter/src/spike/plugin-update-check.ts
+      - .github/workflows/plugin-update-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-update-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, openclaw: 2026.12.21, runtime: node }
+          - { os: macos-15, openclaw: 2026.12.21, runtime: bun }
+          - { os: macos-15, openclaw: 2026.12.23, runtime: node }
+          - { os: ubuntu-latest, openclaw: 2026.12.23, runtime: node }
+    name: ${{ matrix.os }} openclaw ${{ matrix.openclaw }} ${{ matrix.runtime }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -F @dodok/openclaw-plugin run pack:plugin
+
+      - name: Install bun
+        if: matrix.runtime == 'bun'
+        run: npm install -g bun@1.5.0
+
+      - name: User systemd session
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+
+      - name: Update the plugin under the real service
+        env:
+          OPENCLAW_VERSION: ${{ matrix.openclaw }}
+          GATEWAY_RUNTIME: ${{ matrix.runtime }}
+        run: pnpm -F @dodok/openclaw-adapter run check:plugin-update

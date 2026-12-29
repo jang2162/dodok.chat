@@ -147,7 +147,7 @@ describe("createWorktree", () => {
       expect(r.ok).toBe(true);
     }
     await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/t") }, { git: recording });
-    const pathCalls = calls.filter((a) => a[0] === "worktree" && (a[1] === "add" || a[1] === "remove"));
+    const pathCalls = calls.filter((a) => a.includes("worktree") && (a.includes("add") || a.includes("remove")));
     expect(pathCalls).toHaveLength(3);
     for (const a of pathCalls) {
       const i = a.findIndex((x) => x.startsWith(target));
@@ -412,6 +412,88 @@ describe("removeWorktree", () => {
     const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
     expect(r).toEqual({ ok: true });
     expect(existsSync(dir)).toBe(false);
+  });
+
+  const commitDetached = (dir: string) => {
+    git(dir, "checkout", "-q", "--detach");
+    writeFileSync(join(dir, "lost.txt"), "work");
+    git(dir, "add", "lost.txt");
+    git(dir, "commit", "-q", "-m", "detached work");
+    return git(dir, "rev-parse", "HEAD");
+  };
+
+  it("분리된 HEAD 에서 커밋하고 브랜치로 돌아왔어도 그 커밋을 지키고 남긴다", async () => {
+    const dir = await make("feat");
+    const sha = commitDetached(dir);
+    git(dir, "checkout", "-q", "dodok/feat");
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toEqual({ ok: false, reason: "unmerged_detached" });
+    expect(git(dir, "log", "-g", "--format=%H")).toContain(sha);
+    // 브랜치를 만들어 지키면 지운다
+    git(dir, "branch", "rescued", sha);
+    expect(await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") })).toEqual({
+      ok: true,
+    });
+  });
+
+  it("reset 으로 버린 커밋이 있으면 남긴다", async () => {
+    const dir = await make("feat");
+    writeFileSync(join(dir, "a.txt"), "a");
+    git(dir, "add", "a.txt");
+    git(dir, "commit", "-q", "-m", "a");
+    git(dir, "reset", "-q", "--hard", "HEAD~1");
+    expect(await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") })).toEqual({
+      ok: false,
+      reason: "unmerged_detached",
+    });
+  });
+
+  it("amend 와 rebase 로 고쳐 쓴 앞의 커밋은 잃은 것이 아니다", async () => {
+    const dir = await make("feat");
+    for (const name of ["a", "b"]) {
+      writeFileSync(join(dir, name), name);
+      git(dir, "add", name);
+      git(dir, "commit", "-q", "-m", name);
+    }
+    git(dir, "commit", "-q", "--amend", "-m", "b2");
+    writeFileSync(join(repo, "m.txt"), "m");
+    git(repo, "add", "m.txt");
+    git(repo, "commit", "-q", "-m", "m");
+    git(dir, "rebase", "-q", "main");
+    expect(await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") })).toEqual({
+      ok: true,
+    });
+  });
+
+  it("안에 다른 워크트리가 있으면 남긴다 — 무시되는 폴더에 있으면 git 은 말없이 함께 지운다", async () => {
+    const dir = await make("feat");
+    const inner = join(dir, ".worktrees", "inner");
+    git(repo, "worktree", "add", "-q", "-b", "inner", inner);
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toEqual({
+      ok: false,
+      reason: "git_failed",
+      message: "이 워크트리 안에 다른 워크트리가 있습니다",
+    });
+    expect(existsSync(join(inner, "README.md"))).toBe(true);
+  });
+
+  it("git 이 추적하지 않는 파일을 보이지 않게 설정한 저장소에서도 새 파일을 지우지 않는다", async () => {
+    const dir = await make("feat");
+    git(repo, "config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(dir, "new.txt"), "work");
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toMatchObject({ ok: false, reason: "dirty" });
+    expect(existsSync(join(dir, "new.txt"))).toBe(true);
+  });
+
+  it.each(["--assume-unchanged", "--skip-worktree"])("%s 로 숨긴 변경도 지우지 않는다", async (flag) => {
+    const dir = await make("feat");
+    writeFileSync(join(dir, "README.md"), "changed\n");
+    git(dir, "update-index", flag, "README.md");
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toMatchObject({ ok: false, reason: "dirty" });
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toBe("changed\n");
   });
 
   it("remove missing folder → prune ok", async () => {

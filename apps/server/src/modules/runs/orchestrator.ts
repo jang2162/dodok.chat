@@ -14,7 +14,8 @@ import {
   type Run,
   type RunEvent,
   RUNNER_PROGRAM_NAME,
-  RunnerCeilingItem,
+  parseCeilingMessage,
+  type RunnerPathReason,
   RUNNER_BOT_MCP_UPDATE_MESSAGE,
   RUNNER_BOTS_UPDATE_MESSAGE,
   type RunnerProgram,
@@ -43,7 +44,7 @@ import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
 import { selfAddFor } from "../board/own-items";
-import { getAgent, providerAgentIdIs } from "../agents/service";
+import { agentProjectLabel, getAgent, providerAgentIdIs } from "../agents/service";
 import { getChannel, isChannelArchived } from "../channels/service";
 import { sessionAgentIds } from "../conversations/invited-agents";
 import { isConversationClosed } from "../conversations/store";
@@ -939,6 +940,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           handle: agent?.handle ?? "unknown",
           program: agent?.program ?? null,
           message: run.error?.message ?? "",
+          project: code === RUNNER_CEILING ? await agentProjectLabel(db, run.agentId) : undefined,
         }),
         systemMeta: { kind: "run_error", runId: run.id },
         ...(run.triggerMessageId === undefined || NO_RETRY_CODES.has(code) || answered
@@ -2200,10 +2202,24 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   return api;
 }
 
+const REMAKE = "같은 위치에 폴더를 다시 만들거나, 다른 프로젝트에서 에이전트를 새로 만드세요";
+/** 프로젝트 폴더를 못 쓰는 까닭과 할 일. 에이전트의 프로젝트는 바꿀 수 없고, 루트를 더해도 이미 있는 프로젝트는 처음 루트에 묶여 있다 */
+const PATH_TEXT: Record<RunnerPathReason, (project: string) => string> = {
+  not_found: (p) => `${p}의 폴더가 러너에 없습니다. ${REMAKE}`,
+  not_directory: (p) => `${p}의 위치에 폴더가 아니라 파일이 있습니다. ${REMAKE}`,
+  outside_root: (p) =>
+    `${p}의 폴더가 러너에서 허용한 루트 밖에 있습니다. 폴더를 루트 안으로 옮기거나, 러너 상세에서 루트를 추가한 뒤 그 루트에 프로젝트를 새로 만드세요`,
+};
+
 /** run_error 카드 본문 — 사람이 할 일이 있는 코드는 사유를 쓴다. message 는 런 오류의 message(RUNNER_CEILING 이면 항목 이름) */
 function runErrorBody(
   code: string,
-  { handle, program, message }: { handle: string; program: RunnerProgram | null; message: string },
+  {
+    handle,
+    program,
+    message,
+    project,
+  }: { handle: string; program: RunnerProgram | null; message: string; project: string | undefined },
 ): string {
   switch (code) {
     case "DROPPED:bot-loop-protection":
@@ -2215,9 +2231,17 @@ function runErrorBody(
     case PROVIDER_AUTH:
       return `@${handle} 실행이 실패했습니다: 러너의 ${RUNNER_PROGRAM_NAME[program ?? "claude"]} 로그인을 확인하세요`;
     case RUNNER_CEILING: {
-      // 항목 이름은 러너가 보낸 글이다 — RunnerCeilingItem 밖이면 싣지 않는다(카드에 아무 글이나 오르지 않게)
-      const item = RunnerCeilingItem.safeParse(message);
-      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${item.success ? `(${item.data})` : ""}. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;
+      // 러너가 보낸 글이다 — 아는 항목과 까닭만 읽는다(카드에 아무 글이나 오르지 않게)
+      const at = parseCeilingMessage(message);
+      if (at?.item === "path") {
+        // 이름은 사람이 지은 글이라 링크나 멘션으로 풀리지 않게 코드로 싼다
+        const name = project === undefined ? "프로젝트" : `프로젝트 \`${project.replace(/[`\s]+/g, " ")}\``;
+        const text = at.reason
+          ? PATH_TEXT[at.reason](name)
+          : `${name}의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 까닭을 보세요`;
+        return `@${handle} 실행이 실패했습니다: ${text}`;
+      }
+      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${at ? `(${at.item})` : ""}. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;
     }
     case "ADAPTER_ERROR:VALIDATION":
       // 능력 bots 가 없는 러너에 봇 런을, botMcp 가 없는 러너에 MCP 봇 런을 보내지 않았다(러너 봇 스펙 B7·2부 T5) — 정해진 글일 때만 싣는다
