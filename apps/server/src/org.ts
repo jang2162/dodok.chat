@@ -59,6 +59,7 @@ import { type LatestPluginRelease } from "./modules/setup/plugin-latest";
 import { createRemoteUpdates, createRunnerUpdateQueue } from "./modules/connections/remote-updates";
 import { createProjectPaths } from "./modules/runners/project-paths";
 import { readRunnerFile } from "./modules/runners/runner-file";
+import { registerModelRefreshRoutes } from "./modules/runners/models.routes";
 import { registerRunRoutes } from "./modules/runs/routes";
 import { registerReadRoutes } from "./modules/reads/routes";
 import { registerSearchRoutes } from "./modules/search/routes";
@@ -488,6 +489,14 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         },
       });
       registerAgentSettingsRoutes(scope, routeContext);
+      registerModelRefreshRoutes(scope, {
+        auth,
+        db,
+        workspaceId,
+        runners: server.runnerAdapter,
+        ops,
+        now: limitClock,
+      });
       registerInvitedAgentRoutes(scope, routeContext);
       registerDmRoutes(scope, routeContext);
       registerDirectRoutes(scope, routeContext);

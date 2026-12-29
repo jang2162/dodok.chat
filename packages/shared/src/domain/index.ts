@@ -652,6 +652,17 @@ export const RunnerContextBreakdown = z.object({
 });
 export type RunnerContextBreakdown = z.infer<typeof RunnerContextBreakdown>;
 
+/** 러너가 쓰는 Claude 로그인 — 평소(`~/.claude`)·전용(설정 configDir). 옛 러너는 싣지 않는다 */
+export const RunnerProgramLogin = z.enum(["default", "dedicated"]);
+export type RunnerProgramLogin = z.infer<typeof RunnerProgramLogin>;
+
+/**
+ * 쓸 수 없는 까닭의 갈래 — 화면이 할 일을 고른다. missing 은 설치되지 않음, outdated 는 그 프로그램의 버전이 낮음, off 는 앱의 실행
+ * 설정에서 꺼짐(서버가 붙인다), unusable 은 그 밖(샌드박스를 쓸 수 없음 등). 앞 버전의 러너는 싣지 않는다
+ */
+export const RunnerProgramIssue = z.enum(["missing", "outdated", "off", "unusable"]);
+export type RunnerProgramIssue = z.infer<typeof RunnerProgramIssue>;
+
 /** 러너가 hello 로 알린 그 프로그램의 모델 한 줄 — SDK supportedModels(). value "default" 줄은 화면이 「기본」에 합친다(C9) */
 export const RunnerModelOption = z.object({
   value: z.string().min(1).max(128),
@@ -738,6 +749,7 @@ export const Run = z.object({
   parentRunId: Id.optional(), // 서브에이전트 자식 런
   backgroundOriginRunId: Id.optional(), // 추가 응답 런(triggerKind background)이면 그 작업을 띄운 원래 런
   sessionKey: z.string(),
+  program: RunnerProgram.optional(), // 이 실행의 프로그램 — 대화 중에 바꿀 수 있어 에이전트의 것과 다를 수 있다. OpenClaw·앞 버전의 실행은 없다
   providerRunId: z.string().optional(), // OpenClaw runId
   status: RunStatus,
   hasCanonical: z.boolean().default(false),
@@ -760,6 +772,7 @@ export const RunState = Run.pick({
   conversationId: true,
   threadRootId: true,
   agentId: true,
+  program: true,
   status: true,
   relayDepth: true,
   parentRunId: true,

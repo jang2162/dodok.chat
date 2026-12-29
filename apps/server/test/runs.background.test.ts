@@ -329,7 +329,8 @@ describe("러너 백그라운드 작업 — 서버", () => {
       channelId: ctx.channel.id,
       conversationId: run.conversationId,
       runnerConnected: true,
-      tasks: [t],
+      // 누구의 작업인지 서버가 붙인다 — 프로그램을 바꾸기 전에 그 에이전트의 것만 센다
+      tasks: [{ ...t, agentId: run.agentId }],
     });
     ctx.runner.tasks(run.sessionKey, []);
     await poll(async () => ctx.updates.length === 2, "빈 목록");
@@ -358,7 +359,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     const again = await ctx.log.socket.emitWithAck("channel.subscribe", { channelId: ctx.channel.id });
     if (!again.ok) throw new Error("구독 실패");
     expect(again.data.tasks).toEqual([
-      { conversationId: run.conversationId, runnerConnected: true, tasks: [t] },
+      { conversationId: run.conversationId, runnerConnected: true, tasks: [{ ...t, agentId: run.agentId }] },
     ]);
   });
 
@@ -463,7 +464,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     ctx.runner.tasks(run.sessionKey, [t]);
     await poll(async () => ctx.updates.at(-1)?.runnerConnected === true, "다시 붙음 표시");
     await new Promise((resolve) => setTimeout(resolve, RESYNC_MS * 2));
-    expect(ctx.updates.at(-1)?.tasks).toEqual([t]);
+    expect(ctx.updates.at(-1)?.tasks).toEqual([{ ...t, agentId: run.agentId }]);
     expect(systemIn(ctx.log, reply.id, BACKGROUND_LOST_TEXT)).toEqual([]);
   });
 

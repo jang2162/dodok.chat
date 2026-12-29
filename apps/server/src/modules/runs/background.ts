@@ -147,7 +147,9 @@ export function createBackgroundService(deps: {
     return {
       conversationId,
       runnerConnected: list.every((e) => e.runnerConnected),
-      tasks: list.flatMap((e) => e.tasks).slice(0, BACKGROUND_TASKS_MAX),
+      tasks: list
+        .flatMap((e) => e.tasks.map((t) => ({ ...t, agentId: e.agentId })))
+        .slice(0, BACKGROUND_TASKS_MAX),
     };
   }
 

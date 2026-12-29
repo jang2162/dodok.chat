@@ -17,6 +17,8 @@ import {
   RunnerModelOption,
   RunnerPermissionMode,
   RunnerProgram,
+  RunnerProgramIssue,
+  RunnerProgramLogin,
   RunnerToolNames,
 } from "../domain";
 import {
@@ -93,6 +95,8 @@ export const RunnerCapability = z.enum([
   "projectStatus",
   // 현황판이 맡긴 일의 워크트리 — boardTree.create·status·remove 에 답한다
   "boardTrees",
+  // 화면의 「모델 목록 새로고침」 — models.refresh 에 답한다
+  "modelsRefresh",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -324,6 +328,10 @@ export interface RunnerServerToClientEvents {
   "boardTree.status": (p: RunnerBoardTree, ack: (r: RunnerBoardTreeStatusResult) => void) => void;
   "boardTree.remove": (p: RunnerBoardTreeRemove, ack: (r: RunnerBoardTreeRemoveResult) => void) => void;
   "commands.list": (p: RunnerCommandsList, ack: (r: RunnerCommandsListResult) => void) => void;
+  "models.refresh": (
+    p: z.infer<typeof RunnerModelsRefresh>,
+    ack: (r: RunnerModelsRefreshResult) => void,
+  ) => void;
   "runner.update": (p: RunnerUpdate, ack: (r: RunnerUpdateResult) => void) => void;
   "runner.restart": (p: RunnerRestart, ack: (r: RunnerRestartResult) => void) => void;
   "task.stop": (p: RunnerTaskStop, ack: (r: RunnerTaskStopResult) => void) => void;
@@ -430,10 +438,6 @@ export const RunnerProgramCapability = z.enum([
 ]);
 export type RunnerProgramCapability = z.infer<typeof RunnerProgramCapability>;
 
-/** 러너가 쓰는 Claude 로그인 — 평소(`~/.claude`)·전용(설정 configDir). 옛 러너는 싣지 않는다 */
-export const RunnerProgramLogin = z.enum(["default", "dedicated"]);
-export type RunnerProgramLogin = z.infer<typeof RunnerProgramLogin>;
-
 /** 러너가 띄우는 CLI — 머신에 설치된 것(설정 executable 또는 PATH)·SDK 에 든 것. 옛 러너는 싣지 않는다 */
 export const RunnerProgramCli = z.enum(["installed", "bundled"]);
 export type RunnerProgramCli = z.infer<typeof RunnerProgramCli>;
@@ -458,6 +462,7 @@ export const RunnerProgramStatus = z.object({
   cli: RunnerProgramCli.optional().catch(undefined),
   /** 못 쓰는 까닭·로그인 안내 — 경로 원문은 싣지 않는다 */
   reason: z.string().max(200).optional(),
+  issue: RunnerProgramIssue.optional().catch(undefined),
   // 문자열이면 받는다 — 모르는 값은 서버가 버린다(hello capabilities 와 같은 까닭)
   capabilities: z.array(z.string()),
   ceiling: z.object({
@@ -492,6 +497,16 @@ export type RunnerProgramStatus = z.infer<typeof RunnerProgramStatus>;
 /** 붙어 있는 동안 달라진 프로그램의 상태(기능 programsUpdate) — 앱에서 프로그램을 켜면 다시 붙지 않아도 보인다. hello 의 값을 통째로 갈아 끼운다 */
 export const RunnerProgramsUpdate = z.object({ programs: z.array(RunnerProgramStatus).max(8) });
 export type RunnerProgramsUpdate = z.infer<typeof RunnerProgramsUpdate>;
+
+/** 서버 → 러너 models.refresh */
+export const RunnerModelsRefresh = z.strictObject({});
+/** models.refresh 의 답 — 프로그램의 상태를 모두 다시 확인한 결과. 형식이 틀린 답은 어댑터가 INTERNAL 로 친다 */
+export const RunnerModelsRefreshResult = z.object({ programs: z.array(RunnerProgramStatus).max(8) });
+export type RunnerModelsRefreshResult = z.infer<typeof RunnerModelsRefreshResult>;
+/** 프로그램을 띄워 모델 목록까지 받는다 — Codex 의 확인 제한 시간보다 길게 */
+export const RUNNER_MODELS_REFRESH_TIMEOUT_MS = 60_000;
+/** 러너 하나에 분당 새로고침 — 누르는 사람이 여럿이어도 합쳐서 */
+export const RUNNER_MODELS_REFRESH_PER_MIN = 6;
 
 /** 그 프로그램이 받는 모델 — 넓은 목록이 있으면 그것 */
 export const programModels = (

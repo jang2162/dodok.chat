@@ -41,7 +41,7 @@ const CODEX = {
   ...FAKE_CODEX_PROGRAM,
   models: [{ value: "gpt-6-luna", displayName: "GPT-6-Luna", efforts: [] }],
 };
-const CAPABILITIES = fakeRunnerHello().capabilities.concat("backgroundTasks", "commands");
+const CAPABILITIES = fakeRunnerHello().capabilities.concat("backgroundTasks", "commands", "modelsRefresh");
 const texts = (s: RunnerRunStart) => s.deliver.context.recentMessages.map((m) => m.text);
 
 let live: LiveApp;
@@ -172,7 +172,7 @@ describe("바꾼 뒤의 실행", () => {
     // 앞 프로그램이 붙들던 것은 새 실행보다 먼저 놓는다
     expect(runner.releases).toEqual([{ sessionKey: second.start.deliver.sessionKey }]);
     expect(await notices()).toEqual([
-      "이제 @coder의 답은 Codex가 합니다. 최근 대화 2개를 넘겼습니다. Claude Code가 읽은 파일과 도구 결과는 넘어가지 않습니다",
+      "@coder: Codex가 이어받았습니다. 최근 대화 2개를 넘겼고, 읽은 파일과 도구 결과는 넘기지 않았습니다.",
     ]);
 
     const third = await ask("셋");
@@ -358,6 +358,90 @@ describe("실행하는 동안과 함께 바꿀 때", () => {
 });
 
 describe("바꿀 수 있는 사람과 프로그램", () => {
+  it("한 사람이 프로그램을, 다른 사람이 추론 강도를 함께 바꿔도 서로 지우지 않는다", async () => {
+    await choose({ model: "opus", effort: "high" });
+    for (const order of [0, 1]) {
+      const patches = [{ program: "codex", model: "gpt-6-luna" }, { effort: "low" }];
+      if (order === 1) patches.reverse();
+      await Promise.all(patches.map(async (p) => choose(p)));
+      const [row] = (
+        await rest<{ settings: ConversationAgentSettings[] }>(
+          live,
+          "GET",
+          `/conversations/${conversationId}/agent-settings`,
+        )
+      ).body.settings;
+      const of = (program: string) => row!.programs!.find((p) => p.program === program)!;
+      expect(row).toMatchObject({ program: "codex", model: "gpt-6-luna" });
+      expect(of("claude").model).toBe("opus");
+      // 어느 쪽이 먼저 닿았든 추론 강도는 한 프로그램에만 저장된다
+      expect([of("claude").effort, of("codex").effort]).toContain("low");
+      await choose({ program: "claude", model: "opus", effort: "high" });
+      await choose({ program: "codex", effort: null });
+      await choose({ program: "claude" });
+    }
+  });
+
+  it("다음 실행이 넘겨받는지 화면이 알게 마지막 실행의 프로그램을 싣는다. 실행의 상태에도 그 프로그램이 있다", async () => {
+    expect((await choose({ model: null })).lastProgram).toBeUndefined();
+    const { runId } = await ask("하나");
+    expect(await choose({ program: "codex" })).toMatchObject({ program: "codex", lastProgram: "claude" });
+    expect(log.states.filter((s) => s.id === runId).at(-1)).toMatchObject({ program: "claude" });
+    await ask("둘");
+    expect((await choose({ program: "claude" })).lastProgram).toBe("codex");
+  });
+
+  it("모델 목록을 새로고침하면 다시 붙지 않아도 바뀐다. 러너마다 분당 여섯 번이고, 모르는 러너는 업데이트하라고 한다", async () => {
+    const refresh = (at = `/orgs/default/agents/${agentId}/models/refresh`) =>
+      rest<{ code: string; message: string }>(live, "POST", at);
+    const models = async () => (await choose({ model: null })).programs?.find((p) => p.program === "codex");
+    runner.onModelsRefresh = () => [
+      CLAUDE,
+      { ...CODEX, available: false, issue: "outdated", reason: "0.180.0 이상이 필요합니다" },
+    ];
+    expect((await refresh()).status).toBe(200);
+    expect(await models()).toMatchObject({ available: false, issue: "outdated" });
+    runner.onModelsRefresh = () => [
+      CLAUDE,
+      { ...CODEX, models: [{ value: "gpt-7", displayName: "GPT-7", efforts: [] }] },
+    ];
+    expect((await refresh(`/orgs/default/runners/${runnerId}/models/refresh`)).status).toBe(200);
+    expect((await models())?.models.map((m) => m.value)).toEqual(["gpt-7"]);
+    // 두 주소가 한 상한을 나눠 쓴다
+    for (let i = 0; i < 4; i++) expect((await refresh()).status).toBe(200);
+    expect(await refresh()).toMatchObject({ status: 429, body: { code: "rate_limited" } });
+
+    runner.close();
+    await vi.waitFor(async () => expect((await refresh()).status).toBe(503));
+    const old = await startFakeRunner({ url: live.app.url, token, hello: { programs: [CLAUDE] } });
+    runners.push(old);
+    expect(await refresh()).toMatchObject({ status: 409, body: { code: "conflict" } });
+  });
+
+  it("만들 때 고른 모델과 추론 강도가 새 세션 시작값이 된다", async () => {
+    const project = await query(
+      async () => (await db().select().from(agents).where(eq(agents.id, agentId)))[0]!,
+    );
+    const made = await rest<{ agent: { sessionDefaults: object; program: string } }>(
+      live,
+      "POST",
+      "/agents",
+      {
+        provider: "runner",
+        runnerProjectId: project.runnerProjectId,
+        program: "codex",
+        handle: "lens",
+        name: "lens",
+        sessionDefaults: { model: "gpt-6-luna", effort: "high" },
+      },
+    );
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(made.body.agent).toMatchObject({
+      program: "codex",
+      sessionDefaults: { model: "gpt-6-luna", effort: "high", permissionMode: null },
+    });
+  });
+
   it("모델을 바꿀 수 있는 사람이면 바꾼다. 그 대화를 못 읽으면 404", async () => {
     const mia = await userWithRole(live.app, "mia", "member");
     const as = (method: "PATCH", url: string, payload: object, bearer?: string) =>

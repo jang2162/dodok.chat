@@ -106,6 +106,7 @@ export function rowToRun(row: RunRow): Run {
       parentRunId: row.parentRunId ?? undefined,
       backgroundOriginRunId: row.backgroundOriginRunId ?? undefined,
       sessionKey: row.sessionKey,
+      program: row.program ?? undefined,
       threadRootId: row.threadRootId ?? undefined,
       providerRunId: row.providerRunId ?? undefined,
       status: row.status,

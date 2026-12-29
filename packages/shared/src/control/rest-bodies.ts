@@ -106,12 +106,14 @@ const RunnerAgentCreateFields = Agent.pick({ handle: true, name: true, avatarUrl
   enabled: Agent.shape.enabled.default(true),
   dmAccess: Agent.shape.dmAccess.unwrap().optional(),
   disallowedTools: RunnerAgentFields.disallowedTools.optional(),
+  /** 새 세션 시작값 가운데 프로그램과 함께 고르는 둘 — program 의 것이다. 권한 모드는 만든 뒤에 고른다 */
+  sessionDefaults: SessionDefaults.pick({ model: true, effort: true }).partial().optional(),
 });
 
 /**
  * 러너 에이전트 만들기(POST /agents { provider: "runner" }) — 러너 프로젝트 안에서, 그 프로젝트의 러너 토큰에 묶인다.
- * providerAgentId 는 서버가 짓는다. 모델·권한 모드·허용 도구는 받지 않는다(세션 설정 스펙 5.5) — 옛 클라이언트가 보내면 z.object 가
- * 버려 무시된다(400 이 아니다 — 옛 화면이 만들기를 못 하게 되지 않게). 「새 세션 시작값」도 만들 때는 묻지 않는다(S10)
+ * providerAgentId 는 서버가 짓는다. 권한 모드·허용 도구는 받지 않는다(세션 설정 스펙 5.5) — 옛 클라이언트가 보내면 z.object 가
+ * 버려 무시된다(400 이 아니다 — 옛 화면이 만들기를 못 하게 되지 않게)
  */
 export const CreateRunnerProjectAgentBody = RunnerAgentCreateFields.extend({
   basePrompt: Agent.shape.basePrompt,

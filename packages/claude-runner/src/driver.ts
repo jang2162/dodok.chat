@@ -79,7 +79,7 @@ export type RunSpec = {
 
 export type ProgramDetection = Pick<
   RunnerProgramStatus,
-  "available" | "version" | "auth" | "reason" | "login" | "cli" | "models" | "modelCatalog"
+  "available" | "version" | "auth" | "reason" | "issue" | "login" | "cli" | "models" | "modelCatalog"
 >;
 
 export interface ProgramDriver {
@@ -88,7 +88,10 @@ export interface ProgramDriver {
   label: string;
   capabilities: Record<RunnerProgramCapability, boolean>;
   /** 설치·판본·로그인 상태. 던지지 않는다 — 못 쓰면 available false 와 사유 */
-  detect(ceiling: ProgramCeiling): Promise<ProgramDetection>;
+  detect(
+    ceiling: ProgramCeiling,
+    opts?: { /** 기억해 둔 모델 목록을 쓰지 않는다 — 화면의 새로고침 */ fresh?: boolean },
+  ): Promise<ProgramDetection>;
   startRun(spec: RunSpec, sink: RunSink, signal: AbortSignal): Promise<void>;
   /**
    * 그 프로젝트(workdir)에서 쓸 수 있는 명령(commands.list — 에이전트 명령 C8). 없으면 그 프로그램은 명령 목록이 없다. 던질 수 있다 —

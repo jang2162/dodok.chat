@@ -387,6 +387,7 @@ describe("startRunnerConnection", () => {
         "documents",
         "boardSelfAdd",
         "projectStatus",
+        "modelsRefresh",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],
       browse: true,
@@ -2702,6 +2703,29 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
       expect(updates).toEqual(known ? [["claude", "codex"]] : []);
       expect(frames).toBe(known ? 1 : 0);
     }
+  });
+
+  it("모델 목록 새로고침 — 기억해 둔 목록을 쓰지 않고 다시 받아 답한다. 겹쳐 물으면 한 번만 확인한다", async () => {
+    // 확인이 걸리는 동안 둘째 요청이 닿게 한다
+    const slow = (d: ProgramDriver): ProgramDriver => ({
+      ...d,
+      detect: async (...args) => {
+        const found = await d.detect(...args);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return found;
+      },
+    });
+    const { server, fake } = await setup({ helloResult: NEW_SERVER, driver: slow });
+    await waitFor(() => server.hellos.length === 1);
+    expect(server.hellos[0]!.capabilities).toContain("modelsRefresh");
+    expect(fake.listModelsCalls).toHaveLength(1);
+    const refresh = () => server.sockets[0]!.timeout(5_000).emitWithAck("models.refresh", {});
+    const [a, b] = await Promise.all([refresh(), refresh()]);
+    expect(a).toEqual(b);
+    expect(a.programs[0]).toMatchObject({ program: "claude", models: toModelOptions(FAKE_MODELS) });
+    expect(fake.listModelsCalls).toHaveLength(2);
+    await refresh();
+    expect(fake.listModelsCalls).toHaveLength(3);
   });
 
   it("settings.apply 의 동시 실행 수가 스케줄러 상한으로 — 천장이 있으면 깎이고 report 에 남는다", async () => {

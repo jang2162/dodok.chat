@@ -30,6 +30,7 @@ export type RunnerLiveApi = Pick<
   | "runnerRestart"
   | "runnerBootId"
   | "nextHello"
+  | "modelsRefresh"
   | "settingsReport"
 >;
 
@@ -88,7 +89,9 @@ export function runnerProgramsOf(
     const r = reported[status.program];
     // 이미 못 쓰는 프로그램(설치 안 됨·드라이버 없음)은 그 사유가 더 쓸모 있다 — 덮지 않는다
     if (!r?.enabled)
-      return status.available ? { ...status, available: false, reason: PROGRAM_OFF_IN_APP_SETTINGS } : status;
+      return status.available
+        ? { ...status, available: false, reason: PROGRAM_OFF_IN_APP_SETTINGS, issue: "off" }
+        : status;
     return {
       ...status,
       ceiling: {

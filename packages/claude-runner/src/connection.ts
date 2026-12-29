@@ -93,6 +93,7 @@ const CAPABILITIES: RunnerCapability[] = [
   "documents",
   "boardSelfAdd",
   "projectStatus",
+  "modelsRefresh",
 ];
 /** commands.list 를 끊는 시간 — 서버 ack 상한(RUNNER_COMMANDS_LIST_TIMEOUT_MS 30초)보다 앞서 failed 로 답한다 */
 export const COMMANDS_LIST_TIMEOUT_MS = 25_000;
@@ -539,17 +540,21 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   };
 
   /** 설정에 켠 프로그램마다 — 드라이버가 없으면 사유와 함께 못 씀. detect 는 연결마다 다시 한다(그 사이 로그인했을 수 있다) */
-  async function detectPrograms(): Promise<RunnerProgramStatus[]> {
+  async function detectPrograms(fresh = false): Promise<RunnerProgramStatus[]> {
     const entries = Object.entries(config.programs) as Array<[RunnerProgram, ProgramCeiling | undefined]>;
     const statuses = await Promise.all(
-      entries.flatMap(([program, ceiling]) => (ceiling ? [statusOf(program, ceiling)] : [])),
+      entries.flatMap(([program, ceiling]) => (ceiling ? [statusOf(program, ceiling, fresh)] : [])),
     );
     available.clear();
     for (const s of statuses) available.set(s.program, s.available);
     return statuses;
   }
 
-  async function statusOf(program: RunnerProgram, ceiling: ProgramCeiling): Promise<RunnerProgramStatus> {
+  async function statusOf(
+    program: RunnerProgram,
+    ceiling: ProgramCeiling,
+    fresh: boolean,
+  ): Promise<RunnerProgramStatus> {
     const base = {
       program,
       ceiling: {
@@ -565,7 +570,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     if (!driver)
       return { ...base, available: false, auth: "unknown", reason: NO_DRIVER_REASON, capabilities: [] };
     try {
-      return { ...base, ...(await driver.detect(ceiling)), capabilities: capabilityList(driver) };
+      return { ...base, ...(await driver.detect(ceiling, { fresh })), capabilities: capabilityList(driver) };
     } catch {
       return {
         ...base,
@@ -1029,6 +1034,13 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     const parsed = RunnerCommandsList.safeParse(payload);
     if (!parsed.success) return ack({ ok: false, reason: "not_found" });
     void listCommands(parsed.data).then(ack);
+  });
+
+  // 화면의 「모델 목록 새로고침」 — 겹쳐 물으면 도는 것의 답을 함께 준다. 프로그램마다 CLI 를 띄우는 일이다
+  let refreshing: Promise<RunnerProgramStatus[]> | undefined;
+  socket.on("models.refresh", (_payload, ack) => {
+    refreshing ??= detectPrograms(true).finally(() => (refreshing = undefined));
+    void refreshing.then((programs) => ack({ programs }));
   });
 
   // git 워크트리(워크트리 스펙 5.3) — 형식이 틀린 요청은 git 을 부르지 않고 git_failed

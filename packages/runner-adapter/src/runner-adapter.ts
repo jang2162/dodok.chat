@@ -45,6 +45,9 @@ import {
   RunnerSubagentEvents,
   RunnerTaskStopResult,
   RunnerTasksUpdate,
+  RunnerModelsRefresh,
+  RunnerModelsRefreshResult,
+  RUNNER_MODELS_REFRESH_TIMEOUT_MS,
   RunnerCommandsList,
   RunnerCommandsListResult,
   RUNNER_COMMANDS_LIST_TIMEOUT_MS,
@@ -265,6 +268,8 @@ export interface RunnerAdapter extends AgentAdapter {
    * 오류는 fsList 와 같다. 능력 commands 가 없는 러너에는 부르지 않는다(부르는 쪽이 hasCapability 로 본다)
    */
   commandsList(tokenId: string, req: RunnerCommandsList): Promise<RunnerCommandsListResult>;
+  /** 프로그램의 상태와 모델 목록을 다시 확인하게 한다(능력 modelsRefresh) — 답을 hello 의 프로그램 자리에 갈아 끼우고 알린다 */
+  modelsRefresh(tokenId: string): Promise<void>;
   /**
    * 원격 업데이트(원격 업데이트 스펙 U3, runner.update) — 러너가 npm 설치를 끝내고 답한다(ack 상한 RUNNER_UPDATE_ACK_TIMEOUT_MS). 오류는
    * fsList 와 같다. 능력 remoteUpdate 가 없는 러너에는 부르지 않는다
@@ -1363,6 +1368,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       | "boardTree.status"
       | "boardTree.remove"
       | "commands.list"
+      | "models.refresh"
       | "runner.update"
       | "runner.restart"
       | "path.check",
@@ -1598,6 +1604,21 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         RunnerCommandsListResult,
         RUNNER_COMMANDS_LIST_TIMEOUT_MS,
       ),
+    async modelsRefresh(tokenId) {
+      const asked = registry.byToken(tokenId);
+      const { programs } = await askRunner(
+        tokenId,
+        "models.refresh",
+        {},
+        RunnerModelsRefresh,
+        RunnerModelsRefreshResult,
+        RUNNER_MODELS_REFRESH_TIMEOUT_MS,
+      );
+      // 기다리는 사이 다시 붙었으면 그 hello 가 더 새것이다
+      if (asked === undefined || registry.byToken(tokenId) !== asked) return;
+      asked.programs = uniquePrograms(programs);
+      announceRunners();
+    },
     runnerUpdate: (tokenId, version) =>
       askRunner(
         tokenId,

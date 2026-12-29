@@ -14,7 +14,7 @@ import type {
   SessionProgram,
   TeamRole,
 } from "@dodok/shared";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { authorizeSessionSettings } from "../../auth/policies";
 import { type DbOrTx, one, sole } from "../../db/client";
 import { agents, agentSessions, conversationAgentSettings, runs } from "../../db/schema";
@@ -214,7 +214,9 @@ export function sessionPrograms(
     program: p.program,
     available: p.available,
     ...(p.reason === undefined ? {} : { reason: p.reason }),
+    ...(p.issue === undefined ? {} : { issue: p.issue }),
     auth: p.auth,
+    ...(p.login === undefined ? {} : { login: p.login }),
     ceiling: p.ceiling.maxPermissionMode,
     models: programModels(p),
     ...choice(p.program),
@@ -259,6 +261,32 @@ async function lastContextRun(
     if (usage.contextTokens !== undefined && window !== undefined && window > 0) return usage;
   }
   return null;
+}
+
+/** 그 세션에서 마지막으로 시작한 실행의 프로그램 — 화면이 「다음 실행이 넘겨받는다」 를 알린다 */
+async function lastProgramOf(
+  db: DbOrTx,
+  key: SessionKey,
+  own: RunnerProgram | null,
+): Promise<RunnerProgram | null> {
+  const row = await one(
+    db
+      .select({ program: runs.program })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.conversationId, key.conversationId),
+          eq(runs.agentId, key.agentId),
+          key.threadRootId === undefined
+            ? isNull(runs.threadRootId)
+            : eq(runs.threadRootId, key.threadRootId),
+          isNotNull(runs.startedAt),
+        ),
+      )
+      .orderBy(desc(runs.createdAt), desc(runs.id))
+      .limit(1),
+  );
+  return row === undefined ? null : (row.program ?? own);
 }
 
 /**
@@ -317,9 +345,11 @@ export async function toConversationAgentSettings(
     db.select({ runnerTokenId: agents.runnerTokenId }).from(agents).where(eq(agents.id, key.agentId)),
   );
   const agent = { runnerTokenId: placed?.runnerTokenId ?? null, program };
+  const lastProgram = await lastProgramOf(db, key, defaults.program);
   return {
     agentId: key.agentId,
     ...(program === null ? {} : { program }),
+    ...(lastProgram === null ? {} : { lastProgram }),
     programs: sessionPrograms(runners, agent, (p) => choiceOf(row, defaults, p)),
     ...settings,
     contextPercent: percentOf(last),
@@ -403,7 +433,9 @@ export async function assertProgramSelectable(
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   // 봇의 외부 MCP 를 붙이는 드라이버는 Claude Code 뿐이다 — 도구가 말없이 사라지지 않게
   if (input.program !== "claude" && Object.keys(agent.bot?.mcpServers ?? {}).length > 0)
-    throw apiError("VALIDATION", `MCP 서버를 쓰는 봇은 ${label}로 실행할 수 없습니다`, { field: "program" });
+    throw apiError("VALIDATION", `MCP 서버를 쓰는 봇은 ${label}로 실행할 수 없습니다`, {
+      field: "mcpServers",
+    });
   const status = agent.runnerTokenId === null ? [] : runnerProgramsOf(input.runners, agent.runnerTokenId);
   if (status.length === 0) {
     if (input.goingHome) return;

@@ -947,12 +947,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     switched.delete(run.id);
     try {
       const handle = (await getAgent(db, run.agentId))?.handle ?? "unknown";
-      const from = at.from.map((p) => RUNNER_PROGRAM_NAME[p]).join(", ");
       await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
         kind: "info",
-        bodyMd: `이제 @${handle}의 답은 ${RUNNER_PROGRAM_NAME[at.to]}가 합니다. 최근 대화 ${at.messages}개를 넘겼습니다. ${from}가 읽은 파일과 도구 결과는 넘어가지 않습니다`,
+        bodyMd: `@${handle}: ${RUNNER_PROGRAM_NAME[at.to]}가 이어받았습니다. 최근 대화 ${at.messages}개를 넘겼고, 읽은 파일과 도구 결과는 넘기지 않았습니다.`,
         systemMeta: { kind: "info" },
       });
     } catch (err) {

@@ -3106,6 +3106,33 @@ describe("commands.list — 서버 → 러너 ack 요청(에이전트 명령 스
   });
 });
 
+describe("models.refresh — 화면의 모델 목록 새로고침", () => {
+  const OPUS = [{ value: "opus", displayName: "Opus 5.6", efforts: [] }];
+
+  it("답을 hello 의 프로그램 자리에 갈아 끼우고 알린다. 계약 밖 답은 버린다", async () => {
+    const h = await setup();
+    const r = await readyRunner(h);
+    const now = () => h.adapter.runnerInfo(RUNNER_A_CONNECTION)!.programs;
+    const before = now();
+    r.socket.on("models.refresh", (_p: unknown, ack: (v: unknown) => void) => ack({ programs: "?" }));
+    expect((await rejection(h.adapter.modelsRefresh(RUNNER_A_CONNECTION))).code).toBe("INTERNAL");
+    expect(now()).toEqual(before);
+
+    r.socket.off("models.refresh");
+    r.socket.on("models.refresh", (_p: unknown, ack: (v: unknown) => void) =>
+      ack({ programs: [{ ...before[0]!, models: OPUS, issue: "모르는 갈래" }] }),
+    );
+    await h.adapter.modelsRefresh(RUNNER_A_CONNECTION);
+    expect(now()[0]!.models).toEqual(OPUS);
+    expect(now()[0]!.issue).toBeUndefined();
+  });
+
+  it("끊긴 러너는 ADAPTER_UNAVAILABLE", async () => {
+    const h = await setup();
+    expect((await rejection(h.adapter.modelsRefresh(RUNNER_A_CONNECTION))).code).toBe("ADAPTER_UNAVAILABLE");
+  });
+});
+
 describe("서브에이전트 활동(서브에이전트 보기 스펙 5.3)", () => {
   const SUB_HELLO = {
     capabilities: ["threads", "interrupt", "approvals", "backgroundTasks", "subagentEvents"],

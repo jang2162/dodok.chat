@@ -419,6 +419,7 @@ describe("Run", () => {
         "hasCanonical",
         "id",
         "parentRunId",
+        "program",
         "relayDepth",
         "rootMessageId",
         "startedAt",

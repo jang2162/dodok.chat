@@ -101,7 +101,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
     const login = ceiling.configDir === undefined ? "default" : "dedicated";
     const no = (reason: string, more: Partial<ProgramDetection> = {}): ProgramDetection => {
       chosen = undefined;
-      return { available: false, auth: "unknown", login, reason, ...more };
+      return { available: false, auth: "unknown", login, reason, issue: "unusable", ...more };
     };
     if ((opts.platform ?? process.platform) === "win32")
       return no(`Windows에서는 ${LABEL}를 지원하지 않습니다`);
@@ -110,13 +110,14 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
         "설정한 executable이 없거나 실행할 수 없습니다. 러너 설정의 programs.codex.executable을 확인하세요",
       );
     const path = ceiling.executable ?? findOnPath("codex", env.PATH, isExecutable);
-    if (path === undefined) return no(`${LABEL}가 설치되어 있지 않습니다. 러너 머신에 설치하세요`);
+    if (path === undefined)
+      return no(`${LABEL}가 설치되어 있지 않습니다. 러너 머신에 설치하세요`, { issue: "missing" });
     const version = await (opts.readVersion ?? readCodexVersion)(path, env);
     if (version === undefined || compareVersions(version, CODEX_MIN_VERSION) < 0)
-      return no(
-        `${LABEL} ${CODEX_MIN_VERSION} 이상이 필요합니다. 러너 머신에서 업데이트하세요`,
-        version === undefined ? {} : { version },
-      );
+      return no(`${LABEL} ${CODEX_MIN_VERSION} 이상이 필요합니다. 러너 머신에서 업데이트하세요`, {
+        issue: "outdated",
+        ...(version === undefined ? {} : { version }),
+      });
 
     const features = await readCodexFeatures(path, env, ceiling.configDir);
     if (!features) return no(`${LABEL}의 기능 목록을 읽지 못했습니다`, { version });

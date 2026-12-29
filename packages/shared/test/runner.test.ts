@@ -142,6 +142,7 @@ describe("/runner 상수(P1)", () => {
       "boardSelfAdd",
       "projectStatus",
       "boardTrees",
+      "modelsRefresh",
     ]);
   });
 });

@@ -36,7 +36,8 @@ export const ConversationBackgroundTasks = z.object({
   conversationId: Id,
   // 러너가 끊겨 있으면 false — 웹은 줄을 흐리게 하고 「종료」를 뺀다
   runnerConnected: z.boolean(),
-  tasks: z.array(BackgroundTask).max(BACKGROUND_TASKS_MAX),
+  // agentId 는 서버가 붙인다 — 프로그램을 바꾸기 전에 그 에이전트의 작업만 센다. 옛 서버는 싣지 않는다
+  tasks: z.array(BackgroundTask.extend({ agentId: Id.optional() })).max(BACKGROUND_TASKS_MAX),
 });
 export type ConversationBackgroundTasks = z.infer<typeof ConversationBackgroundTasks>;
 

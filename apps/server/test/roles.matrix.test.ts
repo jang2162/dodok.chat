@@ -531,6 +531,25 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 409,
       request: async () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/restart` }),
     },
+    // 모델 목록 새로고침 — 매트릭스 러너는 능력 modelsRefresh 가 없어 판정을 지나면 409
+    {
+      name: "POST /runners/:id/models/refresh",
+      min: "admin",
+      ok: 409,
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/orgs/default/runners/${runnerA()}/models/refresh`,
+      }),
+    },
+    {
+      name: "POST /agents/:id/models/refresh",
+      min: "member",
+      ok: 409,
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/orgs/default/agents/${(await runnerConversation()).agentId}/models/refresh`,
+      }),
+    },
     // 업데이트 대기 취소(러너 봇 2부 스펙 T16) — 같은 정책. 대기가 없으면 판정을 지나 404
     {
       name: "DELETE /runners/:id/update-queue",
@@ -1491,7 +1510,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(res.statusCode, res.body).toBe(c.ok);
       } else {
         expect(res.statusCode, res.body).toBe(403);
-        expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
+        // 조직 주소에만 있는 라우트는 새 오류 모양이다
+        expect(["FORBIDDEN", "permission_denied"]).toContain(res.json().code);
       }
     },
   );
@@ -1730,7 +1750,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
       const res = await call(gone.token, await c.request());
       expect(res.statusCode).toBe(401);
-      expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
+      expect(["UNAUTHORIZED", "unauthenticated"]).toContain(res.json().code);
     });
 
     it("wire 핸드셰이크 거절(UNAUTHORIZED)", async () => {
@@ -1860,7 +1880,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
       const res = await call(inactive.token, await c.request());
       expect(res.statusCode).toBe(401);
-      expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
+      expect(["UNAUTHORIZED", "unauthenticated"]).toContain(res.json().code);
     });
 
     it("/auth/me 401·wire 핸드셰이크 거절(UNAUTHORIZED)", async () => {

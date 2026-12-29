@@ -246,12 +246,13 @@ export function createClaudeDriver(opts: ClaudeDriverOptions): ProgramDriver {
     // 실행 파일은 설정 executable → 러너 PATH 의 claude → SDK 번들 CLI 차례로 고른다(executable.ts). 로그인 자격 증명은 읽지 않는다 — 유효 설정 자리(전용이면 configDir, 평소면 셸의
     // CLAUDE_CONFIG_DIR 또는 HOME/.claude)의 디렉터리가 없을 때만 missing, 그 밖은 unknown(로그인 여부는 첫 런의 PROVIDER_AUTH 로 안다).
     // 사유에는 경로 원문을 싣지 않는다
-    async detect(ceiling) {
+    async detect(ceiling, { fresh } = {}) {
+      if (fresh) models = undefined;
       const env = opts.baseEnv ?? process.env;
       const { login, dir } = resolveClaudeConfigDir(ceiling, env);
       chosen = resolveClaudeExecutable(ceiling, env, isExecutable);
       if (chosen.cli === "unusable")
-        return { available: false, auth: "unknown", login, reason: chosen.reason };
+        return { available: false, auth: "unknown", login, issue: "unusable", reason: chosen.reason };
       // 설치본 판본을 못 읽으면 비운다 — 실행은 그대로 한다
       const version =
         chosen.cli === "installed" ? await readVersion(chosen.path, env) : opts.claudeCodeVersion;

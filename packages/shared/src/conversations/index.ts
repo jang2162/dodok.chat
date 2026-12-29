@@ -6,6 +6,8 @@ import {
   RunnerModelEntry,
   RunnerPermissionMode,
   RunnerProgram,
+  RunnerProgramIssue,
+  RunnerProgramLogin,
   SessionDefaults,
 } from "../domain";
 
@@ -28,8 +30,10 @@ export const SessionProgram = z.object({
   program: RunnerProgram,
   available: z.boolean(),
   reason: z.string().optional(),
+  issue: RunnerProgramIssue.optional(),
   /** missing 이면 그 컴퓨터에서 로그인해야 한다 */
   auth: z.enum(["ok", "missing", "unknown"]).optional(),
+  login: RunnerProgramLogin.optional(),
   ceiling: PermissionCeiling,
   models: z.array(RunnerModelEntry),
   model: z.string().nullable(),
@@ -47,6 +51,8 @@ export const ConversationAgentSettings = SessionDefaults.extend({
   program: RunnerProgram.optional(),
   /** 고를 수 있는 프로그램 — 러너가 끊겼으면 빈 목록. 옛 서버는 싣지 않는다 */
   programs: z.array(SessionProgram).optional(),
+  /** 이 세션에서 마지막으로 실행한 프로그램 — program 과 다르면 다음 실행이 대화를 넘겨받는다. 실행한 적이 없으면 없다 */
+  lastProgram: RunnerProgram.optional(),
   contextPercent: z.int().min(0).max(100).nullable(),
   ceiling: PermissionCeiling,
   /** contextPercent 와 같은 실행의 컨텍스트 세부 — 그 실행이 세부를 싣지 않았으면(옛 러너·받기 실패) null */

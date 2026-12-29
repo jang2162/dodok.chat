@@ -71,7 +71,7 @@ export type CreateOpenClawAgentInput = CreateAgentCommon & {
 };
 
 /**
- * 러너 에이전트(러너 일반화 계획 판정 PR4) — 프로젝트의 러너 토큰에 묶이고 providerAgentId 는 서버가 짓는다. 모델·권한 모드는 만들 때
+ * 러너 에이전트(러너 일반화 계획 판정 PR4) — 프로젝트의 러너 토큰에 묶이고 providerAgentId 는 서버가 짓는다. 권한 모드는 만들 때
  * 받지 않는다 — 대화마다의 세션 설정이고, 「새 세션 시작값」은 상세에서 고친다(세션 설정 스펙 S10). 금지 도구는 shared RunnerRunAgent
  * 의 필드 스키마로 거른다. 러너 천장(프로그램)과의 대조는 붙어 있는 러너를 아는 호출자(REST) 몫이고, 런마다 러너가 다시 본다
  */
@@ -79,6 +79,7 @@ export type CreateRunnerAgentInput = CreateAgentCommon & {
   provider: "runner";
   program: RunnerProgram;
   disallowedTools?: string[];
+  sessionDefaults?: { model?: string | null | undefined; effort?: string | null | undefined } | undefined;
 } & (
     | { runnerProjectId: string; runnerTokenId?: undefined; bot?: undefined }
     /**
@@ -576,6 +577,8 @@ async function createRunnerAgent(db: Db, input: CreateRunnerAgentInput): Promise
           provider: "runner",
           providerAgentId: await newRunnerAgentId(tx, input.workspaceId),
           program: input.program,
+          sessionDefaultModel: input.sessionDefaults?.model ?? null,
+          sessionDefaultEffort: input.sessionDefaults?.effort ?? null,
           runnerTokenId: project.runnerTokenId,
           runnerProjectId: input.runnerProjectId,
           disallowedToolsJson: fields.data.disallowedTools,
@@ -620,6 +623,8 @@ async function createRunnerBot(
           provider: "runner",
           providerAgentId: await newRunnerAgentId(tx, input.workspaceId),
           program: input.program,
+          sessionDefaultModel: input.sessionDefaults?.model ?? null,
+          sessionDefaultEffort: input.sessionDefaults?.effort ?? null,
           runnerTokenId: input.runnerTokenId,
           runnerProjectId: null,
           runnerBot: botToStore(fields.data.bot, null),

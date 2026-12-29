@@ -342,6 +342,8 @@ export type FakeRunner = {
    * commands 가 없으면 서버가 부르지 않는다
    */
   onCommandsList: (req: RunnerCommandsList) => RunnerCommandsListResult | undefined;
+  /** models.refresh(능력 modelsRefresh)에 답할 프로그램 — 기본은 지금 hello 의 것. undefined 면 ack 하지 않는다 */
+  onModelsRefresh: () => RunnerProgramStatus[] | undefined;
   /** 스키마를 통과한 commands.list, 도착 순서 */
   readonly commandsRequests: RunnerCommandsList[];
   /**
@@ -528,6 +530,7 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     },
     restartRequests,
     onCommandsList: () => ({ ok: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) }),
+    onModelsRefresh: () => helloNow().programs,
     commandsRequests,
     onWorktreeCreate: (req) =>
       tree
@@ -829,6 +832,10 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       commandsRequests.push(parsed.data);
       const res = runner.onCommandsList(parsed.data);
       if (res !== undefined) ack(res);
+    });
+    s.on("models.refresh", (_raw: unknown, ack: (r: unknown) => void) => {
+      const programs = runner.onModelsRefresh();
+      if (programs) ack({ programs });
     });
     s.on("runner.update", (raw: unknown, ack: (r: unknown) => void) => {
       const parsed = RunnerUpdate.safeParse(raw);
