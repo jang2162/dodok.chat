@@ -1225,12 +1225,16 @@ it("러너 에이전트 런 카드에는 프로그램 배지, OpenClaw 에이전
     runs: [
       runOf(GONE, { agentId: uid(99), createdAt: "2027-01-15T08:20:00.000Z" }),
       runOf(RUN2, { agentId: CODER.id, createdAt: "2027-01-15T08:10:00.000Z" }),
+      runOf(uid(107), { agentId: CODER.id, program: "codex", createdAt: "2027-01-15T08:15:00.000Z" }),
       runOf(RUN),
     ],
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  const coder = await within(aside).findByRole("region", { name: "@coder 실행, 완료" });
+  // 실행이 자기 프로그램을 알면 그것 — 대화 중에 바꾸면 에이전트의 것과 다르다
+  const [switched, coder] = await within(aside).findAllByRole("region", { name: "@coder 실행, 완료" });
+  expect(within(switched!).getByRole("img", { name: "Codex" })).toHaveTextContent("CX");
+  if (!coder) throw new Error("둘째 카드가 없다");
   expect(within(coder).getByRole("img", { name: "Claude Code" })).toHaveTextContent("CC");
   const dev = within(aside).getByRole("region", { name: "@dev 실행, 완료" });
   expect(within(dev).queryByRole("img", { name: "Claude Code" })).not.toBeInTheDocument();

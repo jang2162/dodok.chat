@@ -93,14 +93,11 @@ export function ModelPicker(props: ModelPickerProps) {
       disabled={disabled}
       aria-label={`${handle} 모델: ${RUNNER_PROGRAM_NAME[value.program]} ${text}${offLimits ? `, ${EFFORT_UNSUPPORTED}` : ""}`}
     >
-      <span className={cn("inline-flex min-w-0 items-center gap-1.5", (field || stacked) && "w-full")}>
+      <span className={cn("inline-flex min-w-0 items-center gap-1.5", field && "w-72 max-w-full")}>
         <ProgramBadge program={value.program} />
         {offLimits && <TriangleAlertIcon className="size-3 shrink-0 text-ui-warn-text" aria-hidden />}
         <span className="truncate">{text}</span>
-        <ChevronDownIcon
-          className={cn("size-3 shrink-0 opacity-60", (field || stacked) && "ml-auto")}
-          aria-hidden
-        />
+        <ChevronDownIcon className={cn("size-3 shrink-0 opacity-60", field && "ml-auto")} aria-hidden />
       </span>
     </Button>
   );
@@ -413,7 +410,7 @@ function PickerBody({
               onChange={(effort) => apply({ ...value, effort })}
             />
           )}
-          {switched && (
+          {switched && !blocked && (
             <p className={cn(NOTE, "flex gap-1.5")}>
               <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span>{handoffNote(RUNNER_PROGRAM_NAME[lastProgram])}</span>

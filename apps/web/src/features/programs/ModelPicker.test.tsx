@@ -224,9 +224,12 @@ describe("쓸 수 없는 프로그램", () => {
       "샌드박스를 쓸 수 없습니다",
     ],
   ])("%o — 상태와 할 일을 보이고 고를 것은 없다", async (over, chip, todo) => {
-    const { picker, user } = await open({ programs: [claude(), codex(over)] });
+    const { picker, user } = await open({ programs: [claude(), codex(over)], lastProgram: "codex" });
+    expect(picker).toHaveTextContent("Codex에서 바뀝니다");
     await user.click(tab(picker, `Codex, ${chip}`));
     expect(picker).toHaveTextContent(todo);
+    // 지금 고른 것의 안내라, 다른 프로그램의 까닭을 보는 동안에는 없다
+    expect(picker).not.toHaveTextContent("Codex에서 바뀝니다");
     expect(within(picker).queryByRole("option")).toBeNull();
     expect(within(picker).queryByRole("slider")).toBeNull();
     await user.type(within(picker).getByRole("searchbox"), "gpt");
