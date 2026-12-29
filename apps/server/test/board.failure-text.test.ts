@@ -21,5 +21,12 @@ it("그 실행의 프로그램으로 말하고, 러너가 거절한 까닭은 �
   expect(of("INTERNAL", runnerFailureText("sandbox", "codex"))).toBe(
     `${runnerFailureText("sandbox", "codex")}.`,
   );
+  // 새 워크트리에서 하던 일이면 폴더 탓은 워크트리로 말하고, 나머지 까닭은 그대로다
+  const inTree = (code: string, message: string) =>
+    runFailureText({ status: "error", program: "codex", error: { code, message } }, true);
+  expect(inTree("RUNNER_CEILING", "path:tree_elsewhere")).toContain("이 일의 워크트리를 사용할 수 없어");
+  expect(inTree("INTERNAL", runnerFailureText("sandbox", "codex"))).toBe(
+    `${runnerFailureText("sandbox", "codex")}.`,
+  );
   expect(of("INTERNAL", "모르는 글")).toBe("실행이 오류로 끝났습니다.");
 });

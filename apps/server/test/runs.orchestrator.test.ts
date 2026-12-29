@@ -24,6 +24,8 @@ import {
   messageReactions,
   messages,
   runEvents,
+  runnerProjects,
+  runs,
   users,
 } from "../src/db/schema";
 import { addMember, createChannel, updateChannel } from "../src/modules/channels/service";
@@ -49,7 +51,7 @@ import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { holdLine, newTestDb, rawSql } from "./helpers/db";
 import { FAKE_GATEWAY_ID, fakeGatewayStatus, insertGateway } from "./helpers/gateways";
-import { seedAgentSession, seedChannelWithAgent, seedConversation } from "./helpers/seed";
+import { insertRunnerToken, seedAgentSession, seedChannelWithAgent, seedConversation } from "./helpers/seed";
 
 type Ids = Awaited<ReturnType<typeof seedChannelWithAgent>>;
 
@@ -3094,6 +3096,45 @@ describe("orchestrator", () => {
       expect((await systemMessages(t.db)).map((m) => m.bodyMd)).toEqual(
         shown === undefined ? [] : [`@dev 실행이 실패했습니다: ${shown}`],
       );
+      await t.orch.stop();
+    }
+  });
+
+  it("새 워크트리에서 하던 일이면 그 워크트리를 말하고, 러너가 거절한 까닭은 거기서도 그대로 보인다", async () => {
+    for (const [code, message, shown] of [
+      [
+        "RUNNER_CEILING",
+        "path:tree_elsewhere",
+        "이 서브세션의 워크트리(브랜치 `board/7`)를 사용할 수 없습니다",
+      ],
+      ["RUNNER_CEILING", "permissionMode", "러너 설정이 이 에이전트를 허용하지 않습니다(permissionMode)"],
+      ["INTERNAL", runnerFailureText("sandbox", "codex"), runnerFailureText("sandbox", "codex")],
+    ] as const) {
+      const t = await setup();
+      const runnerTokenId = await insertRunnerToken(t.db, t.workspaceId);
+      const tree = uuid();
+      await t.db.insert(runnerProjects).values({
+        id: tree,
+        workspaceId: t.workspaceId,
+        runnerTokenId,
+        rootId: "src",
+        relPath: "app-7",
+        label: "app-7",
+        branch: "board/7",
+        origin: "board",
+        createdAt: new Date(),
+      });
+      await t.db
+        .update(conversations)
+        .set({ worktreeProjectId: tree })
+        .where(eq(conversations.id, t.conversationId));
+      const run = await t.enqueue();
+      await t.db.update(runs).set({ program: "codex" }).where(eq(runs.id, run.id));
+      await t.flush();
+      t.adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_error", code, message } });
+      await t.db.idle();
+      const [card] = await systemMessages(t.db);
+      expect(card?.bodyMd).toContain(shown);
       await t.orch.stop();
     }
   });
