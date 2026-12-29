@@ -17,6 +17,8 @@ type BackgroundTaskStore = {
    * 줄·「백그라운드 N」 칩·「진행 중」 수가 함께 맞게 스토어에서 뺀다. 비고 러너가 붙어 있으면 대화 자리도 지운다
    */
   drop(channelId: string, taskId: string): void;
+  /** 더는 볼 수 없는 채널 */
+  forgetChannels(ids: ReadonlySet<string>): void;
   reset(): void;
 };
 
@@ -57,6 +59,10 @@ export const useBackgroundTaskStore = create<BackgroundTaskStore>()((set) => ({
       }
       return changed ? { byChannel: { ...s.byChannel, [channelId]: next } } : s;
     }),
+  forgetChannels: (ids) =>
+    set((s) => ({
+      byChannel: Object.fromEntries(Object.entries(s.byChannel).filter(([id]) => !ids.has(id))),
+    })),
   reset: () => set({ byChannel: {} }),
 }));
 

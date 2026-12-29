@@ -48,6 +48,8 @@ type ApprovalStore = {
   apply(approval: Approval): void;
   syncPending(channelId: string, approvals: readonly Approval[], known?: readonly string[]): void;
   setSending(approvalId: string, decision?: ApprovalDecision): void;
+  /** 더는 볼 수 없는 채널 */
+  forgetChannels(ids: ReadonlySet<string>): void;
   reset(): void;
 };
 
@@ -108,6 +110,10 @@ export const useApprovalStore = create<ApprovalStore>()((set) => ({
       }
       return s;
     }),
+  forgetChannels: (ids) =>
+    set((s) => ({
+      byChannel: Object.fromEntries(Object.entries(s.byChannel).filter(([id]) => !ids.has(id))),
+    })),
   reset: () => set({ byChannel: {} }),
 }));
 

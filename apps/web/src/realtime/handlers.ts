@@ -19,7 +19,9 @@ import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
 import { forgetApproval, notifyApproval } from "@/features/approvals/notify";
-import { applyChannel, forgetChannels, isChannelArchived } from "@/features/channels/archived";
+import { applyChannel, isChannelArchived } from "@/features/channels/archived";
+import { dropLostChannels, forgetChannels } from "@/features/channels/forget";
+import { clearLost } from "@/features/channels/private";
 import {
   agentSettingsKeys,
   applyAgentSettings,
@@ -376,6 +378,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
         return;
       }
       if (!isRegularChannel(channel)) return;
+      clearLost(channel.id);
+      // 못 보던 사이에 연 화면이 「찾을 수 없음」 에 머물지 않게
+      void qc.invalidateQueries({ queryKey: qk.channel(channel.id), exact: true });
+      // 그 화면의 구독은 거절된 채다 — 커서가 서지 않으면 글을 부르지 않는다
+      if (subscriptions.active() === channel.id)
+        void subscriptions.catchUp(channel.id).catch(() => undefined);
       qc.setQueryData<Channel[]>(qk.channels, (list) =>
         list && !list.some((c) => c.id === channel.id) ? [...list, channel] : list,
       );
@@ -404,8 +412,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       if (needsResync(channel)) void loadUnread();
     },
     /**
-     * 누가 채널을 목록에서 지웠다(워크스페이스 방 — 비활성 항목 숨김 스펙 4.3). 사이드바·「보관된 채널」 목록·상세 캐시에서 뺀다. 서버가
-     * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다. 지울 수 있는 것은 보관한 일반 채널뿐이라 읽지 않음 현황에는 없다
+     * 더는 볼 수 없는 채널 — 누가 보관한 채널을 지웠거나, 비공개 채널에서 빠졌거나, 비공개로 바뀌었다. 이 탭에 남은 것을 모두 지운다. 서버가
+     * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다
      */
     "channel.hidden": ({ channelIds }) => forgetChannels(qc, channelIds),
     "channel.member.changed": ({ channelId, members }) => qc.setQueryData(qk.members(channelId), members),
@@ -597,6 +605,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     // 떠 있는 쿼리만 다시 부른다: member 의 ops 쿼리는 관찰자가 없거나 꺼져 있어(owner 만 켠다) 요청이 나가지 않는다
     if (connectedOnce) {
       void qc.invalidateQueries({ queryKey: qk.adapter });
+      // 끊긴 사이 빠진 비공개 채널을 지운다
+      void dropLostChannels(qc).catch(() => undefined);
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다
       void qc.invalidateQueries({ queryKey: qk.agents, exact: true });

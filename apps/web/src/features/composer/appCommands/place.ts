@@ -12,6 +12,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { type MeResponse, qk } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
 import { cachedBoard } from "@/features/board/queries";
+import { isPrivateChannel } from "@/features/channels/private";
 import {
   canCreateConversation,
   canManageConversation,
@@ -174,6 +175,10 @@ export const isTypedTarget = (targets: readonly InviteTarget[], query: string): 
   const q = query.normalize("NFC").toLowerCase();
   return targets.some((t) => t.handle.normalize("NFC").toLowerCase() === q);
 };
+
+/** 비공개 채널인가 — 초대 목록이 앞의 대화가 보인다고 알린다 */
+export const isPrivateAt = (qc: QueryClient, place: Place): boolean =>
+  isPrivateChannel(read(qc, place).channel);
 
 /** 채널에 초대할 수 없는 까닭 — 서버의 판정(멤버면 누구나, `authorizeChannelMemberAdd`)과 같다 */
 export const channelInviteOff = (qc: QueryClient): string | undefined =>

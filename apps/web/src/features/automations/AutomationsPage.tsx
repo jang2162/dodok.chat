@@ -9,14 +9,17 @@ import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { AutomationDialog } from "./AutomationDialog";
 import { STATUS_LABEL, describeSchedule, formatAt, warningText } from "./copy";
 import { useDeleteAutomation, useRunAutomation, useUpdateAutomation } from "./mutations";
-import { useAutomations } from "./queries";
+import { useAutomations, useMayOpenAutomations } from "./queries";
 
 /**
  * 자동화(`/settings/automations`, 자동화 스펙 「웹」 장): 목록·「지금 실행」·켜기/끄기·수정·삭제와 만들기. admin 이상만 본다 — 아니면
  * 자동화 API 를 부르지 않고 「권한이 없습니다」(멤버·운영 페이지와 같은 규칙)
  */
 export function AutomationsPage() {
-  const manager = useCanManage();
+  const admin = useCanManage();
+  const mine = useAutomations(useMayOpenAutomations()).data;
+  // 채널 관리자인지는 서버가 안다 — 목록이 오면 다룰 수 있는 사람이다
+  const manager = admin || mine !== undefined;
   const createButton = useRef<HTMLButtonElement>(null);
   return (
     <section

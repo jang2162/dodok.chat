@@ -4,7 +4,8 @@ import type { AutomationKind, AutomationSchedule, AutomationSummary } from "@dod
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { detailField, formError } from "@/api/formErrors";
 import { ApiRequestError } from "@/api/http";
-import { useArchivedChannels, useChannels } from "@/api/queries";
+import { useArchivedChannels, useCanManage, useChannels } from "@/api/queries";
+import { isPrivateChannel } from "@/features/channels/private";
 import { IssuedLink, ONCE } from "@/features/members/IssuedLink";
 import { useOpsStatus } from "@/features/ops/queries";
 
@@ -91,7 +92,9 @@ export function AutomationDialog({
   const pending = create.isPending || update.isPending || reissue.isPending;
 
   const listed = useChannels().data;
-  const channels = listed ?? [];
+  // 관리자가 아니면 채널 관리자로 온 것이다 — 비공개 채널에만 만들 수 있다
+  const manager = useCanManage();
+  const channels = (listed ?? []).filter((c) => manager || isPrivateChannel(c));
   const channelId = draft.channelId || (channels[0]?.id ?? "");
   // 보관된 채널은 사이드바 목록에 없다 — 지금 채널이 거기 없을 때만 보관 목록에서 이름을 찾는다
   const missing = channelId !== "" && !channels.some((c) => c.id === channelId);

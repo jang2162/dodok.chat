@@ -1,3 +1,4 @@
+import { useSeat } from "@/features/channels/private";
 import type { BoardActor, BoardGroup, BoardItemSummary, BoardView } from "@dodok/shared";
 import { Alert, Button, IconButton, TextInput } from "@develma/ui";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
@@ -339,7 +340,7 @@ function BoardList({
 
 /** 현황판이 아직 없다 — 관리자는 만들고, 멤버는 누가 만들 수 있는지 안다 */
 function NoBoard({ channelId, archived }: { channelId: string; archived: boolean }) {
-  const admin = useCanManage();
+  const admin = useSeat(channelId).canManage;
   const create = useCreateBoard(channelId);
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm">

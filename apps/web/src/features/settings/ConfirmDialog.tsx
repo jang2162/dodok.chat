@@ -23,6 +23,8 @@ type ConfirmDialogProps = {
   destructive?: boolean;
   returnFocus?: RefObject<HTMLElement | null>;
   escalated?: boolean;
+  /** 아직 확인할 수 없다(적을 것이 남았다, 보일 것을 받는 중이다) */
+  blocked?: boolean;
   error?: string | undefined;
   onConfirm: () => void;
   /** 설명 아래에 더 보일 것(열리는 항목의 목록 등) */
@@ -47,6 +49,7 @@ function Step({
   destructive = false,
   returnFocus,
   escalated = false,
+  blocked = false,
   error,
   onConfirm,
   children,
@@ -92,7 +95,7 @@ function Step({
       title={title}
       description={description}
       confirmLabel={pending && pendingLabel ? pendingLabel : confirmLabel}
-      isConfirmDisabled={!armed}
+      isConfirmDisabled={!armed || blocked}
       returnFocusRef={returnTo}
       onConfirm={() => {
         settled.current = false;

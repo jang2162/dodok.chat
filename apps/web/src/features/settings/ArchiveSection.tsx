@@ -2,7 +2,7 @@ import { Button } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { useCanManage } from "@/api/queries";
+import { useSeat } from "@/features/channels/private";
 import { useArchiveChannel } from "@/features/channels/mutations";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -13,7 +13,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
  * 패널·작성기 자리가 읽기 전용 안내로 바뀐다(이 섹션도 함께 사라진다)
  */
 export function ArchiveSection({ channel }: { channel: Channel }) {
-  const canManage = useCanManage();
+  const canManage = useSeat(channel.id).canManage;
   const archive = useArchiveChannel(channel.id);
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(false);

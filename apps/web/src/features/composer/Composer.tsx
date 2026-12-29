@@ -46,7 +46,14 @@ import { InviteSuggestion } from "./appCommands/InvitePicker";
 import { isAppCommandName } from "./appCommands/catalog";
 import { AppCommandNode, headChip, headText, slashTyped } from "./appCommands/node";
 import { type ParsedAppCommand, parseAppCommand, whereTo } from "./appCommands/parse";
-import { agentsHere, appCommandsAt, channelInviteOff, inviteTargets, type Place } from "./appCommands/place";
+import {
+  agentsHere,
+  appCommandsAt,
+  channelInviteOff,
+  inviteTargets,
+  isPrivateAt,
+  type Place,
+} from "./appCommands/place";
 import { useRunAppCommand } from "./appCommands/useRunAppCommand";
 import { commandBlock, useAgentCommands } from "./commands";
 import { PendingAttachments, usePendingViews } from "./PendingAttachments";
@@ -338,6 +345,7 @@ export function Composer({
             channel: () => ({
               shown: live.current.place.dmKind === undefined,
               off: channelInviteOff(qc),
+              isPrivate: isPrivateAt(qc, live.current.place),
             }),
           },
           onHolds: (holds) => (inviteMenu.open = holds),

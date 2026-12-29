@@ -1,9 +1,10 @@
+import { useSeat } from "@/features/channels/private";
 import { Alert, Button, NativeSelect, Segment, SegmentedControl } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { Channel, ChannelMember, Person, SessionPolicy } from "@dodok/shared";
 import { type FormEvent, useState } from "react";
 import { formError } from "@/api/formErrors";
-import { useCanManage, usePeople } from "@/api/queries";
+import { usePeople } from "@/api/queries";
 import { useSetSessionManager } from "@/features/conversations/mutations";
 import { usePatchChannel } from "./mutations";
 import { Section } from "./Section";
@@ -25,7 +26,7 @@ export function SessionSection({
   channel: Channel;
   members: ChannelMember[] | undefined;
 }) {
-  const locked = !useCanManage();
+  const locked = !useSeat(channel.id).canManage;
   const save = usePatchChannel(channel.id);
   const [error, setError] = useState<string>();
   const policy = channel.sessionPolicy?.create ?? "members";

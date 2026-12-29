@@ -1,14 +1,16 @@
-import { Button, TextInput } from "@develma/ui";
+import { Button, Radio, RadioGroup, TextInput } from "@develma/ui";
+import type { Channel } from "@dodok/shared";
 import { Field } from "@/ui/field";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { formError as serverFormError, validationField } from "@/api/formErrors";
 
 import { useCreateChannel } from "./mutations";
+import { privateChannelsOpen } from "./private";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
-const FIELDS = ["name", "topic"] as const;
+const FIELDS = ["name", "topic", "visibility"] as const;
 type Field = (typeof FIELDS)[number];
 
 /**
@@ -25,15 +27,18 @@ export function CreateChannelDialog({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
+  const [visibility, setVisibility] = useState<Channel["visibility"]>("public");
   const [formError, setFormError] = useState<{ message: string; field?: Field }>();
   const create = useCreateChannel();
   const navigate = useNavigate();
   const errorId = useId();
+  const visibilityId = useId();
   const trimmedName = name.trim();
 
   function clear() {
     setName("");
     setTopic("");
+    setVisibility("public");
     setFormError(undefined);
   }
 
@@ -56,7 +61,11 @@ export function CreateChannelDialog({
     setFormError(undefined);
     const trimmedTopic = topic.trim();
     create.mutate(
-      { name: trimmedName, ...(trimmedTopic ? { topic: trimmedTopic } : {}) },
+      {
+        name: trimmedName,
+        ...(trimmedTopic ? { topic: trimmedTopic } : {}),
+        ...(visibility === "private" ? { visibility } : {}),
+      },
       {
         onSuccess: (channel) => {
           setOpen(false);
@@ -100,6 +109,32 @@ export function CreateChannelDialog({
             onChange={(e) => edit(setTopic, e.target.value)}
           />
         </Field>
+        {privateChannelsOpen() && (
+          <div className="grid gap-2">
+            <span id={visibilityId} className="text-sm font-medium">
+              공개 범위
+            </span>
+            <RadioGroup
+              className="gap-3"
+              aria-labelledby={visibilityId}
+              value={visibility}
+              onChange={(v) => {
+                setVisibility(v === "private" ? "private" : "public");
+                setFormError(undefined);
+              }}
+            >
+              <Radio value="public">
+                <Choice title="공개" text="모든 멤버가 볼 수 있습니다." />
+              </Radio>
+              <Radio value="private">
+                <Choice
+                  title="비공개"
+                  text="초대한 사람만 볼 수 있습니다. 관리자도 초대해야 볼 수 있습니다."
+                />
+              </Radio>
+            </RadioGroup>
+          </div>
+        )}
         {formError && (
           <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
             {formError.message}
@@ -114,3 +149,10 @@ export function CreateChannelDialog({
     </AppDialog>
   );
 }
+
+const Choice = ({ title, text }: { title: string; text: string }) => (
+  <span className="flex flex-col">
+    <span className="text-sm">{title}</span>
+    <span className="text-xs text-ui-muted">{text}</span>
+  </span>
+);
