@@ -61,3 +61,5 @@ minimumReleaseAgeExclude:
   - "@sillplate/db@0.2.2"
   - "@sillplate/testing@0.1.4"
   - mintage-stamp@0.2.2
+  - capturebound-mcp@0.6.2
+  - capturebound@0.6.2
