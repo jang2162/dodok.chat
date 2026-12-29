@@ -10,7 +10,7 @@
 //! install ends the app and what the page has not saved is gone.
 
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -19,9 +19,9 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Error as UpdateError, Update, UpdaterExt};
 
 use crate::channel::{self, Channel, Found, ListError};
-use crate::commands::types::ServiceState;
+use crate::commands::types::{ServiceState, UpdateState};
 use crate::schedule::{self, Schedule};
-use crate::{shortcut, window};
+use crate::{page_update, shortcut, window};
 
 const TRAY_ID: &str = "dodok";
 
@@ -542,7 +542,28 @@ fn log_update_error(step: &str, error: &CheckError) {
     eprintln!("dodok: update {step} failed: {}", error.for_log());
 }
 
-fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
+/// What the app knows about its update. The menu item and the page show the same.
+enum Line<'a> {
+    Nothing,
+    /// The person installs it from the tray, which downloads it first.
+    Found(&'a str),
+    Downloading(&'a str),
+    Ready(&'a str),
+}
+
+fn show_update<R: Runtime>(app: &AppHandle<R>, line: Line) {
+    let (text, page) = match line {
+        Line::Nothing => (update_label(None), None),
+        Line::Found(version) => (update_label(Some(version)), Some((version, false))),
+        // Nothing to do about it yet.
+        Line::Downloading(version) => (downloading_label(version), None),
+        Line::Ready(version) => (downloaded_label(version), Some((version, true))),
+    };
+    let page = page.map(|(version, ready)| UpdateState {
+        version: version.to_string(),
+        ready,
+    });
+    page_update::announce(app, page);
     #[cfg(test)]
     if let Some(stage) = tests::stage(app) {
         return stage.menu(text);
@@ -586,7 +607,7 @@ async fn check_quietly<R: Runtime>(app: &AppHandle<R>) -> bool {
             Ok(Some(found)) => download_quietly(app, found).await,
             Ok(None) => {
                 app.state::<Downloaded>().put(None);
-                set_update_text(app, update_label(None));
+                show_update(app, Line::Nothing);
             }
             // What an earlier check found still stands.
             Err(e) => log_update_error("check", &e),
@@ -609,11 +630,11 @@ async fn download_quietly<R: Runtime>(app: &AppHandle<R>, found: Found<Update>) 
     let version = item.version.clone();
     let held = app.state::<Downloaded>();
     if held.holds(channel, &version) {
-        return set_update_text(app, downloaded_label(&version));
+        return show_update(app, Line::Ready(&version));
     }
     held.put(None);
     if downloads_ahead(app) && updates_by_itself(app) && channel == current_channel(app) {
-        set_update_text(app, downloading_label(&version));
+        show_update(app, Line::Downloading(&version));
         match fetch(app, &item).await {
             // Switched off or on another channel meanwhile: it is not kept.
             Ok(bytes) if updates_by_itself(app) && channel == current_channel(app) => {
@@ -621,13 +642,13 @@ async fn download_quietly<R: Runtime>(app: &AppHandle<R>, found: Found<Update>) 
                     channel,
                     item: (item, bytes),
                 }));
-                return set_update_text(app, downloaded_label(&version));
+                return show_update(app, Line::Ready(&version));
             }
             Ok(_) => {}
             Err(e) => log_update_error("download", &CheckError::Update(e)),
         }
     }
-    set_update_text(app, update_label(Some(&version)));
+    show_update(app, Line::Found(&version));
 }
 
 /// The person picked another channel: what was downloaded on the old one is dropped, and the new
@@ -643,7 +664,7 @@ pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
 /// Checks the channel the person is on now. `asked`: the person waits for an answer, so the result
 /// is told; otherwise only the menu item changes. The caller holds `UpdateBusy`.
 fn recheck<R: Runtime>(app: &AppHandle<R>, asked: bool) {
-    set_update_text(app, update_label(None));
+    show_update(app, Line::Nothing);
     if !update_allowed(app) {
         app.state::<UpdateBusy>().end();
         return;
@@ -750,6 +771,28 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
     tauri::async_runtime::spawn(check_asked(app));
 }
 
+/// For the page (src/page_update.rs). Only about what is downloaded and checked on the channel the
+/// person is on: it never starts a check or a download, and it is not kept for later when
+/// something else is under way.
+pub fn ask_about_downloaded<R: Runtime>(app: &AppHandle<R>) {
+    let downloaded = app.state::<Downloaded>();
+    let channel = current_channel(app);
+    let there = |found: &Found<Package>| found.channel == channel;
+    if !downloaded.0.lock().unwrap().as_ref().is_some_and(there)
+        || !app.state::<UpdateBusy>().take(Busy::Asked)
+    {
+        return;
+    }
+    let found = downloaded.0.lock().unwrap().take();
+    match found {
+        Some(found) => ask_install(app.clone(), found),
+        // Another channel was picked in between.
+        None => {
+            app.state::<UpdateBusy>().end();
+        }
+    }
+}
+
 /// The caller took `UpdateBusy`.
 async fn check_asked<R: Runtime>(app: AppHandle<R>) {
     let channel = current_channel(&app);
@@ -759,7 +802,7 @@ async fn check_asked<R: Runtime>(app: AppHandle<R>) {
                 return;
             };
             let update = &found.item;
-            set_update_text(&app, update_label(Some(&update.version)));
+            show_update(&app, Line::Found(&update.version));
             let message = format!(
                 "새 버전 {}이 있습니다(현재 {}). 다운로드할까요? 설치하기 전에 다시 묻습니다.",
                 update.version, update.current_version
@@ -845,7 +888,8 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
             let (update, bytes) = found.item;
             install(&answer, found.channel, &update, bytes);
         } else {
-            set_update_text(&answer, downloaded_label(&found.item.0.version));
+            show_update(&answer, Line::Ready(&found.item.0.version));
+            page_update::put_off(&answer, Instant::now());
             answer.state::<Downloaded>().put(Some(found));
             answer.state::<UpdateBusy>().end();
         }
@@ -860,13 +904,17 @@ fn install<R: Runtime>(app: &AppHandle<R>, channel: Channel, update: &Update, by
     }
     match update.install(bytes) {
         Ok(()) => window::restart_shown(app),
-        Err(e) => fail(
-            app,
-            channel,
-            "install",
-            "업데이트를 설치하지 못했습니다",
-            &CheckError::Update(e),
-        ),
+        Err(e) => {
+            // The package is used up: the next click downloads it again.
+            show_update(app, Line::Found(&update.version));
+            fail(
+                app,
+                channel,
+                "install",
+                "업데이트를 설치하지 못했습니다",
+                &CheckError::Update(e),
+            )
+        }
     }
 }
 
@@ -1292,6 +1340,8 @@ mod tests {
             .plugin(tauri_plugin_updater::Builder::new().build())
             .manage(UpdateBusy::default())
             .manage(Downloaded::default())
+            .manage(page_update::Shown::default())
+            .manage(page_update::PutOff::default())
             .manage(stage)
             .build(crate::context())
             .unwrap()
@@ -1425,6 +1475,98 @@ mod tests {
                 assert!(app.state::<UpdateBusy>().begin());
             }
         }
+    }
+
+    fn page_of(app: &tauri::App<tauri::test::MockRuntime>) -> Option<(String, bool)> {
+        page_update::state(app.handle()).map(|s| (s.version, s.ready))
+    }
+
+    fn page_asks(app: &tauri::App<tauri::test::MockRuntime>, in_front: bool, now: Instant) {
+        page_update::ask(app.handle(), in_front, now);
+    }
+
+    /// The page asks about a checked package only: it starts no check and no download.
+    #[test]
+    fn the_page_cannot_ask_about_what_is_not_downloaded() {
+        let app = staged(Stage {
+            downloads_ahead: false,
+            answers: Mutex::new(vec![true; 9]),
+            ..Stage::default()
+        });
+        page_asks(&app, true, Instant::now());
+        assert_eq!(page_of(&app), None);
+        check_by_itself(&app);
+        assert_eq!(page_of(&app), Some(("98.0.0".into(), false)));
+        page_asks(&app, true, Instant::now());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(dialogs_of(&app).is_empty());
+        assert_eq!(*app.state::<Stage>().downloads.lock().unwrap(), 0);
+        assert!(app.state::<UpdateBusy>().begin());
+    }
+
+    #[test]
+    fn the_page_opens_the_question_and_the_person_answers_it() {
+        for (answer, installed) in [(None, vec![]), (Some(true), vec!["98.0.0"])] {
+            let app = staged(Stage {
+                answers: Mutex::new(answer.into_iter().collect()),
+                ..Stage::default()
+            });
+            check_by_itself(&app);
+            assert_eq!(page_of(&app), Some(("98.0.0".into(), true)));
+            page_asks(&app, false, Instant::now());
+            assert!(dialogs_of(&app).is_empty(), "a window nobody sees");
+            // The first question is still open: asking again does nothing, then or later.
+            for _ in 0..3 {
+                page_asks(&app, true, Instant::now());
+            }
+            let dialogs = dialogs_of(&app);
+            assert_eq!(dialogs.len(), 1, "{dialogs:?}");
+            assert!(dialogs[0].starts_with("새 버전 98.0.0을 설치하고 다시 시작할까요?"));
+            assert_eq!(installed_of(&app), installed);
+        }
+    }
+
+    #[test]
+    fn after_later_the_page_waits_and_the_tray_does_not() {
+        let app = staged(Stage {
+            answers: Mutex::new(vec![false; 3]),
+            ..Stage::default()
+        });
+        check_by_itself(&app);
+        let start = Instant::now();
+        page_asks(&app, true, start);
+        page_asks(&app, true, Instant::now());
+        page_asks(&app, true, start + page_update::QUIET_AFTER_LATER / 2);
+        assert_eq!(dialogs_of(&app).len(), 1);
+        assert_eq!(page_of(&app), Some(("98.0.0".into(), true)));
+        check_update_now(app.handle());
+        assert_eq!(dialogs_of(&app).len(), 2);
+        page_asks(&app, true, Instant::now() + page_update::QUIET_AFTER_LATER);
+        assert_eq!(dialogs_of(&app).len(), 3);
+        assert!(installed_of(&app).is_empty());
+    }
+
+    /// A question the page may not open now is not kept: nothing opens by itself afterwards.
+    #[test]
+    fn the_page_asking_during_a_check_is_dropped() {
+        let app = staged(Stage::default());
+        check_by_itself(&app);
+        assert!(app.state::<UpdateBusy>().begin_quietly(false));
+        page_asks(&app, true, Instant::now());
+        assert!(!app.state::<UpdateBusy>().end());
+        assert!(dialogs_of(&app).is_empty());
+        assert!(app.state::<Downloaded>().holds(Channel::Stable, "98.0.0"));
+    }
+
+    #[test]
+    fn another_channel_takes_the_question_away() {
+        let app = staged(Stage::default());
+        check_by_itself(&app);
+        *app.state::<Stage>().channel.lock().unwrap() = Channel::Preview;
+        page_asks(&app, true, Instant::now());
+        // Nor does it look on the new channel: that would end in a question too.
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(dialogs_of(&app).is_empty());
     }
 
     /// Clicks 「업데이트 확인…」 on the stable channel, says yes to the first `yes` questions and

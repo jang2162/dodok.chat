@@ -3,6 +3,7 @@ pub mod commands;
 #[cfg(target_os = "macos")]
 pub mod menu;
 pub mod notify;
+pub mod page_update;
 #[cfg(unix)]
 pub mod runner;
 pub mod schedule;
@@ -52,6 +53,8 @@ pub fn run() {
         .manage(LoadWatch::default())
         .manage(tray::UpdateBusy::default())
         .manage(tray::Downloaded::default())
+        .manage(page_update::Shown::default())
+        .manage(page_update::PutOff::default())
         .manage(window::RestartShown::default())
         .on_window_event(window::on_window_event)
         .setup(move |app| {
@@ -89,6 +92,8 @@ pub fn run() {
             commands::notify,
             commands::tray_update,
             commands::open_document,
+            commands::update_state,
+            commands::update_ask,
             commands::machine_info,
             commands::runner_check,
             commands::runner_connect,
