@@ -21,7 +21,7 @@ $/steps/1/state = "done"`;
 const SHOW_UI_DESCRIPTION = `Post a card to this dodok conversation that you can change in place later with update_ui. Use it for state that changes (progress, checklist, status). Never ask for passwords or tokens.
 ui is A2UI Express, one assignment per line:
 ${SURFACE_CREATE_EXAMPLE}
-- root is required. $/path holds data; $/path inside a component shows it. Name the arguments. Put every Button in its own lowercase variable; its child is a Text.
+- root is required. $/path holds data; $/path inside a component shows it. Name the arguments. Put every Button in its own lowercase variable (pick_a, not pickA); its child is a Text.
 - Components: ${surfaceSignatures()}
 - Checklist items: {label, state: pending|running|done|failed}. KeyValue items: {label, value}.
 - Button actions: Event("name", {context}, userMessage="...") or openUrl("https://...").
