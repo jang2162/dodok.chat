@@ -47,7 +47,8 @@ const GATEWAY_ID = "check";
 const JOB_PREFIX = "chat.dodok.plugin-update.";
 
 const work = mkdtempSync(join(tmpdir(), "dodok-update-check-"));
-const prefix = join(work, "openclaw");
+// 임시 폴더에 깔면 OpenClaw 가 서비스 정의를 고쳐야 할 것으로 본다
+const prefix = join(homedir(), "openclaw-under-check");
 const localBin = join(homedir(), ".local", "bin");
 const env: NodeJS.ProcessEnv = {
   ...process.env,
@@ -77,7 +78,7 @@ async function must(file: string, args: string[]): Promise<string> {
 }
 const openclaw = (...args: string[]) => must("openclaw", args);
 
-async function until<T>(what: string, read: () => T | Promise<T>, ms = 180_000): Promise<NonNullable<T>> {
+async function until<T>(what: string, read: () => T | Promise<T>, ms = 90_000): Promise<NonNullable<T>> {
   const deadline = Date.now() + ms;
   for (;;) {
     const value = await read();
@@ -275,7 +276,7 @@ async function main(): Promise<void> {
   log("2. 화면에 보이는 명령(apps/web RemoteUpdate.tsx pluginUpdateCommand 와 같은 줄)");
   const manual = (spec: string) =>
     `openclaw gateway stop --force && openclaw plugins install ${spec} --force --accept-capabilities; openclaw gateway start`;
-  log(await must("bash", ["-c", manual(`@dodok/openclaw-plugin@${LAST_OLD_VERSION}`)]));
+  log(await must("bash", ["-c", manual(`npm:@dodok/openclaw-plugin@${LAST_OLD_VERSION}`)]));
   await until(`플러그인 ${LAST_OLD_VERSION}`, () => plugin()?.version === LAST_OLD_VERSION);
   check("npm 판으로 올라감", true, plugin()?.version);
   await must("bash", ["-c", manual(`'${NEW_A.tgz}'`)]);
