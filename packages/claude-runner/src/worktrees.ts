@@ -36,6 +36,8 @@ export const execGit: GitRunner = (args, cwd) =>
       {
         cwd,
         timeout: GIT_CALL_TIMEOUT_MS,
+        // 파일이 많은 저장소의 목록
+        maxBuffer: 64 * 1024 * 1024,
         env: gitEnv(),
       },
       (err, stdout, stderr) => {
@@ -286,6 +288,13 @@ async function hasLostCommits(git: GitRunner, dir: string): Promise<boolean> {
 }
 class GitFailed extends Error {}
 
+/** 바뀌어도 git 이 말하지 않는 파일(assume-unchanged, skip-worktree)이 있는가 — 있으면 깨끗한지 알 수 없다 */
+async function hidesChanges(git: GitRunner, dir: string): Promise<boolean> {
+  const r = await git(["ls-files", "-v"], dir);
+  if (r.code !== 0) throw new GitFailed(r.stderr);
+  return /^(?:[a-z]|S) /m.test(r.stdout);
+}
+
 export async function removeWorktree(
   cfg: Pick<ResolvedRunnerConfig, "roots">,
   req: RunnerWorktreeRemove,
@@ -317,7 +326,12 @@ export async function removeWorktree(
     if ([...registered.keys()].some((p) => p !== target.path && isInside(target.path, p)))
       return fail("git_failed", NESTED_MESSAGE);
     if (await hasLostCommits(git, target.path)) return fail("unmerged_detached");
-    const rm = await git(["worktree", "remove", "--", target.path], repo.path);
+    if (await hidesChanges(git, target.path)) return fail("dirty");
+    // 사람의 설정이 추적하지 않는 파일을 숨기면 git 의 검사도 그것을 못 보고 지운다
+    const rm = await git(
+      ["-c", "status.showUntrackedFiles=all", "worktree", "remove", "--", target.path],
+      repo.path,
+    );
     if (rm.code === 0) return { ok: true };
     if (/contains modified or untracked files/.test(rm.stderr)) return fail("dirty", rm.stderr);
     return fail("git_failed", rm.stderr);

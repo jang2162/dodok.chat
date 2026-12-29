@@ -147,7 +147,7 @@ describe("createWorktree", () => {
       expect(r.ok).toBe(true);
     }
     await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/t") }, { git: recording });
-    const pathCalls = calls.filter((a) => a[0] === "worktree" && (a[1] === "add" || a[1] === "remove"));
+    const pathCalls = calls.filter((a) => a.includes("worktree") && (a.includes("add") || a.includes("remove")));
     expect(pathCalls).toHaveLength(3);
     for (const a of pathCalls) {
       const i = a.findIndex((x) => x.startsWith(target));
@@ -476,6 +476,24 @@ describe("removeWorktree", () => {
       message: "이 워크트리 안에 다른 워크트리가 있습니다",
     });
     expect(existsSync(join(inner, "README.md"))).toBe(true);
+  });
+
+  it("git 이 추적하지 않는 파일을 보이지 않게 설정한 저장소에서도 새 파일을 지우지 않는다", async () => {
+    const dir = await make("feat");
+    git(repo, "config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(dir, "new.txt"), "work");
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toMatchObject({ ok: false, reason: "dirty" });
+    expect(existsSync(join(dir, "new.txt"))).toBe(true);
+  });
+
+  it.each(["--assume-unchanged", "--skip-worktree"])("%s 로 숨긴 변경도 지우지 않는다", async (flag) => {
+    const dir = await make("feat");
+    writeFileSync(join(dir, "README.md"), "changed\n");
+    git(dir, "update-index", flag, "README.md");
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toMatchObject({ ok: false, reason: "dirty" });
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toBe("changed\n");
   });
 
   it("remove missing folder → prune ok", async () => {
