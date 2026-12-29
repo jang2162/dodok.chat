@@ -2,7 +2,7 @@
  * attachWireFanout 의 message.created 두 처리기 — 가짜 io 로 룸별 emit 순서를 본다. 실제 소켓 없이 처리기 자체만 잰다
  * (소켓을 붙이는 팬아웃은 realtime.dm-fanout.test.ts).
  */
-import type { PushPayload, RunEvent } from "@dodok/shared";
+import type { Message, PushPayload, RunEvent } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger";
@@ -15,6 +15,7 @@ import { orgRooms } from "../src/realtime/rooms";
 import type { WireServer } from "../src/realtime/types";
 import { newTestDb } from "./helpers/db";
 import { seedChannelWithAgent } from "./helpers/seed";
+import { surfaceSetup } from "./helpers/surfaces";
 
 vi.mock("../src/modules/reactions/service", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/modules/reactions/service")>();
@@ -117,34 +118,37 @@ describe("attachWireFanout — message.created", () => {
     t.fanout.close();
   });
 
-  it("방금 온 답에도 답한 프로그램과 모델이 실린다 — 새로 고쳐야 보이지 않게", async () => {
-    const t = await setup();
-    const m = await t.say("@dev 봐 줘");
+  it("카드를 보낸 새 글과 그 카드를 고친 글에 카드와 답한 프로그램이 함께 실린다", async () => {
+    const t = await surfaceSetup();
+    const emitted: Emitted[] = [];
+    const to = (room: string | string[]) => ({
+      emit: (event: string, payload: unknown) => void emitted.push({ room, event, payload }),
+    });
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as Logger;
+    const fanout = attachWireFanout({ to } as unknown as WireServer, t.bus, {
+      db: t.db,
+      logger,
+      workspaceId: t.workspaceId,
+    });
     const run = await insertRun(t.db, {
-      channelId: t.ids.channelId,
-      conversationId: t.ids.conversationId,
-      agentId: t.ids.agentId,
+      channelId: t.channelId,
+      conversationId: t.conversationId,
+      agentId: t.agentId,
       triggerKind: "mention",
-      triggerMessageId: m.id,
-      rootMessageId: m.id,
+      rootMessageId: uuid(),
       relayDepth: 0,
       sessionKey: "k",
-      createdAt: new Date(),
+      createdAt: t.now(),
     });
     await updateRun(t.db, run.id, { program: "codex", modelLabel: "GPT-6.3" });
-    t.emitted.length = 0;
-    await createAgentMessage(t.db, t.bus, {
-      conversationId: t.ids.conversationId,
-      agentId: t.ids.agentId,
-      runId: run.id,
-      externalId: "o-codex",
-      bodyMd: "답",
-    });
-    expect(t.emitted[0]).toMatchObject({
-      event: "message.created",
-      payload: { message: { answeredBy: { program: "codex", model: "GPT-6.3" } } },
-    });
-    t.fanout.close();
+    const { surfaceId } = await t.send(undefined, { runId: run.id });
+    await t.update(surfaceId!, "$/done = 8");
+    const sent = (event: string) =>
+      emitted.filter((e) => e.event === event).map((e) => (e.payload as { message: Message }).message);
+    const by = { program: "codex", model: "GPT-6.3" };
+    expect(sent("message.created")).toMatchObject([{ answeredBy: by, surface: { revision: 1 } }]);
+    expect(sent("message.updated")).toMatchObject([{ answeredBy: by, surface: { revision: 2 } }]);
+    fanout.close();
   });
 
   it("하이드레이션이 던지면 원본 메시지로 낸다(+warn) — 채널 룸 구독자가 그 글을 잃지 않는다", async () => {
