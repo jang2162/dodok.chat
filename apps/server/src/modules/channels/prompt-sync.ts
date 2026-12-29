@@ -47,17 +47,20 @@ async function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: s
   const openclaw = ctx.registry.forProvider("openclaw");
   if (!openclaw) return;
   const config = { systemPrompt: await promptFor(ctx.db, channel, gatewayId) };
-  void ctx.db
-    .detached(() => openclaw.syncChannelConfig(channel.id, config, gatewayId))
-    .catch((err: unknown) =>
-      ctx.db.section(async () => {
-        ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
-        const reason = err instanceof Error ? err.message : String(err);
-        for (const notice of await failureNotices(ctx.db, channel, reason))
-          await ctx.bus.emit("system.notice", notice);
-      }),
-    )
-    .catch((err: unknown) => ctx.logger.error({ err, channelId: channel.id }, "prompt sync notice failed"));
+  // 실패 처리까지 구역 밖에서 — 요청의 구역에서 이어지면 그 구역이 닫히는 사이에 낸 알림이 사라진다
+  void ctx.db.detached(() =>
+    openclaw
+      .syncChannelConfig(channel.id, config, gatewayId)
+      .catch((err: unknown) =>
+        ctx.db.section(async () => {
+          ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
+          const reason = err instanceof Error ? err.message : String(err);
+          for (const notice of await failureNotices(ctx.db, channel, reason))
+            await ctx.bus.emit("system.notice", notice);
+        }),
+      )
+      .catch((err: unknown) => ctx.logger.error({ err, channelId: channel.id }, "prompt sync notice failed")),
+  );
 }
 
 /**
