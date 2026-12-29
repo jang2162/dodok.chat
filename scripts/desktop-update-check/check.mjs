@@ -27,6 +27,21 @@ const QUESTION = `새 버전 ${NEW}을 설치하고 다시 시작할까요?`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const run = (file, args) => execFileSync(file, args, { encoding: "utf8", timeout: 20_000 }).trim();
 const ui = (...args) => run("osascript", [join(HERE, "dialog.applescript"), ...args]);
+// 트레이 아이콘은 mouseDown 때만 메뉴를 붙이므로(tray-icon) 접근성의 click 으로는 열리지 않는다. 진짜 마우스 사건을 보낸다
+const CLICK = `ObjC.import("Cocoa");
+function run([x, y]) {
+  const at = { x: Number(x), y: Number(y) };
+  for (const type of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+    $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), type, at, $.kCGMouseButtonLeft));
+    delay(0.1);
+  }
+}`;
+async function pickFromTray(label) {
+  run("osascript", ["-l", "JavaScript", "-e", CLICK, ...ui("tray-at").split(",")]);
+  const items = await until("트레이 메뉴가 열린다", () => ui("tray-items"), 10_000);
+  console.log(`트레이: ${items.split("\n").join(" / ")}`);
+  ui("tray", label);
+}
 const shot = (name) => spawnSync("screencapture", ["-x", join(SHOTS, `${name}.png`)]);
 const installedVersion = () =>
   run("plutil", ["-extract", "CFBundleShortVersionString", "raw", `${APP}/Contents/Info.plist`]);
@@ -208,6 +223,7 @@ async function goodUpdate() {
     [after.length, after[0] !== before[0], ui("windows", "dodok")],
     [1, true, "1"],
   );
+  check("사람이 누른 다시 시작이라 새 앱이 앞에 온다", ui("front"), "dodok");
   check(
     "설치된 앱의 서명이 온전하다",
     spawnSync("codesign", ["--verify", "--deep", "--strict", APP]).status,
@@ -230,7 +246,7 @@ async function refused(name, what, bad) {
   check("페이지가 불러도 묻지 않는다", [await invoke("update_ask"), ui("list")], [{ value: false }, ""]);
 
   // 사람이 트레이에서 하는 길도 같은 것을 거절한다
-  ui("tray", `업데이트 ${bad.version} 설치`);
+  await pickFromTray(`업데이트 ${bad.version} 설치`);
   await until("받을지 묻는 창", () => ui("list").includes("다운로드할까요?"));
   ui("press", "다운로드");
   const told = await until("거절을 알리는 창", () => {

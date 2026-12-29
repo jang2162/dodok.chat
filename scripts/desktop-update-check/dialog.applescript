@@ -5,7 +5,9 @@
 --   front           맨 앞에 있는 앱의 이름
 --   activate <앱>   그 앱을 앞으로
 --   windows <앱>    그 앱의 창 수
---   tray <글>       dodok 의 트레이 메뉴에서 그 글로 시작하는 항목을 누른다
+--   tray-at         dodok 의 트레이 아이콘 가운데 자리: x,y
+--   tray-items      열린 트레이 메뉴의 항목들. 열려 있지 않으면 빈 글
+--   tray <글>       열린 트레이 메뉴에서 그 글로 시작하는 항목을 누른다
 on run argv
 	set verb to item 1 of argv
 	tell application "System Events"
@@ -15,11 +17,22 @@ on run argv
 			return ""
 		end if
 		if verb is "windows" then return (count of windows of process (item 2 of argv)) as text
-		if verb is "tray" then
+		if verb starts with "tray" then
 			tell process "dodok"
 				set icon to menu bar item 1 of menu bar 2
-				click icon
-				delay 0.5
+				if verb is "tray-at" then
+					set {x, y} to position of icon
+					set {w, h} to size of icon
+					return ((x + w div 2) as text) & "," & ((y + h div 2) as text)
+				end if
+				if not (exists menu 1 of icon) then return ""
+				if verb is "tray-items" then
+					set out to ""
+					repeat with i in menu items of menu 1 of icon
+						set out to out & (name of i as text) & linefeed
+					end repeat
+					return out
+				end if
 				click (first menu item of menu 1 of icon whose name starts with (item 2 of argv))
 			end tell
 			return ""
