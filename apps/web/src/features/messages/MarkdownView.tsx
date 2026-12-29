@@ -83,7 +83,7 @@ const RENDERERS = [{ language: "mermaid", component: MermaidBlock }];
  * 토큰화하고, 닫히지 않은 펜스·문자열이 뒤 줄 색을 통째로 바꿔 깜빡인다. 런이 끝나면 버블이 확정 메시지로 바뀌며 한 번 칠해진다.
  * 다이어그램(MermaidBlock)도 같은 까닭으로 확정 본문만 그린다
  */
-function usePlugins(markdown: string, streaming: boolean) {
+function usePlugins(markdown: string, streaming: boolean, card = false) {
   const shown = useRef(false);
   // 글이 바뀌면 새로 연다 — 앞 글에서 맡긴 칠하기를 거두고 새 글을 맡긴다
   const view = useMemo(
@@ -94,7 +94,10 @@ function usePlugins(markdown: string, streaming: boolean) {
     shown.current = true;
     return view?.close;
   }, [view]);
-  return useMemo(() => (view ? { cjk, code: view.plugin, renderers: RENDERERS } : PLUGINS), [view]);
+  return useMemo(
+    () => (view ? { cjk, code: view.plugin, ...(card ? {} : { renderers: RENDERERS }) } : PLUGINS),
+    [view, card],
+  );
 }
 const CONTROLS = { code: { copy: true, download: false }, table: false, mermaid: false, image: false };
 const TRANSLATIONS = { copyCode: "코드 복사", copied: "복사됨" };
@@ -202,6 +205,25 @@ const COMPONENTS: Components = {
 };
 
 /**
+ * A2UI 카드의 `Text` — 에이전트가 쓴 짧은 글이라 본문의 링크 가운데 `https://` 만 연다. 멘션, 해시 링크, 앱 안의 주소, 다이어그램은 없다:
+ * 카드로 다른 에이전트를 부르거나 앱의 화면을 여는 길이 되지 않게(A2UI 스펙 5.5·7장)
+ */
+const CARD_COMPONENTS: Components = {
+  a: ({ href, children }) => {
+    if (href === PLAIN_HREF) return <span className="whitespace-pre-wrap">{String(children)}</span>;
+    if (!href?.startsWith("https://")) return <span>{children}</span>;
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="text-ui-accent-text underline">
+        <InLink.Provider value>{children}</InLink.Provider>
+      </a>
+    );
+  },
+  img: ({ src, alt }) => (
+    <MarkdownImage src={typeof src === "string" && src.startsWith("https://") ? src : undefined} alt={alt} />
+  ),
+};
+
+/**
  * 마크다운 한 덩어리 — 메시지 본문과 첨부한 마크다운 파일이 같이 쓴다. Streamdown 으로만 그린다.
  * 링크는 새 탭, 이미지는 불러오지 않고 링크로만, 단일 개행은 줄바꿈.
  * `streaming` 은 태스크 8 버블(미완성 마크다운 보정), 확정 메시지는 static.
@@ -212,18 +234,21 @@ export const MarkdownView = memo(function MarkdownView({
   markdown,
   streaming = false,
   caret = false,
+  card,
 }: {
   markdown: string;
   streaming?: boolean;
   caret?: boolean;
+  /** A2UI 카드의 글 — 크기와 색은 바깥을 따른다 */
+  card?: boolean;
 }) {
   const inFile = useContext(InFile);
-  const plugins = usePlugins(markdown, streaming);
+  const plugins = usePlugins(markdown, streaming, card);
   const risky = useMemo(() => streaming && isRiskyToSplit(markdown), [streaming, markdown]);
   return (
     <Streamdown
       className={cn(
-        "text-[15px] leading-normal break-words",
+        card ? "break-words" : "text-[15px] leading-normal break-words",
         // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 색과 깜빡임(모션 허용일 때만)은 styles.css 가 얹는다
         caret && "markdown-caret",
       )}
@@ -232,9 +257,9 @@ export const MarkdownView = memo(function MarkdownView({
       parseMarkdownIntoBlocksFn={streaming && !risky ? parseMarkdownIntoBlocks : wholeText}
       {...(caret ? { caret: "block" as const, isAnimating: true } : {})}
       remarkPlugins={REMARK}
-      rehypePlugins={inFile ? REHYPE_FILE : REHYPE}
+      rehypePlugins={inFile || card ? REHYPE_FILE : REHYPE}
       plugins={plugins}
-      components={COMPONENTS}
+      components={card ? CARD_COMPONENTS : COMPONENTS}
       controls={CONTROLS}
       translations={TRANSLATIONS}
       linkSafety={{ enabled: false }}

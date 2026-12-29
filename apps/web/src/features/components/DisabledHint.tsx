@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import type { ReactNode } from "react";
 import { type ItemState, reasonText } from "./state";
 
 /**
@@ -37,4 +38,35 @@ export function DisabledHint({ state, id }: { state: ItemState; id: string }) {
   const text = reasonText(state);
   if (!text) return null;
   return <ReasonHint id={id} text={text} />;
+}
+
+/**
+ * 버튼 여럿의 사유. 사유가 같은 버튼은 한 줄을 함께 가리킨다 — 만료·끊김이면 모두 같은 사유라 한 번만 보인다.
+ * 사유가 둘 이상 섞이면 어느 버튼의 것인지 앞에 적고 줄을 하나씩 쓴다(회색 버튼만으로는 짝을 못 짓는다)
+ */
+export function reasonHints(
+  base: string,
+  rows: readonly { label: string; why: string | undefined }[],
+): {
+  hintId(why: string | undefined): string | undefined;
+  hints: ReactNode[];
+} {
+  const groups: { id: string; text: string; labels: string[] }[] = [];
+  for (const { label, why } of rows) {
+    if (!why) continue;
+    const found = groups.find((h) => h.text === why);
+    if (found) found.labels.push(label);
+    else groups.push({ id: `${base}-why-${groups.length}`, text: why, labels: [label] });
+  }
+  return {
+    hintId: (why) => groups.find((h) => h.text === why)?.id,
+    hints: groups.map((h) => (
+      <ReasonHint
+        key={h.id}
+        id={h.id}
+        text={h.text}
+        subject={groups.length > 1 ? h.labels.join(", ") : undefined}
+      />
+    )),
+  };
 }

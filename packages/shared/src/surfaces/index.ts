@@ -64,6 +64,17 @@ export const SurfaceAction = z.object({
 });
 export type SurfaceAction = z.infer<typeof SurfaceAction>;
 
+/**
+ * 카드의 버튼을 누른 기록의 값(`MessageInteraction.values`) — 누른 순간에 푼 동작이다. 카드가 바뀐 뒤에도 결과 줄이 무엇을 눌렀는지
+ * 말할 수 있게 `userMessage` 도 남긴다
+ */
+export const SurfaceInteractionValues = z.object({
+  name: z.string(),
+  userMessage: z.string().optional(),
+  context: z.record(z.string(), z.unknown()),
+});
+export type SurfaceInteractionValues = z.infer<typeof SurfaceInteractionValues>;
+
 /** 정책을 싣는 확장의 이름(`createSurface.metadata.extensions`) */
 export const SURFACE_POLICY_KEY = "chat_dodok_policy";
 

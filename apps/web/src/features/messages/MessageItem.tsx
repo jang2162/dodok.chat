@@ -28,6 +28,7 @@ import { formError } from "@/api/formErrors";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { referencedAttachmentIds } from "@/features/attachments/resolve";
 import { Components } from "@/features/components/Components";
+import { Surface } from "@/features/surfaces/Surface";
 import { DelegationStatus } from "./DelegationStatus";
 import { SubsessionAnchor } from "./SubsessionAnchor";
 import { useChannelArchived } from "@/features/channels/archived";
@@ -669,6 +670,7 @@ export function MessageItem({
               exclude={referencedAttachmentIds(message.components, message.attachments)}
             />
             <Components message={message} />
+            {message.surface && <Surface message={message} surface={message.surface} />}
             {reactable && me && (
               <ReactionChips message={message} me={me} onToggle={(e, on) => setReaction(message.id, e, on)} />
             )}

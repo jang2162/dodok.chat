@@ -3,7 +3,7 @@ import type { Agent, DmReadOnlyReason, ErrorCode, Message } from "@dodok/shared"
 import { type QueryClient, QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useState } from "react";
 import { toast } from "@/ui/toast";
-import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
+import { emitAck, useWireStatus, WireAckError, type WireSocket } from "@/realtime/wire";
 import { AGENT_ARCHIVED_TEXT, CHANNEL_ARCHIVED_TEXT, CONVERSATION_CLOSED_TEXT } from "@/api/formErrors";
 import { qk } from "@/api/queries";
 import { refreshArchivedChannel, useChannelArchived } from "@/features/channels/archived";
@@ -56,8 +56,8 @@ type SendFailure = Extract<SendResult, { ok: false }>;
 
 export type SendOptions = {
   blockId?: string;
-  /** 실패를 `text` 로 토스트한다(기본 true). 모달은 끄고 대화상자 안에 보인다(스펙 6장) */
-  toast?: boolean;
+  /** 실패를 `text` 로 토스트한다(기본 true) — 함수면 코드마다 정한다. 모달은 끄고 대화상자 안에 보인다(스펙 6장) */
+  toast?: boolean | ((code: SendFailure["code"]) => boolean);
   /**
    * 성공하면 그 결과 줄로 초점을 건다(기본 true, 스펙 5.7). 모달은 끄고 대화상자가 **닫힌 뒤에** `focusResult` 로 건다 —
    * 열린 채 옮기면 초점 가둠 가 닫으면서 트리거로 되돌려 먹힌다
@@ -109,11 +109,37 @@ function failureOf(e: unknown, qc: QueryClient | undefined): SendFailure {
   };
 }
 
-/**
- * 카드 하나의 `component.interact` 래퍼 — 버튼·셀렉트·모달이 함께 쓴다.
- * 소비 상태는 서버의 `message.updated` 로 바뀌고, 여기서는 응답을 기다리는 동안의 전송 중 표시만 든다
- */
+/** 상호작용 하나를 보내고 ack 을 기다린다 — 카드의 종류마다 이벤트가 다르다 */
+export type EmitInteraction = (
+  socket: WireSocket,
+  itemId: string,
+  values: Record<string, unknown>,
+  opts: SendOptions,
+) => Promise<{ interactionId: string }>;
+
+/** 카드 하나의 `component.interact` 래퍼 — 버튼·셀렉트·모달이 함께 쓴다 */
 export function useInteract(message: Message): Interact {
+  const componentId = message.components?.id;
+  return useCardSend(
+    message,
+    componentId === undefined || componentId === ""
+      ? undefined
+      : (socket, itemId, values, opts) =>
+          emitAck(socket, "component.interact", {
+            messageId: message.id,
+            componentId,
+            ...(opts.blockId ? { blockId: opts.blockId } : {}),
+            itemId,
+            values,
+          }),
+  );
+}
+
+/**
+ * 카드에서 보내기 — 전송 중 표시, 잠금에 드는 채널·세션·연결의 상태, 오류 알림, 결과 줄로의 초점. components v1 과 A2UI 카드가 함께 쓴다.
+ * `emit` 이 없으면(카드에 아직 id 가 없다) 보내지 않는다. 소비 상태는 서버의 `message.updated` 로 바뀌고, 여기서는 응답을 기다리는 동안의 전송 중 표시만 든다
+ */
+export function useCardSend(message: Message, emit: EmitInteraction | undefined): Interact {
   const { socket } = useWire();
   const connected = useWireStatus((s) => s.status === "connected");
   const archived = useChannelArchived();
@@ -125,7 +151,6 @@ export function useInteract(message: Message): Interact {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [focusId, setFocusId] = useState<string>();
   const focusDone = useCallback(() => setFocusId(undefined), []);
-  const componentId = message.components?.id;
 
   async function send(
     itemId: string,
@@ -133,35 +158,30 @@ export function useInteract(message: Message): Interact {
     opts: SendOptions = {},
   ): Promise<SendResult> {
     const fail = (r: SendFailure) => {
+      const notify = typeof opts.toast === "function" ? opts.toast(r.code) : opts.toast !== false;
       if (r.code === "CHANNEL_ARCHIVED") {
         // 이 탭이 보관을 아직 모른다 — 채널을 다시 받으면 카드가 「보관된 채널입니다」로 잠긴다. 여러 카드를 눌러도 토스트는 하나
         if (qc) refreshArchivedChannel(qc, message.channelId);
-        if (opts.toast !== false) toast.error(r.text, { id: "channel-archived" });
+        if (notify) toast.error(r.text, { id: "channel-archived" });
         return r;
       }
       if (r.code === "CONVERSATION_CLOSED") {
         // 이 탭이 닫힘을 아직 모른다 — 세션을 다시 받으면 카드가 「닫힌 세션입니다」로 잠긴다
         if (qc) void qc.invalidateQueries({ queryKey: qk.conversation(message.conversationId), exact: true });
-        if (opts.toast !== false) toast.error(r.text, { id: "conversation-closed" });
+        if (notify) toast.error(r.text, { id: "conversation-closed" });
         return r;
       }
       // 읽기 전용 DM(에이전트 DM 계획 Review Focus 4) — 사유는 서버 문구, DM 목록을 다시 받으면 작성기 자리가 사유 줄로 바뀐다
       if (r.code === "DM_READ_ONLY" && qc) void invalidateDms(qc);
-      if (opts.toast !== false) toast.error(r.text);
+      if (notify) toast.error(r.text);
       return r;
     };
-    if (!socket || !componentId) {
+    if (!socket || !emit) {
       return fail({ ok: false, code: "DISCONNECTED", text: DISABLED_REASON_TEXT.disconnected });
     }
     setBusy((s) => new Set(s).add(itemId));
     try {
-      const data = await emitAck(socket, "component.interact", {
-        messageId: message.id,
-        componentId,
-        ...(opts.blockId ? { blockId: opts.blockId } : {}),
-        itemId,
-        values,
-      });
+      const data = await emit(socket, itemId, values, opts);
       // ack 모양이 깨져 id 가 없어도 보낸 것은 성공이다 — 초점만 못 건다
       const interactionId = typeof data?.interactionId === "string" ? data.interactionId : undefined;
       if (!interactionId) return { ok: true };

@@ -1,4 +1,5 @@
 import type { Attachment, DmReadOnlyReason, Message } from "@dodok/shared";
+import { keepNewerSurface } from "@/features/surfaces/revision";
 
 /**
  * 새 세션 창(`/c/<채널>/s/new`)의 자리 — 아직 대화가 없다. 그 창의 보내는 중 항목은 이 이름의 타임라인 캐시에 두었다가 첫 보내기의
@@ -67,7 +68,7 @@ const maxSeq = (items: readonly Message[]) => items.reduce((m, x) => Math.max(m,
 function merge(base: Message[], incoming: readonly Message[]): Message[] {
   if (incoming.length === 0) return base;
   const byId = new Map(base.map((m) => [m.id, m]));
-  for (const m of incoming) byId.set(m.id, m);
+  for (const m of incoming) byId.set(m.id, keepNewerSurface(byId.get(m.id), m));
   return [...byId.values()].sort(bySeq);
 }
 
@@ -142,7 +143,13 @@ export function applyToTimeline(t: Timeline, incoming: readonly Message[]): Time
 export function refreshRoots(t: Timeline, roots: readonly Message[]): Timeline {
   const byId = new Map(roots.map((m) => [m.id, m]));
   if (!t.items.some((m) => byId.has(m.id))) return t;
-  return { ...t, items: t.items.map((m) => byId.get(m.id) ?? m) };
+  return {
+    ...t,
+    items: t.items.map((m) => {
+      const fresh = byId.get(m.id);
+      return fresh ? keepNewerSurface(m, fresh) : m;
+    }),
+  };
 }
 
 /** 이 스레드의 것(루트와 그 답글)만 */

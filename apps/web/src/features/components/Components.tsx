@@ -1,10 +1,4 @@
-import {
-  type Block,
-  type ComponentsV1,
-  INTERACTIONS_MAX,
-  type Message,
-  type MessageInteraction,
-} from "@dodok/shared";
+import { type Block, INTERACTIONS_MAX, type Message, type MessageInteraction } from "@dodok/shared";
 import { useEffect, useRef, useState } from "react";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { ActionsBlock } from "./blocks/ActionsBlock";
@@ -12,7 +6,7 @@ import { FileBlock } from "./blocks/FileBlock";
 import { MediaBlock } from "./blocks/MediaBlock";
 import { SectionBlock } from "./blocks/SectionBlock";
 import { SeparatorBlock } from "./blocks/SeparatorBlock";
-import { oldestFirst, summarize } from "./interactions";
+import { type InteractionSummary, oldestFirst, summarize } from "./interactions";
 import { type Interact, useInteract } from "./useInteract";
 import { ComponentModal } from "./modal/ComponentModal";
 
@@ -20,7 +14,7 @@ import { ComponentModal } from "./modal/ComponentModal";
 const MAX_TIMER_MS = 2_147_483_647;
 
 /** 만료 시각이 지나면 한 번 다시 그린다 */
-function useExpired(expiresAt: string | undefined): boolean {
+export function useExpired(expiresAt: string | undefined): boolean {
   const at = expiresAt ? Date.parse(expiresAt) : Number.POSITIVE_INFINITY;
   const [expired, setExpired] = useState(() => at <= Date.now());
   useEffect(() => {
@@ -59,13 +53,14 @@ export const UNKNOWN_USER = "알 수 없는 사용자";
  * 카드가 보인다
  */
 function cardOutOfView(line: HTMLElement): boolean {
-  const card = line.closest('[data-slot="components"]')?.getBoundingClientRect();
+  const card = line.closest('[data-slot="components"], [data-slot="surface"]')?.getBoundingClientRect();
   const list = line.closest("[data-scroller]")?.getBoundingClientRect();
   return !!card && !!list && (card.bottom < list.top || card.top > list.bottom);
 }
 
 type LogProps = {
-  components: ComponentsV1;
+  /** 상호작용 하나의 문구 — 풀지 못하면 undefined 이고 그 줄은 그리지 않는다 */
+  summarize(ix: MessageInteraction): InteractionSummary | undefined;
   interactions: readonly MessageInteraction[];
   /** 초점을 옮길 줄의 상호작용 id — `Interact.focusId` */
   focusId: string | undefined;
@@ -74,14 +69,14 @@ type LogProps = {
 
 /**
  * 결과 줄(스펙 5.6) — 누가 무엇을 보냈는지, 오래된 것부터 `@<핸들> — <itemLabel>: <valueText>`.
- * `summarize` 가 못 푸는 줄(카드가 편집됨)은 건너뛴다. 서버가 싣는 상한에 닿으면 「최근 20건」 — 정확히 20건일 때도 나온다(알고 받는 비용, 스펙 3장).
+ * A2UI 카드(`Surface`)도 쓴다. `summarize` 가 못 푸는 줄(카드가 편집됨)은 건너뛴다. 서버가 싣는 상한에 닿으면 「최근 20건」 — 정확히 20건일 때도 나온다(알고 받는 비용, 스펙 3장).
  *
  * 결정 뒤 초점(Phase 2 ① D13): 누른 버튼·셀렉트는 잠기거나 모달이 닫히며 초점이 `<body>` 로 떨어진다 — **내가 보낸** 상호작용의
  * 줄이 그려지면 그리로 옮긴다. 표식은 ack 이 돌려준 그 상호작용의 id 라 다른 사람이 보낸 줄·만료는 초점을 뺏지 않는다.
  * 줄이 ack 보다 먼저 와도(서버는 message.updated 를 먼저 낸다) 뒤에 와도 옮긴다.
  * 줄이 화면 밖이면 스크롤해 보인다(긴 카드). 카드째 밀려나 있으면 초점만 옮긴다 — 끝에서 새 글을 따라가던 사람이 끝을 잃지 않게
  */
-function InteractionLog({ components, interactions, focusId, onFocused }: LogProps) {
+export function InteractionLog({ summarize, interactions, focusId, onFocused }: LogProps) {
   const { mention } = useAuthors();
   const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -95,7 +90,7 @@ function InteractionLog({ components, interactions, focusId, onFocused }: LogPro
   }, [focusId, onFocused, interactions]);
 
   const rows = oldestFirst(interactions).flatMap((ix) => {
-    const s = summarize(components, ix);
+    const s = summarize(ix);
     return s ? [{ ix, s }] : [];
   });
   if (rows.length === 0) return null;
@@ -142,7 +137,7 @@ export function Components({ message }: { message: Message }) {
       {c.modal && <ComponentModal modal={c.modal} message={message} io={io} expired={expired} />}
 
       <InteractionLog
-        components={c}
+        summarize={(ix) => summarize(c, ix)}
         interactions={message.interactions}
         focusId={io.focusId}
         onFocused={io.focusDone}

@@ -18,6 +18,7 @@ export const DELETED_MESSAGE_TEXT = "삭제된 메시지입니다";
 const fixed = (m: Message): boolean =>
   m.kind !== "normal" ||
   m.components !== undefined ||
+  m.surface !== undefined ||
   (m.authorType !== "user" && m.authorType !== "agent") ||
   m.delegation !== undefined ||
   m.deletedAt !== undefined;

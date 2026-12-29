@@ -2,11 +2,13 @@ import type { Approval, Message } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, ChevronRightIcon, MessageSquareReplyIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { cardOf } from "@/features/components/state";
 import { runStatusLabel } from "@/features/activity/timeline";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import type { BubbleSlots } from "@/features/runs/StreamingBubble";
 import { useNoteThreadOpener, useThreadOpenSearch } from "@/features/threads/threadOpener";
+import { buttonsIn, surfaceTree } from "@/features/surfaces/tree";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { useBundleExpansion } from "./bundleExpansion";
@@ -38,10 +40,17 @@ export type ReplyBundleProps = {
 };
 
 /**
- * 메시지에 지금 누를 수 있는 components 카드가 있는가 — 만료 전이고, 소비되지 않은 버튼·셀렉트·모달이 하나라도 있다(재사용 카드는
+ * 메시지에 지금 누를 수 있는 카드(components v1·A2UI)가 있는가 — 만료 전이고, 소비되지 않은 버튼·셀렉트·모달이 하나라도 있다(재사용 카드는
  * 소비를 보지 않는다). 이런 줄은 접혀 있으면 사람이 눌러야 할 것을 놓치므로 펼친 채 그린다(답 묶음 설계)
  */
 export function hasLiveCard(m: Message, now: number): boolean {
+  if (m.surface) {
+    if (Date.parse(m.surface.expiresAt) <= now) return false;
+    const card = cardOf(m);
+    return buttonsIn(surfaceTree(m.surface)).some(
+      (b) => "event" in b.c.action && (card?.reusable || !card?.consumed.includes(b.id)),
+    );
+  }
   const c = m.components;
   if (!c) return false;
   const expiresAt = m.componentState?.expiresAt;
