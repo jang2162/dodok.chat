@@ -25,6 +25,8 @@ export type CodexDriverOptions = {
   sdk: Pick<SdkPort, "createMcpServer">;
   spawnCli: CliSpawner;
   mcp: DodokMcpHttp;
+  /** 시험이 바꿔 끼운다 — 자가 점검이 네트워크를 해 볼 프로그램 */
+  netTools?: readonly (readonly string[])[];
   baseEnv?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   isExecutable?: IsExecutable;
@@ -78,9 +80,11 @@ export function toModelEntries(answer: unknown): RunnerModelEntry[] {
 export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
   const env = opts.baseEnv ?? process.env;
   const isExecutable = opts.isExecutable ?? isExecutableFile;
-  let chosen: { executable: string; features: ReadonlySet<string> } | undefined;
+  let chosen: { executable: string; version: string; features: ReadonlySet<string> } | undefined;
+  let lastCeiling: Parameters<ProgramDriver["detect"]>[0] | undefined;
 
   async function detect(ceiling: Parameters<ProgramDriver["detect"]>[0]): Promise<ProgramDetection> {
+    lastCeiling = ceiling;
     const login = ceiling.configDir === undefined ? "default" : "dedicated";
     const no = (reason: string, more: Partial<ProgramDetection> = {}): ProgramDetection => {
       chosen = undefined;
@@ -132,6 +136,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
         const check = await checkSandbox(opened, {
           profile: profile.name,
           workdir: place,
+          ...(opts.netTools ? { netTools: opts.netTools } : {}),
           secret: canaryIn(codexHome(env, ceiling.configDir)),
         });
         if (!check.ok) {
@@ -140,7 +145,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
         }
         const account = record(await opened.request("account/read", { refreshToken: false }));
         const models = toModelEntries(await opened.request("model/list", {}));
-        chosen = { executable: path, features };
+        chosen = { executable: path, version, features };
         const missing = account.account == null && account.requiresOpenaiAuth === true;
         return {
           available: true,
@@ -191,8 +196,21 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
         sink.error("INTERNAL", `${LABEL}를 쓸 수 있는지 확인되지 않아 실행하지 않았습니다`);
         return;
       }
+      // Codex 는 스스로 업데이트한다. 바뀌었으면 기능 목록과 샌드박스부터 다시 본다
+      const now = await (opts.readVersion ?? readCodexVersion)(chosen.executable, env);
+      if (now !== chosen.version) {
+        opts.logger?.info(
+          `dodok-runner: ${LABEL}가 ${chosen.version}에서 ${now ?? "(알 수 없음)"}(으)로 바뀌어 다시 확인합니다`,
+        );
+        const again = await detect(lastCeiling!);
+        if (!again.available || !chosen) {
+          sink.error("INTERNAL", again.reason ?? `${LABEL}를 쓸 수 있는지 확인되지 않아 실행하지 않았습니다`);
+          return;
+        }
+      }
       await runCodex(spec, {
         ...chosen,
+        ...(opts.netTools ? { netTools: opts.netTools } : {}),
         baseEnv: env,
         spawnCli: opts.spawnCli,
         sdk: opts.sdk,

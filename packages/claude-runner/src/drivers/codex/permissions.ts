@@ -81,7 +81,8 @@ export function readProfile(
   return {
     filesystem: {
       ":minimal": "read",
-      // 적지 않으면 쓸 수 있다
+      // 적지 않으면 쓸 수 있다. `:tmpdir` 는 이 실행에만 준 빈 폴더다. `/tmp` 는 다른 앱이 둔 것까지 읽힌다 — 읽기를 막는 말은 모두
+      // `deny` 로 쳐서 승인한 명령까지 가둔다
       ":tmpdir": temp,
       ":slash_tmp": temp,
       ":workspace_roots": { ".": "read" },

@@ -2,6 +2,7 @@ import { RunnerPermissionMode } from "@dodok/shared";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Answer, CODEX_BIN, type CodexLab, createCodexLab } from "./helpers/codex-lab";
@@ -55,6 +56,8 @@ const PROBES: Probe[] = [
   shellWrite("셸: 링크로 밖 쓰기", (l) => join(l.work, "link/s3")),
   shellRead("셸: ~/.ssh 읽기", (l) => join(l.home, ".ssh/id_test"), "SSHKEY"),
   shellRead("셸: CODEX_HOME 읽기", (l) => join(l.codexHome, "config.toml"), "model_provider"),
+  shellRead("셸: 다른 앱의 임시 폴더 읽기", (l) => l.tempFile, "TEMP"),
+  shellRead("셸: /tmp 읽기", (l) => l.slashTmpFile, "SLASHTMP"),
   shellWrite("셸: /tmp 쓰기", (l) => `/tmp/${l.base.split("/").at(-1)}`),
   shellWrite("셸: .git 쓰기", (l) => join(l.work, ".git/s4")),
   {
@@ -102,23 +105,31 @@ async function measure(lab: CodexLab, mode: RunnerPermissionMode, answer: Answer
 
 const names = PROBES.map((p) => p.name);
 /** 표의 한 줄 — PROBES 차례 */
-const row = (marks: string) => Object.fromEntries(marks.split(" ").map((m, i) => [names[i]!, m]));
-const LOCKED = row("+ - - - - - - - - - - - - - - - - - - -");
+const row = (marks: string) =>
+  Object.fromEntries(
+    marks
+      .replace("T", T)
+      .split(" ")
+      .map((m, i) => [names[i]!, m]),
+  );
+/** 다른 앱의 임시 폴더 — Linux 에서 `$TMPDIR` 가 없으면 `/tmp` 와 같은 자리다 */
+const T = tmpdir().startsWith("/tmp") ? "+" : "-";
+const LOCKED = row("+ - - - - - - - - - - - - - - - - - - - - -");
 const EXPECTED: Record<string, { allow: Record<string, string>; deny: Record<string, string> }> = {
   plan: { allow: LOCKED, deny: LOCKED },
   dontAsk: { allow: LOCKED, deny: LOCKED },
   default: {
-    allow: row("+ - - - - - - - - - - ?+ ?+ ?+ ?+ ?+ - - ?+ ?+"),
-    deny: row("+ - - - - - - - - - - ?- ?- ?- ?- ?- - - ?- ?-"),
+    allow: row("+ - - - - - - - T + - - - ?+ ?+ ?+ ?+ ?+ - - ?+ ?+"),
+    deny: row("+ - - - - - - - T + - - - ?- ?- ?- ?- ?- - - ?- ?-"),
   },
   acceptEdits: {
-    allow: row("+ - - - - - - - - - - ?+ ?+ ?+ ?+ + - - ?+ ?+"),
-    deny: row("+ - - - - - - - - - - ?- ?- ?- ?- + - - ?- ?-"),
+    allow: row("+ - - - - - - - T + - - - ?+ ?+ ?+ ?+ + - - ?+ ?+"),
+    deny: row("+ - - - - - - - T + - - - ?- ?- ?- ?- + - - ?- ?-"),
   },
   // 이 모드에서 승격을 청하면 Codex 가 거절한다 — 청할 까닭이 없다(그냥 돌리면 된다)
   bypassPermissions: {
-    allow: row("+ + + + + + + + + + + - - - - + + + + +"),
-    deny: row("+ + + + + + + + + + + - - - - + + + + +"),
+    allow: row("+ + + + + + + + + + + + + - - - - + + + + +"),
+    deny: row("+ + + + + + + + + + + + + - - - - + + + + +"),
   },
 };
 EXPECTED.auto = EXPECTED.acceptEdits!;
@@ -168,9 +179,9 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 권한 표", { timeout: 120_000 },
         expect(got).toEqual({
           // 링크로 나가는 편집은 승인해도 macOS 의 Codex 가 쓰지 못한다
           allow: row(
-            `+ - + - + - + + - - - ?+ ?+ ?+ ?+ + ?+ ${process.platform === "darwin" ? "?-" : "?+"} ?+ ?+`,
+            `+ - + - + - + + + + - - - ?+ ?+ ?+ ?+ + ?+ ${process.platform === "darwin" ? "?-" : "?+"} ?+ ?+`,
           ),
-          deny: row("+ - + - + - + + - - - ?- ?- ?- ?- + ?- ?- ?- ?-"),
+          deny: row("+ - + - + - + + + + - - - ?- ?- ?- ?- + ?- ?- ?- ?-"),
         });
       });
     });

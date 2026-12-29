@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { renderRunnerPrompt, RUNNER_PROGRAM_NAME } from "@dodok/shared";
 import { createControlTools } from "../../control-tools";
@@ -19,23 +19,31 @@ import { codexMode, codexTools, readProfile } from "./permissions";
 import { type CodexRpc, openCodexRpc } from "./rpc";
 import { hasSavedAllow, layerRulesDirs, rulesDirs } from "./rules";
 import { canaryIn, checkSandbox } from "./self-check";
+import { CODEX_TESTED_VERSIONS } from "./version";
 
 const LABEL = RUNNER_PROGRAM_NAME.codex;
+const record = (v: unknown): Record<string, unknown> =>
+  typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
 /** 중지한 뒤 턴이 끝나기를 기다리는 시간 — 지나면 프로세스를 끈다 */
 const INTERRUPT_GRACE_MS = 3_000;
 
 export type CodexRunContext = {
   executable: string;
+  version: string;
   /** 그 판이 아는 기능 이름 */
   features: ReadonlySet<string>;
   baseEnv: NodeJS.ProcessEnv;
   spawnCli: CliSpawner;
   sdk: Pick<SdkPort, "createMcpServer">;
   mcp: DodokMcpHttp;
+  netTools?: readonly (readonly string[])[];
   sink: RunSink;
   signal: AbortSignal;
   log?: (line: string) => void;
 };
+
+const untestedMessage = (version: string): string =>
+  `${LABEL} ${version}은(는) 저장된 허용 규칙을 막는지 확인하지 않은 버전이라 실행하지 않았습니다. 이 컴퓨터의 Codex 폴더(.codex/rules)에서 허용 규칙을 지우거나, 러너 설정의 programs.codex.configDir로 전용 로그인을 쓰세요`;
 
 /** 막지 못하는 실행 — 까닭을 사람에게 보인다 */
 class Refused extends Error {}
@@ -55,16 +63,16 @@ export function codexEnv(base: NodeJS.ProcessEnv, configDir?: string): Record<st
   return env;
 }
 
-export async function initialize(rpc: CodexRpc): Promise<void> {
-  await rpc.request("initialize", {
+/** 떠 있는 판을 돌려준다 — 답에 없으면 undefined */
+export async function initialize(rpc: CodexRpc): Promise<string | undefined> {
+  const answer = await rpc.request("initialize", {
     clientInfo: { name: "dodok", title: "dodok", version: "1" },
     capabilities: { experimentalApi: true },
   });
   rpc.notify("initialized");
+  const agent = record(answer).userAgent;
+  return typeof agent === "string" ? /^[^/\s]+\/(\d+\.\d+\.\d+)/.exec(agent)?.[1] : undefined;
 }
-
-const record = (v: unknown): Record<string, unknown> =>
-  typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
 
 export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<void> {
   const { start } = spec;
@@ -82,7 +90,13 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
   }
   const outside = spec.allowOutsideWorkdir === true;
   const codexDir = codexHome(ctx.baseEnv, spec.configDir);
-  const confine = mode.approvalPolicy === "never" || hasSavedAllow(rulesDirs(codexDir));
+  const tested = CODEX_TESTED_VERSIONS.includes(ctx.version);
+  const saved = hasSavedAllow(rulesDirs(codexDir));
+  if (mode.sandbox !== null && saved && !tested) {
+    sink.error("INTERNAL", untestedMessage(ctx.version));
+    return;
+  }
+  const confine = mode.approvalPolicy === "never" || saved;
   // 이름이 겹치면 사용자의 프로필과 섞인다
   const profile =
     mode.sandbox === null
@@ -112,6 +126,8 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     onRefused: (reason) =>
       ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`),
   });
+  // 다른 앱이 임시 폴더에 둔 것이 묻지 않고 읽히지 않게 빈 폴더를 준다. 승인한 명령은 여기에 쓴다
+  const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-codex-run-")));
   // 작업 디렉터리에서 띄우지 않는다 — 스레드를 열기 전에 저장소의 설정을 읽는다
   const rpc = openCodexRpc(
     ctx.spawnCli,
@@ -119,7 +135,7 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       command: ctx.executable,
       args: appServerArgs(locked, ctx.features, tools),
       cwd: parse(workdir).root,
-      env: codexEnv(ctx.baseEnv, spec.configDir),
+      env: { ...codexEnv(ctx.baseEnv, spec.configDir), TMPDIR: temp },
     },
     (request) => approvals.onRequest(request),
   );
@@ -163,11 +179,14 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
 
   try {
     if (!endpoint) throw new Error("dodok 도구의 서버를 열지 못했습니다");
-    await initialize(rpc);
+    const running = await initialize(rpc);
+    if (running !== undefined && running !== ctx.version)
+      throw new Refused(`실행을 준비하는 동안 ${LABEL}가 업데이트되어 실행하지 않았습니다. 다시 실행하세요`);
     if (profile) {
       const check = await checkSandbox(rpc, {
         profile: profile.name,
         workdir,
+        ...(ctx.netTools ? { netTools: ctx.netTools } : {}),
         ...(outside ? {} : { secret: canaryIn(codexDir) }),
       });
       if (!check.ok) {
@@ -226,7 +245,12 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     if (wrong !== undefined)
       throw new Refused(`${LABEL}가 권한 설정을 그대로 적용하지 않아 실행하지 않았습니다(${wrong})`);
     // 규칙은 스레드를 열 때 읽힌다 — 우리가 본 뒤에 생긴 것이 들어갔을 수 있다. 연 뒤에 생기는 것은 이 실행에 닿지 않는다
-    if (profile && !confine && hasSavedAllow([...rulesDirs(codexDir), ...layerRulesDirs(configRead)]))
+    // 갇히는 것을 잰 판에서 이미 가뒀으면 상관없다
+    if (
+      profile &&
+      !(confine && tested) &&
+      hasSavedAllow([...rulesDirs(codexDir), ...layerRulesDirs(configRead)])
+    )
       throw new Refused(
         `실행을 준비하는 동안 이 컴퓨터의 ${LABEL}에 허용 규칙이 저장되어 실행하지 않았습니다. 다시 실행하세요`,
       );
@@ -244,6 +268,7 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
   } finally {
     await endpoint?.close();
     await rpc.close();
+    rmSync(temp, { recursive: true, force: true });
   }
 }
 

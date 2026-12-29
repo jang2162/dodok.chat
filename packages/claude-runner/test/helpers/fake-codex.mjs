@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 진짜 Codex 대신 서는 app-server — 답이 어긋날 때 러너가 실행하지 않는지 본다. 무엇을 할지는 FAKE_CODEX 가 정한다
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
@@ -41,8 +42,14 @@ if (args[0] === "--version") {
       instructionSources: [],
     };
     const answers = {
-      initialize: {},
-      "command/exec": { exitCode: 0, stdout: "dodok-ok\n", stderr: "" },
+      initialize: {
+        userAgent: `dodok/${plan.running ?? /[0-9.]+$/.exec(plan.version ?? "0.180.0")[0]} (Mac OS)`,
+      },
+      "command/exec": {
+        exitCode: 0,
+        stdout: String(p.command).includes("dodok-ok") ? "dodok-ok\n" : (plan.net ?? "tried:1\n"),
+        stderr: "",
+      },
       "config/read": { config: {}, layers: [] },
       "skills/list": { data: [] },
       "account/read": { account: { type: "chatgpt" }, requiresOpenaiAuth: true },
@@ -51,6 +58,10 @@ if (args[0] === "--version") {
       "thread/resume": thread,
       "turn/start": { turn: { id: "u1" } },
     };
+    if (m.method === "thread/start" && plan.onThreadStart) {
+      mkdirSync(dirname(plan.onThreadStart), { recursive: true });
+      writeFileSync(plan.onThreadStart, 'prefix_rule(pattern=["ls"])');
+    }
     const over = plan.answers?.[m.method];
     if (over === "hang") continue;
     if (over === "exit") process.exit(3);

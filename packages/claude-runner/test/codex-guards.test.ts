@@ -143,6 +143,12 @@ describe("파일 변경이 닿는 자리", () => {
       [".claude/settings.json", "protected"],
       [".vscode/tasks.json", "protected"],
       [".mcp.json", "protected"],
+      [".claude.json", "protected"],
+      [".ripgreprc", "protected"],
+      [".zlogin", "protected"],
+      [".bash_login", "protected"],
+      ["pkg/.npmrc", "protected"],
+      [".pnpmfile.cjs", "protected"],
     ] as const)
       expect([path, placeOf(path, work)]).toEqual([path, place]);
   });
@@ -271,6 +277,19 @@ describe("저장된 허용", () => {
       ['prefix_rule(pattern=["ls"])', true],
       ['prefix_rule(pattern=["a"], decision="prompt")\nprefix_rule(pattern=["b"])', true],
       ["x = 1", true],
+      // 줄 끝 주석, 다른 글 안의 decision, 이어 붙인 글, 만들어 낸 규칙은 결정이 아니다
+      ['prefix_rule(pattern=["a"]) # decision="prompt"', true],
+      ['prefix_rule(\n  pattern=["a"], # decision="forbidden",\n)', true],
+      ['prefix_rule(pattern=["a"], justification="decision=\'prompt\'")', true],
+      ['prefix_rule(pattern=["a", ["decision", "prompt"]])', true],
+      ['prefix_rule(pattern=["a"], decision="pro" + "mpt")', true],
+      ['prefix_rule(pattern=["a"], decision=d)', true],
+      ['[prefix_rule(pattern=[c], decision="prompt") for c in x]', true],
+      ['prefix_rule(pattern=["a"], decision="prompt"', true],
+      ['prefix_rule(pattern=["a"], decision="prompt", decision="allow")', true],
+      ['host_executable(name="git")', true],
+      ['prefix_rule(pattern=["a # b"], decision="prompt") # 까닭\n', false],
+      ["prefix_rule(pattern=['a'], decision='forbidden', justification=\"it's (bad)\")", false],
     ] as const)
       expect([text, mayAllow(text)]).toEqual([text, allow]);
   });

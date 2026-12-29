@@ -28,6 +28,10 @@ const PROTECTED = new Set([
   ".gitconfig",
   ".gitmodules",
   ".mcp.json",
+  ".claude.json",
+  ".ripgreprc",
+  ".npmrc",
+  ".pnpmfile.cjs",
   ".envrc",
   ".bashrc",
   ".bash_profile",
@@ -35,6 +39,8 @@ const PROTECTED = new Set([
   ".zshrc",
   ".zprofile",
   ".zshenv",
+  ".zlogin",
+  ".bash_login",
 ]);
 
 type Change = { path: string; kind: string; to?: string; diff: string };

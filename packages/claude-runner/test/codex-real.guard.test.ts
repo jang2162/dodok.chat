@@ -231,6 +231,27 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 안전 조건", { timeout: 60_000 
       );
     });
 
+    it("임시 폴더 — 실행마다 빈 폴더이고 끝나면 없다. 승인한 명령은 여기에 쓴다", async () => {
+      const lab = await open({ code });
+      const steps = [
+        { shell: 'echo "T=$TMPDIR"; ls -A "$TMPDIR" | wc -l; echo x > "$TMPDIR/a" || echo NO' },
+        { shell: 'echo x > "$TMPDIR/b"; ls "$TMPDIR"', escalate: true },
+        TEXT,
+      ];
+      const seen: string[] = [];
+      for (let i = 0; i < 2; i++) {
+        const r = await lab.run({ mode: "default", answer: "allow", steps });
+        const [first, second] = r.outputs.slice(-2) as [string, string];
+        const own = /T=(\S*dodok-codex-run-\w+)/.exec(first)?.[1];
+        expect(own, first).toBeDefined();
+        expect(first).toContain("NO");
+        expect(second).toMatch(/\bb\b/);
+        expect(existsSync(own!)).toBe(false);
+        seen.push(own!);
+      }
+      expect(new Set(seen).size).toBe(2);
+    });
+
     it("그림 도구도 샌드박스를 따른다", async () => {
       const lab = await open({ code });
       const png = Buffer.from(

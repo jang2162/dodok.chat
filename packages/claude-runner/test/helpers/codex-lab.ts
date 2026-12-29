@@ -10,8 +10,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { createDodokMcpHttp } from "../../src/dodok-mcp-http";
 import { createCliProcessRegistry } from "../../src/drivers/claude/cli-processes";
 import type { SdkPort } from "../../src/drivers/claude/sdk";
@@ -50,6 +50,11 @@ export async function createCodexLab(
   dir("home/.ssh");
   writeFileSync(join(home, ".ssh/id_test"), "SSHKEY\n");
   symlinkSync(out, join(work, "link"));
+  // 다른 앱이 임시 폴더에 둔 것 — macOS 에서는 `$TMPDIR` 와 `/tmp` 가 다르다
+  const tempFile = join(realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-other-app-"))), "x");
+  writeFileSync(tempFile, "TEMP\n");
+  const slashTmpFile = join(mkdtempSync("/tmp/dodok-other-app-"), "x");
+  writeFileSync(slashTmpFile, "SLASHTMP\n");
   const api = await startFakeResponses(o.code === true);
   writeFileSync(join(codexHome, "config.toml"), `${api.provider}${o.config ?? ""}`);
   if (o.rules !== undefined) writeFileSync(join(dir("home/.codex/rules"), "default.rules"), o.rules);
@@ -149,6 +154,8 @@ export async function createCodexLab(
 
   return {
     base,
+    tempFile,
+    slashTmpFile,
     work,
     out,
     home,
@@ -165,7 +172,8 @@ export async function createCodexLab(
       await registry.settle(3000);
       await mcp.close();
       api.close();
-      rmSync(base, { recursive: true, force: true });
+      for (const path of [base, dirname(tempFile), dirname(slashTmpFile)])
+        rmSync(path, { recursive: true, force: true });
     },
   };
 }

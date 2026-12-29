@@ -2,6 +2,7 @@ import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -46,7 +47,17 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-type Plan = { version?: string; features?: string; answers?: Record<string, unknown> };
+type Plan = {
+  /** 스레드를 열 때 이 자리에 허용 규칙을 만든다 */
+  onThreadStart?: string;
+  /** 떠 있는 app-server 가 말하는 판 — 없으면 version 과 같다 */
+  running?: string;
+  /** 샌드박스 안의 네트워크 점검 — 기본은 해 보고 막힘 */
+  net?: string;
+  version?: string;
+  features?: string;
+  answers?: Record<string, unknown>;
+};
 const plan = (p: Plan) => writeFileSync(join(dir, "plan.json"), JSON.stringify(p));
 const calls = () =>
   JSON.parse(readFileSync(join(dir, "calls.json"), "utf8")) as {
@@ -79,11 +90,14 @@ const ceiling = (over: object = {}) =>
   }) as Ceiling;
 
 /** 알아보기는 멀쩡한 답으로, 실행은 p 로 */
-async function run(p: Plan, spec: Partial<RunSpec> = {}) {
-  plan({});
+async function run(p: Plan, spec: Partial<RunSpec> = {}, both: Plan = {}) {
+  plan(both);
   const driver = driverOf();
   expect(await driver.detect(ceiling()), logs.join()).toMatchObject({ available: true, auth: "ok" });
-  plan(p);
+  plan({ ...both, ...p });
+  return runWith(driver, spec);
+}
+async function runWith(driver: ReturnType<typeof driverOf>, spec: Partial<RunSpec> = {}) {
   const got = { final: undefined as string | undefined, error: "", session: "" };
   const { providerSessionId: _, ...start } = runStart();
   await driver.startRun(
@@ -210,6 +224,94 @@ describe("실행", () => {
     expect(r.error).toMatch(reason);
     expect(r.final).toBeUndefined();
     expect(started()).toBe(false);
+  });
+
+  it.each([
+    ["", /샌드박스를 쓸 수 없어/],
+    ["tried:127\n", /샌드박스를 쓸 수 없어/],
+    ["network\n", /막지 못해/],
+  ])("네트워크를 해 보고 막힌 것을 보지 못하면 실행하지 않는다 — %j", async (net, reason) => {
+    const r = await run({ net });
+    expect(r.error).toMatch(reason);
+    expect(started()).toBe(false);
+  });
+
+  it("네트워크를 해 볼 프로그램이 이 컴퓨터에 없으면 쓸 수 없다", async () => {
+    plan({});
+    const d = await driverOf({ netTools: [["/nowhere/bash"], ["/bin/sh", "-c", "exit 1"]] }).detect(
+      ceiling(),
+    );
+    expect(d).toMatchObject({ available: false });
+    expect(d.reason).toContain("샌드박스");
+  });
+
+  describe("판이 바뀔 때", () => {
+    const saved = () => {
+      mkdirSync(join(dir, ".codex/rules"), { recursive: true });
+      writeFileSync(join(dir, ".codex/rules/default.rules"), 'prefix_rule(pattern=["ls"], decision="allow")');
+    };
+
+    it.each(["plan", "default"] as const)(
+      "재지 않은 판인데 저장된 허용이 있으면 실행하지 않는다 — %s",
+      async (permissionMode) => {
+        saved();
+        const r = await run({}, { permissionMode }, { version: "codex-cli 0.181.0" });
+        expect(r.error).toContain("0.181.0");
+        expect(r.error).toContain("허용 규칙을 지우거나");
+        expect(r.error).toContain("configDir");
+        expect(started()).toBe(false);
+      },
+    );
+
+    it("재지 않은 판이어도 저장된 허용이 없으면 실행하고, 잰 판이면 있어도 실행한다", async () => {
+      expect(await run({}, {}, { version: "codex-cli 0.181.0" })).toMatchObject({ error: "", final: "답" });
+      saved();
+      expect(await run({})).toMatchObject({ error: "", final: "답" });
+      // 샌드박스가 없는 모드는 가둘 것이 없다
+      expect(
+        await run({}, { permissionMode: "bypassPermissions" }, { version: "codex-cli 0.181.0" }),
+      ).toMatchObject({ error: "" });
+    });
+
+    it("준비하는 동안 규칙이 생기면 실행하지 않는다", async () => {
+      const r = await run(
+        { onThreadStart: join(dir, ".codex/rules/default.rules") },
+        { permissionMode: "plan" },
+        { version: "codex-cli 0.181.0" },
+      );
+      expect(r.error).toContain("허용 규칙");
+      expect(started()).toBe(false);
+    });
+
+    it("켠 뒤에 바뀌었으면 기능 목록부터 다시 읽는다", async () => {
+      plan({});
+      const driver = driverOf();
+      await driver.detect(ceiling());
+      plan({ version: "codex-cli 0.182.0", features: "shell_tool   stable   true\napps   stable   true" });
+      expect(await runWith(driver)).toMatchObject({ error: "", final: "답" });
+      const { args } = calls();
+      expect(args.filter((_, i) => args[i - 1] === "--disable")).toEqual(["apps"]);
+      // 낮은 판으로 바뀌었으면 실행하지 않는다
+      plan({ version: "codex-cli 0.170.0" });
+      expect((await runWith(driver)).error).toContain("이상이 필요합니다");
+    });
+
+    it("읽은 판과 떠 있는 판이 다르면 실행하지 않는다", async () => {
+      const r = await run({ running: "0.183.0" });
+      expect(r.error).toContain("다시 실행하세요");
+      expect(started()).toBe(false);
+    });
+  });
+
+  it("실행마다 빈 임시 폴더를 주고 끝나면 지운다", async () => {
+    expect((await run({})).final).toBe("답");
+    const own = calls().env.TMPDIR!;
+    expect(own).toMatch(/\/dodok-codex-run-\w+$/);
+    expect(realpathSync.native(tmpdir())).not.toBe(own);
+    expect(existsSync(own)).toBe(false);
+    const failed = await run({ answers: { "thread/start": "exit" } });
+    expect(failed.error).not.toBe("");
+    expect(existsSync(calls().env.TMPDIR!)).toBe(false);
   });
 
   it("옮길 수 없는 금지 도구가 있으면 띄우지도 않는다", async () => {
