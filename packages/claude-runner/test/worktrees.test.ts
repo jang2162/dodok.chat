@@ -414,6 +414,70 @@ describe("removeWorktree", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  const commitDetached = (dir: string) => {
+    git(dir, "checkout", "-q", "--detach");
+    writeFileSync(join(dir, "lost.txt"), "work");
+    git(dir, "add", "lost.txt");
+    git(dir, "commit", "-q", "-m", "detached work");
+    return git(dir, "rev-parse", "HEAD");
+  };
+
+  it("분리된 HEAD 에서 커밋하고 브랜치로 돌아왔어도 그 커밋을 지키고 남긴다", async () => {
+    const dir = await make("feat");
+    const sha = commitDetached(dir);
+    git(dir, "checkout", "-q", "dodok/feat");
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toEqual({ ok: false, reason: "unmerged_detached" });
+    expect(git(dir, "log", "-g", "--format=%H")).toContain(sha);
+    // 브랜치를 만들어 지키면 지운다
+    git(dir, "branch", "rescued", sha);
+    expect(await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") })).toEqual({
+      ok: true,
+    });
+  });
+
+  it("reset 으로 버린 커밋이 있으면 남긴다", async () => {
+    const dir = await make("feat");
+    writeFileSync(join(dir, "a.txt"), "a");
+    git(dir, "add", "a.txt");
+    git(dir, "commit", "-q", "-m", "a");
+    git(dir, "reset", "-q", "--hard", "HEAD~1");
+    expect(await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") })).toEqual({
+      ok: false,
+      reason: "unmerged_detached",
+    });
+  });
+
+  it("amend 와 rebase 로 고쳐 쓴 앞의 커밋은 잃은 것이 아니다", async () => {
+    const dir = await make("feat");
+    for (const name of ["a", "b"]) {
+      writeFileSync(join(dir, name), name);
+      git(dir, "add", name);
+      git(dir, "commit", "-q", "-m", name);
+    }
+    git(dir, "commit", "-q", "--amend", "-m", "b2");
+    writeFileSync(join(repo, "m.txt"), "m");
+    git(repo, "add", "m.txt");
+    git(repo, "commit", "-q", "-m", "m");
+    git(dir, "rebase", "-q", "main");
+    expect(await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") })).toEqual({
+      ok: true,
+    });
+  });
+
+  it("안에 다른 워크트리가 있으면 남긴다 — 무시되는 폴더에 있으면 git 은 말없이 함께 지운다", async () => {
+    const dir = await make("feat");
+    const inner = join(dir, ".worktrees", "inner");
+    git(repo, "worktree", "add", "-q", "-b", "inner", inner);
+    const r = await removeWorktree(cfg(), { repo: REPO, target: at("app/.worktrees/feat") });
+    expect(r).toEqual({
+      ok: false,
+      reason: "git_failed",
+      message: "이 워크트리 안에 다른 워크트리가 있습니다",
+    });
+    expect(existsSync(join(inner, "README.md"))).toBe(true);
+  });
+
   it("remove missing folder → prune ok", async () => {
     const dir = await make("feat");
     rmSync(dir, { recursive: true, force: true });
