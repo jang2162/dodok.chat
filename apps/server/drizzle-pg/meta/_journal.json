@@ -71,6 +71,13 @@
       "when": 1798535755249,
       "tag": "0009_agent_programs",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798572231215,
+      "tag": "0012_session_program",
+      "breakpoints": true
     }
   ]
 }

@@ -135,7 +135,7 @@ export async function getSessionRow(db: DbOrTx, sessionId: string): Promise<Agen
 /**
  * 보내기 직전 — 세션 행을 그 프로그램의 것으로 맞춘다(실행 프로그램 스펙 5.3). 다른 프로그램이 쓰던 세션 id·커서·리비전은 쉬게 두고, 이
  * 프로그램이 전에 쓰던 것이 있으면 되찾아 이어 간다. 처음이면 새 세션처럼 비운다 — 전달 커서가 비어 다음 실행이 최근 대화를 전부 싣는다.
- * program 이 빈 행(0.8.0 까지의 서버가 만든 것)은 에이전트의 프로그램이 쓰던 것이라 그대로 적기만 한다.
+ * program 이 빈 행(막 만들었거나 0.8.0 까지의 서버가 만든 것)은 에이전트의 프로그램이 쓰던 것이다. 아직 쓴 적 없는 행이면 이름만 적는다.
  * 같은 세션의 실행은 하나씩 나가므로 도는 실행의 값을 바꾸지 않는다. 바꿨으면 true
  */
 export async function useProgramSession(db: Db, sessionId: string, program: RunnerProgram): Promise<boolean> {
@@ -144,32 +144,41 @@ export async function useProgramSession(db: Db, sessionId: string, program: Runn
     if (!row) throw apiError("NOT_FOUND", "agent session not found");
     if (row.program === program) return false;
     const mine = eq(agentSessions.id, sessionId);
-    if (row.program === null) {
+    const owner =
+      row.program ??
+      (await one(tx.select({ program: agents.program }).from(agents).where(eq(agents.id, row.agentId))))
+        ?.program ??
+      program;
+    if (owner === program) {
       await tx.update(agentSessions).set({ program }).where(mine);
       return false;
     }
     const now = new Date();
-    const parked = {
-      providerSessionId: row.providerSessionId,
-      promptRevisionAtStart: row.promptRevisionAtStart,
-      instructionsRevisionAtStart: row.instructionsRevisionAtStart,
-      deliveredUpTo: row.deliveredUpTo,
-      reactionsSeenAt: row.reactionsSeenAt,
-      threadRepliesSeenAt: row.threadRepliesSeenAt,
-      editsSeenAt: row.editsSeenAt,
-      parkedAt: now,
-    };
-    await tx
-      .insert(agentProgramSessions)
-      .values({ sessionId, program: row.program, ...parked })
-      .onConflictDoUpdate({
-        target: [
-          agentProgramSessions.workspaceId,
-          agentProgramSessions.sessionId,
-          agentProgramSessions.program,
-        ],
-        set: parked,
-      });
+    // 고르기만 하고 실행하지 않은 프로그램은 쉬게 둘 것이 없다
+    const used = row.providerSessionId !== null || row.deliveredUpTo !== null;
+    if (used) {
+      const parked = {
+        providerSessionId: row.providerSessionId,
+        promptRevisionAtStart: row.promptRevisionAtStart,
+        instructionsRevisionAtStart: row.instructionsRevisionAtStart,
+        deliveredUpTo: row.deliveredUpTo,
+        reactionsSeenAt: row.reactionsSeenAt,
+        threadRepliesSeenAt: row.threadRepliesSeenAt,
+        editsSeenAt: row.editsSeenAt,
+        parkedAt: now,
+      };
+      await tx
+        .insert(agentProgramSessions)
+        .values({ sessionId, program: owner, ...parked })
+        .onConflictDoUpdate({
+          target: [
+            agentProgramSessions.workspaceId,
+            agentProgramSessions.sessionId,
+            agentProgramSessions.program,
+          ],
+          set: parked,
+        });
+    }
     const back = await one(
       tx
         .delete(agentProgramSessions)
@@ -186,12 +195,13 @@ export async function useProgramSession(db: Db, sessionId: string, program: Runn
         instructionsRevisionAtStart:
           back?.instructionsRevisionAtStart ?? (await currentInstructionsRevision(tx, row.agentId)),
         deliveredUpTo: back?.deliveredUpTo ?? null,
-        reactionsSeenAt: back ? back.reactionsSeenAt : now,
-        threadRepliesSeenAt: back ? back.threadRepliesSeenAt : now,
+        // 아무도 쓰지 않은 세션이면 만들 때 정한 커서(스레드를 연 반응)를 그대로 쓴다
+        reactionsSeenAt: back ? back.reactionsSeenAt : used ? now : row.reactionsSeenAt,
+        threadRepliesSeenAt: back ? back.threadRepliesSeenAt : used ? now : row.threadRepliesSeenAt,
         editsSeenAt: back?.editsSeenAt ?? null,
       })
       .where(mine);
-    return true;
+    return used || back !== undefined;
   });
 }
 

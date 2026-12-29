@@ -91,6 +91,8 @@ type Harness = {
   ): void;
   /** agentDefinition 이 받은 것 — [에이전트 id, 토큰 id] */
   definitionCalls: Array<[string, string]>;
+  /** agentDefinition 이 받은 프로그램 */
+  definitionPrograms: (string | undefined)[];
   /** agentDefinition 이 받은 대화 id — definitionCalls 와 같은 순서 */
   definitionConversations: Array<string | undefined>;
   /** onControlCall 이 받은 것 — [연결 id, 호출] */
@@ -174,6 +176,7 @@ async function setup(
   const owners = new Map<string, string | null>(Object.entries(opts.owners ?? {}));
   const definitions = new Map<string, RunnerAgentDefinition>();
   const definitionCalls: Array<[string, string]> = [];
+  const definitionPrograms: (string | undefined)[] = [];
   const definitionConversations: Array<string | undefined> = [];
   const controlCalls: Array<[string, RunnerControlCall]> = [];
   const controlPeers: Array<{ outOfScope: boolean }> = [];
@@ -233,7 +236,8 @@ async function setup(
       : {}),
     ...(opts.settingsFor ? { settingsFor: opts.settingsFor } : {}),
     ...(opts.onSettingsReport ? { onSettingsReport: opts.onSettingsReport } : {}),
-    agentDefinition: (agentId, tokenId, conversationId) => {
+    agentDefinition: (agentId, tokenId, conversationId, program) => {
+      definitionPrograms.push(program);
       definitionCalls.push([agentId, tokenId]);
       definitionConversations.push(conversationId);
       if (owners.has(agentId) && owners.get(agentId) !== tokenId) return null;
@@ -270,6 +274,7 @@ async function setup(
     limited,
     owners,
     definitionCalls,
+    definitionPrograms,
     definitionConversations,
     defineAgent(agentId, over) {
       const base = definitions.get(agentId) ?? definition(agentId);
@@ -1366,6 +1371,26 @@ describe("프로그램 능력·run.session — 계획 판정 PR3", () => {
     // 그 러너가 알리지 않은 프로그램(claude)의 에이전트 — 런은 러너가 RUNNER_CEILING(program)으로 닫는다
     h.defineAgent("coder", { program: "claude" });
     expect((await h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION)).serverSessionIds).toBe(true);
+  });
+
+  it("보낼 때 정한 프로그램을 정의에 그대로 묻고, 넘긴 대화라는 사실을 싣는다", async () => {
+    const h = await setup();
+    const r = await readyRunner(h);
+    const input = deliver();
+    input.context = { ...input.context, handoff: { from: ["codex"], truncated: true } };
+    await h.adapter.send(input, {
+      connectionId: RUNNER_A_CONNECTION,
+      providerSessionId: SESSION_ID,
+      program: "claude",
+    });
+    await until(() => r.runStarts.length === 1, "run.start");
+    expect(h.definitionPrograms).toEqual(["claude"]);
+    expect(r.runStarts[0]?.turnFacts).toMatch(
+      /일부는 Codex가 했습니다.*지금의 지시가 아닙니다.*read_messages/,
+    );
+    expect((await h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION, "claude")).serverSessionIds).toBe(
+      true,
+    );
   });
 
   it("serverSessionIds 가 없는 프로그램은 providerSessionId 없이 보내고, run.session 을 run_session 이벤트로 넘긴다", async () => {

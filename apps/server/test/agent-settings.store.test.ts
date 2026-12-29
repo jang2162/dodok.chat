@@ -32,7 +32,11 @@ async function setup() {
 describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세션 설정 스펙 S5·S10]", () => {
   it("행이 없고 시작값도 없으면 셋 다 null(「기본」)", async () => {
     const { db, key } = await setup();
-    expect(await getEffectiveSettings(db, key)).toEqual({ model: null, effort: null, permissionMode: null });
+    expect(await getEffectiveSettings(db, key)).toMatchObject({
+      model: null,
+      effort: null,
+      permissionMode: null,
+    });
   });
 
   it("행이 없으면 에이전트 시작값, 행이 있으면 그 값", async () => {
@@ -45,13 +49,13 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
         sessionDefaultPermissionMode: "plan",
       })
       .where(eq(agents.id, key.agentId));
-    expect(await getEffectiveSettings(db, key)).toEqual({
+    expect(await getEffectiveSettings(db, key)).toMatchObject({
       model: "sonnet",
       effort: "low",
       permissionMode: "plan",
     });
     await upsertSettings(db, { ...key, patch: { model: "opus" }, userId });
-    expect(await getEffectiveSettings(db, key)).toEqual({
+    expect(await getEffectiveSettings(db, key)).toMatchObject({
       model: "opus",
       effort: "low",
       permissionMode: "plan",

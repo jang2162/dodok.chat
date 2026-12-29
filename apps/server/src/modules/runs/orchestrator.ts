@@ -27,6 +27,7 @@ import {
   RunUsage,
   SUBAGENT_EVENTS_MAX,
   subagentRunIdOf,
+  runnerFailureText,
 } from "@dodok/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
@@ -51,6 +52,7 @@ import { selfAddFor } from "../board/own-items";
 import { agentProjectLabel, getAgent, providerAgentIdIs } from "../agents/service";
 import { getChannel, isChannelArchived } from "../channels/service";
 import { sessionAgentIds } from "../conversations/invited-agents";
+import { getEffectiveSettings } from "../conversations/agent-settings";
 import { isConversationClosed } from "../conversations/store";
 import { directRunBlock } from "../directs/service";
 import { dmReadOnlyReason } from "../dms/service";
@@ -88,7 +90,13 @@ import {
   useProgramSession,
   storeProgramSessionId,
 } from "../sessions/service";
-import { buildInboundDeliver, deliveredCursorOf, requesterOf, withDeliveredUpTo } from "./context";
+import {
+  buildInboundDeliver,
+  deliveredCursorOf,
+  requesterOf,
+  withDeliveredUpTo,
+  withHandoff,
+} from "./context";
 import {
   createMediaLineFilter,
   endMediaLineFilter,
@@ -397,6 +405,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   // 전달 커서 후보 — 보내기 전에 적어 두고 런이 시작될 때(queued → STARTED, applySignal) 올린다. ack 는 「받았다」일 뿐이다 — 러너는
   // 천장·형식 거절·대기열 중지도 ack 하고 그 프롬프트는 Claude 세션에 들어가지 않는다. 시작 없이 끝나면 버린다(다음 런은 그 글을 다시 싣는다)
   const deliveredCandidates = new Map<string, { sessionRowId: string; at: Date }>();
+  /** 프로그램을 바꾼 뒤 첫 실행 — 시작하면 채널에 한 줄 남긴다 */
+  const switched = new Map<string, { to: RunnerProgram; from: RunnerProgram[]; messages: number }>();
   const buffers = new Map<string, DeltaBuffer[]>(); // 런별, 줄(Lane)마다 하나까지 — 먼저 모이기 시작한 것이 앞
   const reasoningChars = new Map<string, number>(); // 런별 저장한 추론 글자 수
   const reasoningTruncated = new Set<string>(); // reasoning_truncated 를 남긴 런
@@ -899,6 +909,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     pending.delete(runId);
     inflight.delete(runId);
     deliveredCandidates.delete(runId);
+    switched.delete(runId);
     timers.clear(runId);
     buffers.delete(runId);
     reasoningChars.delete(runId);
@@ -926,6 +937,26 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       });
     } catch (err) {
       logger.error({ err, runId: run.id }, "session renewed notice failed");
+    }
+  }
+
+  /** 프로그램을 바꾼 뒤 처음 답하기 시작했다 — 무엇이 넘어갔고 무엇이 아닌지 */
+  async function notifySwitched(run: Run): Promise<void> {
+    const at = switched.get(run.id);
+    if (at === undefined) return;
+    switched.delete(run.id);
+    try {
+      const handle = (await getAgent(db, run.agentId))?.handle ?? "unknown";
+      const from = at.from.map((p) => RUNNER_PROGRAM_NAME[p]).join(", ");
+      await createSystemMessage(db, bus, {
+        conversationId: run.conversationId,
+        ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
+        kind: "info",
+        bodyMd: `이제 @${handle}의 답은 ${RUNNER_PROGRAM_NAME[at.to]}가 합니다. 최근 대화 ${at.messages}개를 넘겼습니다. ${from}가 읽은 파일과 도구 결과는 넘어가지 않습니다`,
+        systemMeta: { kind: "info" },
+      });
+    } catch (err) {
+      logger.error({ err, runId: run.id }, "program switched notice failed");
     }
   }
 
@@ -1032,6 +1063,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       release(runId);
       logRunEnded(updated, ts);
     } else await rearmTimers(runId, prev, next);
+    if (started) await notifySwitched(updated);
     try {
       await emitEvents(updated.channelId, events);
       await bus.emit("run.state", { run: store.toRunState(updated) });
@@ -1198,15 +1230,33 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       agentId: run.agentId,
       threadRootId: run.threadRootId,
     });
+    // 이 실행의 프로그램은 여기서 정한다 — 실행하는 동안이나 보내는 사이 바꾼 것은 다음 실행부터다
+    const { program } = await getEffectiveSettings(db, {
+      conversationId: run.conversationId,
+      agentId: run.agentId,
+    });
     // 러너는 프로그램마다 능력이 다르다(러너 일반화 계획 판정 PR3) — 그 에이전트 몫으로 가른다
     const capabilities =
       (await adapter.capabilitiesFor?.(
         (await getAgent(db, run.agentId))?.providerAgentId ?? "",
         connectionId,
+        program ?? undefined,
       )) ?? adapter.capabilities();
+    // 대기하는 사이 프로그램이 바뀌었을 수 있다 — run.session 과 오류 카드가 이 값으로 그 프로그램의 것을 가르므로 보내기 전에 적는다
+    if (program !== null && program !== (await store.getRunProgram(db, runId)))
+      await store.updateRun(db, runId, { program });
+    // 명령 목록을 주는 드라이버는 Claude Code 뿐이다 — 다른 프로그램은 `/이름` 을 글로 읽는다
+    if (run.triggerKind === "command" && program !== null && program !== "claude") {
+      await applySignal(runId, {
+        kind: "gateway_error",
+        code: "VALIDATION",
+        message: runnerFailureText("command", program),
+      });
+      return undefined;
+    }
     // 러너 세션은 프로그램마다 따로다 — 아래에서 다시 읽는 커서가 모두 이 프로그램의 것이 되게 먼저 맞춘다
-    const program = (await getAgent(db, run.agentId))?.program ?? null;
-    if (capabilities.promptEveryRun && program !== null) await useProgramSession(db, session.id, program);
+    const moved =
+      capabilities.promptEveryRun && program !== null && (await useProgramSession(db, session.id, program));
     // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
     // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)
     const builtAt = now();
@@ -1223,8 +1273,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     });
     // 매 런 규칙을 싣는 어댑터(러너)는 채널 규칙이나 에이전트 지시가 바뀐 뒤면 새 세션으로 연다 — 세션 큐가 같은 세션의 런을
     // 하나씩 보내므로 같은 리비전 변화에 한 번만 걸린다. OpenClaw 는 세션 키로 이어 가고 리셋은 Gateway 가 한다
-    if (capabilities.promptEveryRun && (await renewSessionOnPromptChange(db, session.id)))
-      await notifyRenewed(run);
+    const renewed = capabilities.promptEveryRun && (await renewSessionOnPromptChange(db, session.id));
+    if (renewed) await notifyRenewed(run);
     // 리액션은 그 판정 뒤에 세션 행을 다시 읽어 고른다(리액션 계획 판정 PR1) — 새 세션으로 열었으면 커서가 지금으로 올라 그 전에
     // 달린 것을 싣지 않는다. ensureSession 이 돌려준 행의 커서는 판정 전 값이다
     const reactionsSince = (await getSessionRow(db, session.id))?.reactionsSeenAt ?? null;
@@ -1250,7 +1300,20 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           });
     // 전달 커서도 갱신 판정 뒤에 다시 읽는다 — 새 세션으로 열었으면 비어 있어 받는 쪽이 최근 대화를 전부 싣는다
     const deliveredUpTo = (await getSessionRow(db, session.id))?.deliveredUpTo ?? null;
-    const delivered = withDeliveredUpTo(built, deliveredUpTo);
+    const delivered =
+      program === null
+        ? withDeliveredUpTo(built, deliveredUpTo)
+        : await withHandoff(db, run, program, withDeliveredUpTo(built, deliveredUpTo));
+    const { handoff } = delivered.context;
+    if (program !== null && handoff !== undefined && !renewed)
+      switched.set(runId, {
+        to: program,
+        from: handoff.from,
+        messages: (delivered.context.thread?.recentMessages ?? delivered.context.recentMessages).length,
+      });
+    // 앞 프로그램이 백그라운드 작업을 쥔 채 붙들려 있으면 놓는다 — 같은 폴더에서 둘이 함께 일하지 않게
+    if ((moved || handoff !== undefined) && connectionId !== null)
+      adapter.releaseSession?.(connectionId, session.sessionKey);
     // 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 스레드 소식과 같은 판정: 그 연결이 messageChanges 를 알렸을 때만 고르고 커서를
     // 올린다. 옛 플러그인은 커서를 건드리지 않아 올린 뒤 첫 턴에 그동안 쌓인 것이 실린다. 다만 빈 커서(세션 행이 이 열보다 먼저 생겼거나
     // 막 만들어짐)는 능력과 무관하게 받아들여지면 이번 런을 만든 시각으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
@@ -1301,7 +1364,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // ack 전 상한 — 어댑터는 플러그인이 없으면 120s, ack 가 없으면 재시도로 더 기다린다. 그동안에도 런은 queued 이므로
     // queuedMs 안에 전달되지 않으면 닫는다(스펙 8장 「브리지 단절·ack 없음 → ADAPTER_UNAVAILABLE」). ack 뒤에는 아래에서 다시 건다.
     // 전달 커서는 ack 가 아니라 런 시작에서 올린다(deliveredCandidates) — 시작 신호가 ack 보다 먼저 올 수 있어 보내기 전에 적는다
-    const deliveredCursor = deliveredCursorOf(run, inbound);
+    // 넘기는 글을 고르기 전의 것으로 본다 — 카드가 달린 글이 빠졌어도 그 시각까지는 전한 것이다
+    const deliveredCursor = deliveredCursorOf(run, built);
     if (deliveredCursor !== undefined)
       deliveredCandidates.set(runId, { sessionRowId: session.id, at: deliveredCursor });
     awaitingAck.add(runId);
@@ -1312,6 +1376,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       adapter.send(inbound, {
         connectionId,
         ...(providerSessionId === undefined ? {} : { providerSessionId }),
+        ...(program === null ? {} : { program }),
       }),
     );
     // 기다리기 시작하기 전에 거절돼도 「처리 안 된 거절」 로 세지 않게 — 거절은 dispatch 가 받는다

@@ -94,6 +94,7 @@ describe("useProgramSession", () => {
 
   it("세션이 지워지면 쉬던 것도 지워진다", async () => {
     await useProgramSession(db, sessionId, "claude");
+    await ensureProviderSessionId(db, sessionId);
     await useProgramSession(db, sessionId, "codex");
     expect(await parked()).toHaveLength(1);
     await db.delete(agentSessions).where(eq(agentSessions.id, sessionId));

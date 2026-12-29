@@ -595,7 +595,7 @@ async function sendMessage(
               conversationId: picked.conversationId,
               agentId,
               user: { id: userId, role },
-              permissionMode: patch.permissionMode,
+              patch,
               runners: ctx.runners ?? null,
             },
             () =>

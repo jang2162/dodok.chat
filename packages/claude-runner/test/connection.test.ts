@@ -242,6 +242,8 @@ async function setup(
     appMcpCommands?: string[];
     selfUpdate?: RunnerConnectionOptions["selfUpdate"];
     selfRestart?: RunnerConnectionOptions["selfRestart"];
+    /** claude 말고 더 붙일 드라이버 */
+    others?: ProgramDriver[];
     /** 백그라운드 작업 훅 자리를 드라이버와 연결에 넘긴다 */
     background?: boolean;
     tasksThrottleMs?: number;
@@ -297,6 +299,7 @@ async function setup(
           logger: { info: (m) => logs.push(m) },
         }),
       ),
+      ...(opts.others ?? []),
     ],
     versions: VERSIONS,
     logger: {
@@ -2418,6 +2421,44 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     await waitFor(() => fake.calls[0]!.finished);
     expect(fake.calls[0]!.inputClosed).toBe(true);
   });
+
+  it("세션이 다른 프로그램으로 옮겨 오면 앞 프로그램이 붙들던 프로세스를 놓는다. 다른 세션의 것은 그대로다", async () => {
+    const started: string[] = [];
+    const { server, fake } = await setup({
+      background: true,
+      tasksThrottleMs: 10,
+      programs: { claude: CLAUDE_CEILING, codex: CLAUDE_CEILING },
+      others: [
+        {
+          program: "codex",
+          label: "Codex",
+          capabilities: {} as ProgramDriver["capabilities"],
+          detect: async () => ({ available: true, version: "0", auth: "ok" }),
+          async startRun(spec, sink) {
+            started.push(spec.start.deliver.runId);
+            sink.final({ text: "답", stopReason: "end_turn", costKind: "subscription_estimate" });
+          },
+        },
+      ],
+    });
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const other = { ...runStart({ runId: RUN_2, sessionId: SESSION_2 }) };
+    other.deliver = { ...other.deliver, sessionKey: `${other.deliver.sessionKey.slice(0, -4)}ffff` };
+    for (const start of [runStart(), other]) {
+      fake.script(...heldScript(), { waitInput: true });
+      await sendStart(socket, start);
+    }
+    await waitFor(() => server.finals.length === 2);
+    expect(fake.calls.map((c) => c.finished)).toEqual([false, false]);
+    const moved = runStart({ agent: { program: "codex" } });
+    moved.deliver = { ...moved.deliver, runId: "0192f000-0000-7000-8000-00000000a0c3" };
+    await sendStart(socket, moved);
+    await waitFor(() => fake.calls[0]!.finished, 8_000);
+    await waitFor(() => server.finals.length === 3);
+    expect(started).toEqual([moved.deliver.runId]);
+    expect(fake.calls[1]!.finished).toBe(false);
+  }, 20_000);
 
   it("followup times out to unknown", async () => {
     const { server, slot } = await setup({ background: true, followupAckTimeoutMs: 40 });

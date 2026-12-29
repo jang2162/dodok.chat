@@ -290,7 +290,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
           ceiling: s.ceiling,
         })),
       ).toEqual(want);
-      expect(await ceilingsOf(noah.token, channel.id)).toEqual(want.map((w) => ({ ...w, models: [] })));
+      expect(await ceilingsOf(noah.token, channel.id)).toMatchObject(want.map((w) => ({ ...w, models: [] })));
       const saved = await patch(noah.token, conversationId, agent.id, { model: "opus" });
       expect(saved.json()).toMatchObject({ agentId: agent.id, ceiling: "default" });
     });
@@ -308,7 +308,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       });
       for (const token of [noah.token, owner])
         expect((await call(token, "GET", `/api/v1/channels/${dm.id}/agent-ceilings`)).statusCode).toBe(404);
-      expect(await ceilingsOf(mia.token, dm.id)).toEqual([
+      expect(await ceilingsOf(mia.token, dm.id)).toMatchObject([
         { agentId: agent.id, ceiling: "acceptEdits", models: [] },
       ]);
     });
@@ -396,7 +396,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     socket.on("conversation.agent_settings", (p) => seen.push(p));
     const got = waitFor(socket, "conversation.agent_settings");
     expect((await patch(mia.token, conversationId, agent.id, { model: "opus" })).statusCode).toBe(200);
-    expect(await got).toEqual({
+    expect(await got).toMatchObject({
       channelId: channel.id,
       conversationId,
       settings: {
@@ -520,7 +520,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it("member gets models of another owner's runner", async () => {
       const fx = await setup(runner.models);
       expect((await settingsOf(noah.token, fx.conversationId))[0]?.models).toEqual(MODELS);
-      expect(await ceilingsOf(noah.token, fx.channel.id)).toEqual([
+      expect(await ceilingsOf(noah.token, fx.channel.id)).toMatchObject([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: MODELS },
       ]);
     });
@@ -528,7 +528,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it("default 줄의 resolvedLabel 을 그대로 싣고, 그 필드가 없는 옛 러너의 목록도 그대로 [채널 UI·권한 모드 스펙 2장]", async () => {
       const fx = await setup(runner.labeled);
       expect((await settingsOf(noah.token, fx.conversationId))[0]?.models).toEqual(LABELED);
-      expect(await ceilingsOf(noah.token, fx.channel.id)).toEqual([
+      expect(await ceilingsOf(noah.token, fx.channel.id)).toMatchObject([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: LABELED },
       ]);
       const old = await setup(runner.models);
@@ -557,7 +557,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         })
       ).agent;
       await addMember(app.db, fx.channel.id, { memberType: "agent", memberId: other.id }, app.logger);
-      expect(await ceilingsOf(owner, fx.channel.id)).toEqual([
+      expect(await ceilingsOf(owner, fx.channel.id)).toMatchObject([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: MODELS },
         { agentId: other.id, ceiling: "acceptEdits", models: [] },
       ]);

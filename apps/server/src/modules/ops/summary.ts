@@ -1,8 +1,8 @@
 /** 운영 화면 런 표(운영 보강 스펙 6장 GET /api/v1/orgs/:orgSlug/ops/runs) — runs 를 채널별·에이전트별로 묶고 채널 한도 차단 수를 붙인다 */
 import { OPS_DM_ROW_ID, type OpsRunsRow, type OpsRunsSummary, type RunnerProgram } from "@dodok/shared";
-import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { agents, channels, runs } from "../../db/schema";
+import { agentProgramSessions, agents, agentSessions, channels, runs } from "../../db/schema";
 import type { OpsService } from "./service";
 
 /**
@@ -32,20 +32,23 @@ export async function programsWithAgents(
 ): Promise<RunnerProgram[]> {
   const providers = [...new Set(attached)];
   if (providers.length === 0) return [];
-  return (
-    await db
-      .selectDistinct({ program: agents.program })
-      .from(agents)
-      .where(
-        and(
-          eq(agents.workspaceId, workspaceId),
-          inArray(agents.provider, providers),
-          isNotNull(agents.program),
-        ),
-      )
-  )
-    .flatMap((r) => (r.program === null ? [] : [r.program]))
-    .sort();
+  const here = and(eq(agents.workspaceId, workspaceId), inArray(agents.provider, providers));
+  // 세션만 다른 프로그램으로 바꾼 것도 그 프로그램의 실행이 있다
+  const found = [
+    ...(await db.selectDistinct({ program: agents.program }).from(agents).where(here)),
+    ...(await db
+      .selectDistinct({ program: agentSessions.program })
+      .from(agentSessions)
+      .innerJoin(agents, eq(agents.id, agentSessions.agentId))
+      .where(here)),
+    ...(await db
+      .selectDistinct({ program: agentProgramSessions.program })
+      .from(agentProgramSessions)
+      .innerJoin(agentSessions, eq(agentSessions.id, agentProgramSessions.sessionId))
+      .innerJoin(agents, eq(agents.id, agentSessions.agentId))
+      .where(here)),
+  ];
+  return [...new Set(found.flatMap((r) => (r.program === null ? [] : [r.program])))].sort();
 }
 
 const CHANNEL_KEY_PREFIX = "channel:";

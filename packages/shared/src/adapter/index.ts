@@ -130,7 +130,12 @@ export type ConnectionId = string;
  * send 의 두 번째 인자. `connectionId` 는 서버가 에이전트 행에서 꺼낸 값이다 — null 이면 ADAPTER_UNAVAILABLE. providerSessionId 는
  * serverSessionIds 면 서버가 정한 값, 아니면 그 프로그램이 run_session 으로 알려 저장한 값이 있을 때만 넘긴다
  */
-export type SendOptions = { connectionId: ConnectionId | null; providerSessionId?: string };
+export type SendOptions = {
+  connectionId: ConnectionId | null;
+  providerSessionId?: string;
+  /** 러너만 — 이 실행의 프로그램. providerSessionId 가 그 프로그램의 것이라, 보내는 사이 설정이 바뀌어도 이것으로 돈다 */
+  program?: RunnerProgram;
+};
 
 export type AdapterEvent =
   | { kind: "run_event"; runId: string; connectionId: ConnectionId; event: RunEventBody }
@@ -193,7 +198,10 @@ export interface AgentAdapter {
   capabilitiesFor?(
     providerAgentId: string,
     connectionId: ConnectionId | null,
+    /** 없으면 에이전트의 프로그램 */ program?: RunnerProgram,
   ): AdapterCapabilities | Promise<AdapterCapabilities>;
+  /** 그 세션이 붙들고 있는 프로세스와 백그라운드 작업을 놓는다 — 프로그램을 바꾼 세션의 앞 프로그램이 같은 폴더에서 계속 돌지 않게 */
+  releaseSession?(connectionId: ConnectionId, sessionKey: string): void;
   setupDetail(): AdapterSetupDetail;
   /** 그 토큰(브리지 토큰·러너 토큰 — 어댑터마다 자기 종류)으로 붙은 연결을 끊고 끊은 수를 돌려준다 — 토큰 폐기 때 */
   revokeTokenSessions(tokenId: string): number;

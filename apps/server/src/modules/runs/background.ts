@@ -496,6 +496,14 @@ export function createBackgroundService(deps: {
       // 관문의 run_limit 알림은 남기지 않는다 — 거절 글이 「오늘 런 한도」 사유를 이미 말해 같은 스레드에 글이 둘이 된다
       if (await deps.gate.check(origin.conversationId, threadRootId, { announce: false }))
         return refuse("limit", at);
+      // 그사이 세션이 다른 프로그램으로 옮겨 갔다 — 앞 프로그램은 놓는 중이다. 이어 답하면 한 세션에 둘이 함께 답한다
+      const current = await findSessionRow(db, {
+        conversationId: origin.conversationId,
+        agentId: origin.agentId,
+        threadRootId: parseDodokSessionKey(origin.sessionKey)?.threadRootId,
+      });
+      const [holds, asks] = [current?.program ?? null, await store.getRunProgram(db, origin.id)];
+      if (holds !== null && asks !== null && holds !== asks) return { ok: false, reason: "unknown" };
       const message: Message | undefined =
         (origin.triggerMessageId === undefined ? undefined : await getMessage(db, origin.triggerMessageId)) ??
         (await getMessage(db, threadRootId));

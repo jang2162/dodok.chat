@@ -1,3 +1,4 @@
+import { changeAgentProgram } from "../conversations/agent-settings";
 import {
   Agent,
   AvatarUrl,
@@ -91,6 +92,8 @@ export type CreateAgentInput = CreateOpenClawAgentInput | CreateRunnerAgentInput
 
 /** null 은 값을 지운다 */
 export type AgentPatch = {
+  /** 러너 에이전트만, REST PATCH 만 — 그 뒤에 여는 세션부터. 쓸 수 있는지는 라우트가 본다 */
+  program?: RunnerProgram;
   handle?: string;
   name?: string;
   avatarUrl?: string | null;
@@ -674,6 +677,12 @@ export async function updateAgent(db: Db, id: string, patch: AgentPatch): Promis
     if (patch.handle !== undefined && patch.handle !== current.handle) {
       await assertHandleFree(tx, current.workspaceId, patch.handle);
     }
+    if (patch.program !== undefined) {
+      if (current.provider !== "runner")
+        throw apiError("VALIDATION", "only runner agents have a program definition", { field: "program" });
+      // 먼저 바꾼다 — 아래의 새 세션 시작값은 새 프로그램의 것이다
+      await changeAgentProgram(tx, id, patch.program);
+    }
     const set: Partial<AgentRow> = {};
     if (patch.handle !== undefined) set.handle = patch.handle;
     if (patch.name !== undefined) set.name = patch.name;
@@ -722,7 +731,8 @@ export async function updateAgent(db: Db, id: string, patch: AgentPatch): Promis
         }
       }
     }
-    if (Object.keys(set).length === 0) return apiAgent(tx, current);
+    if (Object.keys(set).length === 0)
+      return apiAgent(tx, (await one(tx.select().from(agents).where(eq(agents.id, id)))) ?? current);
     const row = await one(tx.update(agents).set(set).where(eq(agents.id, id)).returning());
     if (!row) throw apiError("NOT_FOUND", "agent not found");
     return apiAgent(tx, row);

@@ -59,6 +59,7 @@ import {
   runnerPlacement,
 } from "./service";
 import { inSection } from "../../http/in-section";
+import { assertProgramSelectable } from "../conversations/agent-settings";
 
 export type AgentRouteContext = {
   auth: Auth;
@@ -90,11 +91,12 @@ async function assertRunnerPatchWithinCeiling(
   const placement = await runnerPlacement(ctx.db, id, workspaceId);
   if (placement?.provider !== "runner" || placement.runnerTokenId === null || placement.program === null)
     return;
+  const program = patch.program ?? placement.program;
   const live = runnerLiveOf(ctx.runners, placement.runnerTokenId);
   if (!live) return;
   assertWithinCeiling(
     live,
-    placement.program,
+    program,
     {
       ...(permissionMode === undefined ? {} : { permissionMode }),
       ...(allowOutsideWorkdir === undefined ? {} : { allowOutsideWorkdir }),
@@ -104,11 +106,10 @@ async function assertRunnerPatchWithinCeiling(
 }
 
 /**
- * 러너 에이전트의 프로그램·프로젝트는 PATCH 로 바꾸지 않는다(태스크 4 보고 3-4 — 프로젝트는 「다른 러너로 옮기기」 하나로, 프로그램을
- * 바꾸면 세션 전사가 다른 프로그램 것이 된다). UpdateAgentBody 는 모르는 키를 버리므로 조용히 200 이 되지 않게 원래 본문에서 본다(태스크
+ * 러너 에이전트의 프로젝트는 PATCH 로 바꾸지 않는다(「다른 러너로 옮기기」 하나로). UpdateAgentBody 는 모르는 키를 버리므로 조용히 200 이 되지 않게 원래 본문에서 본다(태스크
  * 4 리뷰 L4)
  */
-const FIXED_RUNNER_FIELDS = ["program", "runnerProjectId"] as const;
+const FIXED_RUNNER_FIELDS = ["runnerProjectId"] as const;
 
 function assertNoFixedRunnerFields(body: unknown): void {
   if (typeof body !== "object" || body === null) return;
@@ -186,6 +187,16 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       authorizeAgentPatch(await agentActor(ctx.db, user.workspaceId, id, user));
       const patch = parseBody(UpdateAgentBody, request.body);
       if (current.provider === "runner") assertNoFixedRunnerFields(request.body);
+      if (current.provider === "runner" && patch.program !== undefined && patch.program !== current.program)
+        await assertProgramSelectable(ctx.db, {
+          agentId: id,
+          program: patch.program,
+          permissionMode:
+            patch.sessionDefaults?.permissionMode === undefined
+              ? (current.sessionDefaults?.permissionMode ?? null)
+              : patch.sessionDefaults.permissionMode,
+          runners: ctx.runners,
+        });
       await assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
       return { agent: await patchAgentAndNotify(ctx, id, patch, sessionUser(request).workspaceId) };
     }),

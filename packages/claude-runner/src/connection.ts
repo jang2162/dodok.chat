@@ -914,6 +914,9 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     openRuns.set(runId, emit);
     runPlaces.set(runId, spec.workdir);
     sessionPlaces.set(start.deliver.sessionKey, spec.workdir);
+    // 세션이 다른 프로그램으로 옮겨 왔으면 앞 프로그램이 붙들던 것을 놓는다 — 같은 폴더에서 둘이 함께 일하지 않게
+    for (const other of drivers.values())
+      if (other !== driver) other.background?.release(start.deliver.sessionKey);
     const submitted = scheduler.submit(
       runId,
       // 세션 id 를 프로그램이 짓는 드라이버면 첫 런에는 id 가 없다 — dodok 세션 키로 같은 세션의 겹침을 막는다

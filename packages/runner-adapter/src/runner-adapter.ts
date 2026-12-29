@@ -37,6 +37,7 @@ import {
   RunnerApprovalRequested,
   type RunnerCeilingItem,
   RunnerApprovalWithdrawn,
+  type RunnerProgram,
   type RunnerClientToServerEvents,
   RunnerControlCall,
   RunnerFollowupRequest,
@@ -219,6 +220,7 @@ export type RunnerAdapterOptions = {
     providerAgentId: string,
     tokenId: string,
     conversationId?: string,
+    /** 이 프로그램으로 돌 때의 정의 — 없으면 그 대화가 고른 것 */ program?: RunnerProgram,
   ) => MaybePromise<RunnerAgentDefinition | null>;
   frameLimit: RunnerFrameLimit;
   /**
@@ -298,7 +300,11 @@ export interface RunnerAdapter extends AgentAdapter {
   stopTask(connectionId: string, sessionKey: string, taskId: string): Promise<boolean>;
   /** 세션 닫기·보관·내보내기(session.release) — 능력 backgroundTasks 가 있는 붙은 러너에만 보낸다 */
   releaseSession(connectionId: string, sessionKey: string): void;
-  capabilitiesFor(providerAgentId: string, connectionId: string | null): Promise<AdapterCapabilities>;
+  capabilitiesFor(
+    providerAgentId: string,
+    connectionId: string | null,
+    program?: RunnerProgram,
+  ): Promise<AdapterCapabilities>;
 }
 
 /** 연결 뒤 hello 를 기다리는 상한 — 넘으면 전송을 끊는다. 러너의 detect(판 읽기 + 모델 목록 받기)가 이 안에 끝나야 한다 */
@@ -513,9 +519,10 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     providerAgentId: string,
     tokenId: string,
     conversationId?: string,
+    program?: RunnerProgram,
   ): Promise<RunnerAgentDefinition | null> {
     try {
-      return await opts.agentDefinition(providerAgentId, tokenId, conversationId);
+      return await opts.agentDefinition(providerAgentId, tokenId, conversationId, program);
     } catch (error) {
       logger.error(
         { err: error, agentId: providerAgentId, tokenId },
@@ -532,15 +539,16 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   async function capabilitiesFor(
     providerAgentId: string,
     connectionId: string | null,
+    program?: RunnerProgram,
   ): Promise<AdapterCapabilities> {
     const runner = connectionId === null ? undefined : registry.byToken(connectionId);
-    return capabilitiesOf(runner, runner ? await definitionOf(providerAgentId, runner.tokenId) : null);
+    return capabilitiesOf(
+      runner,
+      program ?? (runner ? (await definitionOf(providerAgentId, runner.tokenId))?.agent.program : undefined),
+    );
   }
-  function capabilitiesOf(
-    runner: Runner | undefined,
-    definition: RunnerAgentDefinition | null,
-  ): AdapterCapabilities {
-    const program = definition && runner?.programs.find((p) => p.program === definition.agent.program);
+  function capabilitiesOf(runner: Runner | undefined, name: RunnerProgram | undefined): AdapterCapabilities {
+    const program = runner?.programs.find((p) => p.program === name);
     if (!program) return { ...capabilities };
     return { ...capabilities, serverSessionIds: program.capabilities.includes("serverSessionIds") };
   }
@@ -1674,7 +1682,12 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       // 정의와 채널 이름을 읽는 사이 온 중지·끊김은 여기 적어 두고, 런을 보낸 뒤 이어서 처리한다
       const starting = { aborted: false, forgotten: false };
       startings.set(input.runId, starting);
-      const definition = await definitionOf(input.agentId, runner.tokenId, input.conversationId);
+      const definition = await definitionOf(
+        input.agentId,
+        runner.tokenId,
+        input.conversationId,
+        sendOpts.program,
+      );
       const channelName = await Promise.resolve()
         .then(() => opts.channelName(input.channelId))
         .finally(() => startings.delete(input.runId));
@@ -1744,7 +1757,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
           execution,
         };
       }
-      const serverSessionIds = capabilitiesOf(runner, definition).serverSessionIds;
+      const serverSessionIds = capabilitiesOf(runner, definition.agent.program).serverSessionIds;
       if (serverSessionIds && sendOpts.providerSessionId === undefined) {
         throw new AdapterError("INTERNAL", "this runner program needs a server-chosen providerSessionId");
       }
@@ -1782,6 +1795,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
           reactions: input.context.reactions,
           reactionsOmitted: input.context.reactionsOmitted,
           ...(input.context.boardSelfAdd === undefined ? {} : { boardSelfAdd: input.context.boardSelfAdd }),
+          ...(input.context.handoff === undefined ? {} : { handoff: input.context.handoff }),
         }),
         // DM·그룹 DM 채널 행의 이름은 `dm`·`direct` 라 그대로 쓰면 「dm · …」 — 둘 다 「DM」으로
         sessionTitle: clip(

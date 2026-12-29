@@ -158,6 +158,11 @@ export const UpdateAgentBody = Agent.pick({ handle: true, name: true, enabled: t
   bot: RunnerBotDefinition.optional(),
   /** 작업 디렉터리 밖 접근 허용 — 러너 에이전트만, REST 에만(붙은 러너의 천장이 막으면 VALIDATION outsideWorkdir) */
   allowOutsideWorkdir: z.boolean().optional(),
+  /**
+   * 에이전트의 프로그램 — 러너 에이전트만, REST 에만. 그 뒤에 여는 세션부터다. 함께 온 sessionDefaults 의 모델과 추론 강도는 새 프로그램의
+   * 것이고, 없으면 비운다
+   */
+  program: RunnerProgram.optional(),
 });
 export type UpdateAgentBody = z.infer<typeof UpdateAgentBody>;
 

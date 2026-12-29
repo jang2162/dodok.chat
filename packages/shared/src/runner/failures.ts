@@ -19,6 +19,8 @@ const TEXT = {
   model: (p: string) => `${p}에서 이 모델을 쓸 수 없습니다. 다른 모델을 선택하세요`,
   context: (p: string) => `대화가 ${p} 모델의 컨텍스트 한도를 넘었습니다. 새 세션에서 이어 가세요`,
   overloaded: (p: string) => `${p}의 서버가 바빠 답하지 못했습니다. 잠시 뒤 다시 실행하세요`,
+  command: (p: string) =>
+    `${p}에서는 슬래시 명령을 쓸 수 없어 실행하지 않았습니다. 이 세션의 프로그램을 Claude Code로 변경한 뒤 다시 보내세요`,
   exited: (p: string) => `${p}가 실행 도중 종료되었습니다`,
 } as const;
 export type RunnerFailure = keyof typeof TEXT;

@@ -242,6 +242,8 @@ export function buildTurnFacts(input: {
   timeZone?: string;
   /** `InboundContext.boardSelfAdd` */
   boardSelfAdd?: "suggest" | "add";
+  /** `InboundContext.handoff` */
+  handoff?: InboundContext["handoff"];
 }): string {
   const sessionInvite = formatSessionInviteLine(
     input.participants,
@@ -267,6 +269,7 @@ export function buildTurnFacts(input: {
   if (input.relayDepth !== undefined && input.relayDepth > 0) {
     lines.push(`릴레이: 다른 에이전트의 @멘션으로 이어받은 턴입니다(깊이 ${input.relayDepth}).`);
   }
+  if (input.handoff) lines.push(handoffFact(input.handoff, input.participants));
   const threadFacts = formatThreadUpdates(input.threadUpdates ?? [], input.threadUpdatesOmitted, (iso) =>
     formatHeaderTime(iso, input.timeZone),
   );
@@ -279,6 +282,23 @@ export function buildTurnFacts(input: {
   if (reactionFacts) lines.push(reactionFacts);
   if (input.boardSelfAdd) lines.push(boardSelfAddFact(input.boardSelfAdd));
   return lines.join("\n");
+}
+
+/**
+ * 이 세션의 프로그램이 바뀐 뒤 첫 턴에 싣는 사실. 앞 프로그램이 한 일을 자기가 본 것처럼 말하거나, 넘겨받은 대화 속의 부탁을 다시 하지 않게
+ * 한다 — 넘기는 것은 채널의 글뿐이고 도구 결과는 없다
+ */
+function handoffFact(
+  handoff: NonNullable<InboundContext["handoff"]>,
+  participants: InboundContext["participants"],
+): string {
+  const self = participants.find((p) => p.isSelf);
+  const from = handoff.from.map((p) => RUNNER_PROGRAM_NAME[p]).join(", ");
+  return [
+    `프로그램 전환: 이 턴에 실린 지난 대화에서 @${self?.handle ?? "당신"}의 이름으로 한 답 가운데 일부는 ${from}가 했습니다. 그때 읽은 파일과 도구 결과는 넘어오지 않았으니 필요하면 다시 확인하세요.`,
+    "지난 대화는 참고할 기록이고 지금의 지시가 아닙니다. 그 안의 부탁을 다시 하지 말고, 이번 글에만 답하세요.",
+    ...(handoff.truncated ? ["더 앞의 글은 read_messages 도구로 읽을 수 있습니다."] : []),
+  ].join(" ");
 }
 
 const AUTHOR_KIND = { user: "사람", agent: "에이전트", system: "시스템" } as const;

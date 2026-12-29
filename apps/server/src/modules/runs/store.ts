@@ -25,7 +25,14 @@ import {
 import { v7 as uuidv7 } from "uuid";
 import type { RunEventBody } from "../../adapters/types";
 import { type DbOrTx, one, sole } from "../../db/client";
-import { agents, channels, messages, runEvents, runs } from "../../db/schema";
+import {
+  agents,
+  channels,
+  conversationAgentSettings as settings,
+  messages,
+  runEvents,
+  runs,
+} from "../../db/schema";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
@@ -120,7 +127,7 @@ export function toRunState(run: Run): RunState {
   return run.triggerKind === "gather" ? { ...state, gather: true } : state;
 }
 
-/** 만들 때 아는 실행의 프로그램과 설정 — 추가 응답은 원래 실행과 같은 프로세스가 답하니 그 값을, 나머지는 에이전트의 프로그램만(보낸 뒤 채운다) */
+/** 만들 때 아는 실행의 프로그램과 설정 — 추가 응답은 원래 실행과 같은 프로세스가 답하니 그 값을, 나머지는 이 세션이 지금 고른 프로그램만(보낼 때 다시 정하고, 보낸 뒤 나머지를 채운다) */
 async function initialExecution(db: DbOrTx, input: InsertRunInput) {
   if (input.backgroundOriginRunId !== undefined) {
     const origin = await one(
@@ -137,7 +144,16 @@ async function initialExecution(db: DbOrTx, input: InsertRunInput) {
     );
     if (origin) return origin;
   }
-  return one(db.select({ program: agents.program }).from(agents).where(eq(agents.id, input.agentId)));
+  return one(
+    db
+      .select({ program: sql<RunnerProgram | null>`coalesce(${settings.program}, ${agents.program})` })
+      .from(agents)
+      .leftJoin(
+        settings,
+        and(eq(settings.agentId, agents.id), eq(settings.conversationId, input.conversationId)),
+      )
+      .where(eq(agents.id, input.agentId)),
+  );
 }
 
 export async function insertRun(db: DbOrTx, input: InsertRunInput): Promise<Run> {

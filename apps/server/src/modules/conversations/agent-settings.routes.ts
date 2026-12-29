@@ -16,6 +16,7 @@ import {
   assertSettingsWritable,
   runnerModels,
   runnerPermissionCeiling,
+  sessionPrograms,
   settingsAgentsOf,
   toConversationAgentSettings,
   upsertSettings,
@@ -81,6 +82,9 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
       await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
       const ceilings: AgentCeiling[] = (await settingsAgentsOf(ctx.db, id)).map((agent) => ({
         agentId: agent.id,
+        ...(agent.program === null ? {} : { program: agent.program }),
+        // 아직 세션이 없어 기억하는 값도 없다 — 에이전트의 프로그램만 시작값에서 출발한다(화면이 에이전트 행에서 읽는다)
+        programs: sessionPrograms(ctx.runners, agent, () => ({ model: null, effort: null })),
         ceiling: runnerPermissionCeiling(ctx.runners, agent),
         models: runnerModels(ctx.runners, agent),
       }));
@@ -107,7 +111,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
             conversationId: id,
             agentId,
             user,
-            permissionMode: patch.permissionMode,
+            patch,
             runners: ctx.runners,
           },
           notFound,

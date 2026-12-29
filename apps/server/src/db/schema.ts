@@ -561,6 +561,9 @@ export const agentProgramSessions = pgTable(
   ],
 );
 
+/** 에이전트의 프로그램이 아닌 프로그램마다 기억하는 모델과 추론 강도 */
+export type ProgramChoices = Partial<Record<RunnerProgram, { model: string | null; effort: string | null }>>;
+
 /**
  * 대화 × 러너 에이전트의 세션 설정(세션 설정 스펙 5.1) — 행이 없으면 에이전트의 「새 세션 시작값」. null 은 「기본」이다. 채널에서
  * 에이전트를 빼거나 보관해도 남고(다시 넣으면 돌아온다), 대화와 함께 지워진다
@@ -574,6 +577,10 @@ export const conversationAgentSettings = pgTable(
     model: str("model"),
     effort: str("effort"),
     permissionMode: str("permission_mode").$type<RunnerPermissionMode>(),
+    // 이 세션의 프로그램 — null 이면 에이전트의 프로그램. model·effort 열은 늘 에이전트의 프로그램이 쓰는 값이고, 다른 프로그램이 쓰는 값은
+    // program_choices 에 둔다. 0.11.0 까지의 서버로 되돌리면 에이전트의 프로그램으로 돌므로 다른 프로그램의 모델 이름이 섞이지 않는다
+    program: str("program").$type<RunnerProgram>(),
+    programChoices: json<ProgramChoices>("program_choices"),
     updatedBy: uuid("updated_by"),
     updatedAt: ts("updated_at").notNull(),
   },

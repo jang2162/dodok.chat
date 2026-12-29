@@ -4,7 +4,7 @@
  * 어댑터가 채널 규칙 틀 앞에 싣는다(계획 판정 PR1). 권한 「기본」(null)은 어댑터가 그 러너의 상한으로 채운다
  */
 import type { RunnerAgentDefinition } from "@dodok/runner-adapter";
-import { renderBotSoul } from "@dodok/shared";
+import { renderBotSoul, type RunnerProgram } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { type DbOrTx, one } from "../../db/client";
 import { agents, conversations, runnerProjects } from "../../db/schema";
@@ -25,6 +25,8 @@ export async function runnerAgentDefinition(
   providerAgentId: string,
   runnerTokenId: string,
   conversationId?: string,
+  /** 보내기로 정한 프로그램 — 없으면 그 대화가 지금 고른 것, 대화가 없으면 에이전트의 것 */
+  program?: RunnerProgram,
 ): Promise<RunnerAgentDefinition | null> {
   const row = await one(
     db
@@ -82,7 +84,7 @@ export async function runnerAgentDefinition(
   const settings =
     conversationId === undefined
       ? await sessionDefaultsOf(db, row.agent.id)
-      : await getEffectiveSettings(db, { conversationId, agentId: row.agent.id });
+      : await getEffectiveSettings(db, { conversationId, agentId: row.agent.id }, program);
   return {
     name: row.agent.name,
     instructions: bot === null ? row.agent.basePrompt : null,
@@ -93,7 +95,7 @@ export async function runnerAgentDefinition(
           botDefinition: { purpose: bot.purpose, watches: bot.watches, does: bot.does, reports: bot.reports },
         }),
     agent: {
-      program: row.agent.program,
+      program: settings.program ?? row.agent.program,
       ...place,
       model: settings.model,
       effort: settings.effort,

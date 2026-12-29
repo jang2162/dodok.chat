@@ -4,7 +4,7 @@ import { BRIDGE_PROTOCOL, Id, IsoDateTime, TimeZoneName } from "../common";
 import { ComponentsV1 } from "../components";
 import type { BridgeControlCall, ControlResult } from "../control";
 import { DeliverCommand } from "../commands";
-import { ATTACHMENT_LIMITS, Attachment, ConversationTitle, ReactionEmoji } from "../domain";
+import { ATTACHMENT_LIMITS, Attachment, ConversationTitle, ReactionEmoji, RunnerProgram } from "../domain";
 import { INBOUND_MESSAGE_CHANGES_MAX, InboundMessageChange } from "../messages/changes";
 import { parseDodokSessionKey } from "../session-key";
 import { NpmIntegrity } from "../plugin-npm";
@@ -198,6 +198,13 @@ export const InboundContext = z.object({
    * 답은 이미 그 세션 전사에 있다. 없으면 처음(새 세션·리셋 뒤). 선택 필드라 옛 받는 쪽은 버리고 받는다(지금처럼 전부)
    */
   deliveredUpTo: IsoDateTime.optional(),
+  /**
+   * 러너만 — 실은 대화에 이 에이전트가 다른 프로그램으로 한 답이 있다(실행 프로그램 스펙 5.4). from 은 그 프로그램, truncated 는 넘기는
+   * 개수를 넘어 앞의 글이 빠졌다는 뜻이다. 문구는 턴 사실(buildTurnFacts)이 만든다
+   */
+  handoff: z
+    .object({ from: z.array(RunnerProgram).min(1), truncated: z.literal(true).optional() })
+    .optional(),
 });
 export type InboundContext = z.infer<typeof InboundContext>;
 

@@ -92,6 +92,8 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.runnerProjects.pathIssue,
   pgSchema.runnerProjects.pathCheckedAt,
   pgSchema.agentSessions.program,
+  pgSchema.conversationAgentSettings.program,
+  pgSchema.conversationAgentSettings.programChoices,
   pgSchema.runs.program,
   pgSchema.runs.model,
   pgSchema.runs.modelLabel,

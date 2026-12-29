@@ -5,6 +5,7 @@ import {
   EffortName,
   RunnerModelEntry,
   RunnerPermissionMode,
+  RunnerProgram,
   SessionDefaults,
 } from "../domain";
 
@@ -20,11 +21,32 @@ const SettingModel = z.string().min(1).max(128);
 const PermissionCeiling = RunnerPermissionMode.nullable();
 
 /**
- * GET /conversations/:id/agent-settings 의 한 줄. contextPercent 는 그 세션에서 그 에이전트의 마지막 실행 — 없으면 null.
+ * 그 에이전트의 러너가 알린 프로그램 하나와 이 세션이 그 프로그램에 기억하는 모델·추론 강도(실행 프로그램 스펙 5장). 처음이면 둘 다
+ * null(「기본」)이다. available 이 false 면 고를 수 없고 reason 이 까닭이다
+ */
+export const SessionProgram = z.object({
+  program: RunnerProgram,
+  available: z.boolean(),
+  reason: z.string().optional(),
+  /** missing 이면 그 컴퓨터에서 로그인해야 한다 */
+  auth: z.enum(["ok", "missing", "unknown"]).optional(),
+  ceiling: PermissionCeiling,
+  models: z.array(RunnerModelEntry),
+  model: z.string().nullable(),
+  effort: EffortName.nullable(),
+});
+export type SessionProgram = z.infer<typeof SessionProgram>;
+
+/**
+ * GET /conversations/:id/agent-settings 의 한 줄. model·effort·ceiling·models·context 는 모두 program 의 것이다. contextPercent 는 그 세션에서 그 에이전트의 마지막 실행 — 없으면 null.
  * ceiling 은 그 대화를 읽을 수 있는 누구에게나 싣는다
  */
 export const ConversationAgentSettings = SessionDefaults.extend({
   agentId: Id,
+  /** 다음 실행의 프로그램. 옛 서버는 싣지 않는다 */
+  program: RunnerProgram.optional(),
+  /** 고를 수 있는 프로그램 — 러너가 끊겼으면 빈 목록. 옛 서버는 싣지 않는다 */
+  programs: z.array(SessionProgram).optional(),
   contextPercent: z.int().min(0).max(100).nullable(),
   ceiling: PermissionCeiling,
   /** contextPercent 와 같은 실행의 컨텍스트 세부 — 그 실행이 세부를 싣지 않았으면(옛 러너·받기 실패) null */
@@ -37,18 +59,22 @@ export type ConversationAgentSettings = z.infer<typeof ConversationAgentSettings
 /** GET /channels/:id/agent-ceilings 의 한 줄 — 대화가 아직 없는 새 세션 창이 쓴다. 계산은 ConversationAgentSettings.ceiling 과 같다 */
 export const AgentCeiling = z.object({
   agentId: Id,
+  program: RunnerProgram.optional(),
+  programs: z.array(SessionProgram).optional(),
   ceiling: PermissionCeiling,
   models: z.array(RunnerModelEntry),
 });
 export type AgentCeiling = z.infer<typeof AgentCeiling>;
 
 const PATCH_FIELDS = {
+  /** 이 세션의 프로그램. 함께 온 model·effort 는 이 프로그램의 것이다. 없으면 지금 프로그램의 것 */
+  program: RunnerProgram.optional(),
   model: SettingModel.nullable().optional(),
   effort: EffortName.nullable().optional(),
   permissionMode: RunnerPermissionMode.nullable().optional(),
 };
 const hasField = (v: Record<string, unknown>) => Object.keys(PATCH_FIELDS).some((k) => v[k] !== undefined);
-const NEEDS_FIELD = { message: "model, effort, permissionMode 중 하나는 있어야 합니다" };
+const NEEDS_FIELD = { message: "program, model, effort, permissionMode 중 하나는 있어야 합니다" };
 
 /** PATCH /conversations/:id/agent-settings/:agentId — 보낸 필드만 바꾼다. null 은 「기본」으로 되돌린다 */
 export const AgentSettingsPatch = z.object(PATCH_FIELDS).refine(hasField, NEEDS_FIELD);

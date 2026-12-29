@@ -2,7 +2,7 @@
  * 대화 × 러너 에이전트의 세션 설정(세션 설정 스펙 5.1) — 저장·조회. 행이 없으면 에이전트의 「새 세션 시작값」(S5·S10)이다.
  * 권한 판정(누가 무엇을 고르나)은 호출자(REST·첫 글) 몫이다 — 여기는 값만 다룬다
  */
-import { programModels } from "@dodok/shared";
+import { permissionModeRank, programModels, RUNNER_PROGRAM_NAME } from "@dodok/shared";
 import type {
   AgentSettingsPatch,
   ConversationAgentSettings,
@@ -11,12 +11,14 @@ import type {
   RunnerPermissionMode,
   RunnerProgram,
   RunUsage,
+  SessionProgram,
   TeamRole,
 } from "@dodok/shared";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { authorizeSessionSettings } from "../../auth/policies";
 import { type DbOrTx, one, sole } from "../../db/client";
-import { agents, conversationAgentSettings, runs } from "../../db/schema";
+import { agents, agentSessions, conversationAgentSettings, runs } from "../../db/schema";
+import { apiError } from "../../http/errors";
 import { listMembers } from "../channels/service";
 import { sessionAgentIds } from "./invited-agents";
 import { agentActor } from "../connections/owner";
@@ -25,18 +27,23 @@ import { runnerProgramsOf, type RunnerLiveApi } from "../runners/live";
 export type ConversationAgentSettingsRow = typeof conversationAgentSettings.$inferSelect;
 
 export type EffectiveSettings = {
+  /** 다음 실행의 프로그램 — OpenClaw 에이전트면 null */
+  program: RunnerProgram | null;
+  /** 그 프로그램이 쓸 값 */
   model: string | null;
   effort: string | null;
   permissionMode: RunnerPermissionMode | null;
 };
 
-const NO_SETTINGS: EffectiveSettings = { model: null, effort: null, permissionMode: null };
+const NO_SETTINGS: EffectiveSettings = { program: null, model: null, effort: null, permissionMode: null };
+const NO_CHOICE = { model: null, effort: null };
 
-/** 그 에이전트의 「새 세션 시작값」 — 에이전트가 없으면 모두 기본 */
+/** 그 에이전트의 프로그램과 「새 세션 시작값」 — 에이전트가 없으면 모두 기본 */
 export async function sessionDefaultsOf(db: DbOrTx, agentId: string): Promise<EffectiveSettings> {
   const row = await one(
     db
       .select({
+        program: agents.program,
         model: agents.sessionDefaultModel,
         effort: agents.sessionDefaultEffort,
         permissionMode: agents.sessionDefaultPermissionMode,
@@ -64,31 +71,66 @@ export async function getSettingsRow(
   );
 }
 
-/** 그 대화에서 그 에이전트가 도는 값 — 행이 있으면 그 값, 없으면 에이전트 시작값 */
-export async function getEffectiveSettings(
-  db: DbOrTx,
-  key: { conversationId: string; agentId: string },
-): Promise<EffectiveSettings> {
-  const row = await getSettingsRow(db, key);
-  if (!row) return sessionDefaultsOf(db, key.agentId);
-  return { model: row.model, effort: row.effort, permissionMode: row.permissionMode };
+/** 이 세션이 그 프로그램에 기억하는 모델과 추론 강도 */
+function choiceOf(
+  row: ConversationAgentSettingsRow | undefined,
+  defaults: EffectiveSettings,
+  program: RunnerProgram | null,
+): { model: string | null; effort: string | null } {
+  if (program === defaults.program) {
+    const { model, effort } = row ?? defaults;
+    return { model, effort };
+  }
+  return (program === null ? undefined : row?.programChoices?.[program]) ?? NO_CHOICE;
 }
 
 /**
- * 보낸 필드만 바꾼다. 행이 없으면 시작값에서 출발한 행을 만든다 — 한 필드만 바꿔도 나머지가 「기본」으로 떨어지지 않게
+ * 그 대화에서 그 에이전트가 도는 값 — 행이 있으면 그 값, 없으면 에이전트 시작값. program 을 주면 그 프로그램으로 돌 때의 값이다(보내기로
+ * 정한 뒤 설정이 바뀌어도 그 실행은 정한 프로그램으로 돈다)
+ */
+export async function getEffectiveSettings(
+  db: DbOrTx,
+  key: { conversationId: string; agentId: string },
+  program?: RunnerProgram,
+): Promise<EffectiveSettings> {
+  const row = await getSettingsRow(db, key);
+  const defaults = await sessionDefaultsOf(db, key.agentId);
+  const at = program ?? row?.program ?? defaults.program;
+  return {
+    program: at,
+    ...choiceOf(row, defaults, at),
+    permissionMode: (row ?? defaults).permissionMode,
+  };
+}
+
+/**
+ * 보낸 필드만 바꾼다. 행이 없으면 시작값에서 출발한 행을 만든다 — 한 필드만 바꿔도 나머지가 「기본」으로 떨어지지 않게. 모델과 추론 강도는
+ * 함께 온 프로그램(없으면 지금 프로그램)의 것으로 저장한다 — 다른 사람이 그사이 프로그램을 바꿨어도 남의 프로그램에 모델이 들어가지 않는다
  */
 export async function upsertSettings(
   db: DbOrTx,
   input: { conversationId: string; agentId: string; patch: AgentSettingsPatch; userId: string | null },
 ): Promise<ConversationAgentSettingsRow> {
-  const base = await getEffectiveSettings(db, input);
-  const next: EffectiveSettings = {
-    model: input.patch.model === undefined ? base.model : input.patch.model,
-    effort: input.patch.effort === undefined ? base.effort : input.patch.effort,
-    permissionMode:
-      input.patch.permissionMode === undefined ? base.permissionMode : input.patch.permissionMode,
+  const { patch } = input;
+  const row = await getSettingsRow(db, input);
+  const defaults = await sessionDefaultsOf(db, input.agentId);
+  const program = patch.program ?? row?.program ?? defaults.program;
+  const before = choiceOf(row, defaults, program);
+  const choice = {
+    model: patch.model === undefined ? before.model : patch.model,
+    effort: patch.effort === undefined ? before.effort : patch.effort,
   };
-  const values = { ...next, updatedBy: input.userId, updatedAt: new Date() };
+  const own = program === defaults.program;
+  const values = {
+    ...(own ? choice : choiceOf(row, defaults, defaults.program)),
+    permissionMode:
+      patch.permissionMode === undefined ? (row ?? defaults).permissionMode : patch.permissionMode,
+    program: patch.program ?? row?.program ?? null,
+    programChoices:
+      own || program === null ? (row?.programChoices ?? null) : { ...row?.programChoices, [program]: choice },
+    updatedBy: input.userId,
+    updatedAt: new Date(),
+  };
   return sole(
     db
       .insert(conversationAgentSettings)
@@ -159,6 +201,26 @@ export function runnerModels(
   return programModels(live?.programs.find((p) => p.program === agent.program));
 }
 
+/**
+ * 그 세션에서 고를 수 있는 프로그램 — 러너가 알린 차례대로. 드라이버가 없는 프로그램도 쓸 수 없는 것으로 싣는다. 러너가 끊겼으면 빈 목록
+ */
+export function sessionPrograms(
+  runners: SessionSettingsRunners | null,
+  agent: { runnerTokenId: string | null },
+  choice: (program: RunnerProgram) => { model: string | null; effort: string | null },
+): SessionProgram[] {
+  if (!runners || agent.runnerTokenId === null) return [];
+  return runnerProgramsOf(runners, agent.runnerTokenId).map((p) => ({
+    program: p.program,
+    available: p.available,
+    ...(p.reason === undefined ? {} : { reason: p.reason }),
+    auth: p.auth,
+    ceiling: p.ceiling.maxPermissionMode,
+    models: programModels(p),
+    ...choice(p.program),
+  }));
+}
+
 type SessionKey = { conversationId: string; agentId: string; threadRootId?: string };
 
 /**
@@ -166,7 +228,11 @@ type SessionKey = { conversationId: string; agentId: string; threadRootId?: stri
  * 안에서. 「실렸다」는 contextTokens·contextWindow 가 둘 다 있거나 세부(contextBreakdown)가 있는 것. 퍼센트와 세부는 이 한 런에서
  * 나온다 — 게이지와 팝오버가 같은 런을 말하게(작성기 칩 스펙 2장)
  */
-async function lastContextRun(db: DbOrTx, key: SessionKey): Promise<RunUsage | null> {
+async function lastContextRun(
+  db: DbOrTx,
+  key: SessionKey,
+  /** 프로그램마다 세션이 따로라 컨텍스트도 따로다 — 그 프로그램의 실행만 본다 */ program?: RunnerProgram | null,
+): Promise<RunUsage | null> {
   const rows = await db
     .select({ usage: runs.usage })
     .from(runs)
@@ -175,6 +241,13 @@ async function lastContextRun(db: DbOrTx, key: SessionKey): Promise<RunUsage | n
         eq(runs.conversationId, key.conversationId),
         eq(runs.agentId, key.agentId),
         key.threadRootId === undefined ? isNull(runs.threadRootId) : eq(runs.threadRootId, key.threadRootId),
+        // 빈 것은 0.8.0 까지의 서버가 만든 실행이라 에이전트의 프로그램이다
+        program == null
+          ? undefined
+          : eq(
+              sql`coalesce(${runs.program}, (select ${agents.program} from ${agents} where ${agents.id} = ${runs.agentId} and ${agents.workspaceId} = ${runs.workspaceId}))`,
+              program,
+            ),
       ),
     )
     .orderBy(desc(runs.createdAt), desc(runs.id))
@@ -236,20 +309,23 @@ export async function toConversationAgentSettings(
   key: { conversationId: string; agentId: string; threadRootId?: string },
   runners: SessionSettingsRunners | null,
 ): Promise<ConversationAgentSettings> {
-  const last = await lastContextRun(db, key);
-  const agent = await one(
-    db
-      .select({ runnerTokenId: agents.runnerTokenId, program: agents.program })
-      .from(agents)
-      .where(eq(agents.id, key.agentId)),
+  const { program, ...settings } = await getEffectiveSettings(db, key);
+  const last = await lastContextRun(db, key, program);
+  const row = await getSettingsRow(db, key);
+  const defaults = await sessionDefaultsOf(db, key.agentId);
+  const placed = await one(
+    db.select({ runnerTokenId: agents.runnerTokenId }).from(agents).where(eq(agents.id, key.agentId)),
   );
+  const agent = { runnerTokenId: placed?.runnerTokenId ?? null, program };
   return {
     agentId: key.agentId,
-    ...(await getEffectiveSettings(db, key)),
+    ...(program === null ? {} : { program }),
+    programs: sessionPrograms(runners, agent, (p) => choiceOf(row, defaults, p)),
+    ...settings,
     contextPercent: percentOf(last),
-    ceiling: agent ? runnerPermissionCeiling(runners, agent) : null,
+    ceiling: runnerPermissionCeiling(runners, agent),
     context: contextOfUsage(last),
-    models: agent ? runnerModels(runners, agent) : [],
+    models: runnerModels(runners, agent),
   };
 }
 
@@ -266,7 +342,7 @@ export async function assertSettingsWritable(
     conversationId?: string;
     agentId: string;
     user: { id: string; role: TeamRole | undefined };
-    permissionMode: RunnerPermissionMode | null | undefined;
+    patch: Pick<AgentSettingsPatch, "program" | "permissionMode">;
     runners: SessionSettingsRunners | null;
   },
   notFound: () => Error,
@@ -275,11 +351,127 @@ export async function assertSettingsWritable(
     (a) => a.id === input.agentId,
   );
   if (!agent) throw notFound();
+  const { patch } = input;
+  const now =
+    input.conversationId === undefined
+      ? await sessionDefaultsOf(db, agent.id)
+      : await getEffectiveSettings(db, { conversationId: input.conversationId, agentId: agent.id });
+  const program = patch.program ?? now.program;
   authorizeSessionSettings({
     canRead: true,
     ownsConnection: (await agentActor(db, input.workspaceId, input.agentId, input.user)).ownsConnection,
     role: input.user.role,
-    permissionMode: input.permissionMode,
-    ceiling: runnerPermissionCeiling(input.runners, agent),
+    permissionMode: patch.permissionMode,
+    ceiling: runnerPermissionCeiling(input.runners, { ...agent, program }),
   });
+  if (patch.program !== undefined && patch.program !== now.program)
+    await assertProgramSelectable(db, {
+      agentId: agent.id,
+      program: patch.program,
+      // 되돌아가는 길은 막지 않는다 — 에이전트의 프로그램은 고르지 않은 세션이 이미 쓰는 것이다
+      goingHome: patch.program === agent.program,
+      permissionMode: patch.permissionMode === undefined ? now.permissionMode : patch.permissionMode,
+      runners: input.runners,
+    });
+}
+
+/**
+ * 그 에이전트가 그 프로그램으로 돌 수 있는가 — 세션의 전환과 에이전트의 프로그램 바꾸기가 같이 쓴다. 러너가 알리지 않았거나 꺼 둔 프로그램,
+ * 그 프로그램의 상한보다 넓은 권한이면 VALIDATION, 러너가 끊겨 알 수 없으면 ADAPTER_UNAVAILABLE. 고른 권한을 말없이 바꾸지 않는다
+ */
+export async function assertProgramSelectable(
+  db: DbOrTx,
+  input: {
+    agentId: string;
+    program: RunnerProgram;
+    goingHome?: boolean;
+    permissionMode: RunnerPermissionMode | null;
+    runners: SessionSettingsRunners | null;
+  },
+): Promise<void> {
+  const label = RUNNER_PROGRAM_NAME[input.program];
+  const agent = await one(
+    db
+      .select({
+        runnerTokenId: agents.runnerTokenId,
+        bot: agents.runnerBot,
+        allowOutsideWorkdir: agents.allowOutsideWorkdir,
+      })
+      .from(agents)
+      .where(eq(agents.id, input.agentId)),
+  );
+  if (!agent) throw apiError("NOT_FOUND", "agent not found");
+  // 봇의 외부 MCP 를 붙이는 드라이버는 Claude Code 뿐이다 — 도구가 말없이 사라지지 않게
+  if (input.program !== "claude" && Object.keys(agent.bot?.mcpServers ?? {}).length > 0)
+    throw apiError("VALIDATION", `MCP 서버를 쓰는 봇은 ${label}로 실행할 수 없습니다`, { field: "program" });
+  const status = agent.runnerTokenId === null ? [] : runnerProgramsOf(input.runners, agent.runnerTokenId);
+  if (status.length === 0) {
+    if (input.goingHome) return;
+    throw apiError(
+      "ADAPTER_UNAVAILABLE",
+      `러너가 연결되어 있지 않아 ${label}를 쓸 수 있는지 확인하지 못했습니다`,
+    );
+  }
+  const at = status.find((p) => p.program === input.program);
+  if (!at?.available) {
+    if (input.goingHome) return;
+    throw apiError(
+      "VALIDATION",
+      `이 러너에서 ${label}를 쓸 수 없습니다${at?.reason === undefined ? "" : `: ${at.reason}`}`,
+      { field: "program" },
+    );
+  }
+  if (
+    input.permissionMode !== null &&
+    permissionModeRank(input.permissionMode) > permissionModeRank(at.ceiling.maxPermissionMode)
+  )
+    throw apiError(
+      "VALIDATION",
+      `이 러너에서 ${label}의 최대 권한은 ${at.ceiling.maxPermissionMode}입니다. 권한을 낮춘 뒤 프로그램을 변경하세요`,
+      { field: "permissionMode" },
+    );
+  if (agent.allowOutsideWorkdir && at.ceiling.allowOutsideWorkdir !== true)
+    throw apiError("VALIDATION", `이 러너는 ${label}에 작업 디렉터리 밖 접근을 허용하지 않습니다`, {
+      field: "outsideWorkdir",
+    });
+}
+
+/**
+ * 에이전트의 프로그램을 바꾼다 — 그 뒤에 여는 세션부터다. 지금 있는 세션은 옛 프로그램에 고정한다. 모델·추론 강도 열은 늘 에이전트의
+ * 프로그램 것이라(db/schema.ts) 옛 것을 program_choices 로 옮기고 새 프로그램이 기억하던 것을 꺼내 놓는다. 새 세션 시작값의 모델과 추론
+ * 강도도 옛 프로그램의 것이라 비운다
+ */
+export async function changeAgentProgram(db: DbOrTx, agentId: string, to: RunnerProgram): Promise<void> {
+  const from = (await sessionDefaultsOf(db, agentId)).program;
+  if (from === null || from === to) return;
+  const t = conversationAgentSettings;
+  // 설정을 고른 적 없이 실행만 한 세션 — 행이 없으면 바뀐 프로그램을 따라간다
+  const ran = await db
+    .selectDistinct({ conversationId: agentSessions.conversationId })
+    .from(agentSessions)
+    .leftJoin(
+      t,
+      and(eq(t.conversationId, agentSessions.conversationId), eq(t.agentId, agentSessions.agentId)),
+    )
+    .where(and(eq(agentSessions.agentId, agentId), isNull(t.agentId)));
+  for (const { conversationId } of ran)
+    await upsertSettings(db, { conversationId, agentId, patch: { program: from }, userId: null });
+  // 0.8.0 까지의 서버가 만든 세션 — 빈 것은 에이전트의 프로그램이라는 뜻이라 바꾸기 전에 적는다
+  await db
+    .update(agentSessions)
+    .set({ program: from })
+    .where(and(eq(agentSessions.agentId, agentId), isNull(agentSessions.program)));
+  await db
+    .update(t)
+    .set({
+      program: sql`coalesce(${t.program}, ${from})`,
+      model: sql`${t.programChoices} -> ${to}::text ->> 'model'`,
+      effort: sql`${t.programChoices} -> ${to}::text ->> 'effort'`,
+      programChoices: sql`(coalesce(${t.programChoices}, '{}'::jsonb) - ${to}::text) || jsonb_build_object(${from}::text, jsonb_build_object('model', ${t.model}, 'effort', ${t.effort}))`,
+    })
+    .where(eq(t.agentId, agentId));
+  await db
+    .update(agents)
+    .set({ program: to, sessionDefaultModel: null, sessionDefaultEffort: null })
+    .where(eq(agents.id, agentId));
 }

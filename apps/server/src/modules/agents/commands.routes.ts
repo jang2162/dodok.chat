@@ -7,12 +7,14 @@ import type { Auth } from "../../auth";
 import { authorizeRead } from "../../auth/policies";
 import { requirePolicy } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
+import { mapAsync } from "../../async";
 import type { Db, DbOrTx } from "../../db/client";
 import { agents } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseParams } from "../../http/validate";
 import type { Logger } from "../../logger";
 import { listMembers, loadReadableChannel } from "../channels/service";
+import { getEffectiveSettings } from "../conversations/agent-settings";
 import { sessionAgentIds } from "../conversations/invited-agents";
 import { getReadableConversation } from "../conversations/store";
 import { type AgentCommandsRunners, type AgentCommandsService, createAgentCommandsService } from "./commands";
@@ -71,9 +73,31 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
         const conversation = await getReadableConversation(ctx.db, id, user.workspaceId, user.id);
         if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
         const ids = await sessionAgentIds(ctx.db, { channelId: conversation.channelId, conversationId: id });
-        return activeAgents(ctx.db, ids);
+        const active = await activeAgents(ctx.db, ids);
+        // 명령은 Claude Code 에만 있다 — 다른 프로그램으로 바꾼 세션에서는 보내도 실행하지 않는다
+        const programs = await mapAsync(
+          active,
+          async (a) => (await getEffectiveSettings(ctx.db, { conversationId: id, agentId: a.id })).program,
+        );
+        return active.map((agent, i) => ({
+          agent,
+          none: programs[i] !== null && programs[i] !== "claude",
+        }));
       });
-      return service.list(ctx.db, list);
+      const known = await service.list(
+        ctx.db,
+        list.flatMap((l) => (l.none ? [] : [l.agent])),
+      );
+      return {
+        agents: list.map(
+          ({ agent }) =>
+            known.agents.find((k) => k.agentId === agent.id) ?? {
+              agentId: agent.id,
+              commands: [],
+              supported: false,
+            },
+        ),
+      };
     },
   );
 

@@ -1,0 +1,501 @@
+import {
+  type Channel,
+  type ConversationAgentSettings,
+  type RunnerProgramStatus,
+  type RunnerRunStart,
+} from "@dodok/shared";
+import { and, eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  agentProgramSessions,
+  agents,
+  agentSessions,
+  conversationAgentSettings,
+  messages,
+  runs,
+} from "../src/db/schema";
+import { createUserMessage } from "../src/modules/messages/service";
+import { runnerAgentDefinition } from "../src/modules/runners/definition";
+import { issueRunnerToken } from "../src/modules/runners/tokens";
+import {
+  FAKE_CLAUDE_PROGRAM,
+  FAKE_CODEX_PROGRAM,
+  type FakeRunner,
+  type FakeRunnerRun,
+  fakeRunnerHello,
+  startFakeRunner,
+} from "./fakes/fake-runner";
+import { userWithRole } from "./helpers/app";
+import { bootLiveApp, type LiveApp } from "./helpers/live-app";
+import { openChannelWire, rest, sendMessage, type WireLog } from "./helpers/scenario-steps";
+import { createRunnerAgentForTest, seedConversation } from "./helpers/seed";
+import type { WireClient } from "./helpers/wire";
+
+// 대화 중 프로그램 바꾸기(실행 프로그램 스펙 5장) — 실제 서버와 실제 러너 어댑터, 가짜 러너. 모델은 부르지 않는다
+
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 20_000 });
+
+const CLAUDE = { ...FAKE_CLAUDE_PROGRAM, models: [{ value: "opus", displayName: "Opus 5.6", efforts: [] }] };
+const CODEX = {
+  ...FAKE_CODEX_PROGRAM,
+  models: [{ value: "gpt-6-luna", displayName: "GPT-6-Luna", efforts: [] }],
+};
+const CAPABILITIES = fakeRunnerHello().capabilities.concat("backgroundTasks", "commands");
+const texts = (s: RunnerRunStart) => s.deliver.context.recentMessages.map((m) => m.text);
+
+let live: LiveApp;
+let runner: FakeRunner;
+let token: string;
+let runnerId: string;
+let agentId: string;
+let providerAgentId: string;
+let channelId: string;
+let conversationId: string;
+let log: WireLog;
+let codexThreads: number;
+let sockets: WireClient[];
+let runners: FakeRunner[];
+
+/** 프로그램마다 다른 말로 답한다. Codex 는 세션 번호를 스스로 짓는다 */
+const answer = (run: FakeRunnerRun) => {
+  const { program } = run.start.agent;
+  if (program === "codex" && run.start.providerSessionId === undefined)
+    run.session(`thread-${++codexThreads}`);
+  run.text("…");
+  run.final(`${program} 답: ${run.start.deliver.message.text}`);
+};
+const connect = async (programs: RunnerProgramStatus[]) => {
+  runner = await startFakeRunner({
+    url: live.app.url,
+    token,
+    script: answer,
+    hello: { programs, capabilities: CAPABILITIES },
+  });
+  runners.push(runner);
+};
+
+beforeEach(async () => {
+  [sockets, runners, codexThreads] = [[], [], 0];
+  live = await bootLiveApp({});
+  const issued = await issueRunnerToken(live.app.db, live.app.workspaceId, "맥", null);
+  [token, runnerId] = [issued.token, issued.record.id];
+  await connect([CLAUDE, CODEX]);
+  const made = await createRunnerAgentForTest(live.app.db, {
+    workspaceId: live.app.workspaceId,
+    handle: "coder",
+    runnerTokenId: runnerId,
+  });
+  agentId = made.agent.id;
+  providerAgentId = made.agent.providerAgentId;
+  channelId = (await rest<{ channel: Channel }>(live, "POST", "/channels", { name: "앱" })).body.channel.id;
+  await rest(live, "POST", `/channels/${channelId}/members`, { memberType: "agent", memberId: agentId });
+  conversationId = await seedConversation(live.app.db, channelId);
+  log = await openChannelWire(live, channelId, sockets);
+});
+afterEach(async () => {
+  for (const r of runners) r.close();
+  for (const s of sockets) s.close();
+  await live.close();
+});
+
+const settingsUrl = (conversation = conversationId) =>
+  `/conversations/${conversation}/agent-settings/${agentId}`;
+const choose = async (body: object, conversation = conversationId) => {
+  const res = await rest<ConversationAgentSettings>(live, "PATCH", settingsUrl(conversation), body);
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+  return res.body;
+};
+const refused = async (body: object) => {
+  const res = await rest<{ code: string; message: string }>(live, "PATCH", settingsUrl(), body);
+  expect(res.status).toBeGreaterThanOrEqual(400);
+  return res.body.message;
+};
+/** 멘션을 보내고 그 실행이 끝날 때까지 — 러너가 받은 run.start 를 돌려준다 */
+async function ask(text: string, opts: { conversationId?: string; threadRootId?: string } = {}) {
+  const at = runner.runStarts.length;
+  const sent = await sendMessage(log.socket, channelId, `<@a:${agentId}> ${text}`, {
+    ...(opts.threadRootId === undefined ? { conversationId } : {}),
+    ...opts,
+  });
+  const run = await log.until(
+    async () => log.states.find((s) => s.triggerMessageId === sent.id),
+    `실행 ${text}`,
+  );
+  await log.terminal(run.id);
+  // 답이 저장된 뒤에 다음 글을 보낸다
+  await vi.waitFor(async () => {
+    const rows = await db().section(async () =>
+      db().select({ id: messages.id }).from(messages).where(eq(messages.runId, run.id)),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+  });
+  return { start: runner.runStarts[at]!, runId: run.id, message: sent };
+}
+const db = () => live.app.db;
+const query = <T>(work: () => Promise<T>) => db().section(work);
+const session = async (threadRootId: string | null = null) =>
+  (
+    await query(async () =>
+      db().select().from(agentSessions).where(eq(agentSessions.conversationId, conversationId)),
+    )
+  ).find((s) => s.threadRootId === threadRootId)!;
+const notices = async () =>
+  (
+    await query(async () =>
+      db()
+        .select({ body: messages.bodyMd })
+        .from(messages)
+        .where(
+          and(eq(messages.conversationId, conversationId), sql`${messages.systemMeta} ->> 'kind' = 'info'`),
+        ),
+    )
+  ).map((m) => m.body);
+
+describe("바꾼 뒤의 실행", () => {
+  it("새 프로그램은 앞의 대화를 받고 새 세션으로 시작한다. 넘긴 것임을 알고, 채널에 한 줄이 한 번 남는다", async () => {
+    const first = await ask("하나");
+    expect(first.start.agent).toMatchObject({ program: "claude", model: null });
+    const claudeId = first.start.providerSessionId;
+    expect(first.start.turnFacts).not.toContain("프로그램 전환");
+
+    const saved = await choose({ program: "codex", model: "gpt-6-luna" });
+    expect(saved).toMatchObject({ program: "codex", model: "gpt-6-luna", ceiling: "default" });
+    const second = await ask("둘");
+    expect(second.start.agent).toMatchObject({ program: "codex", model: "gpt-6-luna" });
+    expect(second.start.providerSessionId).toBeUndefined();
+    expect(second.start.channelRulesAppend).toContain("This Codex session");
+    expect(texts(second.start)).toEqual(["@coder 하나", "claude 답: @coder 하나"]);
+    expect(second.start.deliver.context.deliveredUpTo).toBeUndefined();
+    expect(second.start.turnFacts).toContain("일부는 Claude Code가 했습니다");
+    expect(second.start.turnFacts).toContain("지금의 지시가 아닙니다");
+    // 앞 프로그램이 붙들던 것은 새 실행보다 먼저 놓는다
+    expect(runner.releases).toEqual([{ sessionKey: second.start.deliver.sessionKey }]);
+    expect(await notices()).toEqual([
+      "이제 @coder의 답은 Codex가 합니다. 최근 대화 2개를 넘겼습니다. Claude Code가 읽은 파일과 도구 결과는 넘어가지 않습니다",
+    ]);
+
+    const third = await ask("셋");
+    expect(third.start.providerSessionId).toBe("thread-1");
+    expect(third.start.deliver.context.deliveredUpTo).toBeDefined();
+    expect(third.start.turnFacts).not.toContain("프로그램 전환");
+    expect(await notices()).toHaveLength(1);
+    expect(runner.releases).toHaveLength(1);
+
+    // 돌아오면 앞의 세션이 이어지고, 그 사이의 글만 받는다. Codex 가 한 답도 그 안에 있다
+    await choose({ program: "claude" });
+    const back = await ask("넷");
+    expect(back.start.agent).toMatchObject({ program: "claude", model: null });
+    expect(back.start.providerSessionId).toBe(claudeId);
+    expect(texts(back.start)).toEqual([
+      "@coder 둘",
+      "codex 답: @coder 둘",
+      "@coder 셋",
+      "codex 답: @coder 셋",
+    ]);
+    // 커서를 함께 주면 러너가 자기 이름의 답을 빼 버린다
+    expect(back.start.deliver.context.deliveredUpTo).toBeUndefined();
+    expect(back.start.turnFacts).toContain("일부는 Codex가 했습니다");
+    expect(await notices()).toHaveLength(2);
+    // Codex 의 세션은 남아 있다
+    await choose({ program: "codex" });
+    expect((await ask("다섯")).start.providerSessionId).toBe("thread-1");
+  });
+
+  it("다른 세션과 스레드의 글, 안내, 지운 글의 본문은 넘어가지 않는다", async () => {
+    const { message } = await ask("비밀번호는 hunter2");
+    await ask("보이는 글");
+    const other = await query(async () => seedConversation(db(), channelId));
+    await sendMessage(log.socket, channelId, "다른 세션의 글", { conversationId: other });
+    await sendMessage(log.socket, channelId, "스레드의 글", { threadRootId: message.id });
+    const gone = await rest(live, "PATCH", `/messages/${message.id}`, {});
+    expect(gone.status).toBeGreaterThanOrEqual(400);
+    await query(async () =>
+      db().update(messages).set({ deletedAt: new Date(), bodyMd: "" }).where(eq(messages.id, message.id)),
+    );
+    await choose({ program: "codex" });
+    const { start } = await ask("이어서");
+    expect(texts(start)).toEqual([
+      "(삭제된 메시지)",
+      "claude 답: @coder 비밀번호는 hunter2",
+      "@coder 보이는 글",
+      "claude 답: @coder 보이는 글",
+    ]);
+    expect(JSON.stringify(start)).not.toMatch(/다른 세션의 글|스레드의 글/);
+    // 다른 세션은 그대로 Claude Code 다
+    expect((await ask("거기", { conversationId: other })).start.agent.program).toBe("claude");
+  });
+
+  it("스레드는 세션을 따로 갖고, 넘기는 글도 그 스레드의 것이다", async () => {
+    const { message } = await ask("뿌리");
+    await ask("스레드 하나", { threadRootId: message.id });
+    await choose({ program: "codex" });
+    const { start } = await ask("스레드 둘", { threadRootId: message.id });
+    expect(start.agent.program).toBe("codex");
+    expect(start.deliver.context.thread?.recentMessages.map((m) => m.text)).toEqual([
+      "@coder 스레드 하나",
+      "claude 답: @coder 스레드 하나",
+    ]);
+    expect(start.turnFacts).toContain("Claude Code가 했습니다");
+    expect((await session()).program).toBe("claude");
+    expect((await session(message.id)).program).toBe("codex");
+  });
+
+  it("스무 개를 넘으면 최근 스무 개만 넘기고, 더 있다고 알린다", async () => {
+    await ask("처음");
+    await query(async () => {
+      for (let i = 0; i < 19; i++)
+        await createUserMessage(db(), live.app.bus, {
+          conversationId,
+          authorId: live.app.ownerUserId,
+          bodyMd: `글 ${i}`,
+          clientMsgId: randomUUID(),
+        });
+    });
+    await choose({ program: "codex" });
+    // 첫 답은 스무 개 안에 있다
+    const { start } = await ask("넘겨");
+    expect(texts(start)).toHaveLength(20);
+    expect(texts(start)[0]).toBe("claude 답: @coder 처음");
+    expect(start.turnFacts).toContain("read_messages");
+  });
+});
+
+describe("실행하는 동안과 함께 바꿀 때", () => {
+  it("도는 실행은 그대로 끝나고 기다리던 것부터 바뀐다. 앞 실행이 늦게 알린 세션 번호는 새 프로그램에 붙지 않는다", async () => {
+    const claudeId = (await ask("준비")).start.providerSessionId;
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    runner.script = async (run) => {
+      if (run.start.agent.program === "claude") await held;
+      answer(run);
+    };
+    const at = runner.runStarts.length;
+    const running = await sendMessage(log.socket, channelId, `<@a:${agentId}> 도는 중`, { conversationId });
+    await vi.waitFor(() => expect(runner.runStarts).toHaveLength(at + 1));
+    const waiting = await sendMessage(log.socket, channelId, `<@a:${agentId}> 기다림`, { conversationId });
+    await choose({ program: "codex" });
+    await choose({ program: "claude" });
+    await choose({ program: "codex" });
+    // 도는 실행의 세션은 건드리지 않는다
+    expect(await session()).toMatchObject({ program: "claude", providerSessionId: claudeId });
+    release();
+    await vi.waitFor(() => expect(runner.runStarts).toHaveLength(at + 2));
+    const [a, b] = runner.runStarts.slice(at);
+    expect([a!.agent.program, a!.providerSessionId]).toEqual(["claude", claudeId]);
+    expect([b!.agent.program, b!.providerSessionId]).toEqual(["codex", undefined]);
+    await log.terminal(b!.deliver.runId);
+    const rows = await query(async () =>
+      db().select({ trigger: runs.triggerMessageId, program: runs.program }).from(runs),
+    );
+    expect(rows.find((r) => r.trigger === running.id)?.program).toBe("claude");
+    expect(rows.find((r) => r.trigger === waiting.id)?.program).toBe("codex");
+    expect(await session()).toMatchObject({ program: "codex", providerSessionId: "thread-1" });
+    const [rest_] = await query(async () => db().select().from(agentProgramSessions));
+    expect(rest_).toMatchObject({ program: "claude", providerSessionId: claudeId });
+  });
+
+  it("보내기로 정한 뒤 바뀌어도 그 실행은 정한 프로그램과 그 모델로 돈다", async () => {
+    await choose({ model: "opus" });
+    await choose({ program: "codex", model: "gpt-6-luna" });
+    const at = (program?: "claude" | "codex") =>
+      query(async () =>
+        runnerAgentDefinition(db(), live.app.workspaceId, providerAgentId, runnerId, conversationId, program),
+      );
+    expect((await at("claude"))?.agent).toMatchObject({ program: "claude", model: "opus" });
+    expect((await at())?.agent).toMatchObject({ program: "codex", model: "gpt-6-luna" });
+  });
+
+  it("둘이 함께 바꾸면 하나가 남고, 모델은 저마다의 프로그램에 남는다", async () => {
+    const [a, b] = await Promise.all([
+      rest<ConversationAgentSettings>(live, "PATCH", settingsUrl(), {
+        program: "codex",
+        model: "gpt-6-luna",
+      }),
+      rest<ConversationAgentSettings>(live, "PATCH", settingsUrl(), { program: "claude", model: "opus" }),
+      rest(live, "PATCH", settingsUrl(), { permissionMode: "plan" }),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const now = (
+      await rest<{ settings: ConversationAgentSettings[] }>(
+        live,
+        "GET",
+        `/conversations/${conversationId}/agent-settings`,
+      )
+    ).body.settings[0]!;
+    expect(now.programs?.map((p) => [p.program, p.model])).toEqual([
+      ["claude", "opus"],
+      ["codex", "gpt-6-luna"],
+    ]);
+    expect(now).toMatchObject({
+      permissionMode: "plan",
+      model: now.program === "codex" ? "gpt-6-luna" : "opus",
+    });
+  });
+
+  it("옮겨 간 뒤에 온 앞 프로그램의 추가 응답은 받지 않는다", async () => {
+    const { start } = await ask("작업");
+    const req = { originRunId: start.deliver.runId, sessionKey: start.deliver.sessionKey, taskIds: ["t1"] };
+    await choose({ program: "codex" });
+    await ask("다음");
+    expect((await runner.followup(req)).result).toEqual({ ok: false, reason: "unknown" });
+  });
+});
+
+describe("바꿀 수 있는 사람과 프로그램", () => {
+  it("모델을 바꿀 수 있는 사람이면 바꾼다. 그 대화를 못 읽으면 404", async () => {
+    const mia = await userWithRole(live.app, "mia", "member");
+    const as = (method: "PATCH", url: string, payload: object, bearer?: string) =>
+      live.app.fastify.inject({
+        method,
+        url: `/api/v1${url}`,
+        payload,
+        headers: bearer === undefined ? {} : { authorization: `Bearer ${bearer}` },
+      });
+    expect((await as("PATCH", settingsUrl(), { program: "codex" }, mia.token)).statusCode).toBe(200);
+    expect((await as("PATCH", settingsUrl(), { program: "claude" })).statusCode).toBe(401);
+    expect((await as("PATCH", settingsUrl(randomUUID()), { program: "claude" }, mia.token)).statusCode).toBe(
+      404,
+    );
+    // 에이전트의 프로그램은 연결의 소유자와 관리자만
+    expect((await as("PATCH", `/agents/${agentId}`, { program: "codex" }, mia.token)).statusCode).toBe(403);
+  });
+
+  it("권한이 그 프로그램의 최대 권한보다 높으면 거절한다 — 함께 낮추면 된다", async () => {
+    await choose({ permissionMode: "acceptEdits" });
+    expect(await refused({ program: "codex" })).toContain("최대 권한은 default입니다");
+    expect(await choose({ program: "codex", permissionMode: "default" })).toMatchObject({
+      program: "codex",
+      permissionMode: "default",
+    });
+  });
+
+  it("작업 디렉터리 밖을 허용한 에이전트, MCP 서버를 쓰는 봇은 그것이 되는 프로그램으로만", async () => {
+    await query(async () => db().update(agents).set({ allowOutsideWorkdir: true }));
+    expect(await refused({ program: "codex" })).toContain("작업 디렉터리 밖");
+    await query(async () =>
+      db()
+        .update(agents)
+        .set({
+          allowOutsideWorkdir: false,
+          runnerBot: {
+            purpose: "",
+            watches: "",
+            does: "",
+            reports: "",
+            mcpServers: { docs: { type: "http", url: "https://example.com/mcp" } },
+          } as never,
+        }),
+    );
+    expect(await refused({ program: "codex" })).toContain("MCP 서버를 쓰는 봇");
+  });
+
+  it("없거나 꺼진 프로그램은 까닭과 함께 거절하고, 러너가 끊겼으면 확인하지 못했다고 한다", async () => {
+    runner.close();
+    await vi.waitFor(async () => expect(await refused({ program: "codex" })).toContain("연결되어 있지 않아"));
+    await connect([CLAUDE, { ...CODEX, available: false, reason: "설치되어 있지 않습니다" }]);
+    expect(await refused({ program: "codex" })).toBe(
+      "이 러너에서 Codex를 쓸 수 없습니다: 설치되어 있지 않습니다",
+    );
+    expect(await refused({ program: "opencode" })).toBe("이 러너에서 OpenCode를 쓸 수 없습니다");
+  });
+
+  it("바꾼 뒤 프로그램이 사라져도 다른 프로그램으로 말없이 돌지 않는다. 돌아오는 것은 늘 된다", async () => {
+    await ask("하나");
+    await choose({ program: "codex" });
+    runner.close();
+    await connect([CLAUDE]);
+    const { start } = await ask("둘");
+    expect(start.agent.program).toBe("codex");
+    runner.close();
+    await vi.waitFor(async () => expect((await choose({ program: "claude" })).program).toBe("claude"));
+  });
+
+  it("슬래시 명령은 Claude Code 에서만 — 다른 프로그램에는 글로 보내지 않고 까닭을 알린다", async () => {
+    const commands = async () =>
+      (
+        await rest<{ agents: { supported: boolean }[] }>(
+          live,
+          "GET",
+          `/conversations/${conversationId}/agent-commands`,
+        )
+      ).body.agents[0]?.supported;
+    expect(await commands()).toBe(true);
+    await choose({ program: "codex" });
+    expect(await commands()).toBe(false);
+    const at = runner.runStarts.length;
+    await sendMessage(log.socket, channelId, `<@a:${agentId}> /compact`, { conversationId });
+    await vi.waitFor(async () => {
+      const cards = await query(async () =>
+        db()
+          .select({ body: messages.bodyMd })
+          .from(messages)
+          .where(sql`${messages.systemMeta} ->> 'kind' = 'run_error'`),
+      );
+      expect(cards.map((c) => c.body).join()).toContain("Codex에서는 슬래시 명령을 쓸 수 없어");
+    });
+    expect(runner.runStarts).toHaveLength(at);
+  });
+});
+
+describe("에이전트의 프로그램 바꾸기", () => {
+  it("지금 있는 세션은 옛 프로그램에 남고, 그 뒤에 여는 세션부터 바뀐다", async () => {
+    const claudeId = (await ask("하나")).start.providerSessionId;
+    await query(async () => db().update(agents).set({ sessionDefaultModel: "opus" }));
+    const picked = await query(async () => seedConversation(db(), channelId));
+    await choose({ model: "sonnet", effort: "low" }, picked);
+    const moved = await query(async () => seedConversation(db(), channelId));
+    await choose({ program: "codex", model: "gpt-6-luna" }, moved);
+
+    const res = await rest<{ agent: { program: string } }>(live, "PATCH", `/agents/${agentId}`, {
+      program: "codex",
+    });
+    expect([res.status, res.body.agent.program]).toEqual([200, "codex"]);
+
+    // 설정을 고른 적 없이 실행만 한 세션도 이어진다
+    const again = await ask("둘");
+    expect(again.start.agent).toMatchObject({ program: "claude", model: "opus" });
+    expect(again.start.providerSessionId).toBe(claudeId);
+    expect((await ask("셋", { conversationId: picked })).start.agent).toMatchObject({
+      program: "claude",
+      model: "sonnet",
+      effort: "low",
+    });
+    expect((await ask("넷", { conversationId: moved })).start.agent).toMatchObject({
+      program: "codex",
+      model: "gpt-6-luna",
+    });
+    const fresh = await query(async () => seedConversation(db(), channelId));
+    expect((await ask("다섯", { conversationId: fresh })).start.agent).toMatchObject({
+      program: "codex",
+      model: null,
+    });
+  });
+});
+
+it("앞 버전의 서버가 읽는 칸에는 늘 에이전트의 프로그램이 쓰는 모델만 있다", async () => {
+  const columns = async () =>
+    (
+      await query(async () =>
+        db()
+          .select({
+            model: conversationAgentSettings.model,
+            choices: conversationAgentSettings.programChoices,
+          })
+          .from(conversationAgentSettings),
+      )
+    )[0];
+  await choose({ model: "opus" });
+  await choose({ program: "codex", model: "gpt-6-luna" });
+  expect(await columns()).toEqual({
+    model: "opus",
+    choices: { codex: { model: "gpt-6-luna", effort: null } },
+  });
+  await choose({ model: "gpt-5.6-luna" });
+  expect((await columns())?.model).toBe("opus");
+  await rest(live, "PATCH", `/agents/${agentId}`, { program: "codex" });
+  expect(await columns()).toEqual({
+    model: "gpt-5.6-luna",
+    choices: { claude: { model: "opus", effort: null } },
+  });
+});

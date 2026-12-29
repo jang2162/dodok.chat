@@ -12,10 +12,11 @@ import {
   type Participant,
   type RelayPolicy,
   type Run,
+  type RunnerProgram,
   type RunTriggerKind,
   renderForAgent,
 } from "@dodok/shared";
-import { and, desc, eq, inArray, isNull, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { linkedConversationIds, readableConversationSqlFor } from "../../auth/channel-access";
 import { type DbOrTx, one } from "../../db/client";
@@ -26,6 +27,7 @@ import {
   componentInteractions,
   gateways,
   messages,
+  runs,
   users,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
@@ -322,6 +324,69 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
 export function withDeliveredUpTo(inbound: InboundDeliver, at: Date | null): InboundDeliver {
   if (at === null) return inbound;
   return { ...inbound, context: { ...inbound.context, deliveredUpTo: at.toISOString() } };
+}
+
+/**
+ * 프로그램을 바꾼 세션이 넘기는 대화(실행 프로그램 스펙 5.4). 실을 글 가운데 이 에이전트가 다른 프로그램으로 한 답이 있으면 handoff 를 싣는다.
+ * 돌아온 프로그램이면 받는 쪽이 전달 커서 앞의 글과 자기 글을 빼는데, 그러면 다른 프로그램이 한 답까지 빠진다 — 여기서 그 사이의 글만 골라
+ * 싣고 커서를 뗀다. 세션의 표시가 아니라 글을 보고 정하므로, 첫 실행이 시작하지 못했으면 다음 실행에 다시 실린다
+ */
+export async function withHandoff(
+  db: DbOrTx,
+  run: Run,
+  program: RunnerProgram,
+  inbound: InboundDeliver,
+): Promise<InboundDeliver> {
+  if (NO_CONTEXT_RUNS.has(run.triggerKind)) return inbound;
+  const { thread, recentMessages, deliveredUpTo, participants } = inbound.context;
+  const block = thread?.recentMessages ?? recentMessages;
+  const since = deliveredUpTo === undefined ? 0 : Date.parse(deliveredUpTo);
+  const first = block.find((m) => Date.parse(m.ts) > since);
+  if (first === undefined) return inbound;
+  const answers = await db
+    .select({
+      at: messages.createdAt,
+      program: sql<RunnerProgram | null>`coalesce(${runs.program}, ${agents.program})`,
+    })
+    .from(messages)
+    .innerJoin(runs, eq(runs.id, messages.runId))
+    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .where(
+      and(
+        eq(messages.conversationId, run.conversationId),
+        run.threadRootId === undefined
+          ? isNull(messages.threadRootId)
+          : eq(messages.threadRootId, run.threadRootId),
+        eq(messages.kind, "normal"),
+        eq(messages.authorType, "agent"),
+        eq(messages.authorId, run.agentId),
+        gte(messages.createdAt, new Date(first.ts)),
+      ),
+    );
+  const by = new Map(answers.map((a) => [a.at.toISOString(), a.program]));
+  const self = participants.find((p) => p.isSelf)?.handle;
+  const programOf = (m: (typeof block)[number]) =>
+    m.author.type === "agent" && m.author.handle === self
+      ? (by.get(new Date(m.ts).toISOString()) ?? undefined)
+      : undefined;
+  const window = block.filter((m) => Date.parse(m.ts) > since);
+  const from = [...new Set(window.map(programOf))].filter((p) => p !== undefined && p !== program);
+  if (from.length === 0) return inbound;
+  const handoff = {
+    from: from as RunnerProgram[],
+    ...(window.length === RECENT_MESSAGES_MAX ? { truncated: true as const } : {}),
+  };
+  if (deliveredUpTo === undefined) return { ...inbound, context: { ...inbound.context, handoff } };
+  const kept = window.filter((m) => programOf(m) !== program);
+  const { deliveredUpTo: _, ...context } = inbound.context;
+  return {
+    ...inbound,
+    context: {
+      ...context,
+      handoff,
+      ...(thread ? { thread: { ...thread, recentMessages: kept } } : { recentMessages: kept }),
+    },
+  };
 }
 
 /** 받는 쪽 프롬프트에 대화 블록이 실리지 않는 런 — 명령 런은 `/<name>` 만, 추가 응답 런은 CLI 가 스스로 여는 턴이다 */
