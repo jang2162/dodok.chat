@@ -46,6 +46,7 @@ import { getOpsSettings } from "./modules/ops/settings";
 import { programsWithAgents } from "./modules/ops/summary";
 import { createPresenceHub, openRunAgentIds, type PresenceHub } from "./modules/presence/hub";
 import { createPresence } from "./modules/push/presence";
+import { createWorkHub } from "./modules/work/hub";
 import { attachPushTriggers, createPushDispatcher, createTriggerLookups } from "./modules/push/service";
 import type { PushTransports } from "./modules/push/transports/types";
 import {
@@ -393,6 +394,13 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     hub.close();
   };
   undo.push({ step: "presence", run: closePresence });
+  // 채널에서 도는 일 — 부팅 정리(recoverOnBoot)가 닫는 실행도 보게 그보다 먼저 듣는다
+  const work = createWorkHub({
+    db,
+    bus,
+    onError: (err) => logger.error({ err }, "channel work recompute failed"),
+  });
+  undo.push({ step: "work", run: async () => work.close() });
   const fanout = attachWireFanout(io, bus, { logger, db, workspaceId, maxPending: deps.wireMaxPending });
   undo.push({ step: "fanout", run: async () => fanout.close() });
   const watch = watchGatewayReconnecting(openclaw, bus, logger);
@@ -437,6 +445,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     control,
     presence,
     presenceSnapshot: () => hub.snapshot(),
+    workSnapshot: async (userId: string) => work.snapshotFor(userId),
     automationPost,
     acceptBridgeGateway,
     acceptInstallerGateway,
@@ -618,6 +627,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await step("status-expiry", () => statusExpiry.close());
       // io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다
       await step("presence", closePresence);
+      await step("work", () => work.close());
       await step("ops", closeOps);
       await step("subsessions", () => services.subsessions.stop());
       await step("delegations", () => services.delegations.stop()); // 마감 타이머 — 다음 부팅이 다시 건다

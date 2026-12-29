@@ -48,6 +48,8 @@ describe("wire event maps", () => {
       | "conversation.agents"
       | "conversation.read"
       | "channel.activity"
+      | "channel.work"
+      | "channel.work.snapshot"
       | "people.changed"
       | "agents.changed"
       | "typing"

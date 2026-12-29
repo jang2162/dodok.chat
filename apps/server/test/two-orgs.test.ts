@@ -10,6 +10,7 @@ import { messages, opsEvents, runs } from "../src/db/schema";
 import { buildOpsStatus, type OpsStatusContext } from "../src/modules/ops/status";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { sendUserMessage } from "../src/modules/messages/service";
+import { createWorkHub } from "../src/modules/work/hub";
 import { insertRun, listOpenRuns, updateRun } from "../src/modules/runs/store";
 import { createOrgs } from "../src/orgs";
 import { ServerBus } from "../src/realtime/bus";
@@ -81,6 +82,24 @@ describe("한 서버의 두 조직", () => {
   });
 
   const runsOf = async (s: Side) => s.db.select().from(runs).where(eq(runs.channelId, s.channelId));
+
+  it("채널에서 도는 일은 자기 조직의 것만 알리고 스냅숏에 싣는다", async () => {
+    const seen: string[] = [];
+    const hubOf = (s: Side, name: string) => {
+      s.bus.on("channel.work", ({ channelId }) => void seen.push(`${name}:${channelId}`));
+      return createWorkHub({ db: s.db, bus: s.bus, onError: (err) => expect.fail(String(err)) });
+    };
+    const hubs = [hubOf(a, "a"), hubOf(b, "b")] as const;
+    const theirs = await b.run();
+    await b.services.orchestrator.signal(theirs.id, { kind: "gateway_started" });
+    expect(seen).toEqual([`b:${b.channelId}`]);
+    expect(await a.db.section(async () => hubs[0].snapshotFor(a.userId))).toEqual([]);
+    expect(await a.db.section(async () => hubs[0].snapshotFor(b.userId))).toEqual([]);
+    expect((await b.db.section(async () => hubs[1].snapshotFor(b.userId))).map((w) => w.channelId)).toEqual([
+      b.channelId,
+    ]);
+    for (const hub of hubs) hub.close();
+  });
 
   it("하루 한도는 자기 조직의 런만 센다", async () => {
     await patchOpsSettings(a.db, a.workspaceId, { dailyRunLimit: 3 });
