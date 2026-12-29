@@ -1,5 +1,7 @@
 import {
   BOARD_TREES_MAX,
+  PROJECT_FRESH_MS,
+  type BoardTreeStatus,
   type BoardProjectTree,
   type BoardTree,
   type BoardTreeKept,
@@ -13,6 +15,7 @@ import {
   count,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -31,6 +34,7 @@ import { released } from "../../db/section";
 import {
   agents,
   boardItems,
+  boardProjects,
   conversations,
   projectSnapshots,
   runnerProjects,
@@ -49,6 +53,9 @@ import { type BoardItem, getItem, insertActivity } from "./store";
 // 현황판이 맡긴 일의 워크트리(현황판 스펙 15절). 하위 프로젝트(runner_projects)로 두고 서브세션이 그것을 가리킨다. 지우는 것은 저절로 일어나므로
 // 여기서는 「지워도 되는가」 를 거르고, 러너가 자리와 표식과 남은 것을 다시 본다. 어느 쪽이든 모르면 남긴다
 
+/** runner_projects.worktree_cleanup — 폴더를 두고 목록에서만 뺀 것 */
+export const FOLDER_KEPT = "folder_kept";
+
 export type TreeRunners = Pick<
   RunnerAdapter,
   "runnerInfo" | "hasCapability" | "boardTreeCreate" | "boardTreeStatus" | "boardTreeRemove"
@@ -62,18 +69,26 @@ const ours = and(eq(runnerProjects.origin, "board"), isNull(runnerProjects.archi
 const nameOf = (item: BoardItem): string => `${item.number ?? 0}-${item.id.replaceAll("-", "").slice(-6)}`;
 export const branchOf = (item: BoardItem): string => `dodok/${nameOf(item)}`;
 
-/** 이 항목이 그 프로젝트에 남겨 둔 워크트리 — 다시 맡기면 거기서 이어 한다 */
-const keptTree = async (
-  db: DbOrTx,
-  itemId: string,
-  parentId: string,
-): Promise<RunnerProjectRow | undefined> =>
-  one(
-    db
-      .select()
-      .from(runnerProjects)
-      .where(and(ours, eq(runnerProjects.boardItemId, itemId), eq(runnerProjects.parentProjectId, parentId))),
-  );
+/** 이 항목이 그 프로젝트에 만든 워크트리들. 다 만든 것은 하나뿐이고, 나머지는 만드는 중이거나 만들다 만 것이다 */
+const treesIn = async (db: DbOrTx, itemId: string, parentId: string): Promise<RunnerProjectRow[]> =>
+  db
+    .select()
+    .from(runnerProjects)
+    .where(and(ours, eq(runnerProjects.boardItemId, itemId), eq(runnerProjects.parentProjectId, parentId)));
+/** 지금 만들고 있는 것(runner_projects 의 id) — 서버가 꺼지면 사라지고, 그때 남은 행은 만들다 만 것이다 */
+const making = new Set<string>();
+/** 다른 항목이 이 프로젝트에 둔 수 */
+const treesOfOthers = async (db: DbOrTx, itemId: string, parentId: string): Promise<number> =>
+  (
+    await sole(
+      db
+        .select({ n: count() })
+        .from(runnerProjects)
+        .where(
+          and(ours, eq(runnerProjects.parentProjectId, parentId), ne(runnerProjects.boardItemId, itemId)),
+        ),
+    )
+  ).n;
 
 export type TreeOption =
   | { ok: true; project: RunnerProjectRow; kept: RunnerProjectRow | undefined }
@@ -88,15 +103,11 @@ export async function treeOption(deps: BoardDeps, item: BoardItem, projectId: st
   const token = project.runnerTokenId;
   if (!trees?.runnerInfo(token)) return { ok: false, why: "offline" };
   if (!trees.hasCapability(token, "boardTrees")) return { ok: false, why: "outdated" };
-  const kept = await keptTree(db, item.id, project.id);
+  const kept = (await treesIn(db, item.id, project.id)).find((x) => x.treeReady);
   if (kept) return { ok: true, project, kept };
-  const { n } = await sole(
-    db
-      .select({ n: count() })
-      .from(runnerProjects)
-      .where(and(ours, eq(runnerProjects.parentProjectId, project.id))),
-  );
-  return n >= BOARD_TREES_MAX ? { ok: false, why: "full" } : { ok: true, project, kept: undefined };
+  return (await treesOfOthers(db, item.id, project.id)) >= BOARD_TREES_MAX
+    ? { ok: false, why: "full" }
+    : { ok: true, project, kept: undefined };
 }
 
 export const UNAVAILABLE: Record<BoardTreeUnavailable, string> = {
@@ -134,11 +145,16 @@ export async function makeTree(
   userId: string,
 ): Promise<RunnerProjectRow> {
   const { db, trees } = deps;
-  const { project, kept } = option;
-  if (kept) {
-    await cancelRemoval(deps, item.id);
-    return kept;
+  const { project } = option;
+  for (const held of await treesIn(db, item.id, project.id)) {
+    if (making.has(held.id))
+      throw apiError("CONFLICT", "다른 사람이 이 항목을 맡기는 중입니다. 잠시 뒤 다시 확인하세요");
+    if (held.treeReady && (await canResume(deps, held, project))) return held;
+    // 없어졌거나 만들다 만 것 — 자리를 비우고 새로 만든다. 남은 브랜치가 있으면 러너가 거기서 이어 한다
+    await clearTree(deps, held, project);
   }
+  if ((await treesOfOthers(db, item.id, project.id)) >= BOARD_TREES_MAX)
+    throw apiError("CONFLICT", UNAVAILABLE.full);
   const relPath = `${project.relPath === "" ? "" : `${project.relPath}/`}.worktrees/${nameOf(item)}`;
   const tree = await sole(
     db
@@ -159,15 +175,15 @@ export async function makeTree(
       .returning(),
   );
   let result;
+  making.add(tree.id);
   try {
     result = await released(async () => trees!.boardTreeCreate(project.runnerTokenId, refOf(tree, project)));
   } catch {
     // 늦게라도 만들었을 수 있다 — 지워 달라고 남겨 둔다
     await requestRemoval(deps, tree.id, null);
-    throw apiError(
-      "ADAPTER_UNAVAILABLE",
-      "러너가 응답하지 않아 워크트리를 만들지 못했습니다. 다시 시도하세요",
-    );
+    throw apiError("ADAPTER_UNAVAILABLE", NO_ANSWER);
+  } finally {
+    making.delete(tree.id);
   }
   if (!result.ok) {
     await requestRemoval(deps, tree.id, null);
@@ -176,8 +192,65 @@ export async function makeTree(
       ...(result.message === undefined ? {} : { message: result.message }),
     });
   }
-  return tree;
+  await db.update(runnerProjects).set({ treeReady: true }).where(eq(runnerProjects.id, tree.id));
+  return { ...tree, treeReady: true };
 }
+const NO_ANSWER = "러너가 응답하지 않아 워크트리를 만들지 못했습니다. 다시 시도하세요";
+
+/** 하던 워크트리가 아직 있는가. 지워 달라던 것은 먼저 거둔다 — 이미 지우는 중이면 러너가 다 지운 뒤 없다고 답한다 */
+async function canResume(
+  deps: BoardDeps,
+  tree: RunnerProjectRow,
+  parent: RunnerProjectRow,
+): Promise<boolean> {
+  await cancelRemoval(deps, tree.boardItemId!);
+  let read;
+  try {
+    read = await released(async () => deps.trees!.boardTreeStatus(tree.runnerTokenId, refOf(tree, parent)));
+  } catch {
+    throw apiError("ADAPTER_UNAVAILABLE", NO_ANSWER);
+  }
+  if (read.ok) return true;
+  if (read.reason === "gone") return false;
+  throw apiError(
+    "CONFLICT",
+    "이 항목에서 하던 워크트리의 상태를 확인하지 못했습니다. 러너 컴퓨터에서 폴더를 확인하세요",
+  );
+}
+/** 폴더가 없어졌거나 만들다 만 것의 자리를 비운다. 잃을 것이 있어 러너가 남겼으면 던진다 */
+async function clearTree(deps: BoardDeps, tree: RunnerProjectRow, parent: RunnerProjectRow): Promise<void> {
+  let result;
+  try {
+    result = await released(async () =>
+      deps.trees!.boardTreeRemove(tree.runnerTokenId, { ...refOf(tree, parent), ignoredKey: null }),
+    );
+  } catch {
+    throw apiError("ADAPTER_UNAVAILABLE", NO_ANSWER);
+  }
+  if (!result.ok && !(result.reason === "not_ours" && !tree.treeReady))
+    throw apiError(
+      "CONFLICT",
+      `앞에 하던 워크트리를 정리하지 못했습니다. ${keptText(result.reason, result.status)}. 러너 컴퓨터에서 ${tree.relPath}를 확인하세요`,
+    );
+  await archiveTree(deps, tree, result.ok && result.branchDeleted);
+}
+const archiveTree = async (
+  deps: BoardDeps,
+  tree: RunnerProjectRow,
+  branchDeleted: boolean,
+  status?: BoardTreeStatus,
+): Promise<void> => {
+  await deps.db
+    .update(runnerProjects)
+    .set({
+      archivedAt: nowOf(deps),
+      removeRequestedAt: null,
+      worktreeCleanup: null,
+      branchDeleted,
+      ...(status ? { treeStatus: status } : {}),
+    })
+    .where(eq(runnerProjects.id, tree.id));
+};
 
 /** 지워 달라고 적는다 — 지금 지울 수 없으면 지울 수 있을 때까지 남는다. 아무도 쓰지 않은 것(맡기지 못함)도 이 길로 */
 export async function requestRemoval(
@@ -198,13 +271,24 @@ export async function cancelRemoval(deps: BoardDeps, itemId: string): Promise<vo
     .set({ removeRequestedAt: null, removeIgnoredKey: null, worktreeCleanup: null })
     .where(and(ours, eq(runnerProjects.boardItemId, itemId)));
 }
-/** 닫힌 항목의 워크트리를 지워 달라고 — 다른 프로젝트로 다시 맡겨 여럿이면 모두 */
-export async function closeTrees(deps: BoardDeps, itemId: string, ignoredKey: string | null): Promise<void> {
-  for (const { id } of await deps.db
-    .select({ id: runnerProjects.id })
+/**
+ * 닫힌 항목의 워크트리를 지워 달라고 — 다른 프로젝트로 다시 맡겨 여럿이면 모두. 무시하는 파일까지 지우는 것은 직접 지울 수 있는 사람이 닫을
+ * 때만이다
+ */
+export async function closeTrees(
+  deps: BoardDeps,
+  item: BoardItem,
+  ignoredKey: string | null,
+  userId: string | null,
+): Promise<void> {
+  for (const { id, owner } of await deps.db
+    .select({ id: runnerProjects.id, owner: runnerTokens.ownerUserId })
     .from(runnerProjects)
-    .where(and(ours, eq(runnerProjects.boardItemId, itemId))))
-    await requestRemoval(deps, id, ignoredKey);
+    .innerJoin(runnerTokens, eq(runnerTokens.id, runnerProjects.runnerTokenId))
+    .where(and(ours, eq(runnerProjects.boardItemId, item.id)))) {
+    const may = ignoredKey !== null && userId !== null && (await mayRemove(deps.db, item, owner, userId));
+    await requestRemoval(deps, id, may ? ignoredKey : null);
+  }
 }
 
 /** 이 서브세션의 워크트리 — 지웠으면 다시 열 수 없다. 그 폴더가 없고, 프로젝트 폴더에서 이어 하면 다른 일과 섞인다 */
@@ -272,7 +356,8 @@ export async function treeOf(
   );
   if (!row) return undefined;
   const { tree } = row;
-  const reason = tree.worktreeCleanup as BoardTreeKept | null;
+  const folderKept = tree.worktreeCleanup === FOLDER_KEPT;
+  const reason = folderKept ? null : (tree.worktreeCleanup as BoardTreeKept | null);
   const state =
     tree.archivedAt !== null
       ? "removed"
@@ -289,6 +374,7 @@ export async function treeOf(
     ...(tree.treeStatusAt === null ? {} : { checkedAt: tree.treeStatusAt.toISOString() }),
     runner: row.runner,
     branchDeleted: tree.branchDeleted,
+    folderKept,
     mayRemove: userId !== null && (await mayRemove(db, item, row.owner, userId)),
   };
 }
@@ -302,13 +388,24 @@ async function mayRemove(
   return role !== undefined && (role !== "member" || owner === userId || item.sponsorUserId === userId);
 }
 
-/** 새 워크트리가 시작하는 곳 — 프로젝트를 읽은 적이 있으면 */
-export async function startsFrom(db: DbOrTx, projectId: string) {
+/** 새 워크트리가 시작하는 곳 — 이 현황판에 연결해 보이는 프로젝트를 방금 읽었을 때만. 연결하지 않은 저장소의 브랜치는 드러내지 않는다 */
+export async function startsFrom(deps: BoardDeps, boardId: string, projectId: string) {
+  const { db } = deps;
   const row = await one(
     db
       .select({ status: projectSnapshots.status })
       .from(projectSnapshots)
-      .where(eq(projectSnapshots.projectId, projectId)),
+      .innerJoin(boardProjects, eq(boardProjects.projectId, projectSnapshots.projectId))
+      .innerJoin(runnerProjects, eq(runnerProjects.id, projectSnapshots.projectId))
+      .innerJoin(runnerTokens, eq(runnerTokens.id, runnerProjects.runnerTokenId))
+      .where(
+        and(
+          eq(projectSnapshots.projectId, projectId),
+          eq(boardProjects.boardId, boardId),
+          eq(boardProjects.addedBy, runnerTokens.ownerUserId),
+          gte(projectSnapshots.fetchedAt, new Date(nowOf(deps).getTime() - PROJECT_FRESH_MS)),
+        ),
+      ),
   );
   return {
     ...(row?.status?.branch ? { from: row.status.branch } : {}),
@@ -389,6 +486,8 @@ export function createTreeKeeper(
     );
     if (!row) return "stop";
     const { tree, parent } = row;
+    // 아직 만드는 중이다
+    if (making.has(tree.id)) return "wait";
     const users = await db
       .select({ id: conversations.id, closedAt: conversations.closedAt })
       .from(conversations)
@@ -447,6 +546,16 @@ export function createTreeKeeper(
   ): Promise<void> {
     // 쓰는 중이면 끝난 뒤에 다시
     if (reason === "in_use") return;
+    // 묻는 사이 다시 열거나 다시 맡겨 거뒀다
+    const held = await one(
+      db
+        .select({ at: runnerProjects.removeRequestedAt })
+        .from(runnerProjects)
+        .where(eq(runnerProjects.id, tree.id)),
+    );
+    if (!held?.at) return;
+    // 항목에서 보이지 않는 것이라 사람에게 말할 수 없다 — 치워질 때까지 다시 시도한다
+    if (!(await isUsed(db, tree.id))) return;
     const now = nowOf(deps);
     await db
       .update(runnerProjects)
@@ -491,15 +600,12 @@ export function createTreeKeeper(
       await db.section(async () => {
         // 만들지 못한 것 — 우리 것이 거기 없으니 적어 둔 것만 거둔다
         if (!result.ok && !(result.reason === "not_ours" && !used)) return keep(tree, result);
-        await db
-          .update(runnerProjects)
-          .set({
-            archivedAt: nowOf(deps),
-            removeRequestedAt: null,
-            worktreeCleanup: null,
-            branchDeleted: result.ok && result.branchDeleted,
-          })
-          .where(eq(runnerProjects.id, tree.id));
+        await archiveTree(
+          deps,
+          tree,
+          result.ok && result.branchDeleted,
+          result.ok ? result.status : undefined,
+        );
         await tell(
           tree,
           used
@@ -523,6 +629,18 @@ export function createTreeKeeper(
     return work;
   }
 
+  /** 사람이 폴더를 지웠다 — 러너가 등록까지 거두면 목록에서 뺀다. 떠 있는 커밋의 기록이 남아 있으면 러너가 남긴다 */
+  async function dropGone({ tree, parent }: Target): Promise<void> {
+    const result = await trees!
+      .boardTreeRemove(tree.runnerTokenId, { ...refOf(tree, parent), ignoredKey: null })
+      .catch(() => undefined);
+    if (!result?.ok || closed) return;
+    await db.section(async () => {
+      await archiveTree(deps, tree, result.branchDeleted);
+      await tell(tree, { kind: "tree_removed", text: removedText(tree.branch!, result) });
+    });
+  }
+
   /** 항목의 살아 있는 워크트리들 */
   const activeOf = async (itemId: string): Promise<Target[]> =>
     (
@@ -530,7 +648,7 @@ export function createTreeKeeper(
         .select({ tree: runnerProjects, parent: parents })
         .from(runnerProjects)
         .innerJoin(parents, eq(parents.id, runnerProjects.parentProjectId))
-        .where(and(ours, eq(runnerProjects.boardItemId, itemId)))
+        .where(and(ours, eq(runnerProjects.treeReady, true), eq(runnerProjects.boardItemId, itemId)))
     ).map(({ tree, parent }) => ({ tree, parent }));
 
   return {
@@ -586,7 +704,11 @@ export function createTreeKeeper(
               logger.error({ err, treeId: tree.id }, "board worktree status failed");
               return undefined;
             });
-          if (!read?.ok || closed) return;
+          if (!read || closed) return;
+          if (!read.ok) {
+            if (read.reason === "gone") await dropGone({ tree, parent });
+            return;
+          }
           await db.section(async () => {
             await db
               .update(runnerProjects)
@@ -627,9 +749,12 @@ export function createTreeKeeper(
 const listed = ({ names, count: n }: { names: string[]; count: number }): string =>
   names.join(", ") + (n > names.length ? ` 외 ${n - names.length}개` : "");
 function removedText(branch: string, result: RunnerBoardTreeRemoveResult): string {
-  const built = result.ok ? result.status?.built : undefined;
+  const status = result.ok ? result.status : undefined;
+  const built = status?.built;
+  // 우리가 지운 것이 아니면 커밋이 있었는지 모른다
+  const commits = status === undefined ? "커밋했다면" : "커밋은";
   return [
-    ...(result.ok && result.branchDeleted ? [] : [`커밋은 브랜치 ${branch}에 남아 있습니다`]),
+    ...(result.ok && result.branchDeleted ? [] : [`${commits} 브랜치 ${branch}에 남아 있습니다`]),
     ...(built !== undefined && built.count > 0 ? [`빌드 결과도 삭제했습니다: ${listed(built)}`] : []),
   ].join(". ");
 }
@@ -639,6 +764,8 @@ function keptText(reason: BoardTreeKept, status?: RunnerBoardTreeRemoveStatus): 
   switch (reason) {
     case "dirty":
       return "커밋하지 않은 파일이 있습니다";
+    case "locked":
+      return "러너 컴퓨터에서 잠근 워크트리입니다";
     case "lost":
       return "어느 브랜치에도 없는 커밋이 있습니다";
     case "ignored": {

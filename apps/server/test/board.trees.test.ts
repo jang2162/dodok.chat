@@ -2,12 +2,14 @@
 import { AdapterError } from "@dodok/shared";
 import type { BoardTreeKept, Run } from "@dodok/shared";
 import { and, eq, isNull } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   agents,
   agentSessions,
+  boardProjects,
   conversations,
   memberships,
+  projectSnapshots,
   runnerProjects,
   runnerTokens,
 } from "../src/db/schema";
@@ -281,6 +283,114 @@ describe("만드는 동안", () => {
     expect((await t.at(b.id)).links.filter((l) => l.kind === "conversation")).toHaveLength(1);
   });
 
+  /** 러너가 답할 때까지 붙든다 */
+  const held = () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    return { gate, release: () => release() };
+  };
+  it("만드는 동안 다른 사람이 같은 항목을 맡기면 거절한다. 폴더가 생기기 전에 실행하지 않는다", async () => {
+    const t = await boot();
+    await t.start((await t.add("하나")).id, t.coder);
+    const b = await t.add("둘");
+    const { gate, release } = held();
+    t.runners.onCreate = async () => (await gate, { ok: true });
+    const first = t.start(b.id, t.coder);
+    await vi.waitFor(async () => expect(await t.live()).toHaveLength(1));
+    expect(await codeOf(t.start(b.id, t.tester))).toBe("CONFLICT");
+    expect((await t.at(b.id)).links).toEqual([]);
+    release();
+    expect((await first).status).toBe("in_progress");
+    expect(t.runners.folders.size).toBe(1);
+  });
+  it("늦어서 만들었는지 모르는 것은 이어 쓰지 않는다 — 치운 뒤에 새로 만든다", async () => {
+    const t = await boot();
+    await t.start((await t.add("하나")).id, t.coder);
+    const b = await t.add("둘");
+    const made: string[] = [];
+    const removing = t.runners.onRemove;
+    t.runners.onCreate = async () => {
+      throw new AdapterError("TIMEOUT", "late");
+    };
+    t.runners.boardTreeRemove = async () => {
+      throw new AdapterError("TIMEOUT", "late");
+    };
+    expect(await codeOf(t.start(b.id, t.coder))).toBe("ADAPTER_UNAVAILABLE");
+    t.runners.onCreate = async (req) => (made.push(req.mark), { ok: true });
+    // 치우지 못했으면 맡기지 않는다
+    expect(await codeOf(t.start(b.id, t.coder))).toBe("ADAPTER_UNAVAILABLE");
+    expect(made).toEqual([]);
+    t.runners.boardTreeRemove = async (_token, req) => removing(req);
+    expect((await t.start(b.id, t.coder)).status).toBe("in_progress");
+    expect(made).toHaveLength(1);
+    expect(await t.live()).toHaveLength(1);
+  });
+  it("하던 폴더가 없어졌으면 남은 브랜치로 새로 만든다. 잃는 커밋이 있으면 맡기지 않고 말한다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    await t.done(b.id);
+    const [before] = await t.live();
+    t.runners.folders.clear();
+    t.runners.onRemove = async () => ({ ok: true, branchDeleted: false });
+    const made: string[] = [];
+    t.runners.onCreate = async (req) => (made.push(req.branch), { ok: true });
+    await t.services.board.trees.refresh(b.id);
+    expect(await t.tree(b.id)).toMatchObject({ state: "removed" });
+    await t.start(b.id, t.coder);
+    expect(made).toEqual([before!.branch]);
+    expect((await t.live())[0]!.id).not.toBe(before!.id);
+    // 화면을 열지 않아 없어진 것을 모를 때도
+    const c = await t.add("셋");
+    await t.start(c.id, t.coder);
+    await t.done(c.id);
+    const lost = t.runners.folders;
+    for (const [k, v] of lost) if (v.branch.includes("dodok/3-")) lost.delete(k);
+    await t.start(c.id, t.coder);
+    expect(made).toHaveLength(3);
+  });
+  it("에이전트가 한 번에 여러 항목을 맡겨도 같은 폴더에 둘을 넣지 않고, 다섯을 넘기지 않는다", async () => {
+    const t = await boot();
+    const parent = await t.add("나누는 일");
+    await t.start(parent.id, t.dev);
+    const run = await t.runOf(await t.subOf(parent.id));
+    await t.services.orchestrator.signal(run.id, { kind: "gateway_started" });
+    const [a, b] = [await t.add("하나"), await t.add("둘")];
+    const open = async (...pairs: [string, { id: string }][]) =>
+      t.tool(run, "open_subsessions", {
+        targets: pairs.map(([boardItemId, x]) => ({
+          agentId: x.id,
+          brief: "하세요",
+          title: "일",
+          boardItemId,
+        })),
+      });
+    expect((await open([a.id, t.coder], [b.id, t.tester])).ok).toBe(true);
+    const places = [await t.placeOf(await t.subOf(a.id)), await t.placeOf(await t.subOf(b.id), t.tester)];
+    expect(places.filter((p) => p === "app")).toHaveLength(1);
+    for (let i = (await t.live()).length; i < 4; i++) await t.start((await t.add(`채우기${i}`)).id, t.coder);
+    const [c, d] = [await t.add("다섯째"), await t.add("여섯째")];
+    expect((await open([c.id, t.coder], [d.id, t.tester])).ok).toBe(false);
+    await t.later(0);
+    expect((await t.live()).length).toBeLessThanOrEqual(5);
+    expect((await t.at(c.id)).status).toBe("planned");
+  });
+  it("만들지도 치우지도 못한 것은 치워질 때까지 다시 시도한다", async () => {
+    const t = await boot();
+    await t.start((await t.add("하나")).id, t.coder);
+    const b = await t.add("둘");
+    t.runners.onCreate = async (req) => {
+      t.runners.folders.set(req.target.relPath, req);
+      return { ok: false, reason: "git_failed" };
+    };
+    t.runners.onRemove = async () => ({ ok: false, reason: "git_failed" });
+    await expect(t.start(b.id, t.coder)).rejects.toThrow();
+    await t.later(0);
+    expect(await t.live()).toHaveLength(1);
+    t.runners.onRemove = async () => ({ ok: true, branchDeleted: true });
+    await t.later(60_000);
+    expect(await t.live()).toEqual([]);
+  });
+
   it("만들고 나서 서버가 꺼졌으면 나중에 치운다", async () => {
     const t = await boot();
     const { b } = await t.two();
@@ -405,6 +515,51 @@ describe("닫을 때", () => {
     await t.later(0);
     expect(t.runners.removals.at(-1)).toMatchObject({ ignoredKey: null });
     expect((await t.at(c.id)).activities.at(-1)!.text).toContain(".env");
+  });
+
+  it("직접 지울 수 없는 사람이 닫으면 무시하는 파일을 함께 지우지 않는다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    await t.done(b.id);
+    const other = await addTestUser(t.db, "other");
+    const { version } = await t.at(b.id);
+    await closeItem(t.deps, { reader: other, by: { type: "user", id: other }, userId: other }, b.id, {
+      version,
+      status: "done",
+      text: "끝",
+      force: false,
+      treeIgnoredKey: "seen",
+    });
+    await quiet(t.db);
+    await t.later(0);
+    expect(t.runners.removals.at(-1)).toMatchObject({ ignoredKey: null });
+  });
+  it("이미 없던 것이면 커밋이 남았다고 단정하지 않는다. 폴더를 두고 뺀 것은 삭제했다고 하지 않는다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    await t.done(b.id);
+    t.runners.folders.clear();
+    await t.close(b.id);
+    expect((await t.at(b.id)).activities.at(-1)!.text).toMatch(/커밋했다면/);
+    const c = await t.add("셋");
+    await t.start(c.id, t.coder);
+    await t.done(c.id);
+    const [tree] = await t.live();
+    await archiveRunnerProject(t.db, null, { workspaceId: t.workspaceId, id: tree!.id, keepFolder: true });
+    expect(await t.tree(c.id)).toMatchObject({ state: "removed", folderKept: true });
+  });
+  it("워크트리가 없어 실패하면 멈춤의 까닭이 프로젝트가 아니라 워크트리다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    const run = await t.runOf(await t.subOf(b.id));
+    await t.services.orchestrator.signal(run.id, {
+      kind: "gateway_error",
+      code: "RUNNER_CEILING",
+      message: "path:not_found",
+    });
+    await quiet(t.db);
+    await t.later(3 * 60_000);
+    expect((await t.at(b.id)).attentionText).toMatch(/워크트리/);
   });
 
   it("러너가 꺼져 있으면 켜진 뒤에, 쓰는 중이면 끝난 뒤에 지운다", async () => {
@@ -568,6 +723,23 @@ describe("프로젝트의 위치 변경", () => {
     // 워크트리에서 하던 일은 앞 자리 그대로다
     expect(await t.placeOf(await t.subOf(b.id))).toContain("app/.worktrees");
   });
+  it("읽는 사이 위치가 바뀌었으면 앞 저장소의 답을 저장하지 않는다", async () => {
+    const t = await boot();
+    await connectProject(t.deps, { ...t.caller, userId: t.userId }, t.board.id, {
+      projectId: t.projectId,
+      includePrs: false,
+    });
+    const status = { branch: "old-secret", changed: 0, unpushed: null, fetchedAt: null };
+    t.runners.answer = async () => {
+      await t.db.update(runnerProjects).set({ relPath: "new" }).where(eq(runnerProjects.id, t.projectId));
+      return { ok: true, status };
+    };
+    await t.services.board.reads.refresh(t.board.id);
+    expect(await t.db.select().from(projectSnapshots)).toEqual([]);
+    t.runners.answer = async () => ({ ok: true, status });
+    await t.services.board.reads.refresh(t.board.id);
+    expect(await t.db.select().from(projectSnapshots)).toHaveLength(1);
+  });
   it("백그라운드 작업이 남아 있으면 거절한다", async () => {
     const t = await boot();
     const a = await t.add("하나");
@@ -632,6 +804,30 @@ describe("화면에 보이는 것", () => {
     await t.services.orchestrator.signal(run.id, { kind: "gateway_started" });
     await quiet(t.db);
     expect((await t.at(a.id)).queuedSince).toBeUndefined();
+  });
+  it("프로젝트의 브랜치와 바뀐 수는 이 현황판에 연결돼 있고 방금 읽은 것만", async () => {
+    const t = await boot();
+    const a = await t.add("하나");
+    const place = async () =>
+      (await briefFor(t.deps, t.caller, a.id)).places.find((p) => p.agentId === t.coder.id);
+    await connectProject(t.deps, { ...t.caller, userId: t.userId }, t.board.id, {
+      projectId: t.projectId,
+      includePrs: false,
+    });
+    const read = (fetchedAt: Date) => ({
+      projectId: t.projectId,
+      triedAt: fetchedAt,
+      fetchedAt,
+      status: { branch: "secret", changed: 7, unpushed: null, fetchedAt: null } as never,
+    });
+    const now = new Date(t.deps.now!());
+    await t.db.insert(projectSnapshots).values(read(now));
+    expect(await place()).toMatchObject({ from: "secret", changed: 7 });
+    await t.db.update(projectSnapshots).set(read(new Date(now.getTime() - 60 * 60_000)));
+    expect(await place()).not.toHaveProperty("from");
+    await t.db.update(projectSnapshots).set(read(now));
+    await t.db.delete(boardProjects);
+    expect(await place()).not.toHaveProperty("from");
   });
   it("폴더가 없는 프로젝트의 에이전트를 맡기기 전에", async () => {
     const t = await boot();

@@ -23,7 +23,7 @@ import { AppDialog, DialogActions } from "@/ui/app-dialog";
 import { Field } from "@/ui/field";
 import { fullTime, useNames } from "./parts";
 import { PlacePicker, type Where, whereOf } from "./Place";
-import { CloseTree, seenIgnored } from "./Trees";
+import { CloseTree, useClosingTree } from "./Trees";
 import {
   conflictItem,
   failText,
@@ -405,6 +405,7 @@ const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
 /** 닫기 — 완료 조건과 결과를 나란히 보고 닫는다. 남은 일이 있으면 막고, 사람만 이유를 적어 강제로 닫는다 */
 export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
   const close = useCloseItem(item.id);
+  const closing = useClosingTree(item);
   // 서버가 알려 준 남은 일 — 항목이 바뀌면 낡은 것이라 다시 화면의 것으로 본다
   const [refusal, setRefusal] = useState<{ of: BoardItemDetail; left: BoardLeftover[] }>();
   const refused = refusal?.of === item ? refusal.left : [];
@@ -426,7 +427,7 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
         status: how,
         text: text.trim(),
         force: blocked && force,
-        ...seenIgnored(item),
+        ...closing.body,
       },
       {
         onSuccess: () => onOpenChange(false),
@@ -493,7 +494,7 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
             </Field>
           </>
         )}
-        {(!blocked || force) && <CloseTree item={item} />}
+        {(!blocked || force) && <CloseTree item={item} closing={closing} />}
         {close.error && leftoversOf(close.error).length === 0 && (
           <Alert color="danger">{failText(close.error, "닫지 못했습니다")}</Alert>
         )}

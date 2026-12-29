@@ -34,6 +34,8 @@ import { useChannel } from "@/api/queries";
 const VIEW = (channelId: string) => ["board", "view", channelId] as const;
 const ITEM = (id: string) => ["board", "item", id] as const;
 const LISTS = ["board", "items"] as const;
+/** 여러 채널의 현황과 사이드바의 숫자 */
+const OVERVIEW = ["board", "overview"] as const;
 
 const viewQuery = (channelId: string) =>
   queryOptions({
@@ -96,16 +98,15 @@ export const useBoardItem = (id: string) =>
   });
 export const useBoardItemsById = (ids: readonly string[]) => useQueries({ queries: ids.map(itemQuery) });
 
-/** 여러 채널의 현황. 목록과 같은 뿌리라 어느 채널의 것이 바뀌어도 새로 받는다 */
 export const useOverview = () =>
   useQuery({
-    queryKey: [...LISTS, "overview"] as const,
+    queryKey: [...OVERVIEW, "groups"] as const,
     queryFn: async () => api<BoardOverview>("GET", "/board-items/overview"),
     meta: { silent: true },
   });
 export const useOverviewItems = (group: BoardOverviewGroup, enabled: boolean) =>
   useInfiniteQuery({
-    queryKey: [...LISTS, "overview", group] as const,
+    queryKey: [...OVERVIEW, "group", group] as const,
     queryFn: async ({ pageParam }) =>
       api<BoardItemList>(
         "GET",
@@ -119,7 +120,7 @@ export const useOverviewItems = (group: BoardOverviewGroup, enabled: boolean) =>
 /** 사이드바의 숫자 — 내가 할 것 */
 export const useMyTurnTotal = () =>
   useQuery({
-    queryKey: [...LISTS, "my-turn"] as const,
+    queryKey: [...OVERVIEW, "my-turn"] as const,
     queryFn: async () => (await api<{ total: number }>("GET", "/board-items/my-turn")).total,
     meta: { silent: true },
   });
@@ -134,10 +135,29 @@ export const useBrief = (id: string) =>
     meta: { silent: true },
   });
 
+const OVERVIEW_EVERY_MS = 3_000;
+const waiting = new WeakMap<QueryClient, { again: boolean }>();
+/** 읽을 수 있는 모든 채널의 변경이 여기로 온다. 에이전트가 바쁘면 줄지어 와서, 곧바로 한 번 받고 그 뒤로는 3초에 한 번까지만 받는다 */
+function overviewChanged(qc: QueryClient): void {
+  const held = waiting.get(qc);
+  if (held) {
+    held.again = true;
+    return;
+  }
+  const mine = { again: false };
+  waiting.set(qc, mine);
+  void qc.invalidateQueries({ queryKey: OVERVIEW });
+  setTimeout(() => {
+    waiting.delete(qc);
+    if (mine.again) overviewChanged(qc);
+  }, OVERVIEW_EVERY_MS);
+}
+
 /** 실시간 — 바뀌었다는 것만 온다. 보고 있는 것만 다시 받는다 */
 export function boardChanged(qc: QueryClient, p: { channelId: string; itemId?: string | undefined }): void {
   void qc.invalidateQueries({ queryKey: VIEW(p.channelId) });
   void qc.invalidateQueries({ queryKey: LISTS });
+  overviewChanged(qc);
   if (p.itemId !== undefined) void qc.invalidateQueries({ queryKey: ITEM(p.itemId) });
 }
 
@@ -146,6 +166,7 @@ function put(qc: QueryClient, item: BoardItemDetail): void {
   qc.setQueryData(itemQuery(item.id).queryKey, (held) => (held && held.version > item.version ? held : item));
   void qc.invalidateQueries({ queryKey: VIEW(item.channelId) });
   void qc.invalidateQueries({ queryKey: LISTS });
+  overviewChanged(qc);
 }
 
 function useChange<V>(send: (v: V) => Promise<BoardItemDetail>) {

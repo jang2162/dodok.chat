@@ -1193,6 +1193,7 @@ const treeOf = (over: Partial<BoardTree> = {}): BoardTree => ({
   checkedAt: new Date().toISOString(),
   runner: "맥북",
   branchDeleted: false,
+  folderKept: false,
   mayRemove: true,
   ...over,
 });
@@ -1279,7 +1280,7 @@ describe("워크트리", () => {
     );
     expect(within(s).queryByRole("button", { name: "워크트리 삭제" })).toBeNull();
   });
-  it("남긴 까닭을 말한다. 커밋하지 않은 것이 있으면 삭제를 막는다", async () => {
+  it("남긴 까닭을 말한다. 커밋한 뒤 다시 누르면 러너가 판정한다", async () => {
     items = [
       itemOf(1, {
         status: "done",
@@ -1289,7 +1290,10 @@ describe("워크트리", () => {
     renderRoute(`${PAGE}/${items[0]!.id}`);
     const s = await section();
     expect(s).toHaveTextContent("커밋하지 않은 파일이 있어 워크트리를 남겼습니다");
-    expect(within(s).getByRole("button", { name: "워크트리 삭제" })).toBeDisabled();
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/tree/remove`, () => json(200, items[0]));
+    await click("워크트리 삭제", "button", s);
+    expect(await screen.findByText(/워크트리를 남겼습니다. 이유를/)).toBeInTheDocument();
   });
   it("무시하는 파일이 있으면 이름을 보이고 물은 뒤, 본 목록의 지문과 함께 지운다", async () => {
     items = [
@@ -1309,7 +1313,7 @@ describe("워크트리", () => {
     expect(sent).toEqual([]);
     await click("삭제", "button", ask);
     await waitFor(() => expect(bodyOf(`POST /board-items/${id}/tree/remove`)).toEqual({ ignoredKey: "k1" }));
-    expect(await section()).toHaveTextContent("커밋은 이 브랜치에 남아 있습니다");
+    expect(await section()).toHaveTextContent("커밋 3개는 이 브랜치에 남아 있습니다");
   });
   it("닫기 창 — 함께 지워질 이름을 보이고 그 목록의 지문을 보낸다", async () => {
     items = [
@@ -1336,14 +1340,35 @@ describe("워크트리", () => {
       expect(bodyOf(`POST /board-items/${id}/close`)).toMatchObject({ treeIgnoredKey: "k1" }),
     );
   });
-  it("닫기 창 — 커밋하지 않은 파일이 있으면 남긴다고 말한다", async () => {
-    items = [itemOf(1, { tree: treeOf({ status: status({ changed: 2, ignored: ENV }) }) })];
-    renderRoute(`${PAGE}/${items[0]!.id}`);
+  it.each<[string, Partial<BoardTree>, RegExp]>([
+    [
+      "커밋하지 않은 파일",
+      { status: status({ changed: 2, ignored: ENV }) },
+      /2개 있어 삭제하지 않고 남깁니다/,
+    ],
+    [
+      "지울 수 없는 사람",
+      { mayRemove: false, status: status({ ignored: ENV }) },
+      /무시하는 파일이 있어 삭제하지 않고 남깁니다/,
+    ],
+    ["읽는 중", { checkedAt: AT, status: status({ ignored: ENV }) }, /상태를 읽는 중/],
+  ])("닫기 창 — 목록을 보이지 않았으면 지문도 보내지 않는다: %s", async (_, over, said) => {
+    items = [itemOf(1, { tree: treeOf(over) })];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/tree/refresh`, () => new Promise(() => {}) as never);
+    answer.set(`POST /board-items/${id}/close`, () =>
+      json(200, { ...items[0]!, status: "done", version: 2 }),
+    );
+    renderRoute(`${PAGE}/${id}`);
     await click("더 보기", "button", await panel());
     await click("닫기", "menuitem");
     const dialog = await screen.findByRole("dialog", { name: "항목 닫기" });
-    expect(dialog).toHaveTextContent("파일이 2개 있어 삭제하지 않고 남깁니다");
+    expect(dialog).toHaveTextContent(said);
     expect(dialog).not.toHaveTextContent(".env");
+    await userEvent.type(within(dialog).getByRole("textbox"), "끝");
+    await click("완료로 닫기", "button", dialog);
+    await waitFor(() => expect(bodyOf(`POST /board-items/${id}/close`)).toBeDefined());
+    expect(bodyOf(`POST /board-items/${id}/close`)).not.toHaveProperty("treeIgnoredKey");
   });
   it("오래 시작하지 않은 실행은 순서를 기다린다고 말한다", async () => {
     items = [itemOf(1, { status: "in_progress", queuedSince: AT })];
@@ -1375,6 +1400,20 @@ describe("여러 채널의 현황", () => {
     await click(/다른 사람이 할 것/, "button", page);
     expect(within(page).getByRole("link", { name: /항목 2/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^현황.*1.*내가 할 것/ })).toHaveAttribute("href", "/board");
+  });
+  it("다른 채널의 변경이 줄지어 와도 숫자는 곧바로 한 번, 그 뒤 한 번만 새로 받는다", async () => {
+    let asked = 0;
+    answer.set("GET /board-items/my-turn", () => (asked++, json(200, { total: asked })));
+    const { queryClient } = renderRoute(PAGE);
+    await panel();
+    await waitFor(() => expect(asked).toBe(1));
+    for (let i = 0; i < 20; i++) {
+      boardChanged(queryClient, { channelId: MIA });
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() => expect(asked).toBe(3), { timeout: 5000 });
+    expect(await screen.findByRole("link", { name: /^현황.*3/ })).toBeInTheDocument();
   });
   it("없으면 비었다고, 실패하면 다시 시도하게 한다", async () => {
     let ok = false;

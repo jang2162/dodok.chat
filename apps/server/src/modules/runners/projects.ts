@@ -715,8 +715,15 @@ export async function archiveRunnerProject(
         reason: "board_tree_open",
       });
   }
-  if (project.parentProjectId === null || project.archivedAt !== null || input.keepFolder)
-    return archiveProject(db, input);
+  if (project.parentProjectId === null || project.archivedAt !== null || input.keepFolder) {
+    const row = await archiveProject(db, input);
+    if (project.origin === "board" && project.archivedAt === null)
+      await db
+        .update(runnerProjects)
+        .set({ worktreeCleanup: "folder_kept" })
+        .where(eq(runnerProjects.id, project.id));
+    return row;
+  }
   await assertWorktreeIdle(db, project.id);
   assertNotArchiving(project.id);
   archivingWorktrees.add(project.id);

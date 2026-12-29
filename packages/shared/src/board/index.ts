@@ -242,6 +242,7 @@ export type BoardTreeStatus = z.infer<typeof BoardTreeStatus>;
 /** 지우지 않은 까닭 — 알 수 없으면(git_failed) 남긴다 */
 export const BoardTreeKept = z.enum([
   "in_use",
+  "locked",
   "dirty",
   "lost",
   "ignored",
@@ -263,6 +264,8 @@ export const BoardTree = z.object({
   runner: z.string(),
   /** 커밋이 없어 브랜치도 지웠다 */
   branchDeleted: z.boolean(),
+  /** 폴더를 두고 목록에서만 뺐다 */
+  folderKept: z.boolean(),
   /** 보는 사람이 직접 지울 수 있다(맡긴 사람, 러너의 소유자, 관리자) */
   mayRemove: z.boolean(),
 });

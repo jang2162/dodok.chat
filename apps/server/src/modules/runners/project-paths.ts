@@ -1,5 +1,5 @@
 import type { ProjectPathIssue, RunnerProjectCheckResult } from "@dodok/shared";
-import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import { type Db, type DbOrTx, one } from "../../db/client";
 import { agents, runnerProjects } from "../../db/schema";
 import type { Logger } from "../../logger";
@@ -45,6 +45,8 @@ export function createProjectPaths(deps: {
             or(isNull(runnerProjects.origin), ne(runnerProjects.origin, "board")),
             or(
               isNull(runnerProjects.pathCheckedAt),
+              // 되돌아왔는지는 늘 다시 본다 — 맡기기를 막는 표시라 낡으면 안 된다
+              isNotNull(runnerProjects.pathIssue),
               lte(runnerProjects.pathCheckedAt, new Date(now().getTime() - FRESH_MS)),
             ),
           ),

@@ -204,6 +204,8 @@ export function createProjectReads(
     projectId: string,
     result: RunnerProjectStatusResult | { ok: false; reason: "offline" | "outdated" },
     linkIds: string[],
+    /** 물을 때의 자리 — 읽는 사이 위치가 바뀌었으면 앞 저장소의 답이라 버린다 */
+    at: { rootId: string; relPath: string } | undefined,
   ): Promise<void> {
     await db.section(async () => {
       const now = nowOf(deps);
@@ -225,7 +227,15 @@ export function createProjectReads(
       // 읽는 사이 프로젝트가 지워졌으면 적을 곳이 없다
       if (
         !(await one(
-          db.select({ id: runnerProjects.id }).from(runnerProjects).where(eq(runnerProjects.id, projectId)),
+          db
+            .select({ id: runnerProjects.id })
+            .from(runnerProjects)
+            .where(
+              and(
+                eq(runnerProjects.id, projectId),
+                ...(at ? [eq(runnerProjects.rootId, at.rootId), eq(runnerProjects.relPath, at.relPath)] : []),
+              ),
+            ),
         ))
       )
         return;
@@ -255,7 +265,7 @@ export function createProjectReads(
       const target = await targetOf(projectId);
       const result = target ? await ask(target) : ({ ok: false, reason: "offline" } as const);
       if (closed) return false;
-      await save(projectId, result, target?.linkIds ?? []);
+      await save(projectId, result, target?.linkIds ?? [], target);
       return result.ok;
     } catch (err) {
       logger.error({ err, projectId }, "project read failed");

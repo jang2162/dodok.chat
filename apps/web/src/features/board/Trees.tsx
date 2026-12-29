@@ -3,6 +3,7 @@ import { Alert, Button, IconButton } from "@develma/ui";
 import { CopyIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { copyWithToast, SelectedField } from "@/features/messages/copyText";
+import { toast } from "@/ui/toast";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { failText, useRefreshTree, useRemoveTree } from "./queries";
 
@@ -43,6 +44,7 @@ const KEPT: Record<BoardTreeKept, string> = {
   nested: "이 폴더를 쓰는 다른 워크트리나 프로젝트가 있어 남겼습니다.",
   branch_changed: "다른 브랜치로 바뀌어 있어 워크트리를 남겼습니다. 원래 브랜치로 되돌린 뒤 삭제하세요.",
   not_ours: "현황판이 만든 워크트리인지 확인하지 못해 남겼습니다. 러너 컴퓨터에서 직접 확인하세요.",
+  locked: "러너 컴퓨터에서 잠근 워크트리라 남겼습니다. ‘git worktree unlock’으로 잠금을 푼 뒤 삭제하세요.",
   in_use: "아직 쓰는 중이라 워크트리를 남겼습니다.",
   git_failed: "지워도 되는지 확인하지 못해 워크트리를 남겼습니다. 잠시 뒤 다시 삭제하세요.",
 };
@@ -68,9 +70,13 @@ function Tree({ item, tree, writable }: { item: BoardItemDetail; tree: BoardTree
   const [asking, setAsking] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const ignored = tree.status?.ignored;
-  const holds = tree.status !== undefined && (tree.status.changed > 0 || tree.status.lost);
   const send = () =>
-    remove.mutate(ignored && ignored.count > 0 ? ignored.key : null, { onSettled: () => setAsking(false) });
+    remove.mutate(ignored && ignored.count > 0 ? ignored.key : null, {
+      onSettled: () => setAsking(false),
+      onSuccess: (now) => {
+        if (now.tree?.state === "kept") toast.error("워크트리를 남겼습니다. 이유를 확인하세요.");
+      },
+    });
   const copy = () =>
     void copyWithToast(tree.branch, {
       id: "board-branch",
@@ -88,9 +94,13 @@ function Tree({ item, tree, writable }: { item: BoardItemDetail; tree: BoardTree
           <p className="text-ui-muted">
             {tree.state !== "removed"
               ? factsOf(tree.status)
-              : tree.branchDeleted
-                ? "워크트리를 삭제했습니다. 커밋이 없어 브랜치도 삭제했습니다."
-                : "워크트리를 삭제했습니다. 커밋은 이 브랜치에 남아 있습니다."}
+              : tree.folderKept
+                ? "목록에서만 뺐습니다. 폴더는 러너 컴퓨터에 남아 있습니다."
+                : tree.branchDeleted
+                  ? "워크트리를 삭제했습니다. 커밋이 없어 브랜치도 삭제했습니다."
+                  : tree.status?.commits
+                    ? `워크트리를 삭제했습니다. 커밋 ${tree.status.commits}개는 이 브랜치에 남아 있습니다.`
+                    : "워크트리가 없습니다. 커밋했다면 이 브랜치에 남아 있습니다."}
           </p>
           {tree.state === "removing" && (
             <p className="text-ui-muted">
@@ -119,7 +129,6 @@ function Tree({ item, tree, writable }: { item: BoardItemDetail; tree: BoardTree
                 ref={button}
                 size="sm"
                 color="neutral"
-                disabled={holds}
                 loading={remove.isPending}
                 onClick={() => (ignored && ignored.count > 0 ? setAsking(true) : send())}
               >
@@ -149,9 +158,30 @@ function Tree({ item, tree, writable }: { item: BoardItemDetail; tree: BoardTree
   );
 }
 
-/** 닫기 창 — 닫으면 워크트리가 어떻게 되는가. 여기 보인 목록 그대로일 때만 무시하는 파일을 함께 지운다 */
-export function CloseTree({ item }: { item: BoardItemDetail }) {
+/** 닫기 창에서 닫을 때 함께 보내는 것 — 창이 그 목록을 보였을 때만 지문을 보낸다 */
+export function useClosingTree(item: BoardItemDetail) {
   const reading = useFreshTree(item);
+  const { tree } = item;
+  const s = tree?.status;
+  const live = tree !== undefined && tree.state !== "removed";
+  const goes = live && !reading && s !== undefined && s.changed === 0 && !s.lost;
+  const asks = goes && s.ignored.count > 0;
+  return {
+    reading,
+    /** 무시하는 파일이 있어도 지울 수 있는 사람인가. 아니면 남는다 */
+    goes: goes && (!asks || tree.mayRemove),
+    body: asks && tree.mayRemove ? { treeIgnoredKey: s.ignored.key } : {},
+  };
+}
+
+/** 닫기 창 — 닫으면 워크트리가 어떻게 되는가 */
+export function CloseTree({
+  item,
+  closing: { reading, goes },
+}: {
+  item: BoardItemDetail;
+  closing: ReturnType<typeof useClosingTree>;
+}) {
   const { tree } = item;
   if (!tree || tree.state === "removed") return null;
   const s = tree.status;
@@ -162,6 +192,9 @@ export function CloseTree({ item }: { item: BoardItemDetail }) {
       "지금 상태를 읽지 못했습니다. 커밋하지 않은 파일이나 git이 무시하는 파일이 있으면 남기고, 없으면 삭제합니다.";
   else if (s.changed > 0) text = `커밋하지 않은 파일이 ${s.changed}개 있어 삭제하지 않고 남깁니다.`;
   else if (s.lost) text = "어느 브랜치에도 없는 커밋이 있어 삭제하지 않고 남깁니다.";
+  else if (!goes)
+    text =
+      "git이 무시하는 파일이 있어 삭제하지 않고 남깁니다. 맡긴 사람, 러너의 소유자, 관리자가 항목에서 삭제할 수 있습니다.";
   else
     text = (
       <>
@@ -173,21 +206,20 @@ export function CloseTree({ item }: { item: BoardItemDetail }) {
         )}
       </>
     );
-  const goes = !reading && s !== undefined && s.changed === 0 && !s.lost;
   return (
     <section aria-label="워크트리" className="flex flex-col gap-1 text-sm">
       <h3 className="font-medium">워크트리</h3>
       <p role="status" className="text-ui-muted">
         {text}
       </p>
-      {goes && s.ignored.count > 0 && (
+      {goes && s !== undefined && s.ignored.count > 0 && (
         <Alert color="warn">
           <span className="wrap-anywhere">
             git이 무시하는 파일도 함께 삭제되고 되돌릴 수 없습니다: <bdi>{listed(s.ignored)}</bdi>
           </span>
         </Alert>
       )}
-      {goes && s.built.count > 0 && (
+      {goes && s !== undefined && s.built.count > 0 && (
         <p className="wrap-anywhere text-ui-muted">
           빌드 결과도 삭제됩니다: <bdi>{listed(s.built)}</bdi>
         </p>
@@ -195,10 +227,6 @@ export function CloseTree({ item }: { item: BoardItemDetail }) {
     </section>
   );
 }
-/** 닫을 때 함께 보내는, 창에서 본 목록의 지문 */
-export const seenIgnored = ({ tree }: BoardItemDetail): { treeIgnoredKey?: string } =>
-  tree?.status && tree.status.ignored.count > 0 ? { treeIgnoredKey: tree.status.ignored.key } : {};
-
 /** 이만큼 지나도 시작하지 않았으면 순서를 기다리는 것이다 — 보통은 곧 시작한다 */
 const QUEUED_MS = 5_000;
 export function Queued({ since }: { since: string | undefined }) {

@@ -480,6 +480,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         workspaceId,
         reads: services.board.reads,
         treeKeeper: services.board.trees,
+        paths: projectPaths,
         connections: {
           registry,
           gatewayDetails: () => server.openclaw.gatewaySetupDetails(),

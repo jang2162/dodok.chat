@@ -112,7 +112,10 @@ function resolveTarget(roots: readonly ResolvedRoot[], ref: RunnerProjectRef): T
 // oxlint-disable-next-line no-control-regex
 export const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 
-/** porcelain 목록의 워크트리 경로 → 브랜치(분리된 HEAD 면 null). 첫 항목은 주 작업 트리다(git 이 그렇게 낸다) */
+/**
+ * porcelain 목록의 워크트리 경로 → 브랜치(분리된 HEAD 면 null). 첫 항목은 주 작업 트리다(git 이 그렇게 낸다). 읽지 못하면 비어 있다 — 지울지
+ * 정할 때는 knownWorktrees 를 쓴다
+ */
 export async function listWorktrees(git: GitRunner, repo: string): Promise<Map<string, string | null>> {
   const r = await git(["worktree", "list", "--porcelain"], repo);
   const out = new Map<string, string | null>();
@@ -261,7 +264,8 @@ export async function createWorktree(
 
 const NESTED_MESSAGE = "이 워크트리 안에 다른 워크트리가 있습니다";
 /** 이 줄 앞의 커밋은 다음 커밋이 이어받았거나 고쳐 쓴 것이다 */
-const CARRIED_ON = /^(?:commit|rebase|merge|cherry-pick|revert|am)\b/;
+/** 새 뿌리(orphan)의 첫 커밋은 앞의 것을 이어받지 않는다 */
+const CARRIED_ON = /^(?!commit \(initial\))(?:commit|rebase|merge|cherry-pick|revert|am)\b/;
 const LOST_CHECK_MAX = 500;
 
 /**
@@ -281,12 +285,20 @@ export async function hasLostCommits(git: GitRunner, dir: string): Promise<boole
     .split("\n")
     .filter((l) => l !== "")
     .map((l) => ({ sha: l.slice(0, l.indexOf(" ")), why: l.slice(l.indexOf(" ") + 1) }));
+  // 이 저장소는 HEAD 의 기록을 남기지 않는다(core.logAllRefUpdates) — 떠난 커밋이 있었는지 알 수 없다
+  if (entries.length === 0) throw new GitFailed("");
   const left = entries.filter((_, i) => i > 0 && !CARRIED_ON.test(entries[i - 1]!.why)).map((e) => e.sha);
   const shas = [...new Set([head.stdout.trim(), ...left])];
   if (shas.length > LOST_CHECK_MAX || shas.some((s) => !/^[0-9a-f]{40,64}$/.test(s))) throw new GitFailed("");
   return ok(await git(["rev-list", "--max-count=1", ...shas, "--not", "--branches"], dir)).trim() !== "";
 }
 export class GitFailed extends Error {}
+/** 목록을 읽지 못하면 던진다 — 주 작업 트리가 늘 있으니 비어 있을 수 없다 */
+export async function knownWorktrees(git: GitRunner, repo: string): Promise<Map<string, string | null>> {
+  const all = await listWorktrees(git, repo);
+  if (all.size === 0) throw new GitFailed("");
+  return all;
+}
 
 /** 바뀌어도 git 이 말하지 않는 파일(assume-unchanged, skip-worktree)이 있는가 — 있으면 깨끗한지 알 수 없다 */
 export async function hidesChanges(git: GitRunner, dir: string): Promise<boolean> {
@@ -321,7 +333,7 @@ export async function removeWorktree(
     }
     const dotGit = join(target.path, ".git");
     if (!existsSync(dotGit) || lstatSync(dotGit).isDirectory()) return fail("not_worktree");
-    const registered = await listWorktrees(git, repo.path);
+    const registered = await knownWorktrees(git, repo.path);
     if (!registered.has(target.path) || target.path === realpathOr(repo.path)) return fail("not_worktree");
     if ([...registered.keys()].some((p) => p !== target.path && isInside(target.path, p)))
       return fail("git_failed", NESTED_MESSAGE);

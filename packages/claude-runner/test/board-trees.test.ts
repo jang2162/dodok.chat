@@ -245,7 +245,7 @@ describe("잃을 것이 있으면 남긴다", () => {
       rmSync(join(admin, lock));
     }
     git(repo, "worktree", "lock", dir);
-    expect(await remove()).toEqual({ ok: false, reason: "in_use" });
+    expect(await remove()).toMatchObject({ ok: false, reason: "locked" });
   });
 
   it("git 이 무시하는 파일은 본 목록 그대로일 때만 함께 지운다. 다시 설치하면 생기는 것은 세지 않는다", async () => {
@@ -305,6 +305,23 @@ describe("잃을 것이 있으면 남긴다", () => {
       "dist/pages/",
       (d) => (folder(d, "dist"), git(d, "clone", "-q", repo, join(d, "dist", "pages"))),
     ],
+    ["direnv 의 파일", "dist/.envrc", (d) => folder(d, "dist", ".envrc")],
+    ["이름이 .env 인 폴더", "dist/.env/", (d) => folder(d, "dist/.env")],
+    [
+      "작업 폴더 없는 저장소",
+      "dist/backup.git/",
+      (d) => (folder(d, "dist"), git(d, "clone", "-q", "--bare", repo, join(d, "dist", "backup.git"))),
+    ],
+    [
+      "설치한 패키지 사이의 저장소",
+      "node_modules/dep/",
+      (d) => (folder(d, "node_modules"), git(d, "clone", "-q", repo, join(d, "node_modules", "dep"))),
+    ],
+    [
+      "범위 있는 패키지 사이의 저장소",
+      "node_modules/@a/dep/",
+      (d) => (folder(d, "node_modules/@a"), git(d, "clone", "-q", repo, join(d, "node_modules/@a/dep"))),
+    ],
     ["볼 수 없는 폴더", "build/", (d) => (folder(d, "build/in"), chmodSync(join(d, "build/in"), 0))],
     ["이름만 같은 파일", "dist", (d) => put(d, "dist")],
     ["이름만 같은 링크", "dist", (d) => symlinkSync(base, join(d, "dist"))],
@@ -324,6 +341,71 @@ describe("잃을 것이 있으면 남긴다", () => {
     git(dir, "commit", "-q", "-m", "dist");
     put(join(dir, "dist"), "x", "고침");
     expect(await remove()).toMatchObject({ reason: "dirty" });
+  });
+
+  it("지우다 꺼진 러너가 남긴 우리 잠금은 거두고 지운다", async () => {
+    const dir = await make();
+    const admin = git(dir, "rev-parse", "--absolute-git-dir");
+    put(admin, "HEAD.lock", "dodok-runner\n");
+    expect(await trees().status(cfg(), req())).toMatchObject({ ok: true });
+    git(dir, "commit", "-q", "--allow-empty", "-m", "다시 일할 수 있다");
+    put(admin, "HEAD.lock", "dodok-runner\n");
+    expect(await remove()).toMatchObject({ ok: true });
+  });
+  it("워크트리의 목록을 읽지 못하면 안에 다른 것이 없다고 보지 않는다", async () => {
+    const dir = await make();
+    git(repo, "worktree", "add", "-q", "-b", "inner", join(dir, "node_modules", "inner"));
+    const broken = trees(async (args, cwd, over) =>
+      args.includes("list") ? { code: 1, stdout: "", stderr: "boom" } : execBoardGit(args, cwd, over),
+    );
+    expect(await remove({}, broken)).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, "node_modules", "inner", "a.txt"))).toBe(true);
+  });
+  it.each<[string, (dir: string) => void]>([
+    [
+      "떠 있는 커밋을 두고 새 뿌리에서 시작했다",
+      (d) => {
+        git(d, "checkout", "-q", "--detach");
+        commit(d, "lost.txt");
+        git(d, "checkout", "-q", "--orphan", "fresh");
+        git(d, "commit", "-q", "-m", "새 뿌리");
+        git(d, "checkout", "-q", "dodok/5-k3f9");
+      },
+    ],
+  ])("%s", async (_, change) => {
+    const dir = await make();
+    change(dir);
+    expect(await remove()).toMatchObject({ ok: false, reason: "lost" });
+  });
+  it("HEAD 의 기록을 남기지 않는 저장소면 잃는 커밋이 없는지 알 수 없다", async () => {
+    git(repo, "config", "core.logAllRefUpdates", "false");
+    const dir = await make();
+    git(dir, "checkout", "-q", "--detach");
+    commit(dir, "lost.txt");
+    git(dir, "checkout", "-q", "dodok/5-k3f9");
+    expect(await remove()).toMatchObject({ ok: false });
+    expect(existsSync(dir)).toBe(true);
+  });
+  it("오래 걸리는 삭제를 끊지 않는다 — 끊으면 반쯤 지워진다", async () => {
+    await make();
+    const limits: unknown[] = [];
+    const seen = trees(async (args, cwd, over) => {
+      if (args.includes("remove")) limits.push(over?.timeout);
+      return execBoardGit(args, cwd, over);
+    });
+    expect(await remove({}, seen)).toMatchObject({ ok: true });
+    expect(limits).toEqual([0]);
+  });
+  it("답이 늦어 다시 물으면 지울 때의 답을 그대로 준다", async () => {
+    const dir = await make();
+    mkdirSync(join(dir, "dist"));
+    put(join(dir, "dist"), "x");
+    const t = trees();
+    const first = await remove({}, t);
+    expect(first).toMatchObject({ ok: true, branchDeleted: true, status: { built: { names: ["dist/"] } } });
+    expect(await remove({}, t)).toEqual(first);
+    // 다시 띄운 러너는 모른다
+    expect(await remove()).toEqual({ ok: true, branchDeleted: false });
   });
 
   it("알 수 없으면 남긴다", async () => {

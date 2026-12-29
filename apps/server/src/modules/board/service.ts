@@ -566,7 +566,12 @@ export async function closeItem(
       });
     const forced = leftovers.length > 0;
     const isResult = input.status === "done" && !forced;
-    await closeTrees(deps, item.id, input.treeIgnoredKey ?? null);
+    await closeTrees(
+      deps,
+      item,
+      input.treeIgnoredKey ?? null,
+      caller.by.type === "user" ? caller.userId : null,
+    );
     return apply(
       deps,
       item,
