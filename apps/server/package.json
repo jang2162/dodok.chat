@@ -14,6 +14,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@a2ui/agent": "0.4.1",
     "@aws-sdk/client-s3": "3.1175.0",
     "@csstools/css-tokenizer": "4.0.0",
     "@dodok/openclaw-adapter": "workspace:*",
