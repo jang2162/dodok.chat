@@ -1,0 +1,1 @@
+ALTER TABLE "channel_members" ADD COLUMN "channel_admin" boolean DEFAULT false NOT NULL;

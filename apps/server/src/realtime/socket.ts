@@ -34,7 +34,7 @@ import { apiError, HttpError } from "../http/errors";
 import { parsePayload } from "../http/validate";
 import type { Logger } from "../logger";
 import { getApproval } from "../modules/approvals/store";
-import { canReadChannel } from "../auth/channel-access";
+import { canReadChannel, isChannelLike, isPlainChannel } from "../auth/channel-access";
 import type { AdapterRegistry } from "../adapters/registry";
 import { syncPromptToGateway } from "../modules/channels/prompt-sync";
 import {
@@ -515,8 +515,12 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
               throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
           } else if (approval.kind === "dodok_control" || approvalChannel?.kind === "dm") {
             if (!role) throw apiError("FORBIDDEN", "워크스페이스 멤버가 아닙니다");
-          } else if (approvalChannel !== undefined && approvalChannel.kind !== "channel") {
-            throw apiError("FORBIDDEN", "이 승인은 결정할 수 없습니다");
+          } else if (approvalChannel !== undefined && !isPlainChannel(approvalChannel)) {
+            // 비공개 채널 — 요청한 사람이나 참여한 관리자(참여는 위 접근 판정이 봤다). 모르는 kind 는 아무도
+            if (!role || !isChannelLike(approvalChannel))
+              throw apiError("FORBIDDEN", "이 승인은 결정할 수 없습니다");
+            if (approval.requestedBy !== userId && !roleAtLeast(role, "admin"))
+              throw apiError("FORBIDDEN", "이 승인은 요청한 사람과 참여한 관리자만 결정할 수 있습니다");
           } else if (!roleAtLeast(role, "admin"))
             throw apiError("FORBIDDEN", "관리자 이상만 승인하거나 거절할 수 있습니다");
         });

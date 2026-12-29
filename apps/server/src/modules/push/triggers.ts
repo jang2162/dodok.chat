@@ -219,7 +219,8 @@ export async function targetsForApproval(a: Approval, l: TriggerLookups): Promis
         ? a.requestedBy === undefined
           ? []
           : [a.requestedBy]
-        : await l.admins();
+        : // 비공개 채널은 요청한 사람도 결정한다(일반 채널의 승인에는 요청한 사람이 적히지 않는다). 참여하지 않은 관리자는 발송 직전에 걷는다
+          [...new Set([...(a.requestedBy === undefined ? [] : [a.requestedBy]), ...(await l.admins())])];
   return receivers.map((userId) => ({
     userId,
     conversationId: a.conversationId,

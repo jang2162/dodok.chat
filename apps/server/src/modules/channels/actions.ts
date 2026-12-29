@@ -7,6 +7,7 @@ import type {
 import type { AdapterRegistry } from "../../adapters/registry";
 import type { Db } from "../../db/client";
 import type { Logger } from "../../logger";
+import { isPlainChannel, membersOnly } from "../../auth/channel-access";
 import type { ServerBus } from "../../realtime/bus";
 import type { Orchestrator } from "../runs/orchestrator";
 import { syncChannelPrompt, syncPromptToGateway } from "./prompt-sync";
@@ -16,7 +17,9 @@ import {
   type ChannelPatch,
   type ChannelRecord,
   channelGatewayIds,
+  channelParticipants,
   createChannel,
+  getChannel,
   listMembers,
   removeMember,
   unarchiveChannel,
@@ -111,8 +114,25 @@ export async function removeChannelMemberAndNotify(
   channelId: string,
   memberId: string,
 ): Promise<ChannelMember[]> {
-  await removeMember(ctx.db, channelId, memberId);
+  const removed = await removeMember(ctx.db, channelId, memberId);
+  const channel = await getChannel(ctx.db, channelId);
+  // 내보낸 사람의 화면을 먼저 닫는다 — 남은 사람의 목록이 그 사람에게 가지 않게
+  if (channel && membersOnly(channel) && removed.memberType === "user")
+    await ctx.bus.emit("channel.hidden", { channelIds: [channelId], to: [removed.memberId] });
   return emitMembers(ctx, channelId);
+}
+
+/** 목록에서 지운 채널을 알린다 — 비공개 채널은 참여자에게만 */
+export async function notifyHidden(
+  ctx: Pick<ChannelActionContext, "db" | "bus">,
+  hidden: readonly { id: string; kind: string }[],
+): Promise<void> {
+  await ctx.bus.emit("channel.hidden", { channelIds: hidden.filter(isPlainChannel).map((c) => c.id) });
+  for (const channel of hidden.filter((c) => !isPlainChannel(c)))
+    await ctx.bus.emit("channel.hidden", {
+      channelIds: [channel.id],
+      to: (await channelParticipants(ctx.db, channel.id)).filter((p) => p.type === "user").map((p) => p.id),
+    });
 }
 
 /**

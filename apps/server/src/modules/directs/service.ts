@@ -1,7 +1,6 @@
 import { flatMapAsync, mapAsync, someAsync } from "../../async";
 import {
   type Agent,
-  type Channel,
   DIRECT_MAX_PARTICIPANTS,
   type DirectSummary,
   type DmReadOnlyReason,
@@ -20,7 +19,7 @@ import { type Db, type DbOrTx, one } from "../../db/client";
 import { agents, channelMembers, channels, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { agentForRole, apiAgent, getAgent } from "../agents/service";
-import { type ChannelRecord, rowToChannel } from "../channels/service";
+import { type ChannelRecord, rowToChannel, toWireChannel } from "../channels/service";
 import { createConversation } from "../conversations/store";
 import { dmAccessAllows } from "../dms/service";
 import { listPeople } from "../members/people";
@@ -296,7 +295,7 @@ export function directMentions(
  */
 export async function directReadOnlyReason(
   db: DbOrTx,
-  channel: Pick<Channel, "id" | "kind" | "workspaceId">,
+  channel: Pick<ChannelRecord, "id" | "kind" | "workspaceId">,
   viewerId?: string,
 ): Promise<DmReadOnlyReason | null> {
   if (channel.kind !== "direct") return null;
@@ -337,7 +336,7 @@ export async function listDirects(
     const channel = rowToChannel(row);
     const { userIds, agentIds } = await participantRows(db, channel.id);
     return {
-      channel,
+      channel: toWireChannel(channel),
       users: userIds.filter((id) => id !== userId).flatMap((id) => people.get(id) ?? []),
       agents: await flatMapAsync(agentIds, async (id) => {
         const agentRow = await one(db.select().from(agents).where(eq(agents.id, id)));

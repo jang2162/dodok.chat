@@ -2,9 +2,10 @@
  * 자동화 저장소(자동화 스펙 「데이터 모델」 절). 워크스페이스를 받는 함수는 다른 워크스페이스의 행을 보지도 바꾸지도 않는다.
  * 스케줄러 쪽(dueSchedules·claimRun)은 워크스페이스를 가리지 않는다 — 틱 하나가 서버의 모든 예약을 돈다.
  */
-import { and, asc, eq, lte, ne } from "drizzle-orm";
+import { and, asc, eq, exists, lte, ne, or, type SQL } from "drizzle-orm";
+import { plainChannelSql, readableChannelSql } from "../../auth/channel-access";
 import { type DbOrTx, one, sole, changed } from "../../db/client";
-import { automations } from "../../db/schema";
+import { automations, channels } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 export type AutomationRow = typeof automations.$inferSelect;
@@ -37,12 +38,31 @@ async function assertNameFree(
 const inWorkspace = (workspaceId: string, id: string) =>
   and(eq(automations.id, id), eq(automations.workspaceId, workspaceId));
 
+/** 그 사람이 다룰 수 있는 것 — 참여하지 않은 비공개 채널의 것은 없는 것과 같다. 지운 채널의 것은 남아 있어야 지울 수 있다 */
+const manageable = (db: DbOrTx, userId: string): SQL =>
+  exists(
+    db
+      .select({ id: channels.id })
+      .from(channels)
+      .where(and(eq(channels.id, automations.channelId), or(plainChannelSql(), readableChannelSql(userId)))),
+  );
+
 /** 만든 차례(같은 시각이면 id — uuid v7 이라 만든 차례) */
-export async function listAutomations(db: DbOrTx, workspaceId: string): Promise<AutomationRow[]> {
+export async function listAutomations(
+  db: DbOrTx,
+  workspaceId: string,
+  /** 이 사람이 다룰 수 있는 것만 — 사람에게 보일 때는 꼭 준다. 서버가 예약을 다시 셀 때만 비운다 */
+  userId?: string,
+): Promise<AutomationRow[]> {
   return db
     .select()
     .from(automations)
-    .where(eq(automations.workspaceId, workspaceId))
+    .where(
+      and(
+        eq(automations.workspaceId, workspaceId),
+        userId === undefined ? undefined : manageable(db, userId),
+      ),
+    )
     .orderBy(asc(automations.createdAt), asc(automations.id));
 }
 
@@ -52,6 +72,21 @@ export async function getAutomation(
   id: string,
 ): Promise<AutomationRow | undefined> {
   return one(db.select().from(automations).where(inWorkspace(workspaceId, id)));
+}
+
+/** 사람이 고치고 지우고 실행하기 전에 */
+export async function getManageableAutomation(
+  db: DbOrTx,
+  workspaceId: string,
+  id: string,
+  userId: string,
+): Promise<AutomationRow | undefined> {
+  return one(
+    db
+      .select()
+      .from(automations)
+      .where(and(inWorkspace(workspaceId, id), manageable(db, userId))),
+  );
 }
 
 /** 이름이 겹치면 CONFLICT(details.field = "name") */

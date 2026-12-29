@@ -1,3 +1,4 @@
+import { isChannelLike } from "../../auth/channel-access";
 import {
   applySurfaceMessages,
   type OutboundMessageSurface,
@@ -75,7 +76,7 @@ export function updateSurface(
     if ((await getAgent(db, row.agentId))?.archivedAt != null)
       throw new AdapterError("AGENT_ARCHIVED", "보관된 에이전트입니다");
     // 채널이나 세션에서 내보낸 에이전트 — 늦은 정본을 조용히 저장하는 것과 달리, 사람이 보고 있는 카드를 바꾸는 일이라 받지 않는다
-    if (channel.kind === "channel" && !(await sessionAgentIds(db, message)).includes(row.agentId))
+    if (isChannelLike(channel) && !(await sessionAgentIds(db, message)).includes(row.agentId))
       throw new AdapterError("FORBIDDEN", "이 세션에 없는 에이전트입니다");
 
     const now = deps.now?.() ?? new Date();

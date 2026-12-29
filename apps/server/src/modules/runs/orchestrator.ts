@@ -1,3 +1,4 @@
+import { isChannelLike } from "../../auth/channel-access";
 import { filterAsync, mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
@@ -1142,7 +1143,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function outsideSession(
     run: Pick<Run, "agentId" | "channelId" | "conversationId">,
   ): Promise<boolean> {
-    if ((await getChannel(db, run.channelId))?.kind !== "channel") return false;
+    if (!isChannelLike(await getChannel(db, run.channelId))) return false;
     return !(
       await sessionAgentIds(db, { channelId: run.channelId, conversationId: run.conversationId })
     ).includes(run.agentId);

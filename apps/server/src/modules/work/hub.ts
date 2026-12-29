@@ -1,6 +1,12 @@
 import type { ChannelWork } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
-import { canReadChannel, membersOnly, readableChannelSql } from "../../auth/channel-access";
+import {
+  canReadChannel,
+  membersOnly,
+  readableChannelSql,
+  isChannelLike,
+  isPlainChannel,
+} from "../../auth/channel-access";
 import { type Db, type DbOrTx, one } from "../../db/client";
 import { approvals, boardItems, boardQuestions, boards, channels, memberships, runs } from "../../db/schema";
 import type { ServerBus } from "../../realtime/bus";
@@ -117,7 +123,9 @@ function deciders(
     return owner === null || (row.kind === "dodok_control" && row.requestedBy !== owner) ? [] : [owner];
   }
   if (row.channel.kind === "direct" || row.kind === "dodok_control") return requester;
-  return row.channel.kind === "channel" ? admins : [];
+  if (isPlainChannel(row.channel)) return admins;
+  // 비공개 채널은 요청한 사람도 — 관리자가 하나도 없는 채널에서 멈추지 않게. 참여하지 않은 관리자는 finish 가 뺀다
+  return isChannelLike(row.channel) ? [...requester, ...admins] : [];
 }
 
 /** 지금 멤버이고 그 채널을 읽을 수 있는 사람만 남긴다 */
@@ -134,10 +142,7 @@ async function finish(
     const needs: string[] = [];
     for (const userId of [...people].sort())
       // 일반 채널은 멤버면 읽는다(지운 채널은 loadWork 가 뺐다) — 사람마다 묻지 않는다
-      if (
-        active.has(userId) &&
-        (channel.kind === "channel" || (await canReadChannel(db, { userId }, channel)))
-      )
+      if (active.has(userId) && (isPlainChannel(channel) || (await canReadChannel(db, { userId }, channel))))
         needs.push(userId);
     out.set(id, { channel, agentIds: [...agents].sort(), needs, expiresAt });
   }

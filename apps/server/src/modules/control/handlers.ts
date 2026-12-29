@@ -29,6 +29,7 @@ import {
   isChannelHidden,
   readableConversationSqlFor,
   unreadableError,
+  isChannelLike,
 } from "../../auth/channel-access";
 import {
   authorizeAgentArchive,
@@ -98,6 +99,7 @@ import {
   listChannels,
   listMembers,
   loadReadableChannel,
+  toWireChannel,
 } from "../channels/service";
 import { AGENT_BOARD, type AgentBoardCaller, boardCard, needsBoard } from "../board/agent-tools";
 import { boardWakeOf } from "../board/store";
@@ -333,7 +335,7 @@ async function writable(ctx: HandlerContext, channelId: string): Promise<void> {
 /** 확인 카드·변경 기록의 채널 이름 — 일반 채널만 #이름, DM·direct 는 내부용 이름 대신 「DM」(에이전트 DM 계획 판정 PD4) */
 const name = async (ctx: HandlerContext, channelId: string) => {
   const channel = await channelOf(ctx, channelId);
-  return channel.kind === "channel" ? `#${channel.name}` : "DM";
+  return isChannelLike(channel) ? `#${channel.name}` : "DM";
 };
 
 /** 목적격 조사 — 「을(를)」처럼 병기하지 않는다(util/josa.ts) */
@@ -378,10 +380,13 @@ export const HANDLERS: Handlers = {
     authorize: async (role) => authorizeRead(role),
     // 읽을 수 있는 채널 — 일반 채널 + 주체가 읽을 수 있는 DM(행마다 kind, 에이전트 DM 계획 판정 PD3)
     run: async (ctx, input, principal) => ({
-      channels: await listChannels(ctx.db, ctx.workspaceId, {
-        archived: input.archived === true,
-        reader: readerOf(principal),
-      }),
+      channels: (
+        await listChannels(ctx.db, ctx.workspaceId, {
+          archived: input.archived === true,
+          reader: readerOf(principal),
+          dms: true,
+        })
+      ).map(toWireChannel),
     }),
   },
   get_channel: {
@@ -394,7 +399,7 @@ export const HANDLERS: Handlers = {
         ...m,
         handle: handleOf(m.memberType === "agent" ? "a" : "u", m.memberId),
       }));
-      return { channel, members };
+      return { channel: toWireChannel(channel), members };
     },
   },
   list_agents: {
@@ -533,7 +538,9 @@ export const HANDLERS: Handlers = {
       if (principal.userId === null)
         throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
       return {
-        channel: await createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId),
+        channel: toWireChannel(
+          await createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId),
+        ),
       };
     },
   },
@@ -557,7 +564,7 @@ export const HANDLERS: Handlers = {
         .join("\n") || undefined,
     run: async (ctx, input) => {
       const { channelId, ...patch } = input;
-      return { channel: await patchChannelAndNotify(ctx.channels, channelId, patch) };
+      return { channel: toWireChannel(await patchChannelAndNotify(ctx.channels, channelId, patch)) };
     },
   },
   set_channel_prompt: {

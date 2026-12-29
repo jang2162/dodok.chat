@@ -1,9 +1,10 @@
+import { isPlainChannel, membersOnly } from "../auth/channel-access";
 import type { Message, RunEvent, RunState, TeamRole } from "@dodok/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { type Db, type DbOrTx, one } from "../db/client";
 import { channels, memberships } from "../db/schema";
 import type { Logger } from "../logger";
-import { channelParticipants } from "../modules/channels/service";
+import { channelParticipants, toWireChannel } from "../modules/channels/service";
 import { connectionOwners, readableConnections } from "../modules/connections/owner";
 import {
   hydrateForClient,
@@ -165,6 +166,19 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     const row = await audienceRow(channelId);
     return row ? await channelAudience(opts.db, row) : [];
   };
+  /** 참여자만 읽는 채널의 룸에서 지금 읽지 못하는 사람을 내보낸다 — 어느 길로 참여자에서 빠졌든 */
+  const evictStrangers = async (channelId: string): Promise<void> => {
+    const row = await audienceRow(channelId);
+    if (row === undefined || !membersOnly(row)) return;
+    const readers = new Set(await humanParticipantIds(opts.db, channelId));
+    const room = rooms.channel(channelId);
+    opts.db.afterCommit(() => {
+      for (const id of io.sockets.adapter.rooms.get(room) ?? []) {
+        const socket = io.sockets.sockets.get(id);
+        if (socket && !readers.has(socket.data.userId)) void socket.leave(room);
+      }
+    });
+  };
   // 룸이 비면 io.to([]) 는 전체로 내보낸다 — 받을 사람이 없으면 아예 내지 않는다
   const toAudience = (to: string[]) => (to.length > 0 ? sendTo(to) : undefined);
 
@@ -291,25 +305,30 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       toAudience(await audienceOf(p.approval.channelId))?.emit("approval.resolved", p),
     ),
     on("channel.created", async (p) =>
-      toAudience(await channelAudience(opts.db, p.channel))?.emit("channel.created", p),
+      toAudience(await channelAudience(opts.db, p.channel))?.emit("channel.created", {
+        channel: toWireChannel(p.channel),
+      }),
     ),
     // 구독하지 않은 탭의 사이드바에도 닿게(채널 보관 스펙 「채널 보관」 절의 API). 일반 채널은 channel.created 와 목록 REST 가 이미
     // 워크스페이스의 모든 채널을 주므로 노출이 늘지 않는다
     on("channel.updated", async (p) =>
-      toAudience(await channelAudience(opts.db, p.channel))?.emit("channel.updated", p),
+      toAudience(await channelAudience(opts.db, p.channel))?.emit("channel.updated", {
+        channel: toWireChannel(p.channel),
+      }),
     ),
-    // 목록에서 지운 채널은 누구에게나 없는 채널이다(비활성 항목 숨김 스펙 4.3) — 구독은 subscribe 때만 판정하므로 룸에 남은 소켓은
-    // 그 채널의 이벤트를 계속 받는다. 룸을 먼저 비우고 알린다. 지울 수 있는 것은 일반 채널뿐이라 받는 쪽은 워크스페이스 방이다
-    // (channelAudience 의 channel 갈래 — 행을 다시 읽지 않는다)
-    on("channel.hidden", async (p) => {
-      if (p.channelIds.length === 0) return;
-      const hidden = p.channelIds.map(rooms.channel);
-      opts.db.afterCommit(() => io.in(hidden).socketsLeave(hidden));
-      sendTo(rooms.everyone).emit("channel.hidden", p);
+    // 구독은 subscribe 때만 판정하므로 룸에 남은 소켓은 그 채널의 이벤트를 계속 받는다 — 룸을 먼저 비우고 알린다. 누구나 읽던 채널이면
+    // 모두를, 비공개 채널이면 그 사람들만 내보내고 그 사람들에게만 알린다(채널 id 도 남에게는 알리지 않는다)
+    on("channel.hidden", async ({ channelIds, to }) => {
+      if (channelIds.length === 0 || to?.length === 0) return;
+      const hidden = channelIds.map(rooms.channel);
+      const from = to?.map(rooms.user) ?? hidden;
+      opts.db.afterCommit(() => io.in(from).socketsLeave(hidden));
+      sendTo(to === undefined ? rooms.everyone : to.map(rooms.user)).emit("channel.hidden", { channelIds });
     }),
-    on("channel.member.changed", async (p) =>
-      sendTo(rooms.channel(p.channelId)).emit("channel.member.changed", p),
-    ),
+    on("channel.member.changed", async (p) => {
+      await evictStrangers(p.channelId);
+      sendTo(rooms.channel(p.channelId)).emit("channel.member.changed", p);
+    }),
     on("conversation.created", async (p) =>
       sendTo(rooms.channel(p.conversation.channelId)).emit("conversation.created", p),
     ),
@@ -367,7 +386,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
 
 /**
  * 채널 사실을 workspace 룸으로 내던 이벤트가 갈 룸 — 일반 채널은 워크스페이스 전원, DM 은 주인 한 사람(에이전트 DM 스펙 4장, 계획 판정
- * PD4), direct 는 비활성이 아닌 사람 참여자 각자(사람 간 DM 스펙 7.3), 모르는 kind 는 아무도(빈 목록). DM 이 있는지·이름·활동·승인을
+ * PD4), direct 와 비공개 채널은 비활성이 아닌 사람 참여자 각자(사람 간 DM 스펙 7.3), 모르는 kind 는 아무도(빈 목록). DM 이 있는지·이름·활동·승인을
  * 남에게 보내지 않는다. 채널 사실을 workspace 룸으로 내는 새 이벤트는 이 함수를 거친다 — 빈 목록이면 내보내지 않는다(io.to([]) 는 전체다)
  */
 export async function channelAudience(
@@ -375,10 +394,10 @@ export async function channelAudience(
   channel: { id: string; workspaceId: string; kind: string; dmOwnerId: string | null },
 ): Promise<string[]> {
   const rooms = orgRooms(channel.workspaceId);
-  if (channel.kind === "channel") return [rooms.everyone];
+  if (isPlainChannel(channel)) return [rooms.everyone];
   // 주인이 없는 DM 은 없다(스키마 판정). 그래도 비면 아무에게도 — workspace 룸으로 새지 않게
   if (channel.kind === "dm") return channel.dmOwnerId === null ? [] : [rooms.user(channel.dmOwnerId)];
-  if (channel.kind === "direct") return (await humanParticipantIds(db, channel.id)).map(rooms.user);
+  if (membersOnly(channel)) return (await humanParticipantIds(db, channel.id)).map(rooms.user);
   return [];
 }
 

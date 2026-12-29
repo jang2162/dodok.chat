@@ -37,6 +37,7 @@ import {
   removeChannelMemberAndNotify,
   unarchiveChannelAndNotify,
   updateChannelAgentAndNotify,
+  notifyHidden,
 } from "./actions";
 import {
   assertChannelWritable,
@@ -47,6 +48,7 @@ import {
   listMembers,
   loadReadableChannel,
   setSessionManager,
+  toWireChannel,
 } from "./service";
 import { inSection } from "../../http/in-section";
 
@@ -109,9 +111,12 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     inSection(ctx.db, async (request) => {
       const { archived } = parseQuery(ListQuery, request.query);
       return {
-        channels: await listChannels(ctx.db, sessionUser(request).workspaceId, {
-          archived: archived === "1",
-        }),
+        channels: (
+          await listChannels(ctx.db, sessionUser(request).workspaceId, {
+            archived: archived === "1",
+            reader: sessionUser(request).id,
+          })
+        ).map(toWireChannel),
       };
     }),
   );
@@ -124,7 +129,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const body = parseBody(CreateChannelBody, request.body);
       authorizeBody(request, authorizeChannelCreate);
       const channel = await createChannelAndNotify(ctx, body, user.workspaceId, user.id);
-      return reply.code(201).send({ channel });
+      return reply.code(201).send({ channel: toWireChannel(channel) });
     }),
   );
 
@@ -133,7 +138,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     read,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      return { channel: await loadChannel(request, id) };
+      return { channel: toWireChannel(await loadChannel(request, id)) };
     }),
   );
 
@@ -152,7 +157,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const patch = parseBody(UpdateChannelBody, request.body);
       if (channel.kind === "dm") await assertDmWritable(ctx.db, channel, sessionUser(request).role);
       else authorizeBody(request, authorizeChannelPatch);
-      return { channel: await patchChannelAndNotify(ctx, id, patch) };
+      return { channel: toWireChannel(await patchChannelAndNotify(ctx, id, patch)) };
     }),
   );
 
@@ -211,7 +216,9 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const { id } = parseParams(ChannelParams, request.params);
       await loadManageable(request, id);
       authorizeRole(request, authorizeChannelArchive);
-      return { channel: await archiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
+      return {
+        channel: toWireChannel(await archiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId)),
+      };
     }),
   );
 
@@ -223,7 +230,9 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const { id } = parseParams(ChannelParams, request.params);
       await loadManageable(request, id);
       authorizeRole(request, authorizeChannelUnarchive);
-      return { channel: await unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
+      return {
+        channel: toWireChannel(await unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId)),
+      };
     }),
   );
 
@@ -236,24 +245,25 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      await loadManageable(request, id);
+      const channel = await loadManageable(request, id);
       authorizeRole(request, authorizeChannelUnarchive);
       await hideChannel(ctx.db, id, sessionUser(request).workspaceId);
       // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
-      await ctx.bus.emit("channel.hidden", { channelIds: [id] });
+      await notifyHidden(ctx, [channel]);
       return { ok: true };
     }),
   );
 
-  /** 보관한 채널 모두 지우기 — 그 순간 보관한 일반 채널만 */
+  /** 보관한 채널 모두 지우기 — 그 순간 보관한 것 가운데 읽을 수 있는 채널만 */
   fastify.post(
     "/api/v1/orgs/:orgSlug/channels/hide-inactive",
     authed,
     inSection(ctx.db, async (request) => {
       authorizeRole(request, authorizeChannelUnarchive);
-      const channelIds = await hideArchivedChannels(ctx.db, sessionUser(request).workspaceId);
-      await ctx.bus.emit("channel.hidden", { channelIds });
-      return { hidden: channelIds.length };
+      const { workspaceId, id } = sessionUser(request);
+      const hidden = await hideArchivedChannels(ctx.db, workspaceId, id);
+      await notifyHidden(ctx, hidden);
+      return { hidden: hidden.length };
     }),
   );
 

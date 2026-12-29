@@ -1,3 +1,4 @@
+import { type ChannelRecord } from "../channels/service";
 import { createHash } from "node:crypto";
 import {
   type Agent,
@@ -16,7 +17,7 @@ import { isAgentActive } from "../agents/service";
 
 export type RoutingInput = {
   message: Message; // 방금 저장된 메시지 (user | agent | automation | system)
-  channel: Channel;
+  channel: Omit<ChannelRecord, "promptRevision">;
   members: ChannelMember[];
   agents: Agent[]; // 이 세션에서 부를 수 있는 에이전트 — 채널 소속 + 그 대화의 초대 (enabled·archivedAt 포함)
   /**
@@ -104,7 +105,7 @@ export function commandProgramOf(agent: Pick<Agent, "provider">): "claude" | "op
 }
 
 /** 1:1 에이전트 DM 이면 그 에이전트 — 맨 앞 `/이름` 이 그 에이전트의 명령이다 */
-export function directAgentOf(channel: Pick<Channel, "kind" | "dmAgentId">): string | undefined {
+export function directAgentOf(channel: Pick<ChannelRecord, "kind" | "dmAgentId">): string | undefined {
   return channel.kind === "dm" ? (channel.dmAgentId ?? undefined) : undefined;
 }
 
@@ -112,7 +113,7 @@ export function directAgentOf(channel: Pick<Channel, "kind" | "dmAgentId">): str
  * 그 사람 글이 명령이면 명령(C2) — 첨부가 있으면 명령이 아니다. 라우팅·「다시 실행」이 같이 쓴다(다시 실행은 트리거 글을 다시 푼다)
  */
 export function commandOfMessage(
-  channel: Pick<Channel, "kind" | "dmAgentId">,
+  channel: Pick<ChannelRecord, "kind" | "dmAgentId">,
   message: Pick<Message, "bodyMd" | "attachments">,
 ): { agentId: string; command: DeliverCommand } | null {
   if (message.attachments.length > 0) return null;

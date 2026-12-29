@@ -1,3 +1,4 @@
+import { isPlainChannel } from "../../auth/channel-access";
 import type { DocumentLink, DocumentLinkDays, DocumentLinkState } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
@@ -155,7 +156,7 @@ async function record(
   what: { version?: number; days?: number | undefined } = {},
 ): Promise<void> {
   // DM 의 것이면 어느 문서인지 싣지 않는다 — 운영 이벤트는 그 DM 을 못 읽는 관리자도 본다
-  const documentId = doc.channelKind === "channel" ? doc.id : null;
+  const documentId = isPlainChannel({ kind: doc.channelKind }) ? doc.id : null;
   await deps.ops.record({
     kind: "control_change",
     // 문서마다 한 줄 — 사람으로만 묶으면 여러 문서를 공개한 것이 한 줄로 뭉쳐 어느 것인지 사라진다

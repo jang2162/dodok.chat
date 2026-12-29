@@ -1,10 +1,12 @@
+import { roleOf } from "../../auth/roles";
+import { roleAtLeast } from "@dodok/shared";
 import { released } from "../../db/section";
 import { type ProviderApproval, parseSessionKey } from "@dodok/openclaw-adapter";
 import type { Approval, ApprovalDecision, ApprovalReason, ApprovalStatus, RunSignal } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
-import { canReadChannel } from "../../auth/channel-access";
+import { canReadChannel, isChannelLike, isPlainChannel, membersOnly } from "../../auth/channel-access";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
   type AdapterProvider,
@@ -269,9 +271,10 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           decidedAt: a.status === "pending" ? undefined : (isoToDate(a.resolvedAt) ?? receivedAt),
           createdAt: isoToDate(a.createdAt) ?? receivedAt,
           expiresAt: isoToDate(a.expiresAt),
-          // 그룹 DM 의 승인은 그 런을 시킨 사람이 결정한다(사람 간 DM 결정 7) — 새 행에만 쓰인다. 일반 채널·에이전트 DM 은 비워 둔다
+          // 그룹 DM 과 비공개 채널의 승인은 그 런을 시킨 사람이 결정할 수 있다(사람 간 DM 결정 7) — 새 행에만 쓰인다. 일반 채널·에이전트 DM 은
+          // 비워 둔다
           requestedBy:
-            channel.kind === "direct" && run !== undefined
+            membersOnly(channel) && run !== undefined
               ? ((await getRunRequestedBy(db, run.id)) ?? undefined)
               : undefined,
         });
@@ -312,6 +315,16 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)
         if (channel?.kind === "direct" && approval.requestedBy !== userId)
           throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
+        // 비공개 채널은 참여한 관리자도 결정한다
+        if (
+          channel &&
+          isChannelLike(channel) &&
+          !isPlainChannel(channel) &&
+          approval.kind !== "dodok_control" &&
+          approval.requestedBy !== userId &&
+          !roleAtLeast(await roleOf(db, deps.workspaceId, userId), "admin")
+        )
+          throw apiError("FORBIDDEN", "이 승인은 요청한 사람과 참여한 관리자만 결정할 수 있습니다");
         if (approval.status !== "pending") throw apiError("CONFLICT", "approval is already resolved");
         if (Date.parse(approval.expiresAt) <= now().getTime()) {
           throw apiError("CONFLICT", "approval has expired");

@@ -18,7 +18,12 @@ import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App, AppDeps } from "../src/app";
 import { createAgent } from "../src/modules/agents/service";
-import { addMember, assertChannelWritable, createChannel } from "../src/modules/channels/service";
+import {
+  addMember,
+  assertChannelWritable,
+  createChannel,
+  toWireChannel,
+} from "../src/modules/channels/service";
 import {
   createAgentMessage,
   createSystemMessage,
@@ -172,7 +177,7 @@ describe("보관·보관 해제 REST", () => {
     const { app, token, channel, archive, unarchive } = await setup();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const seen: Channel[] = [];
-    app.bus.on("channel.updated", (p) => seen.push(p.channel));
+    app.bus.on("channel.updated", (p) => seen.push(toWireChannel(p.channel)));
     const socket = await connectWire(app, token);
     try {
       const archived = waitFor(socket, "channel.updated", (p) => p.channel.archivedAt !== null);

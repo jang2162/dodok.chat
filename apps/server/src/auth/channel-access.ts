@@ -1,4 +1,4 @@
-import { findConversationLinks, type RunTriggerKind } from "@dodok/shared";
+import { type ChannelKind, findConversationLinks, type RunTriggerKind } from "@dodok/shared";
 import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { type DbOrTx, one } from "../db/client";
 import { boardItemLinks, channelMembers, channels, conversations, messages, runs } from "../db/schema";
@@ -11,13 +11,30 @@ import { roleOf } from "./roles";
 
 type ChannelAccessFacts = { id: string; kind: string; dmOwnerId: string | null };
 
-// 기본이 닫힘(사람 간 DM 스펙 4.2) — kind 갈래는 「channel 이면 열림, dm 은 주인, direct 는 사람 참여자, 그 밖은 닫힘」으로 쓴다.
-// 「dm 이 아니면 일반 채널」로 읽으면 새 kind 가 생길 때 빠뜨린 자리마다 전원에게 샌다
+/**
+ * DB 에 적는 종류 — 밖으로 나가는 계약(shared ChannelKind)보다 하나 많다. `private` 는 참여자만 읽는 채널이다. `visibility` 로 가르지 않는
+ * 까닭: 앞 버전의 서버는 모르는 kind 를 아무에게도 보이지 않으므로, 되돌려도 비공개 채널이 열리지 않는다. 밖으로는 channels/service.ts
+ * toWireChannel 이 `kind: "channel", visibility: "private"` 로 바꿔 낸다
+ */
+export type StoredChannelKind = ChannelKind | "private";
 
-/** 참여자만 읽는 채널인가 — 지금은 direct 하나. 비공개 채널(K)은 여기와 readableChannelSql 의 EXISTS 갈래에 visibility = 'private' 를 더한다 */
-export function membersOnly(channel: { kind: string }): boolean {
-  return channel.kind === "direct";
-}
+// 기본이 닫힘(사람 간 DM 스펙 4.2) — kind 를 직접 견주지 말고 아래 셋으로 묻는다(channel-kind.guard.test.ts 가 막는다). 「dm 이 아니면 일반
+// 채널」로 읽으면 새 kind 가 생길 때 빠뜨린 자리마다 전원에게 샌다
+
+/** 누구나 읽는 채널인가 — 조직 전체에 알리거나 이름을 남에게 보여도 되는지는 이것으로 묻는다 */
+export const isPlainChannel = (channel: { kind: string } | undefined): boolean => channel?.kind === "channel";
+
+/** 채널의 기능(현황판·스레드·자동화·세션 정책·한도·관리)이 있는가 — 읽는 사람은 가르지 않는다. DM 과 그룹 DM 은 아니다 */
+export const isChannelLike = (channel: { kind: string } | undefined): boolean =>
+  isPlainChannel(channel) || channel?.kind === "private";
+
+/** 참여자(channel_members 의 사람)만 읽는가 */
+export const membersOnly = (channel: { kind: string }): boolean =>
+  channel.kind === "direct" || (isChannelLike(channel) && !isPlainChannel(channel));
+
+/** 채널 목록에 드는 것 — 읽는 사람은 가르지 않으므로 readableChannelSql 과 함께 쓴다 */
+export const channelLikeSql = (): SQL => inArray(channels.kind, ["channel", "private"]);
+export const plainChannelSql = (): SQL => eq(channels.kind, "channel");
 
 /** 그 채널의 사람 참여자(channel_members 의 user 행)인가 — 에이전트 id 를 넣어도 user 행이 아니라 false */
 async function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): Promise<boolean> {
@@ -37,7 +54,7 @@ async function isHumanParticipant(db: DbOrTx, channelId: string, userId: string)
 }
 
 /**
- * 일반 채널은 누구나, DM 은 주인만, direct 는 사람 참여자만, 모르는 kind 는 아무도. userId 가 빈 문자열(주체 없는 자동화 사슬)이면
+ * 일반 채널은 누구나, DM 은 주인만, direct 와 비공개 채널은 사람 참여자만, 모르는 kind 는 아무도. userId 가 빈 문자열(주체 없는 자동화 사슬)이면
  * 일반 채널만 읽는다
  */
 export async function canReadChannel(
@@ -46,7 +63,7 @@ export async function canReadChannel(
   channel: ChannelAccessFacts,
 ): Promise<boolean> {
   if (await isChannelHidden(db, channel.id)) return false;
-  if (channel.kind === "channel") return true;
+  if (isPlainChannel(channel)) return true;
   if (viewer.userId === "") return false;
   if (channel.kind === "dm") return channel.dmOwnerId === viewer.userId;
   if (membersOnly(channel)) return isHumanParticipant(db, channel.id, viewer.userId);
@@ -70,7 +87,7 @@ const notHiddenSql: SQL = isNull(channels.hiddenAt);
 /** channels 행이 userId 의 사람 참여자 행을 가진 참여자 전용 채널인가 — readableChannelSql·readableChannelSqlFor 가 같이 쓴다 */
 function participantSql(userId: string): SQL {
   return and(
-    eq(channels.kind, "direct"),
+    inArray(channels.kind, ["direct", "private"]),
     sql`EXISTS (SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id} AND ${channelMembers.memberType} = 'user' AND ${eq(channelMembers.memberId, userId)})`,
   )!;
 }
@@ -80,7 +97,7 @@ export function readableChannelSql(userId: string): SQL {
   return and(
     notHiddenSql,
     or(
-      eq(channels.kind, "channel"),
+      plainChannelSql(),
       and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId)),
       participantSql(userId),
     ),
@@ -91,8 +108,8 @@ export function readableChannelSql(userId: string): SQL {
  * 제어 도구 주체(modules/control/principal.ts Principal)가 읽을 수 있는 채널 — 목록·검색·한 행 조회 모두 이것으로 거른다. 바깥 MCP
  * (개인 토큰)는 사람과 같은 범위(일반 채널 + 주인의 DM 전부). 채널 안 에이전트는 일반 채널 + 그 런의 채널이 시킨 사람의 DM 이면 그 DM
  * 하나 — 시킨 사람의 다른 DM 은 없는 채널과 같다. 프롬프트 주입·모델 오판으로 DM 이 채널 답에 옮겨지는 길을 dodok 이 막는다(에이전트
- * DM 계획 판정 PD3). 그 런의 채널이 direct 면 시킨 사람이 그 대화의 사람 참여자일 때만 그 direct 하나(사람 간 DM 스펙 4.4). DM·direct
- * 를 채널 단위로 읽는 것은 그 런의 에이전트가 그 DM 의 에이전트(dm_agent_id·direct 의 agent 참여자)일 때뿐 — 세션에 초대된 에이전트는
+ * DM 계획 판정 PD3). 그 런의 채널이 direct 나 비공개 채널이면 시킨 사람이 그 사람 참여자일 때만 그 하나(사람 간 DM 스펙 4.4). DM·direct
+ * 와 비공개 채널을 채널 단위로 읽는 것은 그 런의 에이전트가 그 DM 의 에이전트(dm_agent_id·direct 의 agent 참여자)일 때뿐 — 세션에 초대된 에이전트는
  * 그 런의 대화 하나만 읽는다(readableConversationSqlFor, 세션 에이전트 초대 I21). 런이 없는
  * 에이전트 주체는 일반 채널만. 사람이 트리거 글에 붙인 DM 대화 링크는 채널이 아니라 대화 하나라 여기서 넓히지 않는다 —
  * readableConversationSqlFor
@@ -104,17 +121,19 @@ export function readableChannelSqlFor(principal: {
 }): SQL {
   const userId = principal.userId ?? "";
   if (principal.via === "pat") return readableChannelSql(userId);
-  if (principal.runId === undefined) return and(notHiddenSql, eq(channels.kind, "channel"))!;
+  if (principal.runId === undefined) return and(notHiddenSql, plainChannelSql())!;
   const runAgent = sql`(SELECT ${runs.agentId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`;
   return and(
     notHiddenSql,
     or(
-      eq(channels.kind, "channel"),
+      plainChannelSql(),
       and(
         eq(channels.id, sql`(SELECT ${runs.channelId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`),
         or(
           and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId), eq(channels.dmAgentId, runAgent)),
           and(participantSql(userId), directAgentSql(runAgent)),
+          // 사람 없이 도는 실행(자동화·담당 봇)은 볼 사람이 없다. 답이 그 채널에만 남으므로 자기 채널은 읽는다
+          principal.userId === null ? and(eq(channels.kind, "private"), directAgentSql(runAgent)) : undefined,
         ),
       ),
     ),
@@ -122,7 +141,7 @@ export function readableChannelSqlFor(principal: {
 }
 
 /**
- * 그 채널(direct)의 에이전트 참여자(channel_members 의 agent 행)인가 — 세션에 초대된 에이전트는 채널 멤버가 아니라 그 DM 을 채널 단위로
+ * 그 채널(direct·비공개 채널)의 에이전트 참여자(channel_members 의 agent 행)인가 — 세션에 초대된 에이전트는 채널 멤버가 아니라 그 DM 을 채널 단위로
  * 읽지 못한다(세션 에이전트 초대 I21)
  */
 function directAgentSql(agentId: SQL): SQL {
@@ -219,11 +238,11 @@ export function readableConversationSqlFor(
 
 /** 범위 밖(OUT_OF_SCOPE)의 문구 — 에이전트가 「채널 멤버가 아니라서」로 오판하지 않게 원인과 읽는 범위를 같이 말한다 */
 export const OUT_OF_SCOPE_MESSAGE =
-  "이 대화는 시킨 사람의 다른 DM 이라 이 런에서는 읽거나 바꿀 수 없습니다 — 채널 안 에이전트는 일반 채널과 지금 런의 DM 하나만 다룹니다. 사람이 이 글에 그 대화 링크를 붙이면 이 런에서 읽을 수 있습니다";
+  "이 대화는 시킨 사람의 다른 DM 이나 비공개 채널이라 이 런에서는 읽거나 바꿀 수 없습니다 — 채널 안 에이전트는 일반 채널과 지금 런의 DM 이나 비공개 채널 하나만 다룹니다. 사람이 이 글에 그 대화 링크를 붙이면 이 런에서 읽을 수 있습니다";
 
 /** 세션에 초대된 에이전트가 그 DM 의 다른 세션·채널 단위 도구에 닿았을 때(I21) — 「다른 DM」 문구는 틀린 원인이다 */
 export const INVITED_OUT_OF_SCOPE_MESSAGE =
-  "이 DM 에는 이 세션에만 초대되어 있어 이 런에서는 이 세션(read_messages 의 지금 대화)만 읽을 수 있습니다 — 같은 DM 의 다른 세션과 DM 전체(get_channel·list_conversations·검색)는 다루지 않습니다";
+  "이 DM 이나 비공개 채널에는 이 세션에만 초대되어 있어 이 런에서는 이 세션(read_messages 의 지금 대화)만 읽을 수 있습니다 — 같은 곳의 다른 세션과 전체(get_channel·list_conversations·검색)는 다루지 않습니다";
 
 /**
  * 주체가 못 읽은 채널의 오류 — 채널 안 에이전트(런 있음)이고 시킨 사람 본인은 그 채널을 읽을 수 있을 때만 OUT_OF_SCOPE(범위를 좁힌 것은

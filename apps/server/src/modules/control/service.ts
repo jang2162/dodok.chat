@@ -1,3 +1,4 @@
+import { isPlainChannel } from "../../auth/channel-access";
 import { findAsync } from "../../async";
 import { released } from "../../db/section";
 import {
@@ -427,6 +428,6 @@ function createdAgentId(data: unknown): string | undefined {
 
 /** 일반 채널이거나 없는 채널인가 — 운영 사건에 채널 id 를 실어도 되는가 */
 async function plainOrGone(db: Db, channelId: string): Promise<boolean> {
-  const kind = (await getChannel(db, channelId))?.kind;
-  return kind === undefined || kind === "channel";
+  const channel = await getChannel(db, channelId);
+  return channel === undefined || isPlainChannel(channel);
 }

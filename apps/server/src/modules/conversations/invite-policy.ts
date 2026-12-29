@@ -2,6 +2,7 @@
  * 세션 초대의 권한·검증(세션 에이전트 초대 스펙 I3·I8·I14·I15) — REST 초대·내보내기와 새 세션 첫 글의 `invitedAgentIds`(I20)가 같은 판정을
  * 쓴다. 그 대화를 읽을 수 있는지(못 읽으면 404)는 부르는 쪽이 먼저 본다 — 여기는 읽는 사람에게만 닿는다
  */
+import { isChannelLike } from "../../auth/channel-access";
 import { type Agent, MAX_INVITED_AGENTS, type TeamRole } from "@dodok/shared";
 import { authorizeChannelMemberAdd, authorizeChannelMemberRemove } from "../../auth/policies";
 import { eq } from "drizzle-orm";
@@ -28,11 +29,12 @@ export async function assertInviteSeat(
   actor: InviteActor,
   op: "add" | "remove",
 ): Promise<void> {
+  if (isChannelLike(channel)) {
+    if (op === "add") authorizeChannelMemberAdd(actor.role, { memberType: "agent" });
+    else authorizeChannelMemberRemove(actor.role);
+    return;
+  }
   switch (channel.kind) {
-    case "channel":
-      if (op === "add") authorizeChannelMemberAdd(actor.role, { memberType: "agent" });
-      else authorizeChannelMemberRemove(actor.role);
-      return;
     case "dm":
       if (channel.dmOwnerId !== actor.id) throw apiError("NOT_FOUND", "conversation not found");
       return;
@@ -71,7 +73,7 @@ export async function assertInvitableAgent(
   if (inChannel)
     throw apiError(
       "VALIDATION",
-      channel.kind === "channel" ? "이미 이 채널의 에이전트입니다" : "이미 이 DM의 에이전트입니다",
+      isChannelLike(channel) ? "이미 이 채널의 에이전트입니다" : "이미 이 DM의 에이전트입니다",
       { field: "agentId", agentId },
     );
   const invited = await listInvited(db, conversationId);

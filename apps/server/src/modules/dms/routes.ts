@@ -1,3 +1,4 @@
+import { toWireChannel } from "../channels/service";
 import { CreateDmBody, type DmList } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import type { Auth } from "../../auth";
@@ -39,7 +40,7 @@ export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext):
         agentId,
       });
       if (created) await ctx.bus.emit("channel.created", { channel });
-      return { channel };
+      return { channel: toWireChannel(channel) };
     }),
   );
 }

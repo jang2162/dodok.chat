@@ -1,3 +1,4 @@
+import { plainChannelSql } from "../../auth/channel-access";
 import {
   BOARD_TREES_MAX,
   PROJECT_FRESH_MS,
@@ -40,6 +41,8 @@ import {
   runnerProjects,
   runnerTokens,
   runs,
+  boards,
+  channels,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
@@ -425,7 +428,16 @@ export async function treesByProject(
     .select({ tree: runnerProjects, item: boardItems })
     .from(runnerProjects)
     .innerJoin(boardItems, eq(boardItems.id, runnerProjects.boardItemId))
-    .where(and(ours, inArray(runnerProjects.parentProjectId, projectIds)))
+    .innerJoin(boards, eq(boards.id, boardItems.boardId))
+    .innerJoin(channels, eq(channels.id, boards.channelId))
+    .where(
+      and(
+        ours,
+        inArray(runnerProjects.parentProjectId, projectIds),
+        // 남의 비공개 채널에서 하는 일은 수로도 세지 않는다
+        or(eq(boardItems.boardId, boardId), plainChannelSql()),
+      ),
+    )
     .orderBy(runnerProjects.id);
   for (const { tree, item } of rows) {
     const at = out.get(tree.parentProjectId!) ?? { trees: [], otherTrees: 0 };

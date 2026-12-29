@@ -1,3 +1,4 @@
+import { isChannelLike, isPlainChannel } from "../../auth/channel-access";
 import type { Run } from "@dodok/shared";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import { type Db, one } from "../../db/client";
@@ -68,7 +69,7 @@ export function createRunGate(deps: {
     // 채널 한도는 일반 채널에만 — DM·direct 는 워크스페이스 상한만 센다(에이전트 DM 계획 판정 PD6). 그래서 DM 에서 막혀도 운영 사건
     // key 는 workspace 뿐이라 channel:<DM id> 가 생기지 않는다
     const channel = await getChannel(db, channelId);
-    const channelLimit = channel?.kind === "channel" ? channel.relayPolicy.dailyRunLimit : undefined;
+    const channelLimit = channel && isChannelLike(channel) ? channel.relayPolicy.dailyRunLimit : undefined;
     if (channelLimit !== undefined && (await countRunsToday(db, channelId, at)) >= channelLimit) {
       return { scope: "channel", limit: channelLimit };
     }
@@ -138,7 +139,13 @@ export function createRunGate(deps: {
     }
     await ops.record({
       kind: "run_limit",
-      key: hit.scope === "workspace" ? "workspace" : `channel:${channelId}`,
+      // 운영 기록은 참여하지 않은 관리자도 본다 — 비공개 채널이면 어느 채널인지 적지 않는다
+      key:
+        hit.scope === "workspace"
+          ? "workspace"
+          : isPlainChannel(await getChannel(db, channelId))
+            ? `channel:${channelId}`
+            : "channel",
       severity: "warn",
       detail: { limit: hit.limit },
     });

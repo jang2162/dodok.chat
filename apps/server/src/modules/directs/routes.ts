@@ -1,3 +1,4 @@
+import { toWireChannel } from "../channels/service";
 import { CreateDirectBody, type DirectList, type OpenDirectResult } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import type { Auth } from "../../auth";
@@ -39,7 +40,7 @@ export function registerDirectRoutes(fastify: FastifyInstance, ctx: DirectRouteC
         agentIds,
       });
       if (result.created) await ctx.bus.emit("channel.created", { channel: result.channel });
-      return result;
+      return { ...result, channel: toWireChannel(result.channel) };
     }),
   );
 }

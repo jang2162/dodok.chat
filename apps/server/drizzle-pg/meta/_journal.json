@@ -92,6 +92,13 @@
       "when": 1798576311999,
       "tag": "0012_session_program",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798584594095,
+      "tag": "0013_private_channels",
+      "breakpoints": true
     }
   ]
 }

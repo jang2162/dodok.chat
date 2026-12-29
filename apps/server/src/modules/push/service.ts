@@ -1,4 +1,5 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
+import { isChannelLike, isPlainChannel, membersOnly } from "../../auth/channel-access";
 import { filterAsync } from "../../async";
 import { isClosed } from "../board/rules";
 import { currentConversation, itemOfConversation, linksOf } from "../board/store";
@@ -291,10 +292,17 @@ function shortReason(err: unknown): string {
 }
 
 /** 발송 직전 거름(attachPushTriggers, 사람 간 DM 스펙 7.1)이 쓰는 풀기 — directParticipants 는 빠지면 안 된다 */
-export type PushLookups = TriggerLookups & Required<Pick<TriggerLookups, "directParticipants" | "userName">>;
+export type PushLookups = TriggerLookups &
+  Required<Pick<TriggerLookups, "directParticipants" | "userName">> & {
+    /** 그 채널을 읽는 사람 — 누구나면 null. 모르는 채널과 모르는 kind 는 아무도(빈 목록) */
+    readers(channelId: string): Promise<string[] | null>;
+  };
 
 /** 트리거가 부르는 이름 풀기 — 서버의 풀기라 트리거가 쓰는 것을 모두 채운다. DB 에서 매번 읽는다(이벤트마다 몇 줄) */
-export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<TriggerLookups> {
+export function createTriggerLookups(
+  db: DbOrTx,
+  workspaceId: string,
+): Required<TriggerLookups> & PushLookups {
   return {
     channelName: async (id) => (await getChannel(db, id, workspaceId))?.name,
     userHandle: async (id) =>
@@ -359,8 +367,21 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
           .from(channels)
           .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId))),
       );
-      if (row === undefined || row.kind === "channel" || row.kind === "dm") return null;
+      if (row === undefined || isChannelLike(row) || row.kind === "dm") return null;
       if (row.kind !== "direct") return [];
+      return (await channelParticipants(db, id)).filter((p) => p.type === "user").map((p) => p.id);
+    },
+    readers: async (id) => {
+      const row = await one(
+        db
+          .select({ kind: channels.kind, dmOwnerId: channels.dmOwnerId })
+          .from(channels)
+          .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId))),
+      );
+      if (row === undefined) return [];
+      if (isPlainChannel(row)) return null;
+      if (row.kind === "dm") return row.dmOwnerId === null ? [] : [row.dmOwnerId];
+      if (!membersOnly(row)) return [];
       return (await channelParticipants(db, id)).filter((p) => p.type === "user").map((p) => p.id);
     },
   };
@@ -381,13 +402,11 @@ export function attachPushTriggers(
 ): { close(): void } {
   const seenApprovals = new Set<string>();
   // 보관한 채널을 겨눈 알림은 트리거마다 따로 보지 않고 여기서 한 번 거른다 — 정본·승인이 보관과 엇갈려 와도 사람을 부르지 않게.
-  // DM 을 겨눈 알림도 여기서 주인 말고는 모두 걷는다 — 어느 트리거 갈래가 받을 사람을 잘못 골라도 남에게 DM 이 드러나지 않게(PD7).
-  // direct 는 사람 참여자 말고 모두, 모르는 kind 는 모두 걷는다(사람 간 DM 스펙 7.1)
+  // 그 채널을 읽는 사람 말고는 모두 걷는다 — 어느 트리거 갈래가 받을 사람을 잘못 골라도 남에게 DM 이나 비공개 채널이 드러나지 않게(PD7,
+  // 사람 간 DM 스펙 7.1)
   const reachable = async (t: PushTarget) => {
-    const owner = await lookups.dmOwner(t.payload.channelId);
-    if (owner !== null) return owner === t.userId;
-    const participants = await lookups.directParticipants(t.payload.channelId);
-    return participants === null || participants.includes(t.userId);
+    const readers = await lookups.readers(t.payload.channelId);
+    return readers === null || readers.includes(t.userId);
   };
   const guard = async (event: string, targets: () => Promise<PushTarget[]>) => {
     try {

@@ -1075,6 +1075,7 @@ describe("attachPushTriggers — 버스 배선", () => {
     dmOwner: async () => null,
     dmAgent: async () => null,
     directParticipants: async () => null,
+    readers: async () => null,
     userName: async () => "alice",
   };
   const message = {

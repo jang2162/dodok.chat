@@ -1,3 +1,4 @@
+import { isChannelLike } from "./channel-access";
 import { type Message, roleAtLeast } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { type DbOrTx, one } from "../db/client";
@@ -28,7 +29,7 @@ export async function canDeleteMessage(
 ): Promise<boolean> {
   if (canEditMessage(msg, userId)) return true;
   if (msg.authorType !== "user" && msg.authorType !== "agent") return false;
-  if (channel.kind === "channel") {
+  if (isChannelLike(channel)) {
     const row = await one(
       db.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channel.id)),
     );

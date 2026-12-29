@@ -8,6 +8,7 @@
  *   (packages/openclaw-plugin/src/config-writer.ts)
  * 채널 변경은 이미 유효하다 — 반영은 비동기, 실패는 system.notice 로만 알린다(DM 이면 주인에게만, direct 면 사람 참여자에게만)
  */
+import { isChannelLike, isPlainChannel } from "../../auth/channel-access";
 import { eq } from "drizzle-orm";
 import type { AdapterRegistry } from "../../adapters/registry";
 import { type GatewaySetupEntry, hasGateways } from "../../adapters/types";
@@ -64,7 +65,7 @@ async function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: s
 }
 
 /**
- * 반영 실패 알림 — 일반 채널은 전원에게 #이름으로. DM 은 주인에게만, direct 는 비활성이 아닌 사람 참여자 각자에게, 이름 대신 「DM」(에이전트
+ * 반영 실패 알림 — 일반 채널은 전원에게, 비공개 채널은 참여자에게 #이름으로. DM 은 주인에게만, direct 는 비활성이 아닌 사람 참여자 각자에게, 이름 대신 「DM」(에이전트
  * DM 계획 판정 PD4·사람 간 DM 스펙 7.3) — 전원에게 가면 그 대화가 있다는 것이 드러난다. 모르는 kind 는 아무에게도 알리지 않는다(로그만)
  */
 async function failureNotices(
@@ -72,10 +73,12 @@ async function failureNotices(
   channel: ChannelRecord,
   reason: string,
 ): Promise<{ level: "warn"; message: string; userId?: string }[]> {
-  if (channel.kind === "channel")
-    return [
-      { level: "warn", message: `#${channel.name} 채널 프롬프트를 Gateway에 적용하지 못했습니다: ${reason}` },
-    ];
+  const failed = `#${channel.name} 채널 프롬프트를 Gateway에 적용하지 못했습니다: ${reason}`;
+  if (isPlainChannel(channel)) return [{ level: "warn", message: failed }];
+  if (isChannelLike(channel))
+    return (await channelParticipants(db, channel.id))
+      .filter((p) => p.type === "user")
+      .map((p) => ({ level: "warn", message: failed, userId: p.id }));
   if (channel.kind === "dm")
     return channel.dmOwnerId === null
       ? []

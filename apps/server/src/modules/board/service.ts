@@ -1,3 +1,4 @@
+import { isChannelLike } from "../../auth/channel-access";
 import {
   BOARD_LIMITS,
   type BoardActor,
@@ -269,7 +270,7 @@ const titleOf = (raw: string): string => {
 export async function createBoard(deps: BoardDeps, channelId: string, userId: string): Promise<BoardRow> {
   return deps.db.section(async () => {
     const channel = await assertChannelWritable(deps.db, channelId);
-    if (channel.kind !== "channel") throw apiError("VALIDATION", "현황판은 채널에만 만들 수 있습니다");
+    if (!isChannelLike(channel)) throw apiError("VALIDATION", "현황판은 채널에만 만들 수 있습니다");
     if (await boardOfChannel(deps.db, channelId)) throw apiError("CONFLICT", "이미 현황판이 있습니다");
     const board = await deps.db.tx(async (tx) => {
       const session = await openBoardSession(deps, channelId, userId);

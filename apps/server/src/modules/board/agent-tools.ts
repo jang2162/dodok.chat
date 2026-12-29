@@ -1,3 +1,4 @@
+import { isChannelLike } from "../../auth/channel-access";
 import { type AgentBoardToolName, type AnyAgentBoardTool, BOARD_LIMITS, roleAtLeast } from "@dodok/shared";
 import type { z } from "zod";
 import { and, eq, gte } from "drizzle-orm";
@@ -36,7 +37,7 @@ async function assertHere(deps: BoardDeps, caller: AgentBoardCaller, itemId: str
 
 async function assertMayCreateBoard(deps: BoardDeps, channelId: string, userId: string): Promise<void> {
   const channel = await assertChannelWritable(deps.db, channelId);
-  if (channel.kind !== "channel") throw apiError("VALIDATION", "현황판은 채널에만 만들 수 있습니다");
+  if (!isChannelLike(channel)) throw apiError("VALIDATION", "현황판은 채널에만 만들 수 있습니다");
   if (!roleAtLeast(await roleOf(deps.db, channel.workspaceId, userId), "admin"))
     throw apiError(
       "NOT_FOUND",

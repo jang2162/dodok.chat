@@ -167,7 +167,11 @@ describe("REST /api/v1 (FakeAdapter)", () => {
     for (const body of [{ name: "하나" }, { topic: "주제" }, { name: "둘", visibility: "private" }]) {
       const res = await api("PATCH", `/channels/${id}`, body);
       expect(res.statusCode, res.body).toBe(200);
-      expect(res.json().channel).toMatchObject({ ...body, visibility: "private" });
+      // 누구나 읽는 채널이라 공개로 낸다. 표시는 DB 에 남는다
+      expect(res.json().channel).toMatchObject({ ...body, visibility: "public" });
+      expect((await app.db.select().from(channels).where(eq(channels.id, id)))[0]?.visibility).toBe(
+        "private",
+      );
     }
   });
 
