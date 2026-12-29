@@ -23,6 +23,8 @@ import type { SdkSpawnedProcess, SdkSpawnOptions } from "./sdk";
 export const CLI_PROCESSES_FILE = "cli-processes.json";
 /** SIGTERM 뒤 SIGKILL 까지의 유예 */
 export const LEFTOVER_KILL_GRACE_MS = 2000;
+/** 셸의 그룹에 SIGTERM 을 보낸 뒤 SIGKILL 까지 */
+const GROUP_KILL_GRACE_MS = 1000;
 /** SDK 기본 spawn 과 같은 값 — exit 뒤 stderr 가 닫히기를 기다리는 시간, 꼬리 길이(sdk.mjs aFe·Gx) */
 const STDERR_DRAIN_MS = 200;
 const STDERR_TAIL = 2048;
@@ -37,7 +39,13 @@ const CliProcessEntry = z.object({
   startedAt: z.string().min(1),
   /** ps 의 command 그대로 — 로그에 찍지 않는다 */
   command: z.string(),
+  /**
+   * 그 CLI 가 띄운 셸의 그룹(OpenCode) — 셸이 `&` 로 남긴 것은 부모가 1 로 바뀌어 트리로 찾지 못하지만 그룹은 그대로다. startedAt 은
+   * 셸의 것이고, 적기 전에 끝났으면 비어 있다
+   */
+  groups: z.array(z.object({ pgid: z.number().int().positive(), startedAt: z.string() })).optional(),
 });
+export type ProcessGroup = { pgid: number; startedAt: string };
 export type CliProcessEntry = z.infer<typeof CliProcessEntry>;
 
 export type ProcessInfo = { startedAt: string; command: string };
@@ -160,6 +168,10 @@ function updateCliProcesses(
 export type TrackedCliProcess = SdkSpawnedProcess & {
   /** stderr 의 마지막 부분 — SDK 기본 spawn 이 exit 오류 문구에 붙이던 것. 커스텀 spawn 이면 SDK 가 붙이지 않는다 */
   stderrTail(): string;
+  /** 이 CLI 가 띄운 셸 — 그 그룹을 기록한다 */
+  trackShell(pid: number): void;
+  /** 기록한 셸의 그룹에 남은 것을 끈다. CLI 가 끝난 뒤에 부른다 */
+  killShells(): Promise<void>;
 };
 export type CliSpawner = (options: SdkSpawnOptions) => TrackedCliProcess;
 export type CliProcessRegistry = {
@@ -211,6 +223,7 @@ export function createCliProcessRegistry(opts: CliProcessRegistryOptions): CliPr
     });
 
     let entry: CliProcessEntry | undefined;
+    const groups: ProcessGroup[] = [];
     let refresh: ReturnType<typeof setTimeout> | undefined;
     child.once("spawn", () => {
       const pid = child.pid;
@@ -218,13 +231,19 @@ export function createCliProcessRegistry(opts: CliProcessRegistryOptions): CliPr
       const info = ops.info(pid);
       if (!info) return;
       // detached 는 setsid — 그룹 id 가 pid 다
-      const e: CliProcessEntry = { pid, pgid: pid, runnerPid, ...info };
+      const e: CliProcessEntry = {
+        pid,
+        pgid: pid,
+        runnerPid,
+        ...info,
+        ...(groups.length > 0 ? { groups } : {}),
+      };
       entry = e;
       update((list) => [...list.filter((x) => x.pid !== pid), e]);
       refresh = setTimeout(() => {
         const now = ops.info(pid);
         if (!entry || !now || now.startedAt !== e.startedAt || now.command === e.command) return;
-        const next = { ...e, command: now.command };
+        const next = { ...entry, command: now.command };
         entry = next;
         update((list) => list.map((x) => (sameEntry(x, e) ? next : x)));
       }, COMMAND_REFRESH_MS);
@@ -306,7 +325,19 @@ export function createCliProcessRegistry(opts: CliProcessRegistryOptions): CliPr
         target(event).off(event, listener);
       },
       stderrTail: () => tail.slice(-STDERR_TAIL),
-    };
+      trackShell(pid) {
+        if (pid <= 1 || groups.some((g) => g.pgid === pid)) return;
+        const info = ops.info(pid);
+        // 자기 그룹의 우두머리가 아니면 남의 그룹이다
+        if (info && ops.table().find((r) => r.pid === pid)?.pgid !== pid) return;
+        groups.push({ pgid: pid, startedAt: info?.startedAt ?? "" });
+        if (!entry) return;
+        const next = { ...entry, groups: [...groups] };
+        entry = next;
+        update((list) => list.map((x) => (sameEntry(x, next) ? next : x)));
+      },
+      killShells: () => killGroups(groups, ops),
+    } satisfies TrackedCliProcess;
     return proc as TrackedCliProcess;
   };
 
@@ -336,6 +367,30 @@ function treeOf(pid: number, pgid: number, table: readonly ProcessRow[]): Proces
       if (!out.some((r) => r.pid === child.pid)) out.push(child);
   }
   return out;
+}
+
+/** 그룹에 남은 것을 끈다. 우두머리의 시작 시각이 기록과 다르면 번호를 다시 받은 남의 그룹이다 */
+async function killGroups(
+  groups: readonly ProcessGroup[],
+  ops: ProcessOps,
+  selfPid: number = process.pid,
+): Promise<void> {
+  const live = () => {
+    if (groups.length === 0) return [];
+    const table = ops.table();
+    const own = table.find((r) => r.pid === selfPid)?.pgid;
+    return groups.filter(
+      ({ pgid, startedAt }) =>
+        pgid > 1 &&
+        pgid !== own &&
+        table.some((r) => r.pgid === pgid) &&
+        (!table.some((r) => r.pid === pgid) || ops.info(pgid)?.startedAt === startedAt),
+    );
+  };
+  for (const { pgid } of live()) ops.kill(-pgid, "SIGTERM");
+  for (const until = Date.now() + GROUP_KILL_GRACE_MS; live().length > 0 && Date.now() < until;)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  for (const { pgid } of live()) ops.kill(-pgid, "SIGKILL");
 }
 
 export type CleanupResult = { killed: number; dropped: number };
@@ -388,6 +443,12 @@ export async function cleanupLeftoverClis(opts: {
     if (!ops.alive(r.pid) || ops.info(r.pid)?.startedAt !== r.startedAt) continue;
     ops.kill(r.pgid === r.pid ? -r.pid : r.pid, "SIGKILL");
   }
+
+  await killGroups(
+    stale.flatMap((e) => e.groups ?? []),
+    ops,
+    selfPid,
+  );
 
   updateCliProcesses(
     opts.stateDir,

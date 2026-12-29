@@ -8,6 +8,9 @@ const TEXT = {
   leak: (p: string) => `${p}의 샌드박스가 막아야 할 것을 막지 못해 실행하지 않았습니다`,
   untested: (p: string, version: string) =>
     `${p} ${version}은(는) 저장된 허용 규칙을 막는지 확인하지 않은 버전이라 실행하지 않았습니다. 이 컴퓨터의 Codex 폴더(.codex/rules)에서 허용 규칙을 지우거나, 러너 설정의 programs.codex.configDir로 전용 로그인을 쓰세요`,
+  untestedVersion: (p: string, version: string) =>
+    `${p} ${version}은(는) 저장소의 코드가 저절로 실행되지 않는지 확인하지 않은 버전이라 실행하지 않았습니다. 러너를 업데이트하거나, 확인한 ${p} 버전을 설치하세요`,
+  answered: (p: string) => `러너가 아닌 다른 곳에서 ${p}의 승인 요청에 답해 실행을 중지했습니다`,
   updated: (p: string) => `실행을 준비하는 동안 ${p}가 업데이트되어 실행하지 않았습니다. 다시 실행하세요`,
   rulesSaved: (p: string) =>
     `실행을 준비하는 동안 이 컴퓨터의 ${p}에 허용 규칙이 저장되어 실행하지 않았습니다. 다시 실행하세요`,

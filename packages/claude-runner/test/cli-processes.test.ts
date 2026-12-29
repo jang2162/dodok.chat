@@ -217,6 +217,28 @@ describe.skipIf(!POSIX)("cli-processes", () => {
     command: "claude",
   });
 
+  it("CLI 는 없고 그 셸의 그룹만 남았으면 그룹을 끈다 — 번호를 다시 받은 남의 그룹은 끄지 않는다", async () => {
+    // 700: 셸은 끝나고 남긴 것만 있다. 710: 셸이 아직 그 셸이다. 720: 같은 번호의 남이다. 500: 내 그룹이다
+    const rows = [
+      { pid: 500, ppid: 1, pgid: 500 },
+      { pid: 701, ppid: 1, pgid: 700 },
+      { pid: 710, ppid: 1, pgid: 710 },
+      { pid: 720, ppid: 1, pgid: 720 },
+    ];
+    const { ops, kills } = fakeOps(rows, (pid) => ({
+      startedAt: pid === 720 ? "다른 때" : "그때",
+      command: "sh",
+    }));
+    const groups = [700, 710, 720, 500, 730].map((pgid) => ({ pgid, startedAt: "그때" }));
+    writeCliProcesses(dir, [{ ...fakeEntry(600), groups }]);
+    expect(await cleanupLeftoverClis({ stateDir: dir, ops, selfPid: 500, graceMs: 50 })).toEqual({
+      killed: 0,
+      dropped: 1,
+    });
+    expect([...new Set(kills.map(([pid]) => pid))].sort()).toEqual([-700, -710]);
+    expect(readCliProcesses(dir)).toEqual([]);
+  });
+
   it("never signals pid 1, itself or its own process group", async () => {
     const selfPid = 500;
     const selfPgid = 400;
