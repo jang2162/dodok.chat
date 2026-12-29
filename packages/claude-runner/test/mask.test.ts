@@ -238,6 +238,80 @@ describe("createPathMasker — 명령과 코드의 `/` 는 승인 카드에 실�
   });
 });
 
+describe("createPathMasker — 정해진 장치 이름은 그대로 보인다", () => {
+  const MASKERS = {
+    "최상위 폴더를 알 때": createPathMasker([ROOT], { topLevel: ["Users", "dev"] }),
+    "모를 때": createPathMasker([ROOT], { topLevel: null }),
+  };
+
+  describe.each(Object.entries(MASKERS))("%s", (_, mask) => {
+    it.each([
+      "cat -A notes.txt 2>/dev/null || cat -vet notes.txt",
+      "npm test >/dev/null 2>&1",
+      "cmd &>/dev/null;ls",
+      "(cmd >/dev/null)",
+      "dd if=/dev/zero of=x count=1",
+      "tee /dev/stderr </dev/stdin >/dev/stdout",
+      "read x </dev/tty",
+      "head -c 8 /dev/urandom | xxd; head -c 8 /dev/random",
+      "diff /dev/fd/3 /dev/fd/12",
+      'open("/dev/null")',
+      "출력은/dev/null 로",
+    ])("그대로: %s", (text) => {
+      expect(mask(text)).toBe(text);
+      for (const args of [{ command: text }, { nested: [{ script: `a\n${text}` }] }]) {
+        const raw = JSON.stringify(args);
+        expect(mask.json(raw)).toBe(raw);
+        // 파싱하지 못하는 잘린 원문도
+        expect(mask.json(raw.slice(0, -1))).toBe(raw.slice(0, -1));
+      }
+    });
+
+    it.each([
+      ["/dev/null/../../Users/mina/x", OUT],
+      ["/dev/nullx", OUT],
+      ["/dev/null.d/x", OUT],
+      ["/dev/null에", OUT],
+      ["/dev/null&&/Users/mina/x", OUT],
+      ["/dev/disk3", OUT],
+      ["/dev/shm/x", OUT],
+      ["/dev/fd", OUT],
+      ["/dev/fd/x", OUT],
+      ["/dev/fd/3/mina", OUT],
+      ["/dev/fd/3a", OUT],
+      ["/dev/tty.usbserial-mina", OUT],
+      ["/dev/ttys003", OUT],
+      ["//dev/null", OUT],
+      ["/./dev/null", OUT],
+      ["~/dev/null", OUT],
+      ['"/dev/null"/Users/mina/x', `"${OUT}"${OUT}`],
+      ["(/dev/null)/Users/mina/x", `(${OUT})${OUT}`],
+      ["/dev/null,/Users/mina/x", `${OUT},${OUT}`],
+      ["/dev/null;/Users/mina/x", `/dev/null;${OUT}`],
+      ["/dev/null:/Users/mina/x", OUT],
+      ["2>/dev/null /Users/mina/x", `2>/dev/null ${OUT}`],
+    ])("이름이 더 이어지면 가리고, 옆의 경로도 새지 않는다: %s", (text, masked) => {
+      expect(mask(text)).toBe(masked);
+      expect(mask.json(JSON.stringify({ command: text }))).toBe(JSON.stringify({ command: masked }));
+    });
+
+    it("경로 키의 값", () => {
+      const at = (file_path: string) =>
+        (JSON.parse(mask.json(JSON.stringify({ file_path }))) as { file_path: string }).file_path;
+      expect(at("/dev/null")).toBe("/dev/null");
+      for (const p of [
+        "/dev/null ",
+        "/dev/null\n",
+        "/dev/null/../x",
+        "/dev/null x",
+        "/dev/disk3",
+        "~/dev/null",
+      ])
+        expect(at(p), p).toBe(OUT);
+    });
+  });
+});
+
 describe("createPathMasker — 조각이 어디서 끊겨도 한 번에 가린 것과 같다", () => {
   const mask = createPathMasker([ROOT, "/Users/me/My Project"], { topLevel: ["Users"] });
   // stream-map 이 하는 것과 같다 — 쥔 꼬리에 조각을 붙이고 safeCut 까지만 낸다
@@ -256,6 +330,7 @@ describe("createPathMasker — 조각이 어디서 끊겨도 한 번에 가린 �
   const TEXT = [
     "인쇄는 단면/양면 가운데 고르고 경로는/Users/mina/secret.txt 이며 파일은/etc/passwd 다.",
     "작업은/Users/me/proj/src/a.ts 와 /Users/me/My Project/b.md 에서, 집은~/x 와 //etc/hosts // 끝",
+    "cat a 2>/dev/null; dd if=/dev/zero </dev/fd/3 /dev/null/../Users/a /dev/nullx /dev/disk3",
     "x.match(/^foo$/g) <b>a</b> /* 주석 */ src/**/*.ts */5 (참고)/etc/hosts /Users/a/[id]/b 예/아니요",
   ].join("\n");
 
@@ -271,6 +346,8 @@ describe("createPathMasker — 조각이 어디서 끊겨도 한 번에 가린 �
   });
 
   it("경로의 앞부분이 먼저 나가지 않는다", () => {
+    expect(stream(["a 2>/dev/", "null", " b"])).toEqual(["a ", "", "2>/dev/null ", "b"]);
+    expect(stream(["a 2>/dev/null", "/../Users/mina/x"])).toEqual(["a ", "", `2>${OUT}`]);
     expect(stream(["경로는/Us", "ers/mina/secret"])).toEqual(["", "", `경로는${OUT}`]);
   });
 });
@@ -392,6 +469,9 @@ describe("createPathMasker — 걸리는 시간은 글 길이에 비례한다", 
     "면/",
     '"/a"',
     "$(a)/",
+    "/dev/null ",
+    "/dev/null/",
+    "/dev/fd/1",
     "/Users/me/My ",
   ])("%s 를 되풀이한 글", (unit) => {
     const [half, full] = [SIZE / 2, SIZE].map((n) => unit.repeat(n / unit.length)) as [string, string];

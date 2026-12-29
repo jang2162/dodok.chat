@@ -151,7 +151,13 @@ function outsideMasker(
   };
 }
 
-const hide = (path: string) => path.replace(PATH_PIECE, OUTSIDE_WORKDIR);
+/**
+ * 어느 컴퓨터에나 있는 장치 — 사람의 정보가 없고, 가리면 허락하는 명령이 실제와 달라 보인다(`2>/dev/null`). 잡은 경로가 이 이름 하나일
+ * 때만이다. 뒤에 무엇이든 이어지면(`/dev/null/../Users/x`) 가린다
+ */
+const DEVICE = /^\/dev\/(?:null|zero|stdin|stdout|stderr|tty|random|urandom|fd\/\d+)$/;
+
+const hide = (path: string) => (DEVICE.test(path) ? path : path.replace(PATH_PIECE, OUTSIDE_WORKDIR));
 
 /** `at` 부터 처음 맞는 자리(없으면 Infinity). `at` 은 커지기만 해야 한다 — 글을 한 번만 훑는다 */
 function cursor(text: string, pattern: RegExp): (at: number) => number {
@@ -232,7 +238,7 @@ export function createPathMasker(
       // 나머지도 본다 — 인자에는 모델이 무엇이든 쓸 수 있다(`<작업 디렉터리>/a\n/밖/경로`)
       if (s.startsWith(`${root}/`)) return mask(s.slice(root.length).replace(/^\/+/, "")) || ".";
     }
-    return !showOutside && /^~?\//.test(s) ? OUTSIDE_WORKDIR : mask(s);
+    return !showOutside && /^~?\//.test(s) && !DEVICE.test(s) ? OUTSIDE_WORKDIR : mask(s);
   };
 
   const maskCard = (code: string): string => {
