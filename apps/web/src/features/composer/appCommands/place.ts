@@ -169,6 +169,12 @@ export const matchTargets = (targets: readonly InviteTarget[], query: string): I
   );
 };
 
+/** 손으로 끝까지 친 핸들인가 — 칩이 아니어도 실행된다(`useRunAppCommand` 의 invite 와 같은 비교) */
+export const isTypedTarget = (targets: readonly InviteTarget[], query: string): boolean => {
+  const q = query.normalize("NFC").toLowerCase();
+  return targets.some((t) => t.handle.normalize("NFC").toLowerCase() === q);
+};
+
 /** 채널에 초대할 수 없는 까닭 — 서버의 판정(멤버면 누구나, `authorizeChannelMemberAdd`)과 같다 */
 export const channelInviteOff = (qc: QueryClient): string | undefined =>
   roleAtLeast(meOf(qc).role, "member") ? undefined : "권한 없음";

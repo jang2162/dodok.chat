@@ -12,6 +12,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 import { FocusFirst } from "@/ui/app-dialog-focus";
+import { pickerKeys } from "@/ui/pickerKeys";
 import { useAfterClose } from "@/ui/useAfterClose";
 import { CANDIDATE_ROW_CLASS, candidateName, MentionCandidateRow } from "./MentionCandidateRow";
 import type { MentionCandidate } from "./mentions";
@@ -63,11 +64,17 @@ export function MentionPicker({
       else next.delete(id);
       return next;
     });
-  const insert = () => {
-    if (chosen.length === 0) return;
-    later(() => onInsert(chosen));
+  const insert = (picks = chosen) => {
+    if (picks.length === 0) return;
+    later(() => onInsert(picks));
     setOpen(false);
   };
+
+  // Enter 는 체크한 것을, 없으면 초점이 있는 줄 하나를 — `@` 목록과 같다
+  const keys = pickerKeys((row) => {
+    const now = row === undefined ? undefined : [...agents, ...people].filter((c) => !already.has(c.id))[row];
+    insert(chosen.length === 0 && now ? [now] : chosen);
+  });
 
   const group = (title: string, list: readonly MentionCandidate[]) =>
     list.length > 0 && (
@@ -105,7 +112,7 @@ export function MentionPicker({
         aria-label={PICKER_LABEL}
         className="w-80 max-w-[calc(100vw-2rem)]"
       >
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2" {...keys}>
           <SearchInput
             className="w-full"
             aria-label="에이전트 검색"
@@ -113,12 +120,6 @@ export function MentionPicker({
             placeholder="에이전트 검색…"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                insert();
-              }
-            }}
           />
           <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
             {shown.length === 0 ? (
@@ -130,7 +131,7 @@ export function MentionPicker({
               </>
             )}
           </div>
-          <Button size="sm" disabled={chosen.length === 0} onClick={insert}>
+          <Button size="sm" disabled={chosen.length === 0} onClick={() => insert()}>
             {chosen.length === 0 ? "멘션할 대상을 선택하세요" : `${chosen.length}명 멘션`}
           </Button>
         </div>
