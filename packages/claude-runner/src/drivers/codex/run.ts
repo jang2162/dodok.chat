@@ -2,12 +2,18 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
-import { renderRunnerPrompt, RUNNER_PROGRAM_NAME } from "@dodok/shared";
+import {
+  renderRunnerPrompt,
+  RUNNER_PROGRAM_NAME,
+  type RunnerFailure,
+  runnerFailureText,
+} from "@dodok/shared";
 import { createControlTools } from "../../control-tools";
 import { createDocumentTools } from "../../document-tools";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
 import { ENV_ALLOWLIST } from "../../env";
+import { imageFailureNote, loadImageBlocks } from "../../images";
 import { createPathMasker, workdirRoots } from "../../mask";
 import { createDodokMcpServer, createPoster } from "../../post-tool";
 import { abortedFinal, type RunSink } from "../../sink";
@@ -15,10 +21,12 @@ import type { CliSpawner } from "../claude/cli-processes";
 import type { SdkPort } from "../claude/sdk";
 import { createCodexApprovals } from "./approvals";
 import { appServerArgs, dodokServerName, lockdownConfig, namedOverrides, verifyThread } from "./lockdown";
-import { codexMode, codexTools, readProfile } from "./permissions";
-import { type CodexRpc, openCodexRpc } from "./rpc";
+import { codexFailure, CodexTurnError, hideAddresses, LOGIN_REQUIRED, needsLogin } from "./errors";
+import { codexMode, codexOwnPath, codexTools, readProfile } from "./permissions";
+import { type CodexRpc, CodexRpcError, openCodexRpc } from "./rpc";
 import { hasSavedAllow, layerRulesDirs, rulesDirs } from "./rules";
 import { canaryIn, checkSandbox } from "./self-check";
+import { createCodexMapper } from "./stream-map";
 import { CODEX_TESTED_VERSIONS } from "./version";
 
 const LABEL = RUNNER_PROGRAM_NAME.codex;
@@ -42,11 +50,13 @@ export type CodexRunContext = {
   log?: (line: string) => void;
 };
 
-const untestedMessage = (version: string): string =>
-  `${LABEL} ${version}은(는) 저장된 허용 규칙을 막는지 확인하지 않은 버전이라 실행하지 않았습니다. 이 컴퓨터의 Codex 폴더(.codex/rules)에서 허용 규칙을 지우거나, 러너 설정의 programs.codex.configDir로 전용 로그인을 쓰세요`;
-
-/** 막지 못하는 실행 — 까닭을 사람에게 보인다 */
-class Refused extends Error {}
+const failure = (kind: RunnerFailure, version?: string) => runnerFailureText(kind, "codex", version);
+/** 막지 못하는 실행 — 까닭을 채널의 사람에게 보인다 */
+class Refused extends Error {
+  constructor(kind: RunnerFailure) {
+    super(failure(kind));
+  }
+}
 
 export const codexHome = (env: NodeJS.ProcessEnv, configDir?: string): string =>
   configDir ?? (env.CODEX_HOME || join(env.HOME || homedir(), ".codex"));
@@ -75,6 +85,7 @@ export async function initialize(rpc: CodexRpc): Promise<string | undefined> {
 }
 
 export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<void> {
+  const began = Date.now();
   const { start } = spec;
   const { deliver } = start;
   const { sink, signal } = ctx;
@@ -82,10 +93,8 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
   const workdir = realpathSync.native(spec.workdir);
   const tools = codexTools(spec.disallowedTools, mode.sandbox !== null);
   if ("unknown" in tools) {
-    sink.error(
-      "VALIDATION",
-      `금지 도구 ${tools.unknown}을(를) ${LABEL}에 적용할 수 없어 실행하지 않았습니다`,
-    );
+    ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL}에 적용할 수 없는 금지 도구: ${tools.unknown}`);
+    sink.error("VALIDATION", failure("tool"));
     return;
   }
   const outside = spec.allowOutsideWorkdir === true;
@@ -93,7 +102,7 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
   const tested = CODEX_TESTED_VERSIONS.includes(ctx.version);
   const saved = hasSavedAllow(rulesDirs(codexDir));
   if (mode.sandbox !== null && saved && !tested) {
-    sink.error("INTERNAL", untestedMessage(ctx.version));
+    sink.error("INTERNAL", failure("untested", ctx.version));
     return;
   }
   const confine = mode.approvalPolicy === "never" || saved;
@@ -103,12 +112,17 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       ? undefined
       : {
           name: `dodok-${randomBytes(6).toString("hex")}`,
-          rules: readProfile(workdir, { allowOutside: outside, confine }),
+          rules: readProfile(workdir, {
+            allowOutside: outside,
+            confine,
+            own: codexOwnPath(ctx.executable),
+          }),
         };
   const locked = lockdownConfig(profile);
 
   const home = ctx.baseEnv.HOME || homedir();
   const openMask = createPathMasker(workdirRoots(workdir), { showOutside: true });
+  const refusals = new Map<string, string>();
   const approvals = createCodexApprovals({
     runId: deliver.runId,
     sessionKey: deliver.sessionKey,
@@ -123,8 +137,10 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     withdraw: (id) => sink.withdrawApproval(id),
     waitDecision: (id, s) => sink.waitDecision(id, s),
     signal,
-    onRefused: (reason) =>
-      ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`),
+    onRefused: (itemId, reason) => {
+      refusals.set(itemId, reason);
+      ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`);
+    },
   });
   // 다른 앱이 임시 폴더에 둔 것이 묻지 않고 읽히지 않게 빈 폴더를 준다. 승인한 명령은 여기에 쓴다
   const temp = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-codex-run-")));
@@ -180,8 +196,12 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
   try {
     if (!endpoint) throw new Error("dodok 도구의 서버를 열지 못했습니다");
     const running = await initialize(rpc);
-    if (running !== undefined && running !== ctx.version)
-      throw new Refused(`실행을 준비하는 동안 ${LABEL}가 업데이트되어 실행하지 않았습니다. 다시 실행하세요`);
+    if (running !== undefined && running !== ctx.version) throw new Refused("updated");
+    // 로그인하지 않았으면 요청을 내보내지 않는다
+    if (needsLogin(await rpc.request("account/read", { refreshToken: false }))) {
+      sink.error("PROVIDER_AUTH", LOGIN_REQUIRED);
+      return;
+    }
     if (profile) {
       const check = await checkSandbox(rpc, {
         profile: profile.name,
@@ -191,11 +211,7 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       });
       if (!check.ok) {
         ctx.log?.(`dodok-runner: ${LABEL} 샌드박스 점검 실패(${check.reason}): ${check.detail}`);
-        throw new Refused(
-          check.reason === "leak"
-            ? `${LABEL}의 샌드박스가 막아야 할 것을 막지 못해 실행하지 않았습니다`
-            : `이 컴퓨터에서 ${LABEL}의 샌드박스를 쓸 수 없어 실행하지 않았습니다`,
-        );
+        throw new Refused(check.reason === "leak" ? "leak" : "sandbox");
       }
     }
     const configRead = await rpc.request("config/read", { cwd: workdir, includeLayers: true });
@@ -212,7 +228,6 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       approvalPolicy: mode.approvalPolicy,
       approvalsReviewer: "user",
       ...(profile ? { permissions: profile.name } : { sandbox: "danger-full-access" }),
-      developerInstructions: start.channelRulesAppend,
       config: {
         ...locked,
         ...named.config,
@@ -231,19 +246,29 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       },
     };
     const resume = start.providerSessionId;
-    const opened = record(
+    const resumed =
       resume === undefined
-        ? await rpc.request("thread/start", open)
-        : await rpc.request("thread/resume", { ...open, threadId: resume }),
-    );
+        ? undefined
+        : await rpc.request("thread/resume", { ...open, threadId: resume }).catch((error: unknown) => {
+            // 로그인 폴더를 바꿨거나 사람이 기록을 지웠다 — 없는 세션을 계속 찾으면 그 대화에서는 다시 답하지 못한다
+            if (
+              !(error instanceof CodexRpcError && error.answered && /no rollout found/i.test(error.message))
+            )
+              throw error;
+            ctx.log?.(`dodok-runner: 실행 ${deliver.runId} 이어 갈 ${LABEL} 세션이 없어 새로 엽니다`);
+            return undefined;
+          });
+    const opened = record(resumed ?? (await rpc.request("thread/start", open)));
     const wrong = verifyThread(opened, {
       workdir,
       approvalPolicy: mode.approvalPolicy,
       profile: profile?.name ?? null,
       codexHome: codexDir,
     });
-    if (wrong !== undefined)
-      throw new Refused(`${LABEL}가 권한 설정을 그대로 적용하지 않아 실행하지 않았습니다(${wrong})`);
+    if (wrong !== undefined) {
+      ctx.log?.(`dodok-runner: ${LABEL}가 권한 설정을 그대로 적용하지 않았습니다(${wrong})`);
+      throw new Refused("settings");
+    }
     // 규칙은 스레드를 열 때 읽힌다 — 우리가 본 뒤에 생긴 것이 들어갔을 수 있다. 연 뒤에 생기는 것은 이 실행에 닿지 않는다
     // 갇히는 것을 잰 판에서 이미 가뒀으면 상관없다
     if (
@@ -251,19 +276,25 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       !(confine && tested) &&
       hasSavedAllow([...rulesDirs(codexDir), ...layerRulesDirs(configRead)])
     )
-      throw new Refused(
-        `실행을 준비하는 동안 이 컴퓨터의 ${LABEL}에 허용 규칙이 저장되어 실행하지 않았습니다. 다시 실행하세요`,
-      );
+      throw new Refused("rulesSaved");
     const threadId = record(opened.thread).id;
     if (typeof threadId !== "string") throw new Error("Codex가 세션 번호를 주지 않았습니다");
-    if (resume === undefined) sink.session(threadId);
-    await turn(spec, ctx, rpc, approvals, threadId);
+    if (resumed === undefined) sink.session(threadId, resume);
+    ctx.log?.(
+      `dodok-runner: 실행 ${deliver.runId} ${LABEL} 세션 ${resumed === undefined ? "새로 열기" : "resume"}(준비 ${((Date.now() - began) / 1000).toFixed(1)}초)`,
+    );
+    await turn(spec, ctx, rpc, approvals, { threadId, continuing: resumed !== undefined, refusals });
   } catch (error) {
     if (signal.aborted) sink.final(abortedFinal("subscription_estimate", signal.reason));
     else if (error instanceof Refused) sink.error("INTERNAL", error.message);
     else {
-      ctx.log?.(`dodok-runner: ${LABEL} 오류: ${rpc.stderrTail().replaceAll(home, "~").slice(-500)}`);
-      sink.error("INTERNAL", error instanceof Error ? error.message : String(error));
+      ctx.log?.(
+        `dodok-runner: ${LABEL} 오류: ${error instanceof Error ? error.message : String(error)} ${rpc.stderrTail()}`
+          .replaceAll(home, "~")
+          .slice(0, 1000),
+      );
+      const { code, message } = codexFailure(error, (t) => hideAddresses(t, workdir));
+      sink.error(code, message);
     }
   } finally {
     await endpoint?.close();
@@ -272,39 +303,61 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
   }
 }
 
-/** 턴 하나 — 마지막 답을 돌려준다. 활동과 사용량은 아직 싣지 않는다 */
+/** 턴 하나 — 활동을 내보내고 답과 사용량으로 끝낸다 */
 async function turn(
   spec: RunSpec,
   ctx: CodexRunContext,
   rpc: CodexRpc,
   approvals: ReturnType<typeof createCodexApprovals>,
-  threadId: string,
+  thread: { threadId: string; continuing: boolean; refusals: ReadonlyMap<string, string> },
 ): Promise<void> {
   const { start } = spec;
   const { sink, signal } = ctx;
-  let answer = "";
+  const { threadId } = thread;
   let turnId: string | undefined;
   let done!: (turn: Record<string, unknown>) => void;
   const completed = new Promise<Record<string, unknown>>((resolve) => (done = resolve));
+  const mapper = createCodexMapper({
+    runId: start.deliver.runId,
+    threadId,
+    mask: sink.mask,
+    refusalOf: (itemId) => thread.refusals.get(itemId),
+    emit: (event) => {
+      if (!signal.aborted) sink.event(event);
+    },
+  });
   rpc.onNotification((method, params) => {
     approvals.onNotification(method, params);
+    mapper.onNotification(method, params);
     const p = record(params);
-    if (p.threadId !== threadId) return;
-    const item = record(p.item);
-    if (method === "item/completed" && item.type === "agentMessage" && typeof item.text === "string")
-      answer = item.text;
-    if (method === "turn/completed") done(record(p.turn));
+    if (method === "turn/completed" && p.threadId === threadId) done(record(p.turn));
   });
-  const text = `${start.turnFacts}\n\n${renderRunnerPrompt(start.deliver, { continuing: start.providerSessionId !== undefined })}`;
+  const images = await loadImageBlocks(start.deliver, sink.http, signal);
+  const text = [
+    `${start.turnFacts}\n\n${renderRunnerPrompt(start.deliver, { continuing: thread.continuing })}`,
+    ...(images.failed > 0 ? [imageFailureNote(images.failed)] : []),
+  ].join("\n\n");
   const interrupt = async () => {
     if (turnId !== undefined)
       await rpc.request("turn/interrupt", { threadId, turnId }, INTERRUPT_GRACE_MS).catch(() => undefined);
+  };
+  const usage = () => {
+    const measured = mapper.usage();
+    return measured === undefined ? {} : { usage: measured };
   };
   signal.throwIfAborted();
   const started = record(
     await rpc.request("turn/start", {
       threadId,
-      input: [{ type: "text", text, text_elements: [] }],
+      input: [
+        { type: "text", text, text_elements: [] },
+        ...images.blocks.map(({ source }) => ({
+          type: "image",
+          url: `data:${source.media_type};base64,${source.data}`,
+        })),
+      ],
+      // 채널 규칙. 스레드를 열 때 주는 지시는 이어 갈 때 바뀌지 않는다. 이 자리는 달라졌을 때만 다시 실리고 압축한 뒤에도 남는다
+      additionalContext: { dodok: { kind: "application", value: start.channelRulesAppend } },
       ...(spec.effort == null ? {} : { effort: spec.effort }),
     }),
   );
@@ -316,13 +369,15 @@ async function turn(
   });
   const result = await Promise.race([completed, stopped, rpc.exited.then(() => "exited" as const)]);
   if (signal.aborted || result === "stopped") {
-    sink.final(abortedFinal("subscription_estimate", signal.reason));
+    sink.final({ ...abortedFinal("subscription_estimate", signal.reason), ...usage() });
     return;
   }
-  if (result === "exited") throw new Error("Codex가 실행 도중 종료되었습니다");
-  if (result.status !== "completed") {
-    const message = record(result.error).message;
-    throw new Error(typeof message === "string" ? message : "Codex가 답을 끝내지 못했습니다");
-  }
-  sink.final({ text: answer, stopReason: "end_turn", costKind: "subscription_estimate" });
+  if (result === "exited") throw new Refused("exited");
+  if (result.status !== "completed") throw new CodexTurnError(result.error);
+  sink.final({
+    text: mapper.answer(),
+    stopReason: "end_turn",
+    costKind: "subscription_estimate",
+    ...usage(),
+  });
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 진짜 Codex 대신 서는 app-server — 답이 어긋날 때 러너가 실행하지 않는지 본다. 무엇을 할지는 FAKE_CODEX 가 정한다
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -19,11 +19,12 @@ if (args[0] === "--version") {
   mkdirSync(home, { recursive: true });
   writeFileSync(`${home}/installation_id`, "id");
   const calls = [];
-  const save = () =>
-    writeFileSync(
-      new URL("calls.json", `file://${process.argv[1]}`),
-      JSON.stringify({ args, cwd: process.cwd(), env: process.env, calls }),
-    );
+  // 쓰는 도중에 꺼져도 시험이 반쪽을 읽지 않게
+  const at = fileURLToPath(new URL("calls.json", `file://${process.argv[1]}`));
+  const save = () => {
+    writeFileSync(`${at}.tmp`, JSON.stringify({ args, cwd: process.cwd(), env: process.env, calls }));
+    renameSync(`${at}.tmp`, at);
+  };
   save();
   const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
   for await (const line of createInterface({ input: process.stdin })) {

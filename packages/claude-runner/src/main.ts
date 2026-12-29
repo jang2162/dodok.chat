@@ -16,6 +16,7 @@ import {
   STOP_WAIT_MS,
   type RunnerLogger,
 } from "./connection";
+import { createDodokMcpHttp } from "./dodok-mcp-http";
 import { createClaudeDriver } from "./drivers/claude";
 import {
   cleanupLeftoverClis,
@@ -24,6 +25,7 @@ import {
 } from "./drivers/claude/cli-processes";
 import { applyClaudeConfigDirEnv } from "./drivers/claude/config-dir";
 import { realSdk } from "./drivers/claude/sdk";
+import { createCodexDriver } from "./drivers/codex";
 import { relaunchProcess, selfRestart, selfUpdate } from "./self-update";
 import { settingsCachePathFor } from "./settings";
 import { nodeServiceDeps, runServiceCommand, serviceHint } from "./service";
@@ -239,11 +241,11 @@ async function main(): Promise<void> {
   let cliProcesses: CliProcessRegistry | undefined;
   if (process.platform !== "win32") {
     const stateDir = join(dirname(configPath), "state");
-    const onError = () => logger.warn("dodok-runner: Claude Code 프로세스 기록을 쓰지 못했습니다");
+    const onError = () => logger.warn("dodok-runner: 에이전트 프로세스 기록을 쓰지 못했습니다");
     const { killed, dropped } = await cleanupLeftoverClis({ stateDir, onError });
     if (killed + dropped > 0)
       logger.info(
-        `dodok-runner: 이전 러너가 남긴 Claude Code 프로세스 ${killed}개를 종료했습니다` +
+        `dodok-runner: 이전 러너가 남긴 에이전트 프로세스 ${killed}개를 종료했습니다` +
           (dropped > 0 ? `. 이미 끝났거나 다른 프로세스가 된 기록 ${dropped}개는 삭제했습니다` : ""),
       );
     cliProcesses = createCliProcessRegistry({ stateDir, onError });
@@ -260,6 +262,7 @@ async function main(): Promise<void> {
 
   // 백그라운드 작업(백그라운드 작업 스펙 5.2) — 드라이버가 먼저 자리를 받고 연결이 잇는다
   const background = createBackgroundHooksSlot();
+  const mcp = createDodokMcpHttp();
   const connection = startRunnerConnection({
     config,
     ceiling,
@@ -278,6 +281,17 @@ async function main(): Promise<void> {
         ...(cliProcesses ? { spawnCli: cliProcesses.spawn } : {}),
         // 모델 목록을 받는 query 의 cwd — 첫 루트(작성기 칩 스펙 C10). 봇만 쓰는 러너는 루트가 없다 — 그때는 cwd 없이 묻는다
         ...(config.roots[0] ? { modelsCwd: config.roots[0].path } : {}),
+      }),
+      createCodexDriver({
+        sdk: realSdk,
+        // Windows 에는 프로세스 기록이 없다 — 드라이버가 그 전에 지원하지 않는다고 답한다
+        spawnCli:
+          cliProcesses?.spawn ??
+          (() => {
+            throw new Error("unsupported");
+          }),
+        mcp,
+        logger,
       }),
     ],
     versions: {
@@ -318,6 +332,7 @@ async function main(): Promise<void> {
     void connection
       .stop()
       .then(() => cliProcesses?.settle(STOP_WAIT_MS))
+      .then(() => mcp.close())
       .finally(() => process.exit(0));
   };
   process.on("SIGINT", () => shutdown("SIGINT"));

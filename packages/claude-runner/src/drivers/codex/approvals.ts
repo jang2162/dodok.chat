@@ -112,8 +112,8 @@ export type CodexApprovalsDeps = {
   withdraw: (id: string) => void;
   waitDecision: (id: string, signal: AbortSignal) => Promise<ApprovalOutcome>;
   signal: AbortSignal;
-  /** 묻지 않고 거절한 까닭 — 채널의 사람은 왜 막혔는지 모른다 */
-  onRefused?: (reason: string) => void;
+  /** 묻지 않고 거절한 까닭 — 활동의 그 줄에 보인다 */
+  onRefused?: (itemId: string, reason: string) => void;
 };
 
 export function createCodexApprovals(deps: CodexApprovalsDeps): {
@@ -178,7 +178,7 @@ export function createCodexApprovals(deps: CodexApprovalsDeps): {
     const args = revealHidden(deps.openMask.json(JSON.stringify(input)));
     // 끝이 잘린 채 허락받지 않는다
     if (args.length > ARGS_MAX) {
-      deps.onRefused?.("명령이 너무 길어 승인 카드에 다 표시할 수 없습니다");
+      deps.onRefused?.(text(params.itemId) ?? "", "명령이 너무 길어 승인 카드에 다 표시할 수 없습니다");
       return DECLINE;
     }
     const ok = await ask({
@@ -205,7 +205,7 @@ export function createCodexApprovals(deps: CodexApprovalsDeps): {
     const places = paths.map((p) => placeOf(p, deps.workdir));
     const outside = places.includes("outside");
     if (outside && !deps.allowOutside) {
-      deps.onRefused?.("작업 디렉터리 밖의 파일을 변경하려고 해 거절했습니다");
+      deps.onRefused?.(itemId, "작업 디렉터리 밖의 파일을 변경하려고 해 거절했습니다");
       return DECLINE;
     }
     const guarded = places.includes("protected");
@@ -225,7 +225,7 @@ export function createCodexApprovals(deps: CodexApprovalsDeps): {
     const list = shown.map((s) => `${s.kind} ${s.path}${"to" in s ? ` → ${s.to}` : ""}`).join(", ");
     const files = revealHidden(JSON.stringify(shown));
     if (files.length > ARGS_MAX / 2) {
-      deps.onRefused?.("변경할 파일이 너무 많아 승인 카드에 다 표시할 수 없습니다");
+      deps.onRefused?.(itemId, "변경할 파일이 너무 많아 승인 카드에 다 표시할 수 없습니다");
       return DECLINE;
     }
     // 파일 목록이 먼저다 — 내용이 길어 잘려도 어느 파일인지는 모두 보인다

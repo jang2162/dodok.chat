@@ -1,5 +1,10 @@
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import { type RunnerApprovalRequested, type RunnerPermissionMode } from "@dodok/shared";
+import {
+  type RunEventBody,
+  type RunnerApprovalRequested,
+  type RunnerPermissionMode,
+  type RunnerRunFinal,
+} from "@dodok/shared";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -16,6 +21,7 @@ import { createDodokMcpHttp } from "../../src/dodok-mcp-http";
 import { createCliProcessRegistry } from "../../src/drivers/claude/cli-processes";
 import type { SdkPort } from "../../src/drivers/claude/sdk";
 import { createCodexDriver } from "../../src/drivers/codex";
+import type { AttachmentsHttp } from "../../src/attachments-http";
 import type { RunSpec } from "../../src/driver";
 import { type ApprovalOutcome, createRunSink } from "../../src/sink";
 import { createFakeBridge } from "./fake-bridge";
@@ -92,6 +98,7 @@ export async function createCodexLab(
     spec?: Partial<RunSpec>;
     session?: string;
     signal?: AbortSignal;
+    http?: AttachmentsHttp;
   }) {
     api.script(p.steps);
     const first = api.requests.length;
@@ -115,12 +122,21 @@ export async function createCodexLab(
             });
         });
       });
-    const out = { final: undefined as string | undefined, stop: "", error: "", session: "" };
+    const out = {
+      final: undefined as string | undefined,
+      stop: "",
+      error: "",
+      session: "",
+      replaces: undefined as string | undefined,
+      usage: undefined as RunnerRunFinal["usage"],
+      events: [] as RunEventBody[],
+    };
     const sink = createRunSink({
       workdir: work,
       allowOutsideWorkdir: p.spec?.allowOutsideWorkdir === true,
       bridge: {
         ...bridge,
+        ...(p.http ? { http: p.http } : {}),
         requestApproval: (r) => {
           asked.push(r);
           askedAt.push(api.requests.length - first - 1);
@@ -128,10 +144,10 @@ export async function createCodexLab(
         waitDecision,
       },
       emit: {
-        event: () => {},
-        final: (f) => ((out.final = f.text), (out.stop = f.stopReason)),
+        event: (e) => void out.events.push(e),
+        final: (f) => ((out.final = f.text), (out.stop = f.stopReason), (out.usage = f.usage)),
         error: (code, message) => (out.error = `${code} ${message}`),
-        session: (id) => (out.session = id),
+        session: (id, replaces) => ((out.session = id), (out.replaces = replaces)),
       },
     });
     const start = runStart();

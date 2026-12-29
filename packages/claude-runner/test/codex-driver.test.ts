@@ -179,13 +179,16 @@ describe("알아보기", () => {
     const model = {
       model: "a",
       displayName: "A",
-      supportedReasoningEfforts: [{ reasoningEffort: "ultra" }, {}],
+      // 강도가 아니라 다른 방식인 것(ultra, persistent)은 뺀다
+      supportedReasoningEfforts: ["max", "ultra", "persistent"].map((reasoningEffort) => ({
+        reasoningEffort,
+      })),
     };
     expect(
       toModelEntries({ data: [{ ...model, isDefault: true }, { ...model, model: "b", hidden: true }, 3] }),
     ).toEqual([
-      { value: "default", displayName: "Default", efforts: ["ultra"], resolvedLabel: "A" },
-      { value: "a", displayName: "A", efforts: ["ultra"] },
+      { value: "default", displayName: "Default", efforts: ["max"], resolvedLabel: "A" },
+      { value: "a", displayName: "A", efforts: ["max"] },
     ]);
     expect(toModelEntries(null)).toEqual([]);
   });
@@ -221,7 +224,9 @@ describe("실행", () => {
     [{ "config/read": "exit" }, /종료/],
   ] as [Record<string, unknown>, RegExp][])("%j 이면 턴을 시작하지 않는다", async (answers, reason) => {
     const r = await run({ answers });
-    expect(r.error).toMatch(reason);
+    // 채널에는 할 일이, 러너의 로그에는 무엇이 어긋났는지가 남는다
+    expect(`${r.error}\n${logs.join("\n")}`).toMatch(reason);
+    expect(r.error).not.toBe("");
     expect(r.final).toBeUndefined();
     expect(started()).toBe(false);
   });
@@ -293,7 +298,8 @@ describe("실행", () => {
       expect(args.filter((_, i) => args[i - 1] === "--disable")).toEqual(["apps"]);
       // 낮은 판으로 바뀌었으면 실행하지 않는다
       plan({ version: "codex-cli 0.170.0" });
-      expect((await runWith(driver)).error).toContain("이상이 필요합니다");
+      expect((await runWith(driver)).error).toContain("러너 상세에서 상태를 확인하세요");
+      expect(logs.join()).toContain("이상이 필요합니다");
     });
 
     it("읽은 판과 떠 있는 판이 다르면 실행하지 않는다", async () => {
@@ -315,10 +321,17 @@ describe("실행", () => {
   });
 
   it("옮길 수 없는 금지 도구가 있으면 띄우지도 않는다", async () => {
-    expect((await run({}, { disallowedTools: ["Bash(rm:*)"] })).error).toContain("Bash(rm:*)");
+    expect((await run({}, { disallowedTools: ["Bash(rm:*)"] })).error).toContain("금지 도구");
+    expect(logs.join()).toContain("Bash(rm:*)");
     expect(
       (await run({}, { disallowedTools: ["Edit"], permissionMode: "bypassPermissions" })).error,
-    ).toContain("Edit");
+    ).toContain("금지 도구");
+    expect(started()).toBe(false);
+  });
+
+  it("알아본 뒤에 로그아웃했으면 요청을 내보내지 않는다", async () => {
+    const r = await run({ answers: { "account/read": { account: null } } });
+    expect(r.error).toContain("codex login");
     expect(started()).toBe(false);
   });
 

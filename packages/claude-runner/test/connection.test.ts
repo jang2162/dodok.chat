@@ -2637,6 +2637,32 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
     expect(server.finals).toEqual([]);
   });
 
+  it("앱에서 프로그램을 켜고 끄면 다시 붙지 않아도 상태를 알린다 — 그것을 아는 서버에만", async () => {
+    for (const known of [true, false]) {
+      const { server, dirs } = await setup({
+        helloResult: known
+          ? { ...NEW_SERVER, features: [...(NEW_SERVER.features ?? []), "programsUpdate"] }
+          : NEW_SERVER,
+      });
+      await waitFor(() => server.hellos.length === 1);
+      const socket = server.sockets[0]!;
+      const updates: string[][] = [];
+      let frames = 0;
+      socket.on("programs.update", (p) =>
+        updates.push(p.programs.map((x: { program: string }) => x.program)),
+      );
+      socket.onAny(() => frames++);
+      const settings = appSettings(dirs.root);
+      const codex = settings.programs.claude!;
+      await apply(socket, { version: 5, settings });
+      await apply(socket, { version: 6, settings: { ...settings, programs: { claude: codex, codex } } });
+      if (known) await waitFor(() => updates.length === 1);
+      else await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(updates).toEqual(known ? [["claude", "codex"]] : []);
+      expect(frames).toBe(known ? 1 : 0);
+    }
+  });
+
   it("settings.apply 의 동시 실행 수가 스케줄러 상한으로 — 천장이 있으면 깎이고 report 에 남는다", async () => {
     const { server, fake, dirs } = await setup({
       helloResult: NEW_SERVER,

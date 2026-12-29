@@ -53,7 +53,7 @@ export type RunEmitter = {
   final(final: Omit<RunnerRunFinal, "runId">): void;
   error(code: ErrorCode, message: string): void;
   /** 프로그램이 스스로 지은 세션 id(run.session) — serverSessionIds 가 없는 드라이버만 */
-  session(providerSessionId: string): void;
+  session(providerSessionId: string, replaces?: string): void;
 };
 
 /** 런이 서버와 주고받는 길 — 연결이 연결 세대에 묶어 만든다(끊긴 연결의 런은 새 연결로 보내지 않는다) */
@@ -120,7 +120,7 @@ export function createRunSink(o: {
     error(code, message) {
       emit.error(code, mask(message).slice(0, ERROR_MESSAGE_MAX));
     },
-    session: (id) => emit.session(id),
+    session: (id, replaces) => emit.session(id, replaces),
     post(message) {
       return bridge.post({
         ...message,

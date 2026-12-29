@@ -1,4 +1,10 @@
-import { compareVersions, helloModels, RUNNER_PROGRAM_NAME, type RunnerModelEntry } from "@dodok/shared";
+import {
+  compareVersions,
+  helloModels,
+  RUNNER_PROGRAM_NAME,
+  runnerFailureText,
+  type RunnerModelEntry,
+} from "@dodok/shared";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
@@ -7,8 +13,9 @@ import type { ProgramDetection, ProgramDriver } from "../../driver";
 import type { CliSpawner } from "../claude/cli-processes";
 import { findOnPath, type IsExecutable, isExecutableFile, type ReadVersion } from "../claude/executable";
 import type { SdkPort } from "../claude/sdk";
+import { LOGIN_REQUIRED, needsLogin } from "./errors";
 import { appServerArgs, lockdownConfig } from "./lockdown";
-import { readProfile } from "./permissions";
+import { codexOwnPath, readProfile } from "./permissions";
 import { type CodexRpc, openCodexRpc } from "./rpc";
 import { codexEnv, codexHome, initialize, runCodex } from "./run";
 import { canaryIn, checkSandbox } from "./self-check";
@@ -39,6 +46,12 @@ const LABEL = RUNNER_PROGRAM_NAME.codex;
 const record = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
 
+/**
+ * 받는 추론 강도 — 여기 없는 이름은 강도가 아니라 다른 방식이다. 0.180.0 에서 재니 `ultra` 는 여러 에이전트를 띄우는 모드라 그 기능을 끈
+ * 우리에게서는 `xhigh` 로, `persistent` 는 `disabled` 로 갔다. 고른 사람은 더 세다고 믿는다
+ */
+const LEVELS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
 /** `model/list` 의 한 쪽 — 모르는 모양의 줄은 뺀다 */
 export function toModelEntries(answer: unknown): RunnerModelEntry[] {
   const data = record(answer).data;
@@ -56,8 +69,7 @@ export function toModelEntries(answer: unknown): RunnerModelEntry[] {
         ),
         efforts: efforts
           .map((e) => record(e).reasoningEffort)
-          .filter((e): e is string => typeof e === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(e))
-          .slice(0, 16),
+          .filter((e): e is string => typeof e === "string" && LEVELS.has(e)),
       },
     ];
   });
@@ -111,7 +123,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
     const place = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-codex-")));
     const profile = {
       name: "dodok-detect",
-      rules: readProfile(place, { allowOutside: false, confine: true }),
+      rules: readProfile(place, { allowOutside: false, confine: true, own: codexOwnPath(path) }),
     };
     let rpc: CodexRpc | undefined;
     let timer: NodeJS.Timeout | undefined;
@@ -143,10 +155,9 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
           opts.logger?.info(`dodok-runner: ${LABEL} 샌드박스 점검 실패(${check.reason}): ${check.detail}`);
           return no(`이 컴퓨터에서 ${LABEL}의 샌드박스를 쓸 수 없습니다`, { version });
         }
-        const account = record(await opened.request("account/read", { refreshToken: false }));
+        const missing = needsLogin(await opened.request("account/read", { refreshToken: false }));
         const models = toModelEntries(await opened.request("model/list", {}));
         chosen = { executable: path, version, features };
-        const missing = account.account == null && account.requiresOpenaiAuth === true;
         return {
           available: true,
           version,
@@ -154,9 +165,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
           cli: "installed",
           ...(models.length > 0 ? helloModels(models) : {}),
           auth: missing ? "missing" : "ok",
-          ...(missing
-            ? { reason: `${LABEL} 로그인이 필요합니다. 러너 머신에서 codex login을 실행하세요` }
-            : {}),
+          ...(missing ? { reason: LOGIN_REQUIRED } : {}),
         };
       };
       return await Promise.race([
@@ -185,7 +194,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
     capabilities: {
       serverSessionIds: false,
       approvals: true,
-      images: false,
+      images: true,
       interrupt: true,
       mcpTools: true,
       costs: false,
@@ -193,7 +202,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
     detect,
     async startRun(spec, sink, signal) {
       if (chosen === undefined) {
-        sink.error("INTERNAL", `${LABEL}를 쓸 수 있는지 확인되지 않아 실행하지 않았습니다`);
+        sink.error("INTERNAL", runnerFailureText("unavailable", "codex"));
         return;
       }
       // Codex 는 스스로 업데이트한다. 바뀌었으면 기능 목록과 샌드박스부터 다시 본다
@@ -204,7 +213,8 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
         );
         const again = await detect(lastCeiling!);
         if (!again.available || !chosen) {
-          sink.error("INTERNAL", again.reason ?? `${LABEL}를 쓸 수 있는지 확인되지 않아 실행하지 않았습니다`);
+          opts.logger?.info(`dodok-runner: ${LABEL}를 쓸 수 없습니다: ${again.reason ?? "까닭 모름"}`);
+          sink.error("INTERNAL", runnerFailureText("unavailable", "codex"));
           return;
         }
       }

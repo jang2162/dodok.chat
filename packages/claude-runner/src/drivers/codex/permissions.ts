@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { RunnerPermissionMode } from "@dodok/shared";
 
@@ -66,6 +67,25 @@ export function worktreeGitDir(workdir: string): string | undefined {
 }
 
 /**
+ * Linux 의 샌드박스는 안에서 Codex 자신을 다시 띄운다. 홈에 깔린 것(nvm 등)이면 그 자리가 막혀 샌드박스가 뜨지 않으므로 실행 파일만 연다.
+ * npm 과 pnpm 의 `codex` 는 플랫폼별 패키지의 진짜 파일을 부르는 스크립트다
+ */
+export function codexOwnPath(
+  executable: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform !== "linux") return undefined;
+  try {
+    const real = realpathSync.native(executable);
+    if (!/\.[cm]?js$/.test(real)) return real;
+    const own = createRequire(real).resolve(`@openai/codex-${platform}-${process.arch}/package.json`);
+    return dirname(realpathSync.native(own));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * 읽기 전용 프로필의 파일 규칙. 적지 않은 자리는 막힌다(0.180.0 에서 잰 것):
  * - `deny` 가 하나도 없으면 승인한 명령은 샌드박스 밖에서 돈다. 사용자가 터미널에서 「항상 허용」 한 명령도 묻지 않고 밖에서 돈다
  * - `deny` 가 하나라도 있으면 둘 다 샌드박스 안에 남는다. 승인하면 파일은 어디든 열리지만 네트워크는 막힌다
@@ -74,7 +94,7 @@ export function worktreeGitDir(workdir: string): string | undefined {
  */
 export function readProfile(
   workdir: string,
-  o: { allowOutside: boolean; confine: boolean },
+  o: { allowOutside: boolean; confine: boolean; own?: string | undefined },
 ): Record<string, unknown> {
   const git = worktreeGitDir(workdir);
   const temp = o.confine ? "deny" : "read";
@@ -90,7 +110,7 @@ export function readProfile(
         ? { ":root": "read" }
         : Object.fromEntries([
             ...TOOL_PREFIXES.flatMap((p) => TOOL_DIRS.map((d) => [`${p}/${d}`, "read"])),
-            ...(git === undefined ? [] : [[git, "read"]]),
+            ...[git, o.own].flatMap((p) => (p === undefined ? [] : [[p, "read"]])),
           ])),
     },
     network: { enabled: false },

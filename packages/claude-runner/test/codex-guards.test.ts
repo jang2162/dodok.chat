@@ -1,5 +1,6 @@
 import {
   APPROVAL_NOTICES,
+  appliedPermissionMode,
   RunnerPermissionMode,
   type RunnerApprovalRequested,
   splitApprovalNotice,
@@ -10,7 +11,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CodexApprovalsDeps, createCodexApprovals, placeOf } from "../src/drivers/codex/approvals";
 import { appServerArgs, dodokServerName, namedOverrides, parseFeatures } from "../src/drivers/codex/lockdown";
-import { codexMode, codexTools, readProfile, worktreeGitDir } from "../src/drivers/codex/permissions";
+import {
+  codexMode,
+  codexOwnPath,
+  codexTools,
+  readProfile,
+  worktreeGitDir,
+} from "../src/drivers/codex/permissions";
 import { hasSavedAllow, layerRulesDirs, mayAllow } from "../src/drivers/codex/rules";
 import { createPathMasker } from "../src/mask";
 
@@ -78,6 +85,28 @@ describe("권한 모드", () => {
       ]),
     );
     expect(codexMode("yolo" as RunnerPermissionMode)).toEqual(codexMode("plan"));
+  });
+
+  it("화면이 말하는 모드와 실제로 적용하는 모드가 같다", () => {
+    for (const mode of RunnerPermissionMode.options)
+      expect(codexMode(mode).effective).toBe(appliedPermissionMode("codex", mode));
+  });
+
+  it("Linux 에서는 샌드박스가 다시 띄우는 Codex 자신을 읽게 연다 — npm 의 스크립트면 진짜 파일의 꾸러미만", () => {
+    const pack = join(base, "lib/node_modules/@openai");
+    const native = join(pack, `codex-linux-${process.arch}`);
+    mkdirSync(join(pack, "codex/bin"), { recursive: true });
+    mkdirSync(native);
+    writeFileSync(join(pack, "codex/bin/codex.js"), "");
+    writeFileSync(join(native, "package.json"), "{}");
+    writeFileSync(join(base, "codex-native"), "");
+    symlinkSync(join(pack, "codex/bin/codex.js"), join(base, "codex"));
+    expect(codexOwnPath(join(base, "codex"), "linux")).toBe(native);
+    expect(codexOwnPath(join(base, "codex-native"), "linux")).toBe(join(base, "codex-native"));
+    expect(codexOwnPath(join(base, "none"), "linux")).toBeUndefined();
+    expect(codexOwnPath(join(base, "codex"), "darwin")).toBeUndefined();
+    const rules = readProfile(work, { allowOutside: false, confine: true, own: native });
+    expect(rules.filesystem).toMatchObject({ [native]: "read" });
   });
 
   it("프로필 — 쓰기를 여는 자리가 없고, 가둘 때만 deny 가 있다", () => {

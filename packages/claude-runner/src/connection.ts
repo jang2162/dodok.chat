@@ -343,7 +343,12 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     settingsReport = report;
     scheduler.setMax(config.maxConcurrentRuns);
     // 새로 켠 프로그램은 detect 해야 천장 검사의 「쓸 수 있나」가 맞다
-    if (programsChanged && socket.connected) void detectPrograms().catch(() => {});
+    if (programsChanged && socket.connected)
+      void detectPrograms()
+        .then((programs) => {
+          if (ready && serverPrograms && socket.connected) socket.emit("programs.update", { programs });
+        })
+        .catch(() => {});
   }
 
   /**
@@ -396,6 +401,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverDocuments = false;
   let serverBoard = false;
   let serverBoardSelfAdd = false;
+  let serverPrograms = false;
   const projectReads = new Map<string, Promise<RunnerProjectStatusResult>>();
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
   // 서브에이전트 활동을 run.event 로 보낼지 subagent.events 로 보낼지 이것으로 가른다
@@ -685,8 +691,13 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         closeRun(runId, emitter);
         if (live()) socket.emit("run.error", { runId, code, message });
       },
-      session: (providerSessionId) => {
-        if (live()) socket.emit("run.session", { runId, providerSessionId });
+      session: (providerSessionId, replaces) => {
+        if (live())
+          socket.emit("run.session", {
+            runId,
+            providerSessionId,
+            ...(replaces === undefined ? {} : { replaces }),
+          });
       },
     };
     return emitter;
@@ -734,6 +745,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         serverSubagents = result.features?.includes("subagentEvents") ?? false;
         serverDocuments = result.features?.includes("documents") ?? false;
         serverBoard = result.features?.includes("board") ?? false;
+        serverPrograms = result.features?.includes("programsUpdate") ?? false;
         serverBoardSelfAdd = result.features?.includes("boardSelfAdd") ?? false;
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)

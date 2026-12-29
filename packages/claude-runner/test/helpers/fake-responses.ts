@@ -15,9 +15,13 @@ export type Step =
   | { tool: string; args: object }
   /** Codex 의 도구 그대로 */
   | { raw: string; args: object }
+  /** code mode 에서도 `exec` 밖에서 부르는 도구 */
+  | { direct: string; args: object }
   /** code mode 의 JavaScript 그대로 */
   | { js: string }
-  | { hang: true };
+  | { hang: true }
+  /** 답 대신 오류 */
+  | { status: number; body: object };
 
 const listen = (server: ReturnType<typeof createServer>) =>
   new Promise<number>((resolve) =>
@@ -30,9 +34,23 @@ const bodyOf = async (req: IncomingMessage) => {
 };
 
 /** codeMode 면 GPT-6 처럼 도구를 `exec` 의 JavaScript 로 부른다 */
-function itemOf(step: Exclude<Step, { hang: true }>, id: string, codeMode: boolean, session: number): Item {
+function itemOf(
+  step: Exclude<Step, { hang: true } | { status: number }>,
+  id: string,
+  codeMode: boolean,
+  session: number,
+): Item {
   if ("text" in step)
     return { type: "message", role: "assistant", id, content: [{ type: "output_text", text: step.text }] };
+  if ("direct" in step)
+    return {
+      type: "function_call",
+      id,
+      call_id: `call_${id}`,
+      name: step.direct,
+      ...(codeMode ? { namespace: "functions" } : {}),
+      arguments: JSON.stringify(step.args),
+    };
   if ("js" in step)
     return {
       type: "custom_tool_call",
@@ -98,6 +116,10 @@ export async function startFakeResponses(codeMode: boolean) {
     if (req.method !== "POST" || !req.url?.endsWith("/responses")) return void res.writeHead(404).end("{}");
     requests.push(JSON.parse(text));
     const step = steps.shift() ?? { text: "끝" };
+    if ("status" in step)
+      return void res
+        .writeHead(step.status, { "content-type": "application/json" })
+        .end(JSON.stringify(step.body));
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (event: Item) => res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
     const id = `r${++n}`;
