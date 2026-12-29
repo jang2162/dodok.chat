@@ -63,9 +63,7 @@ async function interactInSection(
   // 관문은 저장·소비 전에 본다 — 막히면 버튼이 살아 있어 한도가 풀린 뒤 다시 누른다(Review Focus 5).
   // 검사를 먼저 한 번 돌려 누를 수 없는 아이템(만료·소비·대상 없음)은 한도보다 그 사유로 거절한다
   const pre = await checkInteraction(db, deps.workspaceId, input, now);
-  if (await deps.gate.check(pre.message.conversationId, threadOf(pre.target, pre.message))) {
-    throw apiError("RUN_LIMIT", "daily run limit reached");
-  }
+  await assertRunAllowed(deps.gate, pre.message.conversationId, threadOf(pre.target, pre.message));
 
   const result = await db.tx(async (tx) => {
     const { message, checked, target } = await checkInteraction(tx, deps.workspaceId, input, now);
@@ -126,7 +124,27 @@ async function interactInSection(
     );
     return { interactionId };
   }
-  await deps.gate.enqueue(
+  await enqueueInteraction(deps.gate, message, target, { interactionId, interactionText });
+  return { interactionId };
+}
+
+/** 하루 실행 한도 — 저장·소비 전에 본다. 막히면 버튼이 살아 있어 한도가 풀린 뒤 다시 누른다 */
+export async function assertRunAllowed(
+  gate: RunGate,
+  conversationId: string,
+  threadRootId: string | undefined,
+): Promise<void> {
+  if (await gate.check(conversationId, threadRootId)) throw apiError("RUN_LIMIT", "daily run limit reached");
+}
+
+/** 누른 카드가 있는 자리에서 대상 에이전트의 런을 넣는다 */
+export async function enqueueInteraction(
+  gate: RunGate,
+  message: Message,
+  target: { agentId: string; triggerKind: "continue" | "interaction" },
+  said: { interactionId: string; interactionText: string },
+): Promise<void> {
+  await gate.enqueue(
     {
       agentId: target.agentId,
       channelId: message.channelId,
@@ -134,11 +152,10 @@ async function interactInSection(
       triggerKind: target.triggerKind,
       rootMessageId: message.id,
       relayDepth: 0,
-      ...withThread(threadOf(target, message)),
+      ...withThread(message.threadRootId),
     },
-    { interactionId, interactionText, interactionMessageId: message.id },
+    { ...said, interactionMessageId: message.id },
   );
-  return { interactionId };
 }
 
 /**
@@ -164,14 +181,7 @@ async function checkInteraction(
   input: InteractInput,
   now: Date,
 ): Promise<Checked> {
-  const message = await getMessage(tx, input.messageId);
-  const channel = message && (await getChannel(tx, message.channelId, workspaceId));
-  // 남의 DM 의 카드는 없는 메시지와 같다(auth/channel-access.ts)
-  if (!message || !channel || !(await canReadChannel(tx, { userId: input.userId }, channel))) {
-    throw apiError("NOT_FOUND", "message not found");
-  }
-  await assertConversationWritable(tx, message.conversationId, workspaceId);
-  await assertDmWritable(tx, channel);
+  const message = await pressableMessage(tx, workspaceId, input);
   const checked = validateInteraction({
     message,
     componentId: input.componentId,
@@ -181,9 +191,25 @@ async function checkInteraction(
     now,
   });
   if (!checked.ok) throw apiError(checked.error.code, checked.error.message, checked.error.details);
-  const target = await targetOf(tx, message, input.itemId);
-  await assertDirectRequester(tx, message.channelId, target, input.userId);
+  const target = await targetOf(tx, message, input.itemId, input.userId);
   return { message, checked, target };
+}
+
+/** 그 사람이 읽을 수 있고 지금 쓸 수 있는 자리의 메시지 — 카드의 종류와 상관없이 누르기의 첫 검사다 */
+export async function pressableMessage(
+  tx: DbOrTx,
+  workspaceId: string,
+  input: { messageId: string; userId: string },
+): Promise<Message> {
+  const message = await getMessage(tx, input.messageId);
+  const channel = message && (await getChannel(tx, message.channelId, workspaceId));
+  // 남의 DM 의 카드는 없는 메시지와 같다(auth/channel-access.ts)
+  if (!message || !channel || !(await canReadChannel(tx, { userId: input.userId }, channel))) {
+    throw apiError("NOT_FOUND", "message not found");
+  }
+  await assertConversationWritable(tx, message.conversationId, workspaceId);
+  await assertDmWritable(tx, channel);
+  return message;
 }
 
 /**
@@ -207,14 +233,25 @@ async function assertDirectRequester(
  * 시스템 메시지의 continue_relay → systemMeta.relay.toAgentId, retry_run → systemMeta.runId 의 런을 쓴 에이전트,
  * 그 밖 → 컴포넌트를 쓴 에이전트(메시지 runId 의 런, 없으면 작성자)
  */
-async function targetOf(tx: DbOrTx, message: Message, itemId: string): Promise<Target> {
+async function targetOf(tx: DbOrTx, message: Message, itemId: string, userId: string): Promise<Target> {
   const target = await resolveTarget(tx, message, itemId);
+  await assertReachable(tx, message, target, userId);
+  return target;
+}
+
+/** 그 에이전트에게 지금 보낼 수 있고, 그룹 DM 이면 누른 사람이 시킬 수 있는가 */
+export async function assertReachable(
+  tx: DbOrTx,
+  message: Message,
+  target: Target,
+  userId: string,
+): Promise<void> {
   await assertDeliverable(
     tx,
     { channelId: message.channelId, conversationId: message.conversationId },
     target.agentId,
   );
-  return target;
+  await assertDirectRequester(tx, message.channelId, target, userId);
 }
 
 async function resolveTarget(tx: DbOrTx, message: Message, itemId: string): Promise<Target> {
