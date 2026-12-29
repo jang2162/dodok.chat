@@ -289,6 +289,25 @@ describe("MessageItem", () => {
     expect(avatar.style.borderColor).toBe(agentColorVar("dev"));
   });
 
+  it("러너의 답은 시각 옆에 프로그램과 모델 — 모델을 모르면 배지만, 러너가 아니면 없다", () => {
+    const agent = { authorType: "agent" as const, authorId: AGENT, bodyMd: "답" };
+    renderWithClient(
+      <>
+        <MessageItem
+          message={msg(1, { ...agent, answeredBy: { program: "claude", model: "Opus 5.6" } })}
+          head
+        />
+        <MessageItem message={msg(2, { ...agent, answeredBy: { program: "codex" } })} head />
+        <MessageItem message={msg(3, agent)} head />
+      </>,
+    );
+    const [known, unknown, none] = screen.getAllByRole("article") as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(known).getByRole("img", { name: "Claude Code" })).toBeInTheDocument();
+    expect(within(known).getByText("Opus 5.6")).toBeInTheDocument();
+    expect(within(unknown).getByRole("img", { name: "Codex" })).toHaveTextContent("CX");
+    for (const name of ["Claude Code", "Codex"]) expect(within(none).queryByRole("img", { name })).toBeNull();
+  });
+
   it("사람: 이름, 배지·테두리 없음. 머리가 아니면 이름·아바타를 그리지 않는다", () => {
     renderWithClient(
       <>

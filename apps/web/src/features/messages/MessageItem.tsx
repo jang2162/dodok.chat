@@ -28,6 +28,7 @@ import { formError } from "@/api/formErrors";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { referencedAttachmentIds } from "@/features/attachments/resolve";
 import { Components } from "@/features/components/Components";
+import { AnsweredBy } from "./AnsweredBy";
 import { DelegationStatus } from "./DelegationStatus";
 import { SubsessionAnchor } from "./SubsessionAnchor";
 import { useChannelArchived } from "@/features/channels/archived";
@@ -618,6 +619,7 @@ export function MessageItem({
             underActions={!editing && actions > 0}
           >
             <MessageTime iso={message.createdAt} />
+            <AnsweredBy by={message.answeredBy} className="ml-2 max-w-48 align-bottom" />
             {inThread && message.alsoInChannel && (
               <>
                 <span aria-hidden className="mx-1">
