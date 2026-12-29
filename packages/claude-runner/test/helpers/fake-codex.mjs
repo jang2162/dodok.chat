@@ -63,7 +63,10 @@ if (args[0] === "--version") {
       mkdirSync(dirname(plan.onThreadStart), { recursive: true });
       writeFileSync(plan.onThreadStart, 'prefix_rule(pattern=["ls"])');
     }
-    const over = plan.answers?.[m.method];
+    const over =
+      m.method === "command/exec" && plan.brokenBy && args.join(" ").includes(plan.brokenBy)
+        ? { exitCode: 1, stdout: "", stderr: "bwrap: Can't mkdir" }
+        : plan.answers?.[m.method];
     if (over === "hang") continue;
     if (over === "exit") process.exit(3);
     if (over?.error) send({ id: m.id, error: over.error });

@@ -332,6 +332,7 @@
 | 무엇 | 어떻게 | 까닭(잰 것) |
 | --- | --- | --- |
 | 채널 규칙 | `developerInstructions` 가 아니라 턴마다 `additionalContext` 로 | 이어 간 스레드에는 바뀐 `developerInstructions` 가 가지 않았다. `additionalContext` 는 달라졌을 때만 다시 실리고, 대화를 압축한 뒤에도 남는다 |
+| 샌드박스 안내 | 같은 자리에 따로(`dodok_sandbox`) | 달라졌을 때만 다시 실린다. 모드와 저장된 허용이 바뀌면 바뀐 안내가 간다 |
 | 이어 갈 세션이 컴퓨터에 없을 때 | 새로 열고 `run.session` 에 `replaces` 를 실어 번호를 바꾼다 | 그대로 두면 그 대화에서는 다시 답하지 못한다. 옛 서버는 `replaces` 를 버리고 실행마다 새로 연다 |
 | 답 | 답이라고 표시한 글, 없으면 마지막 글 | 진행 소식(`commentary`)이 답 뒤에 올 수 있다 |
 | 묻는 도구 둘 | `send_message_to_user_async`, `request_user_input_async` 의 글을 답 앞에 붙인다 | 이름으로 끌 수 없다. 버리면 아무도 못 본다 |
@@ -356,6 +357,9 @@
 macOS 에서 진짜 Codex 로 재고 고친 것이다.
 
 - **`~/.gitconfig` 가 막히면 샌드박스 안의 git 이 모두 실패한다**(`unable to access … Operation not permitted`). 앞의 시험은 그 파일이 없는 홈에서 했다. git 이 이 폴더에서 실제로 읽는 설정 파일을 러너가 먼저 보고, 비밀로 보이는 글(주소에 적은 계정, `extraheader`, 토큰의 꼴)이 없을 때만 읽게 연다. 있으면 열지 않고 로그에 남긴다. 그때 git 은 승인을 받아 밖에서 돈다.
+- **`~/.gitconfig` 가 링크면(dotfiles) macOS 에서는 자리를 열어 줘도 git 이 모두 실패했다.** Seatbelt 가 링크를 따라가지 못한다. 그때만 `GIT_CONFIG_GLOBAL` 로 진짜 자리를 준다. 그 자리에서 읽은 값이 전과 모두 같을 때만이다. 설정 파일이 둘이거나 부르는 파일이 링크면 주지 않고, git 은 승인을 받아 밖에서 돈다. Linux 는 링크, 링크의 링크, 폴더째 링크, 끊긴 링크에서 모두 됐다.
+- `core.excludesFile` 이 막히면 git 은 되고 명령마다 경고가 붙는다. 정한 자리의 파일 하나를 열고, 비밀로 보이는 글이 있으면 그 파일만 뺀다.
+- git 설정을 열어서 샌드박스가 뜨지 않으면 열지 않고 한 번 더 확인한다. 그래도 안 되면 실행하지 않는다.
 - **임시 폴더를 바꾼 뒤 `/usr/bin` 의 git, python3, make 가 부를 때마다 2초 넘게 걸렸다.** Xcode 의 도구를 찾은 기록(`xcrun_db`)을 읽지 못해서다. 그 파일 하나를 연다.
 - 워크트리의 저장소(`.git` 이 가리키는 곳)는 읽히므로 `git status`, `diff`, `log` 는 묻지 않는다.
 - **커밋은 묻는다.** `default` 와 `acceptEdits` 에서 승인하면 커밋되고, `plan` 과 `dontAsk` 에서는 못 한다. `bypassPermissions` 는 묻지 않는다. Claude Code 의 `acceptEdits` 도 커밋을 묻는다. 저절로 허용하지 않는 까닭: 커밋은 샌드박스 밖에서 저장소의 훅을 실행하고, 훅이 부르는 것은 에이전트가 고칠 수 있는 파일이다.

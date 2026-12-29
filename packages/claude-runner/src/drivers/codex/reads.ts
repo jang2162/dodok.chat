@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { gitReadEnv } from "../../git-env";
 
 // 작업 폴더 밖에서 묻지 않고 읽게 여는 것 — 이것이 없으면 샌드박스 안에서 도구 자체가 돌지 않는다. 파일 하나씩만 연다
@@ -44,59 +44,125 @@ const GIT_TIMEOUT_MS = 5_000;
 const SECRET =
   /:\/\/[^/\s]*@|extraheader|token|pass(?:w|\b)|secret|authorization|\b(?:gh[a-z]_|github_pat_|glpat-|xox[a-z]-|AKIA|sk-)\w/i;
 
+const listGitConfig = (workdir: string, env: NodeJS.ProcessEnv, global?: string) =>
+  new Promise<{ file: string; entry: string }[]>((resolve) =>
+    execFile(
+      "git",
+      ["-C", workdir, "config", "--global", "--includes", "--show-origin", "--list", "-z"],
+      {
+        // 샌드박스 안의 명령이 받는 것만(shell_environment_policy) — 다른 변수로 정한 설정은 거기서 읽히지 않는다
+        env: gitReadEnv({
+          PATH: env.PATH,
+          HOME: env.HOME || homedir(),
+          ...(global === undefined ? {} : { GIT_CONFIG_GLOBAL: global }),
+        }),
+        encoding: "utf8",
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: 4 << 20,
+      },
+      (error, stdout) => {
+        if (error) return resolve([]);
+        // `file:<자리> NUL <이름> 줄바꿈 <값> NUL` 이 되풀이된다
+        const parts = stdout.split("\0");
+        resolve(
+          parts.flatMap((part, i) =>
+            i % 2 === 0 && part.startsWith("file:/")
+              ? [{ file: part.slice(5), entry: parts[i + 1] ?? "" }]
+              : [],
+          ),
+        );
+      },
+    ),
+  );
+
+export type GitReads = {
+  paths: string[];
+  /** 설정에 비밀로 보이는 것이 있어 아무것도 열지 않았다 */
+  secret: boolean;
+  /** git 에게 알려 줄 설정 파일의 진짜 자리 — 링크를 그대로 따라가지 못하는 macOS 에서만 */
+  config?: string;
+};
+
 /**
  * 사람의 git 설정(`~/.gitconfig`, 그것이 부르는 파일). macOS 에서 이것이 막히면 git 의 모든 명령이 실패한다. 비밀이 든 줄이 하나라도 있으면
  * 아무것도 열지 않는다 — 그때 git 은 승인을 받아 밖에서 돈다. git 에게 물어 이 폴더에서 실제로 읽는 파일만 안다
  */
-export async function gitConfigPaths(
+export async function gitReads(
   workdir: string,
   env: NodeJS.ProcessEnv,
-): Promise<{ paths: string[]; secret: boolean }> {
-  const out = await new Promise<string>((resolve) =>
-    execFile(
-      "git",
-      ["-C", workdir, "config", "--global", "--includes", "--show-origin", "--list", "-z"],
-      { env: gitReadEnv(env), encoding: "utf8", timeout: GIT_TIMEOUT_MS, maxBuffer: 4 << 20 },
-      (error, stdout) => resolve(error ? "" : stdout),
-    ),
-  );
-  // `file:<자리> NUL <이름> 줄바꿈 <값> NUL` 이 되풀이된다
-  const origins = out
-    .split("\0")
-    .flatMap((part, i) => (i % 2 === 0 && part.startsWith("file:/") ? [part.slice(5)] : []));
+  platform: NodeJS.Platform = process.platform,
+): Promise<GitReads> {
+  const listed = await listGitConfig(workdir, env);
+  const files = [...new Set(listed.map((l) => l.file))];
+  // 주석까지 읽히므로 git 이 읽은 값이 아니라 파일의 글로 본다
+  if (files.some(hasSecret)) return { paths: [], secret: true };
   const home = env.HOME || homedir();
-  // 여기 것이 막히면 명령마다 경고가 붙는다
-  const own = ["ignore", "attributes"].map((name) =>
-    join(env.XDG_CONFIG_HOME || join(home, ".config"), "git", name),
-  );
-  const paths = [...new Set([...origins, ...own])].filter((p) => existsSync(p));
-  try {
-    // 주석까지 읽히므로 git 이 읽은 값이 아니라 파일의 글로 본다
-    if (paths.some((p) => SECRET.test(readFileSync(p, "utf8")))) return { paths: [], secret: true };
-  } catch {
-    return { paths: [], secret: true };
-  }
-  return { paths: [...new Set(paths.flatMap(withReal))], secret: false };
+  const valueOf = (key: string) =>
+    listed
+      .filter((l) => l.entry.startsWith(`${key}\n`))
+      .at(-1)
+      ?.entry.slice(key.length + 1);
+  // 이것이 막히면 git 은 되지만 명령마다 경고가 붙고 무시할 파일을 모른다
+  const own = (["excludesfile", "attributesfile"] as const).map((key, i) => {
+    const set = valueOf(`core.${key}`);
+    return set === undefined
+      ? join(home, ".config/git", ["ignore", "attributes"][i]!)
+      : set.replace(/^~(?=\/)/, home);
+  });
+  const paths = [...files, ...own.filter((p) => isAbsolute(p) && isFile(p) && !hasSecret(p))];
+  const config = platform === "darwin" ? await unlinked(workdir, env, listed, home) : undefined;
+  return {
+    paths: [...new Set(paths.flatMap(withReal))],
+    secret: false,
+    ...(config === undefined ? {} : { config }),
+  };
 }
-/** 설정 파일은 다른 곳의 것을 가리키는 링크일 때가 많다(dotfiles) */
-const withReal = (path: string): string[] => {
+
+/**
+ * macOS 의 샌드박스는 링크의 자리를 열어 줘도 그 링크를 따라가지 못해, `~/.gitconfig` 가 링크면(dotfiles) git 이 모두 실패한다. 진짜 자리를
+ * 바로 주면 읽는다. 상대 경로로 부르는 파일은 뜻이 달라질 수 있으므로 읽은 값이 모두 같을 때만 준다
+ */
+async function unlinked(
+  workdir: string,
+  env: NodeJS.ProcessEnv,
+  listed: { file: string; entry: string }[],
+  home: string,
+): Promise<string | undefined> {
+  if (listed.every((l) => realOf(l.file) === l.file)) return undefined;
+  const top = [join(home, ".config/git/config"), join(home, ".gitconfig")].filter(isFile);
+  const real = top.length === 1 ? realOf(top[0]!) : undefined;
+  if (real === undefined) return undefined;
+  const again = await listGitConfig(workdir, env, real);
+  const same =
+    again.length === listed.length &&
+    again.every((l, i) => l.entry === listed[i]!.entry && realOf(l.file) === l.file);
+  return same ? real : undefined;
+}
+
+const realOf = (path: string): string | undefined => {
   try {
-    return [path, realpathSync.native(path)];
+    return realpathSync.native(path);
   } catch {
-    return [path];
+    return undefined;
   }
 };
+const isFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+/** 읽지 못하면 있다고 본다 */
+const hasSecret = (path: string): boolean => {
+  try {
+    return SECRET.test(readFileSync(path, "utf8"));
+  } catch {
+    return true;
+  }
+};
+const withReal = (path: string): string[] => [path, realOf(path) ?? path];
 
-export async function codexReads(o: {
-  executable: string;
-  workdir: string;
-  env: NodeJS.ProcessEnv;
-  log?: ((line: string) => void) | undefined;
-}): Promise<string[]> {
-  const git = await gitConfigPaths(o.workdir, o.env);
-  if (git.secret)
-    o.log?.(
-      "dodok-runner: git 설정에 비밀로 보이는 값이 있어 Codex의 샌드박스에서 읽지 못하게 했습니다. git 명령은 승인을 받아야 실행됩니다",
-    );
-  return [codexOwnPath(o.executable), toolCachePath(), ...git.paths].filter((p) => p !== undefined);
-}
+/** 이것이 없으면 샌드박스가 뜨지 않거나 도구가 몹시 느린 것 */
+export const toolReads = (executable: string): string[] =>
+  [codexOwnPath(executable), toolCachePath()].filter((p) => p !== undefined);

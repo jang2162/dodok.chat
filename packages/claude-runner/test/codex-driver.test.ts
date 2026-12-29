@@ -57,6 +57,8 @@ type Plan = {
   version?: string;
   features?: string;
   answers?: Record<string, unknown>;
+  /** 이 글이 인수에 있으면 샌드박스가 뜨지 않는다 */
+  brokenBy?: string;
 };
 const plan = (p: Plan) => writeFileSync(join(dir, "plan.json"), JSON.stringify(p));
 const calls = () =>
@@ -125,6 +127,16 @@ async function runWith(driver: ReturnType<typeof driverOf>, spec: Partial<RunSpe
   return got;
 }
 const started = () => calls().calls.some((c) => c.method === "turn/start");
+
+it("사람의 git 설정을 열어서 샌드박스가 뜨지 않으면 열지 않고 실행한다", async () => {
+  writeFileSync(join(dir, ".gitconfig"), "[user]\n\tname = Mia\n");
+  expect(await run({ brokenBy: ".gitconfig" })).toMatchObject({ final: "답", error: "" });
+  expect(calls().args.join(" ")).not.toContain(".gitconfig");
+  expect(logs.join()).toContain("git 설정을 열지 않고 다시");
+  // 그래도 뜨지 않으면 실행하지 않는다
+  expect(await run({ brokenBy: "app-server" })).toMatchObject({ final: undefined });
+  expect(started()).toBe(false);
+});
 
 describe("알아보기", () => {
   it.each([

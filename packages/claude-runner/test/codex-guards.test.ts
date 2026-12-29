@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CodexApprovalsDeps, createCodexApprovals, placeOf } from "../src/drivers/codex/approvals";
 import { appServerArgs, dodokServerName, namedOverrides, parseFeatures } from "../src/drivers/codex/lockdown";
 import { codexMode, codexTools, readProfile, worktreeGitDir } from "../src/drivers/codex/permissions";
-import { codexOwnPath, gitConfigPaths } from "../src/drivers/codex/reads";
+import { codexOwnPath, gitReads } from "../src/drivers/codex/reads";
 import { hasSavedAllow, layerRulesDirs, mayAllow } from "../src/drivers/codex/rules";
 import { createPathMasker } from "../src/mask";
 
@@ -110,7 +110,7 @@ describe("권한 모드", () => {
     const work2 = join(base, "work.inc");
     writeFileSync(work2, "[user]\n\temail = a@b.c\n");
     writeFileSync(config, `[include]\n\tpath = ${work2}\n[credential]\n\thelper = osxkeychain\n`);
-    expect(await gitConfigPaths(work, env)).toEqual({ paths: [config, work2], secret: false });
+    expect(await gitReads(work, env)).toEqual({ paths: [config, work2], secret: false });
     for (const secret of [
       '[url "https://me:tok@github.com/"]\n\tinsteadOf = gh:',
       '[http "https://x/"]\n\textraheader = Authorization: Basic x',
@@ -118,10 +118,46 @@ describe("권한 모드", () => {
       "# glpat-aaaaaaaaaa",
     ]) {
       writeFileSync(work2, `${secret}\n[user]\n\tname = m\n`);
-      expect(await gitConfigPaths(work, env), secret).toEqual({ paths: [], secret: true });
+      expect(await gitReads(work, env), secret).toEqual({ paths: [], secret: true });
     }
     rmSync(config);
-    expect(await gitConfigPaths(work, env)).toEqual({ paths: [], secret: false });
+    expect(await gitReads(work, env)).toEqual({ paths: [], secret: false });
+  });
+
+  it("무시할 파일의 목록은 정한 자리까지 열고, 비밀로 보이면 그 파일만 뺀다", async () => {
+    const env = { PATH: process.env.PATH, HOME: base };
+    const config = join(base, ".gitconfig");
+    const [ignore, attrs] = [join(base, "ig"), join(base, "attrs")];
+    writeFileSync(config, `[core]\n\texcludesFile = ~/ig\n\tattributesFile = ${attrs}\n`);
+    writeFileSync(ignore, "*.log\n");
+    expect(await gitReads(work, env)).toEqual({ paths: [config, ignore], secret: false });
+    writeFileSync(attrs, "*.x text\n");
+    writeFileSync(ignore, "secrets/\n");
+    expect(await gitReads(work, env)).toEqual({ paths: [config, attrs], secret: false });
+    // 폴더를 가리켜도 그 안을 열지 않는다
+    writeFileSync(config, "[core]\n\texcludesFile = ~\n\tattributesFile = ~/\n");
+    expect(await gitReads(work, env)).toEqual({ paths: [config], secret: false });
+  });
+
+  it("설정 파일이 링크면 macOS 에서만 진짜 자리를 알려 준다 — 읽는 값이 달라지면 알려 주지 않는다", async () => {
+    const env = { PATH: process.env.PATH, HOME: base };
+    const [config, dots] = [join(base, ".gitconfig"), join(base, "dots")];
+    mkdirSync(dots);
+    const real = join(dots, "gc");
+    writeFileSync(real, "[user]\n\tname = Mia\n");
+    symlinkSync("dots/gc", config);
+    const paths = [config, real];
+    expect(await gitReads(work, env, "linux")).toEqual({ paths, secret: false });
+    expect(await gitReads(work, env, "darwin")).toEqual({ paths, secret: false, config: real });
+    // 상대 경로로 부르는 파일은 진짜 자리에서 보면 없다
+    writeFileSync(real, "[user]\n\tname = Mia\n[include]\n\tpath = work.inc\n");
+    writeFileSync(join(base, "work.inc"), "[user]\n\temail = a@b.c\n");
+    expect((await gitReads(work, env, "darwin")).config).toBeUndefined();
+    // 설정 파일이 둘이면 하나만 알려 줄 수 없다
+    writeFileSync(real, "[user]\n\tname = Mia\n");
+    mkdirSync(join(base, ".config/git"), { recursive: true });
+    writeFileSync(join(base, ".config/git/config"), "[user]\n\temail = a@b.c\n");
+    expect((await gitReads(work, env, "darwin")).config).toBeUndefined();
   });
 
   it("프로필 — 쓰기를 여는 자리가 없고, 가둘 때만 deny 가 있다", () => {

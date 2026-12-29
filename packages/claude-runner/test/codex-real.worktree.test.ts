@@ -1,5 +1,5 @@
-import { appendFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { innerCommand } from "../src/drivers/codex/stream-map";
 import { CODEX_BIN, type CodexLab, createCodexLab } from "./helpers/codex-lab";
@@ -94,6 +94,59 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 워크트리", { timeout: 60_000 }
       expect(args?.type === "TOOL_CALL_ARGS" && JSON.parse(args.delta)).toEqual({ command: line });
       expect(innerCommand(JSON.parse(card!.args!).command)).toBe(line);
     });
+  });
+
+  const move = (from: string, to: string) => {
+    mkdirSync(dirname(to), { recursive: true });
+    renameSync(from, to);
+  };
+  it.each([
+    [
+      "다른 폴더를 가리키는 링크",
+      (home: string) => {
+        move(join(home, ".gitconfig"), join(home, "dots/gc"));
+        symlinkSync("dots/gc", join(home, ".gitconfig"));
+      },
+    ],
+    [
+      "링크의 링크",
+      (home: string) => {
+        move(join(home, ".gitconfig"), join(home, "real/gc"));
+        mkdirSync(join(home, "dots"));
+        symlinkSync("../real/gc", join(home, "dots/gc"));
+        symlinkSync("dots/gc", join(home, ".gitconfig"));
+      },
+    ],
+    [
+      "폴더째 링크(~/.config/git)",
+      (home: string) => {
+        move(join(home, ".gitconfig"), join(home, "dots/git/config"));
+        mkdirSync(join(home, ".config"));
+        symlinkSync("../dots/git", join(home, ".config/git"));
+      },
+    ],
+    [
+      "무시할 파일이 다른 자리",
+      (home: string) => {
+        appendFileSync(join(home, ".gitconfig"), "[core]\n\texcludesFile = ~/dots/ignore\n");
+        mkdirSync(join(home, "dots"));
+        writeFileSync(join(home, "dots/ignore"), "*.skip\n");
+      },
+    ],
+  ])("git 설정이 %s 여도 묻지 않고 읽고, 승인한 커밋에 이름이 남는다", async (_, set) => {
+    await open({});
+    set(lab.home);
+    const read = "git config user.name && git status --short -uno && git log --oneline";
+    const r = await lab.run({
+      mode: "acceptEdits",
+      answer: "allow",
+      steps: [{ patch: PATCH }, { shell: read }, { shell: COMMIT, escalate: true }, TEXT],
+    });
+    // macOS 에서 폴더째 링크면 그 안의 ignore 를 읽지 못한다는 경고만 붙는다
+    const seen = r.outputs[1]!.replace(/^warning: unable to access '.*\.config\/git\/ignore'.*\n/m, "");
+    expect(seen).toMatch(/Mia\n M a\.txt\n\w+ first/);
+    expect(seen).not.toMatch(/unable to access|fatal/);
+    expect([r.asked.length, commits(), lab.git("log", "-1", "--format=%an")]).toEqual([1, 1, "Mia"]);
   });
 
   it("git 설정에 비밀이 있으면 읽지 못하고, 없으면 git 이 되게 읽힌다", async () => {

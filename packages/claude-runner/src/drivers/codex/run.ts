@@ -23,9 +23,10 @@ import { createCodexApprovals } from "./approvals";
 import { appServerArgs, dodokServerName, lockdownConfig, namedOverrides, verifyThread } from "./lockdown";
 import { codexFailure, CodexTurnError, hideAddresses, LOGIN_REQUIRED, needsLogin } from "./errors";
 import { codexMode, codexTools, readProfile } from "./permissions";
-import { codexReads } from "./reads";
+import { type GitReads, gitReads, toolReads } from "./reads";
 import { type CodexRpc, CodexRpcError, openCodexRpc } from "./rpc";
 import { hasSavedAllow, layerRulesDirs, rulesDirs } from "./rules";
+import { sandboxNote } from "./sandbox-note";
 import { canaryIn, checkSandbox } from "./self-check";
 import { createCodexMapper } from "./stream-map";
 import { CODEX_TESTED_VERSIONS } from "./version";
@@ -85,7 +86,12 @@ export async function initialize(rpc: CodexRpc): Promise<string | undefined> {
   return typeof agent === "string" ? /^[^/\s]+\/(\d+\.\d+\.\d+)/.exec(agent)?.[1] : undefined;
 }
 
-export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<void> {
+export async function runCodex(
+  spec: RunSpec,
+  ctx: CodexRunContext,
+  /** 사람의 git 설정을 열지 — 열어서 샌드박스가 뜨지 않으면 열지 않고 한 번 더 한다 */
+  openGitConfig = true,
+): Promise<void> {
   const began = Date.now();
   const { start } = spec;
   const { deliver } = start;
@@ -107,6 +113,14 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     return;
   }
   const confine = mode.approvalPolicy === "never" || saved;
+  const git: GitReads =
+    mode.sandbox === null || !openGitConfig
+      ? { paths: [], secret: false }
+      : await gitReads(workdir, ctx.baseEnv);
+  if (git.secret)
+    ctx.log?.(
+      "dodok-runner: git 설정에 비밀로 보이는 값이 있어 Codex의 샌드박스에서 읽지 못하게 했습니다. git 명령은 승인을 받아야 실행됩니다",
+    );
   // 이름이 겹치면 사용자의 프로필과 섞인다
   const profile =
     mode.sandbox === null
@@ -116,15 +130,10 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
           rules: readProfile(workdir, {
             allowOutside: outside,
             confine,
-            reads: await codexReads({
-              executable: ctx.executable,
-              workdir,
-              env: ctx.baseEnv,
-              log: ctx.log,
-            }),
+            reads: [...toolReads(ctx.executable), ...git.paths],
           }),
         };
-  const locked = lockdownConfig(profile);
+  const locked = lockdownConfig(profile, git.config);
 
   const home = ctx.baseEnv.HOME || homedir();
   const openMask = createPathMasker(workdirRoots(workdir), { showOutside: true });
@@ -199,6 +208,7 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     )
     .catch(() => undefined);
 
+  let again = false;
   try {
     if (!endpoint) throw new Error("dodok 도구의 서버를 열지 못했습니다");
     const running = await initialize(rpc);
@@ -217,6 +227,10 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
       });
       if (!check.ok) {
         ctx.log?.(`dodok-runner: ${LABEL} 샌드박스 점검 실패(${check.reason}): ${check.detail}`);
+        if (check.reason === "unavailable" && git.paths.length > 0 && !signal.aborted) {
+          again = true;
+          return;
+        }
         throw new Refused(check.reason === "leak" ? "leak" : "sandbox");
       }
     }
@@ -289,7 +303,12 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     ctx.log?.(
       `dodok-runner: 실행 ${deliver.runId} ${LABEL} 세션 ${resumed === undefined ? "새로 열기" : "resume"}(준비 ${((Date.now() - began) / 1000).toFixed(1)}초)`,
     );
-    await turn(spec, ctx, rpc, approvals, { threadId, continuing: resumed !== undefined, refusals });
+    await turn(spec, ctx, rpc, approvals, {
+      threadId,
+      continuing: resumed !== undefined,
+      refusals,
+      note: sandboxNote({ mode, confined: confine, tools }),
+    });
   } catch (error) {
     if (signal.aborted) sink.final(abortedFinal("subscription_estimate", signal.reason));
     else if (error instanceof Refused) sink.error("INTERNAL", error.message);
@@ -306,6 +325,10 @@ export async function runCodex(spec: RunSpec, ctx: CodexRunContext): Promise<voi
     await endpoint?.close();
     await rpc.close();
     rmSync(temp, { recursive: true, force: true });
+    if (again) {
+      ctx.log?.("dodok-runner: 사용자의 git 설정을 열지 않고 다시 확인합니다");
+      await runCodex(spec, ctx, false);
+    }
   }
 }
 
@@ -315,7 +338,12 @@ async function turn(
   ctx: CodexRunContext,
   rpc: CodexRpc,
   approvals: ReturnType<typeof createCodexApprovals>,
-  thread: { threadId: string; continuing: boolean; refusals: ReadonlyMap<string, string> },
+  thread: {
+    threadId: string;
+    continuing: boolean;
+    refusals: ReadonlyMap<string, string>;
+    note: string;
+  },
 ): Promise<void> {
   const { start } = spec;
   const { sink, signal } = ctx;
@@ -362,8 +390,11 @@ async function turn(
           url: `data:${source.media_type};base64,${source.data}`,
         })),
       ],
-      // 채널 규칙. 스레드를 열 때 주는 지시는 이어 갈 때 바뀌지 않는다. 이 자리는 달라졌을 때만 다시 실리고 압축한 뒤에도 남는다
-      additionalContext: { dodok: { kind: "application", value: start.channelRulesAppend } },
+      // 채널 규칙과 샌드박스 안내. 스레드를 열 때 주는 지시는 이어 갈 때 바뀌지 않는다. 이 자리는 달라졌을 때만 다시 실리고 압축한 뒤에도 남는다
+      additionalContext: {
+        dodok: { kind: "application", value: start.channelRulesAppend },
+        dodok_sandbox: { kind: "application", value: thread.note },
+      },
       ...(spec.effort == null ? {} : { effort: spec.effort }),
     }),
   );

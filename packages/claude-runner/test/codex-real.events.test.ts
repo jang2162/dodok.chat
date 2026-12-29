@@ -1,6 +1,6 @@
 import type { RunEventBody } from "@dodok/shared";
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CODEX_BIN, type CodexLab, createCodexLab } from "./helpers/codex-lab";
@@ -139,6 +139,40 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 활동과 세션", { timeout: 60_0
       expect(second).toMatchObject({ session: "", usage: { inputTokens: 10, outputTokens: 2 } });
       await next("RULE-TWO");
       expect(rules()).toEqual(["RULE-ONE", "RULE-TWO"]);
+    });
+
+    it("이어 간 대화에서 모드나 저장된 허용이 바뀌면 바뀐 안내가 간다. 같으면 되풀이하지 않는다", async () => {
+      const lab = await open({ code });
+      const notes = () =>
+        lab.api.requests
+          .at(-1)!
+          .input.filter((i) => i.role === "developer")
+          .flatMap((i) => JSON.stringify(i).match(/<dodok_sandbox>.*?<\/dodok_sandbox>/gs) ?? [])
+          .map((n) =>
+            n.includes("There is no sandbox")
+              ? "없음"
+              : n.includes("read-only")
+                ? "읽기만"
+                : n.includes("require_escalated")
+                  ? "물음"
+                  : "승인해도 막힘",
+          );
+      let session: string | undefined;
+      const go = async (mode: "default" | "plan" | "bypassPermissions") => {
+        const r = await lab.run({ mode, steps: [TEXT], ...(session ? { session } : {}) });
+        expect(r.error).toBe("");
+        session ??= r.session;
+        return notes();
+      };
+      expect(await go("default")).toEqual(["물음"]);
+      expect(await go("default")).toEqual(["물음"]);
+      expect(await go("plan")).toEqual(["물음", "읽기만"]);
+      expect(await go("bypassPermissions")).toEqual(["물음", "읽기만", "없음"]);
+      mkdirSync(join(lab.codexHome, "rules"), { recursive: true });
+      writeFileSync(join(lab.codexHome, "rules/default.rules"), 'prefix_rule(pattern=["curl"])\n');
+      expect(await go("default")).toEqual(["물음", "읽기만", "없음", "승인해도 막힘"]);
+      rmSync(join(lab.codexHome, "rules"), { recursive: true });
+      expect((await go("default")).at(-1)).toBe("물음");
     });
 
     it("이어 갈 세션이 이 컴퓨터에 없으면 새로 열고 바뀐 번호를 알린다", async () => {

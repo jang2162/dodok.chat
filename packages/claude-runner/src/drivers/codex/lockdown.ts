@@ -49,7 +49,10 @@ const FEATURES_OFF = [
 type Config = Record<string, unknown>;
 
 /** 비밀이 없는 설정 — 프로세스를 띄우는 인수로도 준다(자가 점검이 스레드 없이 같은 프로필을 쓴다) */
-export function lockdownConfig(profile?: { name: string; rules: Config }): Config {
+export function lockdownConfig(
+  profile?: { name: string; rules: Config },
+  /** 명령의 git 이 읽을 설정 파일(reads.ts) */ gitConfig?: string,
+): Config {
   return {
     approvals_reviewer: "user",
     web_search: "disabled",
@@ -59,7 +62,11 @@ export function lockdownConfig(profile?: { name: string; rules: Config }): Confi
     analytics: { enabled: false },
     agents: { enabled: false },
     skills: { include_instructions: false, bundled: { enabled: false } },
-    shell_environment_policy: { inherit: "core", ignore_default_excludes: false },
+    shell_environment_policy: {
+      inherit: "core",
+      ignore_default_excludes: false,
+      ...(gitConfig === undefined ? {} : { set: { GIT_CONFIG_GLOBAL: gitConfig } }),
+    },
     ...(profile ? { default_permissions: profile.name, permissions: { [profile.name]: profile.rules } } : {}),
   };
 }
