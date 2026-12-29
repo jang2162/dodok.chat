@@ -411,6 +411,11 @@ export const connectionNewRoute = createRoute({
   path: "new",
   component: lazyPage(() => import("@/features/connections/NewConnection"), "NewConnection"),
 });
+export const connectionUpdatesRoute = createRoute({
+  getParentRoute: () => connectionRoute,
+  path: "updates",
+  component: lazyPage(() => import("@/features/connections/UpdatesPage"), "UpdatesPage"),
+});
 /**
  * 「이 컴퓨터를 러너로 연결」(데스크톱 스펙 6.4) — 데스크톱 앱 안에서만. 브라우저로 열면 연결 탭으로 돌린다(기록을 바꿔 쓴다)
  */
@@ -515,6 +520,7 @@ const routeTree = rootRoute.addChildren([
         connectionProjectRoute,
         connectionAgentRoute,
         connectionNewRoute,
+        connectionUpdatesRoute,
         connectionThisComputerRoute,
       ]),
       legacyAgentsTabRoute,

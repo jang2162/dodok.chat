@@ -198,6 +198,8 @@ export function stubSetupServer(
     runner?: () => Reply;
     /** GET /connections — 없으면 404(옛 서버 — 트리·상세는 역할만으로 가른다) */
     connections?: ConnectionsResponse | (() => ConnectionsResponse);
+    /** /updates 아래 — 없으면 404(옛 서버) */
+    updates?: (method: string, url: string, body: unknown) => Reply;
     /** GET /runners 의 러너 줄을 고친다(원격 업데이트의 latestVersion·remoteUpdate·update) */
     runnerSummary?: (summary: RunnerSummary) => RunnerSummary;
     /** POST /runners/:id/update — 기본은 202 updating */
@@ -224,6 +226,8 @@ export function stubSetupServer(
     if (url === "/api/v1/auth/me") return json(200, opts.me ?? OWNER);
     if (method === "GET" && url === "/api/v1/orgs/default/connections" && opts.connections)
       return json(200, typeof opts.connections === "function" ? opts.connections() : opts.connections);
+    if (url.startsWith("/api/v1/orgs/default/updates") && opts.updates)
+      return opts.updates(method, url, body);
     const approve = /^\/api\/v1\/orgs\/default\/gateways\/([^/]+)\/approve$/.exec(url);
     if (method === "POST" && approve)
       return json(200, {

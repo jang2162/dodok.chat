@@ -864,9 +864,20 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
         ok: true,
         data: { ok: false, reason: "busy", message: "이미 업데이트하는 중입니다" },
       });
-      const busy = await t.update();
-      expect(busy.statusCode).toBe(409);
-      expect(busy.json()).toMatchObject({ details: { reason: "busy" } });
+      // 바쁘다는 것은 거절이 아니다 — 줄에 두고 나중에 다시 보낸다
+      expect((await t.update()).json()).toEqual({ update: null });
+      await t.app.fastify.inject({
+        method: "DELETE",
+        url: `/api/v1/updates/gateway/${FAKE_GATEWAY_ID}`,
+        headers: t.owner,
+      });
+      t.adapter.updatePluginScript = async () => ({
+        ok: true,
+        data: { ok: false, reason: "failed", message: "openclaw 를 찾지 못했습니다" },
+      });
+      const failed = await t.update();
+      expect(failed.statusCode).toBe(409);
+      expect(failed.json()).toMatchObject({ details: { reason: "failed" } });
       expect(await t.status()).toMatchObject({ update: null });
       const sent = t.adapter.calls.updatePlugin.length;
       t.plugin({ remoteUpdate: "off" });

@@ -1,10 +1,10 @@
-import { COUNT_BADGE } from "@/ui/countBadge";
 import type { Agent, DirectSummary, Person } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { isDeactivated } from "@/features/members/deactivated";
 import { WithPresence } from "@/features/presence/PresenceDot";
-import { MENTIONS_MAX, useChannelUnread } from "@/features/reads/useUnread";
+import { useChannelUnread } from "@/features/reads/useUnread";
+import { RowMarks } from "@/features/work/RowMarks";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { directNames, directPeer, isLoneGroup, personName } from "./queries";
@@ -105,16 +105,7 @@ export function DmRowLink({
             <span className={cn("truncate", bold && "font-semibold text-ui-fg")}>{label}</span>
             {suffix && <span className="shrink-0 text-xs text-ui-muted">{suffix}</span>}
             {bold && <span className="sr-only"> (안 읽음)</span>}
-            {mentions > 0 && (
-              <>
-                <span data-mention-badge aria-hidden className={COUNT_BADGE}>
-                  {mentions >= MENTIONS_MAX ? `${MENTIONS_MAX}+` : mentions}
-                </span>
-                <span className="sr-only">
-                  {mentions >= MENTIONS_MAX ? ` (멘션 ${MENTIONS_MAX}개 이상)` : ` (멘션 ${mentions}개)`}
-                </span>
-              </>
-            )}
+            <RowMarks channelIds={[channelId]} mentions={mentions} />
           </>
         );
       }}

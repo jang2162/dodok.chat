@@ -266,6 +266,11 @@ export const gateways = pgTable(
     approvedAt: ts("approved_at"),
     approvedBy: uuid("approved_by"),
     lastVersion: str("last_version"),
+    /** 플러그인 「업데이트 대기」 — runner_tokens 의 같은 열과 뜻이 같다(modules/connections/update-queue.ts) */
+    updateQueuedAt: ts("update_queued_at"),
+    updateQueuedBy: uuid("update_queued_by"),
+    updateSentAt: ts("update_sent_at"),
+    updateTarget: str("update_target"),
     createdAt: ts("created_at").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },
@@ -275,6 +280,7 @@ export const gateways = pgTable(
     foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
     foreignKey({ columns: [t.workspaceId, t.ownerUserId], foreignColumns: [users.workspaceId, users.id] }),
     foreignKey({ columns: [t.workspaceId, t.approvedBy], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.updateQueuedBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -1512,11 +1518,14 @@ export const runnerTokens = pgTable(
     lastUsedAt: ts("last_used_at"),
     revokedAt: ts("revoked_at"),
     /**
-     * 「업데이트 대기」(러너 봇 2부 스펙 T16) — 봇의 request_runner_update 가 둔 시각·시킨 사람. 그 러너의 열린 런이 모두 끝나면(러너가
-     * 붙어 있을 때) 서버가 웹 「업데이트」와 같은 요청을 보내고 비운다. 서버 재시작을 넘어 남는다
+     * 「업데이트 대기」 — 웹의 「업데이트」 나 봇의 request_runner_update 가 둔 시각·시킨 사람. 차례가 오고 그 러너의 실행이 모두 끝나면
+     * 서버가 보내고 비운다(modules/connections/update-queue.ts). 서버 재시작을 넘어 남는다
      */
     updateQueuedAt: ts("update_queued_at"),
     updateQueuedBy: uuid("update_queued_by"),
+    /** 보낸 업데이트 — 끝나거나 실패하면 비운다. 서버가 다시 떠도 다음 것을 겹쳐 보내지 않게 남긴다. 올릴 버전은 모르면 null */
+    updateSentAt: ts("update_sent_at"),
+    updateTarget: str("update_target"),
     // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
     hiddenAt: ts("hidden_at"),
   },

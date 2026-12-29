@@ -22,7 +22,6 @@ import {
   type RunnerSummary,
   RUNNER_RESTART_RECONNECT_TIMEOUT_MS,
   RUNNER_UPDATE_DEADLINE_MS,
-  type RemoteUpdateProgress,
   type RemoteUpdateStarted,
 } from "@dodok/shared";
 import type { RunnerLive } from "@dodok/runner-adapter";
@@ -40,14 +39,8 @@ import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { canReadConnection, isOwner } from "../connections/owner";
-import {
-  type RemoteUpdates,
-  type RunnerUpdateQueue,
-  runnerRestartSupport,
-  runnerSupport,
-  runnerUpdateKey,
-  sendUpdate,
-} from "../connections/remote-updates";
+import { type RemoteUpdates, runnerRestartSupport, runnerSupport } from "../connections/remote-updates";
+import type { PreparedUpdate, UpdateQueue } from "../connections/update-queue";
 import { recordRateLimit } from "../ops/http-limits";
 import type { Limits } from "../ops/limits";
 import { KeyedLimiter } from "../ops/ratelimit";
@@ -99,8 +92,8 @@ export type RunnerAdminRouteContext = {
   latest: LatestRunnerVersion;
   /** 원격 업데이트 진행(U9) — Gateway 라우트와 같은 것 */
   remoteUpdates: RemoteUpdates;
-  /** 「업데이트 대기」(러너 봇 2부 스펙 T16) — 봇의 request_runner_update 가 둔 것 */
-  updateQueue: RunnerUpdateQueue;
+  /** 업데이트의 줄 — 웹의 「업데이트」 와 봇의 request_runner_update 가 함께 쓴다 */
+  updateQueue: UpdateQueue;
   /** 러너가 쥔 백그라운드 작업 수(백그라운드 작업 스펙 5.6 — 업데이트 확인). 없으면 0 */
   background?: Pick<BackgroundService, "taskCount">;
 };
@@ -227,7 +220,7 @@ export async function runnerSummaryOf(
     remoteUpdate: hello ? runnerSupport((c) => ctx.runners?.hasCapability(token.id, c) ?? false) : null,
     restart: hello ? runnerRestartSupport((c) => ctx.runners?.hasCapability(token.id, c) ?? false) : null,
     update: ctx.remoteUpdates.runnerView(token.id, hello),
-    updateQueued: await ctx.updateQueue.view(token.id),
+    updateQueued: await ctx.updateQueue.view({ kind: "runner", id: token.id }),
     backgroundTasks: ctx.background?.taskCount(token.id) ?? 0,
   };
 }
@@ -344,38 +337,18 @@ export async function archiveRunnerProjectAndNotify(
   });
 }
 
-/**
- * 원격 업데이트 시작(원격 업데이트 스펙 U3·U7·U9) — 웹 「업데이트」와 업데이트 대기(T16)가 같은 함수. 붙어 있고(503), 능력이 있고 켜져
- * 있고(409), npm latest 를 알고(503), 지금보다 높을 때만. 진행 중이면 409. 러너의 곧바른 거절(런 중·꺼짐 등)은 409 와 그 사유
- */
-export async function startRunnerUpdate(
-  ctx: RunnerOpsContext,
+/** 러너 업데이트를 보낼 준비 — 지금 할 수 없으면 그 까닭을 던진다. 줄에 설 때와 보내기 직전에 부른다 */
+export async function prepareRunnerUpdate(
+  ctx: Pick<RunnerOpsContext, "db" | "workspaceId" | "runners" | "latest">,
   id: string,
-  userId: string | null,
-): Promise<RemoteUpdateProgress> {
-  return ctx.db.section(async () => {
-    const row = await runnerRowOf(ctx, id);
-    if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-    const target = await updateTarget(ctx, id);
-    const key = runnerUpdateKey(id);
-    const { view, startedAt } = ctx.remoteUpdates.begin(key, {
-      targetVersion: target.latest,
-      deadlineMs: RUNNER_UPDATE_DEADLINE_MS,
-    });
-    ctx.logger.info(
-      { userId, runnerId: id, from: target.from, to: target.latest },
-      "runner remote update requested",
-    );
-    await sendUpdate({
-      updates: ctx.remoteUpdates,
-      key,
-      startedAt,
-      send: () => askRunner(ctx.runners, (api) => api.runnerUpdate(id, target.latest)),
-      onLate: connectionsChangedOf(ctx),
-    });
-    await connectionsChangedOf(ctx)();
-    return view;
-  });
+): Promise<PreparedUpdate> {
+  if ((await runnerRowOf(ctx, id)).revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
+  const { latest } = await updateTarget(ctx, id);
+  return {
+    targetVersion: latest,
+    deadlineMs: RUNNER_UPDATE_DEADLINE_MS,
+    send: () => askRunner(ctx.runners, (api) => api.runnerUpdate(id, latest)),
+  };
 }
 
 /** 올릴 판 — 붙어 있고 지원하고 켜져 있고 latest 가 지금보다 높을 때만(아니면 그 사유의 오류) */
@@ -502,8 +475,8 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
 
   /**
    * 원격 업데이트(원격 업데이트 스펙 U3·U7·U9) — 그 러너의 주인·admin 이상. 붙어 있고(503), 능력이 있고 켜져 있고(409), npm latest 를 알고
-   * (503 「최신을 알 수 없음」), 지금보다 높을 때만. 진행 중이면 409(Review Focus 4). 러너의 곧바른 거절(런 중·꺼짐 등)은 409 와 그 사유,
-   * 받아들여지면 202 — 다시 붙으면 끝, 상한 3분
+   * (503 「최신을 알 수 없음」), 지금보다 높을 때만. 진행 중이면 409(Review Focus 4). 러너의 곧바른 거절(꺼짐 등)은 409 와 그 사유,
+   * 받아들여지면 202 — 다시 붙으면 끝, 상한 3분. 실행이 있거나 다른 업데이트가 진행 중이면 줄에 둔다 — 202 에 update 가 null
    */
   fastify.post(
     "/api/v1/orgs/:orgSlug/runners/:id/update",
@@ -511,8 +484,8 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(RunnerParams, request.params);
       await manageRunner(request, id);
-      const view = await startRunnerUpdate(ctx, id, sessionUser(request).id);
-      return reply.status(202).send({ update: view });
+      const update = await ctx.updateQueue.requestOne({ kind: "runner", id }, sessionUser(request).id);
+      return reply.status(202).send({ update });
     }),
   );
 
@@ -577,7 +550,8 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(RunnerParams, request.params);
       await manageRunner(request, id);
-      if (!(await ctx.updateQueue.cancel(id))) throw apiError("NOT_FOUND", "no queued update");
+      if (!(await ctx.updateQueue.cancel({ kind: "runner", id })))
+        throw apiError("NOT_FOUND", "no queued update");
       ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "queued runner update cancelled");
       return reply.status(204).send();
     }),

@@ -52,6 +52,7 @@ const REFUSAL_TEXT: Record<RefusalReason, string | null> = {
   closed: "세션이 닫혀",
   unknown: null,
 };
+const UPDATING_TEXT = "러너를 업데이트하는 중이라";
 export const followupRefusedText = (why: string): string =>
   `백그라운드 작업이 끝났지만 ${why} 이어서 답하지 못했습니다`;
 export const BACKGROUND_LOST_TEXT = "러너가 다시 시작되어 백그라운드 작업을 완료하지 못했습니다";
@@ -116,6 +117,8 @@ export function createBackgroundService(deps: {
   bus: ServerBus;
   orchestrator: Pick<Orchestrator, "adoptRun" | "signal" | "appendLateSubagentEvents">;
   gate: Pick<RunGate, "check">;
+  /** 그 러너를 업데이트하는 중인가(connections/update-queue.ts) */
+  updating?: (connectionId: string) => boolean;
   registry: AdapterRegistry;
   logger: Pick<Logger, "debug" | "info" | "warn" | "error">;
   now?: () => Date;
@@ -489,6 +492,11 @@ export function createBackgroundService(deps: {
       const threadRootId = await replyThreadOf(origin);
       if (threadRootId === undefined) return { ok: false, reason: "unknown" };
       const at = { conversationId: origin.conversationId, threadRootId };
+      // 러너가 곧 다시 시작한다 — 열어도 끊긴다. 러너가 아는 거절 이유에는 없어 글로만 남긴다
+      if (deps.updating?.(connectionId)) {
+        await notice(at.conversationId, at.threadRootId, followupRefusedText(UPDATING_TEXT));
+        return { ok: false, reason: "unknown" };
+      }
       if (await isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
       if (await isChannelArchived(db, origin.channelId)) return refuse("archived", at);
       const agent = await getAgent(db, origin.agentId);

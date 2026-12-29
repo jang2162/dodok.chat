@@ -883,6 +883,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       appOrigin: config.PUBLIC_URL,
       presence: org.presence,
       presenceSnapshot: () => org.presenceSnapshot(),
+      workSnapshot: (userId) => org.workSnapshot(userId),
       limits,
       now: limitClock,
       ops,

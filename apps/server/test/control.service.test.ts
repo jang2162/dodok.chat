@@ -1330,9 +1330,8 @@ describe("러너 제어 도구", () => {
     );
   });
 
-  it("request_runner_update — 카드 → 「예약됨」, 런이 남으면 안 나가고 마지막 런이 끝나면 한 번, 대기 중 웹 단추는 지금처럼 [Review Focus 4]", async () => {
+  it("request_runner_update — 카드 → 「예약됨」, 런이 남으면 안 나가고 마지막 런이 끝나면 한 번, 웹 단추도 같은 줄이라 끊지 않는다 [Review Focus 4]", async () => {
     const a = await runnerWith("ctl-a6");
-    a.fake.onRunnerUpdate = () => ({ ok: false, reason: "busy", message: "런이 끝난 뒤 다시 시도하세요" });
     const on = await botRun(a.id);
     const other = await botRun(a.id, { builtin: false });
     const result = expectOk(await write(on.principal, on.run.id, "request_runner_update", {}));
@@ -1345,12 +1344,11 @@ describe("러너 제어 도구", () => {
         (await inject("GET", "/runners")).json() as { runners: Array<{ id: string; updateQueued?: unknown }> }
       ).runners.find((r) => r.id === a.id);
     expect((await summary())?.updateQueued).toEqual({ requestedAt: expect.any(String) });
-    // 대기 중 웹 「업데이트」는 지금처럼 바로 보낸다 — 러너가 바쁘다고 거절하면 409, 대기는 그대로
+    // 실행이 도는 동안에는 웹에서 눌러도 보내지 않는다
     const web = await inject("POST", `/runners/${a.id}/update`);
-    expect(web.statusCode).toBe(409);
-    expect(a.fake.updateRequests).toHaveLength(1);
+    expect([web.statusCode, web.json()]).toEqual([202, { update: null }]);
+    expect(a.fake.updateRequests).toHaveLength(0);
     expect((await summary())?.updateQueued).not.toBeNull();
-    a.fake.onRunnerUpdate = () => ({ ok: true });
 
     // 오케스트레이터 순서 그대로 — onRunEnded 뒤 같은 틱에 종료 쓰기
     const end = async (runId: string) => {
@@ -1361,10 +1359,10 @@ describe("러너 제어 도구", () => {
     };
     await end(on.run.id);
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(a.fake.updateRequests).toHaveLength(1);
+    expect(a.fake.updateRequests).toHaveLength(0);
     await end(other.run.id);
-    await vi.waitFor(() => expect(a.fake.updateRequests).toHaveLength(2));
-    expect(a.fake.updateRequests[1]).toEqual({ version: "9.9.9" });
+    await vi.waitFor(() => expect(a.fake.updateRequests).toHaveLength(1));
+    expect(a.fake.updateRequests[0]).toEqual({ version: "9.9.9" });
     expect((await summary())?.updateQueued).toBeNull();
   });
 

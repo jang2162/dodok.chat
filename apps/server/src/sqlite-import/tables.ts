@@ -60,26 +60,38 @@ const SECRETS = new Map<PgColumn, SecretField>([
   [pgSchema.agents.runnerBot, "agents.runner_bot"],
 ]);
 
+/** SQLite 를 떠난 뒤에 더한 열 — 옮길 값이 없어 비워 둔다. 실수로 빠뜨린 열과 가르려고 이름을 적는다 */
+const ADDED_LATER = new Set([
+  "gateways.update_queued_at",
+  "gateways.update_queued_by",
+  "gateways.update_sent_at",
+  "gateways.update_target",
+  "runner_tokens.update_sent_at",
+  "runner_tokens.update_target",
+]);
+
 function specOf(table: PgTable): TableSpec {
   const { name, columns, primaryKeys, foreignKeys } = pgConfig(table);
   const old = sqliteTables.get(name);
   if (!old) throw new Error(`SQLite에 없는 테이블입니다: ${name}`);
-  const specs = columns.map((column): ColumnSpec => {
-    const kind = kindOf(column);
-    const secret = SECRETS.get(column);
-    const spec = {
-      name: column.name,
-      kind,
-      nullable: !column.notNull,
-      ...(secret === undefined ? {} : { secret }),
-    };
-    if (column.name === "org_id") return { ...spec, from: null };
-    // 반응의 순서 — SQLite 에서는 넣은 순서인 rowid 가 정했다
-    if (name === "message_reactions" && column.name === "position") return { ...spec, from: "rowid" };
-    if (!old.has(column.name)) throw new Error(`SQLite에 없는 열입니다: ${name}.${column.name}`);
-    // PostgreSQL 의 uuid 는 소문자로 나온다
-    return { ...spec, from: kind === "uuid" ? `lower(${quote(column.name)})` : quote(column.name) };
-  });
+  const specs = columns
+    .filter((c) => !ADDED_LATER.has(`${name}.${c.name}`))
+    .map((column): ColumnSpec => {
+      const kind = kindOf(column);
+      const secret = SECRETS.get(column);
+      const spec = {
+        name: column.name,
+        kind,
+        nullable: !column.notNull,
+        ...(secret === undefined ? {} : { secret }),
+      };
+      if (column.name === "org_id") return { ...spec, from: null };
+      // 반응의 순서 — SQLite 에서는 넣은 순서인 rowid 가 정했다
+      if (name === "message_reactions" && column.name === "position") return { ...spec, from: "rowid" };
+      if (!old.has(column.name)) throw new Error(`SQLite에 없는 열입니다: ${name}.${column.name}`);
+      // PostgreSQL 의 uuid 는 소문자로 나온다
+      return { ...spec, from: kind === "uuid" ? `lower(${quote(column.name)})` : quote(column.name) };
+    });
   const key =
     primaryKeys[0]?.columns.map((c) => c.name) ?? columns.filter((c) => c.primary).map((c) => c.name);
   const self = foreignKeys.map((f) => f.reference()).find((r) => r.foreignTable === table);

@@ -1130,6 +1130,39 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 503,
       request: async () => ({ method: "POST", url: `/api/v1/gateways/${await newGateway()}/update` }),
     },
+    // 업데이트 한꺼번에 — 관리하는 연결만. 목록은 멤버면 누구나 부르고 자기 것만 받는다(updates.routes.test)
+    {
+      name: "GET /updates",
+      min: "member",
+      ok: 200,
+      request: async () => ({ method: "GET", url: "/api/v1/updates" }),
+    },
+    {
+      name: "POST /updates",
+      min: "admin",
+      ok: 202,
+      request: async () => ({
+        method: "POST",
+        url: "/api/v1/updates",
+        payload: { items: [{ kind: "runner", id: runnerA() }] },
+      }),
+    },
+    {
+      name: "POST /updates/resume",
+      min: "admin",
+      ok: 204,
+      request: async () => ({
+        method: "POST",
+        url: "/api/v1/updates/resume",
+        payload: { items: [{ kind: "gateway", id: await newGateway() }] },
+      }),
+    },
+    {
+      name: "DELETE /updates/:kind/:id",
+      min: "admin",
+      ok: 404,
+      request: async () => ({ method: "DELETE", url: `/api/v1/updates/gateway/${await newGateway()}` }),
+    },
     {
       name: "GET /gateways/:id/bridge-tokens",
       min: "admin",

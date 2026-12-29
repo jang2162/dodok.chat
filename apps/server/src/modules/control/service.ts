@@ -398,8 +398,8 @@ export function createControlService(deps: ControlDeps): ControlService {
     },
     onRunEnded: async (runId) => {
       await confirmations.onRunEnded(runId);
-      // 업데이트 대기(T16) — 그 런의 러너에 남은 런이 없으면 종료 쓰기 뒤에 보낸다
-      await deps.runner?.updateQueue.onRunEnded(runId);
+      // 업데이트의 줄 — 그 연결에 남은 런이 없으면 종료 쓰기 뒤에 보낸다
+      deps.runner?.updateQueue.onRunEnded();
     },
     onApprovalSettled: (approval) => confirmations.onApprovalSettled(approval),
   };
