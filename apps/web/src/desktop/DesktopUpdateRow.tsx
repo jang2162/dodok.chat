@@ -1,8 +1,12 @@
 import { Button } from "@develma/ui";
 import { ArrowUpCircleIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "@/ui/toast";
 import { desktopInvoke, isDesktop, onDesktopEvent } from "./bridge";
 import { DESKTOP_EVENT, type UpdateState } from "./commands";
+
+/** 앱이 지금은 묻지 않는다 — 방금 「나중에」를 골랐거나, 다시 확인하는 중이다 */
+const NOT_NOW = "지금은 여기서 업데이트할 수 없습니다. 트레이에서 설치하세요.";
 
 /** 앱이 보낸 값 — 모르는 모양이면 없는 것으로 본다 */
 function stateOf(value: unknown): UpdateState | null {
@@ -55,7 +59,14 @@ export function DesktopUpdateRow() {
           size="sm"
           color="neutral"
           aria-label={`업데이트 ${update.version}`}
-          onClick={() => void desktopInvoke("update_ask").catch(() => undefined)}
+          onClick={() =>
+            void desktopInvoke("update_ask").then(
+              (open) => {
+                if (!open) toast.info(NOT_NOW, { id: "desktop-update" });
+              },
+              () => toast.info(NOT_NOW, { id: "desktop-update" }),
+            )
+          }
         >
           업데이트
         </Button>

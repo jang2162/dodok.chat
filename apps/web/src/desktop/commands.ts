@@ -67,8 +67,8 @@ export type DesktopCommands = {
   open_document: { args: { id: string; version?: number }; result: void };
   /** 옛 앱은 이 둘을 모른다(거절) */
   update_state: { args: undefined; result: UpdateState | null };
-  /** 앱의 확인 창을 열어 달라고 한다. 버전도 주소도 넘기지 않고, 설치는 그 창에서 사람이 정한다 */
-  update_ask: { args: undefined; result: void };
+  /** 앱의 확인 창을 열어 달라고 한다. 버전도 주소도 넘기지 않고, 설치는 그 창에서 사람이 정한다. 답은 창이 열려 있는가뿐이다 */
+  update_ask: { args: undefined; result: boolean };
   tray_update: { args: { unread: number; runner: ServiceState | null }; result: void };
 };
 
