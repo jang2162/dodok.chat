@@ -30,6 +30,7 @@ ALTER TABLE "board_items" ADD COLUMN "origin" text COLLATE "C";--> statement-bre
 ALTER TABLE "board_items" ADD COLUMN "origin_agent_id" uuid;--> statement-breakpoint
 ALTER TABLE "board_items" ADD COLUMN "origin_run_id" uuid;--> statement-breakpoint
 ALTER TABLE "board_items" ADD COLUMN "origin_message_id" uuid;--> statement-breakpoint
+ALTER TABLE "board_wakes" ADD COLUMN "signals_json" jsonb;--> statement-breakpoint
 ALTER TABLE "boards" ADD COLUMN "self_add" text COLLATE "C" DEFAULT 'suggest' NOT NULL;--> statement-breakpoint
 ALTER TABLE "boards" ADD COLUMN "scan_schedule" text COLLATE "C" DEFAULT 'off' NOT NULL;--> statement-breakpoint
 ALTER TABLE "boards" ADD COLUMN "next_scan_at" timestamp (3) with time zone;--> statement-breakpoint

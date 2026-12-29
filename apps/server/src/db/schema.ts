@@ -1160,6 +1160,9 @@ export const boardQuestions = pgTable(
   ],
 );
 
+/** 둘러보기에서 볼 것 하나. 글은 남이 쓴 것이라 에이전트에게는 인용으로만 간다 */
+export type BoardSignal = { key: string; project: string; text: string };
+
 /** 현황판에 연결한 러너 프로젝트 — 연결은 그 러너의 소유자만 한다 */
 export const boardProjects = pgTable(
   "board_projects",
@@ -1227,6 +1230,7 @@ export const boardWakes = pgTable(
     dueAt: ts("due_at").notNull(),
     conversationId: uuid("conversation_id"), // result — 결과를 낸 서브세션
     questionId: uuid("question_id"), // answer
+    signals: json<BoardSignal[]>("signals_json"), // scan — 봇에게 알릴 것
     // 깨울 때 남긴 글 — 이 글이 뿌리이고 요청한 사람이 없는 실행이 「사람 없이 깨어난 담당 봇」이다. 추가 응답과 다시 실행도 뿌리를 물려받는다
     messageId: uuid("message_id"),
     runId: uuid("run_id"),

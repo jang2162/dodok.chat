@@ -13,6 +13,8 @@ import {
   type ControlResult,
   permissionModeRank,
   RUNNER_FS_LIST_MAX,
+  RunnerProjectStatusRead,
+  type RunnerProjectStatusResult,
   RUNNER_NAMESPACE,
   RUNNER_POST_ID_PREFIX,
   RUNNER_PROTOCOL,
@@ -328,6 +330,8 @@ export type FakeRunner = {
   /** fs.list·project.check 에 무엇으로 답할지 — 기본은 빈 목록·git 아닌 디렉터리. undefined 면 ack 하지 않는다 */
   onFsList: (ref: RunnerProjectRef) => RunnerFsListResult | undefined;
   onProjectCheck: (ref: RunnerProjectRef) => RunnerProjectCheckResult | undefined;
+  /** project.status 의 답 — 기본은 읽지 못함 */
+  onProjectStatus: (req: RunnerProjectStatusRead) => RunnerProjectStatusResult;
   /** 받은 fs.list·project.check, 도착 순서 */
   readonly fsRequests: Array<["fs.list" | "project.check", RunnerProjectRef]>;
   /**
@@ -507,6 +511,7 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       tree ? fakeFsList(fakeRunnerHello(hello), tree, ref) : { ok: true, entries: [], truncated: false },
     onProjectCheck: (ref) =>
       tree ? fakeProjectCheck(fakeRunnerHello(hello), tree, ref) : { ok: true, isGitRepo: false },
+    onProjectStatus: () => ({ ok: false, reason: "failed" }),
     fsRequests,
     onRunnerUpdate: () => ({ ok: true }),
     updateRequests,
@@ -811,6 +816,10 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
         if (res !== undefined) ack(res);
       });
     }
+    s.on("project.status", (raw: unknown, ack: (r: unknown) => void) => {
+      const parsed = RunnerProjectStatusRead.safeParse(raw);
+      ack(parsed.success ? runner.onProjectStatus(parsed.data) : { ok: false, reason: "failed" });
+    });
     s.on("commands.list", (raw: unknown, ack: (r: unknown) => void) => {
       const parsed = RunnerCommandsList.safeParse(raw);
       if (!parsed.success) return ack({ ok: false, reason: "failed" });

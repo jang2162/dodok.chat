@@ -4,6 +4,8 @@ import {
   type BoardItemSummary,
   type BoardView,
   type Message,
+  type BoardProject,
+  type BoardScan,
   type BoardSelfAdd,
   type BoardSettings,
   BoardGroup,
@@ -68,6 +70,10 @@ const subLink = (state: "open" | "needs_attention" | "closed") =>
 let items: BoardItemDetail[];
 let exists: boolean;
 let selfAdd: BoardSelfAdd;
+let scan: BoardScan;
+let managerAgentId: string | undefined;
+let projects: BoardProject[];
+let connectable: BoardSettings["connectable"];
 let outdated: BoardSettings["outdated"];
 let me: object;
 let archivedAt: string | null;
@@ -78,12 +84,24 @@ let busy: { agentId: string; number: number | null }[];
 let restore: Array<() => void>;
 
 const view = (): BoardView => ({
-  board: exists ? { id: BOARD, channelId: CH, conversationId: uid(8_001), selfAdd, createdAt: AT } : null,
+  board: exists
+    ? {
+        id: BOARD,
+        channelId: CH,
+        conversationId: uid(8_001),
+        selfAdd,
+        scan,
+        ...(managerAgentId ? { managerAgentId } : {}),
+        createdAt: AT,
+      }
+    : null,
   groups: BoardGroup.options.flatMap((group) => {
     const all = items.filter((i) => BOARD_GROUP_STATUSES[group].includes(i.status));
     return all.length === 0 ? [] : [{ group, total: all.length, items: all.slice(0, 5) }];
   }),
   myTurn: items.filter((i) => i.status === "needs_you" && i.sponsorId === "u").length,
+  projects,
+  mayConnect: connectable.length > 0,
 });
 const failure = (code: "CONFLICT" | "VALIDATION" | "NOT_FOUND", details: object = {}, status = 409) =>
   json(status, {
@@ -100,6 +118,10 @@ beforeEach(() => {
   items = [];
   exists = true;
   selfAdd = "suggest";
+  scan = "off";
+  managerAgentId = undefined;
+  projects = [];
+  connectable = [];
   outdated = [];
   me = ME;
   archivedAt = null;
@@ -127,7 +149,8 @@ beforeEach(() => {
             { channelId: CH, memberType: "agent", memberId: AGENT, autoRespond: "mentions", joinedAt: AT },
           ],
         });
-      if (url === `${API}/boards/${BOARD}/settings`) return json(200, { outdated });
+      if (url === `${API}/boards/${BOARD}/settings`) return json(200, { outdated, connectable });
+      if (url === `${API}/boards/${BOARD}/refresh`) return json(200, view());
       if (url === `${API}/channels/${CH}/board`) return json(200, view());
       const list = /\/boards\/[^/]+\/items\?(.*)$/.exec(url);
       if (list && method === "GET") {
@@ -751,6 +774,160 @@ describe("질문과 답", () => {
     renderRoute(`${PAGE}/${stuck.id}`);
     await screen.findByText(/답은 저장되어 있습니다/);
     expect(screen.queryByRole("button", { name: "답 다시 보내기" })).toBeNull();
+  });
+});
+
+describe("프로젝트", () => {
+  const RECENT = new Date().toISOString();
+  const project = (over: Partial<BoardProject> = {}): BoardProject => ({
+    id: uid(6_000),
+    projectId: uid(6_100),
+    name: "서점-앱",
+    runner: "작업실 맥",
+    includePrs: true,
+    status: {
+      branch: "gift-wrap",
+      changed: 5,
+      unpushed: { count: 2, commits: [{ title: "[포장](https://evil.example) **문구**", at: AT }] },
+      fetchedAt: AT,
+    },
+    prs: {
+      total: 1,
+      items: [
+        {
+          number: 31,
+          title: "<b>선물</b> [포장](https://evil.example)",
+          url: "https://github.com/acme/bookshop/pull/31",
+          state: "open",
+          draft: false,
+          checks: "fail",
+          updatedAt: AT,
+        },
+      ],
+    },
+    fetchedAt: RECENT,
+    triedAt: RECENT,
+    ...over,
+  });
+
+  it("접힌 줄에는 덩어리마다 나눈 사실과 검사 실패만, 펴면 커밋과 PR. 남이 쓴 제목은 글자 그대로", async () => {
+    projects = [project()];
+    renderRoute(PAGE);
+    const p = await panel();
+    const row = await within(p).findByRole("button", { name: /서점-앱/ });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(row).toHaveTextContent("gift-wrap · 변경된 파일 5 · push하지 않은 커밋 2 · PR 1");
+    expect(within(row).getByText("PR 1")).toBeInTheDocument();
+    expect(within(row).getByText("검사 실패")).toBeInTheDocument();
+    await userEvent.click(row);
+    const box = within(p).getByRole("region", { name: "프로젝트" });
+    expect(within(box).getByText("[포장](https://evil.example) **문구**")).toBeInTheDocument();
+    expect(within(box).getByText("그 밖에 커밋 1개")).toBeInTheDocument();
+    const links = within(box).getAllByRole("link");
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["https://github.com/acme/bookshop/pull/31"]);
+    expect(links[0]).toHaveTextContent("PR 31 <b>선물</b> [포장](https://evil.example)");
+    // 방금 읽은 것이면 열었다고 다시 읽지 않는다. 누르면 읽는다
+    expect(sent).toEqual([]);
+    await click("프로젝트 새로고침", "button", p);
+    await waitFor(() => expect(bodyOf(`POST /boards/${BOARD}/refresh`)).toEqual({ auto: false }));
+  });
+
+  it("오래된 것은 현황을 열 때 저절로 한 번 읽는다", async () => {
+    projects = [project({ triedAt: AT })];
+    renderRoute(PAGE);
+    await panel();
+    await waitFor(() =>
+      expect(sent).toEqual([{ key: `POST /boards/${BOARD}/refresh`, body: { auto: true } }]),
+    );
+  });
+
+  it.each([
+    [{ error: "offline" as const }, /러너 ‘작업실 맥’이 연결되지 않아 .*에 읽은 내용입니다/],
+    [{ error: "outdated" as const }, /러너 ‘작업실 맥’을 업데이트해야/],
+    [{ error: "not_git" as const }, /git 저장소의 맨 위 폴더가 아니라/],
+    [{ prError: "gh_auth" as const }, /‘gh auth login’을 실행하세요/],
+    [{ prError: "gh_missing" as const }, /GitHub CLI\(gh\)를 설치하고/],
+  ])("읽지 못한 까닭 %o", async (over, text) => {
+    projects = [project(over)];
+    renderRoute(PAGE);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("설정 — 연결하고 둘러보기를 켠다. 무엇이 모두에게 보이는지 알린다", async () => {
+    connectable = [{ projectId: uid(6_100), name: "서점-앱", runner: "작업실 맥" }];
+    managerAgentId = AGENT;
+    answer.set(`POST /boards/${BOARD}/projects`, (b) => {
+      projects = [project({ includePrs: Boolean(b.includePrs) })];
+      return json(200, view());
+    });
+    answer.set(`PATCH /boards/${BOARD}`, () => json(200, view()));
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    const dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    const scanBox = () => within(dialog).getByRole("button", { name: /둘러보기/ });
+    expect(scanBox()).toBeDisabled();
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /서점-앱/ }));
+    expect(within(dialog).getByText(/브랜치 이름과 커밋 제목이/)).not.toHaveTextContent("비공개");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "GitHub PR도 읽기" }));
+    expect(within(dialog).getByText(/브랜치 이름과 커밋 제목이/)).toHaveTextContent("비공개 저장소의 것도");
+    await userEvent.click(scanBox());
+    await userEvent.click(await screen.findByRole("option", { name: "4시간마다" }));
+    expect(within(dialog).getByText(/하루 최대 6번/)).toBeInTheDocument();
+    await click("저장", "button", dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.filter((s) => !s.key.endsWith("/refresh"))).toEqual([
+      { key: `POST /boards/${BOARD}/projects`, body: { projectId: uid(6_100), includePrs: true } },
+      { key: `PATCH /boards/${BOARD}`, body: { scan: "h4" } },
+    ]);
+  });
+
+  it("관리자가 아닌 러너의 소유자에게는 프로젝트만 보이고, 관리자는 남의 것을 해제만 한다", async () => {
+    me = { ...ME, role: "member" };
+    connectable = [{ projectId: uid(6_200), name: "내 것", runner: "내 맥" }];
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    let dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    expect(await within(dialog).findByRole("checkbox", { name: /내 것/ })).toBeEnabled();
+    expect(within(dialog).queryByText("담당 봇")).toBeNull();
+    expect(within(dialog).queryByText("둘러보기")).toBeNull();
+    cleanup();
+    me = ME;
+    connectable = [];
+    projects = [project()];
+    answer.set(`DELETE /boards/${BOARD}/projects/${uid(6_000)}`, () => {
+      projects = [];
+      return json(200, view());
+    });
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    dialog = await screen.findByRole("dialog", { name: "현황판 설정" });
+    expect(await within(dialog).findByRole("checkbox", { name: "GitHub PR도 읽기" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /서점-앱/ }));
+    await click("저장", "button", dialog);
+    await waitFor(() => expect(sent.some((s) => s.key.startsWith("DELETE"))).toBe(true));
+  });
+
+  it("항목에 연결한 PR 의 상태를 보이고, 열려 있으면 닫기를 막는 까닭으로 적는다", async () => {
+    items = [
+      itemOf(1, {
+        status: "in_progress",
+        assignee: { type: "user", id: "u" },
+        links: [
+          {
+            kind: "url",
+            id: uid(5),
+            url: "https://github.com/acme/bookshop/pull/31",
+            title: "선물 포장 PR",
+            pr: { number: 31, state: "open" },
+          },
+        ],
+      }),
+    ];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    expect(await within(p).findByRole("link", { name: /선물 포장 PR\s*열림/ })).toBeInTheDocument();
+    await click("닫기", "button", p);
+    expect(await screen.findByText("열린 PR 31")).toBeInTheDocument();
   });
 });
 

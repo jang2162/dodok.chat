@@ -1,12 +1,4 @@
-import {
-  type Board,
-  BoardSelfAdd,
-  type BoardSettings,
-  BOARD_LIMITS,
-  type BoardItemDetail,
-  type BoardLeftover,
-  BoardLinkUrl,
-} from "@dodok/shared";
+import { BOARD_LIMITS, type BoardItemDetail, type BoardLeftover, BoardLinkUrl } from "@dodok/shared";
 import {
   Alert,
   Button,
@@ -22,7 +14,6 @@ import { type FormEvent, type RefObject, useMemo, useState } from "react";
 import { useAgents, useMe, useMembers } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
-import { josa } from "@/lib/josa";
 import { Field } from "@/ui/field";
 import { fullTime, useNames } from "./parts";
 import {
@@ -34,8 +25,6 @@ import {
   useBrief,
   useCloseItem,
   useEditItem,
-  useBoardSettings,
-  usePatchBoard,
   useStartItem,
   useWaitItem,
 } from "./queries";
@@ -46,7 +35,7 @@ export const draftOf = (text: string) => ({
   description: text.slice(0, BOARD_LIMITS.descriptionMax),
 });
 
-type Common = {
+export type Common = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus?: RefObject<HTMLElement | null> | undefined;
@@ -365,6 +354,8 @@ function leftoverText(l: BoardLeftover): string {
       return "답하지 않은 질문";
     case "waiting":
       return `기다리는 것 ‘${l.waitingOn}’`;
+    case "pr":
+      return `열린 PR ${l.number}`;
   }
 }
 /** 화면이 아는 남은 일 — 닫을 수 있는지는 서버가 다시 본다 */
@@ -374,6 +365,9 @@ const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
     l.kind === "conversation" && l.state !== "closed"
       ? [{ kind: "subsession" as const, title: l.title }]
       : [],
+  ),
+  ...item.links.flatMap((l) =>
+    l.kind === "url" && l.pr?.state === "open" ? [{ kind: "pr" as const, number: l.pr.number }] : [],
   ),
   ...(item.question ? [{ kind: "question" as const }] : []),
   ...(item.status === "waiting" ? [{ kind: "waiting" as const, waitingOn: item.waitingOn ?? "" }] : []),
@@ -563,116 +557,6 @@ export function WaitDialog({ item, open, onOpenChange, returnFocus }: Common & {
           </Button>
           <Button type="submit" loading={wait.isPending}>
             변경
-          </Button>
-        </DialogActions>
-      </form>
-    </AppDialog>
-  );
-}
-
-const NONE = "none";
-const SELF_ADD: Record<BoardSelfAdd, { label: string; help: string }> = {
-  off: { label: "안 함", help: "요청하지 않으면 추가하지 않습니다." },
-  suggest: {
-    label: "제안으로",
-    help: "일하다가 남은 일이나 정할 것이 생기면 제안을 올립니다. 사람이 받아야 항목이 됩니다.",
-  },
-  add: { label: "바로 항목으로", help: "일하다가 남은 일이나 정할 것이 생기면 바로 항목을 추가합니다." },
-};
-/** 옛 버전이라 못 하는 에이전트 — 업데이트할 것마다 한 줄 */
-function Outdated({ settings, selfAdd }: { settings: BoardSettings | undefined; selfAdd: BoardSelfAdd }) {
-  const { name } = useNames();
-  const lines = new Map<string, string[]>();
-  for (const a of settings?.outdated ?? []) {
-    if (a.lacks === "selfAdd" && selfAdd === "off") continue;
-    const key = `${a.lacks} ${a.via} ${a.name}`;
-    lines.set(key, [...(lines.get(key) ?? []), name({ type: "agent", id: a.agentId })]);
-  }
-  return [...lines].map(([key, who]) => {
-    const a = settings!.outdated.find((x) => `${x.lacks} ${x.via} ${x.name}` === key)!;
-    return (
-      <Alert key={key} color="warn">
-        {who.join(", ")}: {a.lacks === "board" ? "현황판을 쓸 수 없습니다" : "스스로 추가하지 못합니다"}.{" "}
-        {a.via === "runner"
-          ? `러너 ‘${a.name}’${josa(a.name, "을", "를")}`
-          : `Gateway ‘${a.name}’의 플러그인을`}{" "}
-        업데이트하세요.
-      </Alert>
-    );
-  });
-}
-
-/** 현황판 설정 — 담당 봇과 스스로 추가. 관리자만 연다. 이 채널에 있는 켜진 에이전트만 고른다 */
-export function BoardSettingsDialog({ board, open, onOpenChange, returnFocus }: Common & { board: Board }) {
-  const agents = useAgents().data ?? [];
-  const members = useMembers(board.channelId).data ?? [];
-  const here = agents.filter((a) => members.some((m) => m.memberType === "agent" && m.memberId === a.id));
-  const usable = here.filter((a) => a.enabled && !isArchived(a));
-  const current = board.managerAgentId;
-  // 정한 뒤에 꺼지거나 채널에서 빠졌다 — 목록에 없으면 「없음」 으로 보여 모르고 지나친다
-  const lost = current !== undefined && !usable.some((a) => a.id === current);
-  const lostAgent = lost ? agents.find((a) => a.id === current) : undefined;
-  const [manager, setManager] = useState(current ?? NONE);
-  const [selfAdd, setSelfAdd] = useState<BoardSelfAdd>(board.selfAdd);
-  const save = usePatchBoard(board.id, board.channelId);
-  const settings = useBoardSettings(board.id).data;
-  const patch = {
-    ...(manager === (current ?? NONE) ? {} : { managerAgentId: manager === NONE ? null : manager }),
-    ...(selfAdd === board.selfAdd ? {} : { selfAdd }),
-  };
-  return (
-    <AppDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      returnFocus={returnFocus}
-      busy={save.isPending}
-      title="현황판 설정"
-    >
-      <form
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (save.isPending) return;
-          if (Object.keys(patch).length === 0) return onOpenChange(false);
-          save.mutate(patch, { onSuccess: () => onOpenChange(false) });
-        }}
-      >
-        <Field
-          label="담당 봇"
-          description="결과와 답이 오면 스스로 실행되어 항목을 수정합니다. 다른 일을 맡기거나 항목을 닫지는 못합니다."
-        >
-          <Select selectedKey={manager} onSelectionChange={(k) => setManager(String(k))}>
-            <SelectItem id={NONE}>없음</SelectItem>
-            {[...usable, ...(lostAgent ? [lostAgent] : [])].map((a) => (
-              <SelectItem key={a.id} id={a.id} textValue={`@${a.handle}`}>
-                @{a.handle}
-              </SelectItem>
-            ))}
-          </Select>
-        </Field>
-        {lost && manager === current && (
-          <Alert color="warn">
-            꺼져 있거나 이 채널에 없는 에이전트입니다. 결과가 와도 실행되지 않고 사람에게 바로 알립니다.
-          </Alert>
-        )}
-        <Field label="에이전트가 스스로 추가" description={SELF_ADD[selfAdd].help}>
-          <Select selectedKey={selfAdd} onSelectionChange={(k) => setSelfAdd(k as BoardSelfAdd)}>
-            {BoardSelfAdd.options.map((id) => (
-              <SelectItem key={id} id={id}>
-                {SELF_ADD[id].label}
-              </SelectItem>
-            ))}
-          </Select>
-        </Field>
-        <Outdated settings={settings} selfAdd={selfAdd} />
-        {save.error && <Alert color="danger">{failText(save.error, "저장하지 못했습니다")}</Alert>}
-        <DialogActions>
-          <Button color="neutral" disabled={save.isPending} onClick={() => onOpenChange(false)}>
-            취소
-          </Button>
-          <Button type="submit" loading={save.isPending}>
-            저장
           </Button>
         </DialogActions>
       </form>

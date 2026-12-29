@@ -1,4 +1,4 @@
-import { BOARD_LIMITS, type RunState } from "@dodok/shared";
+import { BOARD_LIMITS, prOfUrl, type RunState } from "@dodok/shared";
 import {
   and,
   asc,
@@ -36,7 +36,7 @@ import { getRun } from "../runs/store";
 import { closePendingRunOf } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
 import { ANSWERER_GONE, mayStillAct } from "./questions";
-import { answerText, wakeNotice, wakeText } from "./prompts";
+import { answerText, scanNotice, scanText, wakeNotice, wakeText } from "./prompts";
 import {
   announceSession,
   apply,
@@ -190,7 +190,8 @@ export function createBoardWakes(
       await db.section(async () => {
         const wake = await one(db.select().from(boardWakes).where(eq(boardWakes.id, id)));
         const item = wake && (await getItem(db, wake.itemId));
-        if (wake && item) await fail(wake, item, FAILED.error);
+        if (wake?.kind === "scan") await missScan(wake);
+        else if (wake && item) await fail(wake, item, FAILED.error);
       });
       return true;
     }
@@ -198,7 +199,7 @@ export function createBoardWakes(
 
   async function run(wake: WakeRow): Promise<void> {
     const { kind } = wake;
-    if (kind === "scan") return mark(wake, { status: "canceled" });
+    if (kind === "scan") return runScan(wake);
     let item = await getItem(db, wake.itemId);
     if (!item || item.status !== (wake.kind === "due" ? "waiting" : "in_progress"))
       return mark(wake, { status: "canceled" });
@@ -247,6 +248,7 @@ export function createBoardWakes(
     });
     // 보내기 전에 적는다 — 실행은 enqueue 안에서 곧바로 나가고, 그 첫 도구 호출부터 담당 봇의 권한이어야 한다
     await mark(wake, { messageId: notice.id });
+    const about = kind === "result" ? item.attentionText : await waitedText(item);
     await start(wake, item, () =>
       deps.enqueue(
         {
@@ -260,12 +262,69 @@ export function createBoardWakes(
         {
           notice: {
             messageId: notice.id,
-            text: wakeText(kind, item, kind === "result" ? item.attentionText : item.waitingOn),
+            text: wakeText(kind, item, about),
           },
           requestedBy: null,
         },
       ),
     );
+  }
+
+  /** 기다리던 것과, 그사이 끝난 PR. 제목은 남이 쓴 글이라 번호만 적는다 */
+  async function waitedText(item: BoardItem): Promise<string | null> {
+    const ended = (await linksOf(db, item.id)).flatMap((l) => {
+      const pr = l.prState === "merged" || l.prState === "closed" ? prOfUrl(l.url ?? "") : undefined;
+      return pr
+        ? [`연결한 PR ${pr.number}: ${l.prState === "merged" ? "병합됨" : "병합하지 않고 닫힘"}`]
+        : [];
+    });
+    return [item.waitingOn, ...ended].filter((x) => x !== null).join("\n") || null;
+  }
+
+  /** 둘러보기 — 항목이 없다. 실행하지 못했으면 그 볼 것은 다음 둘러보기에서 다시 새것이다 */
+  async function runScan(wake: WakeRow): Promise<void> {
+    const board = await boardById(db, wake.boardId);
+    const signals = wake.signals ?? [];
+    if (board.managerAgentId === null || board.scan === "off" || signals.length === 0)
+      return mark(wake, { status: "canceled" });
+    await mark(wake, { status: "started", startedAt: nowOf(deps) });
+    const agentId = board.managerAgentId;
+    const conversationId = await boardSession(board);
+    const no =
+      (await refusal(agentId, board.channelId, conversationId)) ??
+      ((await wakesToday(board.id)) >= board.maxWakesPerDay ? "wake_limit" : undefined);
+    if (no) return missScan(wake);
+    const notice = await createSystemMessage(db, deps.bus, {
+      conversationId,
+      kind: "info",
+      bodyMd: scanNotice(signals.length, (await getAgent(db, agentId))?.handle ?? ""),
+      systemMeta: { kind: "info" },
+    });
+    await mark(wake, { messageId: notice.id });
+    const made = await deps.enqueue(
+      {
+        agentId,
+        triggerKind: "interaction",
+        rootMessageId: notice.id,
+        relayDepth: 0,
+        channelId: board.channelId,
+        conversationId,
+      },
+      { notice: { messageId: notice.id, text: scanText(signals, nowOf(deps)) }, requestedBy: null },
+    );
+    if (!made) return missScan(wake);
+    await mark(wake, { runId: made.id });
+    const now = await getRun(db, made.id);
+    if (now && TERMINAL_STATUSES.has(now.status)) await ended(wake.id, now.id);
+  }
+  async function missScan(wake: WakeRow): Promise<void> {
+    await mark(wake, { status: "blocked" });
+    const missed = new Set((wake.signals ?? []).map((s) => s.key));
+    const { scanSeen } = await boardById(db, wake.boardId);
+    await db
+      .update(boards)
+      .set({ scanSeen: scanSeen.filter((k) => !missed.has(k)) })
+      .where(eq(boards.id, wake.boardId));
   }
 
   /** 답은 물은 자리에서 잇는다 — 그 대화가 닫혔으면 현황판 세션에서. 답한 사람의 권한으로 돈다 */
@@ -330,6 +389,8 @@ export function createBoardWakes(
     );
     const item = wake && (await getItem(db, wake.itemId));
     const done = await getRun(db, runId);
+    if (wake?.kind === "scan" && done)
+      return done.status === "done" ? mark(wake, { status: "done" }) : missScan(wake);
     if (!wake || !item || !done) return;
     // 맡은 서브세션에서 돌던 답의 실행을 사람이 중지했다. 닫으면서 중지한 것이면 곧 그 결과가 오고, 아니면 여느 서브세션처럼 판정한다(watch.ts)
     if (
@@ -476,6 +537,7 @@ export function createBoardWakes(
           .where(eq(boardWakes.status, "started"))) {
           if (status !== null && !TERMINAL_STATUSES.has(status as RunState["status"])) continue;
           const item = await getItem(db, wake.itemId);
+          if (wake.kind === "scan") await (wake.runId === null ? missScan(wake) : ended(wake.id, wake.runId));
           if (!item) continue;
           if (wake.runId === null) await fail(wake, item, FAILED.error);
           else await ended(wake.id, wake.runId);

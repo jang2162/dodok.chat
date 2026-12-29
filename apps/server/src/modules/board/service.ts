@@ -13,6 +13,7 @@ import {
   type BoardAttentionReason,
   type BoardLinkBody,
   findDocumentLinks,
+  prOfUrl,
 } from "@dodok/shared";
 import { and, asc, count, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
@@ -40,7 +41,10 @@ import { createConversation, getConversation } from "../conversations/store";
 import { getOpsSettings } from "../ops/settings";
 import { descendantsOf, hydrateSubsession } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
+import { matchPrs } from "./pr-links";
+import { projectsOf } from "./project-store";
 import { canMove, isClosed, leftoverText } from "./rules";
+import { nextScan } from "./scan-times";
 import {
   type BoardItem,
   type BoardRow,
@@ -233,9 +237,8 @@ export async function leftoversOf(
   caller?: BoardCaller,
 ): Promise<BoardLeftover[]> {
   const out: BoardLeftover[] = [];
-  const ids = (await linksOf(deps.db, item.id)).flatMap((l) =>
-    l.conversationId === null ? [] : [l.conversationId],
-  );
+  const links = await linksOf(deps.db, item.id);
+  const ids = links.flatMap((l) => (l.conversationId === null ? [] : [l.conversationId]));
   if (
     (await workingConversations(deps.db, ids)).size > 0 ||
     (await hasLiveWake(deps.db, item.id, caller?.run?.rootMessageId))
@@ -247,6 +250,10 @@ export async function leftoversOf(
   }
   if (await openQuestion(deps.db, item.id)) out.push({ kind: "question" });
   if (item.status === "waiting") out.push({ kind: "waiting", waitingOn: item.waitingOn ?? "" });
+  for (const l of links) {
+    const pr = l.prState === "open" ? prOfUrl(l.url ?? "") : undefined;
+    if (pr) out.push({ kind: "pr", number: pr.number });
+  }
   return out;
 }
 
@@ -507,7 +514,10 @@ export async function addLink(
         })
         .onConflictDoNothing(),
     );
-    return added === 0 ? item : apply(deps, item, {}, { kind: "link_added", by: caller.by });
+    if (added === 0) return item;
+    // 이미 읽은 PR 이면 상태를 바로 안다. 지금 병합돼 있던 것은 기다리던 때가 아니다
+    await matchPrs(db, item.boardId, { wake: false, now: nowOf(deps) });
+    return apply(deps, item, {}, { kind: "link_added", by: caller.by });
   });
 }
 
@@ -738,23 +748,35 @@ export async function patchBoard(
   deps: BoardDeps,
   caller: BoardCaller,
   boardId: string,
-  { managerAgentId, selfAdd }: BoardPatchBody,
+  { managerAgentId, selfAdd, scan }: BoardPatchBody,
 ): Promise<BoardRow> {
   return deps.db.section(async () => {
     const { db } = deps;
     const board = await readableBoard(db, caller.reader, boardId);
     await assertChannelWritable(db, board.channelId);
     if (managerAgentId != null) await assertManager(deps, board, managerAgentId);
-    const next = await sole(
-      db
-        .update(boards)
-        .set({
-          ...(managerAgentId === undefined ? {} : { managerAgentId }),
-          ...(selfAdd === undefined ? {} : { selfAdd }),
-        })
-        .where(eq(boards.id, board.id))
-        .returning(),
-    );
+    const manager = managerAgentId === undefined ? board.managerAgentId : managerAgentId;
+    if (scan !== undefined && scan !== "off") {
+      if (manager === null) throw apiError("VALIDATION", "담당 봇을 정해야 둘러보기를 켤 수 있습니다");
+      if ((await projectsOf(db, board.id)).length === 0)
+        throw apiError("VALIDATION", "프로젝트를 연결해야 둘러보기를 켤 수 있습니다");
+    }
+    // 담당 봇이 없으면 둘러볼 봇도 없다
+    const nextScanning = manager === null ? "off" : scan;
+    const zone = async () => (await getOpsSettings(db, board.workspaceId)).timeZone;
+    const changes = {
+      ...(managerAgentId === undefined ? {} : { managerAgentId }),
+      ...(selfAdd === undefined ? {} : { selfAdd }),
+      ...(nextScanning === undefined || nextScanning === board.scan
+        ? {}
+        : {
+            scan: nextScanning,
+            nextScanAt: nextScan(nextScanning, await zone(), nowOf(deps)),
+            ...(nextScanning === "off" ? { scanSeen: [] } : {}),
+          }),
+    };
+    if (Object.keys(changes).length === 0) return board;
+    const next = await sole(db.update(boards).set(changes).where(eq(boards.id, board.id)).returning());
     await boardChanged(deps, { channelId: board.channelId });
     return next;
   });

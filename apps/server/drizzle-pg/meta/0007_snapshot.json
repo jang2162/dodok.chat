@@ -1,5 +1,5 @@
 {
-  "id": "8d24db0b-70a6-4e16-a216-d8959a4dc715",
+  "id": "5e390493-b666-488a-b0f8-c2dd1f6f7ac2",
   "prevId": "93c38034-87a5-4813-895d-422071241037",
   "version": "7",
   "dialect": "postgresql",
@@ -2478,6 +2478,12 @@
         "question_id": {
           "name": "question_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "signals_json": {
+          "name": "signals_json",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

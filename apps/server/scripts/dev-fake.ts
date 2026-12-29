@@ -82,7 +82,10 @@ import {
   type RunnerContextBreakdown,
   type RunnerModelOption,
   type RunnerProgramStatus,
+  type ProjectPr,
   type RunnerProjectRef,
+  type RunnerProjectStatusRead,
+  type RunnerProjectStatusResult,
   type RunnerSettings,
   RUNNER_NO_DRIVER_REASON,
   RunnerRootId,
@@ -508,6 +511,8 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
         "outOfScope",
         // 현황에 스스로 추가 — 제한 러너의 에이전트는 현황판 설정에 「업데이트하세요」 로 나온다
         "boardSelfAdd",
+        // 프로젝트의 브랜치·커밋·PR — 답은 devFakeProjectStatus
+        "projectStatus",
         // 앱의 러너 설정(러너 설정 앱 스펙) — 천장 없는 러너. 제한 러너는 천장 있는 러너(옛 설정 파일 꼴)
         "appSettings",
         // 원격 다시 시작(러너 다시 시작 스펙 4.5) — 받으면 끊고 곧 같은 hello 로 다시 붙는다. 제한 러너는 옛 러너처럼 모른다(꺼진 단추)
@@ -1273,6 +1278,72 @@ const DEV_FAKE_LIST = [
   "의자 30개 빌리기",
   "신청 양식 만들기",
 ];
+/** 둘러보기로 깨어난 담당 봇(board/prompts.ts scanText) — 볼 것을 제안 둘로 올린다 */
+const SCAN_WAKE = "둘러보다가";
+const DEV_FAKE_SCAN_FOUND = [
+  {
+    title: "실패한 검사 고치기",
+    description:
+      "PR 31 ‘선물 포장 옵션’의 검사가 실패했습니다.\n\n둘러보기에서 찾았습니다. https://github.com/acme/bookshop/pull/31",
+    doneMeans: "PR 31의 검사가 통과한다",
+  },
+  {
+    title: "push하지 않은 커밋 2개 올리기",
+    description: "gift-wrap 브랜치의 커밋 2개가 이틀 넘게 이 컴퓨터에만 있습니다.",
+  },
+];
+function scanScript(): ScenarioScript {
+  const reply = "볼 것 두 가지를 제안으로 올렸습니다.";
+  return {
+    reply,
+    deltas: splitDeltas(reply, DELTA_PARTS),
+    deltaDelayMs: 150,
+    control: [
+      { tool: "list_board_items", args: { limit: 50 } },
+      { tool: "create_board_items", args: { items: DEV_FAKE_SCAN_FOUND } },
+    ],
+  };
+}
+/** 가짜 러너가 읽은 저장소 — 검사가 실패한 PR 과 이틀 넘게 push 하지 않은 커밋이 있어 둘러보기가 볼 것을 찾는다. `website` 는 볼 것이 없다 */
+export function devFakeProjectStatus(req: RunnerProjectStatusRead): RunnerProjectStatusResult {
+  const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
+  if (req.relPath === "notes") return { ok: false, reason: "not_git" };
+  const quiet = req.relPath !== "dodok";
+  const pr = (number: number, title: string, checks: ProjectPr["checks"]): ProjectPr => ({
+    number,
+    title,
+    url: `https://github.com/acme/bookshop/pull/${number}`,
+    state: "open",
+    draft: false,
+    checks,
+    updatedAt: ago(20),
+  });
+  return {
+    ok: true,
+    status: {
+      branch: quiet ? "main" : "gift-wrap",
+      changed: quiet ? 0 : 5,
+      unpushed: quiet
+        ? { count: 0, commits: [] }
+        : {
+            count: 2,
+            commits: [
+              { title: "포장비 계산", at: ago(50) },
+              { title: "포장 문구 칸 추가", at: ago(52) },
+            ],
+          },
+      fetchedAt: ago(27),
+    },
+    ...(req.prs
+      ? {
+          prs: {
+            ok: true as const,
+            items: quiet ? [] : [pr(31, "선물 포장 옵션", "fail"), pr(28, "검색에서 띄어쓰기 무시", "pass")],
+          },
+        }
+      : {}),
+  };
+}
 function addScript(asked: boolean): ScenarioScript {
   const reply = asked
     ? "행사 준비를 넷으로 나눠 현황에 올렸습니다."
@@ -1413,6 +1484,8 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
   const woken =
     author.type === "system" && text.startsWith("[현황판]") ? WAKE_ITEM.exec(text)?.[1] : undefined;
   if (woken) return wakeScript(self, woken, /^> .*질문/m.test(text));
+  if (author.type === "system" && text.startsWith("[현황판]") && text.includes(SCAN_WAKE))
+    return scanScript();
   if (isBoardAnswer(d))
     return d.subsession === undefined
       ? { reply: `**${self}**: 답을 확인했습니다. 그대로 하겠습니다.` }
@@ -3367,6 +3440,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       }).then((runner) => {
         handle = runner;
         runner.onTaskStop = background.stopTask;
+        runner.onProjectStatus = devFakeProjectStatus;
         const slot = runnerSlots.find((s) => s.spec.key === spec.key);
         if (slot) runner.onRunnerUpdate = ({ version }) => answerRunnerUpdate(slot, version);
         if (slot) runner.onRunnerRestart = () => answerRunnerRestart(slot);

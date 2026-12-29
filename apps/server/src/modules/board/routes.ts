@@ -6,6 +6,9 @@ import {
   BoardItemReadBody,
   BoardItemWaitBody,
   BoardPatchBody,
+  BoardProjectBody,
+  BoardRefreshBody,
+  type BoardSettings,
   BoardItemCloseBody,
   BoardItemCreateBody,
   BoardItemPatchBody,
@@ -14,6 +17,8 @@ import {
   BoardItemStartBody,
   BoardLinkBody,
   Id,
+  PROJECT_FRESH_MS,
+  roleAtLeast,
 } from "@dodok/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -22,7 +27,9 @@ import { requireAtLeast } from "../../auth/policies";
 import { requireSession, sessionUser } from "../../auth/routes";
 import { inSection } from "../../http/in-section";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
-import { loadReadableChannel } from "../channels/service";
+import { assertChannelWritable, loadReadableChannel } from "../channels/service";
+import { connectableProjects, ownsProjects } from "./project-store";
+import { connectProject, disconnectProject, type ProjectReads } from "./projects";
 import { answerQuestions, resendAnswer } from "./questions";
 import {
   acceptItem,
@@ -61,7 +68,12 @@ const LinkParams = z.object({ id: Id, linkId: Id });
  */
 export function registerBoardRoutes(
   fastify: FastifyInstance,
-  ctx: BoardStartDeps & { auth: Auth; workspaceId: string; connections: BoardConnections },
+  ctx: BoardStartDeps & {
+    auth: Auth;
+    workspaceId: string;
+    connections: BoardConnections;
+    reads: ProjectReads;
+  },
 ): void {
   const { db } = ctx;
   const opts = { onRequest: requireSession(ctx), config: { orgOnly: true } };
@@ -123,10 +135,47 @@ export function registerBoardRoutes(
     inSection(db, async (request) => {
       const user = sessionUser(request);
       const board = await readableBoard(db, user.id, idOf(request));
-      requireAtLeast(user.role, "admin");
-      return boardSettings(db, ctx.connections, board);
+      const admin = roleAtLeast(user.role, "admin");
+      if (!admin && !(await ownsProjects(db, user.id))) requireAtLeast(user.role, "admin");
+      return {
+        ...(admin ? await boardSettings(db, ctx.connections, board) : { outdated: [] }),
+        connectable: await connectableProjects(db, user.id, board.channelId),
+      } satisfies BoardSettings;
     }),
   );
+  fastify.post(
+    `${ROOT}/boards/:id/projects`,
+    opts,
+    inSection(db, async (request) => {
+      const caller = callerOf(request);
+      const { userId } = caller;
+      const body = parseBody(BoardProjectBody, request.body);
+      const board = await connectProject(ctx, { ...caller, userId: userId! }, idOf(request), body);
+      // 답을 붙들지 않는다 — 읽으면 board.changed 로 온다
+      db.detached(() => void ctx.reads.refresh(board.id));
+      return boardView(db, board, userId!);
+    }),
+  );
+  fastify.delete(
+    `${ROOT}/boards/:id/projects/:linkId`,
+    opts,
+    inSection(db, async (request) => {
+      const user = sessionUser(request);
+      const { id, linkId } = parseParams(LinkParams, request.params);
+      const caller = { ...callerOf(request), userId: user.id };
+      const board = await disconnectProject(ctx, caller, id, linkId, roleAtLeast(user.role, "admin"));
+      return boardView(db, board, user.id);
+    }),
+  );
+  // 러너의 답을 기다리는 동안 DB 의 구역을 잡지 않는다
+  fastify.post(`${ROOT}/boards/:id/refresh`, opts, async (request) => {
+    const user = sessionUser(request);
+    const { auto } = parseBody(BoardRefreshBody, request.body);
+    const id = idOf(request);
+    await db.section(async () => assertChannelWritable(db, (await readableBoard(db, user.id, id)).channelId));
+    await ctx.reads.refresh(id, auto ? PROJECT_FRESH_MS : undefined);
+    return db.section(async () => boardView(db, await readableBoard(db, user.id, id), user.id));
+  });
   fastify.get(
     `${ROOT}/boards/:id/items`,
     opts,

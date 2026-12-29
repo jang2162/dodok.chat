@@ -1,6 +1,6 @@
 /** 현황판 시험의 무대 — 실제 서브세션, 위임, 오케스트레이터를 묶은 createServices 위에서 FakeAdapter 로 실행을 돌린다. 모델은 부르지 않는다 */
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import type { Agent, BoardItemDetail, ControlResult, Run } from "@dodok/shared";
+import type { Agent, BoardItemDetail, ControlResult, Run, RunnerProjectStatusResult } from "@dodok/shared";
 import { asc, desc, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, vi } from "vitest";
@@ -62,6 +62,22 @@ export async function bootBoard() {
   const adapter = new FakeAdapter();
   adapter.setPluginCapabilities(["run_id_in_outbound", "config.set", "threads", "commands", "boardSelfAdd"]);
   let now = Date.now();
+  /** 러너 흉내 — 붙었는지, 읽기를 아는지, 무엇이라고 답하는지를 시험이 정한다 */
+  const runners = {
+    connected: true,
+    knows: true,
+    asked: [] as { tokenId: string; relPath: string; prs: boolean }[],
+    answer: async (_req: { relPath: string; prs: boolean }): Promise<RunnerProjectStatusResult> => ({
+      ok: false,
+      reason: "failed",
+    }),
+    runnerInfo: () => (runners.connected ? ({ runnerVersion: "0.22.0" } as never) : null),
+    hasCapability: () => runners.knows,
+    projectStatus: async (tokenId: string, req: { relPath: string; prs: boolean }) => {
+      runners.asked.push({ tokenId, relPath: req.relPath, prs: req.prs });
+      return runners.answer(req);
+    },
+  };
   const services: Services = await make();
   async function make() {
     const made = await createServices({
@@ -72,6 +88,7 @@ export async function bootBoard() {
       appOrigin: ORIGIN,
       workspaceId,
       boardNow: () => new Date(now),
+      boardRunners: runners,
     });
     stops.push(async () => {
       made.subsessions.stop();
@@ -146,6 +163,9 @@ export async function bootBoard() {
     await services.board.wakes.reconcile();
     await services.board.watch.tick();
     await services.board.wakes.pump();
+    await services.board.scan.tick();
+    await quiet(db);
+    await services.board.wakes.pump();
     await quiet(db);
   };
   const control = createControlService({
@@ -208,6 +228,7 @@ export async function bootBoard() {
     sent,
     lastRun,
     now: () => now,
+    runners,
   };
 }
 

@@ -348,6 +348,7 @@ describe("startRunnerConnection", () => {
         "appSettings",
         "documents",
         "boardSelfAdd",
+        "projectStatus",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],
       browse: true,

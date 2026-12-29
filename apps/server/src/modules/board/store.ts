@@ -14,6 +14,7 @@ import {
   type BoardLink,
   type BoardQuestionSet,
   type BoardView,
+  prOfUrl,
 } from "@dodok/shared";
 import {
   and,
@@ -51,6 +52,7 @@ import {
   users,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
+import { ownsProjects, projectsOf } from "./project-store";
 import { rowToConversation } from "../conversations/store";
 import { hydrateSubsessions } from "../subsessions/store";
 
@@ -74,6 +76,7 @@ export const toBoard = (row: BoardRow): Board => ({
   conversationId: row.conversationId,
   ...(row.managerAgentId === null ? {} : { managerAgentId: row.managerAgentId }),
   selfAdd: row.selfAdd,
+  scan: row.scan,
   createdAt: row.createdAt.toISOString(),
 });
 export const boardById = async (db: DbOrTx, id: string): Promise<BoardRow> =>
@@ -442,7 +445,8 @@ export async function listItems(
 }
 
 export async function boardView(db: DbOrTx, board: BoardRow | undefined, userId: string): Promise<BoardView> {
-  if (!board) return { board: null, groups: [], myTurn: 0 };
+  const mayConnect = await ownsProjects(db, userId);
+  if (!board) return { board: null, groups: [], myTurn: 0, projects: [], mayConnect };
   const counts = await db
     .select({ status: boardItems.status, n: count(), mine: sql<number>`sum(${mine(userId)})::int` })
     .from(boardItems)
@@ -457,7 +461,13 @@ export async function boardView(db: DbOrTx, board: BoardRow | undefined, userId:
     const { data } = await listItems(db, board, userId, { group, limit: BOARD_GROUP_PREVIEW });
     groups.push({ group, total, items: data });
   }
-  return { board: toBoard(board), groups, myTurn: counts.reduce((sum, c) => sum + c.mine, 0) };
+  return {
+    board: toBoard(board),
+    groups,
+    myTurn: counts.reduce((sum, c) => sum + c.mine, 0),
+    projects: await projectsOf(db, board.id),
+    mayConnect,
+  };
 }
 
 async function toLinks(db: DbOrTx, rows: LinkRow[]): Promise<BoardLink[]> {
@@ -526,7 +536,16 @@ async function toLinks(db: DbOrTx, rows: LinkRow[]): Promise<BoardLink[]> {
           ]
         : [];
     }
-    return [{ kind: "url", id: r.id, url: r.url!, title: r.title ?? r.url! }];
+    const pr = r.prState === null ? undefined : prOfUrl(r.url ?? "");
+    return [
+      {
+        kind: "url",
+        id: r.id,
+        url: r.url!,
+        title: r.title ?? r.url!,
+        ...(pr && r.prState !== null ? { pr: { number: pr.number, state: r.prState } } : {}),
+      },
+    ];
   });
 }
 

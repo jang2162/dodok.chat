@@ -13,13 +13,13 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { boardItems, boards, channels } from "../src/db/schema";
+import { boardItems, boards, channels, runnerTokens } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { issuePersonalToken } from "../src/modules/tokens/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
-import { createDmChannelForTest, seedConversation } from "./helpers/seed";
+import { createDmChannelForTest, createRunnerAgentForTest, seedConversation } from "./helpers/seed";
 import { connectWire, recordEvents } from "./helpers/wire";
 
 type Headers = { authorization: string };
@@ -120,7 +120,13 @@ describe("현황판 주소", () => {
 
   it("없으면 null 이고, 관리자만 한 번 만든다", async () => {
     const url = `/channels/${channelId}/board`;
-    expect((await call("GET", url, mia.headers)).json()).toEqual({ board: null, groups: [], myTurn: 0 });
+    expect((await call("GET", url, mia.headers)).json()).toEqual({
+      board: null,
+      groups: [],
+      myTurn: 0,
+      projects: [],
+      mayConnect: false,
+    });
     expect((await call("POST", url, mia.headers)).statusCode).toBe(403);
     const made = await call("POST", url, owner);
     expect(made.statusCode).toBe(201);
@@ -218,6 +224,39 @@ describe("현황판 주소", () => {
     });
   });
 
+  it("설정과 프로젝트 — 관리자와 러너의 소유자만 열고, 연결하면 러너가 없어도 까닭이 보인다", async () => {
+    const settings = (headers: Headers) => call("GET", `/boards/${board.id}/settings`, headers);
+    expect((await settings(mia.headers)).statusCode).toBe(403);
+    // 시험의 가짜 플러그인은 현황판을 모르는 옛것이다
+    expect((await settings(owner)).json()).toMatchObject({
+      outdated: [{ agentId, lacks: "board", via: "gateway" }],
+      connectable: [],
+    });
+    const { projectId, runnerTokenId } = await createRunnerAgentForTest(app.db, {
+      workspaceId: app.workspaceId,
+      handle: "shopper",
+      relPath: "shop",
+    });
+    await app.db.update(runnerTokens).set({ ownerUserId: mia.id }).where(eq(runnerTokens.id, runnerTokenId));
+    expect((await settings(mia.headers)).json()).toMatchObject({
+      connectable: [{ projectId, name: "shop" }],
+    });
+    // 관리자에게도 남의 프로젝트는 목록에 없고 연결도 되지 않는다
+    expect((await settings(owner)).json()).toMatchObject({ connectable: [] });
+    const body = { projectId, includePrs: true };
+    expect((await call("POST", `/boards/${board.id}/projects`, owner, body)).statusCode).toBe(404);
+    const made = await call("POST", `/boards/${board.id}/projects`, mia.headers, body);
+    expect(made.json()).toMatchObject({ mayConnect: true, projects: [{ projectId, includePrs: true }] });
+    const read = (await call("POST", `/boards/${board.id}/refresh`, owner, {})).json() as BoardView;
+    expect(read.projects[0]).toMatchObject({ error: "offline" });
+    // 관리자의 다른 설정은 러너의 소유자에게 열리지 않는다
+    expect((await call("PATCH", `/boards/${board.id}`, mia.headers, { selfAdd: "off" })).statusCode).toBe(
+      403,
+    );
+    const gone = await call("DELETE", `/boards/${board.id}/projects/${read.projects[0]!.id}`, owner);
+    expect(gone.json()).toMatchObject({ projects: [] });
+  });
+
   it("링크는 https 만, 다른 채널의 메시지로는 만들지 못한다", async () => {
     const item = await add("링크");
     const link = async (url: string) =>
@@ -254,6 +293,11 @@ describe("현황판 주소", () => {
       ["POST", `/board-items/${itemId}/comments`, { text: "x" }],
       ["POST", `/board-items/${itemId}/links`, { url: "https://example.com" }],
       ["DELETE", `/board-items/${itemId}/links/${NOWHERE}`],
+      ["GET", `/boards/${boardId}/settings`],
+      ["PATCH", `/boards/${boardId}`, { scan: "h4" }],
+      ["POST", `/boards/${boardId}/projects`, { projectId: NOWHERE, includePrs: false }],
+      ["DELETE", `/boards/${boardId}/projects/${NOWHERE}`],
+      ["POST", `/boards/${boardId}/refresh`, {}],
     ];
     const hiddenChannel = async () => {
       const channel = await createChannel(app.db, {

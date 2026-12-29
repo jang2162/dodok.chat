@@ -12,6 +12,7 @@ import {
   BoardLeftover,
   type BoardLinkBody,
   type BoardPatchBody,
+  type BoardProjectBody,
   type BoardSettings,
   type BoardView,
 } from "@dodok/shared";
@@ -181,6 +182,31 @@ export function usePatchBoard(boardId: string, channelId: string) {
     onSuccess: (view) => qc.setQueryData(VIEW(channelId), view),
   });
 }
+const useProjectChange = <V>(boardId: string, channelId: string, send: (v: V) => Promise<BoardView>) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: send,
+    meta: { silent: true },
+    onSuccess: (view) => {
+      qc.setQueryData(VIEW(channelId), view);
+      void qc.invalidateQueries({ queryKey: ["board", "settings", boardId] });
+    },
+  });
+};
+/** 연결하거나, 이미 연결했으면 PR 읽기를 바꾼다 */
+export const useConnectProject = (boardId: string, channelId: string) =>
+  useProjectChange(boardId, channelId, async (body: BoardProjectBody) =>
+    api<BoardView>("POST", `/boards/${boardId}/projects`, body),
+  );
+export const useDisconnectProject = (boardId: string, channelId: string) =>
+  useProjectChange(boardId, channelId, async (linkId: string) =>
+    api<BoardView>("DELETE", `/boards/${boardId}/projects/${linkId}`),
+  );
+/** 프로젝트를 새로 읽는다 — auto 면 오래된 것만 */
+export const useRefreshProjects = (boardId: string, channelId: string) =>
+  useProjectChange(boardId, channelId, async (auto: boolean) =>
+    api<BoardView>("POST", `/boards/${boardId}/refresh`, { auto }),
+  );
 /** 설정 창이 열려 있는 동안만 — 러너가 붙고 업데이트되면 달라진다 */
 export const useBoardSettings = (boardId: string) =>
   useQuery({

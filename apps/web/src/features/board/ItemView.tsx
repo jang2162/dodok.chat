@@ -112,9 +112,11 @@ function LinkRow({
     <a href={link.url} title={link.url} target="_blank" rel="noopener noreferrer" className={ROW}>
       <ExternalLinkIcon aria-hidden className={ICON} />
       <span className="min-w-0 flex-1 truncate">{link.title}</span>
+      {link.pr && <span className="shrink-0 text-xs text-ui-muted">{PR_STATE[link.pr.state]}</span>}
     </a>
   );
 }
+const PR_STATE = { open: "열림", merged: "병합됨", closed: "닫힘" } as const;
 const linkName = (link: BoardLink) => (link.kind === "message" ? "원본 메시지" : link.title);
 
 const Section = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => (

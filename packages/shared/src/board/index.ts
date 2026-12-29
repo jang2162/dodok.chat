@@ -143,6 +143,7 @@ export const BoardItemSummary = z.object({
 });
 export type BoardItemSummary = z.infer<typeof BoardItemSummary>;
 
+export const ProjectPrState = z.enum(["open", "merged", "closed"]);
 export const BoardLink = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("conversation"),
@@ -159,7 +160,14 @@ export const BoardLink = z.discriminatedUnion("kind", [
     conversationId: Id,
     threadRootId: Id.optional(),
   }),
-  z.object({ kind: z.literal("url"), id: Id, url: z.string(), title: z.string() }),
+  z.object({
+    kind: z.literal("url"),
+    id: Id,
+    url: z.string(),
+    title: z.string(),
+    /** 연결한 프로젝트의 PR 이면 마지막으로 읽은 상태 */
+    pr: z.object({ number: z.int(), state: ProjectPrState }).optional(),
+  }),
 ]);
 export type BoardLink = z.infer<typeof BoardLink>;
 
@@ -228,26 +236,6 @@ export const BoardItemDetail = BoardItemSummary.extend({
 });
 export type BoardItemDetail = z.infer<typeof BoardItemDetail>;
 
-export const Board = z.object({
-  id: Id,
-  channelId: Id,
-  /** 맡긴 일의 서브세션이 모이는 세션 */
-  conversationId: Id,
-  /** 결과와 대기를 이어받는 봇. 없으면 사람이 확인한다 */
-  managerAgentId: Id.optional(),
-  selfAdd: BoardSelfAdd,
-  createdAt: IsoDateTime,
-});
-export type Board = z.infer<typeof Board>;
-/** GET /channels/:id/board — 빈 묶음은 싣지 않는다 */
-export const BoardView = z.object({
-  board: Board.nullable(),
-  groups: z.array(z.object({ group: BoardGroup, total: z.int().min(1), items: z.array(BoardItemSummary) })),
-  /** 이 사람이 볼 차례인 항목의 수 */
-  myTurn: z.int().min(0),
-});
-export type BoardView = z.infer<typeof BoardView>;
-
 /** 읽은 커밋과 PR 의 수. 넘는 것은 개수로만 안다 */
 export const PROJECT_COMMITS_MAX = 20;
 export const PROJECT_PRS_MAX = 20;
@@ -256,7 +244,7 @@ export const ProjectPr = z.object({
   number: z.int().min(1),
   title: ProjectText,
   url: z.url({ protocol: /^https$/ }).max(500),
-  state: z.enum(["open", "merged", "closed"]),
+  state: ProjectPrState,
   draft: z.boolean(),
   checks: z.enum(["pass", "fail", "pending", "none"]),
   updatedAt: IsoDateTime,
@@ -288,6 +276,56 @@ export type ProjectPrError = z.infer<typeof ProjectPrError>;
 /** 프로젝트를 읽지 못한 까닭. offline 과 outdated 는 서버가 안다 */
 export const ProjectError = z.enum(["offline", "outdated", "not_git", "missing", "git_missing", "failed"]);
 export type ProjectError = z.infer<typeof ProjectError>;
+
+/** 현황판 하나에 연결하는 프로젝트의 수 */
+export const BOARD_PROJECTS_MAX = 5;
+/** 화면에 싣는 커밋과 열린 PR 의 수 — 나머지는 수로만 */
+export const BOARD_PROJECT_COMMITS_SHOWN = 5;
+export const BOARD_PROJECT_PRS_SHOWN = 10;
+/** 현황을 열었을 때 이보다 오래됐으면 새로 읽는다 */
+export const PROJECT_FRESH_MS = 10 * 60_000;
+export const BoardProject = z.object({
+  /** 연결의 id */
+  id: Id,
+  projectId: Id,
+  name: z.string(),
+  runner: z.string(),
+  includePrs: z.boolean(),
+  status: ProjectStatus.optional(),
+  /** 열린 것만 */
+  prs: z.object({ total: z.int().min(0), items: z.array(ProjectPr) }).optional(),
+  /** status 를 읽은 때 */
+  fetchedAt: IsoDateTime.optional(),
+  /** 마지막으로 물은 때 — 실패했어도 */
+  triedAt: IsoDateTime.optional(),
+  error: ProjectError.optional(),
+  prError: ProjectPrError.optional(),
+});
+export type BoardProject = z.infer<typeof BoardProject>;
+
+export const Board = z.object({
+  id: Id,
+  channelId: Id,
+  /** 맡긴 일의 서브세션이 모이는 세션 */
+  conversationId: Id,
+  /** 결과와 대기를 이어받는 봇. 없으면 사람이 확인한다 */
+  managerAgentId: Id.optional(),
+  selfAdd: BoardSelfAdd,
+  scan: BoardScan,
+  createdAt: IsoDateTime,
+});
+export type Board = z.infer<typeof Board>;
+/** GET /channels/:id/board — 빈 묶음은 싣지 않는다 */
+export const BoardView = z.object({
+  board: Board.nullable(),
+  groups: z.array(z.object({ group: BoardGroup, total: z.int().min(1), items: z.array(BoardItemSummary) })),
+  /** 이 사람이 볼 차례인 항목의 수 */
+  myTurn: z.int().min(0),
+  projects: z.array(BoardProject),
+  /** 이 사람이 자기 러너의 프로젝트를 연결할 수 있다 — 관리자가 아니어도 설정을 연다 */
+  mayConnect: z.boolean(),
+});
+export type BoardView = z.infer<typeof BoardView>;
 
 // GET /boards/:id/items
 export const BoardItemsQuery = z.object({
@@ -380,7 +418,11 @@ export const BoardItemAcceptBody = BoardItemReopenBody;
 export const BoardItemReadBody = z.object({ seq: Version }).strict();
 // PATCH /boards/:id
 export const BoardPatchBody = z
-  .object({ managerAgentId: Id.nullable().optional(), selfAdd: BoardSelfAdd.optional() })
+  .object({
+    managerAgentId: Id.nullable().optional(),
+    selfAdd: BoardSelfAdd.optional(),
+    scan: BoardScan.optional(),
+  })
   .strict()
   .refine((b) => Object.keys(b).length > 0, { message: "변경할 값이 없습니다" });
 export type BoardPatchBody = z.infer<typeof BoardPatchBody>;
@@ -396,8 +438,15 @@ export const BoardSettings = z.object({
       name: z.string(),
     }),
   ),
+  /** 이 사람이 연결할 수 있는 자기 러너의 프로젝트. 이 채널의 에이전트가 쓰는 것이 먼저 */
+  connectable: z.array(z.object({ projectId: Id, name: z.string(), runner: z.string() })),
 });
 export type BoardSettings = z.infer<typeof BoardSettings>;
+// POST /boards/:id/projects — 이미 연결했으면 PR 을 읽을지만 바꾼다
+export const BoardProjectBody = z.strictObject({ projectId: Id, includePrs: z.boolean() });
+export type BoardProjectBody = z.infer<typeof BoardProjectBody>;
+/** POST /boards/:id/refresh — auto 면 오래된 것만(PROJECT_FRESH_MS) */
+export const BoardRefreshBody = z.strictObject({ auto: z.boolean().default(false) });
 
 /** 에이전트가 묻는 질문 — 선택지의 id 는 서버가 짓는다 */
 export const BoardQuestionInput = z.strictObject({
@@ -448,6 +497,8 @@ export const BoardLeftover = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("subsession"), title: z.string() }),
   z.object({ kind: z.literal("question") }),
   z.object({ kind: z.literal("waiting"), waitingOn: z.string() }),
+  /** 연결한 프로젝트의 열린 PR */
+  z.object({ kind: z.literal("pr"), number: z.int() }),
 ]);
 export type BoardLeftover = z.infer<typeof BoardLeftover>;
 
@@ -506,4 +557,11 @@ export function findBoardItemLinks(text: string, origin: string): { channelId: s
     if (found.length >= BOARD_LINKS_MAX) break;
   }
   return found;
+}
+
+const PR_URL = /^https:\/\/([^/@:?#]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/;
+/** PR 의 주소를 하나로 맞춘다 — 뒤에 붙은 /files 나 #… 을 걷는다. PR 이 아니면 undefined */
+export function prOfUrl(url: string): { key: string; number: number } | undefined {
+  const m = PR_URL.exec(url);
+  return m ? { key: `${m[1]}/${m[2]}/${m[3]}`.toLowerCase(), number: Number(m[3]) } : undefined;
 }

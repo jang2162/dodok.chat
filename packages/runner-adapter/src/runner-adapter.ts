@@ -65,6 +65,8 @@ import {
   type RunnerOutboundAck,
   RunnerProjectCheckResult,
   RunnerProjectRef,
+  RunnerProjectStatusRead,
+  RunnerProjectStatusResult,
   RunnerWorktreeCreate,
   RunnerWorktreeCreateResult,
   RunnerWorktreeRemove,
@@ -144,6 +146,8 @@ export const RUNNER_FS_ACK_TIMEOUT_MS = 10_000;
 
 /** worktree.create·worktree.remove 의 ack 상한 — git 이 체크아웃·삭제에 오래 걸릴 수 있다(워크트리 스펙 5.2) */
 export const RUNNER_GIT_ACK_TIMEOUT_MS = 30_000;
+/** project.status 의 ack 상한 — 러너는 30초에서 스스로 끊는다 */
+export const RUNNER_PROJECT_STATUS_TIMEOUT_MS = 40_000;
 
 /** 서버의 저장소에서 읽는 자리 — 기다릴 수 있다 */
 type MaybePromise<T> = T | Promise<T>;
@@ -232,6 +236,8 @@ export interface RunnerAdapter extends AgentAdapter {
   fsList(tokenId: string, ref: RunnerProjectRef): Promise<RunnerFsListResult>;
   /** 그 러너에서 프로젝트 자리가 쓸 만한가(project.check) — 오류는 fsList 와 같다 */
   projectCheck(tokenId: string, ref: RunnerProjectRef): Promise<RunnerProjectCheckResult>;
+  /** 그 프로젝트의 브랜치, 커밋, PR(project.status) — 능력 projectStatus 를 알린 러너에만 묻는다 */
+  projectStatus(tokenId: string, req: RunnerProjectStatusRead): Promise<RunnerProjectStatusResult>;
   /** 그 러너에 git 워크트리를 만든다(worktree.create) — ack 상한 RUNNER_GIT_ACK_TIMEOUT_MS, 오류는 fsList 와 같다 */
   worktreeCreate(tokenId: string, req: RunnerWorktreeCreate): Promise<RunnerWorktreeCreateResult>;
   /** 그 러너의 git 워크트리 폴더를 지운다(worktree.remove) — 오류는 worktreeCreate 와 같다 */
@@ -1309,6 +1315,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     event:
       | "fs.list"
       | "project.check"
+      | "project.status"
       | "worktree.create"
       | "worktree.remove"
       | "commands.list"
@@ -1483,6 +1490,15 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     fsList: (tokenId, ref) => askRunner(tokenId, "fs.list", ref, RunnerProjectRef, RunnerFsListResult),
     projectCheck: (tokenId, ref) =>
       askRunner(tokenId, "project.check", ref, RunnerProjectRef, RunnerProjectCheckResult),
+    projectStatus: (tokenId, req) =>
+      askRunner(
+        tokenId,
+        "project.status",
+        req,
+        RunnerProjectStatusRead,
+        RunnerProjectStatusResult,
+        RUNNER_PROJECT_STATUS_TIMEOUT_MS,
+      ),
     worktreeCreate: (tokenId, req) =>
       askRunner(
         tokenId,

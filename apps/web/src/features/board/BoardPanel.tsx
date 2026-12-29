@@ -8,10 +8,12 @@ import { useChannelArchived } from "@/features/channels/archived";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { SELECTED_ROW } from "@/ui/selected";
-import { BoardSettingsDialog, ItemDialog } from "./dialogs";
+import { BoardSettingsDialog } from "./BoardSettings";
+import { ItemDialog } from "./dialogs";
 import { ItemView } from "./ItemView";
 import { GROUPS } from "./labels";
 import { shortTime, StateBadge, useNames } from "./parts";
+import { Projects, RefreshProjects } from "./Projects";
 import { useBoardItems, useBoardView, useCreateBoard } from "./queries";
 
 /** 이만큼 넘게 쌓이면 찾기 칸을 보인다 */
@@ -181,12 +183,12 @@ const Loading = () => (
 
 function BoardList({
   board,
-  groups,
+  view: { groups, projects, mayConnect },
   writable,
   at,
 }: {
   board: NonNullable<BoardView["board"]>;
-  groups: BoardView["groups"];
+  view: BoardView;
   writable: boolean;
   at: At;
 }) {
@@ -194,7 +196,8 @@ function BoardList({
   const [adding, setAdding] = useState(false);
   const [setting, setSetting] = useState(false);
   const settings = useRef<HTMLButtonElement>(null);
-  const admin = useCanManage() && writable;
+  const manage = useCanManage();
+  const settable = writable && (manage || mayConnect);
   const [text, setText] = useState("");
   const q = useDeferredValue(text.trim());
   const add = useRef<HTMLButtonElement>(null);
@@ -212,17 +215,21 @@ function BoardList({
           >
             항목 추가
           </Button>
-          {admin && (
-            <IconButton
-              ref={settings}
-              label="현황판 설정"
-              size="sm"
-              icon={<SettingsIcon />}
-              onClick={() => setSetting(true)}
-            />
-          )}
+          <span className="flex items-center gap-1">
+            <RefreshProjects boardId={board.id} channelId={at.channelId} projects={projects} />
+            {settable && (
+              <IconButton
+                ref={settings}
+                label="현황판 설정"
+                size="sm"
+                icon={<SettingsIcon />}
+                onClick={() => setSetting(true)}
+              />
+            )}
+          </span>
         </div>
       )}
+      <Projects projects={projects} />
       {(count > SEARCH_FROM || text !== "") && (
         <TextInput
           type="search"
@@ -256,7 +263,16 @@ function BoardList({
           );
         })
       )}
-      {setting && <BoardSettingsDialog board={board} open onOpenChange={setSetting} returnFocus={settings} />}
+      {setting && (
+        <BoardSettingsDialog
+          board={board}
+          projects={projects}
+          manage={manage}
+          open
+          onOpenChange={setSetting}
+          returnFocus={settings}
+        />
+      )}
       {adding && (
         <ItemDialog
           boardId={board.id}
@@ -326,7 +342,7 @@ export function BoardPanel() {
         </Alert>
       </div>
     );
-  const { board, groups } = query.data;
+  const { board } = query.data;
   if (!board) return <NoBoard channelId={channelId} archived={archived} />;
   const detail = itemId !== undefined && (
     <ItemView
@@ -344,7 +360,7 @@ export function BoardPanel() {
       // 채널을 옮기면 열어 둔 추가와 설정 창이 옮겨 간 현황판의 것이 되지 않게
       key={board.id}
       board={board}
-      groups={groups}
+      view={query.data}
       writable={!archived}
       at={{ channelId, conversationId, currentId: itemId, ...(main ? { view: "main" as const } : {}) }}
     />

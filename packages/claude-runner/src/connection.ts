@@ -16,6 +16,8 @@ import {
   RunnerSettingsApply,
   type RunnerSettingsReport,
   RunnerProjectRef,
+  RunnerProjectStatusRead,
+  type RunnerProjectStatusResult,
   RunnerWorktreeCreate,
   RunnerWorktreeRemove,
   RunnerRunAbort,
@@ -52,6 +54,7 @@ import {
   type SubagentOut,
 } from "./driver";
 import { checkProject, listDirectory } from "./fs-browse";
+import { readProject } from "./project-status";
 import { createWorktree, removeWorktree } from "./worktrees";
 import { createScheduler } from "./scheduler";
 import { checkPath, effectiveSettings, readSettingsCache, writeSettingsCache } from "./settings";
@@ -83,6 +86,7 @@ const CAPABILITIES: RunnerCapability[] = [
   "appSettings",
   "documents",
   "boardSelfAdd",
+  "projectStatus",
 ];
 /** commands.list 를 끊는 시간 — 서버 ack 상한(RUNNER_COMMANDS_LIST_TIMEOUT_MS 30초)보다 앞서 failed 로 답한다 */
 export const COMMANDS_LIST_TIMEOUT_MS = 25_000;
@@ -386,6 +390,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverDocuments = false;
   let serverBoard = false;
   let serverBoardSelfAdd = false;
+  const projectReads = new Map<string, Promise<RunnerProjectStatusResult>>();
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
   // 서브에이전트 활동을 run.event 로 보낼지 subagent.events 로 보낼지 이것으로 가른다
   const openRuns = new Map<string, RunEmitter>();
@@ -947,6 +952,16 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     const parsed = RunnerProjectRef.safeParse(payload);
     if (!parsed.success) return ack({ ok: false, reason: "not_found" });
     void checkProject(config, parsed.data).then(ack);
+  });
+
+  // 프로젝트의 지금 — 같은 자리를 겹쳐 물으면 도는 것의 답을 함께 준다. 저장소마다 프로그램을 여럿 띄우는 일이다
+  socket.on("project.status", (payload, ack) => {
+    const parsed = RunnerProjectStatusRead.safeParse(payload);
+    if (!parsed.success) return ack({ ok: false, reason: "failed" });
+    const key = JSON.stringify([parsed.data.rootId, parsed.data.relPath, parsed.data.prs]);
+    const reading = projectReads.get(key) ?? readProject(config, parsed.data);
+    projectReads.set(key, reading);
+    void reading.finally(() => projectReads.delete(key)).then(ack);
   });
 
   // 명령 목록(에이전트 명령 C8) — 그 프로젝트 cwd 의 사람 명령·스킬까지. Claude 드라이버만 목록이 있다

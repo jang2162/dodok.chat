@@ -68,7 +68,12 @@ function Row({ item, conversationId }: { item: BoardItemDetail; conversationId: 
           disabled={busy}
           onClick={() =>
             remove.mutate(
-              { version: item.version, status: "canceled", text: "제안을 제거했습니다", force: false },
+              {
+                version: item.version,
+                status: "canceled",
+                text: item.status === "suggested" ? "제안을 제거했습니다" : "항목을 제거했습니다",
+                force: false,
+              },
               done,
             )
           }

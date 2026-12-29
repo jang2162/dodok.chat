@@ -24,7 +24,7 @@ export async function boardSettings(
   db: DbOrTx,
   { registry, gatewayDetails, runners }: BoardConnections,
   board: BoardRow,
-): Promise<BoardSettings> {
+): Promise<Pick<BoardSettings, "outdated">> {
   const rows = await db
     .select({
       id: agents.id,

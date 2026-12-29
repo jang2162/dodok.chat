@@ -37,6 +37,8 @@ export const leftoverText = (leftovers: readonly BoardLeftover[]): string =>
           return "답하지 않은 질문";
         case "waiting":
           return `기다리는 것 ‘${l.waitingOn}’`;
+        case "pr":
+          return `열린 PR ${l.number}`;
       }
     })
     .join(", ");
