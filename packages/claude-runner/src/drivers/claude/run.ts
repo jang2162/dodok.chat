@@ -11,6 +11,7 @@ import {
   renderRunnerPrompt,
   RUNNER_BOT_SOUL_HEADER,
   RUNNER_PROGRAM_NAME,
+  RunnerEffort,
   type ErrorCode,
   type RunnerPermissionMode,
   type RunnerRunFinal,
@@ -266,6 +267,10 @@ export function commandsConfigDir(baseEnv: NodeJS.ProcessEnv, configDir?: string
   return configDir ?? (baseEnv.CLAUDE_CONFIG_DIR || join(baseEnv.HOME || homedir(), ".claude"));
 }
 
+/** Claude Code 가 아는 단계만 — 다른 프로그램의 단계가 남아 있으면 프로그램 기본으로 둔다 */
+const claudeEffort = (spec: Pick<RunSpec, "effort">): RunnerEffort | null =>
+  RunnerEffort.safeParse(spec.effort).data ?? null;
+
 /**
  * 명령·스킬을 들이며 막을 것(C15) — 스킬 frontmatter 훅·본문 인라인 셸을 끈다. 러너의 SDK 콜백 훅(UserPromptSubmit·PreToolUse)은
  * 그대로 돈다(스파이크 3절)
@@ -308,6 +313,7 @@ export function buildQueryOptions(
   const runnerControl = hasRunnerControl(spec);
   const env = cliEnv(deps.baseEnv, spec.configDir);
   const { start } = spec;
+  const effort = claudeEffort(spec);
   return {
     cwd: spec.workdir,
     // 작업 디렉터리 밖 허용 — 파일 시스템 루트를 작업 디렉터리로 더해 CLI 가 「작업 디렉터리 밖」이라서 묻거나 막는 것을 없앤다. 권한
@@ -316,7 +322,7 @@ export function buildQueryOptions(
     // null 이면 CLI 기본 모델
     ...(spec.model === null ? {} : { model: spec.model }),
     // null·없음이면 CLI 기본 effort(세션 설정 스펙 5.6)
-    ...(spec.effort === null || spec.effort === undefined ? {} : { effort: spec.effort }),
+    ...(effort === null ? {} : { effort }),
     permissionMode: spec.permissionMode,
     // SDK 는 bypassPermissions 에 이 확인 깃발을 함께 요구한다 — 러너 상한이 bypassPermissions 를 열었을 때만 이 값이 온다(ceiling.ts)
     ...(spec.permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
@@ -704,7 +710,7 @@ type OpenedSettings = {
   executable: string | undefined;
   model: string | null;
   permissionMode: string;
-  effort: RunSpec["effort"] | null;
+  effort: RunnerEffort | null;
   append: string;
   allowedTools: string;
   disallowedTools: string;
@@ -936,7 +942,7 @@ async function attempt(
     executable: ctx.executable,
     model: spec.model,
     permissionMode: spec.permissionMode,
-    effort: spec.effort ?? null,
+    effort: claudeEffort(spec),
     append: start.channelRulesAppend,
     allowedTools: sortedKey(options.allowedTools),
     disallowedTools: sortedKey(options.disallowedTools),
@@ -1065,7 +1071,7 @@ async function applyRunSettings(
       () => q.setPermissionMode(spec.permissionMode),
       () => (opened.permissionMode = spec.permissionMode),
     );
-  const effort = spec.effort ?? null;
+  const effort = claudeEffort(spec);
   if (effort !== opened.effort)
     await tryChange(
       "effort",
