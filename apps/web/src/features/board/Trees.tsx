@@ -104,8 +104,8 @@ function Tree({ item, tree, writable }: { item: BoardItemDetail; tree: BoardTree
           </p>
           {tree.state === "removing" && (
             <p className="text-ui-muted">
-              지울 수 있을 때 삭제합니다. 러너 ‘{tree.runner}’의 연결이 끊겼거나 아직 쓰는 중이면 끝난 뒤에
-              삭제합니다.
+              서브세션이 열려 있으면 닫은 뒤에, 실행 중이면 끝난 뒤에 삭제합니다. 러너 ‘{tree.runner}’의
+              연결이 끊겼으면 연결된 뒤에 삭제합니다.
             </p>
           )}
         </div>
@@ -198,7 +198,9 @@ export function CloseTree({
   else
     text = (
       <>
-        닫으면 삭제합니다.{" "}
+        {item.links.some((l) => l.kind === "conversation" && l.state !== "closed")
+          ? "항목과 서브세션을 모두 닫으면 삭제합니다."
+          : "닫으면 삭제합니다."}{" "}
         {s.commits > 0 && (
           <>
             커밋 {s.commits}개는 브랜치 <Branch>{tree.branch}</Branch>에 남습니다.

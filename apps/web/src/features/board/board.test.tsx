@@ -1370,6 +1370,19 @@ describe("워크트리", () => {
     await waitFor(() => expect(bodyOf(`POST /board-items/${id}/close`)).toBeDefined());
     expect(bodyOf(`POST /board-items/${id}/close`)).not.toHaveProperty("treeIgnoredKey");
   });
+  it("서브세션이 열려 있으면 그것을 닫아야 삭제한다고 닫기 창과 항목에서 말한다", async () => {
+    items = [itemOf(1, { links: [subLink("needs_attention")], tree: treeOf() })];
+    const id = items[0]!.id;
+    renderRoute(`${PAGE}/${id}`);
+    await click("더 보기", "button", await panel());
+    await click("닫기", "menuitem");
+    await click("강제로 닫기", "checkbox", await screen.findByRole("dialog"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("항목과 서브세션을 모두 닫으면 삭제합니다");
+    cleanup();
+    items = [{ ...items[0]!, status: "done", tree: treeOf({ state: "removing" }) }];
+    renderRoute(`${PAGE}/${id}`);
+    expect(await section()).toHaveTextContent("서브세션이 열려 있으면 닫은 뒤에");
+  });
   it("오래 시작하지 않은 실행은 순서를 기다린다고 말한다", async () => {
     items = [itemOf(1, { status: "in_progress", queuedSince: AT })];
     renderRoute(`${PAGE}/${items[0]!.id}`);
