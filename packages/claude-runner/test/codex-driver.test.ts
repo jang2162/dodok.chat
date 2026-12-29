@@ -1,0 +1,237 @@
+import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createDodokMcpHttp, type DodokMcpHttp } from "../src/dodok-mcp-http";
+import { createCliProcessRegistry } from "../src/drivers/claude/cli-processes";
+import type { SdkPort } from "../src/drivers/claude/sdk";
+import { createCodexDriver, toModelEntries } from "../src/drivers/codex";
+import { parseCodexVersion } from "../src/drivers/codex/version";
+import type { RunSpec } from "../src/driver";
+import { createRunSink } from "../src/sink";
+import { createFakeBridge } from "./helpers/fake-bridge";
+import { runStart } from "./helpers/fixtures";
+
+// 막지 못하면 실행하지 않는다 — 가짜 app-server 가 어긋난 답을 할 때. 진짜 Codex 로 잰 것은 codex-real.*
+
+let dir: string;
+let work: string;
+let mcp: DodokMcpHttp;
+let logs: string[];
+beforeEach(() => {
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-fake-codex-")));
+  work = join(dir, "work");
+  mkdirSync(work);
+  mcp = createDodokMcpHttp();
+  logs = [];
+  copyFileSync(new URL("helpers/fake-codex.mjs", import.meta.url), join(dir, "codex.mjs"));
+  writeFileSync(
+    join(dir, "codex"),
+    `#!/bin/sh\nexec "${process.execPath}" "${join(dir, "codex.mjs")}" "$@"\n`,
+  );
+  chmodSync(join(dir, "codex"), 0o755);
+});
+afterEach(async () => {
+  await mcp.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+type Plan = { version?: string; features?: string; answers?: Record<string, unknown> };
+const plan = (p: Plan) => writeFileSync(join(dir, "plan.json"), JSON.stringify(p));
+const calls = () =>
+  JSON.parse(readFileSync(join(dir, "calls.json"), "utf8")) as {
+    args: string[];
+    cwd: string;
+    env: Record<string, string>;
+    calls: { method: string; params: Record<string, any> }[];
+  };
+const driverOf = (over: Partial<Parameters<typeof createCodexDriver>[0]> = {}) =>
+  createCodexDriver({
+    sdk: { createMcpServer: (tools) => createSdkMcpServer({ name: "dodok", tools }) } as Pick<
+      SdkPort,
+      "createMcpServer"
+    >,
+    spawnCli: createCliProcessRegistry({ stateDir: join(dir, "state") }).spawn,
+    mcp,
+    baseEnv: { PATH: process.env.PATH, HOME: dir, OPENAI_API_KEY: "sk-secret", DODOK_RUNNER_TOKEN: "t" },
+    logger: { info: (m) => void logs.push(m) },
+    detectTimeoutMs: 3000,
+    ...over,
+  });
+type Ceiling = Parameters<ReturnType<typeof driverOf>["detect"]>[0];
+const ceiling = (over: object = {}) =>
+  ({
+    executable: join(dir, "codex"),
+    maxPermissionMode: "default",
+    disallowedTools: [],
+    allowedToolsCeiling: null,
+    ...over,
+  }) as Ceiling;
+
+/** 알아보기는 멀쩡한 답으로, 실행은 p 로 */
+async function run(p: Plan, spec: Partial<RunSpec> = {}) {
+  plan({});
+  const driver = driverOf();
+  expect(await driver.detect(ceiling()), logs.join()).toMatchObject({ available: true, auth: "ok" });
+  plan(p);
+  const got = { final: undefined as string | undefined, error: "", session: "" };
+  const { providerSessionId: _, ...start } = runStart();
+  await driver.startRun(
+    {
+      start,
+      workdir: work,
+      model: null,
+      permissionMode: "default",
+      allowedTools: null,
+      disallowedTools: [],
+      ...spec,
+    },
+    createRunSink({
+      workdir: work,
+      bridge: createFakeBridge(),
+      emit: {
+        event: () => {},
+        final: (f) => (got.final = f.text),
+        error: (_c, m) => (got.error = m),
+        session: (id) => (got.session = id),
+      },
+    }),
+    new AbortController().signal,
+  );
+  return got;
+}
+const started = () => calls().calls.some((c) => c.method === "turn/start");
+
+describe("알아보기", () => {
+  it.each([
+    [{ version: "codex-cli 0.179.9" }, /0\.180\.0 이상/],
+    [{ version: "codex-cli 0.181.0-alpha.1" }, /0\.180\.0 이상/],
+    [{ features: "" }, /기능 목록/],
+    [{ answers: { "command/exec": { exitCode: 1, stdout: "" } } }, /샌드박스를 쓸 수 없습니다/],
+    [{ answers: { "command/exec": { stdout: "dodok-ok\nread\n" } } }, /샌드박스를 쓸 수 없습니다/],
+    [{ answers: { "command/exec": { error: { message: "no such profile" } } } }, /샌드박스를 쓸 수 없습니다/],
+    [{ answers: { initialize: "hang" } }, /제때 답하지/],
+    [{ answers: { initialize: "exit" } }, /확인하지 못했습니다/],
+  ] as [Plan, RegExp][])("%j 이면 쓸 수 없다", async (p, reason) => {
+    plan(p);
+    const d = await driverOf().detect(ceiling());
+    expect(d.available).toBe(false);
+    expect(d.reason).toMatch(reason);
+    expect(d.reason).not.toContain(dir);
+  });
+
+  it("없는 실행 파일과 Windows", async () => {
+    expect((await driverOf().detect(ceiling({ executable: join(dir, "none") }))).reason).toContain(
+      "executable",
+    );
+    expect((await driverOf({ platform: "win32" }).detect(ceiling())).reason).toContain("Windows");
+    const { executable: _, ...rest } = ceiling();
+    expect((await driverOf({ baseEnv: { PATH: "/nowhere" } }).detect(rest)).reason).toContain("설치");
+  });
+
+  it("로그인 — 없으면 할 일을 말하고, 전용 폴더를 적었으면 그 폴더로 묻는다", async () => {
+    plan({ answers: { "account/read": { account: null } } });
+    const d = await driverOf().detect(ceiling({ configDir: join(dir, "own") }));
+    expect(d).toMatchObject({ available: true, auth: "missing", login: "dedicated" });
+    expect(d.reason).toContain("codex login");
+    expect(calls().env.CODEX_HOME).toBe(join(dir, "own"));
+    plan({});
+    expect(await driverOf().detect(ceiling())).toMatchObject({ auth: "ok", login: "default" });
+    expect(calls().env.CODEX_HOME).toBeUndefined();
+  });
+
+  it("띄우는 인수 — 아는 기능만 끄고, 러너의 비밀을 넘기지 않고, 작업 폴더에서 띄우지 않는다", async () => {
+    plan({});
+    await driverOf().detect(ceiling());
+    const { args, env, cwd } = calls();
+    expect(args.filter((_, i) => args[i - 1] === "--disable")).toEqual(["hooks"]);
+    expect(Object.keys(env).filter((k) => /KEY|TOKEN/.test(k))).toEqual([]);
+    expect(cwd).toBe("/");
+  });
+
+  it("판과 모델 목록", () => {
+    expect(parseCodexVersion("codex-cli 0.180.0\n")).toBe("0.180.0");
+    expect(parseCodexVersion("codex-cli 0.180.0-beta")).toBeUndefined();
+    const model = {
+      model: "a",
+      displayName: "A",
+      supportedReasoningEfforts: [{ reasoningEffort: "ultra" }, {}],
+    };
+    expect(
+      toModelEntries({ data: [{ ...model, isDefault: true }, { ...model, model: "b", hidden: true }, 3] }),
+    ).toEqual([
+      { value: "default", displayName: "Default", efforts: ["ultra"], resolvedLabel: "A" },
+      { value: "a", displayName: "A", efforts: ["ultra"] },
+    ]);
+    expect(toModelEntries(null)).toEqual([]);
+  });
+});
+
+describe("실행", () => {
+  it("맞으면 실행하고, 권한을 넘기는 값이 우리 것이다", async () => {
+    expect(await run({})).toEqual({ final: "답", error: "", session: "t1" });
+    const { params } = calls().calls.find((c) => c.method === "thread/start")!;
+    expect(params).toMatchObject({ approvalPolicy: "on-request", approvalsReviewer: "user", cwd: work });
+    expect(params.sandbox).toBeUndefined();
+    const profile = params.config.permissions[params.permissions];
+    expect(profile.network).toEqual({ enabled: false });
+    expect(
+      Object.values(profile.filesystem).flatMap((v) => (typeof v === "object" ? Object.values(v!) : [v])),
+    ).not.toContain("write");
+    expect(params.config.mcp_servers.dodok).toMatchObject({ omit_tools_from: ["deferred"] });
+    const token = params.config.mcp_servers.dodok.http_headers.Authorization.slice(7);
+    expect(JSON.stringify([calls().args, calls().env])).not.toContain(token);
+  });
+
+  it.each([
+    [{ "command/exec": { stdout: "dodok-ok\nnetwork\n" } }, /막지 못해/],
+    [{ "command/exec": { stdout: "", exitCode: 101, stderr: "bwrap: no" } }, /샌드박스를 쓸 수 없어/],
+    [{ "command/exec": { error: { message: "unknown profile" } } }, /샌드박스를 쓸 수 없어/],
+    [{ "thread/start": { approvalsReviewer: "auto_review" } }, /approvalsReviewer/],
+    [{ "thread/start": { approvalPolicy: "never" } }, /approvalPolicy/],
+    [{ "thread/start": { activePermissionProfile: { id: ":workspace" } } }, /permissions/],
+    [{ "thread/start": { activePermissionProfile: null } }, /permissions/],
+    [{ "thread/start": { instructionSources: ["/repo/AGENTS.md"] } }, /instructionSources/],
+    [{ "thread/start": { instructionSources: undefined, cwd: "/" } }, /cwd/],
+    [{ "thread/start": { error: { message: "permissions are not supported" } } }, /not supported/],
+    [{ "config/read": "exit" }, /종료/],
+  ] as [Record<string, unknown>, RegExp][])("%j 이면 턴을 시작하지 않는다", async (answers, reason) => {
+    const r = await run({ answers });
+    expect(r.error).toMatch(reason);
+    expect(r.final).toBeUndefined();
+    expect(started()).toBe(false);
+  });
+
+  it("옮길 수 없는 금지 도구가 있으면 띄우지도 않는다", async () => {
+    expect((await run({}, { disallowedTools: ["Bash(rm:*)"] })).error).toContain("Bash(rm:*)");
+    expect(
+      (await run({}, { disallowedTools: ["Edit"], permissionMode: "bypassPermissions" })).error,
+    ).toContain("Edit");
+    expect(started()).toBe(false);
+  });
+
+  it("알아보지 않은 채로는 실행하지 않는다", async () => {
+    const errors: string[] = [];
+    const { providerSessionId: _, ...start } = runStart();
+    await driverOf().startRun(
+      { start, workdir: work, model: null, permissionMode: "plan", allowedTools: null, disallowedTools: [] },
+      createRunSink({
+        workdir: work,
+        bridge: createFakeBridge(),
+        emit: { event: () => {}, final: () => {}, error: (_c, m) => void errors.push(m), session: () => {} },
+      }),
+      new AbortController().signal,
+    );
+    expect(errors).toHaveLength(1);
+  });
+});

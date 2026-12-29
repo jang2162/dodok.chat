@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// 진짜 Codex 대신 서는 app-server — 답이 어긋날 때 러너가 실행하지 않는지 본다. 무엇을 할지는 FAKE_CODEX 가 정한다
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+
+const plan = JSON.parse(
+  readFileSync(fileURLToPath(new URL("plan.json", `file://${process.argv[1]}`)), "utf8"),
+);
+const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  console.log(plan.version ?? "codex-cli 0.180.0");
+} else if (args[0] === "features") {
+  console.log(plan.features ?? "shell_tool   stable   true\nhooks   stable   true\nold   removed   true");
+} else {
+  const home = process.env.CODEX_HOME ?? `${process.env.HOME}/.codex`;
+  mkdirSync(home, { recursive: true });
+  writeFileSync(`${home}/installation_id`, "id");
+  const calls = [];
+  const save = () =>
+    writeFileSync(
+      new URL("calls.json", `file://${process.argv[1]}`),
+      JSON.stringify({ args, cwd: process.cwd(), env: process.env, calls }),
+    );
+  save();
+  const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
+  for await (const line of createInterface({ input: process.stdin })) {
+    const m = JSON.parse(line);
+    calls.push(m);
+    save();
+    if (m.id === undefined || m.method === undefined) continue;
+    const p = m.params ?? {};
+    const thread = {
+      thread: { id: "t1" },
+      cwd: p.cwd,
+      approvalPolicy: p.approvalPolicy,
+      approvalsReviewer: "user",
+      sandbox: { type: p.sandbox === "danger-full-access" ? "dangerFullAccess" : "readOnly" },
+      activePermissionProfile: p.permissions ? { id: p.permissions } : null,
+      instructionSources: [],
+    };
+    const answers = {
+      initialize: {},
+      "command/exec": { exitCode: 0, stdout: "dodok-ok\n", stderr: "" },
+      "config/read": { config: {}, layers: [] },
+      "skills/list": { data: [] },
+      "account/read": { account: { type: "chatgpt" }, requiresOpenaiAuth: true },
+      "model/list": { data: [] },
+      "thread/start": thread,
+      "thread/resume": thread,
+      "turn/start": { turn: { id: "u1" } },
+    };
+    const over = plan.answers?.[m.method];
+    if (over === "hang") continue;
+    if (over === "exit") process.exit(3);
+    if (over?.error) send({ id: m.id, error: over.error });
+    else send({ id: m.id, result: { ...answers[m.method], ...over } });
+    if (m.method === "turn/start" && over === undefined) {
+      send({
+        method: "item/completed",
+        params: { threadId: "t1", item: { type: "agentMessage", id: "a", text: "답" } },
+      });
+      send({ method: "turn/completed", params: { threadId: "t1", turn: { id: "u1", status: "completed" } } });
+    }
+  }
+}
