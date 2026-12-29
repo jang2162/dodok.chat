@@ -4,13 +4,9 @@
 name: desktop-update-check
 
 on:
-  push:
-    branches-ignore: [main]
+  pull_request:
     paths:
-      - apps/desktop/src-tauri/src/tray.rs
-      - apps/desktop/src-tauri/src/page_update.rs
-      - apps/desktop/src-tauri/src/schedule.rs
-      - apps/desktop/src-tauri/src/window.rs
+      - apps/desktop/**
       - scripts/desktop-update-check/**
       - .github/workflows/desktop-update-check.yml
   workflow_dispatch:
