@@ -20,6 +20,7 @@ packages/openclaw-adapter(서버 측 브리지 서버+Gateway WS 클라이언트
 - OpenClaw 패키지 3종은 배포 Gateway와 같은 버전으로 정확 핀(현재 2026.12.1, 프로토콜 v4 — 플러그인 pluginApi 하한은 >=2026.9.4).
 - Claude Agent SDK(`@anthropic-ai/claude-agent-sdk`)는 claude-runner 의 dependencies 에만 정확 핀, 번들에 넣지 않는다. 러너 CLI env 는 허용 목록(ANTHROPIC_* 를 넘기지 않는다). 모델 런은 실행 직전 사용자 승인 — 하네스는 설치본 또는 내장 CLI + 로컬 가짜 Messages API(docs/guides/live-smoke.md 「Claude 러너 런 0회 하네스」).
 - components v1 제약(액션 로우 버튼≤5 또는 셀렉트 1, 옵션≤25, 모달 필드≤5)은 shared 스키마가 강제.
+- A2UI 카드(`show_ui`·`update_ui`)의 정의와 처리는 `packages/shared/src/surfaces` 하나에 둔다. Express 글을 A2UI JSON 으로 바꾸는 `@a2ui/agent` 는 `apps/server/src/modules/surfaces/express.ts` 에서만 부르고, 웹에는 넣지 않는다.
 - 자료는 조직 하나에 속한다. DB 의 질의는 `db.section` 안에서만 하고, 그 안에서 어댑터·네트워크·파일을 기다리지 않는다(`released`). 새 테이블에는 `org_id` 와 RLS 를 함께 둔다(docs/guides/tenancy.md).
 - 외부 입력은 경계에서 Zod 파싱. shared는 Node 전용 API 금지.
 - 시크릿·디바이스 아이덴티티·브리지 토큰은 data/ 와 .env 에만. 커밋 금지.

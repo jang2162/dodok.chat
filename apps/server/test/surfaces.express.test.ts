@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   SURFACE_COMPONENT_NAMES,
   SURFACE_CREATE_EXAMPLE,
@@ -261,4 +262,21 @@ it("도구 설명의 예시를 그대로 쓰면 카드가 되고 고쳐진다", 
   expect(surface?.dataModel).toMatchObject({ done: 4, steps: [{ state: "done" }, { state: "done" }] });
   const stop = findButton(surface!, "stop")!;
   expect(resolveAction(stop.action, surface!.dataModel)).toMatchObject({ context: { version: "1.4.2" } });
+});
+
+it("에이전트 안내의 예시를 그대로 쓰면 카드가 되고 고쳐진다", () => {
+  const guide = readFileSync(join(import.meta.dirname, "../../../docs/guides/agent-guide.md"), "utf8");
+  const examples = (kind: string) =>
+    [...guide.matchAll(new RegExp(`^\`\`\`text a2ui-express-${kind}\\n([\\s\\S]*?)^\`\`\`$`, "gm"))].map(
+      (m) => m[1]!,
+    );
+  const [create, ...others] = examples("create");
+  const updates = examples("update");
+  expect([others.length, updates.length]).toEqual([0, 1]);
+  const card = compileCreate(create!, "srf_x");
+  const { surface } = applySurfaceMessages(
+    { surfaceId: "srf_x", components: card.components, dataModel: card.dataModel },
+    compileUpdate(updates[0]!, "srf_x"),
+  );
+  expect(surface?.dataModel).toMatchObject({ done: 8, steps: [{ state: "done" }, { state: "done" }] });
 });

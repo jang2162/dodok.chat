@@ -89,6 +89,8 @@ src/
 │                 `NewConversation`{ title? }·`ConversationPatch`{ title?, closed? }·`ConversationList`{ conversations, nextCursor? }·`Channel.sessionPolicy`(`SessionPolicy`{ create members|managers },
 │                 기본 members)·`ChannelMember.role`(사람 행 member|manager), 그리고 `Message`·`Run`·`RunState`·`Approval` 의 `conversationId`.
 │                 ErrorCode `CONVERSATION_CLOSED`(409)는 `common.ts` 에
+├─ surfaces/      A2UI 카드(스펙 `docs/superpowers/specs/2026-12-29-a2ui-design.md`). catalog.ts(부품과 상한, 카탈로그 JSON) · eval.ts(경로와 동작을 푼다, 크기 재기) ·
+│                 apply.ts(검사, 고치기, `seenTexts`) · policy.ts · tools.ts(도구 `show_ui`·`update_ui` 의 정의와 처리 — 러너와 플러그인이 함께 쓴다) · express-text.ts(글의 따옴표 안만 고친다)
 ├─ components/    components v1 스키마 (blocks/actions/button/select/modal/media/file) + 제약 검증 — Phase 2 ② 는 이 파일을 안 바꿨다
 ├─ events/        RunEvent 유니온 (AG-UI 이벤트명 채택: TEXT_MESSAGE_START/CONTENT/END,
 │                 TOOL_CALL_START/ARGS/END, RUN_STARTED/FINISHED/ERROR, STATE_SNAPSHOT, CUSTOM)
@@ -433,6 +435,8 @@ src/
 │  ├─ sessions/           agent_sessions — 대화×에이전트(스레드면 ×루트) 세션 키 보장(키는 어댑터 sessionKeyFor → shared dodokSessionKey(providerAgentId, conversationId, rootId?)), 서버가 정하는 러너 세션 id(ensureProviderSessionId — 채널 규칙 리비전이 바뀌면 renewSessionOnPromptChange 가 비우고 오케스트레이터가 info 한 번).
 │  │                      리액션 커서 reactions_seen_at 은 새 세션 행(ensureSession)·러너 세션 새로 열기(renewSessionOnPromptChange)가 지금으로 둔다. getSessionRow(id 로 한 행)
 │  │                      세션 시작 리비전은 행마다(스레드 세션 행도 따로). providerAgentId 가 규칙 밖이면 키를 만들기 전에 VALIDATION(INVALID_AGENT_ID_REASON — run_error 카드와 같은 문장)
+│  ├─ surfaces/           A2UI 카드. express.ts(글 → A2UI JSON. `@a2ui/agent` 를 부르는 유일한 파일) · store.ts(`message_surfaces`·`surface_updates`, 메시지에 붙이기) ·
+│  │                      service.ts(고치기 — 읽기부터 저장까지 한 구역) · action.ts(누르기 — 값은 저장된 카드에서 계산하고 웹의 값은 견주기만 한다)
 │  ├─ components/         interact.ts(순수: 검사 순서·값 스키마·인바운드 텍스트) + service.ts(저장·소비·continue/interaction/retry 런.
 │  │                      상호작용마다 message.updated — reusable 카드도 결과 줄이 실시간으로 는다. 소비(consumed)는 1회용만.
 │  │                      검사(트랜잭션 밖) → 관문 check(막히면 RUN_LIMIT, 소비 안 함) → 트랜잭션 안 재검사·저장·소비 → 관문 enqueue.
@@ -832,6 +836,7 @@ SDK import 경로: `openclaw/plugin-sdk/plugin-entry`, `openclaw/plugin-sdk/chan
 - `src/drivers/claude/` — Claude Code 드라이버: `index.ts`(detect — 연결마다 실행 파일을 고르고 판을 읽어 hello `cli`·`version` 에, 모델 목록 `supportedModels()` 를 받아 hello `models` 에(상한 `MODELS_TIMEOUT_MS` 3초 — 판 읽기 5초와 더해 서버 hello 상한 10초 안, 성공·시간 초과는 CLI·판·로그인 자리로 기억, 던짐은 다음 연결에 다시), 런은 그 고른 실행 파일로·능력·세션 id UUID 검사), `context-usage.ts`(런 끝 `getContextUsage` 세부 — 상한 2초·던지지 않음, 경로·이름 목록은 버린다), `executable.ts`(`resolveClaudeExecutable` — 설정 `executable` → `PATH` 의 `claude` → 번들, 설정 경로가 없으면 번들로 가지 않고 못 씀 · `readClaudeVersion` — `--version` 5초·env 허용 목록), `run.ts`(런 하나 = `query()` 하나, `buildQueryOptions` — preset·`append`·`snapshot: false`·훅·`strictMcpConfig`·`settingSources: []`·env 허용 목록·늘 막는 도구 `RUNNER_DISALLOWED_TOOLS`, 「이미 있는 세션」이면 `resume` 재시도, 런 비용 차이), `stream-map.ts`(SDK 스트림 → `RunEvent`), `sdk.ts`(SDK 를 import 하는 유일한 파일 — `SdkPort`), `approvals.ts`(`canUseTool` → 승인 프레임·요약 이스케이프).
 - `src/dodok-mcp-http.ts` — 같은 dodok MCP 서버를 127.0.0.1 의 HTTP 로 연다. SDK 안의 서버를 쓸 수 없는 프로그램(Codex·OpenCode 드라이버)의 것이고 Claude Code 는 쓰지 않는다. 실행마다 토큰이 다르고 실행이 끝나면 거절한다. 토큰을 로그·명령 인수·자식의 환경에 싣지 않는다.
 - `src/post-tool.ts`·`src/files.ts` — `mcp__dodok__post`(카드·파일, 작업 디렉터리 경계, macOS `O_NOFOLLOW_ANY`·Linux `/proc/self/fd`). `src/images.ts`·`src/attachments-http.ts` — 트리거 이미지 받기·파일 올리기(헤더 `x-dodok-conversation-id`). 나가는 글 `RunnerOutboundPost` 는 `conversationId` 를 싣는다.
+- `src/surface-tools.ts` — 카드 도구 `mcp__dodok__show_ui`·`mcp__dodok__update_ui`. 정의와 처리는 shared `surfaces/tools.ts` 이고 여기는 지금 실행의 이름으로 보내는 길만 준다. 서버가 기능 `a2ui` 를 알린 연결에서만 싣는다.
 - `src/control-tools.ts` — 제어 도구 24개를 `mcp__dodok__<tool>` 로(런마다 그 런의 runId 에 묶는다, `allowedTools` 에 늘 — 러너 도구 승인과 확인 카드로 두 번 묻지 않게). 실행은 `connection.ts` 의 `RunBridge.control` — 그 런을 시작한 연결 세대가 끊겼으면 `ADAPTER_UNAVAILABLE`, 아니면 `emitWithAck("control.call")` 을 `CONTROL_CALL_TIMEOUT_MS` 까지(끊김·초과는 「결과를 모른다」).
 - `scripts/build.mjs` — esbuild 단일 번들 `dist/main.js`(SDK external, 정확 핀 확인). `scripts/fake-messages-api.ts` — 런 0회 하네스의 로컬 가짜 Messages API(`docs/guides/live-smoke.md` 「Claude 러너 런 0회 하네스」 절).
 
@@ -998,6 +1003,7 @@ src/
 │  │                       서버가 그 사람이 발급한 링크를 폐기한다). 날짜는 로컬 시간대(`Intl.DateTimeFormat("ko-KR")`) ·
 │  │                       deactivated.ts(isDeactivated — `Boolean(deactivatedAt)`, 열 이전 오프라인 사본에는 키가 없다. 비활성 판정 한곳: 작성자·멘션 칩·멘션 후보·멤버 표) ·
 │  │                       DeactivatedTag.tsx(멘션 칩의 「비활성」 — 보이는 글자는 aria-hidden, 스크린 리더에는 「 (비활성)」. agents 의 ArchivedTag 와 글자만 다른 같은 꼴)
+│  ├─ surfaces/            A2UI 카드. Surface.tsx(카드 전체, 잠금) · registry.tsx(부품 이름 → 화면) · tree.ts · interactions.ts(결과 줄) · useSurfaceAction.ts(`surface.action`). 변환기는 넣지 않는다
 │  ├─ components/          components v1 카드 렌더러(Phase 2 ②). 사람·에이전트 메시지(MessageItem)와 시스템 카드(SystemCard 의 「이어가기」)가 함께 쓴다.
 │  │                       Components.tsx(카드 전체: 블록을 배열 순서대로 → 모달 트리거 → 결과 줄 `@핸들 — 라벨: 값`(오래된 것부터, 20건이면 「최근 20건」).
 │  │                       결정 뒤 초점은 ack 이 돌려준 **내** 상호작용 id 의 결과 줄로만) ·
