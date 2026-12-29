@@ -23,3 +23,16 @@ export const ENV_ALLOWLIST: readonly string[] = [
   "NODE_EXTRA_CA_CERTS",
   "SSL_CERT_FILE",
 ];
+
+/**
+ * 러너가 이 컴퓨터에 연 서버(dodok 도구, 프로그램의 API)로 가는 요청이 사람의 프록시를 지나지 않게 한다 — 그 요청에 토큰이 실린다.
+ * `HTTP_PROXY` 만 있고 `NO_PROXY` 가 없으면 127.0.0.1 도 프록시로 보내는 프로그램이 있다(Codex 0.180.0 에서 잰 것)
+ */
+export function withDirectLoopback(env: Record<string, string>): Record<string, string> {
+  const given = env.NO_PROXY ?? env.no_proxy ?? "";
+  // `*` 는 혼자 있을 때만 「모두」다
+  if (given.trim() === "*") return env;
+  const names = given.split(",").map((name) => name.trim());
+  const value = [...new Set([...names, "127.0.0.1", "localhost"])].filter(Boolean).join(",");
+  return { ...env, NO_PROXY: value, no_proxy: value };
+}
