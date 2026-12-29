@@ -74,6 +74,8 @@ export function projectOf(n: number, over: Partial<RunnerProject> = {}): RunnerP
     branch: null,
     isGit: false,
     cleanupIssue: null,
+    pathIssue: null,
+    board: false,
     ...over,
   };
 }

@@ -1,5 +1,6 @@
 import {
   type BoardProject,
+  type BoardProjectTree,
   type BoardView,
   PROJECT_FRESH_MS,
   type ProjectError,
@@ -7,12 +8,14 @@ import {
   type ProjectPrError,
 } from "@dodok/shared";
 import { Alert, Badge, IconButton } from "@develma/ui";
+import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, GitBranchIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { josa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { toast } from "@/ui/toast";
-import { fullTime, shortTime } from "./parts";
+import { fullTime, shortTime, useNames } from "./parts";
+import { isClosed, stateText } from "./labels";
 import { failText, useRefreshProjects } from "./queries";
 
 // 브랜치 이름, 커밋과 PR 의 제목은 남이 쓴 글이다 — 마크다운이나 링크로 풀지 않고 글자 그대로 보인다. 주소는 서버가 https 이고 그 저장소의
@@ -59,20 +62,56 @@ const CHECKS: Record<ProjectPr["checks"], string> = {
 const prNote = (pr: ProjectPr) => [pr.draft ? "초안" : "", CHECKS[pr.checks]].filter(Boolean).join(" · ");
 
 /** 한 줄의 사실들 — 덩어리마다 줄이 바뀐다 */
-function factsOf({ status, prs }: BoardProject): string[] {
+function factsOf({ status, prs, trees, otherTrees }: BoardProject): string[] {
   return [
     ...(status ? [status.branch ?? "브랜치 없음"] : []),
     ...(status?.changed ? [`변경된 파일 ${status.changed}`] : []),
     ...(status?.unpushed?.count ? [`push하지 않은 커밋 ${status.unpushed.count}`] : []),
     ...(prs?.total ? [`PR ${prs.total}`] : []),
+    ...(trees.length + otherTrees > 0 ? [`워크트리 ${trees.length + otherTrees}`] : []),
   ];
 }
 
-function ProjectRow({ project: p }: { project: BoardProject }) {
+const treeState = (t: BoardProjectTree): string => {
+  if (!isClosed(t)) return stateText(t);
+  if (t.state === "removing") return "삭제를 기다리는 중";
+  return t.reason === "dirty" && t.changed ? `커밋하지 않은 파일 ${t.changed}개` : "남긴 워크트리";
+};
+function TreeList({ project: p, at }: { project: BoardProject; at: At }) {
+  const { name } = useNames();
+  if (p.trees.length + p.otherTrees === 0) return null;
+  return (
+    <ul aria-label="워크트리" className="flex flex-col gap-1">
+      {p.trees.map((t) => (
+        <li key={t.itemId + t.branch} className="flex min-w-0 items-start gap-2">
+          <Link
+            to="/c/$channelId/s/$conversationId/board/$itemId"
+            params={{ ...at, itemId: t.itemId }}
+            className="min-w-0 flex-1 rounded-ui wrap-anywhere hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
+          >
+            <code className="font-mono text-[0.92em]">
+              <bdi>{t.branch}</bdi>
+            </code>{" "}
+            <span className="text-ui-muted">
+              {[`${t.number ?? ""}번`, isClosed(t) ? "닫힘" : t.assignee && name(t.assignee)]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </Link>
+          <span className="shrink-0 text-ui-muted">{treeState(t)}</span>
+        </li>
+      ))}
+      {p.otherTrees > 0 && <li className="text-xs text-ui-muted">다른 채널의 워크트리 {p.otherTrees}개</li>}
+    </ul>
+  );
+}
+
+type At = { channelId: string; conversationId: string };
+function ProjectRow({ project: p, at }: { project: BoardProject; at: At }) {
   const [open, setOpen] = useState(false);
   const commits = p.status?.unpushed?.commits ?? [];
   const prs = p.prs?.items ?? [];
-  const more = commits.length + prs.length > 0;
+  const more = commits.length + prs.length + p.trees.length > 0;
   const facts = factsOf(p);
   const Icon = more ? (open ? ChevronDownIcon : ChevronRightIcon) : GitBranchIcon;
   const failing = prs.some((x) => x.checks === "fail");
@@ -128,6 +167,7 @@ function ProjectRow({ project: p }: { project: BoardProject }) {
       )}
       {open && more && (
         <div className="flex flex-col gap-2 pr-2.5 pb-2.5 pl-[34px] text-sm">
+          <TreeList project={p} at={at} />
           {commits.length > 0 && (
             <ul aria-label="push하지 않은 커밋" className="flex flex-col gap-1">
               {commits.map((c, i) => (
@@ -196,13 +236,13 @@ function ProjectRow({ project: p }: { project: BoardProject }) {
 }
 
 /** 목록 맨 위의 프로젝트 — 접으면 한 줄이고, 읽지 못했으면 그 까닭까지 */
-export function Projects({ projects }: { projects: BoardView["projects"] }) {
+export function Projects({ projects, at }: { projects: BoardView["projects"]; at: At }) {
   if (projects.length === 0) return null;
   return (
     <section aria-label="프로젝트">
       <ul className="flex flex-col rounded-ui border">
         {projects.map((p) => (
-          <ProjectRow key={p.id} project={p} />
+          <ProjectRow key={p.id} project={p} at={at} />
         ))}
       </ul>
     </section>

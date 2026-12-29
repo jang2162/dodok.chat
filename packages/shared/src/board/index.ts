@@ -225,7 +225,12 @@ export const BoardTreeStatus = z.object({
   changed: z.int().min(0),
   /** 어느 브랜치에도 없는 커밋이 있다 */
   lost: z.boolean(),
-  /** 지우면 함께 사라지는, git 이 무시하는 것. 설치하면 다시 생기는 폴더(node_modules 등)는 세지 않는다 */
+  /** git 이 무시하는 빌드 결과(dist 등) — 묻지 않고 함께 지우고, 지웠다고 이름을 적는다. 설치한 패키지(node_modules 등)는 여기에도 없다 */
+  built: z.object({
+    names: z.array(z.string().max(100)).max(BOARD_TREE_IGNORED_NAMES),
+    count: z.int().min(0),
+  }),
+  /** 지우면 함께 사라지는, git 이 무시하는 것 가운데 다시 만들 수 있는지 모르는 것 */
   ignored: z.object({
     names: z.array(z.string().max(100)).max(BOARD_TREE_IGNORED_NAMES),
     count: z.int().min(0),
@@ -237,6 +242,7 @@ export type BoardTreeStatus = z.infer<typeof BoardTreeStatus>;
 /** 지우지 않은 까닭 — 알 수 없으면(git_failed) 남긴다 */
 export const BoardTreeKept = z.enum([
   "in_use",
+  "locked",
   "dirty",
   "lost",
   "ignored",
@@ -258,6 +264,8 @@ export const BoardTree = z.object({
   runner: z.string(),
   /** 커밋이 없어 브랜치도 지웠다 */
   branchDeleted: z.boolean(),
+  /** 폴더를 두고 목록에서만 뺐다 */
+  folderKept: z.boolean(),
   /** 보는 사람이 직접 지울 수 있다(맡긴 사람, 러너의 소유자, 관리자) */
   mayRemove: z.boolean(),
 });
@@ -282,6 +290,8 @@ export const BoardItemDetail = BoardItemSummary.extend({
   unsentAnswer: z.object({ questionSetId: Id, askedTo: z.array(Id) }).optional(),
   links: z.array(BoardLink),
   tree: BoardTree.optional(),
+  /** 맡은 실행이 아직 시작하지 않았다 — 이때부터 러너의 순서를 기다린다 */
+  queuedSince: IsoDateTime.optional(),
   /** 오래된 것이 앞 */
   activities: z.array(BoardActivity),
   /** 싣지 않은 앞의 기록 수 */
@@ -343,6 +353,19 @@ export const BOARD_PROJECT_COMMITS_SHOWN = 5;
 export const BOARD_PROJECT_PRS_SHOWN = 10;
 /** 현황을 열었을 때 이보다 오래됐으면 새로 읽는다 */
 export const PROJECT_FRESH_MS = 10 * 60_000;
+export const BoardProjectTree = z.object({
+  branch: z.string(),
+  itemId: Id,
+  number: z.int().min(1).nullable(),
+  assignee: BoardActor.optional(),
+  /** 항목의 상태 */
+  status: BoardItemStatus,
+  attentionReason: BoardAttentionReason.optional(),
+  state: z.enum(["active", "removing", "kept"]),
+  reason: BoardTreeKept.optional(),
+  changed: z.int().min(0).optional(),
+});
+export type BoardProjectTree = z.infer<typeof BoardProjectTree>;
 export const BoardProject = z.object({
   /** 연결의 id */
   id: Id,
@@ -359,6 +382,9 @@ export const BoardProject = z.object({
   triedAt: IsoDateTime.optional(),
   error: ProjectError.optional(),
   prError: ProjectPrError.optional(),
+  /** 이 현황판의 항목이 쓰는 워크트리. 다른 채널의 것은 수만 */
+  trees: z.array(BoardProjectTree),
+  otherTrees: z.int().min(0),
 });
 export type BoardProject = z.infer<typeof BoardProject>;
 
@@ -399,6 +425,23 @@ export const BoardItemList = z.object({
   nextCursor: z.string().optional(),
 });
 export type BoardItemList = z.infer<typeof BoardItemList>;
+
+/** 여러 채널의 현황의 묶음 — 이 순서로 보인다. others 는 확인이 필요하지만 내 차례가 아닌 것 */
+export const BoardOverviewGroup = z.enum(["mine", "in_progress", "waiting", "others"]);
+export type BoardOverviewGroup = z.infer<typeof BoardOverviewGroup>;
+/** GET /board-items/overview — 읽을 수 있고 보관하지 않은 채널의 것만. 빈 묶음은 싣지 않는다. 나머지는 /overview/:group?cursor= 로 */
+export const BoardOverview = z.object({
+  groups: z.array(
+    z.object({
+      group: BoardOverviewGroup,
+      total: z.int().min(1),
+      items: z.array(BoardItemSummary),
+      nextCursor: z.string().optional(),
+    }),
+  ),
+});
+export type BoardOverview = z.infer<typeof BoardOverview>;
+export const BoardOverviewQuery = z.object({ cursor: z.string().max(300).optional() });
 
 const Title = z.string().trim().min(1).max(BOARD_LIMITS.titleMax);
 const Description = z.string().trim().max(BOARD_LIMITS.descriptionMax);
@@ -449,6 +492,8 @@ export const BoardItemBrief = z.object({
   updatedAt: IsoDateTime,
   /** 보는 사람이 아닌 사람이 쓰거나 고친 적이 있다 — 마지막에 내가 고쳤어도 남의 글이 남아 있을 수 있다 */
   othersWrote: z.boolean(),
+  /** 프로젝트의 폴더를 쓸 수 없어 맡겨도 실패하는 에이전트 */
+  gone: z.array(z.object({ agentId: Id, issue: z.enum(["not_found", "not_directory", "outside_root"]) })),
   /** 다른 항목을 하고 있어 지금 맡길 수 없는 에이전트와 그 항목의 번호 */
   busy: z.array(z.object({ agentId: Id, number: z.int().min(1).nullable() })),
   /** 에이전트마다 새 워크트리에서 할 수 있는가. 없는 에이전트는 자리를 고르지 않는다(봇, OpenClaw) */

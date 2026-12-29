@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DOCUMENT_LINKS_MAX, documentFormatOf, DocumentLinkBody, findDocumentLinks } from "../src/documents";
 import { documentMasker, embedImages, imageMimeOf } from "../src/documents/agent-tools";
 
@@ -30,6 +30,44 @@ describe("문서", () => {
       expect(DocumentLinkBody.safeParse({ version: 1, days }).success).toBe(false);
   });
 });
+
+/** work 가 글에서 읽은 글자의 수 — 글자 하나씩, 찾기, 자르기, 정규식이 지나간 만큼 */
+async function lettersRead(text: string, work: (s: string) => Promise<string>): Promise<number> {
+  let n = 0;
+  const counted = (s: string): string =>
+    new Proxy(Object(s) as object, {
+      get(_, key) {
+        if (typeof key === "string" && /^\d+$/.test(key)) {
+          n += 1;
+          return s[Number(key)];
+        }
+        const value: unknown = Reflect.get(Object(s) as object, key);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          const out: unknown = Reflect.apply(value, s, args);
+          const from = typeof args[1] === "number" ? args[1] : undefined;
+          if (key === "indexOf") n += (out === -1 ? s.length : (out as number)) - (from ?? 0);
+          else if (key === "lastIndexOf") n += (from ?? s.length) - (out as number);
+          else if (key === "slice") n += (out as string).length;
+          else if (key === "toLowerCase") return counted(out as string);
+          return out;
+        };
+      },
+    }) as unknown as string;
+  const { exec } = RegExp.prototype;
+  const spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (this: RegExp, s) {
+    const from = this.global || this.sticky ? this.lastIndex : 0;
+    const found = exec.call(this, s);
+    n += (found ? found.index + found[0].length : String(s).length) - from;
+    return found;
+  });
+  try {
+    await work(counted(text));
+  } finally {
+    spy.mockRestore();
+  }
+  return n;
+}
 
 describe("embedImages", () => {
   const load = async (path: string) =>
@@ -75,7 +113,8 @@ describe("embedImages", () => {
     expect(n).toBe(1);
   });
 
-  // 걸린 시간이 아니라 느는 꼴을 본다 — 기계가 느리면 짧은 글도 함께 느려진다. 글이 8배면 곧게 느는 코드는 8배, 제곱이면 64배다.
+  // 시간을 재지 않고 읽은 글자를 센다 — 바쁜 기계에서도 같은 답이 나온다. 글이 8배면 곧게 느는 코드는 8배, 제곱이면 64배다.
+  // 정규식 하나가 안에서 되짚는 것은 세지 못한다
   it.each([
     ["닫히지 않은 태그", (n: number) => "<img ".repeat(n)],
     ["백틱 하나로 이어진 글", (n: number) => "`".repeat(2 * n)],
@@ -85,25 +124,11 @@ describe("embedImages", () => {
     ["한 줄에 이어진 백틱 묶음", (n: number) => "`` ` ".repeat(n / 2)],
     ["닫히지 않은 코드 블록", (n: number) => "~~~\n".repeat(n / 2 + 1)],
     ["속성이 많은 태그", (n: number) => `<img ${'a="b" '.repeat(n / 2)}`],
-  ])(
-    "글이 길어져도 시간이 제곱으로 늘지 않는다 — %s",
-    async (_, make) => {
-      const [short, long] = [make(5_000), make(40_000)];
-      const time = async (s: string) => {
-        const started = Date.now();
-        await md(s);
-        return Date.now() - started;
-      };
-      // 다른 일이 끼어든 번은 버리고 가장 빠른 번끼리 견준다. 1ms 보다 짧으면 잰 값을 믿지 못한다
-      let [fast, slow] = [Infinity, Infinity];
-      for (let i = 0; i < 5 && slow >= 24 * Math.max(fast, 1); i++) {
-        fast = Math.min(fast, await time(short));
-        slow = Math.min(slow, await time(long));
-      }
-      expect(slow / Math.max(fast, 1)).toBeLessThan(24);
-    },
-    60_000,
-  );
+  ])("글이 길어져도 읽는 양이 제곱으로 늘지 않는다 — %s", async (_, make) => {
+    const [short, long] = [await lettersRead(make(2_000), md), await lettersRead(make(16_000), md)];
+    expect(short).toBeGreaterThan(2_000);
+    expect(long / short).toBeLessThan(12);
+  });
 
   it("그림인지는 내용으로 가른다", () => {
     const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));

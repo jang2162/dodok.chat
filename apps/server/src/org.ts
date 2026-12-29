@@ -57,6 +57,7 @@ import { registerRunnerSettingsRoutes } from "./modules/runners/settings.routes"
 import { type LatestRunnerVersion } from "./modules/runners/latest";
 import { type LatestPluginRelease } from "./modules/setup/plugin-latest";
 import { createRemoteUpdates, createRunnerUpdateQueue } from "./modules/connections/remote-updates";
+import { createProjectPaths } from "./modules/runners/project-paths";
 import { readRunnerFile } from "./modules/runners/runner-file";
 import { registerRunRoutes } from "./modules/runs/routes";
 import { registerReadRoutes } from "./modules/reads/routes";
@@ -244,6 +245,13 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     updateQueue,
     background: services.background,
   };
+  const projectPaths = createProjectPaths({
+    db,
+    runners: runnerAdapter,
+    logger,
+    onChanged: async () => bus.emit("connections.changed", {}),
+  });
+  undo.push({ step: "project-paths", run: async () => projectPaths.close() });
   const runnerDetail = () => {
     const detail = registry.forProvider("runner")?.setupDetail();
     return detail?.provider === "runner" ? detail.runners : [];
@@ -279,6 +287,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       await emitSetupStatus();
       // 러너가 붙거나 끊겼다 — 대기가 있는 러너를 판정한다(끊긴 사이 런이 끝났으면 다시 붙을 때 나간다)
       await updateQueue.onRunnersChanged();
+      for (const { tokenId } of runnerDetail()) db.detached(() => void projectPaths.check(tokenId));
     }, eventFailed);
   });
   undo.push({ step: "setup-events", run: async () => offSetup() });
@@ -471,6 +480,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         workspaceId,
         reads: services.board.reads,
         treeKeeper: services.board.trees,
+        paths: projectPaths,
         connections: {
           registry,
           gatewayDetails: () => server.openclaw.gatewaySetupDetails(),
@@ -518,6 +528,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
         remoteUpdates,
         updateQueue,
         background: services.background,
+        paths: projectPaths,
       });
       registerRunnerSettingsRoutes(scope, {
         auth,

@@ -76,6 +76,17 @@ function tool<const N extends string, I extends z.ZodObject>(
   return { ...t, input: t.input.strict() as I };
 }
 
+/**
+ * 비공개 채널은 아직 만들 수 없다. 칸을 없애지 않는 까닭은 둘이다 — 러너의 SDK 는 모르는 칸을 말없이 버려 비공개로 부탁한 채널이 공개로
+ * 만들어지고, 앞 버전의 러너와 플러그인은 공개도 적어 보낸다. 서버도 이 스키마로 파싱하므로 확인 카드보다 먼저 거절된다
+ */
+const PublicOnly = z.enum(["public"], {
+  error: (issue) =>
+    issue.input === "private"
+      ? "비공개 채널은 아직 만들 수 없습니다. 공개 채널로 대신 만들지 말고 요청한 사람에게 알리세요. 정해진 사람만 볼 대화는 DM이나 그룹 DM에서 할 수 있습니다"
+      : undefined,
+});
+
 export const CONTROL_TOOLS = [
   // 읽기
   tool({
@@ -170,8 +181,8 @@ export const CONTROL_TOOLS = [
     name: "create_channel",
     access: "write",
     description:
-      "Create a channel. Setting prompt, relayPolicy or visibility needs admin or owner; name and topic alone anyone can.",
-    input: CreateChannelBody,
+      "Create a channel. Every member of the workspace can see it. Private channels cannot be created yet: if you are asked for one, do not create a public one instead — tell the person who asked, and suggest a DM or a group DM. Setting prompt or relayPolicy needs admin or owner; name and topic alone anyone can.",
+    input: CreateChannelBody.extend({ visibility: PublicOnly.optional() }),
   }),
   tool({
     name: "update_channel",

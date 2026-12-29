@@ -12,6 +12,7 @@ import {
   CreateWorktreeBody,
   Id,
   MoveRunnerProjectBody,
+  RelocateRunnerProjectBody,
   RenameRunnerProjectBody,
   RunnerCapability,
   type RunnerFsListing,
@@ -68,6 +69,7 @@ import {
   activeProjectCounts,
   archiveRunnerProject,
   assertMovable,
+  assertRelocatable,
   createProject,
   createWorktreeProject,
   getProject,
@@ -75,10 +77,12 @@ import {
   hideProject,
   listProjects,
   moveProject,
+  relocateProject,
   renameProject,
   type RunnerProjectRow,
   setProjectIsGit,
 } from "./projects";
+import { type ProjectPaths, savePathIssue } from "./project-paths";
 import { listRunnerTokens } from "./tokens";
 import type { BackgroundService } from "../runs/background";
 import { inSection } from "../../http/in-section";
@@ -103,6 +107,8 @@ export type RunnerAdminRouteContext = {
   updateQueue: RunnerUpdateQueue;
   /** 러너가 쥔 백그라운드 작업 수(백그라운드 작업 스펙 5.6 — 업데이트 확인). 없으면 0 */
   background?: Pick<BackgroundService, "taskCount">;
+  /** 목록을 열 때 폴더가 아직 있는지 뒤에서 확인한다 */
+  paths: ProjectPaths;
 };
 
 /**
@@ -427,7 +433,9 @@ function toApiProject(
     parentProjectId: row.parentProjectId,
     branch: row.branch,
     isGit: row.isGit,
-    cleanupIssue: row.worktreeCleanup,
+    cleanupIssue: row.origin === "board" ? null : row.worktreeCleanup,
+    pathIssue: row.pathIssue,
+    board: row.origin === "board",
   };
 }
 
@@ -608,6 +616,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request): Promise<{ projects: RunnerProject[] }> => {
       const { id } = parseParams(RunnerParams, request.params);
       await manageRunner(request, id);
+      ctx.db.detached(() => void ctx.paths.check(id));
       const rows = await listProjects(ctx.db, id);
       const counts = await activeAgentCounts(
         ctx.db,
@@ -699,6 +708,32 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     }),
   );
 
+  /** 위치 변경 — 옮긴 폴더를 다시 고른다. 러너의 project.check 를 지나야 하고, 기다리는 사이 바뀐 것은 저장할 때 다시 본다 */
+  fastify.post(
+    "/api/v1/orgs/:orgSlug/runner-projects/:id/relocate",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ProjectParams, request.params);
+      const place = parseBody(RelocateRunnerProjectBody, request.body);
+      const project = await manageProject(request, id);
+      const byUserId = sessionUser(request).id;
+      await assertRelocatable(ctx.db, project, byUserId);
+      await activeRunner(project.runnerTokenId);
+      await assertSelectableRoot(ctx, project.runnerTokenId, place.rootId, "VALIDATION");
+      const check = await checkPlace(project.runnerTokenId, place);
+      const row = await relocateProject(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        id,
+        ...place,
+        byUserId,
+        isGit: check.isGitTop ?? false,
+      });
+      ctx.logger.info({ projectId: id, rootId: place.rootId }, "runner project relocated");
+      await connectionsChanged();
+      return { project: await apiProject(row) };
+    }),
+  );
+
   /** 확인 — 그 러너의 project.check 결과 그대로(쓸 수 없는 자리도 200 — ok:false 와 사유) */
   fastify.post(
     "/api/v1/orgs/:orgSlug/runner-projects/:id/check",
@@ -709,6 +744,15 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       const check = await askRunner(ctx.runners, (api) =>
         api.projectCheck(project.runnerTokenId, { rootId: project.rootId, relPath: project.relPath }),
       );
+      if (
+        await savePathIssue(
+          ctx.db,
+          project,
+          check.ok || check.reason === "root_missing" ? null : check.reason,
+          new Date(),
+        )
+      )
+        await connectionsChanged();
       // git 여부를 갱신한다(W14) — 워크트리 행은 언제나 거짓(워크트리 안의 워크트리 막기)
       if (check.ok && project.parentProjectId === null) {
         const isGit = check.isGitTop ?? false;

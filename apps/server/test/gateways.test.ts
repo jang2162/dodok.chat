@@ -828,6 +828,24 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
     }
   });
 
+  it("Gateway 가 내려가지 않은 채 실패하면 — 같은 연결의 새 lastUpdate 로 곧바로 실패", async () => {
+    const t = await setup();
+    try {
+      const before = { ok: false, message: "지난번 실패", at: "2026-11-01T00:00:00.000Z" };
+      t.plugin({ lastUpdate: before });
+      expect((await t.update()).statusCode).toBe(202);
+      expect(await t.status()).toMatchObject({ update: { state: "updating" } });
+      const message = "Gateway를 중지하지 못했습니다(openclaw gateway stop)";
+      t.plugin({ lastUpdate: { ok: false, message, at: "2026-11-23T00:00:00.000Z" } });
+      expect(await t.status()).toMatchObject({ update: { state: "failed", message } });
+      // 다시 누르면 앞 실패를 이번 것으로 읽지 않는다
+      expect((await t.update()).statusCode).toBe(202);
+      expect(await t.status()).toMatchObject({ update: { state: "updating" } });
+    } finally {
+      await t.close();
+    }
+  });
+
   it("상한(5분) 안에 다시 붙지 않으면 timeout", async () => {
     const t = await setup();
     try {

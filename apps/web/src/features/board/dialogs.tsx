@@ -1,4 +1,10 @@
-import { BOARD_LIMITS, type BoardItemDetail, type BoardLeftover, BoardLinkUrl } from "@dodok/shared";
+import {
+  BOARD_LIMITS,
+  type BoardItemBrief,
+  type BoardItemDetail,
+  type BoardLeftover,
+  BoardLinkUrl,
+} from "@dodok/shared";
 import {
   Alert,
   Button,
@@ -16,6 +22,8 @@ import { isArchived } from "@/features/agents/archived";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 import { Field } from "@/ui/field";
 import { fullTime, useNames } from "./parts";
+import { PlacePicker, type Where, whereOf } from "./Place";
+import { CloseTree, useClosingTree } from "./Trees";
 import {
   conflictItem,
   failText,
@@ -209,6 +217,12 @@ function useCandidates(channelId: string) {
   }, [members, agents]);
 }
 
+const PATH_ISSUE: Record<BoardItemBrief["gone"][number]["issue"], string> = {
+  not_found: "프로젝트 폴더 없음",
+  not_directory: "프로젝트 위치가 폴더가 아님",
+  outside_root: "프로젝트 폴더가 루트 밖",
+};
+
 /**
  * 맡기기 — 에이전트가 받을 글 전체와 마지막으로 고친 사람을 보이고 맡긴다. 남이 쓴 글이 내 권한으로 실행되므로, 창을 연 뒤 글이 바뀌면 다시
  * 확인할 때까지 막는다
@@ -224,8 +238,19 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
   const changed = brief !== undefined && seen !== undefined && seen !== brief.contentVersion;
   const others = brief && !(brief.updatedBy.type === "user" && brief.updatedBy.id === me);
   const start = useStartItem(item.id);
-  const busyOf = new Map((brief?.busy ?? []).map((b) => [b.agentId, b.number]));
-  const blocked = agentId === "" || busyOf.has(agentId) || brief === undefined || changed;
+  const [want, setWant] = useState<Where>();
+  const busyOf = new Map(
+    (brief?.busy ?? []).map((b) => [
+      b.agentId,
+      b.number === null ? "다른 채널의 항목을 하는 중" : `${b.number}번을 하는 중`,
+    ]),
+  );
+  const placeOf = new Map((brief?.places ?? []).map((p) => [p.agentId, p]));
+  const goneOf = new Map((brief?.gone ?? []).map((g) => [g.agentId, g.issue]));
+  const place = placeOf.get(agentId);
+  const where = agentId === "" ? undefined : whereOf(place, busyOf.has(agentId), want);
+  const note = where === "worktree" ? place?.note : undefined;
+  const blocked = where === undefined || goneOf.has(agentId) || brief === undefined || changed;
   return (
     <AppDialog
       open={open}
@@ -242,24 +267,28 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
         ) : (
           <Field label="맡길 에이전트">
             {/* value 를 주지 않는다 — 빈 글자를 주면 고른 것이 있는 줄 알고 어느 라디오에도 Tab 이 닿지 않는다 */}
-            <RadioGroup onChange={setAgentId}>
+            <RadioGroup
+              onChange={(id) => {
+                setAgentId(id);
+                setWant(undefined);
+              }}
+            >
               {candidates.map((a) => {
-                const number = busyOf.get(a.id);
+                const gone = goneOf.get(a.id);
+                // 자리를 고를 수 있으면 바빠도 고르게 하고, 나란히 할 수 없는 까닭은 아래에서 말한다
+                const busy = placeOf.has(a.id) ? undefined : busyOf.get(a.id);
                 return (
-                  <Radio key={a.id} value={a.id} isDisabled={number !== undefined}>
+                  <Radio key={a.id} value={a.id} isDisabled={gone !== undefined || busy !== undefined}>
                     <span className="font-medium">@{a.handle}</span>{" "}
-                    <span className="text-ui-muted">
-                      {number === undefined
-                        ? a.name
-                        : number === null
-                          ? "다른 채널의 항목을 하는 중"
-                          : `${number}번을 하는 중`}
-                    </span>
+                    <span className="text-ui-muted">{gone ? PATH_ISSUE[gone] : (busy ?? a.name)}</span>
                   </Radio>
                 );
               })}
             </RadioGroup>
           </Field>
+        )}
+        {place && !goneOf.has(agentId) && (
+          <PlacePicker place={place} busy={busyOf.get(agentId)} where={where} onChange={setWant} />
         )}
         {brief ? (
           <section aria-label="에이전트가 받을 내용" className="flex flex-col gap-1.5">
@@ -270,7 +299,7 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
               aria-label="받을 내용 전체"
               className="max-h-64 overflow-y-auto rounded-ui border bg-ui-sunken px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
             >
-              {brief.brief}
+              {note === undefined ? brief.brief : `${brief.brief}\n\n${note}`}
             </div>
             <p className="text-sm text-ui-muted">
               마지막 수정: {name(brief.updatedBy)} · {fullTime(brief.updatedAt)}
@@ -327,7 +356,7 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
             onClick={() =>
               seen !== undefined &&
               start.mutate(
-                { agentId, contentVersion: seen, place: "project" },
+                { agentId, contentVersion: seen, place: where! },
                 {
                   onSuccess: () => onOpenChange(false),
                   // 글이 바뀌었거나 그사이 다른 사람이 맡겼다 — 지금의 글과 바쁜 에이전트를 다시 받는다
@@ -376,6 +405,7 @@ const leftoversIn = (item: BoardItemDetail): BoardLeftover[] => [
 /** 닫기 — 완료 조건과 결과를 나란히 보고 닫는다. 남은 일이 있으면 막고, 사람만 이유를 적어 강제로 닫는다 */
 export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & { item: BoardItemDetail }) {
   const close = useCloseItem(item.id);
+  const closing = useClosingTree(item);
   // 서버가 알려 준 남은 일 — 항목이 바뀌면 낡은 것이라 다시 화면의 것으로 본다
   const [refusal, setRefusal] = useState<{ of: BoardItemDetail; left: BoardLeftover[] }>();
   const refused = refusal?.of === item ? refusal.left : [];
@@ -392,7 +422,13 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
     if (close.isPending || (blocked && !force)) return;
     if (text.trim() === "") return setError(asResult ? "결과를 입력하세요" : "이유를 입력하세요");
     close.mutate(
-      { version: item.version, status: how, text: text.trim(), force: blocked && force },
+      {
+        version: item.version,
+        status: how,
+        text: text.trim(),
+        force: blocked && force,
+        ...closing.body,
+      },
       {
         onSuccess: () => onOpenChange(false),
         onError: (e) => setRefusal({ of: item, left: leftoversOf(e) }),
@@ -458,6 +494,7 @@ export function CloseDialog({ item, open, onOpenChange, returnFocus }: Common & 
             </Field>
           </>
         )}
+        {(!blocked || force) && <CloseTree item={item} closing={closing} />}
         {close.error && leftoversOf(close.error).length === 0 && (
           <Alert color="danger">{failText(close.error, "닫지 못했습니다")}</Alert>
         )}

@@ -2,6 +2,7 @@ import type {
   CreateWorktreeBody,
   CreateRunnerProjectBody,
   MoveRunnerProjectBody,
+  RelocateRunnerProjectBody,
   RunnerProject,
   RunnerProjectCheck,
   RunnerPathCheckResult,
@@ -100,6 +101,17 @@ export function useMoveRunnerProject() {
     // exact — 등록 대화상자의 찾기 목록도 [agents] 아래다
     onSuccess: () =>
       Promise.all([projectsChanged(qc), qc.invalidateQueries({ queryKey: qk.agents, exact: true })]),
+  });
+}
+
+/** 위치 변경 — 거절한 까닭은 대화상자가 그린다(`silent`) */
+export function useRelocateRunnerProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...place }: { id: string } & RelocateRunnerProjectBody) =>
+      (await api<{ project: RunnerProject }>("POST", `/runner-projects/${id}/relocate`, place)).project,
+    meta: { silent: true },
+    onSuccess: () => projectsChanged(qc),
   });
 }
 

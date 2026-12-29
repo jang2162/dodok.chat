@@ -20,11 +20,13 @@ import {
   WORKTREE_ARCHIVE_NOTE,
   WORKTREE_CLEANUP_REASON,
   checkText,
+  PATH_ISSUE,
   projectPlace,
   runnerRequestError,
 } from "./copy";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 import { MoveProjectDialog } from "./MoveProjectDialog";
+import { RelocateProjectDialog } from "./RelocateProjectDialog";
 import { useArchiveRunnerProject, useCheckRunnerProject, useRenameRunnerProject } from "./mutations";
 import { useRunnerProjects } from "./queries";
 
@@ -123,6 +125,7 @@ export function ProjectRow({
   const [result, setResult] = useState<{ ok: boolean; text: string }>();
   const [renaming, setRenaming] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [relocating, setRelocating] = useState(false);
   const [archiving, setArchiving] = useState(false);
   // 「⋯」 — 메뉴로 연 동작(이름 바꾸기 칸·대화상자)이 닫히면 초점이 돌아올 자리
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -131,6 +134,8 @@ export function ProjectRow({
   const isWorktree = project.parentProjectId !== null;
   // 러너가 폐기된 워크트리는 폴더를 지울 수 없다 — 「보관」 대신 「폴더를 유지하고 보관」만(ArchiveProject)
   const archiveBlocked = isWorktree && runner.revoked;
+  // 러너가 끊겨 있으면 마지막에 안 것이라 지금과 다를 수 있다
+  const gone = live && !rootMissing && project.pathIssue !== null ? PATH_ISSUE[project.pathIssue] : undefined;
   const menuItems: OverflowMenuItem[] = [
     {
       label: check.isPending ? "확인하는 중…" : "확인",
@@ -138,6 +143,7 @@ export function ProjectRow({
       onSelect: runCheck,
     },
     { label: "이름 바꾸기", onSelect: () => setRenaming(true) },
+    ...(isWorktree ? [] : [{ label: "위치 변경", disabled: !live, onSelect: () => setRelocating(true) }]),
     // 워크트리는 옮기지 않는다(W9)
     ...(isWorktree ? [] : [{ label: "이동", onSelect: () => setMoving(true) }]),
     ...(archiveBlocked ? [] : [{ label: "보관", danger: true, onSelect: () => setArchiving(true) }]),
@@ -180,6 +186,7 @@ export function ProjectRow({
                 <span className="font-medium break-all">{project.label}</span>
               )}
               {rootMissing && <Badge color="danger">{ROOT_MISSING}</Badge>}
+              {gone && <Badge color="danger">{gone.badge}</Badge>}
             </div>
             <p className="text-xs break-all text-ui-muted">
               {isWorktree && project.branch && (
@@ -188,12 +195,13 @@ export function ProjectRow({
                 </>
               )}
               <code className="font-mono">{projectPlace(project)}</code>
-              {project.isGit && " · git"} · 에이전트 {project.agentCount}
+              {project.isGit && " · git"} ·{" "}
+              {project.board ? "현황판이 만든 워크트리" : `에이전트 ${project.agentCount}`}
             </p>
           </div>
           <div className="flex items-start gap-1">
             {/* 잠긴 사유 줄은 단추 아래에만 — 「⋯」를 다음 줄로 밀지 않게 단추와 한 칸으로 묶는다 */}
-            {!isWorktree && (
+            {!isWorktree && !gone && (
               <div className="flex max-w-64 flex-col items-end gap-1 text-right">
                 <CreateWorktreeDialog parent={project} runner={runner} a11yName={a11yName(project)} />
               </div>
@@ -201,6 +209,16 @@ export function ProjectRow({
             <OverflowMenu label={`${a11yName(project)} 더 보기`} items={menuItems} triggerRef={menuButton} />
           </div>
         </div>
+      )}
+      {gone && <p className="text-xs text-ui-danger-text">{gone.note}</p>}
+      {!isWorktree && (
+        <RelocateProjectDialog
+          project={project}
+          runner={runner}
+          open={relocating}
+          onOpenChange={setRelocating}
+          returnFocus={menuButton}
+        />
       )}
       {!isWorktree && (
         <MoveProjectDialog

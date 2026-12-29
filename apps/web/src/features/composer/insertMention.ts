@@ -64,14 +64,19 @@ export function insertMention(scope: ComposerScope, handle: string): boolean {
   return list?.at(-1)?.mention(handle) ?? false;
 }
 
-type SettingsListener = (agentId: string) => void;
+/** `menu` 면 초점을 두는 데 그치지 않고 모델의 선택지까지 연다(`/model`) */
+export type SettingsRequest = { menu?: boolean };
+type SettingsListener = (agentId: string, request?: SettingsRequest) => void;
 const settingsListeners = new Map<string, Set<SettingsListener>>();
 
 /** 그 자리 작성기의 에이전트 설정 패널을 그 에이전트 줄에 초점을 두고 연다 — 듣는 작성기가 없으면 거짓 */
-export function openAgentSettings(scope: ComposerScope, agentId: string): boolean {
+export function openAgentSettings(scope: ComposerScope, agentId: string, request?: SettingsRequest): boolean {
   const set = settingsListeners.get(scopeKey(scope));
   if (!set || set.size === 0) return false;
-  for (const fn of set) fn(agentId);
+  for (const fn of set) {
+    if (request) fn(agentId, request);
+    else fn(agentId);
+  }
   return true;
 }
 

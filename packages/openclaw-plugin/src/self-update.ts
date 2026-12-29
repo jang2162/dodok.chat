@@ -10,6 +10,11 @@
  * npm 갈래(플러그인 npm 배포 D3·D7·D8)는 서버 대신 registry.npmjs.org 에서 그 판을 받아(fetchNpmPluginTgz) 서버가 준 무결성(sha512)으로
  * 대조한다 — 그 뒤는 같다. 레지스트리 주소는 이 코드의 상수이고 토큰은 레지스트리로 보내지 않는다.
  *
+ * macOS 는 임시 launchd 작업으로 띄운다(prepareLaunchdJob) — OpenClaw 는 자기 LaunchAgent 안에서 온 `gateway stop` 을 거부하는데, 환경 변수뿐
+ * 아니라 부모 사슬과 launchd 의 작업 묶음(resource coalition)까지 보므로 분리된 자식으로는 나갈 수 없다(OpenClaw 2026.12.21·12.23
+ * src/daemon/launchd-current-service.ts). Gateway 가 내려가지 않은 채 난 실패는 다시 붙는 일이 없으므로 watchUpdateFailure 가 보고 지금의
+ * 연결로 알린다(plugin.update.result).
+ *
  * 스크립트 본문은 이 플러그인 코드가 만든다 — 서버가 보내는 것은 sha256(또는 npm 판·무결성) 값뿐이다(서버가 Gateway 호스트에 임의 명령을 돌리게 하지 않는다).
  * 받는 자리·내리기·설치 명령은 서버의 설치 스크립트(apps/server/src/modules/setup/plugin-install-script.ts)와 같다. 토큰은 이 프로세스의
  * fetch 헤더로만 — 스크립트·어떤 명령의 argv·env 에도 싣지 않는다. `openclaw` 를 import 하지 않는다 — 단위 시험 대상
@@ -62,6 +67,12 @@ export const LAUNCH_SETTLE_MS = 1_000;
  */
 export const STOP_DELAY_SECONDS = 3;
 
+/** launchctl 은 등록만 하고 곧 끝난다 — 끝나는 것을 보고 성패를 가르려고 더 기다린다(위 세 상한과 합쳐 13초) */
+export const LAUNCHCTL_SETTLE_MS = 2_000;
+const LAUNCHCTL = "/bin/launchctl";
+/** `ai.openclaw.` 으로 시작하지 않는다 — OpenClaw 가 자기 업데이트 작업이나 남의 Gateway 작업으로 읽는다 */
+const LAUNCHD_LABEL_PREFIX = "chat.dodok.plugin-update.";
+
 export type UpdatePaths = { dir: string; script: string; log: string; result: string; lock: string };
 
 export function updatePaths(stateDir: string): UpdatePaths {
@@ -89,7 +100,25 @@ export type UpdateScriptInput = {
   paths: UpdatePaths;
   /** 내리기 전 기다리는 초(시험은 0) */
   stopDelaySeconds?: number;
+  /** macOS — 이 스크립트를 돌리는 임시 launchd 작업 */
+  launchd?: LaunchdJob & { launchctl: string };
 };
+
+/** launchd 작업의 머리와 끝 — 환경 파일을 한 번만 읽고 지운다. 없으면 이미 돈 것이라 아무것도 하지 않고 작업만 지운다 */
+function launchdPrologue(job: NonNullable<UpdateScriptInput["launchd"]>): string {
+  return `  # launchd 작업 — 끝나면 plist 와 등록을 지운다. bootout 은 부른 쪽까지 끝내므로 맨 끝에 exec 로
+  dodok_env=${quote("env", job.envFile)}
+  dodok_plist=${quote("plist", job.plist)}
+  dodok_unregister() {
+    rm -f "$dodok_env" "$dodok_plist"
+    exec ${quote("launchctl", job.launchctl)} bootout ${quote("target", job.target)}
+  }
+  trap dodok_unregister EXIT
+  [ -f "$dodok_env" ] || exit 1
+  . "$dodok_env"
+  rm -f "$dodok_env"
+`;
+}
 
 /**
  * 업데이트 스크립트 본문 — 받기·sha·서비스 확인은 이미 끝났다(startPluginUpdate). 결과 파일은 Gateway 를 올리기 **전에** 쓴다 — 새
@@ -103,7 +132,7 @@ export function renderPluginUpdateScript(input: UpdateScriptInput): string {
 # dodok — 원격 업데이트(웹의 「업데이트」). dodok 플러그인이 만들어 Gateway 밖에서 돌린다 — 손으로 돌리지 않는다.
 dodok_plugin_update() {
   set -u
-  dodok_tgz=${quote("tgz", tgz)}
+${input.launchd ? launchdPrologue(input.launchd) : ""}  dodok_tgz=${quote("tgz", tgz)}
   dodok_dir=${quote("tmpDir", tmpDir)}
   dodok_result=${quote("result", paths.result)}
   dodok_lock=${quote("lock", paths.lock)}
@@ -145,7 +174,7 @@ fs.renameSync(process.env.DODOK_RESULT_FILE + ".tmp", process.env.DODOK_RESULT_F
   }
   dodok_cleanup() {
     rm -rf "$dodok_dir"
-    rm -f "$dodok_lock"
+    rm -f "$dodok_lock"${input.launchd ? "\n    dodok_unregister" : ""}
   }
   trap dodok_cleanup EXIT
   trap 'dodok_fail "업데이트 스크립트가 중단됐습니다"' INT TERM HUP
@@ -191,7 +220,14 @@ export function readLastUpdate(stateDir: string): RemoteUpdateOutcome | undefine
   }
 }
 
-export type LaunchSpec = { file: string; args: string[]; env: NodeJS.ProcessEnv; logPath: string };
+export type LaunchSpec = {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  logPath: string;
+  /** 지켜보는 시간 — 없으면 LAUNCH_SETTLE_MS */
+  settleMs?: number;
+};
 /** 띄우기 — 띄우지 못했거나 곧바로 0 이 아니게 끝나면 거절한다 */
 export type Launcher = (spec: LaunchSpec) => Promise<void>;
 
@@ -227,7 +263,7 @@ export const nodeLauncher: Launcher = (spec) =>
           child.removeAllListeners("exit");
           child.unref();
           settle();
-        }, LAUNCH_SETTLE_MS);
+        }, spec.settleMs ?? LAUNCH_SETTLE_MS);
       });
     } catch (error) {
       settle(error instanceof Error ? error : new Error(String(error)));
@@ -245,7 +281,8 @@ function findOnPath(name: string, path: string | undefined, exists: (p: string) 
 
 /**
  * 띄울 명령 — systemd 서비스(INVOCATION_ID) 아래면 Gateway 를 내릴 때 같은 cgroup 의 자식까지 죽으므로 `systemd-run --user --scope`
- * 로 따로 띄운다(OpenClaw 의 업데이트 handoff 와 같은 길). 그 밖에는 bash 를 분리된 자식으로
+ * 로 따로 띄운다(OpenClaw 의 업데이트 handoff 와 같은 길). macOS 면 임시 launchd 작업을 등록한다 — 여기까지 온 macOS 는 Gateway 의
+ * LaunchAgent 가 등록돼 있으므로(ensureService) 같은 gui 도메인이 있다. 그 밖에는 bash 를 분리된 자식으로
  */
 export function launchCommand(opts: {
   script: string;
@@ -253,8 +290,15 @@ export function launchCommand(opts: {
   platform: NodeJS.Platform;
   now: number;
   exists?: (p: string) => boolean;
-}): { file: string; args: string[] } {
+  launchd?: LaunchdJob & { launchctl: string };
+}): { file: string; args: string[]; settleMs?: number } {
   const exists = opts.exists ?? existsSync;
+  if (opts.launchd)
+    return {
+      file: opts.launchd.launchctl,
+      args: ["bootstrap", opts.launchd.domain, opts.launchd.plist],
+      settleMs: LAUNCHCTL_SETTLE_MS,
+    };
   if (opts.platform === "linux" && opts.env.INVOCATION_ID) {
     const systemdRun = findOnPath("systemd-run", opts.env.PATH, exists);
     if (systemdRun)
@@ -272,6 +316,110 @@ export function launchCommand(opts: {
       };
   }
   return { file: "bash", args: [opts.script] };
+}
+
+/** `target` 은 `gui/<uid>/<라벨>` */
+export type LaunchdJob = { domain: string; target: string; plist: string; envFile: string };
+
+const xml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/**
+ * 새 작업에 넘기지 않는 환경 변수 — 앞 다섯은 OpenClaw 가 「서비스 안」으로 읽는 표시이고, 나머지는 bash 가 읽기 전용으로 두거나 스크립트의
+ * 동작을 바꾸는 것이다. OPENCLAW_LAUNCHD_LABEL 은 넘긴다 — 라벨을 직접 정한 Gateway 에서 빼면 openclaw 가 다른 서비스를 내린다(표시
+ * 둘이 없으면 그것만으로는 「서비스 안」이 아니다)
+ */
+const LAUNCHD_ENV_SKIP =
+  /^(XPC_SERVICE_NAME|LAUNCH_JOB_LABEL|LAUNCH_JOB_NAME|OPENCLAW_SERVICE_MARKER|OPENCLAW_SERVICE_KIND|BASH.*|SHELLOPTS|ENV|IFS|PS4|CDPATH|POSIXLY_CORRECT|UID|EUID|PPID|PWD|OLDPWD|SHLVL|_)$/;
+
+/** 셸이 읽어 들이는 환경 파일 본문 */
+function renderEnvFile(env: NodeJS.ProcessEnv): string {
+  return Object.entries(env)
+    .filter(
+      ([name, value]) =>
+        value !== undefined && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !LAUNCHD_ENV_SKIP.test(name),
+    )
+    .map(([name, value]) => `export ${name}='${value!.replaceAll("'", "'\\''")}'\n`)
+    .join("");
+}
+
+export function launchdJob(paths: UpdatePaths, uid: number, now: number): LaunchdJob {
+  const label = `${LAUNCHD_LABEL_PREFIX}${now}`;
+  return {
+    domain: `gui/${uid}`,
+    target: `gui/${uid}/${label}`,
+    plist: join(paths.dir, `${label}.plist`),
+    envFile: join(paths.dir, `${label}.env`),
+  };
+}
+
+/**
+ * 스크립트를 한 번 돌리는 launchd 작업의 파일 둘을 쓴다. `launchctl submit` 은 쓰지 않는다 — 실패한 프로그램을 launchd 가 되살려 업데이트가
+ * 되풀이된다(man launchctl). KeepAlive 없이 RunAtLoad 만 두면 등록할 때 한 번 돌고, 죽어도 다시 돌지 않는다. plist 는
+ * ~/Library/LaunchAgents 가 아니라 상태 폴더에 둔다 — 남아도 다음 로그인에 다시 등록되지 않는다. 환경 변수(API 키가 있을 수 있다)는
+ * `launchctl print` 에 보이는 plist 대신 0600 파일로 넘기고 스크립트가 읽자마자 지운다
+ */
+export function writeLaunchdJob(job: LaunchdJob, paths: UpdatePaths, env: NodeJS.ProcessEnv): void {
+  writeFileSync(job.envFile, renderEnvFile(env), { mode: 0o600 });
+  const log = xml(paths.log);
+  writeFileSync(
+    job.plist,
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${xml(job.target.split("/").at(-1)!)}</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>${xml(paths.script)}</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>Umask</key><integer>63</integer>
+  <key>StandardInPath</key><string>/dev/null</string>
+  <key>StandardOutPath</key><string>${log}</string>
+  <key>StandardErrorPath</key><string>${log}</string>
+</dict>
+</plist>
+`,
+    { mode: 0o600 },
+  );
+}
+
+/** 죽은 업데이트(SIGKILL)가 남긴 작업의 등록과 파일을 지운다 — 잠금을 쥔 뒤에만 부른다 */
+async function clearLaunchdJobs(
+  dir: string,
+  domain: string,
+  run: CommandRunner,
+  launchctl: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith(LAUNCHD_LABEL_PREFIX)) continue;
+    const label = name.replace(/\.(plist|env)$/, "");
+    if (name.endsWith(".plist"))
+      await run(launchctl, ["bootout", `${domain}/${label}`], { env, timeoutMs: 1_000 }).catch(
+        () => undefined,
+      );
+    rmSync(join(dir, name), { force: true });
+  }
+}
+
+/**
+ * 띄운 뒤 결과 파일을 지켜보다가 이번 실패(previousAt 과 다른 결과)가 생기면 report 로 알린다. Gateway 가 내려갔다 올라왔으면 이 프로세스는
+ * 끝났고 다시 붙은 hello 의 lastUpdate 가 알린다 — 여기까지 오는 것은 Gateway 가 내려가지 않은 실패뿐이다. report 가 false(끊겨 있음)면
+ * 다시 해 본다
+ */
+export async function watchUpdateFailure(opts: {
+  stateDir: string;
+  /** 띄우기 전에 읽은 결과의 at */
+  previousAt: string | undefined;
+  signal: AbortSignal;
+  report: (outcome: RemoteUpdateOutcome) => boolean;
+  intervalMs?: number;
+}): Promise<void> {
+  const until = Date.now() + LOCK_STALE_MS;
+  while (!opts.signal.aborted && Date.now() < until) {
+    const outcome = readLastUpdate(opts.stateDir);
+    if (outcome && outcome.at !== opts.previousAt && (outcome.ok || opts.report(outcome))) return;
+    await new Promise((resolve) => setTimeout(resolve, opts.intervalMs ?? 1_000).unref());
+  }
 }
 
 /** 받기 — fetch 와 같은 꼴(시험이 바꾼다) */
@@ -416,6 +564,9 @@ export type StartPluginUpdateOptions = PluginUpdateSource & {
   exists?: (p: string) => boolean;
   /** 스크립트가 내리기 전 기다리는 초(시험은 0) */
   stopDelaySeconds?: number;
+  /** launchd 도메인(gui/<uid>)과 launchctl — 시험이 바꾼다 */
+  uid?: number;
+  launchctl?: string;
 };
 
 /** 내리기 전 단계의 실패 — 사유는 그대로 ack 의 message 로 간다 */
@@ -541,11 +692,19 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
     return { ok: false, reason: "failed", message: "업데이트 위치(상태 디렉터리)를 만들지 못했습니다" };
   }
   let tmpDir: string | undefined;
+  let launchd: (LaunchdJob & { launchctl: string }) | undefined;
   try {
     // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
     tmpDir = mkdtempSync(join(paths.dir, "download-"));
     const tgz = await downloadVerified(opts, tmpDir);
     await ensureService(opts, exists);
+    const uid = opts.uid ?? process.getuid?.();
+    if ((opts.platform ?? process.platform) === "darwin" && uid !== undefined) {
+      const launchctl = opts.launchctl ?? LAUNCHCTL;
+      const job = launchdJob(paths, uid, now);
+      await clearLaunchdJobs(paths.dir, job.domain, opts.run ?? nodeCommandRunner, launchctl, opts.env);
+      launchd = { ...job, launchctl };
+    }
     writeFileSync(
       paths.script,
       renderPluginUpdateScript({
@@ -553,6 +712,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
         tmpDir,
         paths,
         ...(opts.stopDelaySeconds === undefined ? {} : { stopDelaySeconds: opts.stopDelaySeconds }),
+        ...(launchd ? { launchd } : {}),
       }),
       { mode: 0o700 },
     );
@@ -563,12 +723,14 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
       ...(opts.openclawEntry ? { DODOK_OPENCLAW_ENTRY: opts.openclawEntry } : {}),
     };
     delete env.DODOK_BRIDGE_TOKEN;
+    if (launchd) writeLaunchdJob(launchd, paths, env);
     const command = launchCommand({
       script: paths.script,
       env,
       platform: opts.platform ?? process.platform,
       now,
       exists,
+      ...(launchd ? { launchd } : {}),
     });
     try {
       await (opts.launch ?? nodeLauncher)({ ...command, env, logPath: paths.log });
@@ -578,6 +740,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
     return { ok: true };
   } catch (error) {
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    if (launchd) for (const file of [launchd.plist, launchd.envFile]) rmSync(file, { force: true });
     rmSync(paths.lock, { force: true });
     return {
       ok: false,

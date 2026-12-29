@@ -6,6 +6,7 @@ import {
   apiErrorOfProblem,
   type BoardItemDetail,
   type BoardItemList,
+  type BoardOverview,
   type BoardView,
   type Conversation,
 } from "@dodok/shared";
@@ -269,6 +270,76 @@ describe("현황판 주소", () => {
       messageId: NOWHERE,
     });
     expect(res.statusCode).toBe(404);
+  });
+
+  describe("여러 채널의 현황", () => {
+    const see = async (who: Headers) => {
+      const { groups } = (await call("GET", "/board-items/overview", who)).json() as BoardOverview;
+      const { total } = (await call("GET", "/board-items/my-turn", who)).json() as { total: number };
+      return { groups, total, of: (g: string) => groups.find((x) => x.group === g) };
+    };
+    const elsewhere = async (name: string, sponsor: string) => {
+      const channel = await createChannel(app.db, {
+        workspaceId: app.workspaceId,
+        name,
+        createdBy: app.ownerUserId,
+      });
+      return { channel: channel.id, ...(await plant(channel.id, sponsor)) };
+    };
+    it("내 차례와 다른 사람의 차례를 가른다. 보관하거나 지운 채널, 남의 DM 의 것은 개수로도 드러나지 않는다", async () => {
+      const lee = await userWithRole(app, "lee", "member");
+      const who = { authorization: `Bearer ${lee.token}` };
+      const before = await see(who);
+      expect(before.total).toBe(0);
+      const mineItem = await elsewhere("모아1", lee.id);
+      const other = await elsewhere("모아2", app.ownerUserId);
+      const archived = await elsewhere("모아3", lee.id);
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.channel));
+      const hidden = await elsewhere("모아4", lee.id);
+      await app.db.update(channels).set({ hiddenAt: new Date() }).where(eq(channels.id, hidden.channel));
+      const { id: dmId } = await createDmChannelForTest(app.db, {
+        workspaceId: app.workspaceId,
+        ownerId: mia.id,
+        agentId,
+      });
+      const dm = await plant(dmId, lee.id);
+      const now = await see(who);
+      expect(now.total).toBe(1);
+      expect(now.of("mine")).toMatchObject({
+        total: 1,
+        items: [{ id: mineItem.itemId, channelId: mineItem.channel }],
+      });
+      const all = JSON.stringify(now.groups);
+      expect(all).toContain(other.itemId);
+      for (const x of [archived, hidden, dm]) expect(all).not.toContain(x.itemId);
+      expect(now.of("others")!.total).toBe((before.of("others")?.total ?? 0) + 1);
+      for (const g of ["mine", "in_progress", "waiting", "others"]) {
+        const res = await call("GET", `/board-items/overview/${g}`, who);
+        for (const x of [archived, hidden, dm]) expect(res.body).not.toContain(x.itemId);
+      }
+    });
+    it("많으면 쪽으로 이어진다. 겹치거나 빠지지 않는다", async () => {
+      const kim = await userWithRole(app, "kim", "member");
+      const who = { authorization: `Bearer ${kim.token}` };
+      const { boardId } = await elsewhere("모아쪽", kim.id);
+      const [first] = await app.db.select().from(boardItems).where(eq(boardItems.boardId, boardId));
+      await app.db
+        .insert(boardItems)
+        .values(Array.from({ length: 44 }, (_, i) => ({ ...first!, id: uuid(), number: i + 2 })));
+      const start = (await see(who)).of("mine")!;
+      expect([start.total, start.items.length]).toEqual([45, 20]);
+      const ids = start.items.map((i) => i.id);
+      for (let cursor = start.nextCursor; cursor !== undefined;) {
+        const page = (
+          await call("GET", `/board-items/overview/mine?cursor=${cursor}`, who)
+        ).json() as BoardItemList;
+        ids.push(...page.data.map((i) => i.id));
+        cursor = page.nextCursor;
+      }
+      expect([ids.length, new Set(ids).size]).toEqual([45, 45]);
+      expect((await call("GET", "/board-items/overview/closed", who)).statusCode).toBe(400);
+      expect((await call("GET", "/board-items/overview/mine?cursor=x", who)).statusCode).toBe(400);
+    });
   });
 
   describe("못 읽는 채널", () => {

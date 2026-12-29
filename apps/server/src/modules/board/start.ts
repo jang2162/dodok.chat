@@ -11,7 +11,15 @@ import {
 import { and, eq, ne, notExists } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { one } from "../../db/client";
-import { agents, boardItemLinks, boardItems, boards, boardWakes, conversations } from "../../db/schema";
+import {
+  agents,
+  boardItemLinks,
+  boardItems,
+  boards,
+  boardWakes,
+  conversations,
+  runnerProjects,
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { getAgent, isAgentActive } from "../agents/service";
 import { listMembers } from "../channels/service";
@@ -148,12 +156,20 @@ export async function briefFor(
   const busy = await busyAgents(deps, item.id);
   const all = await candidates(deps, item.channelId);
   const places: BoardItemBrief["places"] = [];
+  const gone: BoardItemBrief["gone"] = [];
   for (const agent of all) {
     if (agent.projectId === null) continue;
+    const row = await one(
+      deps.db
+        .select({ issue: runnerProjects.pathIssue })
+        .from(runnerProjects)
+        .where(eq(runnerProjects.id, agent.projectId)),
+    );
+    if (row?.issue) gone.push({ agentId: agent.id, issue: row.issue });
     const option = await treeOption(deps, item, agent.projectId);
     places.push({
       agentId: agent.id,
-      ...(await startsFrom(deps.db, agent.projectId)),
+      ...(await startsFrom(deps, item.boardId, agent.projectId)),
       tree: option.ok ? { ok: true, branch: branchOf(item), resumes: option.kept !== undefined } : option,
       ...(option.ok ? { note: boardTreeNote(branchOf(item)) } : {}),
     });
@@ -165,6 +181,7 @@ export async function briefFor(
     updatedAt: item.contentUpdatedAt.toISOString(),
     othersWrote: await othersWrote(deps.db, item.id, caller.by.id),
     places,
+    gone,
     busy: all.flatMap((agent) => {
       const at = busyWith(busy, agent);
       // 다른 채널의 번호는 이 채널의 번호와 헷갈린다
@@ -180,7 +197,9 @@ async function assertStartable(
   item: BoardItem,
   agentId: string,
   want: BoardPlace,
-): Promise<{ id: string; tree?: TreeOption & { ok: true } }> {
+  /** 같은 요청에서 이미 프로젝트 폴더를 준 것 */
+  taken: readonly Busy[] = [],
+): Promise<{ id: string; projectId: string | null; tree?: TreeOption & { ok: true } }> {
   // 답을 받고 이어 하는 실행은 그 항목이 이미 진행 중이다 — 도는 것이 자기뿐이면 그 자리에서 맡길 수 있다
   const root = caller.run?.rootMessageId;
   const continuing =
@@ -198,17 +217,17 @@ async function assertStartable(
     throw apiError("CONFLICT", "이미 에이전트가 실행 중인 항목입니다");
   const agent = (await candidates(deps, item.channelId)).find((a) => a.id === agentId);
   if (!agent) throw apiError("VALIDATION", "이 채널에서 맡길 수 없는 에이전트입니다");
-  const busy = busyWith(await busyAgents(deps, item.id), agent);
+  const busy = busyWith([...taken, ...(await busyAgents(deps, item.id))], agent);
   const option = agent.projectId === null ? undefined : await treeOption(deps, item, agent.projectId);
   if (want === "worktree") {
-    if (option?.ok) return { id: agent.id, tree: option };
+    if (option?.ok) return { ...agent, tree: option };
     throw apiError(
       "CONFLICT",
       option ? UNAVAILABLE[option.why] : "이 에이전트는 새 워크트리에서 일할 수 없습니다",
     );
   }
   // 하던 워크트리가 남아 있으면 거기서 이어 한다
-  if (want === "auto" && option?.ok && (busy || option.kept)) return { id: agent.id, tree: option };
+  if (want === "auto" && option?.ok && (busy || option.kept)) return { ...agent, tree: option };
   if (busy) {
     const number = busy.channelId === item.channelId ? busy.number : null;
     const doing =
@@ -221,7 +240,7 @@ async function assertStartable(
       { busy: { number } },
     );
   }
-  return { id: agent.id };
+  return agent;
 }
 
 /** 이미 자리를 만들었다 — 기다리는 사이 다른 사람이 먼저 맡겼거나 글을 고쳤으면 던진다 */
@@ -380,14 +399,27 @@ export async function openForItems(
       number,
       { item: BoardItem; agentId: string; option?: TreeOption & { ok: true }; tree?: RunnerProjectRow }
     >();
+    const taken: Busy[] = [];
     for (const [i, t] of targets.entries()) {
       if (t.boardItemId === undefined) continue;
       const item = await writableItem(deps, caller, t.boardItemId);
       if (item.channelId !== caller.channelId) throw itemNotFound();
       const agentId = t.agentId ?? (await agentIdOf(deps, item.workspaceId, t.handle ?? ""));
-      const { id, tree: option } = await assertStartable(deps, caller, item, agentId, "auto");
+      const {
+        id,
+        projectId,
+        tree: option,
+      } = await assertStartable(deps, caller, item, agentId, "auto", taken);
       if ([...items.values()].some((x) => x.item.id === item.id || x.agentId === id))
         throw apiError("VALIDATION", "한 항목은 한 대상에게, 한 에이전트에게는 한 항목만 맡길 수 있습니다");
+      if (!option)
+        taken.push({
+          itemId: item.id,
+          agentId: id,
+          projectId,
+          number: item.number,
+          channelId: item.channelId,
+        });
       items.set(i, { item, agentId: id, ...(option ? { option } : {}) });
     }
     const made: RunnerProjectRow[] = [];

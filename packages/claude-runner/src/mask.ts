@@ -1,12 +1,14 @@
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 
 // 호스트 경로 원문은 run.event·run.final·오류 문구에 싣지 않는다(러너 계획 Global Constraints) — 작업 디렉터리 안은
 // 상대 경로로, 밖은 표지로 바꾼다. 도구 인자·결과·오류 문구·모델 답 글(델타·최종 답)·승인 요약·post 글에 쓴다.
 // 에이전트의 「작업 디렉터리 밖 접근 허용」을 켠 런은 밖 경로를 그대로 낸다(showOutside) — 사람이 어느 파일인지 보고 승인하고,
 // 답에 적힌 명령을 그대로 쓸 수 있어야 한다.
-// 보지 않는 것: Windows 경로(`C:\…`), 작업 디렉터리 밖 경로 안의 공백 뒤 꼬리(`/a/My Docs/x` → `<밖> Docs/x` —
-// 경로 키 값은 통째로 본다), 상대 경로(`../../etc/passwd`), 낱말 바로 뒤 경로(`-I/a/include`), 호스트가 붙은
-// URL(`file://localhost/…`·`vscode://file/…`), 명령 치환 바로 뒤(`$(id -u)/…` — 서비스 이름 같은 경로 아닌 것이 온다)
+// 보지 않는 것: Windows 경로(`C:\…`), 작업 디렉터리 밖 경로 안의 공백 뒤 꼬리(`/a/My Docs/x` → `<밖> Docs/x`,
+// `/a/내 문서/x` → `<밖> 문서/x` — 경로 키 값은 통째로 본다), 상대 경로(`../../etc/passwd`), 낱말 바로 뒤 경로(`-I/a/include`), 호스트가 붙은
+// URL(`file://localhost/…`·`vscode://file/…`), 명령 치환 바로 뒤(`$(id -u)/…` — 서비스 이름 같은 경로 아닌 것이 온다),
+// 앞 글이나 `//` 에 이어졌는데 이 컴퓨터의 최상위 폴더로 시작하지 않는 것(`경로는/없는폴더/x` — 여기에 있는 경로가 아니다)
 
 export const OUTSIDE_WORKDIR = "<작업 디렉터리 밖>";
 
@@ -28,7 +30,59 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const AFTER_SUBSTITUTION = String.raw`(?<!\$\([^()\n]{0,200}\)|\$\{[^{}\n]{0,200}\})`;
 const PATH_START = String.raw`(?:(?<=\\[ntr])|(?<=\bfile://)|(?<=:)(?!//)|(?<![\w:/.~\\-])${AFTER_SUBSTITUTION})`;
 // 백슬래시에서 끊는다 — JSON 원문의 `\n` 을 경로의 일부로 삼키지 않게
-const ABSOLUTE_PATH = new RegExp(String.raw`${PATH_START}~?/[^\s"'\x60,;)\]}<>|\\]+`, "g");
+const STOP = String.raw`\s"'\x60,;)\]}<>|\\`;
+const PATH_PIECE = new RegExp(String.raw`~?/[^${STOP}]+`, "g");
+
+// 앞 글에 이어진 `/` — 「단면/양면」·`(a+b)/c`·`src/**/*.ts`·`"$DIR"/x`. 경로일 때도 있어(「경로는/Users/…」) 뒤를 보고 정한다.
+// ASCII 낱말 뒤는 PATH_START 가 이미 뺀다
+const JOINED = String.raw`(?<=(?![\x00-\x7F])[\p{L}\p{M}\p{N}」』”’）】]|[\])}%$+#]|[\p{L}\p{M}\p{N}_/.)\]}\-]\*{1,3}|(?:\w{3}|[})])["'])`;
+
+// 자리만 보면 경로 같지만 명령과 코드에 흔한 것 — 가리면 승인 카드의 명령이 실제와 달라 보인다
+const NOT_PATH = [
+  // 닫는 태그 `</div>`
+  String.raw`(?<=<)/[A-Za-z][\w:.\-]*>`,
+  // 주석과 글롭 `/*`·`/**`·`/*x*/` — 뒤에 `/` 로 더 이어지면(`/*/mina/x`) 경로다
+  String.raw`/\*[^\s/]*(?:/(?=[${STOP}]|$)|(?=[${STOP}]|$))`,
+  // cron 의 `*/5`
+  String.raw`(?<=\*)/\d+(?=[${STOP}]|$)`,
+  // 정규식과 sed·awk 의 `/foo/g` — 줄바꿈 이스케이프는 JSON 원문의 줄 끝일 수 있어 뺀다
+  String.raw`/(?:\\[^\sntr]|[^\s/\\"'\x60])+/[dgimsuvyp]{0,8}(?=[${STOP}.:{]|$)`,
+].join("|");
+
+// 다른 컴퓨터(컨테이너·ssh)의 경로도 글에 오므로 이 컴퓨터에 없는 이름도 둔다
+const COMMON_TOP_LEVEL =
+  "Applications Library Network System Users Volumes bin boot cores data dev etc home lib lib64 media mnt nix opt private proc root run sbin snap srv sys tmp usr var workspace workspaces".split(
+    " ",
+  );
+
+let machineTopLevel: readonly string[] | undefined;
+/** 이 컴퓨터의 최상위 폴더 — 여기에 실제로 있는 경로는 모두 이 가운데 하나로 시작한다 */
+function readTopLevel(): readonly string[] {
+  if (!machineTopLevel) {
+    try {
+      machineTopLevel = readdirSync("/");
+    } catch {
+      machineTopLevel = [];
+    }
+  }
+  return machineTopLevel;
+}
+
+/** 대소문자를 가리지 않는 정규식 조각 — macOS 는 `/users/me` 로도 같은 파일을 연다 */
+const anyCase = (s: string) =>
+  escapeRegExp(s).replace(/[a-z]/gi, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+
+function absolutePath(topLevel: readonly string[]): RegExp {
+  // 이름만 있는 것(「개발/dev 서버」)은 경로로 보지 않는다 — 가릴 내용이 없다
+  const top = String.raw`/+(?:${topLevel.map(anyCase).join("|")})/+[^${STOP}/]`;
+  // 경로 안의 괄호·따옴표 뒤로 이어지는 꼬리(`/a/[id]/b`·`"/a"/b`)까지 한 번에 잡는다 — 따로 보면 앞 글에 이어진 `/` 로 보인다
+  const tail = String.raw`(?:(?:["'\x60]|[,)\]}](?:[^\s/"'\x60;<>|\\]*[)\]}])?)/[^${STOP}]+)*`;
+  return new RegExp(
+    `${PATH_START}(?:(?=${top})|(?=~/)|(?!${JOINED}|//|${NOT_PATH}))~?/[^${STOP}]+${tail}`,
+    "gu",
+  );
+}
+
 // 글 끝에 걸린 명령 치환 — 아직 안 닫혔거나, 닫혔지만 붙은 낱말이 끝나지 않았다
 const OPEN_SUBSTITUTION = /^\$\([^()\n]{0,200}(?:\)\S*)?$/;
 // 도구 인자에서 값 전체가 경로인 키 — 공백이 든 경로도 통째로 가린다(Read·Write·Edit·NotebookEdit·Glob·Grep)
@@ -58,12 +112,16 @@ export const NO_MASK: PathMasker = Object.assign((text: string) => text, {
 });
 
 /**
+ * topLevel 은 경로로 볼 최상위 폴더 이름(기본은 이 컴퓨터의 것) — 흔한 이름과 roots·홈의 것은 늘 더한다.
  * roots 는 작업 디렉터리의 절대 경로들(설정의 경로와 realpath 가 다를 수 있다 — macOS /private/tmp 등).
  * showOutside 면 밖 경로를 그대로 둔다
  */
 export function createPathMasker(
   roots: readonly string[],
-  { showOutside = false }: { showOutside?: boolean } = {},
+  {
+    showOutside = false,
+    topLevel = readTopLevel(),
+  }: { showOutside?: boolean; topLevel?: readonly string[] } = {},
 ): PathMasker {
   const sorted = [...new Set(roots.map((r) => r.replace(/\/+$/, "")).filter((r) => r.length > 1))].sort(
     (a, b) => b.length - a.length,
@@ -72,6 +130,8 @@ export function createPathMasker(
     sorted.length > 0
       ? new RegExp(`${PATH_START}(?:${sorted.map(escapeRegExp).join("|")})(?:/+|(?![\\w.-]))`, "g")
       : undefined;
+  const first = [...sorted, homedir()].flatMap((p) => /^\/+([^/]+)/.exec(p)?.[1] ?? []);
+  const outside = absolutePath([...new Set([...COMMON_TOP_LEVEL, ...first, ...topLevel])]);
   // 공백이 든 작업 디렉터리의 「공백까지 앞부분」들 — safeCut 이 그 앞에서 자른다
   const spacedPrefixes = sorted.flatMap((r) =>
     [...r.matchAll(/\s/g)].map((m) => r.slice(0, (m.index ?? 0) + 1)),
@@ -79,7 +139,7 @@ export function createPathMasker(
 
   const mask = (text: string): string => {
     const relative = inside ? text.replace(inside, (m) => (m.endsWith("/") ? "" : ".")) : text;
-    return showOutside ? relative : relative.replace(ABSOLUTE_PATH, OUTSIDE_WORKDIR);
+    return showOutside ? relative : relative.replace(outside, (m) => m.replace(PATH_PIECE, OUTSIDE_WORKDIR));
   };
 
   const maskWholePath = (s: string): string => {

@@ -28,7 +28,7 @@ const DAY_MS = 24 * HOUR_MS;
 const PR_STALE_DAYS = 7;
 const UNPUSHED_DAYS = 2;
 /** PR 을 기다리는 항목이 있으면 둘러보기를 끈 현황판도 이만큼마다 읽는다. 모델은 쓰지 않는다 */
-const WAITING_READ_MS = 15 * 60_000;
+const WAITING_READ_MS = 5 * 60_000;
 
 const scanZone = async (deps: BoardDeps, workspaceId: string): Promise<string> =>
   (await getOpsSettings(deps.db, workspaceId)).timeZone;

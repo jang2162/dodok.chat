@@ -20,12 +20,16 @@ import {
   agentProgramSessions,
   agents,
   agentSessions,
+  boardProjects,
+  conversations,
+  projectSnapshots,
   runnerProjects,
   runnerTokens,
   runs,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { TERMINAL_STATUSES } from "../runs/machine";
+import { hasBackgroundWork } from "../subsessions/working";
 
 export type RunnerProjectRow = typeof runnerProjects.$inferSelect;
 
@@ -126,6 +130,7 @@ export async function createProject(
           relPath: relPath.data,
           label,
           createdBy: input.createdBy ?? null,
+          pathCheckedAt: now,
           createdAt: now,
           archivedAt: null,
           parentProjectId: input.parentProjectId ?? null,
@@ -369,6 +374,118 @@ export async function moveProject(
   });
 }
 
+/** 같은 러너의 다른 폴더로 — 폴더를 옮겼을 때 다시 고른다. 그 폴더가 쓸 만한지는 부르는 쪽이 러너에 먼저 묻는다 */
+export async function relocateProject(
+  db: Db,
+  input: {
+    workspaceId: string;
+    id: string;
+    rootId: string;
+    relPath: string;
+    byUserId: string;
+    isGit: boolean;
+  },
+  now = new Date(),
+): Promise<RunnerProjectRow> {
+  return db.tx(async (tx) => {
+    const project = await getProject(tx, input.workspaceId, input.id);
+    if (!project || project.archivedAt !== null) throw apiError("NOT_FOUND", "runner project not found");
+    await assertRelocatable(tx, project, input.byUserId);
+    const taken = await one(
+      tx
+        .select({ id: runnerProjects.id })
+        .from(runnerProjects)
+        .where(
+          and(
+            eq(runnerProjects.runnerTokenId, project.runnerTokenId),
+            eq(runnerProjects.rootId, input.rootId),
+            eq(runnerProjects.relPath, input.relPath),
+            isNull(runnerProjects.archivedAt),
+            ne(runnerProjects.id, project.id),
+          ),
+        ),
+    );
+    if (taken)
+      throw apiError("CONFLICT", "이 위치의 프로젝트가 이미 있습니다", {
+        reason: "place_taken",
+        projectId: taken.id,
+      });
+    const same = project.rootId === input.rootId && project.relPath === input.relPath;
+    const row = await sole(
+      tx
+        .update(runnerProjects)
+        .set({
+          rootId: input.rootId,
+          relPath: input.relPath,
+          isGit: input.isGit,
+          pathIssue: null,
+          pathCheckedAt: now,
+        })
+        .where(eq(runnerProjects.id, project.id))
+        .returning(),
+    );
+    if (same) return row;
+    // 러너 세션은 폴더마다 따로다 — 새 세션으로 열고 전달 커서도 비워 다음 실행이 최근 대화를 전부 싣는다
+    await tx
+      .update(agentSessions)
+      .set({ providerSessionId: null, deliveredUpTo: null })
+      .where(
+        inArray(
+          agentSessions.agentId,
+          tx.select({ id: agents.id }).from(agents).where(eq(agents.runnerProjectId, project.id)),
+        ),
+      );
+    // 앞 폴더에서 읽은 브랜치와 커밋이다
+    await tx.delete(projectSnapshots).where(eq(projectSnapshots.projectId, project.id));
+    return row;
+  });
+}
+
+/**
+ * 위치를 바꿀 수 있는가(현황판 스펙 15절). 도는 실행은 앞 폴더에서 일하는 중이고, 워크트리는 앞 저장소의 것이다. 현황판에 연결한 프로젝트는
+ * 러너의 소유자만 — 다른 저장소의 커밋과 PR 이 채널에 보이게 된다
+ */
+export async function assertRelocatable(
+  db: DbOrTx,
+  project: RunnerProjectRow,
+  byUserId: string,
+): Promise<void> {
+  if (project.parentProjectId !== null)
+    throw apiError("CONFLICT", "워크트리의 위치는 바꿀 수 없습니다", { reason: "is_worktree" });
+  const connected = await one(
+    db
+      .select({ owner: runnerTokens.ownerUserId })
+      .from(boardProjects)
+      .innerJoin(runnerTokens, eq(runnerTokens.id, project.runnerTokenId))
+      .where(eq(boardProjects.projectId, project.id))
+      .limit(1),
+  );
+  if (connected && connected.owner !== byUserId)
+    throw apiError("FORBIDDEN", "현황판에 연결한 프로젝트의 위치는 러너의 소유자만 바꿀 수 있습니다", {
+      reason: "board_connected",
+    });
+  await assertNoActiveWorktrees(db, project.id);
+  const running = await one(
+    db
+      .select({ id: runs.id })
+      .from(runs)
+      .innerJoin(agents, eq(agents.id, runs.agentId))
+      .where(and(eq(agents.runnerProjectId, project.id), notInArray(runs.status, [...TERMINAL_STATUSES])))
+      .limit(1),
+  );
+  const sessions = running
+    ? []
+    : await db
+        .selectDistinct({ id: agentSessions.conversationId })
+        .from(agentSessions)
+        .innerJoin(agents, eq(agents.id, agentSessions.agentId))
+        .where(eq(agents.runnerProjectId, project.id));
+  if (running || sessions.some((s) => hasBackgroundWork(db, s.id)))
+    throw apiError("CONFLICT", "이 프로젝트에서 실행 중인 일이 있습니다. 끝난 뒤 다시 시도하세요", {
+      reason: "running",
+    });
+}
+
 /** 프로젝트의 보관하지 않은 에이전트의 정의 — 옮기기가 옮길 러너의 천장과 대조한다(태스크 4 리뷰 L1) */
 export async function activeProjectAgents(
   db: DbOrTx,
@@ -591,13 +708,33 @@ export async function archiveRunnerProject(
 ): Promise<RunnerProjectRow> {
   const project = await getProject(db, input.workspaceId, input.id);
   if (!project) throw apiError("NOT_FOUND", "runner project not found");
-  if (project.origin === "board" && project.archivedAt === null)
-    // 그 서브세션이 쓰는 중일 수 있고, 지우는 규칙이 다르다(board/trees.ts)
-    throw apiError("CONFLICT", "현황의 항목에서 맡긴 워크트리입니다. 그 항목을 닫으면 삭제합니다", {
-      reason: "board_tree",
-    });
-  if (project.parentProjectId === null || project.archivedAt !== null || input.keepFolder)
-    return archiveProject(db, input);
+  if (project.origin === "board" && project.archivedAt === null) {
+    // 폴더를 지우는 규칙이 다르다(board/trees.ts). 저장소를 옮겼거나 지웠으면 거기서 지울 수 없으니, 폴더를 두고 목록에서만 뺄 수 있다
+    if (!input.keepFolder)
+      throw apiError("CONFLICT", "현황의 항목에서 맡긴 워크트리입니다. 그 항목을 닫으면 삭제합니다", {
+        reason: "board_tree",
+      });
+    const open = await one(
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.worktreeProjectId, project.id), isNull(conversations.closedAt)))
+        .limit(1),
+    );
+    if (open)
+      throw apiError("CONFLICT", "이 워크트리를 쓰는 서브세션이 열려 있습니다. 먼저 닫으세요", {
+        reason: "board_tree_open",
+      });
+  }
+  if (project.parentProjectId === null || project.archivedAt !== null || input.keepFolder) {
+    const row = await archiveProject(db, input);
+    if (project.origin === "board" && project.archivedAt === null)
+      await db
+        .update(runnerProjects)
+        .set({ worktreeCleanup: "folder_kept" })
+        .where(eq(runnerProjects.id, project.id));
+    return row;
+  }
   await assertWorktreeIdle(db, project.id);
   assertNotArchiving(project.id);
   archivingWorktrees.add(project.id);

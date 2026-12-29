@@ -140,6 +140,37 @@ describe("REST /api/v1 (FakeAdapter)", () => {
     await app.db.delete(channels).where(eq(channels.id, id));
   });
 
+  it("비공개 채널은 만들지도 바꾸지도 못한다 — 400 VALIDATION, 채널이 생기거나 달라지지 않는다", async () => {
+    const before = (await app.db.select({ id: channels.id }).from(channels)).length;
+    const refused = { code: "VALIDATION", details: { field: "visibility" } };
+    const made = await api("POST", "/channels", { name: "rest-private", visibility: "private" });
+    expect(made.statusCode).toBe(400);
+    expect(made.json()).toMatchObject(refused);
+    expect(made.json().message).toContain("비공개 채널은 아직 만들 수 없습니다");
+    expect((await app.db.select({ id: channels.id }).from(channels)).length).toBe(before);
+    // 공개는 적어도 된다
+    const open = await api("POST", "/channels", { name: "rest-public", visibility: "public" });
+    expect(open.statusCode).toBe(201);
+    const id = open.json().channel.id as string;
+    const patched = await api("PATCH", `/channels/${id}`, { name: "바뀐 이름", visibility: "private" });
+    expect(patched.statusCode).toBe(400);
+    expect(patched.json()).toMatchObject(refused);
+    expect((await api("GET", `/channels/${id}`)).json().channel).toMatchObject({
+      name: "rest-public",
+      visibility: "public",
+    });
+  });
+
+  it("이미 비공개로 표시된 채널은 그대로 고친다 — 이름만, 표시를 함께 다시 보내도 200", async () => {
+    const { id } = await newChannel("rest-marked");
+    await app.db.update(channels).set({ visibility: "private" }).where(eq(channels.id, id));
+    for (const body of [{ name: "하나" }, { topic: "주제" }, { name: "둘", visibility: "private" }]) {
+      const res = await api("PATCH", `/channels/${id}`, body);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().channel).toMatchObject({ ...body, visibility: "private" });
+    }
+  });
+
   it("PATCH /channels/:id { prompt } 는 리비전 2 와 에이전트의 Gateway 에 syncChannelConfig 1건, channel.updated 를 낸다", async () => {
     const channel = await newChannel("rest-prompt");
     await withAgent(channel, "rest-prompt-dev");

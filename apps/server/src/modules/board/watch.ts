@@ -30,6 +30,7 @@ import { getRun, getRunRequestedBy } from "../runs/store";
 import { descendantsOf } from "../subsessions/store";
 import { workingConversations } from "../subsessions/working";
 import { canMove } from "./rules";
+import { treeBranchOf } from "./trees";
 import { apply, type BoardDeps, boardChanged, insertWake, needsYou, nowOf, SETTLED } from "./service";
 import {
   type BoardItem,
@@ -63,25 +64,30 @@ const STALLED_PATH: Record<RunnerPathReason, string> = {
   tree_elsewhere: "다른 워크트리에서 하던 대화라 실행하지 못했습니다.",
   outside_root: "프로젝트 폴더가 러너에서 허용한 루트 밖에 있어 실행하지 못했습니다.",
 };
-const ceilingText = (message: string): string => {
+const ceilingText = (message: string, inTree: boolean): string => {
   const at = parseCeilingMessage(message);
+  if (at?.item === "path" && inTree)
+    return "이 일의 워크트리를 사용할 수 없어 실행하지 못했습니다. 다시 맡기면 새로 만듭니다.";
   if (at?.item !== "path") return "러너 설정이 이 에이전트를 허용하지 않아 실행하지 못했습니다.";
   return at.reason ? STALLED_PATH[at.reason] : "프로젝트 폴더를 사용할 수 없어 실행하지 못했습니다.";
 };
 export const STALLED_ABORTED = "실행을 중지했습니다.";
 /** 끝난 실행이 정상이 아닐 때의 까닭 */
-export const runFailureText = (run: {
-  status: string;
-  program?: RunnerProgram | null;
-  error?: { code: string; message?: string } | null | undefined;
-}): string => {
+export const runFailureText = (
+  run: {
+    status: string;
+    program?: RunnerProgram | null;
+    error?: { code: string; message?: string } | null | undefined;
+  },
+  inTree = false,
+): string => {
   if (run.status === "aborted") return STALLED_ABORTED;
   const program = run.program ?? "claude";
   if (run.error?.code === "PROVIDER_AUTH")
     return `러너의 ${RUNNER_PROGRAM_NAME[program]} 로그인이 풀려 실행하지 못했습니다.`;
   const known = readRunnerFailure(run.error?.message ?? "", program);
   if (known !== undefined) return `${known}.`;
-  if (run.error?.code === "RUNNER_CEILING") return ceilingText(run.error.message ?? "");
+  if (run.error?.code === "RUNNER_CEILING") return ceilingText(run.error.message ?? "", inTree);
   return STALLED_TEXT[run.error?.code ?? ""] ?? STALLED_OTHER;
 };
 export const STALLED_NO_RUN = "실행이 시작되지 않았습니다.";
@@ -110,7 +116,11 @@ async function endOf(deps: BoardDeps, conversationId: string): Promise<Ended> {
       .limit(1),
   );
   if (!last) return { asked: false, text: STALLED_NO_RUN };
-  if (last.status !== "done") return { asked: false, text: runFailureText(last) };
+  if (last.status !== "done")
+    return {
+      asked: false,
+      text: runFailureText(last, (await treeBranchOf(db, conversationId)) !== undefined),
+    };
   const lostGather = await one(
     db
       .select({ id: delegations.id })

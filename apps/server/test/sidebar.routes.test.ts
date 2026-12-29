@@ -1,9 +1,9 @@
 import type { SidebarLayout } from "@dodok/shared";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { channels } from "../src/db/schema";
+import { channelMembers, channels, userSidebarLayouts } from "../src/db/schema";
 import { getSidebarLayout, saveSidebarLayout } from "../src/modules/sidebar/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { connectWire, recordEvents, waitFor, type WireClient } from "./helpers/wire";
@@ -53,6 +53,10 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   const put = (payload: object, h = headers) =>
     app.fastify.inject({ method: "PUT", url: "/api/v1/me/sidebar", headers: h, payload });
 
+  const storedOf = async (userId: string) =>
+    (await app.db.select().from(userSidebarLayouts).where(eq(userSidebarLayouts.userId, userId)))[0]
+      ?.layoutJson;
+
   it("처음 GET 은 빈 배치, PUT 뒤 GET 은 같은 값", async () => {
     expect((await get()).json()).toEqual({ sections: [] });
     const a = (await newChannel(app)).id;
@@ -101,27 +105,81 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
     expect((await get()).json()).toEqual(mine);
   });
 
-  it("지금 읽을 수 없는 채널(남의 DM·보관 채널) id 는 200 이고 지우지 않는다 — 되살리면 원래 섹션 자리로(B7)", async () => {
+  it("보관한 채널은 자리를 지킨다(B7)", async () => {
+    const archived = (await newChannel(app)).id;
+    const kept = (await newChannel(app)).id;
+    const layout = layoutOf([[kept, archived]]);
+    await put(layout);
+    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived));
+    const moved = { sections: [{ ...layout.sections[0]!, items: [archived, kept] }] };
+    expect((await put(moved)).json()).toEqual(moved);
+    expect((await get()).json()).toEqual(moved);
+  });
+
+  it("읽을 수 있는 채널의 자리만 돌려준다 — 읽을 수 없는 id 는 없는 id 와 응답·wire·저장이 같다", async () => {
     const other = await userWithRole(app, "kai-sidebar", "member");
     const third = await userWithRole(app, "lee-sidebar", "member");
-    const othersDm = (
+    const unreadable = (
       await createDirectChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         createdBy: other.id,
         userIds: [third.id],
       })
     ).id;
-    const archived = (await newChannel(app)).id;
     const kept = (await newChannel(app)).id;
-    const layout = layoutOf([[kept, archived, othersDm]]);
-    expect((await put(layout)).statusCode).toBe(200);
-    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived));
-    // 보관 중에 다른 항목을 옮기는 PUT — 보관 채널 id 가 그 자리에 남는다
-    const moved = { sections: [{ ...layout.sections[0]!, items: [archived, othersDm, kept] }] };
-    const res = await put(moved);
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual(moved);
-    expect((await get()).json().sections[0].items).toEqual([archived, othersDm, kept]);
+    const seen: SidebarLayout[] = [];
+    const off = app.bus.on("me.sidebar", (p) => seen.push(p.layout));
+    try {
+      for (const id of [unreadable, uuid()]) {
+        const layout = layoutOf([[id, kept]]);
+        const expected = { sections: [{ ...layout.sections[0]!, items: [kept] }] };
+        const res = await put(layout);
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual(expected);
+        expect((await get()).json()).toEqual(expected);
+        expect(seen.at(-1)).toEqual(expected);
+        expect(await storedOf(app.ownerUserId)).toEqual(expected);
+      }
+    } finally {
+      off();
+    }
+  });
+
+  it("넣어 둔 뒤 읽을 수 없게 된 채널은 돌려주지 않지만, 그사이 저장해도 다시 읽게 되면 원래 자리로 온다", async () => {
+    const other = await userWithRole(app, "sol-sidebar", "member");
+    const direct = (
+      await createDirectChannelForTest(app.db, {
+        workspaceId: app.workspaceId,
+        createdBy: app.ownerUserId,
+        userIds: [other.id],
+      })
+    ).id;
+    const [a, b, c] = [(await newChannel(app)).id, (await newChannel(app)).id, (await newChannel(app)).id];
+    const layout = layoutOf([[a, direct, b], [c]]);
+    await put(layout);
+    const mine = and(eq(channelMembers.channelId, direct), eq(channelMembers.memberId, app.ownerUserId));
+    const [seat] = await app.db.select().from(channelMembers).where(mine);
+    await app.db.delete(channelMembers).where(mine);
+    const without = { sections: [{ ...layout.sections[0]!, items: [a, b] }, layout.sections[1]!] };
+    expect((await get()).json()).toEqual(without);
+    // 받은 대로 다시 저장한다 — 화면은 빠진 자리를 모른다. 옮긴 것과 뺀 것은 그대로 따른다
+    const moved = {
+      sections: [
+        { ...layout.sections[0]!, items: [b, a] },
+        { ...layout.sections[1]!, items: [] },
+      ],
+    };
+    expect((await put(moved)).json()).toEqual(moved);
+    await app.db.insert(channelMembers).values(seat!);
+    expect((await get()).json().sections.map((s: { items: string[] }) => s.items)).toEqual([
+      [b, a, direct],
+      [],
+    ]);
+    // 섹션을 지우면 그 안의 자리도 없어진다
+    await app.db.delete(channelMembers).where(mine);
+    await put({ sections: [] });
+    await app.db.insert(channelMembers).values(seat!);
+    expect((await get()).json()).toEqual({ sections: [] });
   });
 
   it("DB 에 없는 채널 id 는 걷어 저장하고, 응답·wire 도 걷은 배치", async () => {

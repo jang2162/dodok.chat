@@ -110,6 +110,7 @@ export async function bootBoard() {
       unpushed: null,
       changed: 0,
       lost: false,
+      built: { names: [], count: 0 },
       ignored: { names: [], count: 0, key: "" },
     } as BoardTreeStatus,
     boardTreeCreate: async (_token: string, req: RunnerBoardTree) => {

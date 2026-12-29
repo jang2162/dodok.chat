@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useWireStatus } from "@/realtime/wire";
 import { confirmed, flushEditorFrames, renderComposer } from "../../../test/composerHarness";
@@ -109,4 +109,29 @@ it("붙여넣은 낱자는 건드리지 않는다", () => {
   act(() => void editor.commands.insertContent("ㄱㅏ"));
   fireEvent.keyDown(box, { key: "Enter" });
   expect(sent()).toEqual(["안녕ㄱㅏ"]);
+});
+
+it.each(["키", "글자"])("고르는 목록이 빈칸(%s)을 써도 풀린 한글은 다시 모은다", async (how) => {
+  const { box, editor } = renderComposer();
+  act(() => {
+    editor.commands.focus();
+    editor.commands.insertContent("@");
+  });
+  await flushEditorFrames();
+  fireEvent.keyDown(box, { key: " " });
+  await screen.findByRole("button", { name: "1명 멘션" });
+  typeLate(box, editor);
+  await flushEditorFrames();
+  if (how === "키") expect(fireEvent.keyDown(box, { key: " " })).toBe(false);
+  else {
+    const { view, state } = editor;
+    const at = state.selection.from;
+    act(() => {
+      box.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, inputType: "insertText", data: " " }));
+      view.someProp("handleTextInput", (f) => f(view, at, at, " ", () => state.tr.insertText(" ")));
+    });
+  }
+  await act(() => new Promise((r) => setTimeout(r, 5)));
+  expect(editor.getText()).toBe("@안녕");
+  expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
 });

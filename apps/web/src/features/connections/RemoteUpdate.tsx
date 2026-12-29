@@ -1,6 +1,7 @@
 import { Button } from "@develma/ui";
 import {
   compareVersions,
+  PLUGIN_NPM_NAME,
   type GatewaySetup,
   type GatewayUpdatePreview,
   type RemoteUpdateProgress,
@@ -16,7 +17,7 @@ import { CopyBlock } from "@/features/setup/sections";
 import { ArrowUpCircleIcon } from "lucide-react";
 
 // 원격 업데이트(원격 업데이트 스펙 U8·U9) — 러너 상세 머리의 「러너 업데이트」와 「판 X · 최신 Y」, Gateway 상세의 「[업데이트]」. 누르면 확인 → 「업데이트 중…」 →
-// 다시 붙으면 새 판(진행이 사라진다) / 실패면 사유 한 줄 / 상한 안에 다시 붙지 않으면 「응답이 없습니다. 러너 머신에서 확인하세요.」
+// 다시 붙으면 새 판(진행이 사라진다) / 실패면 사유 한 줄 / 상한 안에 다시 붙지 않으면 「응답이 없습니다. …에서 확인하세요.」
 
 /** 붙든 프로세스는 업데이트의 busy 로 세지 않는다 — 대신 확인에서 꺼질 작업 수를 알린다(백그라운드 작업 스펙 5.6) */
 export const backgroundTasksOffText = (n: number) => `백그라운드 작업 ${n}개가 종료됩니다.`;
@@ -24,6 +25,13 @@ export const backgroundTasksOffText = (n: number) => `백그라운드 작업 ${n
 /** 옛 러너(능력 remoteUpdate 없음)에 보이는 명령 한 줄(U8) */
 export const RUNNER_UPDATE_COMMAND = "npm i -g @dodok/runner@latest";
 export const NO_RESPONSE_TEXT = "응답이 없습니다. 러너 머신에서 확인하세요.";
+export const GATEWAY_NO_RESPONSE_TEXT = "응답이 없습니다. Gateway 호스트에서 확인하세요.";
+/**
+ * Gateway 호스트의 터미널에서 플러그인을 직접 설치하는 명령 한 줄 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.5.0 까지 등)과 실패한 뒤에
+ * 보인다. 계정 설정·토큰은 그대로다. 설치가 실패해도 Gateway 는 시작한다. `npm:` 이 없으면 OpenClaw 는 ClawHub 에서만 찾다가 실패한다
+ */
+export const pluginUpdateCommand = (version: string) =>
+  `openclaw gateway stop --force && openclaw plugins install npm:${PLUGIN_NPM_NAME}@${version} --force --accept-capabilities; openclaw gateway start`;
 /** 업데이트 중에 상태를 다시 받는 간격 — 다시 붙음은 wire 로도 오지만 상한 지남은 오지 않는다 */
 const POLL_MS = 3_000;
 
@@ -50,7 +58,13 @@ function useProgressView(update: RemoteUpdateProgress | null | undefined, refres
   return update ?? null;
 }
 
-function ProgressLine({ view }: { view: ReturnType<typeof useProgressView> }) {
+function ProgressLine({
+  view,
+  noResponse = NO_RESPONSE_TEXT,
+}: {
+  view: ReturnType<typeof useProgressView>;
+  noResponse?: string;
+}) {
   if (!view) return null;
   if (view.state === "updating")
     return (
@@ -66,7 +80,7 @@ function ProgressLine({ view }: { view: ReturnType<typeof useProgressView> }) {
     );
   return (
     <p role="alert" className="text-sm font-medium text-ui-danger-text">
-      {NO_RESPONSE_TEXT}
+      {noResponse}
     </p>
   );
 }
@@ -165,6 +179,16 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
   );
 }
 
+/** 실패했거나 응답이 없는 뒤의 안내 */
+function ManualUpdate({ version }: { version: string }) {
+  return (
+    <>
+      <p className="text-ui-muted">계속 안 되면 Gateway 호스트의 터미널에서 직접 설치하세요:</p>
+      <CopyBlock text={pluginUpdateCommand(version)} label="업데이트 명령 복사" />
+    </>
+  );
+}
+
 /**
  * Gateway 플러그인 — 서버가 품은 빌드와 다르면 업데이트(U4·U5). 확인 대화상자는 그 Gateway 의 끝나지 않은 런 수를 먼저 받아 「진행 중인
  * 런 N개가 끊깁니다」(U6)
@@ -191,7 +215,17 @@ export function PluginUpdate({
     onSuccess: () => setOpen(false),
   });
   const plugin = gateway.bridge.plugin;
-  if (!plugin || plugin.remoteUpdate === undefined) return null;
+  if (!plugin) {
+    // Gateway 를 내렸다 올리는 동안과, 올라오지 않은 채 상한이 지난 뒤 — 플러그인이 없다고 진행 줄까지 지우지 않는다
+    if (view?.state !== "updating" && view?.state !== "timeout") return null;
+    return (
+      <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
+        <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
+        {view.state === "timeout" && npmRelease !== null && <ManualUpdate version={npmRelease} />}
+      </div>
+    );
+  }
+  if (plugin.remoteUpdate === undefined) return null;
   // npm 갈래(D3) — 「플러그인 X · 최신 Y」, 최신이 더 높을 때만 단추. 깔 수 없으면 단추를 잠그고 까닭(Gateway 판·맞는 판 없음)
   const npm = plugin.npmUpdate === true;
   const npmBehind = npm && npmRelease !== null && compareVersions(npmRelease, plugin.version) > 0;
@@ -200,6 +234,7 @@ export function PluginUpdate({
   // 같은 빌드면 할 것이 없다. 진행·실패가 남아 있으면 그 줄은 보인다
   const behind = npm ? npmBehind : pluginFileAvailable && gateway.pluginMatches !== true;
   const updating = view?.state === "updating";
+  const manualVersion = npmBehind && !npmLocked ? npmRelease : null;
   const openDialog = () => {
     start.reset();
     setActiveRuns(null);
@@ -246,13 +281,25 @@ export function PluginUpdate({
           원격 업데이트가 꺼져 있습니다. ‘새 토큰 발급’의 설치 명령을 Gateway 호스트에서 실행하세요.
         </p>
       )}
-      {behind && plugin.remoteUpdate === "unsupported" && (
-        <p className="text-ui-muted">
-          이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. ‘새 토큰 발급’의 설치 명령을 Gateway
-          호스트에서 실행하세요.
-        </p>
-      )}
-      <ProgressLine view={view} />
+      {behind &&
+        plugin.remoteUpdate === "unsupported" &&
+        (manualVersion ? (
+          <>
+            <p className="text-ui-muted">
+              이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. Gateway 호스트의 터미널에서 실행하세요:
+            </p>
+            <CopyBlock text={pluginUpdateCommand(manualVersion)} label="업데이트 명령 복사" />
+          </>
+        ) : (
+          <p className="text-ui-muted">
+            이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. ‘새 토큰 발급’의 설치 명령을 Gateway
+            호스트에서 실행하세요.
+          </p>
+        ))}
+      <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
+      {manualVersion &&
+        plugin.remoteUpdate === "on" &&
+        (view?.state === "failed" || view?.state === "timeout") && <ManualUpdate version={manualVersion} />}
       {start.isError && !open && (
         <p role="alert" className="font-medium text-ui-danger-text">
           {updateError(start.error)}
