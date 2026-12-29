@@ -100,7 +100,7 @@ export function AgentSettingsBar({
   const ceilings = useAgentCeilings(channelId, { enabled: isNew && runnerAgents.length > 0 });
   // 참여자 목록의 ⚙(UI 시안 03) — 이 자리 작성기의 설정을 그 에이전트 줄에 초점을 두고 연다
   const subscribe = useCallback(
-    (open: (agentId: string, request: SettingsRequest) => void) =>
+    (open: (agentId: string, request?: SettingsRequest) => void) =>
       onAgentSettingsRequest(
         { channelId, conversationId, ...(threadRootId === undefined ? {} : { threadRootId }) },
         open,
@@ -114,11 +114,11 @@ export function AgentSettingsBar({
   // 칩을 펼친 자리에는 패널이 없다 — 첫 칩으로 초점만
   useEffect(() => {
     if (singleId === undefined) return;
-    return subscribe((agentId, { menu }) => {
+    return subscribe((agentId, request) => {
       if (agentId !== singleId) return;
       const model = single.current?.querySelector<HTMLElement>("button");
       model?.focus();
-      if (menu) model?.click();
+      if (request?.menu) model?.click();
     });
   }, [subscribe, singleId]);
   if (runnerAgents.length === 0) return null;

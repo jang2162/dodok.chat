@@ -43,7 +43,8 @@ import {
   commandSuggestion,
 } from "./CommandList";
 import { InviteSuggestion } from "./appCommands/InvitePicker";
-import { AppCommandNode, headChip } from "./appCommands/node";
+import { isAppCommandName } from "./appCommands/catalog";
+import { AppCommandNode, headChip, headText, slashTyped } from "./appCommands/node";
 import { type ParsedAppCommand, parseAppCommand, whereTo } from "./appCommands/parse";
 import { agentsHere, appCommandsAt, channelInviteOff, inviteTargets, type Place } from "./appCommands/place";
 import { useRunAppCommand } from "./appCommands/useRunAppCommand";
@@ -64,7 +65,23 @@ const THREAD_PLACEHOLDER = "답글 입력. @로 에이전트 멘션";
 const DM_PLACEHOLDER = "메시지 보내기";
 
 const NO_AGENTS: ReadonlySet<string> = new Set();
+const NOT_HERE = "여기서 사용할 수 없는 명령입니다";
 const NO_ATTACHMENTS = "명령에는 파일을 첨부할 수 없습니다";
+
+/**
+ * 실행하는 사이 고친 글은 지우지 않고, 실행한 것만 뺀다 — 칩과, 초대였으면 그 대상의 멘션(남으면 다음 Enter 가 그 에이전트를 부른다)
+ */
+function dropRun(editor: Editor, command: ParsedAppCommand) {
+  const { doc, tr } = editor.state;
+  if (!headChip(doc)) return;
+  const invited = new Set(command.name === "invite" ? command.mentions.map((m) => m.id) : []);
+  const gone: number[] = [1];
+  doc.firstChild?.forEach((n, offset) => {
+    if (n.type.name === "mention" && invited.has(String(n.attrs.id))) gone.push(offset + 1);
+  });
+  for (const pos of gone.sort((a, b) => b - a)) tr.delete(pos, pos + 1);
+  editor.view.dispatch(tr);
+}
 
 /** 보내기를 막는 사유 — 우선순위 순(끊김이 먼저) */
 const BLOCKED = {
@@ -274,20 +291,31 @@ export function Composer({
     }),
   ).current;
   /**
-   * 친 `/이름 ` 을 칩으로 바꿔도 되나. 에이전트 DM 에서는 그 이름이 그 에이전트의 것이 아님을 확인한 때만이다 — 목록을 모르거나 같은 이름의
-   * 스킬이 있으면 글자로 두어 지금처럼 그 에이전트에게 간다
+   * 친 `/이름` 이 dodok 명령이면 그 이름과, 여기서 쓸 수 없으면 그 까닭(`off`). 에이전트 DM 에서는 그 이름이 그 에이전트의 것이 아님을
+   * 확인한 때만이다 — 목록을 모르거나 같은 이름의 스킬이 있으면 글자로 두어 지금처럼 그 에이전트에게 간다. 이 자리에 없는 명령(스레드의
+   * `/close`)이나 채널 자료를 아직 받는 중이라 없어 보이는 명령도 까닭이 있는 것으로 친다 — 조용히 메시지로 나가지 않게
    */
-  const canConvert = useRef((name: string): boolean => {
-    const row = appCommandsAt(qc, live.current.place).find((c) => c.name === name);
-    if (!row || row.off !== undefined) return false;
+  const ownCommand = useRef((name: string): { off?: string | undefined } | undefined => {
+    const rows = appCommandsAt(qc, live.current.place);
+    if (rows.length === 0 || !isAppCommandName(name)) return undefined;
+    const row = rows.find((c) => c.name === name) ?? { off: NOT_HERE };
     const agentId = live.current.directAgentId;
-    if (agentId === undefined || name === "stop") return true;
+    if (agentId === undefined || name === "stop") return row;
     const entry = live.current.commands(agentId);
-    return (
-      agentListKnown(entry) &&
-      !entry?.commands.some((c) => [c.name, ...(c.aliases ?? [])].some((n) => n.toLowerCase() === name))
+    const theirs = entry?.commands.some((c) =>
+      [c.name, ...(c.aliases ?? [])].some((n) => n.toLowerCase() === name),
     );
+    return agentListKnown(entry) && !theirs ? row : undefined;
   }).current;
+  const canConvert = useRef((name: string): boolean => {
+    const row = ownCommand(name);
+    return row !== undefined && row.off === undefined;
+  }).current;
+  /** 사람이 친 것이 dodok 명령인데 이 사람이 쓸 수 없는 까닭 — 글자로 채널에 내보내지 않는다 */
+  const refusedCommand = (state: Editor["state"]): string | undefined => {
+    const name = slashTyped(state) ? /^\/([a-z]+)(?:\s|$)/.exec(headText(state.doc) ?? "")?.[1] : undefined;
+    return name === undefined ? undefined : ownCommand(name)?.off;
+  };
   const [drafts] = useState(() => draftsOf(qc));
 
   const editor = useEditor(
@@ -386,6 +414,7 @@ export function Composer({
   const destination = useEditorState({
     editor,
     selector: ({ editor: ed }) =>
+      refusedCommand(ed.state) ??
       whereTo(ed.getJSON(), {
         ...(directAgentId === undefined ? {} : { directAgentId }),
         handleOf: (id) => agents.data?.find((a) => a.id === id)?.handle,
@@ -437,6 +466,8 @@ export function Composer({
       }
     };
   }, [editor, draftKey, drafts, carriedFrom, chooseAlso]);
+  // 명령을 막은 까닭은 그 자리의 것이다
+  useEffect(() => () => setCommandError(undefined), [draftKey]);
   // 「스레드에서 답하기」 — 남은 초안을 꺼낸 뒤(위 효과) 그 끝에서 이어 쓴다. 다음 프레임으로 미루지 않는다(그사이 친 글자를 잃는다)
   useEffect(() => {
     if (threadRootId === undefined) return;
@@ -476,10 +507,10 @@ export function Composer({
       },
     );
   }, [channelId, conversationId, threadRootId, writable]);
-  // 명령 목록이 늦게 오면(처음 `/`) 열린 목록을 다시 그린다
+  // 명령 목록이 늦게 오거나(처음 `/`) 채널의 에이전트가 그사이 도착하면 열린 목록을 다시 그린다
   useEffect(() => {
     commandsUi.refresh();
-  }, [commandsUi, agentCommands.data]);
+  }, [commandsUi, agentCommands.data, candidates]);
   // 자리표시는 문서가 바뀔 때만 다시 그려진다 — 빈 작성기 그대로 채널 ↔ DM 을 옮기면 옛 문구가 남으므로 빈 트랜잭션으로 다시 그리게 한다
   useEffect(() => {
     if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr);
@@ -526,7 +557,8 @@ export function Composer({
       if (!editor.isDestroyed) editor.commands.clearContent();
     },
   });
-  const runningCommand = useRef(false);
+  // 자리마다 하나 — 다른 세션에서 친 명령을 막지 않게
+  const runningCommands = useRef(new Set<string>()).current;
   /** 새 세션 창으로 — 칩 뒤의 글을 그 창의 초안으로 들고 간다. 그 창에 쓰던 글이 있으면 덮지 않고 뒤에 잇는다 */
   const openNewSession = (rest: JSONContent | undefined) => {
     const key = `${channelId}:${NEW_CONVERSATION}`;
@@ -548,18 +580,18 @@ export function Composer({
   };
   /** dodok 명령을 실행한다. 된 것을 확인한 뒤에 입력을 비우고, 안 되면 글을 남긴 채 까닭을 보인다 */
   const runAppCommand = async (command: ParsedAppCommand, doc: JSONContent) => {
-    if (runningCommand.current) return;
-    if (attachments.items.length > 0) return setCommandError(NO_ATTACHMENTS);
     if (command.name === "stop") {
       if (socket) stopRuns(socket, channelId, conversationId, threadRootId);
       editor.commands.clearContent();
       return;
     }
+    if (attachments.items.length > 0) return setCommandError(NO_ATTACHMENTS);
     const key = draftKey;
+    if (runningCommands.has(key)) return;
     const before = JSON.stringify(doc);
     const same = (now: JSONContent | undefined) => JSON.stringify(now) === before;
-    runningCommand.current = true;
-    const result = await appCommand.run(command).finally(() => (runningCommand.current = false));
+    runningCommands.add(key);
+    const result = await appCommand.run(command).finally(() => runningCommands.delete(key));
     if (result === "waiting") return;
     const here = !editor.isDestroyed && live.current.draftKey === key;
     if (result === "done") {
@@ -568,8 +600,7 @@ export function Composer({
         // 실행하는 사이 자리를 옮겼다 — 거기 남겨 둔 초안이 그 명령이면 걷는다(다시 실행되지 않게)
         if (same(drafts.get(key)?.doc)) drafts.delete(key);
       } else if (same(editor.getJSON())) editor.commands.clearContent();
-      // 그사이 고친 글은 지우지 않고 칩만 뺀다
-      else if (headChip(editor.state.doc)) editor.commands.deleteRange({ from: 1, to: 2 });
+      else dropRun(editor, command);
       return;
     }
     if (!here) {
@@ -595,6 +626,8 @@ export function Composer({
       void runAppCommand(app, doc);
       return;
     }
+    const refusedApp = refusedCommand(editor.state);
+    if (refusedApp !== undefined) return setCommandError(refusedApp);
     if (cmd?.kind === "stop") {
       stopRuns(socket, channelId, conversationId, threadRootId);
       editor.commands.clearContent();

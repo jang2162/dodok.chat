@@ -12,6 +12,9 @@ export const APP_COMMAND_NAMES = [
 ] as const;
 export type AppCommandName = (typeof APP_COMMAND_NAMES)[number];
 
+export const isAppCommandName = (name: string): name is AppCommandName =>
+  (APP_COMMAND_NAMES as readonly string[]).includes(name);
+
 export type AppCommand = {
   name: AppCommandName;
   /** 이름 뒤에 쓰는 것 */

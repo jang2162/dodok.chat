@@ -10,7 +10,7 @@ export type ParsedAppCommand = {
   scope: InviteScope;
   /** 칩 뒤에 고른 멘션 */
   mentions: { id: string; label: string }[];
-  /** 멘션 칩을 뺀 첫 문단의 글 */
+  /** 첫 문단의 멘션 칩을 뺀 나머지 글 전부 */
   loose: string;
   /** 칩 뒤의 글 전부 — 멘션은 `@핸들`, 블록과 줄바꿈은 줄로 */
   text: string;
@@ -32,7 +32,10 @@ export function parseAppCommand(doc: JSONContent): ParsedAppCommand | null {
     mentions: inline.flatMap((n) =>
       n.type === "mention" ? [{ id: String(n.attrs?.id ?? ""), label: String(n.attrs?.label ?? "") }] : [],
     ),
-    loose: inline.map((n) => (n.type === "text" ? (n.text ?? "") : " ")).join(""),
+    loose: [
+      inline.map((n) => (n.type === "text" ? (n.text ?? "") : " ")).join(""),
+      ...others.map(linesOf),
+    ].join(" "),
     text,
     rest: text === "" ? undefined : { type: "doc", content },
   };

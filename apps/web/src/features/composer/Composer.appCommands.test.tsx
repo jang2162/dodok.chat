@@ -23,7 +23,7 @@ import {
 import { dmChannelOf } from "../../../test/dms";
 import { stubEditorDom } from "../../../test/domStubs";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
-import { AGENT, CH, RUN, runState, uid, USER } from "../../../test/fixtures";
+import { AGENT, CH, CH2, RUN, runState, uid, USER } from "../../../test/fixtures";
 import { channelOf, conversationOf, json } from "../../../test/shellApi";
 import { agentCommandsKeys } from "./commands";
 
@@ -213,6 +213,47 @@ describe("에이전트에게 가던 글은 그대로 간다", () => {
   });
 });
 
+describe("쓰던 글이 도중에 명령이 되지 않는다", () => {
+  it("DM — 글을 쓰는 사이 명령 목록이 도착해도 그대로 글자다", async () => {
+    const { box, editor, qc } = direct();
+    await type(editor, "/rename 이 함수 이름");
+    act(() =>
+      qc.setQueryData(agentCommandsKeys.of(CH, CH), [{ agentId: AGENT, supported: true, commands: [SKILL] }]),
+    );
+    await flushEditorFrames();
+    await type(editor, "을");
+    expect(chips(editor)).toEqual([]);
+    await press(box, "Enter");
+    expect(writes()).toEqual([]);
+  });
+
+  it("`/` 로 시작하는 초안끼리 옮겨도 되살린 글은 사람이 친 것이 아니다", async () => {
+    const { editor, rerender } = channel();
+    act(() => {
+      editor.commands.setContent(doc(p(t("/clo"))));
+    });
+    rerender(CH2);
+    await type(editor, "/x");
+    rerender(CH);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    await type(editor, "se ");
+    expect(editor.getText()).toBe("/close ");
+    expect(chips(editor)).toEqual([]);
+  });
+
+  it("붙여 넣은 글 앞에 / 를 쳐도 그 글이 곧바로 칩이 되지 않는다", async () => {
+    const { editor } = channel();
+    act(() => {
+      editor.commands.setContent(doc(p(t("rename 함수를 쓰세요"))));
+      editor.commands.setTextSelection(1);
+    });
+    await type(editor, "/");
+    expect(chips(editor)).toEqual([]);
+  });
+});
+
 describe("사람이 고른 칩만 실행한다", () => {
   it("붙여 넣은 /close 는 목록도 열지 않고 메시지로 간다 — 이어서 쳐도", async () => {
     const { box, editor } = channel();
@@ -312,9 +353,32 @@ describe("목록", () => {
     expect(row).toHaveTextContent("세션을 만든 사람과 관리자만 사용 가능");
     fireEvent.click(row);
     expect(chips(editor)).toEqual([]);
+    // 끝까지 쳐서 보내도 채널에 나가지 않는다
     await type(editor, "se ");
     expect(chips(editor)).toEqual([]);
-    await press(box, "Escape");
+    await press(box, "Enter");
+    expect(screen.getByRole("alert")).toHaveTextContent("세션을 만든 사람과 관리자만 사용 가능");
+    expect(sent()).toEqual([]);
+  });
+
+  it("채널 자료가 늦게 와도 끝까지 친 명령이 메시지로 나가지 않고, 오면 목록이 다시 그려진다", async () => {
+    const { box, editor, qc } = channel();
+    act(() => {
+      qc.setQueryData(qk.agents, [RUNNER]);
+      qc.setQueryData(qk.members(CH), []);
+    });
+    await type(editor, "/model");
+    await press(box, "Enter");
+    expect(sent()).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveTextContent("여기서 사용할 수 없는 명령입니다");
+    act(() => {
+      editor.commands.clearContent();
+    });
+    await type(editor, "/mod");
+    expect(list()).not.toBeInTheDocument();
+    act(() => qc.setQueryData(qk.members(CH), [memberOf(AGENT)]));
+    await flushEditorFrames();
+    expect(rows(list()!)).toContain("/model");
   });
 
   it("에이전트 줄을 고르면 그 에이전트의 목록이 이어서 열린다", async () => {
@@ -406,6 +470,36 @@ describe("/invite", () => {
     await type(editor, "o");
     for (const key of ["ArrowRight", "ArrowLeft", " "]) await press(box, key);
     expect(chips(editor)).toMatchObject([{ scope: "session" }]);
+  });
+
+  it("찾는 중에는 ↑↓ 로 한 바퀴 돌아도 곳을 고르는 자리에 닿지 않는다", async () => {
+    const { box, editor } = await start();
+    await type(editor, "ops");
+    await press(box, "ArrowDown");
+    await press(box, "ArrowUp");
+    await press(box, "Enter");
+    expect(editor.getText()).toBe("/invite @ops ");
+    expect(chips(editor)).toMatchObject([{ scope: "session" }]);
+  });
+
+  it("체크한 것이 있으면 고르는 자리의 Enter 도 넣기다", async () => {
+    const { box, editor } = await start();
+    await press(box, "Tab");
+    await press(box, "ArrowUp");
+    await press(box, "Enter");
+    expect(editor.getText()).toBe("/invite @mia ");
+    expect(chips(editor)).toMatchObject([{ scope: "session" }]);
+  });
+
+  it("둘째 문단에 글이 있으면 실행하지 않는다 — 말없이 지우지 않게", async () => {
+    const { box, editor } = await start();
+    await press(box, "Enter");
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, p(t("환영합니다")));
+    });
+    await press(box, "Enter");
+    expect(await screen.findByRole("alert")).toHaveTextContent("초대할 대상을 목록에서 선택하세요");
+    expect(writes()).toEqual([]);
   });
 
   it("DM 에는 고르는 자리가 없고 에이전트만 있다", async () => {
@@ -533,6 +627,27 @@ describe("실행", () => {
     await press(box, "Enter");
     expect(fake.sentOf("run.abort")).toEqual([{ runId: RUN }]);
     expect(editor.isEmpty).toBe(true);
+  });
+
+  it("파일을 붙였어도 /stop 은 멈춘다", async () => {
+    fake.onAck("run.abort", () => ({ ok: true, data: null }));
+    act(() => useRunStore.getState().applyState(runState({ id: RUN, status: "streaming" })));
+    const { box, editor } = channel();
+    fireEvent.drop(screen.getByTestId("composer-box"), {
+      dataTransfer: { types: ["Files"], files: [new File(["x"], "a.txt")], items: [] },
+    });
+    await type(editor, "/stop");
+    await press(box, "Enter");
+    expect(fake.sentOf("run.abort")).toEqual([{ runId: RUN }]);
+  });
+
+  it("명령을 막은 까닭은 다른 자리로 따라가지 않는다", async () => {
+    const { box, editor, rerender } = channel();
+    await type(editor, "/topic ");
+    await press(box, "Enter");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    rerender(CH2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("끊겼으면 실행하지 않고 글을 남긴다", async () => {

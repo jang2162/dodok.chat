@@ -16,6 +16,7 @@ import {
   POPUP_GROUP_CLASS,
   POPUP_ROW_CLASS,
   POPUP_SCROLL_CLASS,
+  raise,
   withinComposer,
 } from "./popup";
 
@@ -115,7 +116,7 @@ export function CommandList({ items, unarmed = false, select, onActive, ref }: C
     </div>
   );
   if (options.length === 0)
-    return <div className="z-50 max-w-80 rounded-ui border bg-ui-popover shadow-md">{unsupported}</div>;
+    return <div className="max-w-80 rounded-ui border bg-ui-popover shadow-md">{unsupported}</div>;
 
   const row = (o: Option) => {
     const off = offOf(o);
@@ -400,6 +401,7 @@ export function commandSuggestion(opts: {
           editorDom = p.editor.view.dom;
           renderer = new ReactRenderer(CommandList, { editor: p.editor, props: propsOf(p) });
           show(p);
+          raise(renderer.element);
           unmount = p.mount(renderer.element);
           track(p);
         },

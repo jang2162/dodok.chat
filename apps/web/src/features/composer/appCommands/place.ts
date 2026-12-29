@@ -67,8 +67,11 @@ export function agentsHere(qc: QueryClient, place: Place): Agent[] {
 }
 
 /** 설정을 바꿀 수 있는(러너) 에이전트 */
-export const runnersHere = (qc: QueryClient, place: Place): Agent[] =>
-  agentsHere(qc, place).filter((a) => a.provider === "runner");
+export function runnersHere(qc: QueryClient, place: Place): Agent[] {
+  // 새 세션 창에서 고르기만 한 에이전트는 아직 설정 칸이 없다(AgentSettingsBar)
+  const isNew = place.conversationId === NEW_CONVERSATION;
+  return agentsHere(qc, isNew ? { ...place, invitedIds: [] } : place).filter((a) => a.provider === "runner");
+}
 
 /**
  * 이 자리의 dodok 명령(dodok 명령 설계 5.1·5.2). 그 자리에 없는 기능은 빼고, 있는데 이 사람이 쓸 수 없으면 까닭(`off`)을 붙인다

@@ -13,6 +13,7 @@ import {
   POPUP_GROUP_CLASS,
   POPUP_ROW_CLASS,
   POPUP_SCROLL_CLASS,
+  raise,
   withinComposer,
 } from "../popup";
 import { headChip, type InviteScope, setInviteScope } from "./node";
@@ -50,8 +51,8 @@ type InvitePickerProps = {
  * `/invite` 의 대상 고르기(dodok 명령 설계 5.4) — 맨 위에 에이전트를 초대할 곳, 아래에 사람과 에이전트. 손놀림은 멘션 목록과 같다: ↑↓ 이동,
  * Tab·클릭은 체크, Enter 는 체크한 것(없으면 강조한 하나)을 넣는다.
  *
- * 곳을 고르는 자리는 첫 대상에서 ↑ 로 올라가야 닿고, 거기서만 ←→·Enter·빈칸이 값을 바꾼다. 이름을 치면 늘 첫 대상으로 돌아온다 — 찾는
- * 중에 넓은 쪽으로 바뀌지 않게
+ * 곳을 고르는 자리는 아무 글도 치지 않았을 때 첫 대상에서 ↑ 로 올라가야 닿고, 거기서만 ←→·Enter·빈칸이 값을 바꾼다(체크한 것이 있으면
+ * Enter 는 넣기다). 이름을 치면 늘 첫 대상으로 돌아온다 — 찾는 중에 넓은 쪽으로 바뀌지 않게
  */
 export function InvitePicker({
   query,
@@ -74,10 +75,13 @@ export function InvitePicker({
   const now = onScopeRow ? undefined : shown[index];
   const go = (next: number) => setAt({ query, index: next });
   const move = (delta: number) => {
-    const first = channel.shown ? -1 : 0;
-    const count = shown.length - first;
-    const from = onScopeRow ? -1 : index;
-    if (count > 0) go(((from + delta - first + count) % count) + first);
+    if (onScopeRow) {
+      if (delta === 1) go(0);
+      return;
+    }
+    // 찾는 중에는 곳을 고르는 자리로 올라가지 않는다 — 이어서 누른 Enter 가 넓은 쪽으로 바꾸지 않게
+    if (delta === -1 && index <= 0 && channel.shown && query === "") return go(-1);
+    if (shown.length > 0) go((index + delta + shown.length) % shown.length);
   };
   const toggle = (t: InviteTarget) =>
     setChecked((prev) => {
@@ -108,7 +112,8 @@ export function InvitePicker({
   useImperativeHandle(ref, () => ({
     onKeyDown(event) {
       const { key } = event;
-      if (onScopeRow && ["ArrowLeft", "ArrowRight", "Enter", " "].includes(key)) {
+      const flips = key === " " || (key === "Enter" && picked.length === 0);
+      if (onScopeRow && (flips || key === "ArrowLeft" || key === "ArrowRight")) {
         if (key === "ArrowLeft") choose("session");
         else if (key === "ArrowRight") choose("channel");
         else flip();
@@ -297,6 +302,8 @@ export const InviteSuggestion = Extension.create<{
           if (text === "" && mentioned) return null;
           return { range: { from: $position.pos - text.length, to: $position.pos }, query, text };
         },
+        // 초점 없이 되살린 초안에서는 열지 않는다
+        allow: ({ editor }) => editor.isFocused,
         items: () => [],
         command: ({ editor, range, props }) =>
           editor.chain().focus().insertContentAt(range, targetContent(props)).run(),
@@ -333,6 +340,7 @@ export const InviteSuggestion = Extension.create<{
               onHolds(matchTargets(first.targets, p.query).length > 0);
               onOpenChange(true);
               renderer = new ReactRenderer(InvitePicker, { editor: p.editor, props: first });
+              raise(renderer.element);
               unmount = p.mount(renderer.element);
             },
             onUpdate: (p) => {

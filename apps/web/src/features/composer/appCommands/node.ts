@@ -75,7 +75,9 @@ export const AppCommandNode = Node.create<{ canConvert: (name: string) => boolea
             const ui = tr.getMeta("uiEvent");
             if (headText(tr.doc) === null || tr.getMeta(UNCHIP) || ui === "paste" || ui === "drop")
               return { typed: false };
-            return headText(old.doc) === null ? { typed: byHand } : prev;
+            // 문서를 통째로 바꿔도(초안 되살리기) 앞뒤가 모두 `/` 로 시작할 수 있다 — 그 글자가 살아남았을 때만 앞의 값을 잇는다
+            const kept = headText(old.doc) !== null && !tr.mapping.mapResult(2, -1).deletedBefore;
+            return kept ? prev : { typed: byHand };
           },
         },
         props: {
@@ -92,18 +94,25 @@ export const AppCommandNode = Node.create<{ canConvert: (name: string) => boolea
           handleKeyDown: (view, event) =>
             event.key === "Backspace" && !view.composing && unchip(view.state, view.dispatch),
         },
-        appendTransaction: (trs, _old, state) => {
+        appendTransaction: (trs, old, state) => {
           if (!trs.some((tr) => tr.docChanged)) return null;
-          return release(state) ?? (editor.view.composing ? null : convert(state));
+          return release(state) ?? (editor.view.composing ? null : convert(old, state));
         },
       }),
     ];
 
-    /** 이름을 끝까지 치고 빈칸을 쳤다 → 칩 */
-    function convert(state: EditorState): Transaction | null {
+    /**
+     * 이름을 끝까지 치고 바로 뒤에 빈칸을 쳤다 → 칩. 그 순간에만 바꾼다 — 나중에 바꾸면 에이전트에게 쓰던 글이, 명령 목록이 늦게 도착한
+     * 뒤의 한 글자에서 dodok 명령이 된다
+     */
+    function convert(old: EditorState, state: EditorState): Transaction | null {
       if (!slashTyped(state)) return null;
       const name = /^\/([a-z]+)\s/.exec(headText(state.doc) ?? "")?.[1];
       if (name === undefined || !options.canConvert(name)) return null;
+      const { empty, from } = state.selection;
+      const afterSpace = empty && from === 3 + name.length;
+      const already = new RegExp(`^/${name}\\s`).test(headText(old.doc) ?? "");
+      if (!afterSpace || already) return null;
       return state.tr.replaceWith(1, 2 + name.length, type.create({ name }));
     }
   },
