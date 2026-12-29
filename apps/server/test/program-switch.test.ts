@@ -261,6 +261,21 @@ describe("바꾼 뒤의 실행", () => {
   });
 });
 
+it("프로그램을 적지 않는 앞 버전으로 되돌렸던 동안의 답도 다시 올린 뒤에 넘어간다", async () => {
+  await ask("하나");
+  await choose({ program: "codex" });
+  await ask("둘");
+  // 0.10.0 은 이 세션을 에이전트의 프로그램으로 돌리면서 같은 행의 커서를 올리고, 실행에 프로그램을 적지 않는다
+  const { runId } = await ask("되돌린 동안");
+  await query(async () => db().update(runs).set({ program: null }).where(eq(runs.id, runId)));
+  const { start } = await ask("다시 올린 뒤");
+  expect(start.agent.program).toBe("codex");
+  expect(texts(start)).toHaveLength(6);
+  expect(start.deliver.context.deliveredUpTo).toBeUndefined();
+  expect(start.turnFacts).toContain("Claude Code가 했습니다");
+  expect((await ask("그다음")).start.turnFacts).not.toContain("프로그램 전환");
+});
+
 describe("실행하는 동안과 함께 바꿀 때", () => {
   it("도는 실행은 그대로 끝나고 기다리던 것부터 바뀐다. 앞 실행이 늦게 알린 세션 번호는 새 프로그램에 붙지 않는다", async () => {
     const claudeId = (await ask("준비")).start.providerSessionId;

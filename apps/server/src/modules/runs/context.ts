@@ -16,7 +16,7 @@ import {
   type RunTriggerKind,
   renderForAgent,
 } from "@dodok/shared";
-import { and, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { linkedConversationIds, readableConversationSqlFor } from "../../auth/channel-access";
 import { type DbOrTx, one } from "../../db/client";
@@ -338,16 +338,12 @@ export async function withHandoff(
   inbound: InboundDeliver,
 ): Promise<InboundDeliver> {
   if (NO_CONTEXT_RUNS.has(run.triggerKind)) return inbound;
-  const { thread, recentMessages, deliveredUpTo, participants } = inbound.context;
+  const { thread, recentMessages, participants } = inbound.context;
   const block = thread?.recentMessages ?? recentMessages;
-  const since = deliveredUpTo === undefined ? 0 : Date.parse(deliveredUpTo);
-  const first = block.find((m) => Date.parse(m.ts) > since);
+  const first = block[0];
   if (first === undefined) return inbound;
   const answers = await db
-    .select({
-      at: messages.createdAt,
-      program: sql<RunnerProgram | null>`coalesce(${runs.program}, ${agents.program})`,
-    })
+    .select({ at: messages.createdAt, ran: runs.program, agent: agents.program })
     .from(messages)
     .innerJoin(runs, eq(runs.id, messages.runId))
     .innerJoin(agents, eq(agents.id, runs.agentId))
@@ -363,27 +359,42 @@ export async function withHandoff(
         gte(messages.createdAt, new Date(first.ts)),
       ),
     );
-  const by = new Map(answers.map((a) => [a.at.toISOString(), a.program]));
+  const by = new Map(answers.map((a) => [a.at.toISOString(), a]));
   const self = participants.find((p) => p.isSelf)?.handle;
-  const programOf = (m: (typeof block)[number]) =>
-    m.author.type === "agent" && m.author.handle === self
-      ? (by.get(new Date(m.ts).toISOString()) ?? undefined)
-      : undefined;
-  const window = block.filter((m) => Date.parse(m.ts) > since);
-  const from = [...new Set(window.map(programOf))].filter((p) => p !== undefined && p !== program);
+  const lines = block.map((m) => ({
+    m,
+    by:
+      m.author.type === "agent" && m.author.handle === self
+        ? by.get(new Date(m.ts).toISOString())
+        : undefined,
+  }));
+  const programOf = (a: (typeof answers)[number]) => a.ran ?? a.agent;
+  // 프로그램을 적지 않는 서버(0.10.0 까지)로 되돌렸던 동안의 답 — 그 서버는 이 세션의 커서를 다른 프로그램으로 올렸다. 처음부터 싣는다
+  const last = lines.filter((l) => l.by !== undefined).at(-1)?.by;
+  const strayed = last !== undefined && last.ran === null && programOf(last) !== program;
+  const since =
+    inbound.context.deliveredUpTo === undefined || strayed ? 0 : Date.parse(inbound.context.deliveredUpTo);
+  const window = lines.filter((l) => Date.parse(l.m.ts) > since);
+  const from = [
+    ...new Set(
+      window.flatMap((l) => {
+        const p = l.by === undefined ? null : programOf(l.by);
+        return p === null || p === program ? [] : [p];
+      }),
+    ),
+  ];
   if (from.length === 0) return inbound;
-  const handoff = {
-    from: from as RunnerProgram[],
-    ...(window.length === RECENT_MESSAGES_MAX ? { truncated: true as const } : {}),
-  };
-  if (deliveredUpTo === undefined) return { ...inbound, context: { ...inbound.context, handoff } };
-  const kept = window.filter((m) => programOf(m) !== program);
   const { deliveredUpTo: _, ...context } = inbound.context;
+  // 이 프로그램이 한 답은 이어 가는 세션에 이미 있다. 프로그램을 적지 않은 답은 어느 세션의 것인지 몰라 남긴다
+  const kept = window.filter((l) => since === 0 || l.by?.ran !== program).map((l) => l.m);
   return {
     ...inbound,
     context: {
       ...context,
-      handoff,
+      handoff: {
+        from,
+        ...(window.length === RECENT_MESSAGES_MAX ? { truncated: true as const } : {}),
+      },
       ...(thread ? { thread: { ...thread, recentMessages: kept } } : { recentMessages: kept }),
     },
   };
