@@ -17,6 +17,7 @@ import { createDodokMcpHttp, type DodokMcpHttp } from "../src/dodok-mcp-http";
 import { createCliProcessRegistry } from "../src/drivers/claude/cli-processes";
 import type { SdkPort } from "../src/drivers/claude/sdk";
 import { createCodexDriver, toModelEntries } from "../src/drivers/codex";
+import { codexEnv } from "../src/drivers/codex/run";
 import { parseCodexVersion } from "../src/drivers/codex/version";
 import type { RunSpec } from "../src/driver";
 import { createRunSink } from "../src/sink";
@@ -183,6 +184,16 @@ describe("알아보기", () => {
     expect(args.filter((_, i) => args[i - 1] === "--disable")).toEqual(["hooks"]);
     expect(Object.keys(env).filter((k) => /KEY|TOKEN/.test(k))).toEqual([]);
     expect(cwd).toBe("/");
+  });
+
+  it("이 컴퓨터의 서버로 가는 요청은 사용자의 프록시를 지나지 않는다", () => {
+    const via = (more: Record<string, string>) => {
+      const { NO_PROXY, no_proxy } = codexEnv({ HTTP_PROXY: "http://proxy", ...more });
+      return [NO_PROXY, no_proxy];
+    };
+    expect(via({})).toEqual(["127.0.0.1,localhost", "127.0.0.1,localhost"]);
+    expect(via({ no_proxy: "corp, 127.0.0.1" })).toEqual(Array(2).fill("corp,127.0.0.1,localhost"));
+    expect(via({ NO_PROXY: "*" })).toEqual(["*", undefined]);
   });
 
   it("판과 모델 목록", () => {

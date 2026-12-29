@@ -12,7 +12,7 @@ import { createControlTools } from "../../control-tools";
 import { createDocumentTools } from "../../document-tools";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
-import { ENV_ALLOWLIST } from "../../env";
+import { ENV_ALLOWLIST, withDirectLoopback } from "../../env";
 import { imageFailureNote, loadImageBlocks } from "../../images";
 import { createPathMasker, workdirRoots } from "../../mask";
 import { createDodokMcpServer, createPoster } from "../../post-tool";
@@ -73,7 +73,7 @@ export function codexEnv(base: NodeJS.ProcessEnv, configDir?: string): Record<st
   // 평소 로그인이면 셸의 값 그대로 — 없으면 넣지 않는다(~/.codex)
   const home = configDir ?? (base.CODEX_HOME || undefined);
   if (home !== undefined) env.CODEX_HOME = home;
-  return env;
+  return withDirectLoopback(env);
 }
 
 /** 떠 있는 판을 돌려준다 — 답에 없으면 undefined */
