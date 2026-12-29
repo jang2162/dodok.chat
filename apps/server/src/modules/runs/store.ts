@@ -150,6 +150,15 @@ export async function getRun(db: DbOrTx, id: string): Promise<Run | undefined> {
   return row ? rowToRun(row) : undefined;
 }
 
+/** 그 연결(러너 토큰·Gateway)이 맡은, 끝나지 않은 런 */
+export async function openRunIdsOn(db: DbOrTx, connectionId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.connectionId, connectionId), notInArray(runs.status, [...TERMINAL_STATUSES])));
+  return rows.map((row) => row.id);
+}
+
 /** 그 런을 맡은 연결(runs.connection_id) — 공유 Run 에는 싣지 않는다(REST·wire 로 나가지 않게). 런이 없거나 비었으면 null */
 export async function getRunConnectionId(db: DbOrTx, id: string): Promise<string | null> {
   return (await one(db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, id))))?.c ?? null;

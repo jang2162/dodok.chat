@@ -21,7 +21,8 @@ import { io } from "socket.io-client";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { opsEvents } from "../src/db/schema";
+import { opsEvents, runnerTokens } from "../src/db/schema";
+import { BUSY_RETRY_MS } from "../src/modules/connections/update-queue";
 import { markBound } from "../src/modules/attachments/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { createLatestRunnerVersion } from "../src/modules/runners/latest";
@@ -564,8 +565,10 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
   });
-  afterEach(() => {
+  afterEach(async () => {
     for (const f of fakes.splice(0)) f.close();
+    // 업데이트는 하나씩 나간다 — 앞 시험이 끝내지 않은 것이 다음 시험을 막지 않게
+    await app.db.update(runnerTokens).set({ revokedAt: new Date() });
     latest = "0.9.0";
     clockOffset = 0;
   });
@@ -640,18 +643,32 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
     expect(await summary(id)).toMatchObject({ connected: false, update: { state: "timeout" } });
   });
 
-  it("러너가 곧바로 거절하면(런 중) 409 와 그 사유 — 진행은 남지 않아 다시 누를 수 있다", async () => {
+  it("러너가 바쁘다고 하면(서버가 모르는 실행) 줄에 두고 조금 뒤 다시 보낸다", async () => {
     const { id, runner } = await connected();
     runner.onRunnerUpdate = () => ({ ok: false, reason: "busy", message: "런이 끝난 뒤 다시 시도하세요" });
     const res = await update(id);
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({
-      message: "런이 끝난 뒤 다시 시도하세요",
-      details: { reason: "busy" },
+    expect([res.statusCode, res.json()]).toEqual([202, { update: null }]);
+    expect(await summary(id)).toMatchObject({
+      update: null,
+      updateQueued: { requestedAt: expect.any(String) },
     });
-    expect(await summary(id)).toMatchObject({ update: null });
     runner.onRunnerUpdate = () => ({ ok: true });
-    expect((await update(id)).statusCode).toBe(202);
+    expect((await update(id)).json()).toEqual({ update: null });
+    expect(runner.updateRequests).toHaveLength(1);
+    clockOffset = BUSY_RETRY_MS + 1000;
+    expect((await update(id)).json()).toMatchObject({ update: { state: "updating" } });
+    expect(runner.updateRequests).toHaveLength(2);
+  });
+
+  it("러너가 다른 까닭으로 곧바로 거절하면 409 — 줄에도 진행에도 남지 않아 다시 누를 수 있다", async () => {
+    const { id, runner } = await connected();
+    runner.onRunnerUpdate = () => ({ ok: false, reason: "failed", message: "npm 을 찾지 못했습니다" });
+    const res = await update(id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ message: "npm 을 찾지 못했습니다", details: { reason: "failed" } });
+    expect(await summary(id)).toMatchObject({ update: null, updateQueued: null });
+    runner.onRunnerUpdate = () => ({ ok: true });
+    expect((await update(id)).json()).toMatchObject({ update: { state: "updating" } });
   });
 
   it("늦게 온 거절은 진행을 실패로 바꾼다(npm 설치 실패) — 답이 없으면 상한까지 updating", async () => {

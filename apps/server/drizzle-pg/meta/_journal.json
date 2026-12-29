@@ -57,6 +57,13 @@
       "when": 1798510993391,
       "tag": "0007_board_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798530400000,
+      "tag": "0011_connection_updates",
+      "breakpoints": true
     }
   ]
 }

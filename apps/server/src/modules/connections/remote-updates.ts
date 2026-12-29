@@ -1,5 +1,6 @@
 /**
- * 원격 업데이트 진행(원격 업데이트 스펙 U9) — 서버 메모리에만 쥔다(재시작하면 잊는다). 연결 하나(러너 토큰·Gateway)에 하나. 진행 중이면
+ * 원격 업데이트 진행(원격 업데이트 스펙 U9) — 서버 메모리에 쥔다. 보낸 시각은 연결의 행에도 남아, 서버가 다시 뜨면 대기열(update-queue.ts)이
+ * restore 로 되살린다. 연결 하나(러너 토큰·Gateway)에 하나. 진행 중이면
  * 두 번째 요청은 409(Review Focus 4). 끝은 다시 붙은 연결의 hello 로 가른다 — 러너는 새 판으로 붙으면 끝, 플러그인은 hello 의
  * lastUpdate(요청 때 본 것과 다른 결과)나 같은 빌드로 붙으면 끝(Gateway 가 내려가지 않은 실패는 붙은 채로 온다). 상한(러너 3분·플러그인 5분) 안에 다시 붙지 않으면 timeout
  */
@@ -11,13 +12,7 @@ import type {
   RemoteUpdateSupport,
   RunnerCapability,
 } from "@dodok/shared";
-import { and, eq, isNotNull, notInArray, sql } from "drizzle-orm";
-import { type Db, one } from "../../db/client";
-import { runnerTokens, runs } from "../../db/schema";
 import { apiError } from "../../http/errors";
-import type { Logger } from "../../logger";
-import { TERMINAL_STATUSES } from "../runs/machine";
-import { getRunConnectionId } from "../runs/store";
 
 type Updating = {
   state: "updating";
@@ -26,8 +21,13 @@ type Updating = {
   deadline: number;
   /** 요청 때 그 플러그인 hello 의 lastUpdate.at — 다시 붙은 hello 의 결과가 이번 것인지 가른다(두 머신의 시계를 견주지 않는다) */
   prevLastUpdateAt: string | null;
+  /** 서버가 다시 떠서 되살린 것 — 서버가 꺼지면 모두 다시 붙으므로, 옛 버전으로 붙은 것만으로 실패로 치지 않고 상한까지 본다 */
+  restored?: true;
 };
-type Entry = Updating | { state: "failed"; message: string; at: number } | { state: "timeout"; at: number };
+type Entry =
+  | Updating
+  | { state: "failed"; message: string; at: number }
+  | { state: "timeout"; at: number; sent: Updating };
 
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
 
@@ -54,11 +54,23 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
   function current(key: string): Entry | undefined {
     const entry = entries.get(key);
     if (entry?.state === "updating" && now() > entry.deadline) {
-      const timedOut: Entry = { state: "timeout", at: entry.deadline };
+      const timedOut: Entry = { state: "timeout", at: entry.deadline, sent: entry };
       entries.set(key, timedOut);
       return timedOut;
     }
     return entry;
+  }
+
+  const sentOf = (entry: Entry): Updating | null =>
+    entry.state === "updating" ? entry : entry.state === "timeout" ? entry.sent : null;
+  function sameVersion(key: string, version: string | null): Entry {
+    const failed: Entry = {
+      state: "failed",
+      message: `다시 연결되었지만 버전이 그대로입니다${version === null ? "" : `(${version})`}`,
+      at: now(),
+    };
+    entries.set(key, failed);
+    return failed;
   }
 
   return {
@@ -79,6 +91,35 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
       entries.set(key, entry);
       return { view: toView(entry), startedAt };
     },
+    /** 서버가 다시 뜬 뒤 — 앞의 서버가 보낸 것을 되살린다. 상한이 지났으면 곧바로 timeout 이다 */
+    restore(
+      key: string,
+      sent: { targetVersion: string | null; startedAt: number; deadlineMs: number },
+    ): void {
+      entries.set(key, {
+        state: "updating",
+        targetVersion: sent.targetVersion,
+        startedAt: sent.startedAt,
+        deadline: sent.startedAt + sent.deadlineMs,
+        prevLastUpdateAt: null,
+        restored: true,
+      });
+    },
+    /** 지금 상태. timeout 이면 상한이 지난 시각도 */
+    stateOf(key: string): { state: Entry["state"]; at: number } | null {
+      const entry = current(key);
+      return entry
+        ? { state: entry.state, at: entry.state === "updating" ? entry.startedAt : entry.at }
+        : null;
+    },
+    /** 보내지 못한 까닭을 남긴다 — 사람이 보고 있지 않을 때 대기열이 보내려던 것 */
+    failed(key: string, message: string): void {
+      entries.set(key, { state: "failed", message: message.slice(0, 400), at: now() });
+    },
+    /** 연결이 없어졌다 */
+    forget(key: string): void {
+      entries.delete(key);
+    },
     /** 그 시작의 진행을 실패로 — 그 사이 새로 시작했으면 건드리지 않는다 */
     fail(key: string, startedAt: number, message: string): void {
       const entry = entries.get(key);
@@ -98,18 +139,14 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
       const key = `runner:${tokenId}`;
       const entry = current(key);
       if (!entry) return null;
-      if (entry.state === "updating" && live && Date.parse(live.connectedAt) > entry.startedAt) {
-        if (live.runnerVersion === entry.targetVersion) {
+      const sent = sentOf(entry);
+      if (sent && live && Date.parse(live.connectedAt) > sent.startedAt) {
+        if (live.runnerVersion === sent.targetVersion) {
           entries.delete(key);
           return null;
         }
-        const failed: Entry = {
-          state: "failed",
-          message: `다시 연결되었지만 버전이 그대로입니다(${live.runnerVersion})`,
-          at: now(),
-        };
-        entries.set(key, failed);
-        return toView(failed);
+        if (sent.restored && entry.state === "updating") return toView(entry);
+        return toView(sameVersion(key, live.runnerVersion));
       }
       return toView(entry);
     },
@@ -127,41 +164,38 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
       const key = `gateway:${gatewayId}`;
       const entry = current(key);
       if (!entry) return null;
-      const result = plugin?.lastUpdate;
-      const reconnected =
-        plugin !== null && entry.state === "updating" && Date.parse(plugin.connectedAt) > entry.startedAt;
+      const sent = sentOf(entry);
+      if (!sent || !plugin) return toView(entry);
+      const result = plugin.lastUpdate;
+      const reconnected = Date.parse(plugin.connectedAt) > sent.startedAt;
+      const mine =
+        result &&
+        (sent.restored ? Date.parse(result.at) > sent.startedAt : result.at !== sent.prevLastUpdateAt);
+      // npm 갈래는 목표 판으로 붙으면 끝(npm 판은 서버 번들과 sha 가 다르다 — 플러그인 npm 배포 D4)
+      const arrived =
+        reconnected &&
+        ((sent.targetVersion !== null && plugin.version === sent.targetVersion) ||
+          (serverBundleSha256 !== null && plugin.bundleSha256 === serverBundleSha256));
       // 실패는 다시 붙지 않아도 온다 — Gateway 가 내려가지 않은 채 끝나면 플러그인이 지금의 연결로 알린다(plugin.update.result)
-      if (entry.state === "updating" && plugin && (reconnected || result?.ok === false)) {
-        if (result && result.at !== entry.prevLastUpdateAt) {
-          if (result.ok) {
-            entries.delete(key);
-            return null;
-          }
-          const failed: Entry = {
-            state: "failed",
-            message: result.message ?? "업데이트에 실패했습니다",
-            at: now(),
-          };
-          entries.set(key, failed);
-          return toView(failed);
-        }
-        // npm 갈래는 목표 판으로 붙으면 끝(npm 판은 서버 번들과 sha 가 다르다 — 플러그인 npm 배포 D4)
-        if (
-          reconnected &&
-          ((entry.targetVersion !== null && plugin.version === entry.targetVersion) ||
-            (serverBundleSha256 !== null && plugin.bundleSha256 === serverBundleSha256))
-        ) {
-          entries.delete(key);
-          return null;
-        }
+      if (mine && !result.ok) {
+        const failed: Entry = {
+          state: "failed",
+          message: result.message ?? "업데이트에 실패했습니다",
+          at: now(),
+        };
+        entries.set(key, failed);
+        return toView(failed);
       }
+      if (arrived || (mine && reconnected)) {
+        entries.delete(key);
+        return null;
+      }
+      // 상한이 지난 뒤 옛 버전으로 다시 붙었다 — 더는 「응답이 없습니다」 가 아니다
+      if (entry.state === "timeout" && reconnected) return toView(sameVersion(key, plugin.version ?? null));
       return toView(entry);
     },
   };
 }
-
-export const runnerUpdateKey = (tokenId: string) => `runner:${tokenId}`;
-export const gatewayUpdateKey = (gatewayId: string) => `gateway:${gatewayId}`;
 
 /** 붙은 러너의 원격 다시 시작(러너 다시 시작 스펙 4.1) — 능력 remoteRestart 가 없으면 옛 판. remoteUpdateOff 와 무관하다 */
 export function runnerRestartSupport(has: (capability: RunnerCapability) => boolean): "on" | "unsupported" {
@@ -234,157 +268,4 @@ async function sendOutside(input: Parameters<typeof sendUpdate>[0]): Promise<voi
     // 늦은 끊김·시간 초과 — 러너가 ok 를 답하기 전에 끊고 다시 떴을 수 있다. 상한(deadline)이 가른다
     () => {},
   );
-}
-
-/**
- * 「업데이트 대기」(러너 봇 2부 스펙 T16) — 러너는 런이 하나라도 돌면 업데이트를 거절한다(러너 self-update busy). 그래서 봇의
- * request_runner_update 는 바로 보내지 않고 러너 토큰 행에 대기를 둔다(서버 재시작을 넘긴다). 그 러너가 붙어 있고 그 러너의 열린 런이
- * 0 이 되면 — 런이 끝날 때(onRunEnded 뒤 종료 쓰기가 끝난 다음 틱)나 러너가 다시 붙을 때(어댑터 setup 이벤트) — 대기를 비우고 웹
- * 「업데이트」와 같은 요청(start)을 보낸다. 보내기가 실패하면 그 사유를 로그에 남기고 다시 대기하지 않는다(사람이 웹에서 다시 누른다)
- */
-export type RunnerUpdateQueue = ReturnType<typeof createRunnerUpdateQueue>;
-
-export function createRunnerUpdateQueue(deps: {
-  db: Db;
-  workspaceId: string;
-  logger: Pick<Logger, "info" | "warn">;
-  /** 그 러너가 붙어 있나 */
-  connected(tokenId: string): boolean;
-  /** 웹 「업데이트」와 같은 요청 — 거절이면 던진다 */
-  start(tokenId: string, userId: string | null): Promise<unknown>;
-  /** 대기가 생기거나 지워졌다 — 열린 「연결」 탭이 다시 받게 */
-  onChanged(): Promise<void>;
-  /** 판정을 미루는 시계 — 테스트 주입. 기본 setTimeout 0(종료 쓰기 트랜잭션이 끝난 뒤) */
-  defer?: (fn: () => void) => void;
-}) {
-  const { db, workspaceId } = deps;
-  // 닫힌 뒤(앱 종료 — DB 가 닫힌다)에는 미룬 판정을 돌리지 않는다
-  let closed = false;
-  const timers = new Set<ReturnType<typeof setTimeout>>();
-  const defer =
-    deps.defer ??
-    ((fn: () => void) => {
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        fn();
-      }, 0);
-      timer.unref?.();
-      timers.add(timer);
-    });
-  /** 미룬 판정 — 닫혔으면 건너뛰고, 던지면(DB 오류 등) 로그 한 줄로 삼킨다(처리되지 않은 거절을 만들지 않게) */
-  const later = (tokenId: string) =>
-    defer(() => {
-      if (closed) return;
-      // 타이머는 자기를 건 구역의 문맥을 물려받는다 — 끊지 않으면 아직 열린 그 구역에 끼어든다
-      db.detached(() => check(tokenId)).catch((err: unknown) =>
-        deps.logger.warn({ runnerId: tokenId, err }, "queued runner update check failed"),
-      );
-    });
-  // 같은 러너에 판정이 겹쳐 두 번 보내지 않게 — 비우기(UPDATE … WHERE queued)가 한 번만 이긴다
-  const inFlight = new Set<string>();
-
-  const row = async (tokenId: string) =>
-    one(
-      db
-        .select({ at: runnerTokens.updateQueuedAt, by: runnerTokens.updateQueuedBy })
-        .from(runnerTokens)
-        .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId))),
-    );
-
-  const openRuns = async (tokenId: string): Promise<number> =>
-    (
-      await one(
-        db
-          .select({ n: sql<number>`count(*)::int` })
-          .from(runs)
-          .where(and(eq(runs.connectionId, tokenId), notInArray(runs.status, [...TERMINAL_STATUSES]))),
-      )
-    )?.n ?? 0;
-
-  async function check(tokenId: string): Promise<void> {
-    return db.section(async () => {
-      if (closed || inFlight.has(tokenId)) return;
-      const queued = await row(tokenId);
-      if (!queued?.at) return;
-      if (!deps.connected(tokenId) || (await openRuns(tokenId)) > 0) return;
-      inFlight.add(tokenId);
-      try {
-        const cleared = await db
-          .update(runnerTokens)
-          .set({ updateQueuedAt: null, updateQueuedBy: null })
-          .where(and(eq(runnerTokens.id, tokenId), isNotNull(runnerTokens.updateQueuedAt)))
-          .returning({ id: runnerTokens.id });
-        if (cleared.length === 0) return;
-        await deps.onChanged();
-        deps.logger.info({ runnerId: tokenId, userId: queued.by }, "queued runner update sending");
-        try {
-          await deps.start(tokenId, queued.by);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          deps.logger.warn({ runnerId: tokenId, message }, "queued runner update not sent");
-        }
-      } finally {
-        inFlight.delete(tokenId);
-      }
-    });
-  }
-
-  return {
-    /** 대기를 둔다 — 이미 있으면 시각을 그대로 둔다. 지금 열린 런이 없으면 곧바로 판정한다 */
-    async enqueue(tokenId: string, userId: string | null): Promise<void> {
-      await db
-        .update(runnerTokens)
-        .set({
-          updateQueuedAt: sql`coalesce(${runnerTokens.updateQueuedAt}, ${new Date()}::timestamptz)`,
-          updateQueuedBy: userId,
-        })
-        .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId)));
-      await deps.onChanged();
-      later(tokenId);
-    },
-    /** 대기를 지운다 — 없었으면 false */
-    async cancel(tokenId: string): Promise<boolean> {
-      const cleared = await db
-        .update(runnerTokens)
-        .set({ updateQueuedAt: null, updateQueuedBy: null })
-        .where(
-          and(
-            eq(runnerTokens.id, tokenId),
-            eq(runnerTokens.workspaceId, workspaceId),
-            isNotNull(runnerTokens.updateQueuedAt),
-          ),
-        )
-        .returning({ id: runnerTokens.id });
-      if (cleared.length > 0) await deps.onChanged();
-      return cleared.length > 0;
-    },
-    /** 러너 상세의 「업데이트 대기」 — 없으면 null */
-    async view(tokenId: string): Promise<{ requestedAt: string } | null> {
-      const at = (await row(tokenId))?.at;
-      return at ? { requestedAt: at.toISOString() } : null;
-    },
-    /** 런 하나가 끝났다 — 종료 쓰기 뒤에 그 런의 러너를 판정한다 */
-    async onRunEnded(runId: string): Promise<void> {
-      const tokenId = await getRunConnectionId(db, runId);
-      if (closed || tokenId === null) return;
-      later(tokenId);
-    },
-    /** 러너가 붙거나 끊겼다(어댑터 setup 이벤트) — 대기가 있는 러너를 모두 판정한다 */
-    async onRunnersChanged(): Promise<void> {
-      const pending = await db
-        .select({ id: runnerTokens.id })
-        .from(runnerTokens)
-        .where(and(eq(runnerTokens.workspaceId, workspaceId), isNotNull(runnerTokens.updateQueuedAt)));
-      if (closed) return;
-      for (const { id } of pending) later(id);
-    },
-    /** 앱 종료 — 미룬 판정을 거두고 뒤로 오는 판정을 받지 않는다(DB 를 닫기 전에 부른다) */
-    close(): void {
-      closed = true;
-      for (const timer of timers) clearTimeout(timer);
-      timers.clear();
-    },
-    /** 시험·진단 — 그 러너를 지금 판정한다 */
-    check,
-  };
 }

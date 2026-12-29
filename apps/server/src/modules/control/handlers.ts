@@ -1369,7 +1369,8 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     run: async (ctx, _input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
       const target = await updateTarget(ops, tokenId);
-      await ops.updateQueue.enqueue(tokenId, p.userId);
+      if (p.userId === null) throw apiError("FORBIDDEN", "업데이트를 요청한 사람이 없습니다");
+      await ops.updateQueue.enqueue({ kind: "runner", id: tokenId }, p.userId);
       ctx.runner?.logger.info(
         { runnerId: tokenId, userId: p.userId, to: target.latest },
         "runner update queued",
