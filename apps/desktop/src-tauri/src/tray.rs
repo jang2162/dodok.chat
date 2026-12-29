@@ -4,14 +4,13 @@
 //!
 //! Updates (spec 6.7) are Rust's alone: the check, the download and the install go through
 //! `tauri-plugin-updater` here, and the questions are native dialogs, so the server page gets no
-//! updater permission. The check at launch only renames the menu item — no dialog takes the
-//! focus on an automatic path (ADR 0008 5.9); the person installs from the tray. It asks twice:
-//! before the download, and once more before the install, because that ends the app and what the
-//! page has not saved is gone.
+//! updater permission. The app looks by itself (src/schedule.rs) and downloads what it finds, but
+//! only the menu item changes — no dialog takes the focus on an automatic path (ADR 0008 5.9).
+//! Nothing is installed without the native question right before it (`ask_install`), because the
+//! install ends the app and what the page has not saved is gone.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -21,6 +20,7 @@ use tauri_plugin_updater::{Error as UpdateError, Update, UpdaterExt};
 
 use crate::channel::{self, Channel, Found, ListError};
 use crate::commands::types::ServiceState;
+use crate::schedule::{self, Schedule};
 use crate::{shortcut, window};
 
 const TRAY_ID: &str = "dodok";
@@ -269,8 +269,6 @@ pub fn set_badge<R: Runtime>(app: &AppHandle<R>, count: i64) {
     let _ = (app, count);
 }
 
-/// After launch, so the check never slows the first window down.
-pub const UPDATE_STARTUP_DELAY: Duration = Duration::from_secs(10);
 /// The plugin waits for good by default; a hung request must not keep 「확인 중」 forever.
 pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 /// The check's timeout does not reach the download. One that stops halfway (sleep, another
@@ -309,28 +307,108 @@ pub fn downloaded_label(version: &str) -> String {
     format!("업데이트 {version} 설치하고 다시 시작…")
 }
 
-/// One check or install at a time: a second click while one runs does nothing.
+/// The tray's update line while the app downloads it by itself.
+pub fn downloading_label(version: &str) -> String {
+    format!("업데이트 {version} 다운로드 중…")
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Busy {
+    #[default]
+    Free,
+    /// The app's own check. `asked`: the person clicked meanwhile and gets the answer when it ends.
+    Quiet { asked: bool },
+    /// The person's: a dialog is open or comes next.
+    Asked,
+}
+
+/// One check, download or install at a time.
 #[derive(Default)]
-pub struct UpdateBusy(AtomicBool);
+pub struct UpdateBusy(Mutex<Busy>);
 
 impl UpdateBusy {
-    /// `true` when this caller may go on; it must call `end` afterwards.
-    pub fn begin(&self) -> bool {
-        !self.0.swap(true, Ordering::SeqCst)
+    fn take(&self, next: Busy) -> bool {
+        let mut busy = self.0.lock().unwrap();
+        let free = *busy == Busy::Free;
+        if free {
+            *busy = next;
+        }
+        free
     }
 
-    pub fn end(&self) {
-        self.0.store(false, Ordering::SeqCst);
+    /// The person's click. `true` when this caller may go on; it must call `end` afterwards.
+    /// During the app's own check the click is kept, and that check answers it (`end`).
+    pub fn begin(&self) -> bool {
+        let mut busy = self.0.lock().unwrap();
+        match *busy {
+            Busy::Free => {
+                *busy = Busy::Asked;
+                true
+            }
+            Busy::Quiet { .. } => {
+                *busy = Busy::Quiet { asked: true };
+                false
+            }
+            Busy::Asked => false,
+        }
+    }
+
+    /// The app's own check. `asked`: a click it carries on from the round before.
+    fn begin_quietly(&self, asked: bool) -> bool {
+        self.take(Busy::Quiet { asked })
+    }
+
+    /// What the person asked for goes on without them (`recheck`).
+    fn turn_quiet(&self) {
+        *self.0.lock().unwrap() = Busy::Quiet { asked: false };
+    }
+
+    /// `true`: the person clicked during the app's own check and waits for an answer.
+    pub fn end(&self) -> bool {
+        std::mem::take(&mut *self.0.lock().unwrap()) == Busy::Quiet { asked: true }
     }
 }
 
 /// An update and its package.
 type Package = (Update, Vec<u8>);
 
-/// A downloaded update (its signature checked) the person put off: the next click on the menu
-/// item asks about the install right away instead of downloading again.
+/// A downloaded update (its signature checked), which waits for the person: the next click on the
+/// menu item asks about the install right away.
 #[derive(Default)]
 pub struct Downloaded(Mutex<Option<Found<Package>>>);
+
+impl Downloaded {
+    fn holds(&self, channel: Channel, version: &str) -> bool {
+        let held = self.0.lock().unwrap();
+        held.as_ref()
+            .is_some_and(|found| found.channel == channel && found.item.0.version == version)
+    }
+
+    fn put(&self, found: Option<Found<Package>>) {
+        *self.0.lock().unwrap() = found;
+    }
+}
+
+/// Whether the app downloads what it finds by itself. The package waits in memory: a few
+/// megabytes on macOS and Windows, but the AppImage carries its libraries (86 MB in 0.2.0).
+const DOWNLOADS_AHEAD: bool = !cfg!(target_os = "linux");
+
+fn downloads_ahead<R: Runtime>(_app: &AppHandle<R>) -> bool {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(_app) {
+        return stage.downloads_ahead;
+    }
+    DOWNLOADS_AHEAD
+}
+
+/// The setting 「자동으로 업데이트 확인 및 다운로드」, read right before each step it covers.
+fn updates_by_itself<R: Runtime>(app: &AppHandle<R>) -> bool {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        return stage.by_itself();
+    }
+    shortcut::load(app).update_check
+}
 
 /// `endpoint` only in the tests; the app asks the address in `tauri.conf.json`.
 async fn find_update_at<R: Runtime>(
@@ -474,46 +552,89 @@ fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
     }
 }
 
-/// The quiet check at launch: release builds only, and nothing but the menu item changes. The
-/// setting is read after the delay, so turning it off in the meantime counts too.
+/// Looks for updates as long as the app runs: release builds only, and nothing but the menu item
+/// changes. While the setting is off or something else is under way, a due check waits.
 pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
     if !update_allowed(app) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(UPDATE_STARTUP_DELAY);
-        if shortcut::load(&app).update_check && app.state::<UpdateBusy>().begin() {
-            tauri::async_runtime::block_on(check_quietly(&app));
+        let mut schedule = Schedule::new(SystemTime::now());
+        loop {
+            if let Some(wait) = schedule.wait(SystemTime::now()) {
+                std::thread::sleep(wait);
+            } else if updates_by_itself(&app) && app.state::<UpdateBusy>().begin_quietly(false) {
+                let answered = tauri::async_runtime::block_on(check_quietly(&app));
+                schedule.done(SystemTime::now(), answered);
+            } else {
+                std::thread::sleep(schedule::TICK);
+            }
         }
     });
 }
 
-/// Checks and only renames the menu item. The caller took `UpdateBusy`; it is given back here. A
-/// channel picked during the check starts it over.
-async fn check_quietly<R: Runtime>(app: &AppHandle<R>) {
+/// Checks, downloads and only renames the menu item. The caller took `UpdateBusy` quietly; it is
+/// given back here. A channel picked meanwhile starts it over. Returns whether the check got an
+/// answer.
+async fn check_quietly<R: Runtime>(app: &AppHandle<R>) -> bool {
     loop {
         let channel = current_channel(app);
-        let found = match find_update(app).await {
-            Ok(found) => found.map(|found| found.item.version),
-            Err(e) => {
-                log_update_error("check", &e);
-                None
+        let result = find_update(app).await;
+        let answered = result.is_ok();
+        match result {
+            Ok(Some(found)) => download_quietly(app, found).await,
+            Ok(None) => {
+                app.state::<Downloaded>().put(None);
+                set_update_text(app, update_label(None));
             }
-        };
-        set_update_text(app, update_label(found.as_deref()));
-        app.state::<UpdateBusy>().end();
-        if channel == current_channel(app) || !app.state::<UpdateBusy>().begin() {
-            return;
+            // What an earlier check found still stands.
+            Err(e) => log_update_error("check", &e),
+        }
+        let asked = app.state::<UpdateBusy>().end();
+        if channel != current_channel(app) && app.state::<UpdateBusy>().begin_quietly(asked) {
+            continue;
+        }
+        if asked {
+            check_update_now(app);
+        }
+        return answered;
+    }
+}
+
+/// Keeps the package for the person's click. One already kept is not downloaded again; a newer
+/// one takes its place.
+async fn download_quietly<R: Runtime>(app: &AppHandle<R>, found: Found<Update>) {
+    let Found { channel, item } = found;
+    let version = item.version.clone();
+    let held = app.state::<Downloaded>();
+    if held.holds(channel, &version) {
+        return set_update_text(app, downloaded_label(&version));
+    }
+    held.put(None);
+    if downloads_ahead(app) && updates_by_itself(app) && channel == current_channel(app) {
+        set_update_text(app, downloading_label(&version));
+        match fetch(app, &item).await {
+            // Switched off or on another channel meanwhile: it is not kept.
+            Ok(bytes) if updates_by_itself(app) && channel == current_channel(app) => {
+                held.put(Some(Found {
+                    channel,
+                    item: (item, bytes),
+                }));
+                return set_update_text(app, downloaded_label(&version));
+            }
+            Ok(_) => {}
+            Err(e) => log_update_error("download", &CheckError::Update(e)),
         }
     }
+    set_update_text(app, update_label(Some(&version)));
 }
 
 /// The person picked another channel: what was downloaded on the old one is dropped, and the new
 /// one is checked quietly. A check or a download still running notices by itself (`still_wanted`).
 pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
-    *app.state::<Downloaded>().0.lock().unwrap() = None;
-    if !app.state::<UpdateBusy>().begin() {
+    app.state::<Downloaded>().put(None);
+    if !app.state::<UpdateBusy>().begin_quietly(false) {
         return;
     }
     recheck(app, false);
@@ -531,6 +652,7 @@ fn recheck<R: Runtime>(app: &AppHandle<R>, asked: bool) {
     if asked {
         tauri::async_runtime::spawn(check_asked(app));
     } else {
+        app.state::<UpdateBusy>().turn_quiet();
         tauri::async_runtime::spawn(async move { check_quietly(&app).await });
     }
 }
@@ -724,7 +846,7 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
             install(&answer, found.channel, &update, bytes);
         } else {
             set_update_text(&answer, downloaded_label(&found.item.0.version));
-            *answer.state::<Downloaded>().0.lock().unwrap() = Some(found);
+            answer.state::<Downloaded>().put(Some(found));
             answer.state::<UpdateBusy>().end();
         }
     });
@@ -732,6 +854,10 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, found: Found<Package>) {
 
 /// On Windows the installer ends the app itself.
 fn install<R: Runtime>(app: &AppHandle<R>, channel: Channel, update: &Update, bytes: Vec<u8>) {
+    #[cfg(test)]
+    if let Some(stage) = tests::stage(app) {
+        return stage.install(&update.version);
+    }
     match update.install(bytes) {
         Ok(()) => window::restart_shown(app),
         Err(e) => fail(
@@ -748,6 +874,7 @@ fn install<R: Runtime>(app: &AppHandle<R>, channel: Channel, update: &Update, by
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn badge_count_is_clamped_to_99_and_zero_clears() {
@@ -864,6 +991,7 @@ mod tests {
             downloaded_label("0.2.0"),
             "업데이트 0.2.0 설치하고 다시 시작…"
         );
+        assert_eq!(downloading_label("0.2.0"), "업데이트 0.2.0 다운로드 중…");
     }
 
     #[test]
@@ -871,7 +999,13 @@ mod tests {
         let busy = UpdateBusy::default();
         assert!(busy.begin());
         assert!(!busy.begin());
-        busy.end();
+        assert!(!busy.end());
+        assert!(busy.begin_quietly(false));
+        assert!(!busy.begin_quietly(false));
+        assert!(!busy.end());
+        assert!(busy.begin_quietly(false));
+        assert!(!busy.begin());
+        assert!(busy.end());
         assert!(busy.begin());
     }
 
@@ -1021,15 +1155,45 @@ mod tests {
     /// settings file must not be read.
     pub(super) struct Stage {
         channel: Mutex<Channel>,
-        stable: Offer,
+        stable: Mutex<Offer>,
         preview: Offer,
         /// `false`: the download fails.
         package: bool,
-        /// The step during which the person picks the preview channel.
-        switch: Mutex<Option<Step>>,
+        pub(super) downloads_ahead: bool,
+        by_itself: Mutex<bool>,
+        /// What the person does, and during which step.
+        act: Mutex<Option<(Step, Act)>>,
         answers: Mutex<Vec<bool>>,
         menu: Mutex<String>,
         dialogs: Mutex<Vec<String>>,
+        downloads: Mutex<usize>,
+        installed: Mutex<Vec<String>>,
+    }
+
+    impl Default for Stage {
+        fn default() -> Self {
+            Self {
+                channel: Mutex::new(Channel::Stable),
+                stable: Mutex::new(Offer::Version("98.0.0")),
+                preview: Offer::Version("99.0.0"),
+                package: true,
+                downloads_ahead: true,
+                by_itself: Mutex::new(true),
+                act: Mutex::default(),
+                answers: Mutex::default(),
+                menu: Mutex::new(update_label(None)),
+                dialogs: Mutex::default(),
+                downloads: Mutex::default(),
+                installed: Mutex::default(),
+            }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Act {
+        PickPreview,
+        SwitchOff,
+        Click,
     }
 
     #[derive(Clone, Copy)]
@@ -1060,7 +1224,7 @@ mod tests {
             channel: Channel,
         ) -> Result<Option<Found<Update>>, CheckError> {
             let offer = match channel {
-                Channel::Stable => self.stable,
+                Channel::Stable => *self.stable.lock().unwrap(),
                 Channel::Preview => self.preview,
             };
             let found = match offer {
@@ -1072,7 +1236,7 @@ mod tests {
                 Offer::Latest => Ok(None),
                 Offer::Broken => Err(CheckError::Update(UpdateError::Network("503".into()))),
             };
-            self.switch_during(app, Step::Check);
+            self.act_during(app, Step::Check);
             Ok(found?.map(|item| Found { channel, item }))
         }
 
@@ -1080,7 +1244,8 @@ mod tests {
             &self,
             app: &AppHandle<R>,
         ) -> Result<Vec<u8>, UpdateError> {
-            self.switch_during(app, Step::Download);
+            *self.downloads.lock().unwrap() += 1;
+            self.act_during(app, Step::Download);
             if self.package {
                 Ok(Vec::new())
             } else {
@@ -1088,12 +1253,25 @@ mod tests {
             }
         }
 
-        fn switch_during<R: Runtime>(&self, app: &AppHandle<R>, step: Step) {
-            let due = self.switch.lock().unwrap().take_if(|s| *s == step);
-            if due.is_some() {
-                *self.channel.lock().unwrap() = Channel::Preview;
-                channel_changed(app);
+        fn act_during<R: Runtime>(&self, app: &AppHandle<R>, step: Step) {
+            let due = self.act.lock().unwrap().take_if(|(s, _)| *s == step);
+            match due {
+                Some((_, Act::PickPreview)) => {
+                    *self.channel.lock().unwrap() = Channel::Preview;
+                    channel_changed(app);
+                }
+                Some((_, Act::SwitchOff)) => *self.by_itself.lock().unwrap() = false,
+                Some((_, Act::Click)) => check_update_now(app),
+                None => {}
             }
+        }
+
+        pub(super) fn by_itself(&self) -> bool {
+            *self.by_itself.lock().unwrap()
+        }
+
+        pub(super) fn install(&self, version: &str) {
+            self.installed.lock().unwrap().push(version.to_string());
         }
 
         pub(super) fn menu(&self, text: String) {
@@ -1109,6 +1287,146 @@ mod tests {
         }
     }
 
+    fn staged(stage: Stage) -> tauri::App<tauri::test::MockRuntime> {
+        tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .manage(UpdateBusy::default())
+            .manage(Downloaded::default())
+            .manage(stage)
+            .build(crate::context())
+            .unwrap()
+    }
+
+    /// The app's own check, to its end.
+    fn check_by_itself(app: &tauri::App<tauri::test::MockRuntime>) -> bool {
+        assert!(app.state::<UpdateBusy>().begin_quietly(false));
+        tauri::async_runtime::block_on(check_quietly(app.handle()))
+    }
+
+    fn menu_of(app: &tauri::App<tauri::test::MockRuntime>) -> String {
+        app.state::<Stage>().menu.lock().unwrap().clone()
+    }
+
+    fn dialogs_of(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<String> {
+        app.state::<Stage>().dialogs.lock().unwrap().clone()
+    }
+
+    fn installed_of(app: &tauri::App<tauri::test::MockRuntime>) -> Vec<String> {
+        app.state::<Stage>().installed.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_found_version_is_downloaded_once_and_waits_without_a_dialog() {
+        let app = staged(Stage::default());
+        let downloads = || *app.state::<Stage>().downloads.lock().unwrap();
+        for _ in 0..3 {
+            assert!(check_by_itself(&app));
+            assert_eq!(menu_of(&app), downloaded_label("98.0.0"));
+            assert_eq!(downloads(), 1);
+        }
+        // A failed check does not drop what is there; a newer version takes its place.
+        let stable = |offer| *app.state::<Stage>().stable.lock().unwrap() = offer;
+        stable(Offer::Broken);
+        assert!(!check_by_itself(&app));
+        assert!(app.state::<Downloaded>().holds(Channel::Stable, "98.0.0"));
+        assert_eq!(menu_of(&app), downloaded_label("98.0.0"));
+        stable(Offer::Version("98.0.1"));
+        assert!(check_by_itself(&app));
+        assert!(app.state::<Downloaded>().holds(Channel::Stable, "98.0.1"));
+        assert_eq!(
+            (downloads(), menu_of(&app)),
+            (2, downloaded_label("98.0.1"))
+        );
+        // Taken back by its release.
+        stable(Offer::Latest);
+        assert!(check_by_itself(&app));
+        assert!(app.state::<Downloaded>().0.lock().unwrap().is_none());
+        assert_eq!(menu_of(&app), update_label(None));
+        assert!(dialogs_of(&app).is_empty());
+        assert!(installed_of(&app).is_empty());
+    }
+
+    #[test]
+    fn what_is_not_downloaded_ahead_is_only_named() {
+        for stage in [
+            Stage {
+                downloads_ahead: false,
+                ..Stage::default()
+            },
+            Stage {
+                by_itself: Mutex::new(false),
+                ..Stage::default()
+            },
+            Stage {
+                package: false,
+                ..Stage::default()
+            },
+            Stage {
+                act: Mutex::new(Some((Step::Download, Act::SwitchOff))),
+                ..Stage::default()
+            },
+        ] {
+            let app = staged(stage);
+            assert!(check_by_itself(&app));
+            assert!(app.state::<Downloaded>().0.lock().unwrap().is_none());
+            assert_eq!(menu_of(&app), update_label(Some("98.0.0")));
+            assert!(dialogs_of(&app).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_channel_picked_during_the_quiet_download_drops_it() {
+        for step in [Step::Check, Step::Download] {
+            let app = staged(Stage {
+                act: Mutex::new(Some((step, Act::PickPreview))),
+                ..Stage::default()
+            });
+            assert!(check_by_itself(&app));
+            assert!(app.state::<Downloaded>().holds(Channel::Preview, "99.0.0"));
+            assert_eq!(menu_of(&app), downloaded_label("99.0.0"));
+            assert!(dialogs_of(&app).is_empty());
+            assert!(app.state::<UpdateBusy>().begin());
+        }
+    }
+
+    /// The click is not lost: the answer comes when the app's own check is done, once.
+    #[test]
+    fn a_click_during_the_quiet_check_is_answered_at_its_end() {
+        for step in [Step::Check, Step::Download] {
+            let app = staged(Stage {
+                act: Mutex::new(Some((step, Act::Click))),
+                ..Stage::default()
+            });
+            check_by_itself(&app);
+            let dialogs = dialogs_of(&app);
+            assert_eq!(dialogs.len(), 1, "{dialogs:?}");
+            assert!(dialogs[0].starts_with("새 버전 98.0.0을 설치하고 다시 시작할까요?"));
+        }
+    }
+
+    /// The only way to `install` is a yes to the question right before it.
+    #[test]
+    fn nothing_is_installed_without_a_yes() {
+        for (answer, installed) in [
+            (None, vec![]),
+            (Some(false), vec![]),
+            (Some(true), vec!["98.0.0"]),
+        ] {
+            let app = staged(Stage {
+                answers: Mutex::new(answer.into_iter().collect()),
+                ..Stage::default()
+            });
+            check_by_itself(&app);
+            check_update_now(app.handle());
+            assert_eq!(dialogs_of(&app).len(), 1);
+            assert_eq!(installed_of(&app), installed);
+            if answer == Some(false) {
+                assert!(app.state::<Downloaded>().holds(Channel::Stable, "98.0.0"));
+                assert!(app.state::<UpdateBusy>().begin());
+            }
+        }
+    }
+
     /// Clicks 「업데이트 확인…」 on the stable channel, says yes to the first `yes` questions and
     /// picks the preview channel during `step`. Returns the dialogs and the menu item once nothing
     /// changes any more, and whether the next click may start.
@@ -1119,22 +1437,14 @@ mod tests {
         preview: Offer,
         package: bool,
     ) -> (Vec<String>, String, bool) {
-        let app = tauri::test::mock_builder()
-            .plugin(tauri_plugin_updater::Builder::new().build())
-            .manage(UpdateBusy::default())
-            .manage(Downloaded::default())
-            .manage(Stage {
-                channel: Mutex::new(Channel::Stable),
-                stable,
-                preview,
-                package,
-                switch: Mutex::new(Some(step)),
-                answers: Mutex::new(vec![true; yes]),
-                menu: Mutex::new(update_label(None)),
-                dialogs: Mutex::default(),
-            })
-            .build(crate::context())
-            .unwrap();
+        let app = staged(Stage {
+            stable: Mutex::new(stable),
+            preview,
+            package,
+            act: Mutex::new(Some((step, Act::PickPreview))),
+            answers: Mutex::new(vec![true; yes]),
+            ..Stage::default()
+        });
         check_update_now(app.handle());
         let stage = app.state::<Stage>();
         let seen = || {
@@ -1150,7 +1460,7 @@ mod tests {
             let now = seen();
             quiet = if now == last { quiet + 1 } else { 0 };
             last = now;
-            if quiet == 20 && stage.switch.lock().unwrap().is_none() {
+            if quiet == 20 && stage.act.lock().unwrap().is_none() {
                 break;
             }
         }

@@ -5,6 +5,7 @@ pub mod menu;
 pub mod notify;
 #[cfg(unix)]
 pub mod runner;
+pub mod schedule;
 pub mod server;
 pub mod shortcut;
 pub mod tray;
