@@ -113,6 +113,60 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 활동과 세션", { timeout: 60_0
       });
     });
 
+    it("카드 도구는 첫 요청부터 보이고, 활동의 데이터 경로는 남고, 누른 뒤의 실행이 같은 세션으로 이어진다", async () => {
+      const lab = await open({ code });
+      const surfaceId = "srf_1";
+      const bridge = {
+        a2ui: true,
+        ack: { ok: true as const, messageId: "0192f000-0000-7000-8000-0000000000aa", surfaceId },
+      };
+      const ui = '$/users/0/pay = "3만 원"\n$/file = "/etc/passwd"\nroot = Text($/users/0/pay)';
+      const masked = ui.replace("/etc/passwd", "<작업 디렉터리 밖>");
+      const first = await lab.run({
+        mode: "default",
+        bridge,
+        steps: [
+          { tool: "show_ui", args: { text: "결제", ui } },
+          { tool: "update_ui", args: { surfaceId, ui: "$/users/0/pay = 4" } },
+          TEXT,
+        ],
+      });
+      expect(first.error).toBe("");
+      const request = lab.api.requests[0]!;
+      const listed = JSON.stringify(
+        request.tools ?? request.input.find((i) => i.type === "additional_tools")?.tools,
+      );
+      for (const name of ["show_ui", "update_ui"])
+        expect(listed).toContain(code ? `mcp__dodok__${name}` : `"name":"${name}"`);
+      expect(calls(first.events)).toMatchObject([
+        { name: "mcp__dodok__show_ui", args: { ui: masked }, ok: true },
+        { name: "mcp__dodok__update_ui", args: { ui: "$/users/0/pay = 4" }, ok: true },
+      ]);
+      expect(first.bridge.posts).toMatchObject([{ text: "결제", surface: { code: masked } }]);
+      expect(first.bridge.updates).toMatchObject([{ surfaceId, code: "$/users/0/pay = 4" }]);
+
+      const action = '[dodok a2ui action] user=@owner\n{"action":{"name":"pay"}}';
+      const start = startWith({ providerSessionId: first.session });
+      const deliver = { ...runStart().deliver, message: { ...runStart().deliver.message, text: action } };
+      const pressed = await lab.run({
+        mode: "default",
+        bridge,
+        steps: [TEXT],
+        session: first.session,
+        spec: { start: { ...start, deliver } },
+      });
+      expect([pressed.error, pressed.session]).toEqual(["", ""]);
+      const seen = JSON.stringify(lab.api.requests.at(-1)!.input);
+      expect(seen).toContain("dodok a2ui action");
+      expect(seen).toContain("3만 원");
+    });
+
+    it("서버가 a2ui 를 알리지 않으면 카드 도구가 없다", async () => {
+      const lab = await open({ code });
+      await lab.run({ mode: "default", steps: [TEXT] });
+      expect(JSON.stringify(lab.api.requests[0])).not.toContain("show_ui");
+    });
+
     it("이어 가면 앞 대화가 남고, 바뀐 채널 규칙이 간다. 사용량은 이 실행의 것만", async () => {
       const lab = await open({ code });
       const first = await lab.run({

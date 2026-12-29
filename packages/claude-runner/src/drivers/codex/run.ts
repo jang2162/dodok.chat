@@ -17,6 +17,7 @@ import { imageFailureNote, loadImageBlocks } from "../../images";
 import { createPathMasker, workdirRoots } from "../../mask";
 import { createDodokMcpServer, createPoster } from "../../post-tool";
 import { abortedFinal, type RunSink } from "../../sink";
+import { createSurfaceTools } from "../../surface-tools";
 import type { CliSpawner } from "../claude/cli-processes";
 import type { SdkPort } from "../claude/sdk";
 import { createCodexApprovals } from "./approvals";
@@ -201,6 +202,17 @@ export async function runCodex(
                   mask: sink.mask,
                   control: (call) => sink.control(call),
                 }),
+              })
+            : []),
+          ...(sink.a2ui
+            ? createSurfaceTools({
+                binding: async () => ({
+                  deliver,
+                  signal,
+                  post: (m) => sink.post(m),
+                  updateSurface: (u) => sink.updateSurface(u),
+                }),
+                unbound: "",
               })
             : []),
         ],
