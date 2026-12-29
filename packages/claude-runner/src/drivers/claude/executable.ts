@@ -3,7 +3,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { RunnerProgramCli } from "@dodok/shared";
 import type { ProgramCeiling } from "../../config";
-import { ENV_ALLOWLIST } from "./run";
+import { ENV_ALLOWLIST } from "../../env";
 
 // 러너가 띄울 Claude Code 실행 파일 — 설정 programs.claude.executable, 없으면 러너 PATH 의 claude, 그것도 없으면 SDK 번들 CLI.
 // 사람이 적은 경로가 없거나 실행할 수 없으면 번들로 돌아가지 않는다 — 명시한 것을 조용히 바꾸지 않게 그 프로그램을 못 쓴다고 낸다

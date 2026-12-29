@@ -1,4 +1,4 @@
-import { ENV_ALLOWLIST } from "./drivers/claude/run";
+import { ENV_ALLOWLIST } from "./env";
 
 /**
  * git 에 필요한 환경 변수만 넘긴다 — 로그인, 원격 접속, 프록시와 인증서, 사람의 git 설정. 일부만 받은 저장소는 워크트리를 만들 때도 원격에

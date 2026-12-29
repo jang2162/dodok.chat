@@ -26,6 +26,7 @@ import {
   RUNNER_CONTROL_TOOL_FULL_NAMES,
 } from "../../control-tools";
 import type { RunSpec } from "../../driver";
+import { ENV_ALLOWLIST } from "../../env";
 import { imageFailureNote, loadImageBlocks, type SdkImageBlock } from "../../images";
 import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../../document-tools";
 import { createDodokMcpServer, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
@@ -59,29 +60,6 @@ export const CLAUDE_CODE_LABEL = RUNNER_PROGRAM_NAME.claude;
 /** Claude 는 서버가 정한 세션 UUID 로 연다(serverSessionIds) — providerSessionId 가 있는 런만 이 드라이버에 온다 */
 export type ClaudeRunSpec = RunSpec & { start: RunSpec["start"] & { providerSessionId: string } };
 
-/**
- * CLI(와 그 도구가 여는 셸)로 넘기는 러너 env — SDK 기본값은 러너 env 전부라 러너 토큰·API 키가 샌다(ADR 0007 5.4).
- * 프록시·CA 는 사내 프록시·사설 CA 뒤에서 CLI 가 API 에 닿는 데 필요하고 비밀이 아니다(프록시 URL 에 자격을 넣은
- * 설정이면 그 자격도 CLI 로 간다 — CLI 가 그 프록시를 쓰려면 어차피 필요하다)
- */
-export const ENV_ALLOWLIST: readonly string[] = [
-  "PATH",
-  "HOME",
-  "LANG",
-  "LC_ALL",
-  "TERM",
-  "TMPDIR",
-  "SHELL",
-  "USER",
-  "HTTPS_PROXY",
-  "https_proxy",
-  "HTTP_PROXY",
-  "http_proxy",
-  "NO_PROXY",
-  "no_proxy",
-  "NODE_EXTRA_CA_CERTS",
-  "SSL_CERT_FILE",
-];
 /** run.abort 뒤 interrupt 에 턴이 끝나지 않으면 close() 까지 기다리는 시간(스펙 4.5) */
 export const ABORT_CLOSE_MS = 5000;
 
