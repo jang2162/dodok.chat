@@ -89,6 +89,7 @@ import {
   RunnerRunEvent,
   RunnerRunFinal,
   RunnerRunSession,
+  RunnerProgramsUpdate,
   RunnerRunStart,
   type RunnerServerToClientEvents,
   type RunSignal,
@@ -105,6 +106,7 @@ import {
   RunnerRegistry,
   type RunnerSocket,
   runnerLive,
+  uniquePrograms,
 } from "./connections";
 
 export { RUNNER_APPROVAL_TTL_MS, type RunnerLive };
@@ -329,6 +331,7 @@ const RUNNER_FRAMES: ReadonlySet<string> = new Set<keyof RunnerClientToServerEve
   "tasks.update",
   "subagent.events",
   "run.followup",
+  "programs.update",
 ]);
 // 프레임이 쓰는 버킷 — run.event 는 모델 델타마다 오므로 따로 넉넉하게, 나머지는 런마다 몇 번뿐이다. 열린 런·기다리는 승인을
 // 가리키는 종결·승인 프레임 가운데 처리기가 받아들일 것은 버킷을 거치지 않는다(승인 요청은 런마다 누계 RUN_FREE_APPROVALS 개까지
@@ -346,6 +349,7 @@ export const FRAME_BUCKET: Record<keyof RunnerClientToServerEvents, RunnerFrameB
   "tasks.update": "events",
   "subagent.events": "events",
   "run.followup": "control",
+  "programs.update": "control",
 };
 
 /**
@@ -680,6 +684,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
 
   // 서버가 추가 응답·작업 목록을 받을 수 있을 때만 러너가 프로세스를 붙든다(리뷰 C1) — 둘 중 하나라도 없으면 알리지 않는다
   const features: RunnerServerFeature[] = [
+    "programsUpdate",
     ...(opts.onFollowup && opts.onTasks ? (["backgroundTasks"] as const) : []),
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
@@ -689,7 +694,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,
     serverVersion: opts.serverVersion,
-    ...(features.length > 0 ? { features } : {}),
+    features,
   };
   // 러너가 settings.apply 에 마지막으로 답한 판정 — 연결(러너 객체)마다. 끊기면 그 객체와 함께 사라진다
   const settingsReports = new WeakMap<Runner, RunnerSettingsReport>();
@@ -1008,6 +1013,19 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     emitSignal(runner.tokenId, runId, { kind: "gateway_error", code, message });
   }
 
+  function onProgramsUpdate(runner: Runner, payload: unknown) {
+    const parsed = RunnerProgramsUpdate.safeParse(payload);
+    if (!parsed.success) {
+      logger.warn(
+        { tokenId: runner.tokenId, issues: issues(parsed.error) },
+        "runner programs.update violates contract",
+      );
+      return;
+    }
+    runner.programs = uniquePrograms(parsed.data.programs);
+    announceRunners();
+  }
+
   /**
    * 프로그램이 스스로 지은 세션 id(계획 판정 PR3) — 서버가 그 런의 세션 행에 저장해 다음 런에 싣는다. 서버가 세션 id 를 정한 런이
    * 보내면 버린다 — 서버가 정한 id 를 러너가 바꿔 다른 세션 전사로 잇지 못하게
@@ -1035,6 +1053,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       runId: run.runId,
       connectionId: runner.tokenId,
       providerSessionId: parsed.data.providerSessionId,
+      ...(parsed.data.replaces === undefined ? {} : { replaces: parsed.data.replaces }),
     });
   }
 
@@ -1457,6 +1476,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     on("tasks.update", onTasksUpdate);
     on("subagent.events", onSubagentEvents);
     on("run.followup", onRunFollowup);
+    on("programs.update", onProgramsUpdate);
     socket.on("disconnect", () => {
       clearTimeout(helloTimer);
       helloTimers.delete(helloTimer);

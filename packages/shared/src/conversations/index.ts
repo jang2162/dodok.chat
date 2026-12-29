@@ -2,8 +2,8 @@ import { z } from "zod";
 import { Id } from "../common";
 import {
   RunnerContextBreakdown,
-  RunnerEffort,
-  RunnerModelOption,
+  EffortName,
+  RunnerModelEntry,
   RunnerPermissionMode,
   SessionDefaults,
 } from "../domain";
@@ -30,7 +30,7 @@ export const ConversationAgentSettings = SessionDefaults.extend({
   /** contextPercent 와 같은 실행의 컨텍스트 세부 — 그 실행이 세부를 싣지 않았으면(옛 러너·받기 실패) null */
   context: RunnerContextBreakdown.nullable(),
   /** 그 에이전트 러너가 알린 그 프로그램의 모델 — 러너가 끊겼거나 옛 러너면 빈 목록(화면은 고정 목록으로) */
-  models: z.array(RunnerModelOption),
+  models: z.array(RunnerModelEntry),
 });
 export type ConversationAgentSettings = z.infer<typeof ConversationAgentSettings>;
 
@@ -38,13 +38,13 @@ export type ConversationAgentSettings = z.infer<typeof ConversationAgentSettings
 export const AgentCeiling = z.object({
   agentId: Id,
   ceiling: PermissionCeiling,
-  models: z.array(RunnerModelOption),
+  models: z.array(RunnerModelEntry),
 });
 export type AgentCeiling = z.infer<typeof AgentCeiling>;
 
 const PATCH_FIELDS = {
   model: SettingModel.nullable().optional(),
-  effort: RunnerEffort.nullable().optional(),
+  effort: EffortName.nullable().optional(),
   permissionMode: RunnerPermissionMode.nullable().optional(),
 };
 const hasField = (v: Record<string, unknown>) => Object.keys(PATCH_FIELDS).some((k) => v[k] !== undefined);

@@ -2,12 +2,12 @@
  * 대화 × 러너 에이전트의 세션 설정(세션 설정 스펙 5.1) — 저장·조회. 행이 없으면 에이전트의 「새 세션 시작값」(S5·S10)이다.
  * 권한 판정(누가 무엇을 고르나)은 호출자(REST·첫 글) 몫이다 — 여기는 값만 다룬다
  */
+import { programModels } from "@dodok/shared";
 import type {
   AgentSettingsPatch,
   ConversationAgentSettings,
   RunnerContextBreakdown,
-  RunnerEffort,
-  RunnerModelOption,
+  RunnerModelEntry,
   RunnerPermissionMode,
   RunnerProgram,
   RunUsage,
@@ -26,7 +26,7 @@ export type ConversationAgentSettingsRow = typeof conversationAgentSettings.$inf
 
 export type EffectiveSettings = {
   model: string | null;
-  effort: RunnerEffort | null;
+  effort: string | null;
   permissionMode: RunnerPermissionMode | null;
 };
 
@@ -153,10 +153,10 @@ export function runnerPermissionCeiling(
 export function runnerModels(
   runners: Pick<RunnerLiveApi, "runnerInfo"> | null,
   agent: { runnerTokenId: string | null; program: RunnerProgram | null },
-): RunnerModelOption[] {
+): RunnerModelEntry[] {
   if (!runners || agent.runnerTokenId === null || agent.program === null) return [];
   const live = runners.runnerInfo(agent.runnerTokenId);
-  return live?.programs.find((p) => p.program === agent.program)?.models ?? [];
+  return programModels(live?.programs.find((p) => p.program === agent.program));
 }
 
 type SessionKey = { conversationId: string; agentId: string; threadRootId?: string };

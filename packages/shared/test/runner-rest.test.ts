@@ -52,7 +52,7 @@ describe("러너 에이전트 본문", () => {
         sessionDefaults: { permissionMode: mode },
       });
     expect(UpdateAgentBody.safeParse({ sessionDefaults: { permissionMode: "yolo" } }).success).toBe(false);
-    expect(UpdateAgentBody.safeParse({ sessionDefaults: { effort: "extreme" } }).success).toBe(false);
+    expect(UpdateAgentBody.safeParse({ sessionDefaults: { effort: "--yolo x" } }).success).toBe(false);
   });
 
   it("POST /agents 는 OpenClaw·러너 합집합 — provider 없으면 OpenClaw", () => {

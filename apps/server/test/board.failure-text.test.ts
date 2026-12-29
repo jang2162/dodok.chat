@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runnerFailureText } from "@dodok/shared";
 import { runFailureText } from "../src/modules/board/watch";
 
 describe("멈춘 까닭 — 러너가 거절한 실행", () => {
@@ -11,4 +12,14 @@ describe("멈춘 까닭 — 러너가 거절한 실행", () => {
   ])("%s", (message, text) => {
     expect(runFailureText({ status: "error", error: { code: "RUNNER_CEILING", message } })).toBe(text);
   });
+});
+
+it("그 실행의 프로그램으로 말하고, 러너가 거절한 까닭은 그대로 옮긴다", () => {
+  const of = (code: string, message = "") =>
+    runFailureText({ status: "error", program: "codex", error: { code, message } });
+  expect(of("PROVIDER_AUTH")).toBe("러너의 Codex 로그인이 풀려 실행하지 못했습니다.");
+  expect(of("INTERNAL", runnerFailureText("sandbox", "codex"))).toBe(
+    `${runnerFailureText("sandbox", "codex")}.`,
+  );
+  expect(of("INTERNAL", "모르는 글")).toBe("실행이 오류로 끝났습니다.");
 });

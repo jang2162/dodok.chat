@@ -8,6 +8,7 @@ import {
   type RunEvent,
   type RunState,
   SUBAGENT_EVENTS_MAX,
+  runnerFailureText,
 } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
@@ -3074,6 +3075,27 @@ describe("orchestrator", () => {
       }),
     ]);
     await t.orch.stop();
+  });
+
+  it("러너가 거절한 까닭은 아는 글일 때만 카드에 보인다", async () => {
+    for (const [message, shown] of [
+      [runnerFailureText("sandbox", "claude"), runnerFailureText("sandbox", "claude")],
+      ["[눌러](https://x) @all", undefined],
+    ] as const) {
+      const t = await setup();
+      const run = await t.enqueue();
+      await t.flush();
+      t.adapter.emit({
+        kind: "run_signal",
+        runId: run.id,
+        signal: { kind: "gateway_error", code: "INTERNAL", message },
+      });
+      await t.db.idle();
+      expect((await systemMessages(t.db)).map((m) => m.bodyMd)).toEqual(
+        shown === undefined ? [] : [`@dev 실행이 실패했습니다: ${shown}`],
+      );
+      await t.orch.stop();
+    }
   });
 
   it("usage CUSTOM 은 저장하지 않고 runs.usage 를 갱신하고, 어댑터 status 는 bus adapter.status 로", async () => {

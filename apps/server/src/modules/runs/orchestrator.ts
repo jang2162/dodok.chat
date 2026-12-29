@@ -17,6 +17,7 @@ import {
   parseCeilingMessage,
   type RunnerPathReason,
   RUNNER_BOT_MCP_UPDATE_MESSAGE,
+  readRunnerFailure,
   RUNNER_BOTS_UPDATE_MESSAGE,
   type RunnerProgram,
   type RunSignal,
@@ -929,19 +930,28 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function notifyRunError(run: Run): Promise<void> {
     const code = run.error?.code;
     if (run.status !== "error" || code === undefined) return;
-    if (!NOTIFY_CODES.has(code) && !code.startsWith("DROPPED:") && !code.startsWith("ADAPTER_ERROR:")) return;
     try {
+      const agent = await getAgent(db, run.agentId);
+      const program = (await store.getRunProgram(db, run.id)) ?? agent?.program ?? null;
+      const message = run.error?.message ?? "";
+      if (
+        !NOTIFY_CODES.has(code) &&
+        !code.startsWith("DROPPED:") &&
+        !code.startsWith("ADAPTER_ERROR:") &&
+        // 러너가 실행을 거절한 까닭과 할 일은 코드와 상관없이 알린다
+        readRunnerFailure(message, program ?? "claude") === undefined
+      )
+        return;
       // 답(정본·스냅샷)이 이미 채널에 있으면 다시 실행하지 않는다 — 누르면 같은 일이 두 번 돈다(정본 뒤 런 상한으로 닫힌 런 등)
       const answered = (await store.listRunMessageIds(db, run.id)).length > 0;
-      const agent = await getAgent(db, run.agentId);
       await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
         kind: "run_error",
         bodyMd: runErrorBody(code, {
           handle: agent?.handle ?? "unknown",
-          program: (await store.getRunProgram(db, run.id)) ?? agent?.program ?? null,
-          message: run.error?.message ?? "",
+          program,
+          message,
           project: code === RUNNER_CEILING ? await agentProjectLabel(db, run.agentId) : undefined,
           tree: code === RUNNER_CEILING ? await treeBranchOf(db, run.conversationId) : undefined,
         }),
@@ -2149,7 +2159,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   };
 
   /** 프로그램이 지은 세션 id(계획 판정 PR3) — 그 런의 세션 행에 둔다. 다음 런이 그 값으로 이어 간다 */
-  async function storeRunSession(runId: string, providerSessionId: string): Promise<void> {
+  async function storeRunSession(
+    runId: string,
+    providerSessionId: string,
+    replaces: string | undefined,
+  ): Promise<void> {
     try {
       const run = await store.getRun(db, runId);
       const session =
@@ -2169,6 +2183,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           session.id,
           providerSessionId,
           await store.getRunProgram(db, runId),
+          replaces,
         ))
       )
         logger.warn({ runId, sessionId: session.id }, "run session id ignored — the session already has one");
@@ -2200,7 +2215,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         return; // 저장은 어댑터가 onCanonical 훅으로 직접 부른다 — 이벤트는 알림용
       case "run_session":
         if (await fromRunConnection(e.runId, e.connectionId, e.kind))
-          await storeRunSession(e.runId, e.providerSessionId);
+          await storeRunSession(e.runId, e.providerSessionId, e.replaces);
         return;
       case "status":
         await bus.emit("adapter.status", e.status); // 어댑터마다 자기 상태로(판정 P7)
@@ -2276,7 +2291,7 @@ function runErrorBody(
         return `@${handle} 실행이 실패했습니다: ${message}`;
       return `@${handle} 실행이 실패했습니다: ${code}`;
     default:
-      return `@${handle} 실행이 실패했습니다: ${code}`;
+      return `@${handle} 실행이 실패했습니다: ${readRunnerFailure(message, program ?? "claude") ?? code}`;
   }
 }
 

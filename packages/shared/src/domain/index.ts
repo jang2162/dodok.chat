@@ -85,18 +85,28 @@ export function resolvePermissionMode(
 export const RUNNER_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const RunnerEffort = z.enum(RUNNER_EFFORTS);
 export type RunnerEffort = z.infer<typeof RunnerEffort>;
+/** 추론 강도의 넓은 꼴 — 프로그램마다 단계가 달라(Codex 의 ultra 등) 이름을 정해 두지 않는다. 화면이 모르는 값은 그대로 보인다 */
+export const EffortName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 /**
  * 러너 에이전트의 「새 세션 시작값」(세션 설정 스펙 S10) — 설정 행이 없는 대화가 이 값으로 돈다. null 은 「기본」: 모델·effort 는
  * 프로그램 기본, 권한은 실행 때 min(default, 그 러너의 상한). 대화마다의 설정(conversations ConversationAgentSettings)도 같은 값 규칙이다
  */
 export const SessionDefaults = z.object({
   model: z.string().min(1).max(128).nullable(),
-  effort: RunnerEffort.nullable(),
+  effort: EffortName.nullable(),
   permissionMode: RunnerPermissionMode.nullable(),
 });
 export type SessionDefaults = z.infer<typeof SessionDefaults>;
 /** 러너 에이전트의 허용·금지 도구 이름 목록 — run.start.agent 와 REST 본문이 같은 상한을 쓴다 */
 export const RunnerToolNames = z.array(z.string().min(1).max(200)).max(100);
+/**
+ * 그 프로그램이 실제로 적용하는 권한 모드. Codex 와 OpenCode 에는 `auto` 와 같은지 확인한 것이 없어 한 단계 좁힌다
+ */
+export const appliedPermissionMode = (
+  program: RunnerProgram,
+  mode: RunnerPermissionMode,
+): RunnerPermissionMode => (program !== "claude" && mode === "auto" ? "acceptEdits" : mode);
+
 /** 프로그램 이름표 — 서버 카드 문구(PROVIDER_AUTH 등)·러너 오류 문구·웹이 같은 글을 쓴다 */
 export const RUNNER_PROGRAM_NAME: Record<RunnerProgram, string> = {
   claude: "Claude Code",
@@ -654,9 +664,6 @@ export const RunnerModelOption = z.object({
   resolvedLabel: z.string().max(80).optional(),
 });
 export type RunnerModelOption = z.infer<typeof RunnerModelOption>;
-
-/** 추론 강도의 넓은 꼴 — 프로그램마다 단계가 달라(Codex 의 ultra 등) 이름을 정해 두지 않는다. 화면이 모르는 값은 그대로 보인다 */
-export const EffortName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 
 /**
  * 프로그램이 받는 모델 한 줄의 넓은 꼴(실행 프로그램 스펙 6장). hello 의 `models` 는 모르는 추론 강도 하나로 옛 서버가 hello 전체를

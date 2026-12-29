@@ -37,9 +37,16 @@ export type Runner = {
   /** 모르는 값은 버렸다 — 새 러너가 옛 서버에 붙을 수 있게(스레드 스펙 R1) */
   readonly capabilities: RunnerCapability[];
   /** 같은 프로그램을 두 번 알렸으면 앞의 것만 */
-  readonly programs: RunnerProgramStatus[];
+  /** 붙어 있는 동안 달라질 수 있다(programs.update) */
+  programs: RunnerProgramStatus[];
   readonly connectedAt: string;
 };
+
+/** 같은 프로그램이 두 번 오면 앞의 것 */
+export function uniquePrograms(all: readonly RunnerProgramStatus[]): RunnerProgramStatus[] {
+  const seen = new Set<RunnerProgram>();
+  return all.filter((p) => !seen.has(p.program) && seen.add(p.program));
+}
 
 export function createRunner(input: {
   socket: RunnerSocket;
@@ -48,8 +55,7 @@ export function createRunner(input: {
   hello: RunnerHello;
   connectedAt: string;
 }): Runner {
-  const seen = new Set<RunnerProgram>();
-  const programs = input.hello.programs.filter((p) => !seen.has(p.program) && seen.add(p.program));
+  const programs = uniquePrograms(input.hello.programs);
   const capabilities = input.hello.capabilities.flatMap((c) => RunnerCapability.safeParse(c).data ?? []);
   return { ...input, programs, capabilities };
 }

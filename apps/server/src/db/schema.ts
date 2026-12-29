@@ -31,7 +31,6 @@ import {
   type OpsSeverity,
   type RelayPolicy,
   type RunnerBotDefinition,
-  type RunnerEffort,
   type RunnerPermissionMode,
   type RunnerProgram,
   type SessionLayout,
@@ -316,7 +315,7 @@ export const agents = pgTable(
     allowOutsideWorkdir: boolean("allow_outside_workdir").notNull().default(false),
     // 새 세션 시작값 — 설정 행이 없는 대화가 이 값으로 돈다. 모두 null 이면 프로그램 기본·권한 「기본」(min(default, 러너 상한))
     sessionDefaultModel: str("session_default_model"),
-    sessionDefaultEffort: str("session_default_effort").$type<RunnerEffort>(),
+    sessionDefaultEffort: str("session_default_effort"),
     sessionDefaultPermissionMode: str("session_default_permission_mode").$type<RunnerPermissionMode>(),
     // 만든 사람(소유자) — 기록 전에 만든 에이전트는 null(마이그레이션이 채우지 않는다 — 사실이 아닌 기록이 생긴다). 따로 권한은 없다
     createdBy: uuid("created_by"),
@@ -573,7 +572,7 @@ export const conversationAgentSettings = pgTable(
     conversationId: uuid("conversation_id").notNull(),
     agentId: uuid("agent_id").notNull(),
     model: str("model"),
-    effort: str("effort").$type<RunnerEffort>(),
+    effort: str("effort"),
     permissionMode: str("permission_mode").$type<RunnerPermissionMode>(),
     updatedBy: uuid("updated_by"),
     updatedAt: ts("updated_at").notNull(),

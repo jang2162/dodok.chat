@@ -36,6 +36,7 @@ import { type AppMcpCeiling, AppMcpMode, McpAutoAllowMap, McpServers, RunnerBotB
 // `/runner` 계약(러너 스펙 3장, 계획 판정 P1) — Socket.IO 네임스페이스, 프레임은 이벤트 이름 + ack. 경계에서 이 Zod 로 파싱한다.
 // 하트비트는 Socket.IO 가 한다 — ping/pong 프레임은 두지 않는다
 
+export * from "./failures";
 export * from "./prompt";
 export * from "./bot-templates";
 export * from "./mcp";
@@ -306,6 +307,7 @@ export interface RunnerClientToServerEvents {
   "control.call": (p: RunnerControlCall, ack: (r: ControlResult) => void) => void;
   "tasks.update": (p: RunnerTasksUpdate) => void;
   "subagent.events": (p: RunnerSubagentEvents) => void;
+  "programs.update": (p: RunnerProgramsUpdate) => void;
   "run.followup": (p: RunnerFollowupRequest, ack: (r: RunnerFollowupResult) => void) => void;
 }
 
@@ -487,6 +489,10 @@ export const RunnerProgramStatus = z.object({
 });
 export type RunnerProgramStatus = z.infer<typeof RunnerProgramStatus>;
 
+/** 붙어 있는 동안 달라진 프로그램의 상태(기능 programsUpdate) — 앱에서 프로그램을 켜면 다시 붙지 않아도 보인다. hello 의 값을 통째로 갈아 끼운다 */
+export const RunnerProgramsUpdate = z.object({ programs: z.array(RunnerProgramStatus).max(8) });
+export type RunnerProgramsUpdate = z.infer<typeof RunnerProgramsUpdate>;
+
 /** 그 프로그램이 받는 모델 — 넓은 목록이 있으면 그것 */
 export const programModels = (
   status: Pick<RunnerProgramStatus, "models" | "modelCatalog"> | undefined,
@@ -568,6 +574,7 @@ export const RUNNER_SERVER_FEATURES = [
   "documents",
   "board",
   "boardSelfAdd",
+  "programsUpdate",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 
@@ -640,8 +647,15 @@ export const RunnerRunStart = z.object({
 });
 export type RunnerRunStart = z.infer<typeof RunnerRunStart>;
 
-/** 프로그램이 스스로 지은 세션 id — 서버가 세션 행에 저장해 다음 런에 싣는다 */
-export const RunnerRunSession = z.object({ runId: Id, providerSessionId: z.string().min(1).max(128) });
+/**
+ * 프로그램이 스스로 지은 세션 id — 서버가 세션 행에 저장해 다음 런에 싣는다. `replaces` 는 이어 가려던 세션이 그 컴퓨터에 없어 새로 열었을
+ * 때 그 앞의 id 다. 서버는 지금 값이 그것일 때만 바꾼다
+ */
+export const RunnerRunSession = z.object({
+  runId: Id,
+  providerSessionId: z.string().min(1).max(128),
+  replaces: z.string().min(1).max(128).optional(),
+});
 export type RunnerRunSession = z.infer<typeof RunnerRunSession>;
 
 /** fs.list — 디렉터리만, 숨김(`.` 시작) 빼고, 루트 밖을 가리키는 링크 빼고, 이름순 500개 */
