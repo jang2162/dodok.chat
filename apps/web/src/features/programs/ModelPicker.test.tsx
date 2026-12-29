@@ -77,6 +77,39 @@ const tab = (at: HTMLElement, name: string | RegExp) => within(at).getByRole("bu
 afterEach(() => vi.unstubAllGlobals());
 
 describe("모델 고르기", () => {
+  const OPENCODE = codex({
+    program: "opencode",
+    models: [
+      { value: "default", displayName: "Default", efforts: ["low"], resolvedLabel: "Opus 5.6" },
+      { value: "anthropic/opus", displayName: "Opus 5.6", group: "Anthropic", efforts: ["low"] },
+      { value: "anthropic/haiku", displayName: "Haiku 5.5", group: "Anthropic", efforts: [] },
+      { value: "zen/opus", displayName: "Opus 5.6", group: "OpenCode Zen", efforts: ["low"] },
+    ],
+  });
+
+  it("OpenCode 의 모델은 공급자로 묶이고, 목록에 없는 모델이 있는 까닭이 보인다. 검색하면 공급자가 이름 옆에 붙는다", async () => {
+    const { picker, onChange, user } = await open({ programs: [claude(), OPENCODE] });
+    expect(picker).not.toHaveTextContent("opencode.json");
+    await user.click(tab(picker, "OpenCode"));
+    expect(picker).toHaveTextContent("opencode.json에만 적은 모델은 사용할 수 없습니다");
+    expect(options(picker)).toEqual(["기본 · Opus 5.6", "Opus 5.6", "Haiku 5.5", "Opus 5.6"]);
+    const group = within(picker).getByRole("group", { name: "OpenCode Zen" });
+    expect(options(group)).toEqual(["Opus 5.6"]);
+    await user.type(within(picker).getByRole("searchbox"), "zen");
+    expect(options(picker)).toEqual(["Opus 5.6 OpenCode Zen"]);
+    await user.click(within(picker).getByRole("option", { name: "Opus 5.6 OpenCode Zen" }));
+    expect(onChange).toHaveBeenLastCalledWith({ program: "opencode", model: "zen/opus", effort: null });
+  });
+
+  it.each([
+    ["default", "opencode auth login"],
+    ["dedicated", "XDG_DATA_HOME=<폴더> opencode auth login --standalone"],
+  ] as const)("OpenCode 로그인 안내 — %s", async (login, command) => {
+    const { picker, user } = await open({ programs: [claude(), { ...OPENCODE, auth: "missing", login }] });
+    await user.click(tab(picker, "OpenCode, 로그인 필요"));
+    expect(within(picker).getByText(command)).toBeInTheDocument();
+  });
+
   it("버튼에 프로그램과 모델과 추론 강도가 함께 보인다", () => {
     render(<Held />);
     expect(screen.getByRole("button")).toHaveAccessibleName("@coder 모델: Claude Code Opus 5.6 · 높음");
@@ -239,7 +272,7 @@ describe("쓸 수 없는 프로그램", () => {
   it("러너가 알리지 않으면 꺼진 것이고, 러너가 끊겼으면 확인할 수 없다. 아직 없는 프로그램은 보이지 않는다", async () => {
     const { picker, user } = await open({ programs: [claude()] });
     expect(tab(picker, "Codex, 꺼짐")).toBeInTheDocument();
-    expect(within(picker).queryByRole("button", { name: /OpenCode/ })).toBeNull();
+    expect(tab(picker, "OpenCode, 꺼짐")).toBeInTheDocument();
     await user.keyboard("{Escape}");
   });
 

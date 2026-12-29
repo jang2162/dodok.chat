@@ -15,7 +15,8 @@ export const EFFORT_UNSUPPORTED = "이 모델에서 지원하지 않는 추론 �
 /** supportedModels 의 「기본」 줄 — 따로 보이지 않고 「기본」(null)에 합친다(C9) */
 const DEFAULT_MODEL_VALUE = "default";
 
-export type ModelChoice = { value: string | null; label: string };
+/** group 은 묶어 보일 이름 — OpenCode 의 공급자 */
+export type ModelChoice = { value: string | null; label: string; group?: string };
 export type ProgramChoice = { program: RunnerProgram; model: string | null; effort: string | null };
 
 /** 「기본」의 글 — 러너가 지금 쓰는 모델을 알렸으면 「기본 · <이름>」 */
@@ -39,12 +40,34 @@ export function modelChoices(
       ? presets.map((m) => ({ value: m, label: m }))
       : models
           .filter((m) => m.value !== DEFAULT_MODEL_VALUE)
-          .map((m) => ({ value: m.value, label: m.displayName || m.value }));
+          .map((m) => ({
+            value: m.value,
+            label: m.displayName || m.value,
+            ...(m.group ? { group: m.group } : {}),
+          }));
   const choices: ModelChoice[] = [{ value: null, label: defaultModelLabel(models) }, ...listed];
   if (saved !== null && !choices.some((c) => c.value === saved))
     return [{ value: saved, label: saved }, ...choices];
   return choices;
 }
+
+/** 이어지는 같은 묶음끼리 — 묶음이 없는 줄은 이름 없는 묶음이다 */
+export function groupChoices(
+  choices: readonly ModelChoice[],
+): { group: string | undefined; items: ModelChoice[] }[] {
+  const out: { group: string | undefined; items: ModelChoice[] }[] = [];
+  for (const choice of choices) {
+    const last = out.at(-1);
+    if (last && last.group === choice.group) last.items.push(choice);
+    else out.push({ group: choice.group, items: [choice] });
+  }
+  return out;
+}
+
+/** 목록에 없는 모델이 있을 수 있는 까닭 — 목록 아래 한 줄 */
+export const MODEL_LIST_NOTE: Partial<Record<RunnerProgram, string>> = {
+  opencode: "로그인한 공급자의 모델입니다. opencode.json에만 적은 모델은 사용할 수 없습니다.",
+};
 
 /**
  * 추론 강도의 선택지 — 고른 모델이 받는 단계, 「기본」이면 default 줄의 것. 빈 목록이면 그 모델은 받지 않는다. 줄이 없으면(목록에 없는

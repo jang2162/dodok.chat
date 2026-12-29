@@ -21,6 +21,8 @@ import {
   DEFAULT_LABEL,
   EFFORT_UNSUPPORTED,
   effortChoices,
+  groupChoices,
+  MODEL_LIST_NOTE,
   modelChoices,
   modelLabelOf,
   type ProgramChoice,
@@ -184,7 +186,7 @@ function PickerBody({
   const found = rows.flatMap((row) => {
     if (q === "" || row.state !== "ok") return [];
     const hits = choices(row.program).filter((c) =>
-      [c.label, c.value ?? ""].some((s) => s.toLowerCase().includes(q.toLowerCase())),
+      [c.label, c.value ?? "", c.group ?? ""].some((s) => s.toLowerCase().includes(q.toLowerCase())),
     );
     return hits.length === 0 ? [] : [{ program: row.program, hits }];
   });
@@ -235,11 +237,12 @@ function PickerBody({
     option.focus();
   }
 
-  const option = (key: string, label: string) => (
+  /** note 는 같은 이름의 모델을 가르는 말 — 묶음의 머리가 보이지 않는 자리(검색)에서만 */
+  const option = (key: string, label: string, note?: string) => (
     <ListBoxItem
       key={key}
       id={key}
-      textValue={label}
+      textValue={note === undefined ? label : `${label}, ${note}`}
       className={cn(
         "flex cursor-default items-center gap-2 rounded-ui px-2.5 py-1 text-sm text-ui-fg outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-ui-focus data-[focus-visible]:ring-inset data-[focused]:bg-ui-hover data-[hovered]:bg-ui-hover data-[selected]:bg-ui-hover data-[selected]:font-medium",
         narrow ? "min-h-11" : "min-h-8",
@@ -247,7 +250,15 @@ function PickerBody({
     >
       {({ isSelected }) => (
         <>
-          <span className="min-w-0 flex-1 break-words">{label}</span>
+          <span className="min-w-0 flex-1 break-words">
+            {label}
+            {note !== undefined && (
+              <>
+                {" "}
+                <span className="font-normal text-ui-muted">{note}</span>
+              </>
+            )}
+          </span>
           {isSelected && <CheckIcon className="size-4 shrink-0" aria-hidden />}
         </>
       )}
@@ -348,7 +359,7 @@ function PickerBody({
                 found.map(({ program, hits }) => (
                   <ListBoxSection key={program}>
                     <Header className={GROUP_HEAD}>{RUNNER_PROGRAM_NAME[program]}</Header>
-                    {hits.map((c) => option(keyOf(program, c.value), c.label))}
+                    {hits.map((c) => option(keyOf(program, c.value), c.label, c.group))}
                   </ListBoxSection>
                 )),
               )
@@ -376,10 +387,24 @@ function PickerBody({
               )}
             </div>
           ) : (
-            listBox(
-              `${RUNNER_PROGRAM_NAME[tab]} 모델`,
-              choices(tab).map((c) => option(keyOf(tab, c.value), c.label)),
-            )
+            <>
+              {listBox(
+                `${RUNNER_PROGRAM_NAME[tab]} 모델`,
+                groupChoices(choices(tab)).map(({ group, items }) =>
+                  group === undefined ? (
+                    items.map((c) => option(keyOf(tab, c.value), c.label))
+                  ) : (
+                    <ListBoxSection key={group}>
+                      <Header className={GROUP_HEAD}>{group}</Header>
+                      {items.map((c) => option(keyOf(tab, c.value), c.label))}
+                    </ListBoxSection>
+                  ),
+                ),
+              )}
+              {MODEL_LIST_NOTE[tab] !== undefined && (
+                <p className="px-2.5 pt-2 pb-1 text-xs text-ui-muted">{MODEL_LIST_NOTE[tab]}</p>
+              )}
+            </>
           )}
         </div>
       </div>
