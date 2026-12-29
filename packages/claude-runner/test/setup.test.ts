@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadRunnerConfig } from "../src/config";
 import {
   createTerminalPrompter,
@@ -62,6 +62,7 @@ beforeEach(() => {
   mkdirSync(other);
   configPath = join(home, ".dodok-runner", "config.json");
 });
+afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 function wizard(
   answers: string[],
