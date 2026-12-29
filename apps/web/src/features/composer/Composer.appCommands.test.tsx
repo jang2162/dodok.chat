@@ -429,9 +429,9 @@ describe("/invite", () => {
   it("사람은 채널에, 에이전트는 이 세션에", async () => {
     const { box, editor } = await start();
     expect(scope()).toBe("이 세션에만");
-    await press(box, "Tab");
+    await press(box, " ");
     await type(editor, "op");
-    await press(box, "Tab");
+    await press(box, " ");
     await press(box, "Enter");
     expect(editor.getText()).toBe("/invite @mia @ops ");
     expect(writes()).toEqual([]);
@@ -484,11 +484,42 @@ describe("/invite", () => {
 
   it("체크한 것이 있으면 고르는 자리의 Enter 도 넣기다", async () => {
     const { box, editor } = await start();
-    await press(box, "Tab");
+    await press(box, " ");
     await press(box, "ArrowUp");
     await press(box, "Enter");
     expect(editor.getText()).toBe("/invite @mia ");
     expect(chips(editor)).toMatchObject([{ scope: "session" }]);
+  });
+
+  it("Tab 은 넣기, 곳을 고르는 자리에서는 내려가기. Shift+Tab 은 먹고 만다", async () => {
+    const { box, editor } = await start();
+    expect(fireEvent.keyDown(box, { key: "Tab", shiftKey: true })).toBe(false);
+    await press(box, "ArrowUp");
+    await press(box, "Tab");
+    expect(editor.getText()).toBe("/invite ");
+    await press(box, "Tab");
+    expect(editor.getText()).toBe("/invite @mia ");
+  });
+
+  it("핸들을 끝까지 손으로 쳤으면 빈칸은 글자이고, 그대로 실행된다. 체크한 것이 있으면 체크다", async () => {
+    const { box, editor } = await start();
+    await type(editor, "ops");
+    expect(fireEvent.keyDown(box, { key: " " })).toBe(true);
+    await press(box, "Backspace");
+    await type(editor, "x");
+    act(
+      () =>
+        void editor.commands.deleteRange({
+          from: editor.state.selection.from - 4,
+          to: editor.state.selection.from,
+        }),
+    );
+    await flushEditorFrames();
+    await press(box, " "); // mia
+    await type(editor, "ops");
+    expect(fireEvent.keyDown(box, { key: " " })).toBe(false);
+    await flushEditorFrames();
+    expect(screen.getByRole("button", { name: "2명 선택" })).toBeInTheDocument();
   });
 
   it("둘째 문단에 글이 있으면 실행하지 않는다 — 말없이 지우지 않게", async () => {

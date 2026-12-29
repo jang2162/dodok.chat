@@ -415,6 +415,23 @@ describe("「새 메시지」", () => {
     expect(server.count("POST", "/dms")).toBe(0);
   });
 
+  it("↑↓ 로 다니고 빈칸으로 고르고, 줄에서 Enter 를 누르면 연다", async () => {
+    const server = stubServer({ conversations: { [uid(39)]: [] } });
+    renderRoute(`/c/${CH}/s/new`);
+    const dialog = await openDialog();
+    const mia = await within(dialog).findByRole("button", { name: /미아/ });
+    const jun = within(dialog).getByRole("button", { name: /준/ });
+    act(() => mia.focus());
+    await userEvent.keyboard("{Enter}");
+    expect(mia).toHaveAttribute("aria-pressed", "false");
+    await userEvent.keyboard(" {ArrowDown} ");
+    expect(jun).toHaveFocus();
+    expect(mia).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(server.count("POST", "/directs")).toBe(1));
+    expect(server.bodies("POST", "/directs")).toMatchObject([{ agentIds: [] }]);
+  });
+
   const refuse = async (details: Record<string, unknown> | undefined) => {
     stubServer({
       open: () =>

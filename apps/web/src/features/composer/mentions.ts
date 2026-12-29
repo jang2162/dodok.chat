@@ -107,17 +107,21 @@ export function mentionCandidates(
   return [...channelAgents, ...invitedAgents, ...humans];
 }
 
+const fold = (s: string) => s.normalize("NFC").toLowerCase();
+
+/** 손으로 끝까지 친 멘션인가 — 핸들이나 별칭과 똑같으면 칩이 아니어도 서버가 멘션으로 읽는다 */
+export const isTypedMention = (candidates: readonly MentionCandidate[], query: string): boolean =>
+  candidates.some((c) => [c.label, ...c.aliases].some((s) => fold(s) === fold(query)));
+
 /** 핸들·이름·별칭 앞부분 일치(대소문자 무시, NFC 로 맞춰 — 한글 핸들을 조합형으로 쳐도). 빈 검색어는 전부 */
 export function matchMentions(
   candidates: readonly MentionCandidate[],
   query: string,
   limit = MAX_MENTIONS,
 ): MentionCandidate[] {
-  const q = query.normalize("NFC").toLowerCase();
+  const q = fold(query);
   return candidates
-    .filter((c) =>
-      [c.label, c.name, ...c.aliases].some((s) => s.normalize("NFC").toLowerCase().startsWith(q)),
-    )
+    .filter((c) => [c.label, c.name, ...c.aliases].some((s) => fold(s).startsWith(q)))
     .slice(0, limit);
 }
 

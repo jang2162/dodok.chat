@@ -54,6 +54,7 @@ import { onMentionRequest } from "@/features/profile/openProfile";
 import { toBodyMd } from "./serialize";
 import { parseSlash } from "./slash";
 import { BrokenHangul, mendBrokenHangul } from "./brokenHangul";
+import { type PickMenu, PickSpace } from "./pickSpace";
 import { SubmitKeys } from "./submitKeys";
 import { UNFOLDED_ONLY, useComposerFold } from "./useComposerFold";
 import { forgetSettled, settledFromNew, useSendMessage } from "./useSendMessage";
@@ -270,11 +271,11 @@ export function Composer({
   live.current.draftKey = draftKey;
   // 명령 목록이나 대상 목록이 열려 있다 — 그동안은 아래의 「어디로 가나」 를 보이지 않는다
   const [commandOpen, setCommandOpen] = useState(false);
-  const inviteMenu = useRef({ open: false }).current;
+  const inviteMenu = useRef<PickMenu>({ open: false }).current;
   const editorRef = useRef<Editor | null>(null);
   const inviting = () =>
     editorRef.current !== null && headChip(editorRef.current.state.doc)?.name === "invite";
-  const menu = useRef({ open: false }).current;
+  const menu = useRef<PickMenu>({ open: false }).current;
   const commandMenu = useRef({ open: false }).current;
   const commandsUi = useRef(
     commandSuggestion({
@@ -340,8 +341,10 @@ export function Composer({
             }),
           },
           onHolds: (holds) => (inviteMenu.open = holds),
+          onSpaceKey: (space) => (inviteMenu.space = space),
           onOpenChange: setCommandOpen,
         }),
+        PickSpace.configure({ menus: () => [menu, inviteMenu] }),
         AgentCommandSuggestion.configure({ suggestion: commandsUi.suggestion }),
         BrokenHangul,
         SubmitKeys.configure({

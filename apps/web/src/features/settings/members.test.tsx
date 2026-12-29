@@ -1,5 +1,5 @@
 import type { Person } from "@dodok/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -191,6 +191,25 @@ describe("초대 대화상자", () => {
       within(screen.getByRole("list", { name: "채널 사람", hidden: true })).getByText("@jo"),
     ).toBeInTheDocument();
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("검색칸에서 ↓ 로 내려가 빈칸으로 고르고, 어디서든 Enter 로 초대한다", async () => {
+    const server = stubWithPeople({ members: members() });
+    renderRoute(`/c/${CH}/s/${CH}/settings`);
+    const { dialog } = await openInvite();
+    await waitFor(() => expect(candidateHandles(dialog)).toHaveLength(4));
+    const search = within(dialog).getByRole("searchbox");
+    act(() => search.focus());
+    await userEvent.keyboard("{ArrowDown} ");
+    const [first] = within(within(dialog).getByRole("list", { name: "초대 후보" })).getAllByRole("button");
+    expect(first).toHaveFocus();
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{ArrowDown}{ArrowUp}{ArrowUp}");
+    expect(search).toHaveFocus();
+    expect(server.writes()).toHaveLength(0);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(server.writes()).toHaveLength(1);
   });
 
   it("폼 밖 오류(500)는 전역 토스트와 그 줄의 짧은 문구", async () => {

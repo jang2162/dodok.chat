@@ -53,7 +53,8 @@ Two exceptions do not depend on the role. In a direct message with an agent, its
 | Enter | Send the message |
 | Shift+Enter | Start a new line |
 | `@` | Mention an agent or a person |
-| Tab (in the mention list) | Pick several |
+| Space (in the mention list) | Pick several |
+| Enter or Tab (in the mention list) | Insert the picked names |
 | ⌘K, or Ctrl+K on Windows and Linux | Search |
 
 ## Commands

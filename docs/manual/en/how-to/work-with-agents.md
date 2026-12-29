@@ -5,7 +5,7 @@ Call agents, answer their cards, approve their tools, and stop or retry their ru
 ## Call an agent
 
 - Type `@`, pick an agent, and send the message. Each agent you mention answers.
-- To pick several at once, press Tab on each name, then Enter.
+- To pick several at once, press Space on each name, then Enter.
 - Without an agent mention, only the channel's auto-reply agent answers. If the channel has none, nobody answers.
 - In a direct message with one agent, every message goes to that agent. No mention is needed.
 

@@ -10,6 +10,7 @@ import { isDeactivated } from "@/features/members/deactivated";
 import { josa } from "@/lib/josa";
 import { DmAgentAvatar, PersonPresenceAvatar } from "./DirectRow";
 import { DIRECT_PICK_MAX, personName, useOpenDirect } from "./queries";
+import { pickerKeys } from "@/ui/pickerKeys";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 type Pick = { users: string[]; agents: string[] };
@@ -110,7 +111,11 @@ export function NewMessageDialog({ onNavigate }: { onNavigate?: () => void }) {
       ) : humans.length + bots.length === 0 ? (
         <p className="text-sm text-ui-muted">대화할 수 있는 사람이나 에이전트가 없습니다</p>
       ) : (
-        <ul aria-label="상대" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+        <ul
+          aria-label="상대"
+          className="flex max-h-80 flex-col gap-1 overflow-y-auto"
+          {...pickerKeys(submit)}
+        >
           {humans.map((p) => (
             <Candidate
               key={`u:${p.id}`}

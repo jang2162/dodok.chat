@@ -7,6 +7,7 @@ import { type Ref, useEffect, useId, useImperativeHandle, useState } from "react
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { CheckMark } from "../MentionCandidateRow";
+import { byIme, mendSoon, type PickMenu } from "../pickSpace";
 import {
   pointTo,
   POPUP_CLASS,
@@ -17,7 +18,7 @@ import {
   withinComposer,
 } from "../popup";
 import { headChip, type InviteScope, setInviteScope } from "./node";
-import { type InviteTarget, matchTargets } from "./place";
+import { type InviteTarget, isTypedTarget, matchTargets } from "./place";
 
 const SCOPES: { scope: InviteScope; label: string }[] = [
   { scope: "session", label: "이 세션에만" },
@@ -32,7 +33,7 @@ export type InviteSource = {
   channel: () => { shown: boolean; off: string | undefined };
 };
 
-type Handle = { onKeyDown(event: KeyboardEvent): boolean };
+type Handle = { onKeyDown(event: KeyboardEvent): boolean; onSpace(): boolean };
 type InvitePickerProps = {
   query: string;
   targets: InviteTarget[];
@@ -49,7 +50,8 @@ type InvitePickerProps = {
 
 /**
  * `/invite` 의 대상 고르기(dodok 명령 설계 5.4) — 맨 위에 에이전트를 초대할 곳, 아래에 사람과 에이전트. 손놀림은 멘션 목록과 같다: ↑↓ 이동,
- * Tab·클릭은 체크, Enter 는 체크한 것(없으면 강조한 하나)을 넣는다.
+ * 빈칸·클릭은 체크, Enter·Tab 은 체크한 것(없으면 강조한 하나)을 넣는다. 핸들을 손으로 끝까지 친 것도 실행되므로, 체크한 것이 없으면 그
+ * 뒤의 빈칸은 글자다.
  *
  * 곳을 고르는 자리는 아무 글도 치지 않았을 때 첫 대상에서 ↑ 로 올라가야 닿고, 거기서만 ←→·Enter·빈칸이 값을 바꾼다(체크한 것이 있으면
  * Enter 는 넣기다). 이름을 치면 늘 첫 대상으로 돌아온다 — 찾는 중에 넓은 쪽으로 바뀌지 않게
@@ -109,11 +111,23 @@ export function InvitePicker({
     if (activeId !== undefined) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
   }, [activeId]);
 
+  const onSpace = () => {
+    if (onScopeRow) flip();
+    else if (picked.length === 0 && (!now || isTypedTarget(targets, query))) return false;
+    else if (now) toggle(now);
+    return true;
+  };
   useImperativeHandle(ref, () => ({
+    onSpace,
     onKeyDown(event) {
       const { key } = event;
-      const flips = key === " " || (key === "Enter" && picked.length === 0);
-      if (onScopeRow && (flips || key === "ArrowLeft" || key === "ArrowRight")) {
+      if (key === " ") return !byIme(event) && onSpace();
+      if (key === "Tab" && event.shiftKey) return holds;
+      const enters = key === "Enter" || key === "Tab";
+      if (
+        onScopeRow &&
+        ((key === "Enter" && picked.length === 0) || key === "ArrowLeft" || key === "ArrowRight")
+      ) {
         if (key === "ArrowLeft") choose("session");
         else if (key === "ArrowRight") choose("channel");
         else flip();
@@ -122,9 +136,8 @@ export function InvitePicker({
       if (key === "ArrowUp") move(-1);
       else if (key === "ArrowDown") move(1);
       else if (key === "Tab" && onScopeRow) move(1);
-      else if (key === "Tab" && now) toggle(now);
-      else if (key === "Enter" && picked.length > 0) onPick(picked);
-      else if (key === "Enter" && now) onPick([now]);
+      else if (enters && picked.length > 0) onPick(picked);
+      else if (enters && now) onPick([now]);
       else return false;
       return true;
     },
@@ -273,16 +286,19 @@ export const InviteSuggestion = Extension.create<{
   source: InviteSource;
   /** Enter 를 이 목록이 쓰는가. 함수로 준다 — `configure` 는 객체 옵션을 깊은 복사해 밖의 값과 끊어진다 */
   onHolds: (holds: boolean) => void;
+  /** 빈칸을 받을 함수 — 닫히면 undefined */
+  onSpaceKey: (space: PickMenu["space"]) => void;
   onOpenChange: (open: boolean) => void;
 }>({
   name: "dodokInviteSuggestion",
   addOptions: () => ({
     source: { targets: () => [], channel: () => ({ shown: false, off: undefined }) },
     onHolds: () => {},
+    onSpaceKey: () => {},
     onOpenChange: () => {},
   }),
   addProseMirrorPlugins() {
-    const { source, onHolds, onOpenChange } = this.options;
+    const { source, onHolds, onSpaceKey, onOpenChange } = this.options;
     const scopeOf = (editor: Editor): InviteScope => headChip(editor.state.doc)?.scope ?? "session";
     return [
       Suggestion<InviteTarget, InviteTarget[]>({
@@ -340,6 +356,7 @@ export const InviteSuggestion = Extension.create<{
               onHolds(matchTargets(first.targets, p.query).length > 0);
               onOpenChange(true);
               renderer = new ReactRenderer(InvitePicker, { editor: p.editor, props: first });
+              onSpaceKey(() => renderer?.ref?.onSpace() ?? false);
               raise(renderer.element);
               unmount = p.mount(renderer.element);
             },
@@ -347,12 +364,17 @@ export const InviteSuggestion = Extension.create<{
               latest = p;
               renderer?.updateProps(props(p));
             },
-            onKeyDown: ({ event }) => renderer?.ref?.onKeyDown(event) ?? false,
+            onKeyDown: ({ event }) => {
+              const used = renderer?.ref?.onKeyDown(event) ?? false;
+              if (used && event.key === " " && latest) mendSoon(latest.editor);
+              return used;
+            },
             onExit: () => {
               if (dom) pointTo(dom, undefined, undefined);
               unmount?.();
               renderer?.destroy();
               onHolds(false);
+              onSpaceKey(undefined);
               onOpenChange(false);
               renderer = undefined;
               unmount = undefined;
