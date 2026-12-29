@@ -334,6 +334,8 @@ describe("createPathMasker — 최상위 폴더로 시작하지 않으면 웹 �
     ["GET /@fs/Users/mina/x.ts", `GET ${OUT}`],
     [`GET /@fs${ROOT}/x.ts`, `GET ${OUT}`],
     ["GET /files//etc/passwd", `GET ${OUT}`],
+    ["경로는/./etc/passwd", `경로는${OUT}`],
+    ['"a"/.//Users/mina/x', `"a"${OUT}`],
     ["GET /f/$(id)/Users/mina/x", `GET ${OUT})${OUT}`],
     [`ls /${"사진".normalize("NFD")}/2026`, `ls ${OUT}`],
     ["open /My Disk/x", `open ${OUT} Disk/x`],
@@ -350,5 +352,59 @@ describe("createPathMasker — 최상위 폴더로 시작하지 않으면 웹 �
     const blind = createPathMasker([ROOT], { topLevel: null });
     expect(blind("ls /unknown/secret /health")).toBe(`ls ${OUT} ${OUT}`);
     expect(blind("s.replace(/foo/g, 1) // 끝")).toBe("s.replace(/foo/g, 1) // 끝");
+  });
+});
+
+describe("createPathMasker — 걸리는 시간은 글 길이에 비례한다", () => {
+  // 도구 결과는 자르기 전에 가린다. 저장소의 파일 하나로 러너의 모든 실행이 멈추지 않게 한다
+  const SIZE = 480_000;
+  const known = createPathMasker([ROOT, "/Users/me/My Project"], { topLevel: ["Users"] });
+  const blind = createPathMasker([ROOT], { topLevel: null });
+  const ms = (run: () => unknown) => {
+    const began = performance.now();
+    run();
+    return performance.now() - began;
+  };
+  /** 다른 일에 밀린 것을 빼려고 가장 빠른 것을 본다 */
+  const best = (run: () => unknown) => Math.min(ms(run), ms(run), ms(run));
+  const WAYS: [string, (text: string) => unknown][] = [
+    ["mask", known],
+    ["최상위 폴더를 모를 때", blind],
+    ["safeCut", (t) => known.safeCut(t)],
+    ["json", (t) => known.json(JSON.stringify({ a: t }))],
+    ["잘린 json", (t) => known.json(`{"a":"${t}`)],
+    ["value", (t) => known.value({ a: t })],
+    ["카드의 글", (t) => known.value({ ui: t })],
+  ];
+
+  it.each([
+    "(/",
+    "=/a",
+    ":/x",
+    "(/Us*",
+    "[/x.",
+    "(/a)/b",
+    "//",
+    "(//",
+    "/*",
+    "(/f/Users/m/",
+    "/Users/a)",
+    "면/",
+    '"/a"',
+    "$(a)/",
+    "/Users/me/My ",
+  ])("%s 를 되풀이한 글", (unit) => {
+    const [half, full] = [SIZE / 2, SIZE].map((n) => unit.repeat(n / unit.length)) as [string, string];
+    for (const [name, run] of WAYS) {
+      const [a, b] = [best(() => run(half)), best(() => run(full))];
+      expect(b, name).toBeLessThan(300);
+      // 제곱이면 네 배다. 짧은 시간은 재는 오차가 커서 배수를 보지 않는다
+      if (b > 40) expect(b / a, name).toBeLessThan(3);
+    }
+  });
+
+  it("긴 웹 경로 뒤에 든 진짜 경로도 가린다", () => {
+    expect(known(`GET /f${"/a".repeat(100_000)}/Users/mina/x`)).toBe(`GET ${OUT}`);
+    expect(known(`${"(/a".repeat(100_000)}/Users/mina/x`)).not.toContain("mina");
   });
 });

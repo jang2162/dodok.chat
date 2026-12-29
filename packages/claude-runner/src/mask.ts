@@ -1,6 +1,6 @@
 import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { EXPRESS_LITERALS } from "@dodok/shared";
+import { EXPRESS_LITERALS, SURFACE_LIMITS } from "@dodok/shared";
 
 // 호스트 경로 원문은 run.event·run.final·오류 문구에 싣지 않는다(러너 계획 Global Constraints) — 작업 디렉터리 안은
 // 상대 경로로, 밖은 표지로 바꾼다. 도구 인자·결과·오류 문구·모델 답 글(델타·최종 답)·승인 요약·post 글에 쓴다.
@@ -76,11 +76,15 @@ const anyOf = (names: Iterable<string>) => `(?:${[...new Set(names)].map(anyCase
 /** 최상위 폴더 이름의 끝 — `/etc에`·`/tmp.` 는 그 이름이고 `/etc-old`·`/etc.d` 는 아니다 */
 const NAME_END = String.raw`(?![\w\-]|\.\w)`;
 
-function absolutePath(
+/**
+ * 밖 경로를 표지로 바꾸는 함수. 도구 결과는 자르기 전에 지나므로 글 길이에 비례해야 한다 — 시작 자리마다 뒤를 끝까지 훑는 규칙을 정규식에
+ * 넣지 않는다(`(/` 를 되풀이한 파일 하나로 러너가 멈춘다)
+ */
+function outsideMasker(
   known: readonly string[],
   machine: readonly string[] | null,
   homes: readonly string[],
-): RegExp {
+): (text: string) => string {
   const names = [...known, ...(machine ?? [])].flatMap((n) => [n.normalize("NFC"), n.normalize("NFD")]);
   // 경로는 STOP 에서 끊긴다 — 이름에 공백 같은 것이 든 폴더(`/My Disk`)는 그 앞까지만 보고 정한다
   const cut = names.flatMap((n) => {
@@ -89,20 +93,74 @@ function absolutePath(
   });
   const top = [
     // 이름만 있는 것(「개발/dev 서버」)은 앞 글에 이어졌으면 경로로 보지 않는다 — 가릴 내용이 없다
-    String.raw`/+${anyOf(names)}/+[^${STOP}/]`,
+    // `/./tmp/x` 는 `/tmp/x` 다
+    String.raw`(?:/+\.(?=/))*/+${anyOf(names)}/+[^${STOP}/]`,
     ...(cut.length > 0 ? [`/+${anyOf(cut)}${NAME_END}`] : []),
   ].join("|");
   // 앞 글에 이어지지 않은 `/` — 이름 하나뿐이어도(`/etc`), `/../Users/x`·`/Us*/x` 처럼 돌려 써도 경로다. 그 밖의 이름은 웹 주소의
   // 경로(`/api/v1/users`)이거나 이 컴퓨터에 없는 것이다
-  // 웹 주소의 경로에 이 컴퓨터의 경로가 통째로 든 것(`/@fs/Users/mina/x`·`/files//etc/x`)도 가린다
-  const within = String.raw`[^\s"'\x60,;<>|\\]*?(?:(?:${homes.map(escapeRegExp).join("|")}|/Users/[^${STOP}/]+/)|//+${anyOf(names)}/)`;
   const alone =
     machine === null
       ? `(?!${NOT_PATH})`
-      : String.raw`(?!${CLOSING_TAG})(?=/${anyOf([...names, ".", ".."])}${NAME_END}|/(?=[\w.\-]*[*?])[\w.\-*?]+/+[^${STOP}/]|${within})`;
+      : String.raw`(?!${CLOSING_TAG})(?=/${anyOf([...names, ".", ".."])}${NAME_END}|/(?=[\w.\-]*[*?])[\w.\-*?]+/+[^${STOP}/])`;
   // 경로 안의 괄호·따옴표 뒤로 이어지는 꼬리(`/a/[id]/b`·`"/a"/b`)까지 한 번에 잡는다 — 따로 보면 앞 글에 이어진 `/` 로 보인다
   const tail = String.raw`(?:(?:["'\x60]|[,)\]}](?:[^\s/"'\x60;<>|\\]*[)\]}])?)/[^${STOP}]+)*`;
-  return new RegExp(`${PATH_START}(?:(?=${top})|(?=~/)|(?!${JOINED}|//)${alone})~?/[^${STOP}]+${tail}`, "gu");
+  const body = `~?/[^${STOP}]+${tail}`;
+  const plain = new RegExp(`${PATH_START}(?:(?=${top})|(?=~/)|(?!${JOINED}|//)${alone})${body}`, "gu");
+  if (machine === null) return (text) => text.replace(plain, hide);
+
+  // 웹 주소의 경로에 이 컴퓨터의 경로가 통째로 든 것(`/@fs/Users/mina/x`·`/files//etc/x`)도 가린다. 든 자리와 끊는 글자를 한 번씩만 훑고,
+  // 시작 자리에서 다음 끊는 글자보다 먼저 든 자리가 있는지 본다
+  const start = new RegExp(`${PATH_START}(?!${JOINED}|//)(?!${CLOSING_TAG})(?=/)`, "gu");
+  const real = new RegExp(
+    `(?=${homes.map(escapeRegExp).join("|")}|/Users/[^${STOP}/]+/|(?<!/)//+${anyOf(names)}/)`,
+    "gu",
+  );
+  const bodyAt = new RegExp(body, "yu");
+  const wrapping = (text: string): number[] => {
+    const inner = cursor(text, real);
+    if (inner(0) === Infinity) return [];
+    const breaks = cursor(text, /[\s"'\x60,;<>|\\]/g);
+    return Array.from(text.matchAll(start), (m) => m.index).filter((at) => inner(at) < breaks(at));
+  };
+  return (text) => {
+    const starts = wrapping(text);
+    if (starts.length === 0) return text.replace(plain, hide);
+    let out = "";
+    let end = 0;
+    const take = (m: RegExpExecArray) => {
+      out += text.slice(end, m.index) + hide(m[0]);
+      end = m.index + m[0].length;
+    };
+    const next = () => {
+      plain.lastIndex = end;
+      return plain.exec(text);
+    };
+    let found = next();
+    for (const at of starts) {
+      for (; found && found.index < at; found = next()) {
+        if (found.index >= end) take(found);
+      }
+      if (at < end) continue;
+      bodyAt.lastIndex = at;
+      const m = bodyAt.exec(text);
+      if (m) take(m);
+    }
+    for (; found; found = next()) if (found.index >= end) take(found);
+    return out + text.slice(end);
+  };
+}
+
+const hide = (path: string) => path.replace(PATH_PIECE, OUTSIDE_WORKDIR);
+
+/** `at` 부터 처음 맞는 자리(없으면 Infinity). `at` 은 커지기만 해야 한다 — 글을 한 번만 훑는다 */
+function cursor(text: string, pattern: RegExp): (at: number) => number {
+  const found = text.matchAll(pattern);
+  let index = -1;
+  return (at) => {
+    while (index < at) index = found.next().value?.index ?? Infinity;
+    return index;
+  };
 }
 
 // 글 끝에 걸린 명령 치환 — 아직 안 닫혔거나, 닫혔지만 붙은 낱말이 끝나지 않았다
@@ -157,7 +215,7 @@ export function createPathMasker(
       ? new RegExp(`${PATH_START}(?:${sorted.map(escapeRegExp).join("|")})(?:/+|(?![\\w.-]))`, "g")
       : undefined;
   const first = [...sorted, homedir()].flatMap((p) => /^\/+([^/]+)/.exec(p)?.[1] ?? []);
-  const outside = absolutePath([...COMMON_TOP_LEVEL, ...first], topLevel, [...sorted, homedir()]);
+  const hideOutside = outsideMasker([...COMMON_TOP_LEVEL, ...first], topLevel, [...sorted, homedir()]);
   // 공백이 든 작업 디렉터리의 「공백까지 앞부분」들 — safeCut 이 그 앞에서 자른다
   const spacedPrefixes = sorted.flatMap((r) =>
     [...r.matchAll(/\s/g)].map((m) => r.slice(0, (m.index ?? 0) + 1)),
@@ -165,7 +223,7 @@ export function createPathMasker(
 
   const mask = (text: string): string => {
     const relative = inside ? text.replace(inside, (m) => (m.endsWith("/") ? "" : ".")) : text;
-    return showOutside ? relative : relative.replace(outside, (m) => m.replace(PATH_PIECE, OUTSIDE_WORKDIR));
+    return showOutside ? relative : hideOutside(relative);
   };
 
   const maskWholePath = (s: string): string => {
@@ -178,6 +236,8 @@ export function createPathMasker(
   };
 
   const maskCard = (code: string): string => {
+    // 서버가 받지 않을 만큼 긴 글은 카드로 읽지 않는다 — 닫지 않은 `/*` 마다 끝까지 훑는다
+    if (code.length > SURFACE_LIMITS.expressBytes) return mask(code);
     const outsideQuotes = (s: string) =>
       s
         .split(DATA_PATH)
