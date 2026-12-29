@@ -313,6 +313,11 @@ describe("러너 백그라운드 작업 — 서버", () => {
     expect(ctx.log.created.slice(createdBefore)).toEqual([]);
   });
 
+  it("실시간으로 온 답에도 그것을 쓴 프로그램이 실린다 — 다시 불러오지 않아도 보이게", async () => {
+    const { reply } = await originRun(await start());
+    expect(reply.answeredBy).toEqual({ program: "claude" });
+  });
+
   it("tasks.updated reaches channel subscribers only", async () => {
     const ctx = await start();
     const { run } = await originRun(ctx);

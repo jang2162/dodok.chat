@@ -7,6 +7,7 @@ import { channelParticipants } from "../modules/channels/service";
 import { connectionOwners, readableConnections } from "../modules/connections/owner";
 import {
   hydrateForClient,
+  withAnsweredBy,
   withAutomationNames,
   withInteractions,
   withRunRoots,
@@ -167,15 +168,19 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   const toAudience = (to: string[]) => (to.length > 0 ? sendTo(to) : undefined);
 
   // 자동화 이름도 붙인다 — 안 붙이면 member 화면의 새 자동화 글이 다시 불러오기 전까지 「⚙ 자동화」로만 보인다. 런 루트(runRoot)도 —
-  // 웹이 run.state 를 못 받은 탭(오프라인 사본 복원 직후 등)에서도 실시간 답을 루트 아래 묶는다(답 묶음 설계). 대상이 아니면 질의 없음.
+  // 웹이 run.state 를 못 받은 탭(오프라인 사본 복원 직후 등)에서도 실시간 답을 루트 아래 묶는다(답 묶음 설계). 답한
+  // 프로그램과 모델(answeredBy)도 — 안 붙이면 새로고침하기 전까지 배지가 없다. 대상이 아니면 질의 없음.
   // 루트 글의 rootRuns 는 싣지 않는다 — 새 글에는 아직 런이 없고 뒤 상태는 run.state 가 맡는다
   const hydrate = async (message: Message): Promise<Message> =>
     (
-      await withRunRoots(
+      await withAnsweredBy(
         opts.db,
-        await withAutomationNames(
+        await withRunRoots(
           opts.db,
-          await withReactions(opts.db, await withInteractions(opts.db, [message])),
+          await withAutomationNames(
+            opts.db,
+            await withReactions(opts.db, await withInteractions(opts.db, [message])),
+          ),
         ),
       )
     )[0] ?? message;
