@@ -187,6 +187,22 @@ export const removeLinksOfUser = async (tx: DbOrTx, userId: string): Promise<voi
     );
 };
 
+/** 그 채널의 문서 가운데 지금 공개 중인 수 */
+export const sharedInChannel = async (db: DbOrTx, channelId: string, now: Date): Promise<number> =>
+  (await live(db, now, eq(documents.channelId, channelId))).length;
+
+/** 비공개로 바꾼 채널 — 다시 공개로 바꿔도 옛 주소는 열리지 않는다 */
+export const removeLinksOfChannel = async (tx: DbOrTx, channelId: string): Promise<void> => {
+  await tx
+    .delete(documentLinks)
+    .where(
+      inArray(
+        documentLinks.documentId,
+        tx.select({ id: documents.id }).from(documents).where(eq(documents.channelId, channelId)),
+      ),
+    );
+};
+
 /** 워크스페이스에서 공개를 허용하지 않게 됐다 — 다시 허용해도 옛 주소는 열리지 않는다 */
 export const removeAllLinks = async (tx: DbOrTx, workspaceId: string): Promise<void> => {
   await tx.delete(documentLinks).where(eq(documentLinks.workspaceId, workspaceId));

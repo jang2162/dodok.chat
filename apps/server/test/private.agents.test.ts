@@ -1,4 +1,4 @@
-/** 참여자만 읽는 채널과 에이전트 — 무엇을 읽고, 내보낸 뒤에 무엇이 멈추는가. 표시만 비공개인 채널이 섞이지 않는지도 여기서 본다 */
+/** 참여자만 읽는 채널과 에이전트 — 무엇을 읽고, 내보낸 뒤에 무엇이 멈추는가. 앞 버전에서 표시만 남은 채널이 섞이지 않는지도 여기서 본다 */
 import type { ControlResult } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
@@ -269,7 +269,7 @@ describe("참여자만 읽는 채널 — 에이전트", () => {
     expect(leaks(rows.body, room)).toEqual([]);
   });
 
-  it("표시만 비공개인 채널은 고르기 전까지 지금처럼 모두가 읽고, 화면에는 공개로 나간다", async () => {
+  it("앞 버전에서 표시만 남은 채널은 고르기 전까지 공개 채널로 다룬다", async () => {
     const marked = await newChannel(app);
     await app.db.update(channels).set({ visibility: "private" }).where(eq(channels.id, marked.id));
     const [row] = await app.db.select().from(channels).where(eq(channels.id, marked.id));

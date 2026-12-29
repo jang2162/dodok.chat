@@ -58,7 +58,7 @@ export type WireChannel = Channel & { promptRevision: number };
 
 /**
  * 밖으로 나가는 채널 — REST·실시간·제어 도구가 모두 이것을 지난다. 비공개 채널은 옛 화면도 아는 종류(`channel`)에 `private` 를 달아 낸다.
- * 일반 채널은 늘 `public` 이다: DB 에 `private` 로 표시만 된 채널은 실제로 누구나 읽으므로, 그대로 내면 막힌 것으로 보인다
+ * 일반 채널은 늘 `public` 이다: 앞 버전에서 표시만 남은 채널은 공개 채널로 다룬다
  */
 export function toWireChannel(channel: ChannelRecord): WireChannel {
   const { kind } = channel;
@@ -136,6 +136,7 @@ export function rowToMember(row: MemberRow): ChannelMember {
       aliases: row.aliases,
       // 사람 행만 — 0026 이전에 들어온 행이나 역할을 쓰지 않은 행(null)은 member 다
       role: row.memberType === "user" ? (row.role === "manager" ? "manager" : "member") : undefined,
+      channelAdmin: row.memberType === "user" && row.channelAdmin ? true : undefined,
       joinedAt: row.joinedAt.toISOString(),
     },
     "channel member",
@@ -593,7 +594,10 @@ export async function setSessionManager(
 ): Promise<ChannelMember> {
   return db.tx(async (tx) => {
     const channel = await one(
-      tx.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channelId)),
+      tx
+        .select({ workspaceId: channels.workspaceId, kind: channels.kind })
+        .from(channels)
+        .where(eq(channels.id, channelId)),
     );
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     const user = await one(
@@ -604,7 +608,8 @@ export async function setSessionManager(
     );
     if (!user || !(await roleOf(tx, channel.workspaceId, userId)))
       throw apiError("NOT_FOUND", "user not found");
-    if (on) await joinChannelIfAbsent(tx, channelId, userId, new Date());
+    // 비공개 채널은 초대로만 들어온다 — 참여자가 아니면 아래에서 NOT_FOUND
+    if (on && isPlainChannel(channel)) await joinChannelIfAbsent(tx, channelId, userId, new Date());
     const row = await one(
       tx
         .update(channelMembers)

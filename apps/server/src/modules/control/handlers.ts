@@ -1,3 +1,4 @@
+import { assertMayRemove } from "../channels/seats";
 import {
   type AgentDocumentToolName,
   type AnyAgentBoardTool,
@@ -629,7 +630,10 @@ export const HANDLERS: Handlers = {
     },
   },
   remove_channel_agent: {
-    access: manageableChannel,
+    access: async (ctx, input, p) => {
+      await manageableChannel(ctx, input, p);
+      await assertMayRemove(ctx.db, await channelOf(ctx, input.channelId), p.userId ?? "", input.agentId);
+    },
     authorize: async (role) => authorizeChannelMemberRemove(role),
     // 사람 id 를 주면 사람 멤버가 빠진다(removeMember 는 종류를 보지 않는다) — 에이전트인지 먼저 본다
     check: async (ctx, input) => {

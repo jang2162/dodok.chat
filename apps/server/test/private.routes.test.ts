@@ -118,6 +118,14 @@ const ROUTES: Record<string, Case> = {
   "POST /channels/hide-inactive": { none: "아래 「모두 삭제」 시험이 따로 본다" },
   "GET /channels/:id": { at: channel(), open: true },
   "PATCH /channels/:id": { at: channel(), body: () => ({ name: "바꾼 이름" }) },
+  "GET /channels/:id/visibility": { at: channel("/visibility"), open: true },
+  "POST /channels/:id/visibility": {
+    at: channel("/visibility"),
+    body: () => ({ visibility: "public", name: "이름" }),
+  },
+  "GET /channels/marked": { list: "/channels/marked" },
+  "GET /channels/abandoned": { list: "/channels/abandoned" },
+  "DELETE /channels/abandoned/:id": { at: (r) => `/channels/abandoned/${r.channelId}` },
   "GET /channels/:id/session-layout": { at: channel("/session-layout"), open: true },
   "PUT /channels/:id/session-layout": {
     at: channel("/session-layout"),

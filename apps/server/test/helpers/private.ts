@@ -29,12 +29,18 @@ import { DEPLOY } from "./surfaces";
 export type User = { id: string; token: string };
 export const bearer = (user: { token: string }) => ({ authorization: `Bearer ${user.token}` });
 
-/** 만드는 길이 열리기 전이라 행을 직접 바꾼다 */
-export const makePrivate = (app: App, channelId: string) =>
-  app.db
+/** 행을 직접 바꾼다 — 바꾸는 길(channels/seats.ts)과 상관없이 판정만 보는 시험이 쓴다. 만든 사람이 채널 관리자다 */
+export async function makePrivate(app: App, channelId: string): Promise<void> {
+  const [row] = await app.db
     .update(channels)
-    .set({ kind: "private" as never })
-    .where(eq(channels.id, channelId));
+    .set({ kind: "private" })
+    .where(eq(channels.id, channelId))
+    .returning({ createdBy: channels.createdBy });
+  await app.db
+    .update(channelMembers)
+    .set({ channelAdmin: true })
+    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, row!.createdBy)));
+}
 
 export const removeSeat = (app: App, channelId: string, memberId: string) =>
   app.db

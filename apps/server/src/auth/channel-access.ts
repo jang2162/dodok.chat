@@ -26,18 +26,23 @@ export const isPlainChannel = (channel: { kind: string } | undefined): boolean =
 
 /** 채널의 기능(현황판·스레드·자동화·세션 정책·한도·관리)이 있는가 — 읽는 사람은 가르지 않는다. DM 과 그룹 DM 은 아니다 */
 export const isChannelLike = (channel: { kind: string } | undefined): boolean =>
-  isPlainChannel(channel) || channel?.kind === "private";
+  isPlainChannel(channel) || isPrivateChannel(channel);
 
 /** 참여자(channel_members 의 사람)만 읽는가 */
 export const membersOnly = (channel: { kind: string }): boolean =>
-  channel.kind === "direct" || (isChannelLike(channel) && !isPlainChannel(channel));
+  channel.kind === "direct" || isPrivateChannel(channel);
+
+/** 초대한 사람만 읽는 채널인가 — 그룹 DM 은 아니다. 채널 관리자·초대·공개로 바꾸기처럼 비공개 채널에만 있는 일에 쓴다 */
+export const isPrivateChannel = (channel: { kind: string } | undefined): boolean =>
+  channel?.kind === "private";
 
 /** 채널 목록에 드는 것 — 읽는 사람은 가르지 않으므로 readableChannelSql 과 함께 쓴다 */
 export const channelLikeSql = (): SQL => inArray(channels.kind, ["channel", "private"]);
 export const plainChannelSql = (): SQL => eq(channels.kind, "channel");
+export const privateChannelSql = (): SQL => eq(channels.kind, "private");
 
 /** 그 채널의 사람 참여자(channel_members 의 user 행)인가 — 에이전트 id 를 넣어도 user 행이 아니라 false */
-async function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): Promise<boolean> {
+export async function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): Promise<boolean> {
   const row = await one(
     db
       .select({ id: channelMembers.id })
@@ -133,7 +138,7 @@ export function readableChannelSqlFor(principal: {
           and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId), eq(channels.dmAgentId, runAgent)),
           and(participantSql(userId), directAgentSql(runAgent)),
           // 사람 없이 도는 실행(자동화·담당 봇)은 볼 사람이 없다. 답이 그 채널에만 남으므로 자기 채널은 읽는다
-          principal.userId === null ? and(eq(channels.kind, "private"), directAgentSql(runAgent)) : undefined,
+          principal.userId === null ? and(privateChannelSql(), directAgentSql(runAgent)) : undefined,
         ),
       ),
     ),

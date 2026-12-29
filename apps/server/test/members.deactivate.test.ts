@@ -132,6 +132,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     ops: app.ops,
     logger: app.logger,
     disconnectUser: () => {},
+    settleSeats: async () => {},
   });
   const channel = async (name: string) =>
     createChannel(app.db, {

@@ -13,7 +13,7 @@ import {
 } from "@dodok/shared";
 import { and, desc, eq, max, sql, asc } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import { readableChannelSql } from "../../auth/channel-access";
+import { isHumanParticipant, isPrivateChannel, readableChannelSql } from "../../auth/channel-access";
 import { membershipOf, roleOf } from "../../auth/roles";
 import { type Db, type DbOrTx, one } from "../../db/client";
 import { agents, channelMembers, channels, conversations } from "../../db/schema";
@@ -195,7 +195,7 @@ export async function directHumanRoles(
 }
 
 /** 그룹 DM 런을 막은 사유 — 시킨 사람이 없음(null), 또는 시킨 사람의 지금 역할을 그 에이전트의 dmAccess 가 들이지 않음 */
-export type DirectRunBlock = "no_requester" | "dm_not_allowed";
+export type DirectRunBlock = "no_requester" | "dm_not_allowed" | "not_participant";
 
 /**
  * 사유의 문구 — 라우터의 시스템 메시지(`… 는 이 요청에 답하지 않았습니다 — <문구>`)와 카드 누름·「다시 실행」의 FORBIDDEN 이 같은 사유를
@@ -204,6 +204,7 @@ export type DirectRunBlock = "no_requester" | "dm_not_allowed";
 export const DIRECT_RUN_BLOCK_REASON: Record<DirectRunBlock, string> = {
   dm_not_allowed: "요청한 사람이 이 에이전트의 DM 허용 범위 밖입니다",
   no_requester: "요청한 사람이 없습니다",
+  not_participant: "요청한 사람이 이 채널의 참여자가 아닙니다",
 };
 
 /**
@@ -234,6 +235,14 @@ export async function directRunBlock(
     const agent = await getAgent(db, input.agentId, channel.workspaceId);
     const role = await roleOf(db, channel.workspaceId, channel.dmOwnerId);
     return agent !== undefined && dmAccessAllows(agent.dmAccess, role) ? null : "dm_not_allowed";
+  }
+  // 비공개 채널 — 내보냈거나 나간 사람이 시킨 일은 새로 시작하지 않는다. 사람 없이 도는 실행(자동화·담당 봇)은 채널의 일이라 막지 않는다
+  if (isPrivateChannel(channel)) {
+    if (input.requestedBy === null) return null;
+    const inside =
+      (await isHumanParticipant(db, input.channelId, input.requestedBy)) &&
+      (await roleOf(db, channel!.workspaceId, input.requestedBy)) !== undefined;
+    return inside ? null : "not_participant";
   }
   if (channel?.kind !== "direct") return null;
   if (input.requestedBy === null) return "no_requester";

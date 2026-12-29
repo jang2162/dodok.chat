@@ -1,4 +1,4 @@
-import { isChannelLike } from "../../auth/channel-access";
+import { isChannelLike, isPrivateChannel } from "../../auth/channel-access";
 import { filterAsync, mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
@@ -1157,7 +1157,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const channel = await getChannel(db, run.channelId);
     if (channel === undefined) return false;
     // 그룹 DM 은 줄 선 사이 시킨 사람이 강등·비활성화되거나 dmAccess 가 좁아졌으면 같은 꼴로 닫는다(사람 간 DM 스펙 6.3 — 라우터와 같은 관문)
-    if (channel.kind === "direct")
+    // 비공개 채널은 시킨 사람이 그사이 참여자가 아니게 됐으면
+    if (channel.kind === "direct" || isPrivateChannel(channel))
       return (
         (await directRunBlock(db, {
           channelId: run.channelId,

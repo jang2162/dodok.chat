@@ -257,6 +257,8 @@ export function createControlService(deps: ControlDeps): ControlService {
         // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
         if (findRunnerControlTool(tool.name) && !(await hasRunnerControl(ctx, p)))
           throw apiError("FORBIDDEN", "이 봇의 ‘이 러너 설정 제어’가 꺼졌습니다");
+        // 기다리는 사이 그 채널에서 빠졌거나 채널이 비공개가 됐을 수 있다 — 역할보다 먼저 다시 본다
+        await handler.access?.(ctx, input, p);
         await authorize(handler, p, await roleFor(p, write), raw);
         await handler.check?.(ctx, input);
       }

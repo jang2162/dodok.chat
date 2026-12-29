@@ -7,7 +7,7 @@ import type {
 import type { AdapterRegistry } from "../../adapters/registry";
 import type { Db } from "../../db/client";
 import type { Logger } from "../../logger";
-import { isPlainChannel, membersOnly } from "../../auth/channel-access";
+import { isPlainChannel, isPrivateChannel } from "../../auth/channel-access";
 import type { ServerBus } from "../../realtime/bus";
 import type { Orchestrator } from "../runs/orchestrator";
 import { syncChannelPrompt, syncPromptToGateway } from "./prompt-sync";
@@ -27,6 +27,7 @@ import {
   updateChannel,
 } from "./service";
 import { deleteInvitesForChannelAgent } from "../conversations/invited-agents";
+import { markPastRead, settleSeats } from "./seats";
 import { emitInvited } from "../conversations/invited-agents.routes";
 
 // 채널 쓰기의 「저장 + 알림」 — REST 라우트와 제어 도구(modules/control/handlers.ts)가 같은 함수를 불러 버스 이벤트·Gateway 반영이
@@ -83,6 +84,12 @@ export async function addChannelMemberAndNotify(
 ): Promise<ChannelMember> {
   const gatewaysBefore = body.memberType === "agent" ? await channelGatewayIds(ctx.db, channelId) : [];
   const member = await addMember(ctx.db, channelId, body, ctx.logger);
+  const channel = await getChannel(ctx.db, channelId);
+  if (channel && isPrivateChannel(channel) && body.memberType === "user") {
+    // 앞의 글을 새 글로 세지 않고, 그 사람의 목록에 넣는다(이미 있는 사람의 화면은 같은 채널을 다시 넣지 않는다)
+    await markPastRead(ctx.db, channelId, [body.memberId]);
+    if (channel.archivedAt === null) await ctx.bus.emit("channel.created", { channel });
+  }
   await emitMembers(ctx, channelId);
   if (body.memberType === "agent") {
     // 그 채널의 세션에 초대했던 에이전트면 이제 채널 멤버다 — 초대 행을 지우고 그 대화마다 알린다(세션 에이전트 초대 스펙 I12)
@@ -116,9 +123,11 @@ export async function removeChannelMemberAndNotify(
 ): Promise<ChannelMember[]> {
   const removed = await removeMember(ctx.db, channelId, memberId);
   const channel = await getChannel(ctx.db, channelId);
-  // 내보낸 사람의 화면을 먼저 닫는다 — 남은 사람의 목록이 그 사람에게 가지 않게
-  if (channel && membersOnly(channel) && removed.memberType === "user")
+  if (channel && isPrivateChannel(channel) && removed.memberType === "user") {
+    // 내보낸 사람의 화면을 먼저 닫는다 — 남은 사람의 목록이 그 사람에게 가지 않게
     await ctx.bus.emit("channel.hidden", { channelIds: [channelId], to: [removed.memberId] });
+    await settleSeats(ctx, channelId);
+  }
   return emitMembers(ctx, channelId);
 }
 

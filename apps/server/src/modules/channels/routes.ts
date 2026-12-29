@@ -1,5 +1,6 @@
 import {
   AddChannelMemberBody,
+  ChangeVisibilityBody,
   CreateChannelBody,
   Id,
   type TeamRole,
@@ -51,6 +52,16 @@ import {
   toWireChannel,
 } from "./service";
 import { inSection } from "../../http/in-section";
+import { isPrivateChannel } from "../../auth/channel-access";
+import {
+  abandonedChannels,
+  assertMayRemove,
+  changeVisibility,
+  dropAbandoned,
+  markedChannels,
+  roleInChannel,
+  visibilityInfo,
+} from "./seats";
 
 export type ChannelRouteContext = {
   auth: Auth;
@@ -62,6 +73,8 @@ export type ChannelRouteContext = {
   registry: Pick<AdapterRegistry, "forProvider">;
   /** 보관이 그 채널의 열린 런을 멈출 때 */
   orchestrator: Pick<Orchestrator, "activeRuns" | "abort">;
+  /** 비공개 채널을 만들고 비공개로 바꾸는 길이 열렸는가 */
+  privateChannels: boolean;
 };
 
 const ChannelParams = z.object({ id: Id });
@@ -104,6 +117,18 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   /** preHandler 정책을 접근 판정 뒤로 미룬 경로 — 역할만 보는 정책 */
   const authorizeRole = (request: FastifyRequest, policy: (role: TeamRole) => void) =>
     policy(sessionUser(request).role);
+
+  /** 그 채널에서의 역할로 보는 정책 — 비공개 채널의 채널 관리자는 그 채널에서 관리자와 같다(seats.ts roleInChannel) */
+  const authorizeRoleIn = async (
+    request: FastifyRequest,
+    channel: ChannelRecord,
+    policy: (role: TeamRole | undefined) => void,
+  ) => policy(await roleInChannel(ctx.db, channel, sessionUser(request)));
+  const authorizeBodyIn = async (
+    request: FastifyRequest,
+    channel: ChannelRecord,
+    policy: (role: TeamRole | undefined, body: unknown) => void,
+  ) => policy(await roleInChannel(ctx.db, channel, sessionUser(request)), request.body);
 
   fastify.get(
     "/api/v1/orgs/:orgSlug/channels",
@@ -156,7 +181,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       else assertNotDm(channel);
       const patch = parseBody(UpdateChannelBody, request.body);
       if (channel.kind === "dm") await assertDmWritable(ctx.db, channel, sessionUser(request).role);
-      else authorizeBody(request, authorizeChannelPatch);
+      else await authorizeBodyIn(request, channel, authorizeChannelPatch);
       return { channel: toWireChannel(await patchChannelAndNotify(ctx, id, patch)) };
     }),
   );
@@ -176,9 +201,10 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(ChannelParams, request.params);
-      assertNotDm(await loadWritable(request, id));
+      const channel = await loadWritable(request, id);
+      assertNotDm(channel);
       const body = parseBody(AddChannelMemberBody, request.body);
-      authorizeBody(request, authorizeChannelMemberAdd);
+      await authorizeBodyIn(request, channel, authorizeChannelMemberAdd);
       const member = await addChannelMemberAndNotify(ctx, id, body);
       return reply.code(201).send({ member });
     }),
@@ -189,9 +215,10 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id, memberId } = parseParams(MemberParams, request.params);
-      assertNotDm(await loadWritable(request, id));
+      const channel = await loadWritable(request, id);
+      assertNotDm(channel);
       const patch = parseBody(UpdateChannelMemberBody, request.body);
-      authorizeBody(request, authorizeChannelAgentPatch);
+      await authorizeBodyIn(request, channel, authorizeChannelAgentPatch);
       return { member: await updateChannelAgentAndNotify(ctx, id, memberId, patch) };
     }),
   );
@@ -201,10 +228,68 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id, memberId } = parseParams(MemberParams, request.params);
-      await loadManageable(request, id);
+      const channel = await loadManageable(request, id);
       authorizeRole(request, authorizeChannelMemberRemove);
-      await loadWritable(request, id);
+      const me = sessionUser(request).id;
+      await assertMayRemove(ctx.db, channel, me, memberId);
+      // 보관한 비공개 채널에서도 나갈 수 있다 — 남기면 그 사람의 목록에서 뺄 길이 없다
+      if (!(isPrivateChannel(channel) && memberId === me)) await loadWritable(request, id);
       return { members: await removeChannelMemberAndNotify(ctx, id, memberId) };
+    }),
+  );
+
+  /** 바꾸기 전에 보일 것(누가 계속 보나, 무엇이 드러나나)과 지금 바꿀 수 있는가 */
+  fastify.get(
+    "/api/v1/orgs/:orgSlug/channels/:id/visibility",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      const channel = await loadManageable(request, id);
+      return visibilityInfo(ctx.db, channel, sessionUser(request), { available: ctx.privateChannels });
+    }),
+  );
+
+  fastify.post(
+    "/api/v1/orgs/:orgSlug/channels/:id/visibility",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      const channel = await loadManageable(request, id);
+      const body = parseBody(ChangeVisibilityBody, request.body);
+      const after = await changeVisibility(ctx, channel, sessionUser(request), body, {
+        available: ctx.privateChannels,
+      });
+      return { channel: toWireChannel(after) };
+    }),
+  );
+
+  /** 앞 버전에서 비공개 표시만 남은 채널 — 어느 쪽인지 고를 사람에게만 */
+  fastify.get(
+    "/api/v1/orgs/:orgSlug/channels/marked",
+    authed,
+    inSection(ctx.db, async (request) =>
+      markedChannels(ctx.db, sessionUser(request).workspaceId, sessionUser(request)),
+    ),
+  );
+
+  /** 활성 참여자가 없는 비공개 채널(admin) — 이름 없이 */
+  fastify.get(
+    "/api/v1/orgs/:orgSlug/channels/abandoned",
+    authed,
+    inSection(ctx.db, async (request) => {
+      authorizeRole(request, authorizeChannelArchive);
+      return abandonedChannels(ctx.db, sessionUser(request).workspaceId);
+    }),
+  );
+
+  fastify.delete(
+    "/api/v1/orgs/:orgSlug/channels/abandoned/:id",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      authorizeRole(request, authorizeChannelArchive);
+      await dropAbandoned(ctx, sessionUser(request).workspaceId, id);
+      return { ok: true };
     }),
   );
 
@@ -214,8 +299,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      await loadManageable(request, id);
-      authorizeRole(request, authorizeChannelArchive);
+      await authorizeRoleIn(request, await loadManageable(request, id), authorizeChannelArchive);
       return {
         channel: toWireChannel(await archiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId)),
       };
@@ -228,8 +312,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      await loadManageable(request, id);
-      authorizeRole(request, authorizeChannelUnarchive);
+      await authorizeRoleIn(request, await loadManageable(request, id), authorizeChannelUnarchive);
       return {
         channel: toWireChannel(await unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId)),
       };
@@ -246,7 +329,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
       const channel = await loadManageable(request, id);
-      authorizeRole(request, authorizeChannelUnarchive);
+      await authorizeRoleIn(request, channel, authorizeChannelUnarchive);
       await hideChannel(ctx.db, id, sessionUser(request).workspaceId);
       // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
       await notifyHidden(ctx, [channel]);
@@ -280,8 +363,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       authed,
       inSection(ctx.db, async (request) => {
         const { id, userId } = parseParams(ManagerParams, request.params);
-        await loadManageable(request, id);
-        authorizeRole(request, authorizeSessionManagers);
+        await authorizeRoleIn(request, await loadManageable(request, id), authorizeSessionManagers);
         await loadWritable(request, id);
         const member = await setSessionManager(ctx.db, id, userId, on);
         await ctx.bus.emit("channel.member.changed", {

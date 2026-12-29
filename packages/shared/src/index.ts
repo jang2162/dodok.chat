@@ -38,3 +38,4 @@ export * from "./messages/changes";
 export * from "./documents";
 export * from "./documents/agent-tools";
 export * from "./board";
+export * from "./channels";

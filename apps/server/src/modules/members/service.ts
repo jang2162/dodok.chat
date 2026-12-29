@@ -128,6 +128,8 @@ export type MemberStateDeps = {
   logger: Logger;
   /** 그 사용자의 열린 wire 소켓을 서버가 끊는다(realtime/socket.ts disconnectUser) */
   disconnectUser(userId: string): void;
+  /** 비활성이 된 사람이 빠진 비공개 채널의 자리를 정리한다(channels/seats.ts settleSeatsOf) */
+  settleSeats(userId: string): Promise<void>;
 };
 
 /**
@@ -172,6 +174,7 @@ export async function deactivateMember(
         );
       return true;
     });
+    if (changed) await deps.settleSeats(userId);
     // 쓰기와 같은 구역에서 끊는다 — 핸드셰이크를 지나던 소켓은 connection 에서 membership 을 다시 본다(socket.ts)
     deps.disconnectUser(userId);
     try {
