@@ -275,3 +275,27 @@ describe("createPathMasker — 조각이 어디서 끊겨도 한 번에 가린 �
     expect(stream(["경로는/Us", "ers/mina/secret"])).toEqual(["", "", `경로는${OUT}`]);
   });
 });
+
+describe("createPathMasker.json — 카드 도구의 글(ui)", () => {
+  const mask = createPathMasker([ROOT], { topLevel: ["Users"] });
+  const ui = (code: string) => (JSON.parse(mask.json(JSON.stringify({ ui: code }))) as { ui: string }).ui;
+
+  it("데이터 경로는 최상위 폴더와 이름이 같아도 그대로", () => {
+    const code =
+      '$/done = 3\n$/users/0/name = "민지"\nroot = Column([bar])\nbar = Progress(value=$/data/x, max=$/home/y)';
+    expect(ui(code)).toBe(code);
+  });
+
+  it("따옴표와 주석 안의 진짜 경로, 따옴표 밖에 그냥 쓴 경로는 가린다", () => {
+    expect(ui('$/file = "/Users/mina/a.txt" // /etc/passwd')).toBe(`$/file = "${OUT}" // ${OUT}`);
+    expect(ui('a = Text("값은 $/Users/mina/x")')).toBe(`a = Text("값은 $${OUT}")`);
+    expect(ui("$/x = /Users/mina/a")).toBe(`$/x = ${OUT}`);
+    expect(ui("$/x=/Users/mina/a")).toBe(`$/x=${OUT}`);
+    expect(ui("$//Users/mina/a")).toBe(`$${OUT}`);
+    expect(ui('$/f = "/Users/me/proj/a.md"')).toBe('$/f = "a.md"');
+  });
+
+  it("다른 키에서는 데이터 경로로 보지 않는다", () => {
+    expect(mask.json('{"command":"$/Users/mina/x"}')).toBe(`{"command":"$${OUT}"}`);
+  });
+});

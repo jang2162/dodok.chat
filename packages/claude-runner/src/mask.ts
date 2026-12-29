@@ -1,5 +1,6 @@
 import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { EXPRESS_LITERALS } from "@dodok/shared";
 
 // 호스트 경로 원문은 run.event·run.final·오류 문구에 싣지 않는다(러너 계획 Global Constraints) — 작업 디렉터리 안은
 // 상대 경로로, 밖은 표지로 바꾼다. 도구 인자·결과·오류 문구·모델 답 글(델타·최종 답)·승인 요약·post 글에 쓴다.
@@ -88,6 +89,10 @@ const OPEN_SUBSTITUTION = /^\$\([^()\n]{0,200}(?:\)\S*)?$/;
 // 도구 인자에서 값 전체가 경로인 키 — 공백이 든 경로도 통째로 가린다(Read·Write·Edit·NotebookEdit·Glob·Grep)
 const PATH_KEY = /(?:^|_)path$|^(?:cwd|dir|directory)$/;
 
+// 카드 도구(`show_ui`·`update_ui`)의 글이 담기는 키. 따옴표 밖의 `$/users/0` 은 호스트 경로가 아니라 카드의 데이터 경로다
+const CARD_KEY = "ui";
+const DATA_PATH = new RegExp(String.raw`(\$(?:/[^/=${STOP}]+)+)`);
+
 export type PathMasker = {
   (text: string): string;
   /** 도구 인자(JSON 원문) — 파싱되면 값 안 문자열을 재귀로 가리고 다시 stringify, 안 되면(잘린 JSON) 원문 가림 */
@@ -151,8 +156,26 @@ export function createPathMasker(
     return !showOutside && /^~?\//.test(s) ? OUTSIDE_WORKDIR : mask(s);
   };
 
+  const maskCard = (code: string): string => {
+    const outsideQuotes = (s: string) =>
+      s
+        .split(DATA_PATH)
+        .map((part, i) => (i % 2 === 1 ? part : mask(part)))
+        .join("");
+    let out = "";
+    let at = 0;
+    for (const m of code.matchAll(EXPRESS_LITERALS)) {
+      out += outsideQuotes(code.slice(at, m.index)) + mask(m[0]);
+      at = m.index + m[0].length;
+    }
+    return out + outsideQuotes(code.slice(at));
+  };
+
   const value = (v: unknown, key?: string): unknown => {
-    if (typeof v === "string") return key !== undefined && PATH_KEY.test(key) ? maskWholePath(v) : mask(v);
+    if (typeof v === "string") {
+      if (key === CARD_KEY) return maskCard(v);
+      return key !== undefined && PATH_KEY.test(key) ? maskWholePath(v) : mask(v);
+    }
     if (Array.isArray(v)) return v.map((x) => value(x));
     if (v && typeof v === "object") {
       // 키에도 경로가 올 수 있다(MCP 도구의 맵 인자·구조화 결과). 경로 키 판정은 원래 키로. 가린 키가 겹치면 뒤 것만 남는다
