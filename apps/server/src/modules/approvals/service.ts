@@ -1,12 +1,12 @@
 import { roleOf } from "../../auth/roles";
-import { roleAtLeast } from "@dodok/shared";
+import { approvalRefusal } from "./deciders";
 import { released } from "../../db/section";
 import { type ProviderApproval, parseSessionKey } from "@dodok/openclaw-adapter";
 import type { Approval, ApprovalDecision, ApprovalReason, ApprovalStatus, RunSignal } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
-import { canReadChannel, isChannelLike, isPlainChannel, membersOnly } from "../../auth/channel-access";
+import { canReadChannel, membersOnly } from "../../auth/channel-access";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
   type AdapterProvider,
@@ -311,20 +311,16 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 규칙은 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 주인 말고는 결정하지 못하게)
         if (channel && !(await canReadChannel(db, { userId }, channel)))
           throw apiError("NOT_FOUND", "approval not found");
-        // 그룹 DM 의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다(사람 간 DM 결정 7) — 역할은 보지 않는다. 시킨 사람이 비었으면
-        // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)
-        if (channel?.kind === "direct" && approval.requestedBy !== userId)
-          throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
-        // 비공개 채널은 참여한 관리자도 결정한다
-        if (
-          channel &&
-          isChannelLike(channel) &&
-          !isPlainChannel(channel) &&
-          approval.kind !== "dodok_control" &&
-          approval.requestedBy !== userId &&
-          !roleAtLeast(await roleOf(db, deps.workspaceId, userId), "admin")
-        )
-          throw apiError("FORBIDDEN", "이 승인은 요청한 사람과 참여한 관리자만 결정할 수 있습니다");
+        // 결정할 수 있는 사람인지는 wire 가 앞에서 같은 규칙으로 보지만, 참여자만 읽는 채널은 여기서도 본다(이 함수를 부르는 다른 길이
+        // 생겨도 남이 결정하지 못하게). 확인 카드는 아래에서 끝났는지와 만료를 먼저 본다
+        const refusal =
+          channel && membersOnly(channel) && (approval.kind !== "dodok_control" || channel.kind === "direct")
+            ? approvalRefusal(approval, channel, {
+                id: userId,
+                role: await roleOf(db, deps.workspaceId, userId),
+              })
+            : null;
+        if (refusal !== null) throw apiError("FORBIDDEN", refusal);
         if (approval.status !== "pending") throw apiError("CONFLICT", "approval is already resolved");
         if (Date.parse(approval.expiresAt) <= now().getTime()) {
           throw apiError("CONFLICT", "approval has expired");

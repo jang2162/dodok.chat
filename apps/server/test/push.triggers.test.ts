@@ -27,7 +27,9 @@ const L: TriggerLookups = {
   automationName: async (id) => ({ [DAWN]: "새벽 배포", [MORNING]: "아침 점검" })[id],
   humanMembers: async (id) => (id === CH ? [ALICE, BOB] : []),
   // SAM 은 채널 밖 admin, ALICE 는 채널 안 member — 승인은 채널 참여와 무관하게 owner·admin 에게만
-  admins: async () => [SAM, BOB],
+  // 누가 결정하는지는 approvals/deciders.ts 의 규칙이다 — 여기서는 그 사람들에게만 가는지를 본다
+  approvalDeciders: async (a) =>
+    a.kind === "dodok_control" ? (a.requestedBy === undefined ? [] : [a.requestedBy]) : [SAM, BOB],
   channelArchived: async () => false,
   dmOwner: async () => null,
   dmAgent: async () => null,
@@ -278,7 +280,7 @@ describe("targetsForApproval (스펙 5.2 둘째 줄)", () => {
   });
 
   it("owner·admin 이 없으면 없다 — 채널의 사람 멤버에게로 새지 않는다", async () => {
-    expect(await targetsForApproval(approval({}), { ...L, admins: async () => [] })).toEqual([]);
+    expect(await targetsForApproval(approval({}), { ...L, approvalDeciders: async () => [] })).toEqual([]);
   });
 
   it("확인 카드(dodok_control)는 시킨 사람 본인에게만 — owner·admin 에게 가지 않는다", async () => {

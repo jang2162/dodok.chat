@@ -2,6 +2,7 @@
  * 비공개 채널의 사람 — 공개 범위를 바꾸는 순간, 초대와 내보내기, 나가기, 이어받기, 아무도 남지 않은 채널. 못 읽게 된 사람의 열린 연결과
  * 그 사람이 시킨 일까지 본다
  */
+import { readdirSync, readFileSync } from "node:fs";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
@@ -15,6 +16,7 @@ import { patchOpsSettings } from "../src/modules/ops/settings";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
 import { bearer, leaks, type Room, seedRoom, type User } from "./helpers/private";
+import { createRunnerAgentForTest } from "./helpers/seed";
 import { connectWire, type WireClient } from "./helpers/wire";
 
 const settle = async (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -483,6 +485,44 @@ describe("비공개 채널의 사람", () => {
       expect((await call(jun, "GET", "/automations")).statusCode).toBe(403);
       expect((await call(jun, "POST", at("/archive"))).statusCode).toBe(403);
       expect((await call(mia, "POST", at("/archive"))).statusCode).toBe(200);
+    });
+
+    it("에이전트의 권한 모드와 연결은 다루지 못한다 — 그 채널에서도", async () => {
+      const { agent, runnerTokenId } = await createRunnerAgentForTest(app.db, {
+        workspaceId: app.workspaceId,
+        handle: `runner${uuid().slice(-6)}`,
+      });
+      const add = { memberType: "agent", memberId: agent.id };
+      expect((await call(mia, "POST", at("/members"), add)).statusCode).toBe(201);
+      const settings = (as: User, permissionMode: string) =>
+        call(as, "PATCH", `/conversations/${room.conversationId}/agent-settings/${agent.id}`, {
+          permissionMode,
+        });
+      expect((await settings(mia, "acceptEdits")).statusCode).toBe(403);
+      expect((await settings(mia, "default")).statusCode).toBe(200);
+      // 참여한 워크스페이스 관리자는 할 수 있다 — 위의 403 이 다른 까닭이 아니다
+      expect((await settings(kai, "acceptEdits")).statusCode).toBe(200);
+      expect((await call(mia, "PATCH", `/agents/${agent.id}`, { enabled: false })).statusCode).toBe(403);
+      expect((await call(mia, "GET", `/runners/${runnerTokenId}/settings`)).statusCode).not.toBe(200);
+      expect((await call(mia, "GET", `/runners/${runnerTokenId}/projects`)).statusCode).not.toBe(200);
+    });
+
+    it("채널 관리자를 관리자로 보는 자리는 정해 둔 셋뿐이다 — 새 자리는 여기에 까닭과 함께 더한다", () => {
+      const src = new URL("../src/", import.meta.url);
+      const found = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
+        (f) =>
+          f.endsWith(".ts") &&
+          f !== "modules/channels/seats.ts" &&
+          /\b(roleInChannel|isChannelAdmin|managesAnyChannel|channelAdminSql)\b/.test(
+            readFileSync(new URL(f, src), "utf8"),
+          ),
+      );
+      expect(found.sort()).toEqual([
+        "modules/automations/routes.ts", // 그 채널의 자동화
+        "modules/automations/store.ts",
+        "modules/board/routes.ts", // 현황판 만들기와 담당 봇
+        "modules/channels/routes.ts", // 지시, 릴레이, 자동 응답, 보관, 세션 관리자
+      ]);
     });
   });
 

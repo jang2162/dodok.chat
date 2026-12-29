@@ -1,15 +1,16 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
 import { isChannelLike, isPlainChannel, membersOnly } from "../../auth/channel-access";
 import { filterAsync } from "../../async";
+import { approvalDeciders } from "../approvals/deciders";
 import { isClosed } from "../board/rules";
 import { currentConversation, itemOfConversation, linksOf } from "../board/store";
 import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
-import { and, eq, gt, inArray, isNull, asc } from "drizzle-orm";
+import { and, eq, gt, asc } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import { session } from "../../db/schema";
 import { type Db, type DbOrTx, one } from "../../db/client";
-import { agents, automations, channels, memberships, pushSubscriptions, runs, users } from "../../db/schema";
+import { agents, automations, channels, pushSubscriptions, runs, users } from "../../db/schema";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { withoutValues } from "../../safe-error";
@@ -322,19 +323,10 @@ export function createTriggerLookups(
       )?.name,
     humanMembers: async (channelId) =>
       (await channelParticipants(db, channelId)).filter((p) => p.type === "user").map((p) => p.id),
-    admins: async () =>
-      (
-        await db
-          .select({ userId: memberships.userId })
-          .from(memberships)
-          .where(
-            and(
-              eq(memberships.workspaceId, workspaceId),
-              inArray(memberships.role, ["owner", "admin"]),
-              isNull(memberships.deactivatedAt),
-            ),
-          )
-      ).map((row) => row.userId),
+    approvalDeciders: async (approval) => {
+      const channel = await getChannel(db, approval.channelId, workspaceId);
+      return channel ? approvalDeciders(db, workspaceId, approval, channel) : [];
+    },
     channelArchived: async (id) => isChannelArchived(db, id),
     dmOwner: async (id) => {
       const channel = await getChannel(db, id, workspaceId);

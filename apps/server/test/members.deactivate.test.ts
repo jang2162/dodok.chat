@@ -40,6 +40,7 @@ import { listDevices, upsertDevice } from "../src/modules/push/devices";
 import { createTriggerLookups, upsertSubscription } from "../src/modules/push/service";
 import { targetsForMessage } from "../src/modules/push/triggers";
 import { listPersonalTokens, verifyPersonalToken } from "../src/modules/tokens/service";
+import { newChannel } from "./helpers/control";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, openWire, recordEvents, type WireClient } from "./helpers/wire";
@@ -653,9 +654,12 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("비활성 admin 에게는 승인 푸시가 가지 않는다", async () => {
       const admin = await person("admin");
-      expect(await createTriggerLookups(app.db, app.workspaceId).admins()).toContain(admin.id);
+      const { id: channelId } = await newChannel(app);
+      const deciders = async () =>
+        createTriggerLookups(app.db, app.workspaceId).approvalDeciders({ channelId, kind: "exec" } as never);
+      expect(await deciders()).toContain(admin.id);
       expect((await deactivate(ownerToken, admin.id)).statusCode).toBe(200);
-      expect(await createTriggerLookups(app.db, app.workspaceId).admins()).not.toContain(admin.id);
+      expect(await deciders()).not.toContain(admin.id);
     });
   });
 

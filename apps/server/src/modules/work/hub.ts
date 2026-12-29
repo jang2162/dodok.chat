@@ -1,14 +1,9 @@
 import type { ChannelWork } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
-import {
-  canReadChannel,
-  membersOnly,
-  readableChannelSql,
-  isChannelLike,
-  isPlainChannel,
-} from "../../auth/channel-access";
+import { canReadChannel, membersOnly, readableChannelSql, isPlainChannel } from "../../auth/channel-access";
+import { activeDeciders, approvalRefusal } from "../approvals/deciders";
 import { type Db, type DbOrTx, one } from "../../db/client";
-import { approvals, boardItems, boardQuestions, boards, channels, memberships, runs } from "../../db/schema";
+import { approvals, boardItems, boardQuestions, boards, channels, runs } from "../../db/schema";
 import type { ServerBus } from "../../realtime/bus";
 import { TERMINAL_STATUSES } from "../runs/machine";
 
@@ -96,36 +91,16 @@ async function loadWork(
   for (const row of working) at(row.channel).agents.add(row.agentId);
   if (waiting.length === 0 && asked.length === 0) return finish(db, found, new Set());
 
-  const members = await db
-    .select({ userId: memberships.userId, role: memberships.role })
-    .from(memberships)
-    .where(isNull(memberships.deactivatedAt));
-  const admins = members.filter((m) => m.role === "owner" || m.role === "admin").map((m) => m.userId);
+  const members = await activeDeciders(db);
   for (const row of waiting) {
     const entry = at(row.channel);
-    for (const id of deciders(row, admins)) entry.people.add(id);
+    for (const who of members) if (approvalRefusal(row, row.channel, who) === null) entry.people.add(who.id);
     if (entry.expiresAt === undefined || row.expiresAt < entry.expiresAt) entry.expiresAt = row.expiresAt;
   }
   // 관리자도 답할 수 있지만 물은 사람에게만 — 남에게 온 질문이 관리자의 목록을 채우지 않게
   for (const row of asked) for (const id of row.askedTo) at(row.channel).people.add(id);
-  const active = members.map((m) => m.userId).filter((id) => userId === undefined || id === userId);
+  const active = members.map((m) => m.id).filter((id) => userId === undefined || id === userId);
   return finish(db, found, new Set(active));
-}
-
-/** 그 승인을 결정할 수 있는 사람 — wire `approval.resolve`(realtime/socket.ts)와 승인 서비스의 판정을 합친 것이다 */
-function deciders(
-  row: { channel: ChannelFacts; kind: string; requestedBy: string | null },
-  admins: readonly string[],
-): readonly string[] {
-  const requester = row.requestedBy === null ? [] : [row.requestedBy];
-  if (row.channel.kind === "dm") {
-    const owner = row.channel.dmOwnerId;
-    return owner === null || (row.kind === "dodok_control" && row.requestedBy !== owner) ? [] : [owner];
-  }
-  if (row.channel.kind === "direct" || row.kind === "dodok_control") return requester;
-  if (isPlainChannel(row.channel)) return admins;
-  // 비공개 채널은 요청한 사람도 — 관리자가 하나도 없는 채널에서 멈추지 않게. 참여하지 않은 관리자는 finish 가 뺀다
-  return isChannelLike(row.channel) ? [...requester, ...admins] : [];
 }
 
 /** 지금 멤버이고 그 채널을 읽을 수 있는 사람만 남긴다 */

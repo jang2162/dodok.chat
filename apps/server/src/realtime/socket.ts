@@ -16,7 +16,6 @@ import {
   type Result,
   RunAbort,
   RunEventsReplay,
-  roleAtLeast,
   TaskStop,
   Typing,
   WIRE_CLIENT_FEATURES,
@@ -33,8 +32,9 @@ import { type Db, one } from "../db/client";
 import { apiError, HttpError } from "../http/errors";
 import { parsePayload } from "../http/validate";
 import type { Logger } from "../logger";
+import { approvalRefusal } from "../modules/approvals/deciders";
 import { getApproval } from "../modules/approvals/store";
-import { canReadChannel, isChannelLike, isPlainChannel } from "../auth/channel-access";
+import { canReadChannel } from "../auth/channel-access";
 import type { AdapterRegistry } from "../adapters/registry";
 import { syncPromptToGateway } from "../modules/channels/prompt-sync";
 import {
@@ -503,26 +503,17 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           const approvalChannel = approval && (await getChannel(ctx.db, approval.channelId, ctx.workspaceId));
           if (!approval || (approvalChannel && !(await canReadChannel(ctx.db, { userId }, approvalChannel))))
             throw apiError("NOT_FOUND", "approval not found");
-          // wire 에서 역할을 보는 이벤트는 이것 하나다(팀 스펙 「역할과 권한」). 역할은 이벤트마다 다시 읽는다.
-          // 확인 카드(dodok_control)는 그 일을 시킨 사람 본인이 결정한다 — 역할은 보지 않고, 본인인지는 승인 서비스가 본다(계획 판정 PC4).
-          // DM 의 승인은 종류와 무관하게 주인이 결정한다 — 볼 수 있는 사람이 주인뿐이라 member 주인도(에이전트 DM 계획 판정 PD7). 주인인지는
-          // 위 접근 판정이 이미 봤다(남은 NOT_FOUND). 그룹 DM(direct)의 승인은 종류와 무관하게 그 런을 시킨 사람만 — 역할은 보지 않고, 참여한
-          // admin 이어도 시킨 사람이 아니면 FORBIDDEN(사람 간 DM 결정 7 — 승인 서비스도 같은 판정을 한다). admin 이상이 결정하는 것은 일반
-          // 채널의 승인뿐이다 — 모르는 kind 는 아무도 결정하지 못한다(기본이 닫힘, 사람 간 DM 스펙 4.2)
+          // wire 에서 역할을 보는 이벤트는 이것 하나다(팀 스펙 「역할과 권한」). 역할은 이벤트마다 다시 읽는다. 다른 워크스페이스의 승인은
+          // 승인 서비스가 거절한다. 확인 카드는 이미 끝났거나 만료된 것을 먼저 알리도록 요청한 사람인지를 승인 서비스가 본다
           const role = await roleOf(ctx.db, ctx.workspaceId, userId);
-          if (approvalChannel?.kind === "direct") {
-            if (!role || approval.requestedBy !== userId)
-              throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
-          } else if (approval.kind === "dodok_control" || approvalChannel?.kind === "dm") {
-            if (!role) throw apiError("FORBIDDEN", "워크스페이스 멤버가 아닙니다");
-          } else if (approvalChannel !== undefined && !isPlainChannel(approvalChannel)) {
-            // 비공개 채널 — 요청한 사람이나 참여한 관리자(참여는 위 접근 판정이 봤다). 모르는 kind 는 아무도
-            if (!role || !isChannelLike(approvalChannel))
-              throw apiError("FORBIDDEN", "이 승인은 결정할 수 없습니다");
-            if (approval.requestedBy !== userId && !roleAtLeast(role, "admin"))
-              throw apiError("FORBIDDEN", "이 승인은 요청한 사람과 참여한 관리자만 결정할 수 있습니다");
-          } else if (!roleAtLeast(role, "admin"))
-            throw apiError("FORBIDDEN", "관리자 이상만 승인하거나 거절할 수 있습니다");
+          const later = approval.kind === "dodok_control" && approvalChannel?.kind !== "direct";
+          const refusal =
+            role === undefined
+              ? "워크스페이스 멤버가 아닙니다"
+              : later || approvalChannel === undefined
+                ? null
+                : approvalRefusal(approval, approvalChannel, { id: userId, role });
+          if (refusal !== null) throw apiError("FORBIDDEN", refusal);
         });
         await runs().resolveApproval({ approvalId, decision, userId });
         return null;

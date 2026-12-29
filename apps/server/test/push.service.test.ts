@@ -1029,7 +1029,7 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
     expect(await createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBeUndefined();
   });
 
-  it("admins — 그 워크스페이스 membership 의 owner·admin 만(member·다른 워크스페이스·membership 없음은 빼고)", async () => {
+  it("일반 채널의 승인은 그 워크스페이스 membership 의 owner·admin 만(member·다른 워크스페이스·membership 없음은 빼고)", async () => {
     const db = await newTestDb();
     const s = await seedChannelWithAgent(db);
     const other = await seedWorkspace(db, { userHandle: "far" });
@@ -1056,7 +1056,9 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
     await person(s.workspaceId, "mem", "member");
     await person(s.workspaceId, "nom", null);
     await person(other.workspaceId, "farad", "admin");
-    expect((await createTriggerLookups(db, s.workspaceId).admins()).sort()).toEqual([s.userId, admin].sort());
+    const approval = { channelId: s.channelId, kind: "exec" } as never;
+    const deciders = await createTriggerLookups(db, s.workspaceId).approvalDeciders(approval);
+    expect(deciders.sort()).toEqual([s.userId, admin].sort());
   });
 });
 
@@ -1070,7 +1072,7 @@ describe("attachPushTriggers — 버스 배선", () => {
     agentHandle: async () => "dev",
     automationName: async () => undefined,
     humanMembers: async () => [ALICE_ID],
-    admins: async () => [ALICE_ID],
+    approvalDeciders: async () => [ALICE_ID],
     channelArchived: async () => false,
     dmOwner: async () => null,
     dmAgent: async () => null,
