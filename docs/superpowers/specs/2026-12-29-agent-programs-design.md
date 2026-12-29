@@ -310,7 +310,7 @@
 
 ### 11.5 진짜 모델로 볼 것
 
-**보았다**(`docs/superpowers/reports/2026-12-29-codex-live-report.md`). 고칠 것 둘: 네트워크가 막힌 것을 모델이 모른다, `apply_patch` 대신 셸로 쓴다.
+**보았다**(`docs/superpowers/reports/2026-12-29-codex-live-report.md`). 나온 문제 둘(네트워크가 막힌 것을 모델이 모른다, `apply_patch` 대신 셸로 쓴다)은 안내로 고쳤고, 4번 더 보아 나아진 것을 확인했다.
 
 만든 뒤 한 번에 본다. 실행 8번쯤이고, 승인을 받은 뒤에만 한다.
 
