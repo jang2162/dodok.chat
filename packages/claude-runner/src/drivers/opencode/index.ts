@@ -68,11 +68,11 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
         { version },
       );
 
-    const place = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-opencode-check-")));
+    const place = realpathSync.native(mkdtempSync(join(env.TMPDIR || tmpdir(), "dodok-opencode-check-")));
     const config = lockdownConfig(
       openCodeRules({ mode: openCodeMode("plan"), denied: [], allowOutside: false }),
     );
-    const files = writeConfig(config);
+    const files = writeConfig(config, env);
     let server: Awaited<ReturnType<typeof openOpenCodeServer>> | undefined;
     try {
       const canary = plantCanary(place);

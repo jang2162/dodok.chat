@@ -47,9 +47,12 @@ export function lockdownConfig(rules: Rule[], more: Record<string, unknown> = {}
   };
 }
 
-/** 실행 하나의 설정 폴더(0700). 토큰은 적지 않는다 */
-export function writeConfig(config: OpenCodeConfig): { folder: string; remove(): void } {
-  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "dodok-opencode-")));
+/** 실행 하나의 설정 폴더(0700). 토큰은 적지 않는다 — 러너가 강제로 죽으면 남는다 */
+export function writeConfig(
+  config: OpenCodeConfig,
+  env: NodeJS.ProcessEnv,
+): { folder: string; remove(): void } {
+  const folder = realpathSync.native(mkdtempSync(join(env.TMPDIR || tmpdir(), "dodok-opencode-")));
   writeFileSync(join(folder, "opencode.json"), JSON.stringify(config), { mode: 0o600 });
   return { folder, remove: () => rmSync(folder, { recursive: true, force: true }) };
 }

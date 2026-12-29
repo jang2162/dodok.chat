@@ -86,7 +86,7 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
     openCodeRules({ mode, denied: denied.actions, allowOutside }),
     ctx.harness?.config,
   );
-  const files = writeConfig(config);
+  const files = writeConfig(config, ctx.baseEnv);
   let server: OpenCodeServer | undefined;
   let endpoint: Awaited<ReturnType<DodokMcpHttp["open"]>> | undefined;
   let sessionId: string | undefined;
