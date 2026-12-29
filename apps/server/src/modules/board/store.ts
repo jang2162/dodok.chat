@@ -73,6 +73,7 @@ export const toBoard = (row: BoardRow): Board => ({
   channelId: row.channelId,
   conversationId: row.conversationId,
   ...(row.managerAgentId === null ? {} : { managerAgentId: row.managerAgentId }),
+  selfAdd: row.selfAdd,
   createdAt: row.createdAt.toISOString(),
 });
 export const boardById = async (db: DbOrTx, id: string): Promise<BoardRow> =>
@@ -108,7 +109,8 @@ export async function readableItem(db: DbOrTx, reader: ChannelReader, itemId: st
 }
 
 /** 서버의 판정이 읽는 항목 — 권한을 보지 않는다. 사람이나 에이전트의 요청에 쓰지 않는다 */
-export async function getItem(db: DbOrTx, itemId: string): Promise<BoardItem | undefined> {
+export async function getItem(db: DbOrTx, itemId: string | null): Promise<BoardItem | undefined> {
+  if (itemId === null) return undefined;
   const row = await one(
     db
       .select({ item: boardItems, channelId: boards.channelId })
@@ -302,6 +304,24 @@ async function unreadItems(db: DbOrTx, itemIds: string[], userId: string): Promi
   );
 }
 
+/** 하던 일에서 올린 것이 나온 대화의 제목. 둘러보기의 것은 현황판 세션이라 적지 않는다 */
+async function originPlaces(
+  db: DbOrTx,
+  rows: readonly ItemRow[],
+): Promise<Map<string, { conversationTitle: string }>> {
+  const ids = rows.flatMap((r) => (r.origin === "self" && r.originRunId !== null ? [r.originRunId] : []));
+  if (ids.length === 0) return new Map();
+  return new Map(
+    (
+      await db
+        .select({ id: runs.id, conversationTitle: conversations.title })
+        .from(runs)
+        .innerJoin(conversations, eq(conversations.id, runs.conversationId))
+        .where(inArray(runs.id, ids))
+    ).map(({ id, conversationTitle }) => [id, { conversationTitle }]),
+  );
+}
+
 /** `userId` 가 없으면(사람 없이 깨어난 봇) 안 읽음을 묻지 않는다 */
 async function toSummaries(
   db: DbOrTx,
@@ -319,6 +339,7 @@ async function toSummaries(
     ).map((q) => [q.itemId, q]),
   );
   const unread = userId === null ? new Set<string>() : await unreadItems(db, ids, userId);
+  const places = await originPlaces(db, rows);
   const agentItems = rows.filter((r) => r.status === "in_progress" && r.assigneeType === "agent");
   const pending = await awaitingApproval(
     db,
@@ -339,6 +360,9 @@ async function toSummaries(
       approvalPending: pending.has(r.id),
       ...(assignee ? { assignee } : {}),
       ...(r.sponsorUserId === null ? {} : { sponsorId: r.sponsorUserId }),
+      ...(r.origin === null || r.originAgentId === null
+        ? {}
+        : { origin: { kind: r.origin, agentId: r.originAgentId, ...places.get(r.originRunId ?? "") } }),
       ...(r.waitingOn !== null && (r.status === "waiting" || r.status === "needs_you")
         ? { waitingOn: r.waitingOn }
         : {}),
@@ -547,6 +571,7 @@ export async function itemDetail(
     ...(item.closeReason === null ? {} : { closeReason: item.closeReason }),
     forced: item.forced,
     ...(question ? { question: toQuestionSet(question) } : {}),
+    ...(question && item.priorResult !== null ? { priorResult: item.priorResult } : {}),
     ...(unsent ? { unsentAnswer: { questionSetId: unsent.id, askedTo: unsent.askedTo } } : {}),
     links: await toLinks(db, await linksOf(db, item.id)),
     activities,
@@ -659,11 +684,12 @@ export async function updateItem(
 export async function boardWakeOf(
   db: DbOrTx,
   runId: string,
-): Promise<{ boardId: string; manager: boolean } | undefined> {
+): Promise<{ boardId: string; manager: boolean; kind: WakeRow["kind"] } | undefined> {
   const row = await one(
     db
       .select({
         boardId: boards.id,
+        kind: boardWakes.kind,
         manager: boards.managerAgentId,
         agentId: runs.agentId,
         inChannel: channelMembers.memberId,
@@ -682,5 +708,11 @@ export async function boardWakeOf(
       .where(and(eq(runs.id, runId), isNull(runs.requestedBy), ne(boardWakes.kind, "answer")))
       .limit(1),
   );
-  return row && { boardId: row.boardId, manager: row.manager === row.agentId && row.inChannel !== null };
+  return (
+    row && {
+      boardId: row.boardId,
+      kind: row.kind,
+      manager: row.manager === row.agentId && row.inChannel !== null,
+    }
+  );
 }

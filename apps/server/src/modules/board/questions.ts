@@ -100,6 +100,10 @@ export async function askQuestions(
         status: "needs_you",
         attentionReason: "question",
         attentionText: intro === "" ? null : intro,
+        // 묻는 글이 결과를 덮는다 — 답할 때 볼 수 있게 남긴다. 되물으면 앞에 남긴 것을 잇는다
+        priorResult:
+          (item.status === "in_progress" || item.attentionReason === "review" ? item.attentionText : null) ??
+          item.priorResult,
         sponsorUserId: owner,
         ...(item.assigneeType === null ? { assigneeType: "agent" as const, assigneeId: caller.by.id } : {}),
       },
@@ -193,7 +197,7 @@ export async function answerQuestions(
     const next = await apply(
       deps,
       item,
-      { ...SETTLED, status: "in_progress" },
+      { ...SETTLED, status: "in_progress", priorResult: item.priorResult },
       { kind: "answered", by: caller.by, text: qaText({ questions: q.questions, answers: checked }) },
     );
     await insertWake(deps, next, { kind: "answer", questionId: q.id });

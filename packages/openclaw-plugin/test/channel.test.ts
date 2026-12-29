@@ -306,6 +306,7 @@ describe("hello capabilities", () => {
       "npmUpdate",
       "messageChanges",
       "documents",
+      "boardSelfAdd",
     ]);
   });
 

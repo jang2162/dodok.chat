@@ -1,4 +1,6 @@
 import {
+  boardSelfAddFact,
+  buildTurnFacts,
   formatReactionFacts,
   formatSubsessionLine,
   type InboundDeliver,
@@ -683,5 +685,17 @@ describe("formatInboundContext — 이어 가는 세션(지난 턴 뒤 새 글�
     );
     expect(out).not.toContain("스레드 루트:");
     expect(out).toContain("\n스레드 최근: (지난 턴 뒤 새 글 없음)\n---\n");
+  });
+});
+
+describe("현황에 스스로 추가하라는 줄", () => {
+  it("서버가 실은 때만, 러너의 턴 사실과 같은 글로", () => {
+    expect(formatInboundContext(deliver)).not.toContain("onOwnInitiative");
+    const on = { ...deliver, context: { ...deliver.context, boardSelfAdd: "suggest" as const } };
+    expect(formatInboundContext(on)).toContain(boardSelfAddFact("suggest"));
+    expect(
+      buildTurnFacts({ conversationTitle: "t", participants: [], boardSelfAdd: "suggest" }).split("\n"),
+    ).toContain(boardSelfAddFact("suggest"));
+    expect(boardSelfAddFact("add")).not.toContain("제안");
   });
 });

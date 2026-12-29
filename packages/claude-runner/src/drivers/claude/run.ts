@@ -870,6 +870,7 @@ async function attempt(
         },
         runnerControl: hasRunnerControl(spec),
         board: ctx.sink.board,
+        boardSelfAdd: ctx.sink.boardSelfAdd,
       }),
       ...(ctx.sink.documents
         ? createDocumentTools({

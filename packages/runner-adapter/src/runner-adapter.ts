@@ -664,7 +664,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
     ...(opts.documents ? (["documents"] as const) : []),
-    ...(opts.board ? (["board"] as const) : []),
+    ...(opts.board ? (["board", "boardSelfAdd"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,
@@ -1583,8 +1583,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       ((connectionId === null ? undefined : registry.byToken(connectionId))?.capabilities.includes(
         capability,
       ) ??
-        // 문서는 안내에만 쓴다 — 연결이 없으면 지금 만들 수 없는 것이다
-        capability !== "documents"),
+        // 문서와 현황판은 안내에만 쓴다 — 연결이 없으면 지금 만들 수 없는 것이다
+        (capability !== "documents" && capability !== "boardSelfAdd")),
 
     async send(input, sendOpts) {
       if (closed) throw new AdapterError("ADAPTER_UNAVAILABLE", "adapter closed");
@@ -1682,6 +1682,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
             : { timeZone: input.context.timeZone }),
           reactions: input.context.reactions,
           reactionsOmitted: input.context.reactionsOmitted,
+          ...(input.context.boardSelfAdd === undefined ? {} : { boardSelfAdd: input.context.boardSelfAdd }),
         }),
         // DM·그룹 DM 채널 행의 이름은 `dm`·`direct` 라 그대로 쓰면 「dm · …」 — 둘 다 「DM」으로
         sessionTitle: clip(

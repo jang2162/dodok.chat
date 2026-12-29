@@ -49,8 +49,11 @@ export const AGENT_BOARD_TOOLS = [
     description:
       `Add 1 to ${BOARD_LIMITS.createMax} items to this channel's board at once, all or nothing. Each item is one deliverable or decision a person can confirm. ` +
       "Write doneMeans as conditions that can be checked. Adding an item runs nothing. " +
-      "When no person started this run, the items become suggestions that a person accepts or removes.",
+      "When no person started this run, the items become suggestions that a person accepts or removes. " +
+      "Set onOwnInitiative to true when nobody asked you to add them and you are recording leftover work yourself; do that only when this turn's context says this channel takes it. " +
+      "Leave it out when a person asked. Skipped items come back in skipped with the reason: do not add them again.",
     input: z.object({
+      onOwnInitiative: z.boolean().optional(),
       items: z
         .array(
           z.strictObject({
@@ -119,7 +122,7 @@ export const OpenBoardSubsessionsInput = OpenSubsessionsBody.pick({ targets: tru
   .strict();
 
 /** 연결된 서버가 아는 것에 맞춘 제어 도구 — 러너와 플러그인이 함께 쓴다 */
-export function controlToolsFor(server: { board: boolean }) {
+export function controlToolsFor(server: { board: boolean; selfAdd?: boolean }) {
   if (!server.board) return [...CONTROL_TOOLS];
   const open = findControlTool("open_subsessions");
   return [
@@ -134,6 +137,15 @@ export function controlToolsFor(server: { board: boolean }) {
           }
         : t,
     ),
-    ...AGENT_BOARD_TOOLS,
+    ...AGENT_BOARD_TOOLS.map((t) =>
+      // 이 칸을 모르는 서버(0.7.0)는 칸이 있으면 거절한다
+      t.name === "create_board_items" && !server.selfAdd
+        ? {
+            ...t,
+            description: t.description.slice(0, t.description.indexOf(" Set onOwnInitiative")),
+            input: t.input.omit({ onOwnInitiative: true }).strict(),
+          }
+        : t,
+    ),
   ];
 }

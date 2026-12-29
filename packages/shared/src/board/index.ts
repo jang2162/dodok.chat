@@ -30,6 +30,24 @@ export const BOARD_LIMITS = {
 } as const;
 /** 담당 봇이 현황판마다 하루에 스스로 실행되는 수. 사람의 답으로 이어지는 실행은 세지 않는다 */
 export const BOARD_WAKES_PER_DAY = 20;
+/** 시키지 않았는데 에이전트가 스스로 올리는 것에만 건다. 시켜서 추가하는 것은 세지 않는다 */
+export const BOARD_SELF_ADD_LIMITS = {
+  /** 실행 하나에 */
+  perRun: 3,
+  /** 받지 않은 제안이 이만큼 쌓이면 더 올리지 않는다 */
+  pending: 10,
+  /** 사람이 지운 것과 제목이 같으면 이 날수 동안 다시 올리지 않는다 */
+  removedDays: 30,
+} as const;
+/** 에이전트가 스스로 추가 — 현황판마다. suggest 는 제안으로, add 는 바로 항목으로 */
+export const BoardSelfAdd = z.enum(["off", "suggest", "add"]);
+export type BoardSelfAdd = z.infer<typeof BoardSelfAdd>;
+/** 둘러보기의 때 — twice 는 오전 9시와 오후 6시, daily 는 오전 9시(조직의 시간대) */
+export const BoardScan = z.enum(["off", "h2", "h4", "twice", "daily"]);
+export type BoardScan = z.infer<typeof BoardScan>;
+/** 시키지 않은 것을 올린 까닭 — self 는 하던 일에서, scan 은 둘러보기에서 */
+export const BoardItemOrigin = z.enum(["self", "scan"]);
+export type BoardItemOrigin = z.infer<typeof BoardItemOrigin>;
 /** 다시 확인할 때를 정하지 않았을 때와 가장 먼 때 */
 export const BOARD_WAIT_DEFAULT_DAYS = 3;
 export const BOARD_WAIT_MAX_DAYS = 366;
@@ -107,6 +125,10 @@ export const BoardItemSummary = z.object({
   assignee: BoardActor.optional(),
   /** 에이전트에게 맡긴 사람 — 「확인 필요」는 이 사람의 차례다 */
   sponsorId: Id.optional(),
+  /** 에이전트가 스스로 올린 것 — 누가 어디서. 받아들인 뒤에도 남는다 */
+  origin: z
+    .object({ kind: BoardItemOrigin, agentId: Id, conversationTitle: z.string().optional() })
+    .optional(),
   /** 기다리는 것 — 대기 중이거나, 다시 확인할 때가 되어 「확인 필요」로 온 항목 */
   waitingOn: z.string().optional(),
   /** 다시 확인할 때 — 대기 중일 때만 */
@@ -190,6 +212,8 @@ export const BoardItemDetail = BoardItemSummary.extend({
   contentUpdatedAt: IsoDateTime,
   /** 물은 글, 결과, 멈춘 까닭 */
   attentionText: z.string().optional(),
+  /** 질문이 오기 전에 온 결과 — 답할 때 본다 */
+  priorResult: z.string().optional(),
   result: z.string().optional(),
   closeReason: z.string().optional(),
   forced: z.boolean(),
@@ -211,6 +235,7 @@ export const Board = z.object({
   conversationId: Id,
   /** 결과와 대기를 이어받는 봇. 없으면 사람이 확인한다 */
   managerAgentId: Id.optional(),
+  selfAdd: BoardSelfAdd,
   createdAt: IsoDateTime,
 });
 export type Board = z.infer<typeof Board>;
@@ -222,6 +247,47 @@ export const BoardView = z.object({
   myTurn: z.int().min(0),
 });
 export type BoardView = z.infer<typeof BoardView>;
+
+/** 읽은 커밋과 PR 의 수. 넘는 것은 개수로만 안다 */
+export const PROJECT_COMMITS_MAX = 20;
+export const PROJECT_PRS_MAX = 20;
+const ProjectText = z.string().max(300);
+export const ProjectPr = z.object({
+  number: z.int().min(1),
+  title: ProjectText,
+  url: z.url({ protocol: /^https$/ }).max(500),
+  state: z.enum(["open", "merged", "closed"]),
+  draft: z.boolean(),
+  checks: z.enum(["pass", "fail", "pending", "none"]),
+  updatedAt: IsoDateTime,
+});
+export type ProjectPr = z.infer<typeof ProjectPr>;
+/**
+ * 러너가 읽은 저장소의 지금(현황판 3단계). 경로, 파일 이름, 원격 주소, 오류 원문은 담지 않는다. 글은 모두 남이 쓴 것이다 — 화면은 글자
+ * 그대로 보이고 에이전트에게는 인용으로만 준다
+ */
+export const ProjectStatus = z.object({
+  /** 브랜치에 있지 않으면 null */
+  branch: ProjectText.nullable(),
+  /** 바뀐 파일의 수 — 셀 수 없는 저장소(필터)면 null */
+  changed: z.int().min(0).nullable(),
+  /** 어느 원격 브랜치에도 없는 커밋 — 원격이 없으면 null. 최근 것부터 */
+  unpushed: z
+    .object({
+      count: z.int().min(0),
+      commits: z.array(z.object({ title: ProjectText, at: IsoDateTime })).max(PROJECT_COMMITS_MAX),
+    })
+    .nullable(),
+  /** 원격을 마지막으로 받은 때 — unpushed 는 이때를 기준으로 센 것이다 */
+  fetchedAt: IsoDateTime.optional(),
+});
+export type ProjectStatus = z.infer<typeof ProjectStatus>;
+/** PR 을 읽지 못한 까닭 */
+export const ProjectPrError = z.enum(["gh_missing", "gh_auth", "no_remote", "failed"]);
+export type ProjectPrError = z.infer<typeof ProjectPrError>;
+/** 프로젝트를 읽지 못한 까닭. offline 과 outdated 는 서버가 안다 */
+export const ProjectError = z.enum(["offline", "outdated", "not_git", "missing", "git_missing", "failed"]);
+export type ProjectError = z.infer<typeof ProjectError>;
 
 // GET /boards/:id/items
 export const BoardItemsQuery = z.object({
@@ -313,7 +379,25 @@ export const BoardItemAcceptBody = BoardItemReopenBody;
 // POST /board-items/:id/read — 어디까지 봤나(기록의 seq)
 export const BoardItemReadBody = z.object({ seq: Version }).strict();
 // PATCH /boards/:id
-export const BoardPatchBody = z.object({ managerAgentId: Id.nullable() }).strict();
+export const BoardPatchBody = z
+  .object({ managerAgentId: Id.nullable().optional(), selfAdd: BoardSelfAdd.optional() })
+  .strict()
+  .refine((b) => Object.keys(b).length > 0, { message: "변경할 값이 없습니다" });
+export type BoardPatchBody = z.infer<typeof BoardPatchBody>;
+/** GET /boards/:id/settings — 설정 창을 열 때만 받는다 */
+export const BoardSettings = z.object({
+  /** 옛 버전이라 못 하는 에이전트. board 는 현황판을 아예 쓰지 못하고, selfAdd 는 스스로 추가하지 못한다 */
+  outdated: z.array(
+    z.object({
+      agentId: Id,
+      lacks: z.enum(["board", "selfAdd"]),
+      via: z.enum(["runner", "gateway"]),
+      /** 러너나 Gateway 의 이름 */
+      name: z.string(),
+    }),
+  ),
+});
+export type BoardSettings = z.infer<typeof BoardSettings>;
 
 /** 에이전트가 묻는 질문 — 선택지의 id 는 서버가 짓는다 */
 export const BoardQuestionInput = z.strictObject({
@@ -388,6 +472,18 @@ export function boardBrief(item: {
     .filter((part) => part !== "")
     .join("\n\n");
 }
+
+/**
+ * 스스로 추가해도 되는 채널에서 턴마다 싣는 줄. 고치려면 여기 한 곳만 — 언제 올리는지가 이 글로 정해진다. 도구의 칸을 모르는 옛 러너와
+ * 플러그인에는 서버가 싣지 않는다
+ */
+export const boardSelfAddFact = (mode: Exclude<BoardSelfAdd, "off">): string =>
+  "현황: 이 채널에는 일의 목록(현황판)이 있습니다. 이번 일을 마치면서 하지 않고 남긴 결과물이나 사람이 정해야 할 것이 분명히 있으면, " +
+  `답하기 전에 create_board_items 를 onOwnInitiative: true 로 한 번 불러 남기세요(${BOARD_SELF_ADD_LIMITS.perRun}개까지, ${
+    mode === "suggest" ? "제안이 되고 사람이 받아야 항목이 됩니다" : "바로 항목이 됩니다"
+  }). ` +
+  "남길 것이 없는 때가 대부분입니다. 방금 끝낸 일, 하던 일의 다음 순서, 잡담이나 짧은 질문에서 나온 것은 남기지 마세요. " +
+  "사람이 추가해 달라고 한 것은 onOwnInitiative 없이 추가하세요.";
 
 /** 항목의 주소(오리진 없음) — 세션이 없다. 최근 세션 옆에 열린다 */
 export const boardItemPath = (channelId: string, itemId: string): string => `/c/${channelId}/board/${itemId}`;

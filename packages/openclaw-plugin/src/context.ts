@@ -1,4 +1,5 @@
 import {
+  boardSelfAddFact,
   formatConversationBlock,
   formatDmLine,
   formatGroupDmLine,
@@ -69,6 +70,7 @@ export function formatInboundContext(d: InboundDeliver, opts: { continuing?: boo
   if (messageChanges !== null) lines.push(messageChanges);
   const reactionFacts = formatReactionFacts(d.context.reactions ?? [], d.context.reactionsOmitted);
   if (reactionFacts) lines.push(reactionFacts);
+  if (d.context.boardSelfAdd) lines.push(boardSelfAddFact(d.context.boardSelfAdd));
   lines.push("---");
   return lines.join("\n");
 }

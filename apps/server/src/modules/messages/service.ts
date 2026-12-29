@@ -56,6 +56,7 @@ import {
   userSessionParticipants,
 } from "../conversations/invited-agents";
 import { assertConversationWritable, getConversation, touchConversation } from "../conversations/store";
+import { ownItemsOf } from "../board/own-items";
 import { delegationSummaries } from "../delegations/summary";
 import { directMentions } from "../directs/service";
 import { assertDmWritable } from "../dms/service";
@@ -516,17 +517,37 @@ export async function withDelegations(db: DbOrTx, msgs: Message[]): Promise<Mess
   });
 }
 
+/** 시키지 않았는데 그 실행이 현황에 올린 항목(현황판 스펙 14절) — 에이전트 글에만 */
+async function withOwnItems(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
+  const items = await ownItemsOf(
+    db,
+    msgs.flatMap((m) =>
+      m.authorType === "agent" && m.kind === "normal" && m.runId !== undefined && m.deletedAt === undefined
+        ? [m.id]
+        : [],
+    ),
+  );
+  if (items.size === 0) return msgs;
+  return msgs.map((m) => {
+    const boardItemIds = items.get(m.id);
+    return boardItemIds ? { ...m, boardItemIds } : m;
+  });
+}
+
 /** 클라이언트가 볼 Message — 상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트·위임 요약. REST·구독 ack·wire 팬아웃이 쓴다 */
 export async function hydrateForClient(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
-  return withDelegations(
+  return withOwnItems(
     db,
-    await withRootRuns(
+    await withDelegations(
       db,
-      await withRunRoots(
+      await withRootRuns(
         db,
-        await withAutomationNames(
+        await withRunRoots(
           db,
-          await withThreadSummaries(db, await withReactions(db, await withInteractions(db, msgs))),
+          await withAutomationNames(
+            db,
+            await withThreadSummaries(db, await withReactions(db, await withInteractions(db, msgs))),
+          ),
         ),
       ),
     ),

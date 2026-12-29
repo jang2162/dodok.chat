@@ -107,6 +107,7 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "npmUpdate",
   "messageChanges",
   "documents",
+  "boardSelfAdd",
 ];
 
 /**

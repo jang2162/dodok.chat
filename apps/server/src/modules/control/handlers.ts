@@ -99,7 +99,8 @@ import {
   listMembers,
   loadReadableChannel,
 } from "../channels/service";
-import { AGENT_BOARD, type AgentBoardCaller } from "../board/agent-tools";
+import { AGENT_BOARD, type AgentBoardCaller, boardCard, needsBoard } from "../board/agent-tools";
+import { boardWakeOf } from "../board/store";
 import type { BoardCaller } from "../board/service";
 import { type BoardStartDeps, openForItems, plainTarget } from "../board/start";
 import { createBoardItems, getBoardItem, listBoardItems, updateBoardItem } from "../board/tools";
@@ -957,8 +958,16 @@ async function agentBoardCallerOf(ctx: HandlerContext, p: Principal): Promise<Ag
     run: { id, conversationId, rootMessageId },
     channelId,
     unattended: p.userId === null,
+    scan: p.userId === null && (await boardWakeOf(ctx.db, id))?.kind === "scan",
   };
 }
+type CreateItems = Parameters<typeof boardCard>[0];
+const NEW_BOARD_CARD: Pick<AnyHandler, "confirms" | "wording" | "summary"> = {
+  confirms: async (ctx, input, p) =>
+    needsBoard(boardOf(ctx), await agentBoardCallerOf(ctx, p), input as CreateItems),
+  wording: async (_ctx, input) => ({ want: boardCard(input as CreateItems).want, done: "" }),
+  summary: async (_ctx, input) => boardCard(input as CreateItems).summary(),
+};
 /**
  * 채널 안 에이전트의 현황판 도구(shared AGENT_BOARD_TOOLS). 확인 카드가 없다 — 자기 채널의 목록을 고치는 일이고 모두 기록에 남는다. 요청한
  * 사람이 없는 실행은 담당 봇을 깨운 것만 쓴다(control/service.ts 가 가른다)
@@ -968,6 +977,7 @@ export function agentBoardHandlerFor(tool: AnyAgentBoardTool): AnyHandler {
     unattended: "board",
     access: runConversationReadable,
     authorize: async (role) => authorizeRead(role),
+    ...(tool.name === "create_board_items" ? NEW_BOARD_CARD : {}),
     run: async (ctx, input, p) =>
       AGENT_BOARD[tool.name](boardOf(ctx), await agentBoardCallerOf(ctx, p), input as never),
   };
@@ -1076,6 +1086,8 @@ export type AnyHandler = {
   targetAgentId?(input: unknown): string;
   wording?(ctx: HandlerContext, input: unknown): Promise<Wording>;
   summary?(ctx: HandlerContext, input: unknown): Promise<string | undefined>;
+  /** 늘 묻지는 않는 도구가 이번에는 확인 카드를 띄워야 하는가. 할 수 없는 일이면 던진다 */
+  confirms?(ctx: HandlerContext, input: unknown, principal: Principal): Promise<boolean>;
   /** 읽기만 한다 — 쓰기의 횟수로 세지 않는다 */
   reads?: true;
   /** 요청한 사람이 없는 실행(자동화)도 부른다 — 글과 첨부를 남기는 것과 같은 일. "board" 는 담당 봇을 깨운 실행만 */

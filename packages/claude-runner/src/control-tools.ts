@@ -52,8 +52,13 @@ export function createControlTools(deps: {
   runnerControl?: boolean;
   /** 서버가 현황판을 안다 */
   board?: boolean;
+  /** 서버가 onOwnInitiative 를 안다 */
+  boardSelfAdd?: boolean;
 }): SdkMcpTool[] {
-  const own = controlToolsFor({ board: deps.board === true });
+  const own = controlToolsFor({
+    board: deps.board === true,
+    selfAdd: deps.boardSelfAdd === true,
+  });
   const tools = deps.runnerControl ? [...own, ...RUNNER_CONTROL_TOOLS] : own;
   return tools.map((tool) =>
     // SDK MCP 층은 모양(shape)만 본다 — refine·strict 는 서버의 입력 검사(VALIDATION)가 본다

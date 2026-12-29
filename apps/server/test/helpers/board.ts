@@ -60,6 +60,7 @@ export async function bootBoard() {
   const dev = await member("dev");
   const fin = await member("fin");
   const adapter = new FakeAdapter();
+  adapter.setPluginCapabilities(["run_id_in_outbound", "config.set", "threads", "commands", "boardSelfAdd"]);
   let now = Date.now();
   const services: Services = await make();
   async function make() {
@@ -154,7 +155,7 @@ export async function bootBoard() {
     workspaceId,
     ops: { record: vi.fn() } as never,
     limits: { controlPerMin: 10_000, controlWritePerMin: 10_000 },
-    approvals: {} as never,
+    approvals: services.approvals,
     channels: {} as never,
     agents: {} as never,
     opsStatus: vi.fn(),
@@ -162,6 +163,7 @@ export async function bootBoard() {
     subsessions: services.subsessions,
     board: deps,
   });
+  services.bindControl(control);
   /** 그 실행의 에이전트가 도구를 부른다 — 주체는 어댑터가 만드는 것과 같다 */
   const tool = async (run: Run, name: string, args: Record<string, unknown> = {}): Promise<ControlResult> => {
     const principal = await principalForBridge(db, FAKE_GATEWAY_ID, run.sessionKey, run.id, true);

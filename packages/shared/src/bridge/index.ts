@@ -24,6 +24,7 @@ export const BridgeCapability = z.enum([
   "outOfScope", // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 플러그인(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
   "documents", // 문서 도구를 낸다 — 서버가 hello 결과 features 로 documents 를 알린 뒤에만(문서 스펙 6.2)
   "messageChanges", // InboundContext.messageChanges 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(메시지 수정·삭제 5.4)
+  "boardSelfAdd", // create_board_items 의 onOwnInitiative 와 InboundContext.boardSelfAdd 를 안다
 ]);
 export type BridgeCapability = z.infer<typeof BridgeCapability>;
 
@@ -53,7 +54,7 @@ export const BridgeHelloResult = z.object({
   /** 서버가 아는 플러그인 기능(BRIDGE_SERVER_FEATURES) — 옛 플러그인은 지나치고, 옛 서버는 싣지 않는다 */
   features: z.array(z.string()).max(32).optional(),
 });
-export const BRIDGE_SERVER_FEATURES = ["documents", "board"] as const;
+export const BRIDGE_SERVER_FEATURES = ["documents", "board", "boardSelfAdd"] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;
 
 export const InboundAuthor = z.object({
@@ -180,6 +181,11 @@ export const InboundContext = z.object({
    * 없다. 선택 필드라 옛 플러그인은 버리고 받는다(링크 글만 본다)
    */
   linkedMessages: z.array(LinkedMessage).max(LINKED_MESSAGES_MAX).optional(),
+  /**
+   * 이 채널의 현황판에 시키지 않은 것도 올려도 된다 — 사람이 시킨 실행에만, 받는 쪽이 능력 boardSelfAdd 를 알릴 때만 싣는다. 문구는
+   * boardSelfAddFact 가 만든다
+   */
+  boardSelfAdd: z.enum(["suggest", "add"]).optional(),
   /**
    * 헤더 시각의 시간대 — 워크스페이스 시간대(운영 설정, IANA 정규형). 플러그인 헤더·러너 프롬프트가 formatHeaderTime·formatTimeZoneLine
    * 으로 쓴다. 없으면 UTC. 선택 필드라 옛 플러그인·러너는 버리고 받는다(지금처럼 UTC 로 찍는다)

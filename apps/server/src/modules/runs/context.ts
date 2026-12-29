@@ -116,6 +116,8 @@ export type BuildInboundInput = {
   now?: Date;
   /** 웹 오리진(PUBLIC_URL) — 트리거 글의 같은 오리진 메시지 링크를 펼친다(linkedMessagesFor). 없으면 펼치지 않는다 */
   origin?: string;
+  /** 이 채널에 시키지 않은 것도 올려도 된다(InboundContext.boardSelfAdd) */
+  boardSelfAdd?: "suggest" | "add" | undefined;
 };
 
 type InboundAuthor = InboundDeliver["message"]["author"];
@@ -304,6 +306,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
         ? { channelPrompt: channel.prompt }
         : {}),
       ...(override ? { promptOverride: override } : {}),
+      ...(input.boardSelfAdd === undefined ? {} : { boardSelfAdd: input.boardSelfAdd }),
       ...(await linkedField(db, run, trigger.message, input.origin)),
       // 헤더 시각의 시간대 — 플러그인·러너가 `HH:MM` 을 이 시간대로 찍고 `시각 기준:` 줄로 밝힌다(옛 받는 쪽은 버리고 UTC)
       timeZone: (await getOpsSettings(db, channel.workspaceId)).timeZone,

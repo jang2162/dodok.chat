@@ -4,9 +4,16 @@ import {
   type BoardActivityKind,
   type BoardAnswer,
   type BoardAttentionReason,
+  type BoardItemOrigin,
   type BoardItemStatus,
+  type BoardScan,
+  type BoardSelfAdd,
   type BoardLink,
   type BoardQuestion,
+  type ProjectError,
+  type ProjectPr,
+  type ProjectPrError,
+  type ProjectStatus,
   type Attachment,
   type AutomationKind,
   type AutomationSchedule,
@@ -954,6 +961,10 @@ export const boards = pgTable(
     maxWakesPerDay: integer("max_wakes_per_day").notNull().default(BOARD_WAKES_PER_DAY),
     // 이 뒤의 기록만 안 읽음으로 센다 — 안 읽음이 생기기 전의 항목이 한꺼번에 켜지지 않게
     readsSince: ts("reads_since").notNull().defaultNow(),
+    selfAdd: str("self_add").$type<BoardSelfAdd>().notNull().default("suggest"), // 에이전트가 스스로 추가
+    scan: str("scan_schedule").$type<BoardScan>().notNull().default("off"), // 둘러보기
+    nextScanAt: ts("next_scan_at"), // 켜져 있을 때만
+    scanSeen: json<string[]>("scan_seen_json").notNull().default([]), // 이미 봇에게 알린 것 — 같은 것으로 두 번 깨우지 않는다
   },
   (t) => [
     unique("boards_org_id_id").on(t.workspaceId, t.id),
@@ -1009,6 +1020,12 @@ export const boardItems = pgTable(
     createdAt: ts("created_at").notNull(),
     waitingOn: str("waiting_on"), // 기다리는 것 — 대기 중이거나, 확인할 때가 되어 「확인 필요」로 온 것
     wakeAt: ts("wake_at"), // 다시 확인할 때 — 대기 중일 때만
+    priorResult: str("prior_result_md"), // 질문이 오기 전에 온 결과 — 답할 때까지
+    // 시키지 않았는데 에이전트가 올린 것 — 어느 실행이 올렸고 어느 글 아래에 카드로 보이는지
+    origin: str("origin").$type<BoardItemOrigin>(),
+    originAgentId: uuid("origin_agent_id"),
+    originRunId: uuid("origin_run_id"),
+    originMessageId: uuid("origin_message_id"),
   },
   (t) => [
     unique("board_items_org_id_id").on(t.workspaceId, t.id),
@@ -1018,10 +1035,25 @@ export const boardItems = pgTable(
     index("board_items_in_progress")
       .on(t.workspaceId, t.id)
       .where(sql`status = 'in_progress' AND assignee_type = 'agent'`),
+    index("board_items_origin_run")
+      .on(t.workspaceId, t.originRunId)
+      .where(sql`origin_run_id IS NOT NULL`),
+    index("board_items_origin_message")
+      .on(t.workspaceId, t.originMessageId)
+      .where(sql`origin_message_id IS NOT NULL`),
     foreignKey({
       columns: [t.workspaceId, t.boardId],
       foreignColumns: [boards.workspaceId, boards.id],
     }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.originAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.originRunId], foreignColumns: [runs.workspaceId, runs.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.originMessageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }),
     foreignKey({ columns: [t.workspaceId, t.sponsorUserId], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
@@ -1041,6 +1073,9 @@ export const boardItemLinks = pgTable(
     title: str("title"), // url 만
     // 서브세션 — 항목이 이미 본 닫힘. 닫힌 대화는 제목 바꾸기로도 다시 알려져, 이것이 없으면 옛 결과가 지금의 상태를 덮는다
     seenClosedAt: ts("seen_closed_at"),
+    // url 이 연결한 프로젝트의 PR 일 때 — 마지막으로 읽은 상태와 때
+    prState: str("state").$type<ProjectPr["state"]>(),
+    checkedAt: ts("checked_at"),
     createdAt: ts("created_at").notNull(),
   },
   (t) => [
@@ -1125,6 +1160,60 @@ export const boardQuestions = pgTable(
   ],
 );
 
+/** 현황판에 연결한 러너 프로젝트 — 연결은 그 러너의 소유자만 한다 */
+export const boardProjects = pgTable(
+  "board_projects",
+  {
+    workspaceId: orgId(),
+    id: uuid("id").primaryKey(),
+    boardId: uuid("board_id").notNull(),
+    projectId: uuid("runner_project_id").notNull(),
+    includePrs: boolean("include_prs").notNull().default(false),
+    addedBy: uuid("added_by").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    unique("board_projects_org_id_id").on(t.workspaceId, t.id),
+    uniqueIndex("board_projects_project").on(t.workspaceId, t.boardId, t.projectId),
+    foreignKey({
+      columns: [t.workspaceId, t.boardId],
+      foreignColumns: [boards.workspaceId, boards.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "board_projects_project_fk", // 저절로 짓는 이름은 PostgreSQL 의 63자를 넘는다
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [runnerProjects.workspaceId, runnerProjects.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.workspaceId, t.addedBy], foreignColumns: [users.workspaceId, users.id] }),
+  ],
+);
+
+/** 러너가 마지막으로 읽은 프로젝트의 지금. 읽지 못하면 앞의 값을 두고 까닭만 바꾼다 */
+export const projectSnapshots = pgTable(
+  "project_snapshots",
+  {
+    workspaceId: orgId(),
+    projectId: uuid("runner_project_id").notNull(),
+    status: json<ProjectStatus>("status_json"),
+    prs: json<ProjectPr[]>("prs_json"),
+    /** status 를 읽은 때 */
+    fetchedAt: ts("fetched_at"),
+    prsFetchedAt: ts("prs_fetched_at"),
+    error: str("error").$type<ProjectError>(),
+    prError: str("pr_error").$type<ProjectPrError>(),
+    /** 마지막으로 물은 때 — 실패해도 바로 되풀이하지 않게 */
+    triedAt: ts("tried_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.projectId] }),
+    foreignKey({
+      name: "project_snapshots_project_fk",
+      columns: [t.workspaceId, t.projectId],
+      foreignColumns: [runnerProjects.workspaceId, runnerProjects.id],
+    }).onDelete("cascade"),
+  ],
+);
+
 /** 항목 때문에 에이전트를 한 번 실행하는 일 — 한 줄은 한 번만 실행한다(modules/board/wakes.ts) */
 export const boardWakes = pgTable(
   "board_wakes",
@@ -1132,8 +1221,8 @@ export const boardWakes = pgTable(
     workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     boardId: uuid("board_id").notNull(),
-    itemId: uuid("item_id").notNull(),
-    kind: str("kind").$type<"result" | "due" | "answer">().notNull(),
+    itemId: uuid("item_id"), // 둘러보기에는 없다
+    kind: str("kind").$type<"result" | "due" | "answer" | "scan">().notNull(),
     status: str("status").$type<"scheduled" | "started" | "done" | "blocked" | "canceled">().notNull(),
     dueAt: ts("due_at").notNull(),
     conversationId: uuid("conversation_id"), // result — 결과를 낸 서브세션

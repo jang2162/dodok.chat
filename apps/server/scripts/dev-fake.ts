@@ -506,6 +506,8 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
         "subagentEvents",
         "headerTimeZone",
         "outOfScope",
+        // 현황에 스스로 추가 — 제한 러너의 에이전트는 현황판 설정에 「업데이트하세요」 로 나온다
+        "boardSelfAdd",
         // 앱의 러너 설정(러너 설정 앱 스펙) — 천장 없는 러너. 제한 러너는 천장 있는 러너(옛 설정 파일 꼴)
         "appSettings",
         // 원격 다시 시작(러너 다시 시작 스펙 4.5) — 받으면 끊고 곧 같은 hello 로 다시 붙는다. 제한 러너는 옛 러너처럼 모른다(꺼진 단추)
@@ -1249,6 +1251,46 @@ function wakeScript(self: string, itemId: string, asks: boolean): ScenarioScript
         ],
   };
 }
+/** 요청하지 않은 일을 스스로 올린다 — 서버가 그래도 된다고 알린 채널에서만(InboundContext.boardSelfAdd) */
+const LEFTOVER = "남은 일";
+/** 요청받은 것을 현황에 추가한다 — 현황판이 없는 채널이면 확인 카드가 뜬다 */
+const LIST_UP = "현황에 정리";
+const DEV_FAKE_LEFTOVERS = [
+  {
+    title: "검색 결과가 비면 비슷한 책 보이기",
+    description:
+      "‘해리 포터’처럼 띄어 쓴 검색은 고쳤지만, 결과가 하나도 없을 때의 화면은 이번 일에 없어 그대로 두었습니다.",
+    doneMeans: "결과가 없을 때 비슷한 책을 다섯 권까지 보인다",
+  },
+  {
+    title: "검색 기록을 며칠 보관할지 정하기",
+    description: "지금은 기한 없이 쌓입니다. 개인정보 안내 문구와 함께 정해야 합니다.",
+  },
+];
+const DEV_FAKE_LIST = [
+  "강연자에게 시간 확인받기",
+  "행사 안내문 쓰기",
+  "의자 30개 빌리기",
+  "신청 양식 만들기",
+];
+function addScript(asked: boolean): ScenarioScript {
+  const reply = asked
+    ? "행사 준비를 넷으로 나눠 현황에 올렸습니다."
+    : "고쳤습니다. 이제 ‘해리 포터’와 ‘해리포터’가 같은 결과를 냅니다. 시험 14개가 모두 통과합니다.\n\n이번 일에 넣지 않은 것이 둘 있습니다. 결과가 하나도 없을 때의 화면은 그대로이고, 검색 기록은 기한 없이 쌓입니다.";
+  return {
+    reply,
+    deltas: splitDeltas(reply, DELTA_PARTS),
+    deltaDelayMs: 150,
+    control: [
+      {
+        tool: "create_board_items",
+        args: asked
+          ? { items: DEV_FAKE_LIST.map((title) => ({ title })) }
+          : { onOwnInitiative: true, items: DEV_FAKE_LEFTOVERS },
+      },
+    ],
+  };
+}
 function boardScript(self: string, text: string): ScenarioScript {
   const number = Number(BOARD_BRIEF.exec(text)?.[1]);
   if (text.includes("질문")) {
@@ -1381,6 +1423,9 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
   const board = author.type === "user" && d.subsession !== undefined && BOARD_BRIEF.test(text);
   if (board && !["오래", "실패", "승인", "느리게"].some((k) => text.includes(k)))
     return boardScript(self, text);
+  if (!board && author.type === "user" && text.includes(LIST_UP)) return addScript(true);
+  if (!board && author.type === "user" && text.includes(LEFTOVER) && d.context.boardSelfAdd)
+    return addScript(false);
   if (!board && author.type === "user" && text.includes(SUBSESSION)) return openSubsessionsScript(self, d);
   const others = new Set(
     d.context.participants.filter((p) => p.type === "agent" && !p.isSelf).map((p) => p.handle),

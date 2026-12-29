@@ -139,6 +139,8 @@ describe("/runner 상수(P1)", () => {
       "remoteRestart",
       "subagentEvents",
       "documents",
+      "boardSelfAdd",
+      "projectStatus",
     ]);
   });
 });

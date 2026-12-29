@@ -153,7 +153,9 @@ export type GatewayConnection = {
     decision: ApprovalDecision,
   ): Promise<ProviderApproval>;
   syncChannelConfig(channelId: string, config: ConfigSet["config"]): Promise<ConfigSetResult>;
-  supports(capability: "threads" | "commands" | "threadUpdates" | "messageChanges" | "documents"): boolean;
+  supports(
+    capability: "threads" | "commands" | "threadUpdates" | "messageChanges" | "documents" | "boardSelfAdd",
+  ): boolean;
   forgetRun(runId: string): void;
   onPluginHello(session: BridgeSessionState, hello: BridgeHello): void;
   /** 프로토콜이 달라 거절한 hello(플러그인 npm 배포 D6) — 상세의 bridge.rejected 로 남는다 */

@@ -36,9 +36,10 @@ import {
   readItem,
   removeLink,
   reopenItem,
-  setManager,
+  patchBoard,
   waitItem,
 } from "./service";
+import { type BoardConnections, boardSettings } from "./settings";
 import { type BoardStartDeps, briefFor, startItem } from "./start";
 import {
   type BoardItem,
@@ -60,7 +61,7 @@ const LinkParams = z.object({ id: Id, linkId: Id });
  */
 export function registerBoardRoutes(
   fastify: FastifyInstance,
-  ctx: BoardStartDeps & { auth: Auth; workspaceId: string },
+  ctx: BoardStartDeps & { auth: Auth; workspaceId: string; connections: BoardConnections },
 ): void {
   const { db } = ctx;
   const opts = { onRequest: requireSession(ctx), config: { orgOnly: true } };
@@ -112,8 +113,18 @@ export function registerBoardRoutes(
       // 못 읽는 채널의 것은 역할을 보기 전에 없는 것과 같다
       const board = await readableBoard(db, user.id, idOf(request));
       requireAtLeast(user.role, "admin");
-      const { managerAgentId } = parseBody(BoardPatchBody, request.body);
-      return boardView(db, await setManager(ctx, caller, board.id, managerAgentId), user.id);
+      const patch = parseBody(BoardPatchBody, request.body);
+      return boardView(db, await patchBoard(ctx, caller, board.id, patch), user.id);
+    }),
+  );
+  fastify.get(
+    `${ROOT}/boards/:id/settings`,
+    opts,
+    inSection(db, async (request) => {
+      const user = sessionUser(request);
+      const board = await readableBoard(db, user.id, idOf(request));
+      requireAtLeast(user.role, "admin");
+      return boardSettings(db, ctx.connections, board);
     }),
   );
   fastify.get(

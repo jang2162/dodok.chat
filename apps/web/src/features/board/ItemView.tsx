@@ -9,6 +9,8 @@ import { Alert, Badge, Button, IconButton, Textarea } from "@develma/ui";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   EllipsisIcon,
   ExternalLinkIcon,
   FileTextIcon,
@@ -255,6 +257,7 @@ function NextStep({
     return (
       <div className="flex flex-col gap-4">
         {item.attentionText && <MessageBody bodyMd={item.attentionText} />}
+        {item.priorResult && <PriorResult text={item.priorResult} />}
         <QuestionForm
           key={item.question.id}
           item={item}
@@ -270,14 +273,15 @@ function NextStep({
         <h3 className="text-sm font-semibold">기다리던 것을 다시 확인하세요</h3>
         <p className="text-sm wrap-anywhere">{item.waitingOn}</p>
         {row(
-          <Button key="close" size="sm" onClick={onClose}>
-            닫기
-          </Button>,
-          <Button key="wait" size="sm" color="neutral" onClick={onWait}>
+          // 아직 오지 않은 때가 더 많고, 잘못 닫는 것보다 되돌리기 쉽다
+          <Button key="wait" size="sm" onClick={onWait}>
             더 기다리기
           </Button>,
           start(false),
           take,
+          <Button key="close" size="sm" color="neutral" onClick={onClose}>
+            닫기
+          </Button>,
         )}
       </div>
     );
@@ -363,6 +367,30 @@ function NextStep({
         >
           다시 열기
         </Button>,
+      )}
+    </div>
+  );
+}
+
+/** 질문이 오기 전에 온 결과 — 접어 두고 답할 때 펴 본다 */
+function PriorResult({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const Icon = open ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <div className="rounded-ui border">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-1.5 rounded-ui px-2.5 py-2 text-left text-sm font-medium hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none focus-visible:ring-inset [@media(hover:none)]:min-h-11"
+      >
+        <Icon aria-hidden className="size-4 text-ui-muted" />
+        앞서 온 결과
+      </button>
+      {open && (
+        <div className="px-3 pb-2.5">
+          <MessageBody bodyMd={text} />
+        </div>
       )}
     </div>
   );

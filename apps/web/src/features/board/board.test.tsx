@@ -4,6 +4,8 @@ import {
   type BoardItemSummary,
   type BoardView,
   type Message,
+  type BoardSelfAdd,
+  type BoardSettings,
   BoardGroup,
   BOARD_GROUP_STATUSES,
 } from "@dodok/shared";
@@ -65,6 +67,8 @@ const subLink = (state: "open" | "needs_attention" | "closed") =>
 /** 목록과 상세를 한 자리에서 내는 가짜 서버 */
 let items: BoardItemDetail[];
 let exists: boolean;
+let selfAdd: BoardSelfAdd;
+let outdated: BoardSettings["outdated"];
 let me: object;
 let archivedAt: string | null;
 let answer: Map<string, (body: Record<string, unknown>) => Response>;
@@ -74,7 +78,7 @@ let busy: { agentId: string; number: number | null }[];
 let restore: Array<() => void>;
 
 const view = (): BoardView => ({
-  board: exists ? { id: BOARD, channelId: CH, conversationId: uid(8_001), createdAt: AT } : null,
+  board: exists ? { id: BOARD, channelId: CH, conversationId: uid(8_001), selfAdd, createdAt: AT } : null,
   groups: BoardGroup.options.flatMap((group) => {
     const all = items.filter((i) => BOARD_GROUP_STATUSES[group].includes(i.status));
     return all.length === 0 ? [] : [{ group, total: all.length, items: all.slice(0, 5) }];
@@ -95,6 +99,8 @@ beforeEach(() => {
   useWireStatus.getState().setStatus("connected");
   items = [];
   exists = true;
+  selfAdd = "suggest";
+  outdated = [];
   me = ME;
   archivedAt = null;
   answer = new Map();
@@ -121,6 +127,7 @@ beforeEach(() => {
             { channelId: CH, memberType: "agent", memberId: AGENT, autoRespond: "mentions", joinedAt: AT },
           ],
         });
+      if (url === `${API}/boards/${BOARD}/settings`) return json(200, { outdated });
       if (url === `${API}/channels/${CH}/board`) return json(200, view());
       const list = /\/boards\/[^/]+\/items\?(.*)$/.exec(url);
       if (list && method === "GET") {
@@ -554,6 +561,46 @@ describe("채팅과 잇기", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]!.body).toMatchObject({ messageId: msg(1).id, title: "주문 취소가 안 돼요" });
   });
+  it("스스로 올린 제안은 답 아래에서 받거나 지운다. 못 읽는 항목은 드러나지 않는다", async () => {
+    items = [
+      itemOf(1, {
+        status: "suggested",
+        number: null,
+        activities: [{ seq: 1, kind: "suggested", createdAt: AT }],
+      }),
+      itemOf(2, {
+        status: "suggested",
+        number: null,
+        activities: [{ seq: 1, kind: "suggested", createdAt: AT }],
+      }),
+    ];
+    const [a, b] = items.map((i) => i.id) as [string, string];
+    answer.set(`POST /board-items/${a}/accept`, () => {
+      items[0] = { ...items[0]!, status: "planned", number: 7, version: 2 };
+      return json(200, items[0]);
+    });
+    answer.set(`POST /board-items/${b}/close`, () => {
+      items[1] = { ...items[1]!, status: "canceled", version: 2 };
+      return json(200, items[1]);
+    });
+    renderRoute(
+      `/c/${CH}/s/${CH}`,
+      withPost({
+        bodyMd: "고쳤습니다",
+        authorType: "agent",
+        authorId: AGENT,
+        boardItemIds: [a, b, uid(9_999)],
+      }),
+    );
+    const card = await screen.findByRole("region", { name: "현황에 제안 2개" });
+    await click("예정에 추가: 항목 1", "button", card);
+    expect(await within(card).findByText("예정에 추가함")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /항목 1 7번/ })).toHaveFocus();
+    await click("제거: 항목 2", "button", card);
+    expect(await within(card).findByText("제거함")).toBeInTheDocument();
+    expect(within(card).queryByRole("button")).toBeNull();
+    expect(bodyOf(`POST /board-items/${b}/close`)).toMatchObject({ status: "canceled", version: 1 });
+  });
   it("현황판이 없으면 메뉴에 없다", async () => {
     exists = false;
     renderRoute(`/c/${CH}/s/${CH}`, withPost({ bodyMd: "글" }));
@@ -707,6 +754,41 @@ describe("질문과 답", () => {
   });
 });
 
+describe("앞서 온 결과", () => {
+  it("질문과 함께 접혀 있고, 펴면 보인다", async () => {
+    items = [
+      itemOf(1, {
+        status: "needs_you",
+        attentionReason: "question",
+        priorResult: "화면은 만들었습니다",
+        question: {
+          id: uid(7_000),
+          agentId: AGENT,
+          askedTo: ["u"],
+          createdAt: AT,
+          questions: [
+            {
+              id: "q1",
+              prompt: "포장비를 받을까요?",
+              options: [
+                { id: "o1", label: "네" },
+                { id: "o2", label: "아니요" },
+              ],
+            },
+          ],
+        },
+      }),
+    ];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const p = await panel();
+    const more = await within(p).findByRole("button", { name: "앞서 온 결과" });
+    expect(within(p).queryByText("화면은 만들었습니다")).toBeNull();
+    await userEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(within(p).getByText("화면은 만들었습니다")).toBeInTheDocument();
+  });
+});
+
 describe("대기와 담당 봇", () => {
   it("기다리는 것이 비면 막고, 고른 때로 보낸다", async () => {
     items = [itemOf(1)];
@@ -767,6 +849,35 @@ describe("대기와 담당 봇", () => {
     renderRoute(PAGE);
     await screen.findByText("항목이 없습니다");
     expect(screen.queryByRole("button", { name: "현황판 설정" })).toBeNull();
+  });
+
+  it("스스로 추가는 바꾼 것만 보내고, 옛 버전이라 못 하는 에이전트를 알린다", async () => {
+    outdated = [{ agentId: AGENT, lacks: "board", via: "runner", name: "작업실 맥" }];
+    answer.set(`PATCH /boards/${BOARD}`, () => json(200, view()));
+    renderRoute(PAGE);
+    await click("현황판 설정");
+    expect(await screen.findByText(/현황판을 쓸 수 없습니다. 러너 ‘작업실 맥’/)).toBeInTheDocument();
+    await click(/에이전트가 스스로 추가/);
+    await userEvent.click(await screen.findByRole("option", { name: "안 함" }));
+    expect(screen.getByText("요청하지 않으면 추가하지 않습니다.")).toBeInTheDocument();
+    await click("저장");
+    await waitFor(() => expect(bodyOf(`PATCH /boards/${BOARD}`)).toEqual({ selfAdd: "off" }));
+  });
+
+  it("제안의 줄에는 누가 어디서 올렸는지 적는다", async () => {
+    items = [
+      itemOf(1, {
+        status: "suggested",
+        number: null,
+        origin: { kind: "self", agentId: AGENT, conversationTitle: "검색 고치기" },
+      }),
+      itemOf(2, { status: "suggested", number: null, origin: { kind: "scan", agentId: AGENT } }),
+    ];
+    renderRoute(PAGE);
+    const p = await panel();
+    await click(/제안/, "button", p);
+    expect(await within(p).findByText(`@${DEV.handle} · 대화 ‘검색 고치기’`)).toBeInTheDocument();
+    expect(within(p).getByText(`@${DEV.handle} · 둘러보기`)).toBeInTheDocument();
   });
 
   it("제안은 예정에 추가하거나 제거한다. 맡기는 버튼은 없다", async () => {

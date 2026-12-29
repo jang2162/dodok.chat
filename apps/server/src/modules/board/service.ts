@@ -3,6 +3,8 @@ import {
   type BoardActor,
   type BoardItemCloseBody,
   type BoardItemCreateBody,
+  type BoardItemOrigin,
+  type BoardPatchBody,
   type BoardItemPatchBody,
   type BoardItemWaitBody,
   type BoardLeftover,
@@ -130,6 +132,7 @@ export const SETTLED = {
   evidenceLostAt: null,
   waitingOn: null,
   wakeAt: null,
+  priorResult: null,
 } as const;
 
 /**
@@ -305,13 +308,15 @@ async function nextNumber(db: DbOrTx, boardId: string): Promise<number> {
   return lastNumber + 1;
 }
 
+export type AddAs = { suggested?: boolean; origin?: { kind: BoardItemOrigin; runId: string } };
+
 export async function addItem(
   deps: BoardDeps,
   caller: BoardCaller,
   boardId: string,
   input: BoardItemCreateBody,
-  /** 제안으로 — 번호가 없고, 사람이 받아들일 때 받는다 */
-  suggested = false,
+  /** 제안으로 — 번호가 없고, 사람이 받아들일 때 받는다. `origin` 은 시키지 않았는데 올린 것 */
+  { suggested = false, origin }: AddAs = {},
 ): Promise<BoardItem> {
   return deps.db.section(async () => {
     const { db } = deps;
@@ -338,6 +343,9 @@ export async function addItem(
             contentUpdatedAt: at,
             lastActivityAt: at,
             createdAt: at,
+            ...(origin === undefined
+              ? {}
+              : { origin: origin.kind, originAgentId: caller.by.id, originRunId: origin.runId }),
           })
           .returning(),
       );
@@ -363,12 +371,12 @@ export async function addItems(
   caller: BoardCaller,
   boardId: string,
   inputs: readonly BoardItemCreateBody[],
-  suggested = false,
+  as: AddAs = {},
 ): Promise<BoardItem[]> {
   return deps.db.section(async () =>
     deps.db.tx(async () => {
       const out: BoardItem[] = [];
-      for (const input of inputs) out.push(await addItem(deps, caller, boardId, input, suggested));
+      for (const input of inputs) out.push(await addItem(deps, caller, boardId, input, as));
       return out;
     }),
   );
@@ -725,35 +733,52 @@ export async function readItem(
 }
 
 /** 담당 봇 — 이 채널의 켜진 에이전트 하나. 봇 하나는 현황판 하나만 맡는다. 관리자인지는 부르는 쪽이 봤다 */
-export async function setManager(
+/** 현황판의 설정 — 준 것만 바꾼다. 역할은 부르는 쪽이 봤다 */
+export async function patchBoard(
   deps: BoardDeps,
   caller: BoardCaller,
   boardId: string,
-  agentId: string | null,
+  { managerAgentId, selfAdd }: BoardPatchBody,
 ): Promise<BoardRow> {
   return deps.db.section(async () => {
     const { db } = deps;
     const board = await readableBoard(db, caller.reader, boardId);
     await assertChannelWritable(db, board.channelId);
-    if (agentId !== null) {
-      const agent = await getAgent(db, agentId);
-      const here = (await listMembers(db, board.channelId)).some(
-        (m) => m.memberType === "agent" && m.memberId === agentId,
-      );
-      if (!agent || !here) throw apiError("VALIDATION", "이 채널의 에이전트만 담당 봇이 될 수 있습니다");
-      if (!isAgentActive(agent)) throw apiError("VALIDATION", "꺼져 있는 에이전트입니다");
-      const other = await one(
-        db
-          .select({ id: boards.id })
-          .from(boards)
-          .where(and(eq(boards.managerAgentId, agentId), ne(boards.id, board.id))),
-      );
-      if (other) throw apiError("CONFLICT", "이미 다른 채널의 현황판을 담당하는 에이전트입니다");
-    }
+    if (managerAgentId != null) await assertManager(deps, board, managerAgentId);
     const next = await sole(
-      db.update(boards).set({ managerAgentId: agentId }).where(eq(boards.id, board.id)).returning(),
+      db
+        .update(boards)
+        .set({
+          ...(managerAgentId === undefined ? {} : { managerAgentId }),
+          ...(selfAdd === undefined ? {} : { selfAdd }),
+        })
+        .where(eq(boards.id, board.id))
+        .returning(),
     );
     await boardChanged(deps, { channelId: board.channelId });
     return next;
   });
+}
+export const setManager = (
+  deps: BoardDeps,
+  caller: BoardCaller,
+  boardId: string,
+  managerAgentId: string | null,
+): Promise<BoardRow> => patchBoard(deps, caller, boardId, { managerAgentId });
+
+async function assertManager(deps: BoardDeps, board: BoardRow, agentId: string): Promise<void> {
+  const { db } = deps;
+  const agent = await getAgent(db, agentId);
+  const here = (await listMembers(db, board.channelId)).some(
+    (m) => m.memberType === "agent" && m.memberId === agentId,
+  );
+  if (!agent || !here) throw apiError("VALIDATION", "이 채널의 에이전트만 담당 봇이 될 수 있습니다");
+  if (!isAgentActive(agent)) throw apiError("VALIDATION", "꺼져 있는 에이전트입니다");
+  const other = await one(
+    db
+      .select({ id: boards.id })
+      .from(boards)
+      .where(and(eq(boards.managerAgentId, agentId), ne(boards.id, board.id))),
+  );
+  if (other) throw apiError("CONFLICT", "이미 다른 채널의 현황판을 담당하는 에이전트입니다");
 }

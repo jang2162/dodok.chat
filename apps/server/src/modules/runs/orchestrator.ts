@@ -42,6 +42,7 @@ import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
+import { selfAddFor } from "../board/own-items";
 import { getAgent, providerAgentIdIs } from "../agents/service";
 import { getChannel, isChannelArchived } from "../channels/service";
 import { sessionAgentIds } from "../conversations/invited-agents";
@@ -1190,6 +1191,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       session,
       needsPromptContext: needsPromptContext || capabilities.promptEveryRun,
       now: builtAt,
+      ...((await supportsCapability(adapter, run.agentId, connectionId, "boardSelfAdd"))
+        ? { boardSelfAdd: await selfAddFor(db, run, await store.getRunRequestedBy(db, run.id)) }
+        : {}),
       ...(deps.appOrigin === undefined ? {} : { origin: deps.appOrigin }),
     });
     // 매 런 규칙을 싣는 어댑터(러너)는 채널 규칙이나 에이전트 지시가 바뀐 뒤면 새 세션으로 연다 — 세션 큐가 같은 세션의 런을
@@ -1434,7 +1438,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     adapter: AgentAdapter,
     agentId: string,
     connectionId: string | null,
-    capability: "threadUpdates" | "messageChanges",
+    capability: "threadUpdates" | "messageChanges" | "boardSelfAdd",
   ): Promise<boolean> {
     const providerAgentId = (await getAgent(db, agentId))?.providerAgentId;
     return providerAgentId !== undefined && adapter.supports(providerAgentId, connectionId, capability);

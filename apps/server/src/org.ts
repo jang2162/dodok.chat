@@ -463,7 +463,16 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       registerConversationRoutes(scope, routeContext);
       registerDelegationRoutes(scope, { auth, db, workspaceId, delegations: services.delegations });
       registerSubsessionRoutes(scope, { auth, db, workspaceId, subsessions: services.subsessions });
-      registerBoardRoutes(scope, { ...services.board.deps, auth, workspaceId });
+      registerBoardRoutes(scope, {
+        ...services.board.deps,
+        auth,
+        workspaceId,
+        connections: {
+          registry,
+          gatewayDetails: () => server.openclaw.gatewaySetupDetails(),
+          runners: server.runnerAdapter,
+        },
+      });
       registerAgentSettingsRoutes(scope, routeContext);
       registerInvitedAgentRoutes(scope, routeContext);
       registerDmRoutes(scope, routeContext);

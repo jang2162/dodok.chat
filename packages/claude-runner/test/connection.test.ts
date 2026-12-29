@@ -347,6 +347,7 @@ describe("startRunnerConnection", () => {
         "outOfScope",
         "appSettings",
         "documents",
+        "boardSelfAdd",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],
       browse: true,

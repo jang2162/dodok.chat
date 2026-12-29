@@ -1,3 +1,4 @@
+import { TERMINAL_STATUSES } from "./modules/runs/machine";
 import type { OpenClawAdapterOptions } from "@dodok/openclaw-adapter";
 import { eq, asc } from "drizzle-orm";
 import { connectionIdOf } from "./adapters/connection";
@@ -18,6 +19,7 @@ import { createOrchestrator, type Orchestrator, type RunTimeouts } from "./modul
 import * as store from "./modules/runs/store";
 import { createSubsessionService, type SubsessionService } from "./modules/subsessions/service";
 import type { BoardStartDeps } from "./modules/board/start";
+import { placeOwn } from "./modules/board/self-add";
 import { type BoardWakes, createBoardWakes } from "./modules/board/wakes";
 import { type BoardWatch, createBoardWatch } from "./modules/board/watch";
 import { watchBackgroundWork } from "./modules/subsessions/working";
@@ -209,6 +211,15 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     settleClosed: async (item, conversationId) => watch.settleClosed(item, conversationId),
   });
   bus.on("run.state", async ({ run }) => wakes.onRunState(run));
+  // 스스로 올린 것의 카드 — 실행이 끝난 뒤, 또는 끝난 뒤 늦게 온 글에. 실패해도 항목은 현황에 있다
+  const place = async (runId: string) =>
+    placeOwn(boardDeps, runId).catch((err: unknown) => logger.error({ err, runId }, "board card failed"));
+  bus.on("run.state", async ({ run }) => {
+    if (TERMINAL_STATUSES.has(run.status)) await place(run.id);
+  });
+  bus.on("message.created", async ({ message }) => {
+    if (message.authorType === "agent" && message.runId !== undefined) await place(message.runId);
+  });
   const watch = createBoardWatch({ ...boardDeps, logger });
   bus.on("run.state", async ({ run }) => watch.onRunState(run));
   bus.on("subsession.attention", async ({ conversation }) => watch.onAttention(conversation.id));

@@ -15,6 +15,7 @@ import {
   RunnerProgram,
   RunnerToolNames,
 } from "../domain";
+import { PROJECT_PRS_MAX, ProjectPr, ProjectPrError, ProjectStatus } from "../board";
 import { AGENT_COMMANDS_MAX, AgentCommand } from "../commands";
 import { isSubagentLifecycle, readLegacySubagentName, RunEvent, subagentRunIdOf } from "../events";
 import { RemoteUpdateAck, RemoteUpdateVersion } from "../setup";
@@ -73,6 +74,10 @@ export const RunnerCapability = z.enum([
   "subagentEvents",
   // 문서 도구(문서 스펙 6.2) — 서버가 기능 documents 를 알리면 publish_document·read_document 를 싣는다
   "documents",
+  // create_board_items 의 onOwnInitiative 를 싣는다 — 없는 러너에는 서버가 스스로 추가하라는 줄을 보내지 않는다
+  "boardSelfAdd",
+  // 프로젝트의 브랜치·커밋·PR 읽기 — project.status 에 답한다
+  "projectStatus",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -275,6 +280,7 @@ export interface RunnerServerToClientEvents {
   "approval.resolve": (p: RunnerApprovalResolve) => void;
   "fs.list": (p: RunnerProjectRef, ack: (r: RunnerFsListResult) => void) => void;
   "project.check": (p: RunnerProjectRef, ack: (r: RunnerProjectCheckResult) => void) => void;
+  "project.status": (p: RunnerProjectStatusRead, ack: (r: RunnerProjectStatusResult) => void) => void;
   "worktree.create": (p: RunnerWorktreeCreate, ack: (r: RunnerWorktreeCreateResult) => void) => void;
   "worktree.remove": (p: RunnerWorktreeRemove, ack: (r: RunnerWorktreeRemoveResult) => void) => void;
   "commands.list": (p: RunnerCommandsList, ack: (r: RunnerCommandsListResult) => void) => void;
@@ -343,6 +349,25 @@ export type RunnerRelPath = z.infer<typeof RunnerRelPath>;
 /** 루트 하나 안의 디렉터리 — 프로젝트의 자리이자 fs.list·project.check 요청 */
 export const RunnerProjectRef = z.object({ rootId: RunnerRootId, relPath: RunnerRelPath });
 export type RunnerProjectRef = z.infer<typeof RunnerProjectRef>;
+
+/** project.status — 자리와 PR 을 읽을지만 받는다. 명령이나 옵션은 받지 않는다 */
+export const RunnerProjectStatusRead = RunnerProjectRef.extend({ prs: z.boolean() });
+export type RunnerProjectStatusRead = z.infer<typeof RunnerProjectStatusRead>;
+export const RunnerProjectStatusResult = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    status: ProjectStatus,
+    /** prs 를 물었을 때만. 열린 것과 최근에 닫힌 것 */
+    prs: z
+      .discriminatedUnion("ok", [
+        z.object({ ok: z.literal(true), items: z.array(ProjectPr).max(PROJECT_PRS_MAX * 2) }),
+        z.object({ ok: z.literal(false), reason: ProjectPrError }),
+      ])
+      .optional(),
+  }),
+  z.object({ ok: z.literal(false), reason: z.enum(["not_git", "missing", "git_missing", "failed"]) }),
+]);
+export type RunnerProjectStatusResult = z.infer<typeof RunnerProjectStatusResult>;
 
 /** 프로그램 드라이버가 할 수 있는 것(계획 판정 PR3) — 서버가 그 러너·그 프로그램의 값으로 런 전에 가른다 */
 export const RunnerProgramCapability = z.enum([
@@ -457,6 +482,7 @@ export const RUNNER_SERVER_FEATURES = [
   "subagentEvents",
   "documents",
   "board",
+  "boardSelfAdd",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 

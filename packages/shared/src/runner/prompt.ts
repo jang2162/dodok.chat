@@ -14,6 +14,7 @@ import {
   type InboundReaction,
   type InboundThreadUpdate,
 } from "../bridge";
+import { boardSelfAddFact } from "../board";
 import type { RunnerBotDefinition } from "../domain";
 import { formatMessageChanges, type InboundMessageChange } from "../messages/changes";
 import { formatLinkedMessages } from "../messages/links";
@@ -233,6 +234,8 @@ export function buildTurnFacts(input: {
   messageChangesOmitted?: number;
   /** 스레드 소식 시각의 시간대 — `InboundContext.timeZone`. 없으면 UTC. 어느 시간대인지는 renderRunnerPrompt 의 `시각 기준:` 줄이 밝힌다 */
   timeZone?: string;
+  /** `InboundContext.boardSelfAdd` */
+  boardSelfAdd?: "suggest" | "add";
 }): string {
   const sessionInvite = formatSessionInviteLine(
     input.participants,
@@ -268,6 +271,7 @@ export function buildTurnFacts(input: {
   if (changeFacts !== null) lines.push(changeFacts);
   const reactionFacts = formatReactionFacts(input.reactions ?? [], input.reactionsOmitted);
   if (reactionFacts) lines.push(reactionFacts);
+  if (input.boardSelfAdd) lines.push(boardSelfAddFact(input.boardSelfAdd));
   return lines.join("\n");
 }
 

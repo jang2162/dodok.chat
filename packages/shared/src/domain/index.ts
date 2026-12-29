@@ -594,6 +594,8 @@ export const Message = z.object({
   rootRuns: z.array(MessageRootRun).max(ROOT_RUNS_MAX).optional(),
   /** 이 글이 위임 글이면 그 요약. 옛 서버·위임 아닌 글이면 없다 */
   delegation: MessageDelegation.optional(),
+  /** 이 글을 쓴 실행이 시키지 않았는데 현황에 올린 항목 — 글 아래에 카드로 보인다. 제목은 싣지 않는다 */
+  boardItemIds: z.array(Id).max(10).optional(),
   clientMsgId: z.string().max(64).optional(), // 사용자 전송 멱등 키
   externalId: z.string().max(128).optional(), // 브리지 outboundId
   createdAt: IsoDateTime,

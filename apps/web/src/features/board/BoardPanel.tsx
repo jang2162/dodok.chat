@@ -33,6 +33,11 @@ function lineOf(item: BoardItemSummary, me: string | undefined, name: (who: Boar
   if (item.waitingOn !== undefined)
     return item.wakeAt ? `${item.waitingOn} · ${shortTime(item.wakeAt)}에 확인` : item.waitingOn;
   if (item.status === "canceled") return "취소";
+  if (item.status === "suggested" && item.origin) {
+    const { kind, agentId, conversationTitle } = item.origin;
+    const from = kind === "scan" ? "둘러보기" : conversationTitle && `대화 ‘${conversationTitle}’`;
+    return [name({ type: "agent", id: agentId }), from].filter(Boolean).join(" · ");
+  }
   return item.assignee ? name(item.assignee) : "";
 }
 

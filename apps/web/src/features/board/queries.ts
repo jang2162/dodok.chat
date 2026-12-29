@@ -11,6 +11,8 @@ import {
   type BoardItemWaitBody,
   BoardLeftover,
   type BoardLinkBody,
+  type BoardPatchBody,
+  type BoardSettings,
   type BoardView,
 } from "@dodok/shared";
 import {
@@ -18,6 +20,7 @@ import {
   queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -83,6 +86,7 @@ const itemQuery = (id: string) =>
     meta: { silent: true },
   });
 export const useBoardItem = (id: string) => useQuery(itemQuery(id));
+export const useBoardItemsById = (ids: readonly string[]) => useQueries({ queries: ids.map(itemQuery) });
 
 /** 에이전트가 받을 글 — 서버가 만든 그대로 보인다. 창을 열 때마다 새로 받는다 */
 export const useBrief = (id: string) =>
@@ -169,15 +173,23 @@ export const useResendAnswer = () =>
 /** 상세를 보고 있는 동안 — 보인 기록까지 읽은 것으로. 실패해도 화면을 막지 않는다. 점이 남을 뿐이다 */
 export const useReadItem = (id: string) =>
   useChange(async (seq: number) => api<BoardItemDetail>("POST", `/board-items/${id}/read`, { seq }));
-export function useSetManager(boardId: string, channelId: string) {
+export function usePatchBoard(boardId: string, channelId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (managerAgentId: string | null) =>
-      api<BoardView>("PATCH", `/boards/${boardId}`, { managerAgentId }),
+    mutationFn: async (body: BoardPatchBody) => api<BoardView>("PATCH", `/boards/${boardId}`, body),
     meta: { silent: true },
     onSuccess: (view) => qc.setQueryData(VIEW(channelId), view),
   });
 }
+/** 설정 창이 열려 있는 동안만 — 러너가 붙고 업데이트되면 달라진다 */
+export const useBoardSettings = (boardId: string) =>
+  useQuery({
+    queryKey: ["board", "settings", boardId] as const,
+    queryFn: async () => api<BoardSettings>("GET", `/boards/${boardId}/settings`),
+    staleTime: 0,
+    gcTime: 0,
+    meta: { silent: true },
+  });
 export const useAddComment = (id: string) =>
   useChange(async (text: string) => api<BoardItemDetail>("POST", `/board-items/${id}/comments`, { text }));
 export const useAddLink = (id: string) =>

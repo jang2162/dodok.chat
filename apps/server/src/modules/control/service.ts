@@ -233,7 +233,6 @@ export function createControlService(deps: ControlDeps): ControlService {
       // agent 접근은 쓰기 버킷·쓰기 역할(시킨 사람 필수)을 지나지만 확인 카드와 변경 기록(운영 사건·시스템 줄)은 없다 — 자기 대화 안의
       // 일이고 언제든 닫을 수 있다(서브세션 스펙). 카드·기록은 write 만
       const write = tool.access !== "read";
-      const confirmed = tool.access === "write";
       if (write && limited(writeCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 쓰기가 너무 많습니다");
       const wake = p.userId === null && p.runId !== undefined ? await boardWakeOf(db, p.runId) : undefined;
       // 사람 없이 깨어난 담당 봇은 자기 현황판만 쓴다. 허용 목록이다 — 여기 없는 쓰기는 뒤에 생겨도 막힌다. 도는 사이 담당에서 빠졌으면
@@ -251,6 +250,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         raw,
       );
       await handler.check?.(ctx, input);
+      const confirmed = tool.access === "write" || (await handler.confirms?.(ctx, input, p)) === true;
       if (confirmed && p.via === "agent") {
         await confirm(p, tool.name, handler, input);
         // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)

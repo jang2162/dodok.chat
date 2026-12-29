@@ -104,9 +104,10 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
     // toolCallId → 그 호출의 OpenClaw 런 id. 도구 객체에 묶는다(모듈 상태 아님 — ADR 0004), 도구가 캐시에서 빠지면 같이 사라진다
     const hostRunIds = new Map<string, string>();
     // 도구 이름은 매니페스트에 늘 있지만, 문서(0.5.0)나 현황판(0.7.0)을 모르는 서버에 붙어 있으면 내지 않는다
-    const knows = (feature: "documents" | "board") => bridgeOf(accountId)?.supports?.(feature) === true;
+    const knows = (feature: "documents" | "board" | "boardSelfAdd") =>
+      bridgeOf(accountId)?.supports?.(feature) === true;
     return [
-      ...controlToolsFor({ board: knows("board") }),
+      ...controlToolsFor({ board: knows("board"), selfAdd: knows("boardSelfAdd") }),
       ...(knows("documents") ? AGENT_DOCUMENT_TOOLS : []),
     ].map((tool) => ({
       name: CONTROL_TOOL_PREFIX + tool.name,

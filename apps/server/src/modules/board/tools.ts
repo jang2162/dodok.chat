@@ -11,6 +11,7 @@ import type { z } from "zod";
 import { apiError } from "../../http/errors";
 import { parsePayload } from "../../http/validate";
 import {
+  type AddAs,
   addComment,
   addItems,
   type BoardCaller,
@@ -20,7 +21,7 @@ import {
   reopenItem,
   waitItem,
 } from "./service";
-import { boardOfChannel, itemDetail, listItems, readableItem, toBoard } from "./store";
+import { type BoardItem, boardOfChannel, itemDetail, listItems, readableItem, toBoard } from "./store";
 
 /**
  * 바깥 `/mcp` 의 현황판 도구(현황판 스펙 5.7) — 화면과 같은 함수를 부른다. 맡기기와 강제로 닫기는 받지 않는다: 에이전트가 받을 글을 사람이
@@ -48,14 +49,15 @@ export async function createBoardItems(
   deps: BoardDeps,
   caller: BoardCaller,
   { channelId, items }: InputOf<"create_board_items">,
-  suggested = false,
+  as: AddAs = {},
 ) {
   const board = await boardOfChannel(deps.db, channelId);
   if (!board)
     throw apiError("NOT_FOUND", "이 채널에는 현황판이 없습니다. 관리자가 화면에서 만들 수 있습니다");
-  const made = await addItems(deps, caller, board.id, items, suggested);
-  return { items: made.map(({ id, number, title, status }) => ({ id, number, title, status })) };
+  const made = await addItems(deps, caller, board.id, items, as);
+  return { items: made.map(brief) };
 }
+export const brief = ({ id, number, title, status }: BoardItem) => ({ id, number, title, status });
 
 export async function updateBoardItem(
   deps: BoardDeps,

@@ -197,13 +197,14 @@ export function createBoardWakes(
   }
 
   async function run(wake: WakeRow): Promise<void> {
+    const { kind } = wake;
+    if (kind === "scan") return mark(wake, { status: "canceled" });
     let item = await getItem(db, wake.itemId);
     if (!item || item.status !== (wake.kind === "due" ? "waiting" : "in_progress"))
       return mark(wake, { status: "canceled" });
     const board = await boardById(db, item.boardId);
     // 하나만 잡는다 — 여기서부터 이 줄은 다시 잡히지 않는다
     await mark(wake, { status: "started", startedAt: nowOf(deps) });
-    const { kind } = wake;
     if (kind === "answer") {
       const q = await one(
         db

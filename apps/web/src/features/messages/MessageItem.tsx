@@ -18,6 +18,7 @@ import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
 import { draftOf, ItemDialog } from "@/features/board/dialogs";
 import { ItemCards } from "@/features/board/ItemCard";
+import { OwnItems } from "@/features/board/OwnItems";
 import { useKnownBoard } from "@/features/board/queries";
 import { DocumentCards } from "@/features/documents/DocumentCard";
 import { useMakeAndOpen } from "@/features/documents/MakeDocumentButton";
@@ -662,6 +663,7 @@ export function MessageItem({
             <LinkedMessageCards ids={linkedIds} className="my-1 flex flex-col gap-1.5" />
             <DocumentCards ids={documentIds} message={message} />
             <ItemCards message={message} />
+            {message.boardItemIds && <OwnItems ids={message.boardItemIds} message={message} />}
             <MessageAttachments
               attachments={message.attachments}
               exclude={referencedAttachmentIds(message.components, message.attachments)}

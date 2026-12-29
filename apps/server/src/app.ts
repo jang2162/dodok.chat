@@ -389,7 +389,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
               clientAddress,
               logAddress: ipPrefix,
               serverVersion,
-              features: ["documents", "board"],
+              features: ["documents", "board", "boardSelfAdd"],
               authGuard: bridgeGuard,
               onBlocked: onBridgeBlocked,
               now: limitClock,
