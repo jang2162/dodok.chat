@@ -120,6 +120,12 @@ describe("제어 도구 — dodok MCP 서버에 CONTROL_TOOLS 전부", () => {
       expect(result).not.toHaveProperty("isError", true);
       expect(bridge.controls.at(-1)).toMatchObject({ tool: name, args });
     }
+    // SDK 는 모르는 칸을 말없이 버린다 — 비공개로 부탁한 채널이 공개로 만들어지지 않게 칸을 두어 거절한다
+    const sent = bridge.controls.length;
+    const args = { name: "급여", visibility: "private" };
+    const refused = await ask(5, "tools/call", { name: "create_channel", arguments: args });
+    expect(JSON.stringify(refused)).toContain("공개 채널로 대신 만들지 말고 요청한 사람에게 알리세요");
+    expect(bridge.controls).toHaveLength(sent);
   });
 
   it("호출하면 control.call {callId, runId, tool, args} — 성공은 data 의 JSON", async () => {

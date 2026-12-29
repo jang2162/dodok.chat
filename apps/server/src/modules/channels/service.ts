@@ -122,11 +122,20 @@ export function rowToMember(row: MemberRow): ChannelMember {
   );
 }
 
+/** 비공개 채널은 아직 없는 기능이라 새로 표시하지 못하게 한다. 이미 표시된 채널은 그대로 두고, 같은 값을 다시 보내는 것도 받는다 */
+const privateNotYet = () =>
+  apiError(
+    "VALIDATION",
+    "비공개 채널은 아직 만들 수 없습니다. 정해진 사람만 볼 대화는 DM이나 그룹 DM을 사용하세요",
+    { field: "visibility" },
+  );
+
 /**
  * 채널을 만들고 만든 사람을 첫 멤버로 넣는다. relayPolicy 는 계약 기본값 { maxRelayTurns: 4, allowPairs: "all" }. 세션은 만들지 않는다 —
  * 첫 메시지가 만든다(채널 세션 스펙 결정 7)
  */
 export async function createChannel(db: Db, input: CreateChannelInput): Promise<ChannelRecord> {
+  if (input.visibility === "private") throw privateNotYet();
   const now = new Date();
   return db.tx(async (tx) => {
     const row = await sole(
@@ -166,6 +175,7 @@ export async function updateChannel(
   return db.tx(async (tx) => {
     const current = await one(tx.select().from(channels).where(eq(channels.id, id)));
     if (!current) throw apiError("NOT_FOUND", "channel not found");
+    if (patch.visibility === "private" && current.visibility !== "private") throw privateNotYet();
     const set: PgUpdateSetSource<typeof channels> = {};
     let promptChanged = false;
     if (patch.name !== undefined) set.name = patch.name;

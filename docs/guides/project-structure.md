@@ -396,7 +396,7 @@ src/
 │  │                      routes.ts(`GET /api/v1/me/unread` — requireSession, 사용자 id 는 세션에서만).
 │  │                      wire 는 realtime/ 이 맡는다 — `conversation.read` 처리기와 작성자 읽음은 socket.ts, `channel.activity`·`conversation.read` 팬아웃은 events.ts
 │  ├─ sidebar/            사이드바 개인 섹션(0038 user_sidebar_layouts — user_id 기본 키·FK ON DELETE CASCADE, layout_json, updated_at). store.ts(getSidebarLayout — 행이 없으면 빈 배치 ·
-│  │                      saveSidebarLayout — 통째로 upsert, DB 에 없는 채널 id 만 걷는다: 보관·읽을 수 없게 된 채널 id 는 남겨 되살아나면 그 자리로) · routes.ts(`GET`·`PUT /api/v1/me/sidebar` —
+│  │                      saveSidebarLayout — 통째로 upsert. 둘 다 읽을 수 있는 채널의 자리만 돌려준다: 넣어 둔 뒤 읽을 수 없게 된 채널의 자리는 저장만 해 두고 다시 읽게 되면 그 자리로) · routes.ts(`GET`·`PUT /api/v1/me/sidebar` —
 │  │                      requireSession, 본인 것만, PUT 뒤 버스 `me.sidebar` → events.ts 가 그 사람의 user 룸으로)
 │  ├─ session-layout/     세션 고정과 그룹(0056 user_session_layouts — (user_id, channel_id) 기본 키·둘 다 FK ON DELETE CASCADE, layout_json, updated_at). store.ts(getSessionLayout — 배치와 거기 든 세션, 행이
 │  │                      없으면 빈 배치 · saveSessionLayout — 통째로 upsert. 둘 다 다른 채널의 세션·서브세션·목록에서 지운 세션 id 를 말없이 걷고, 닫힌 세션 id 는 남겨 다시 열면 그 자리로) ·

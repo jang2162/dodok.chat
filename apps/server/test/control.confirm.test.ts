@@ -9,7 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { approvals, memberships, messages, opsEvents } from "../src/db/schema";
+import { approvals, channels, memberships, messages, opsEvents } from "../src/db/schema";
 import { getApprovalConnectionId } from "../src/modules/approvals/store";
 import { addMember, getChannel } from "../src/modules/channels/service";
 import { userHandle } from "../src/modules/control/confirm";
@@ -88,6 +88,28 @@ describe("확인 카드", () => {
   };
   const decide = async (token: string, approvalId: string, decision: string) =>
     (await wire(token)).emitWithAck("approval.resolve", { approvalId, decision } as never);
+
+  it("비공개 채널을 만드는 호출은 카드를 띄우지 않고 거절한다 — 공개로 대신 만들지 말고 알리라고 한다", async () => {
+    const { run, principal } = await openRun(app, owner);
+    const channelCount = async () => (await app.db.select({ id: channels.id }).from(channels)).length;
+    const before = await channelCount();
+    const result = await app.control.call(principal, "create_channel", {
+      name: "급여",
+      visibility: "private",
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    const message = result.ok ? "" : result.error.message;
+    expect(message).toContain("공개 채널로 대신 만들지 말고 요청한 사람에게 알리세요");
+    expect(message).toContain("그룹 DM");
+    expect(await app.db.select().from(approvals).where(eq(approvals.runId, run.id))).toEqual([]);
+    expect(await channelCount()).toBe(before);
+    // 앞 버전의 러너와 플러그인은 공개도 적어 보낸다 — 그것은 전처럼 카드로 간다
+    const call = track(app.control.call(principal, "create_channel", { name: "공개", visibility: "public" }));
+    const card = await cardOf(app, run.id);
+    expect(await decide(ownerToken, card.id, "deny")).toMatchObject({ ok: true });
+    expect(await call.result).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    expect(await channelCount()).toBe(before);
+  });
 
   it("에이전트 주체의 쓰기는 카드를 연다 — 시킨 사람·allow-once·deny 만, 연결 없음, 런은 awaiting_approval, 호출은 기다린다", async () => {
     const { channel, agent, run, principal } = await openRun(app, owner);
