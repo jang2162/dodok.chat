@@ -1,5 +1,5 @@
 /**
- * 웹 화면을 찍어 `temp/captures/` 에 둔다(`pnpm captures`). 폴더 안의 경로가 Capturebound 의 화면 키다(docs/guides/captures.md).
+ * 웹 화면을 찍어 이미지와 웹 캡처(`.html`)를 `temp/captures/` 에 둔다(`pnpm captures`). 폴더 안의 경로가 Capturebound 의 화면 키다(docs/guides/captures.md).
  *
  * 코드가 같으면 그림도 같아야 한다. 조금이라도 다르면 고치지 않은 화면이 새 버전으로 올라간다. 그래서 서버의 시계를 정한 때에서 시작하고
  * 브라우저의 시계는 세우고, 무작위인 문서 주소는 정해진 글로 바꿔 보인다. **자료는 모두 지어낸 것이다. 올린 캡처는 지울 수 없다.**
@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
+import { saveWebCapture } from "capturebound/web";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright-core";
 
 /** 브라우저 안에서 도는 함수가 쓴다. 서버의 타입에는 화면의 것이 없다 */
@@ -216,8 +217,9 @@ async function shown(page: Page): Promise<void> {
   });
 }
 
-/** 글꼴과 그림이 다 오고, 두 번 이어서 같을 때까지 기다려 찍는다 */
+/** 불러오는 중인 곳이 없고 글꼴과 그림이 다 온 뒤, 세 번 이어서 같으면 찍고 웹 캡처를 옆에 둔다 */
 async function snap(page: Page, key: string, profile: string): Promise<void> {
+  await page.waitForFunction(() => !document.body.innerText.includes("불러오는 중"));
   await page.evaluate(async () => {
     await document.fonts.ready;
     await Promise.all(Array.from(document.images, (image: any) => image.decode().catch(() => undefined)));
@@ -233,6 +235,11 @@ async function snap(page: Page, key: string, profile: string): Promise<void> {
         const hue = [47.5, 90, 130, 172.5, 217.5, 262.5, 307.5, 357.5][face.textContent.charCodeAt(0) % 8];
         face.style.backgroundColor = "oklch(var(--person-tint-l) var(--person-tint-c) " + hue + ")";
         face.style.color = "oklch(var(--person-ink-l) var(--person-ink-c) " + hue + ")";
+      }
+      // DB 의 크기는 PostgreSQL 이 언제 정리하느냐에 따라 달라진다
+      for (const row of document.querySelectorAll("[data-status-row]")) {
+        const size = row.querySelector("dt").textContent === "DB" && row.querySelector("dd");
+        if (size && size.textContent !== "11.6 MB") size.textContent = "11.6 MB";
       }
       const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) if (swap(texts.currentNode.data) !== texts.currentNode.data) texts.currentNode.data = swap(texts.currentNode.data);
@@ -250,6 +257,7 @@ async function snap(page: Page, key: string, profile: string): Promise<void> {
   const file = join(OUT, `${key}~${profile}.png`);
   mkdirSync(dirname(file), { recursive: true });
   await shot(file);
+  await saveWebCapture(page, file);
 }
 
 try {
@@ -259,6 +267,17 @@ try {
     page.frameLocator("iframe").getByText("왜 포장에서 밀렸나").first().waitFor({ state: "attached" });
   const text = (page: Page, value: string) =>
     page.getByText(value).filter({ visible: true }).first().waitFor();
+  /** 답이 따로 오는 것들. 참여자의 수, 문서 카드의 제목 */
+  const talk = async (page: Page) => {
+    await text(page, "저녁 포장 조를 먼저");
+    await page
+      .getByRole("button", { name: "참여자 2명", exact: true })
+      .first()
+      .waitFor({ state: "attached" });
+    await page
+      .getByRole("button", { name: "문서 모퉁이 서점 배송 지연 조사 열기" })
+      .waitFor({ state: "attached" });
+  };
   const share = async (page: Page) => {
     await page.goto(`/d/${documentId}`);
     await report(page);
@@ -269,7 +288,7 @@ try {
   /** 화면 키와 여는 길. **키는 한 번 올리면 바꾸지 않는다.** 보이는 이름은 capturebound.yaml 에 적는다 */
   type Shot = [key: string, open: (page: Page) => Promise<unknown>];
   const signedIn: Shot[] = [
-    ["chat", async (page) => (await page.goto(chat), await text(page, "저녁 포장 조를 먼저"))],
+    ["chat", async (page) => (await page.goto(chat), await talk(page))],
     ["files", async (page) => (await page.goto("/files"), await text(page, "배송 지연 조사.md"))],
     ["document/panel", async (page) => (await page.goto(`${chat}/d/${documentId}`), await report(page))],
     ["document/full", async (page) => (await page.goto(`/d/${documentId}`), await report(page))],

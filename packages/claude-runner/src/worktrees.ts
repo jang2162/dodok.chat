@@ -263,8 +263,7 @@ export async function createWorktree(
 }
 
 const NESTED_MESSAGE = "이 워크트리 안에 다른 워크트리가 있습니다";
-/** 이 줄 앞의 커밋은 다음 커밋이 이어받았거나 고쳐 쓴 것이다 */
-/** 새 뿌리(orphan)의 첫 커밋은 앞의 것을 이어받지 않는다 */
+/** 이 줄 앞의 커밋은 다음 커밋이 이어받았거나 고쳐 쓴 것이다. 새 뿌리(orphan)의 첫 커밋은 이어받지 않는다 */
 const CARRIED_ON = /^(?!commit \(initial\))(?:commit|rebase|merge|cherry-pick|revert|am)\b/;
 const LOST_CHECK_MAX = 500;
 

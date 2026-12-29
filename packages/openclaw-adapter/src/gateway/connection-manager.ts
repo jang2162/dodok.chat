@@ -25,8 +25,17 @@ export type GatewayLink = {
     options?: GatewayClientRequestOptions,
   ): Promise<T>;
   stop(): Promise<void>;
-  /** 받은 `hello-ok` 중 로그에 싣는 것. `server.version` 은 프로토콜 스키마의 필수 필드다(ADR 0001) */
-  readonly hello?: { readonly server: { readonly version: string; readonly buildId?: string } };
+  /** 받은 `hello-ok` 중 로그와 상세에 쓰는 것. `server.version` 은 프로토콜 스키마의 필수 필드다(ADR 0001) */
+  readonly hello?: {
+    readonly server: { readonly version: string; readonly buildId?: string };
+    readonly snapshot?: {
+      readonly presence?: ReadonlyArray<{
+        readonly mode?: string;
+        readonly reason?: string;
+        readonly platform?: string;
+      }>;
+    };
+  };
 };
 
 export type GatewayConnector = (options: GatewayConnectOptions) => Promise<GatewayLink>;
@@ -41,7 +50,15 @@ export type GatewayState = "down" | "reconnecting" | "connected";
 export type GatewayDetail = {
   version: string | null;
   pairing: { requestId: string; since: string } | null;
+  /** Gateway 가 macOS 에서 돈다 — 모르거나 아니면 없다 */
+  macos?: true;
 };
+
+/** hello-ok 의 접속 목록에서 Gateway 자신의 줄(`macos 27.3`·`linux 6.1` 꼴)을 본다 */
+function runsOnMacos(hello: GatewayLink["hello"]): boolean {
+  const self = hello?.snapshot?.presence?.find((row) => row.mode === "gateway" && row.reason === "self");
+  return self?.platform?.startsWith("macos") ?? false;
+}
 
 const UNKNOWN_HOST = "(알 수 없음)";
 const DEFAULT_PORTS: Record<string, string> = { "ws:": "80", "wss:": "443", "http:": "80", "https:": "443" };
@@ -146,6 +163,7 @@ export function createConnectionManager(opts: ConnectionManagerOptions): Connect
   function setDetail(next: GatewayDetail) {
     const same =
       next.version === detail.version &&
+      next.macos === detail.macos &&
       next.pairing?.requestId === detail.pairing?.requestId &&
       next.pairing?.since === detail.pairing?.since;
     if (same) return;
@@ -192,7 +210,7 @@ export function createConnectionManager(opts: ConnectionManagerOptions): Connect
         const requestId = error.requestId ?? "";
         const since =
           detail.pairing?.requestId === requestId ? detail.pairing.since : new Date().toISOString();
-        setDetail({ version: detail.version, pairing: { requestId, since } });
+        setDetail({ ...detail, pairing: { requestId, since } });
         logger.warn(
           { requestId: error.requestId, reason: error.reason, delayMs: pairingRetryMs },
           "gateway pairing required; retrying",
@@ -222,7 +240,11 @@ export function createConnectionManager(opts: ConnectionManagerOptions): Connect
       },
       "gateway connected",
     );
-    setDetail({ version: next.hello?.server.version ?? null, pairing: null });
+    setDetail({
+      version: next.hello?.server.version ?? null,
+      pairing: null,
+      ...(runsOnMacos(next.hello) ? { macos: true } : {}),
+    });
     setState("connected");
     await recover(next, gen);
     if (running && gen === generation) opts.onRecovered?.();

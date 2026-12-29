@@ -3,7 +3,15 @@
  * Socket.IO·Fastify 에 닿지 않는다(단위 테스트 대상). 배선은 `server.ts`.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { BridgeHello, BridgeStatus, Id, OutboundMessage, type ErrorCode, type Result } from "@dodok/shared";
+import {
+  BridgeHello,
+  BridgeStatus,
+  Id,
+  OutboundMessage,
+  RemoteUpdateOutcome,
+  type ErrorCode,
+  type Result,
+} from "@dodok/shared";
 import { z } from "zod";
 
 /** 길이가 달라도 비교 시간이 새지 않게 해시끼리 비교한다 */
@@ -57,6 +65,7 @@ const CLIENT_EVENT_SCHEMAS = {
   "outbound.message": OutboundMessage,
   "outbound.typing": OutboundTyping,
   status: BridgeStatus,
+  "plugin.update.result": RemoteUpdateOutcome,
 } as const;
 
 export type BridgeClientEventName = keyof typeof CLIENT_EVENT_SCHEMAS;

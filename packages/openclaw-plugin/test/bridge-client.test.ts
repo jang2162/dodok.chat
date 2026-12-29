@@ -110,6 +110,11 @@ function clientWith(socket: FakeSocket) {
   });
 }
 
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !done(); i += 1) await new Promise((r) => setTimeout(r, 5));
+  if (!done()) throw new Error("until: 시간 초과");
+}
+
 const helloOk = { ok: true, data: { serverVersion: "test", protocol: BRIDGE_PROTOCOL } };
 
 describe("createBridgeClient 큐 flush (가짜 소켓)", () => {
@@ -258,6 +263,41 @@ describe("plugin.update(원격 업데이트 스펙 U5)", () => {
     });
     return { socket, client };
   }
+  it("실패 결과는 붙어 있을 때만 보낸다 — 못 보냈으면 false(부르는 쪽이 다시 한다)", async () => {
+    const { socket, client } = updateClient();
+    const outcome = { ok: false, message: "내리지 못함", at: "2026-12-29T00:00:00.000Z" };
+    expect(client.sendUpdateResult(outcome)).toBe(false);
+    client.start();
+    await until(() => client.state === "ready");
+    expect(client.sendUpdateResult(outcome)).toBe(true);
+    expect(socket.emitted.filter((e) => e.event === "plugin.update.result")).toEqual([
+      { event: "plugin.update.result", payload: outcome },
+    ]);
+    await client.stop();
+  });
+
+  it("hello 를 함수로 주면 붙을 때마다 새로 만든다 — 다시 붙은 hello 가 그사이의 lastUpdate 를 싣는다", async () => {
+    const socket = new FakeSocket(async () => helloOk);
+    let version = 0;
+    const client = createBridgeClient({
+      url: "ws://bridge.test/bridge",
+      token: "t0k",
+      hello: () => ({ ...hello, version: `0.0.${++version}` }),
+      handlers: { onInbound: async () => ({ admission: "dispatch" }) },
+      logger: silent,
+      backoff: { baseMs: 1, maxMs: 1, jitter: 0 },
+      connectSocket: (() => socket) as unknown as BridgeClientOptions["connectSocket"],
+    });
+    client.start();
+    await until(() => client.state === "ready");
+    socket.disconnect();
+    await until(() => client.state === "ready");
+    expect(
+      socket.emitted.filter((e) => e.event === "hello").map((e) => (e.payload as BridgeHello).version),
+    ).toEqual(["0.0.1", "0.0.2"]);
+    await client.stop();
+  });
+
   const ask = (socket: FakeSocket, payload: unknown) =>
     new Promise<unknown>((resolve) => socket.serverEmit("plugin.update", payload, resolve));
 

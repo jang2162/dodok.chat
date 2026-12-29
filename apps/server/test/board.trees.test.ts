@@ -729,7 +729,7 @@ describe("프로젝트의 위치 변경", () => {
       projectId: t.projectId,
       includePrs: false,
     });
-    const status = { branch: "old-secret", changed: 0, unpushed: null, fetchedAt: null };
+    const status = { branch: "old-secret", changed: 0, unpushed: null };
     t.runners.answer = async () => {
       await t.db.update(runnerProjects).set({ relPath: "new" }).where(eq(runnerProjects.id, t.projectId));
       return { ok: true, status };

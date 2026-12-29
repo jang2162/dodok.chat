@@ -2,7 +2,7 @@
  * 플러그인이 아웃바운드로 붙는 브리지 엔드포인트 — Socket.IO 네임스페이스 `/bridge`.
  *
  * 최소 표면: 토큰 인증(handshake `auth.token` 을 검증 함수에 넘긴다 — 통과한 토큰 id 와 그 토큰의 Gateway 를 세션이 기억한다), 플러그인 → 서버 이벤트
- * (`hello`·`outbound.message`·`outbound.typing`·`status`·`control.call`) 수신, 서버 → 플러그인 요청
+ * (`hello`·`outbound.message`·`outbound.typing`·`status`·`control.call`·`plugin.update.result`) 수신, 서버 → 플러그인 요청
  * (`inbound.deliver`·`config.set`·`agents.list`) 송신. 저장·라우팅 같은 런타임 로직은 콜백으로 밖에 둔다.
  * 네임스페이스는 하나이고 Gateway 마다 자리(`forGateway`)를 따로 둔다 — 「활성 플러그인 하나」·중복 흡수·ready 대기는 그 자리 안에서만
  * 오간다(멀티 Gateway 스펙 「브리지」 절).
@@ -59,6 +59,8 @@ export type BridgeServerCallbacks = {
   ) => Promise<{ messageId: string }>;
   onTyping?: (session: BridgeSessionState, payload: { channelId: string; agentId: string }) => void;
   onStatus?: (session: BridgeSessionState, status: BridgeStatus) => void;
+  /** 붙은 채로 알린 원격 업데이트 실패 — 세션의 hello.lastUpdate 를 이미 바꿨다 */
+  onUpdateResult?: (session: BridgeSessionState) => void;
   /**
    * 제어 도구 호출 — hello 에 capability `control` 을 실은 ready 연결의 것만 온다. ack 는 돌려준 결과로, 확인 카드를 기다리는 동안
    * 늦게 끝난다. 없으면 호출마다 ADAPTER_UNAVAILABLE
@@ -394,6 +396,13 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
       if (!parsed.ok || session.phase !== "ready") return;
       session.lastStatus = parsed.data;
       opts.onStatus?.(session, parsed.data);
+    });
+
+    socket.on("plugin.update.result", (payload) => {
+      const parsed = parseBridgeClientEvent("plugin.update.result", payload);
+      if (!parsed.ok || session.phase !== "ready" || !session.hello) return;
+      session.hello = { ...session.hello, lastUpdate: parsed.data };
+      opts.onUpdateResult?.(session);
     });
 
     socket.on("control.call", (payload, ack) => {
