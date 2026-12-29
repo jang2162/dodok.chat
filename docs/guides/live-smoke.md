@@ -1302,3 +1302,17 @@ env -i HOME=<임시 HOME> USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 - `open` 으로 띄운 번들은 Launch Services 에 등록된다 — `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <번들 경로>` 로 푼다(안 풀면 `dodok://` 링크가 그 디버그 번들로 간다).
 - 임시 HOME 을 지운다. `dev:fake` 를 워크트리에서 띄웠으면 그 워크트리의 `data/dev-fake.sqlite*` 도 지운다(최상위의 `data/` 는 건드리지 않는다).
 
+## Codex 러너의 안전 시험 — 진짜 Codex + 가짜 Responses API
+
+Codex 의 버전을 올리거나 `packages/claude-runner/src/drivers/codex` 의 권한을 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 `~/.codex` 는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 수가 보인다).
+
+```bash
+mkdir -p /tmp/codex-lab && (cd /tmp/codex-lab && npm init -y && npm i @openai/codex@0.180.0)
+cd packages/claude-runner
+DODOK_CODEX_BIN=/tmp/codex-lab/node_modules/.bin/codex pnpm exec vitest run test/codex-real --maxWorkers=3
+```
+
+- 36개가 돈다. 0개나 「skipped」 뿐이면 `DODOK_CODEX_BIN` 이 빠진 것이다.
+- `DODOK_CODEX_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 11.1 도 고친다.
+- 시험 폴더는 macOS 는 `/Users/Shared`, Linux 는 홈 아래다. 임시 폴더는 Codex 가 따로 다루어 쓸 수 없다. `DODOK_CODEX_LAB` 으로 바꾼다.
+- Linux 는 컨테이너에서 `--network none --privileged --user root` 로 돌린다. Docker 기본 설정에서는 샌드박스가 뜨지 않아 「쓸 수 없음」 이 나오는 것이 맞다.
