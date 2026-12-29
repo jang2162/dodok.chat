@@ -505,8 +505,6 @@ export const RunnerModelsRefreshResult = z.object({ programs: z.array(RunnerProg
 export type RunnerModelsRefreshResult = z.infer<typeof RunnerModelsRefreshResult>;
 /** 프로그램을 띄워 모델 목록까지 받는다 — Codex 의 확인 제한 시간보다 길게 */
 export const RUNNER_MODELS_REFRESH_TIMEOUT_MS = 60_000;
-/** 러너 하나에 분당 새로고침 — 누르는 사람이 여럿이어도 합쳐서 */
-export const RUNNER_MODELS_REFRESH_PER_MIN = 6;
 
 /** 그 프로그램이 받는 모델 — 넓은 목록이 있으면 그것 */
 export const programModels = (
