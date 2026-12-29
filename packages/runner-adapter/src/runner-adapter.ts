@@ -68,6 +68,11 @@ import {
   RunnerProjectStatusRead,
   RunnerProjectStatusResult,
   RunnerWorktreeCreate,
+  RunnerBoardTree,
+  RunnerBoardTreeCreateResult,
+  RunnerBoardTreeRemove,
+  RunnerBoardTreeRemoveResult,
+  RunnerBoardTreeStatusResult,
   RunnerWorktreeCreateResult,
   RunnerWorktreeRemove,
   RunnerWorktreeRemoveResult,
@@ -146,6 +151,8 @@ export const RUNNER_FS_ACK_TIMEOUT_MS = 10_000;
 
 /** worktree.create·worktree.remove 의 ack 상한 — git 이 체크아웃·삭제에 오래 걸릴 수 있다(워크트리 스펙 5.2) */
 export const RUNNER_GIT_ACK_TIMEOUT_MS = 30_000;
+/** boardTree.* 의 ack 상한 — 러너의 git 호출 하나가 40초에서 끊긴다. 그 뒤에 끝난 것은 다음에 다시 물어 안다 */
+export const RUNNER_BOARD_TREE_TIMEOUT_MS = 50_000;
 /** project.status 의 ack 상한 — 러너는 30초에서 스스로 끊는다 */
 export const RUNNER_PROJECT_STATUS_TIMEOUT_MS = 40_000;
 
@@ -240,6 +247,10 @@ export interface RunnerAdapter extends AgentAdapter {
   projectStatus(tokenId: string, req: RunnerProjectStatusRead): Promise<RunnerProjectStatusResult>;
   /** 그 러너에 git 워크트리를 만든다(worktree.create) — ack 상한 RUNNER_GIT_ACK_TIMEOUT_MS, 오류는 fsList 와 같다 */
   worktreeCreate(tokenId: string, req: RunnerWorktreeCreate): Promise<RunnerWorktreeCreateResult>;
+  /** 현황판이 맡긴 일의 워크트리(현황판 스펙 15절) — 오류는 fsList 와 같다 */
+  boardTreeCreate(tokenId: string, req: RunnerBoardTree): Promise<RunnerBoardTreeCreateResult>;
+  boardTreeStatus(tokenId: string, req: RunnerBoardTree): Promise<RunnerBoardTreeStatusResult>;
+  boardTreeRemove(tokenId: string, req: RunnerBoardTreeRemove): Promise<RunnerBoardTreeRemoveResult>;
   /** 그 러너의 git 워크트리 폴더를 지운다(worktree.remove) — 오류는 worktreeCreate 와 같다 */
   worktreeRemove(tokenId: string, req: RunnerWorktreeRemove): Promise<RunnerWorktreeRemoveResult>;
   /**
@@ -1319,6 +1330,9 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       | "project.status"
       | "worktree.create"
       | "worktree.remove"
+      | "boardTree.create"
+      | "boardTree.status"
+      | "boardTree.remove"
       | "commands.list"
       | "runner.update"
       | "runner.restart"
@@ -1517,6 +1531,33 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         RunnerWorktreeRemove,
         RunnerWorktreeRemoveResult,
         RUNNER_GIT_ACK_TIMEOUT_MS,
+      ),
+    boardTreeCreate: (tokenId, req) =>
+      askRunner(
+        tokenId,
+        "boardTree.create",
+        req,
+        RunnerBoardTree,
+        RunnerBoardTreeCreateResult,
+        RUNNER_BOARD_TREE_TIMEOUT_MS,
+      ),
+    boardTreeStatus: (tokenId, req) =>
+      askRunner(
+        tokenId,
+        "boardTree.status",
+        req,
+        RunnerBoardTree,
+        RunnerBoardTreeStatusResult,
+        RUNNER_BOARD_TREE_TIMEOUT_MS,
+      ),
+    boardTreeRemove: (tokenId, req) =>
+      askRunner(
+        tokenId,
+        "boardTree.remove",
+        req,
+        RunnerBoardTreeRemove,
+        RunnerBoardTreeRemoveResult,
+        RUNNER_BOARD_TREE_TIMEOUT_MS,
       ),
     commandsList: (tokenId, req) =>
       askRunner(

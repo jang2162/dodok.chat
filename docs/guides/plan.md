@@ -810,7 +810,6 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 **러너 프로젝트 git 워크트리(2026-11-18)** — 스펙 `docs/superpowers/specs/2026-11-18-runner-worktrees-design.md`.
 
-- **분리된 HEAD 에서 커밋한 뒤 브랜치로 돌아오면 그 커밋은 보관 때 막히지 않는다** — 지우기 전 검사는 지금 HEAD 가 분리돼 있을 때만 본다. 브랜치에 닿지 않는 커밋은 워크트리 reflog 와 함께 지워져 dangling 객체로만 남는다(`packages/claude-runner/src/worktrees.ts` `removeWorktree`). 그 워크트리 reflog 전체를 훑는 꼴이 후보다.
 - **다른 탭·다른 사람이 러너 프로젝트 이름을 바꾸거나 러너 토큰을 폐기하면 에이전트 쪽 표시가 바로 바뀌지 않는다** — DM 머리의 프로젝트 이름, 연결 트리·에이전트 프로필의 「폐기됨」이다. 바꾼 탭은 곧바로 맞는다. 서버가 둘에 `agents.changed` 를 내지 않아, 다른 탭은 에이전트 목록을 받은 지 60초(`apps/web/src/api/queries.ts` `ROW_LIST_STALE_MS`)가 지난 뒤 화면을 옮기거나 새 글 줄이 설 때 맞는다 — 가만히 둔 화면은 그대로다. 고칠 길: 서버가 이름 바꾸기(`apps/server/src/modules/runners/projects.routes.ts`)·토큰 폐기(`apps/server/src/modules/runners/routes.ts`) 때 `agents.changed` 를 낸다. 웹이 `connections.changed` 에 에이전트 목록을 다시 받게 하는 길은 러너가 붙고 끊길 때마다 요청이 나가 고르지 않았다.
 - **새 사유 문구 「정리하지 못했습니다. 브랜치에 없는 커밋이 있습니다.」(`unmerged_detached`)에 웹 시험이 없다.**
 - **기존 프로젝트는 「확인」을 한 번 눌러야 「워크트리 만들기」가 열린다** — `is_git` 기본값이 거짓이고 만들 때·확인 때만 채운다.

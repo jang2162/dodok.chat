@@ -15,7 +15,15 @@ import {
   RunnerProgram,
   RunnerToolNames,
 } from "../domain";
-import { PROJECT_PRS_MAX, PROJECT_PRS_WATCHED, ProjectPr, ProjectPrError, ProjectStatus } from "../board";
+import {
+  BoardTreeKept,
+  BoardTreeStatus,
+  PROJECT_PRS_MAX,
+  PROJECT_PRS_WATCHED,
+  ProjectPr,
+  ProjectPrError,
+  ProjectStatus,
+} from "../board";
 import { AGENT_COMMANDS_MAX, AgentCommand } from "../commands";
 import { isSubagentLifecycle, readLegacySubagentName, RunEvent, subagentRunIdOf } from "../events";
 import { RemoteUpdateAck, RemoteUpdateVersion } from "../setup";
@@ -81,6 +89,8 @@ export const RunnerCapability = z.enum([
   "projectStatus",
   // 카드 도구(A2UI 스펙 5.7) — 서버가 기능 a2ui 를 알리면 show_ui·update_ui 를 싣는다
   "a2ui",
+  // 현황판이 맡긴 일의 워크트리 — boardTree.create·status·remove 에 답한다
+  "boardTrees",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -293,6 +303,9 @@ export interface RunnerServerToClientEvents {
   "project.status": (p: RunnerProjectStatusRead, ack: (r: RunnerProjectStatusResult) => void) => void;
   "worktree.create": (p: RunnerWorktreeCreate, ack: (r: RunnerWorktreeCreateResult) => void) => void;
   "worktree.remove": (p: RunnerWorktreeRemove, ack: (r: RunnerWorktreeRemoveResult) => void) => void;
+  "boardTree.create": (p: RunnerBoardTree, ack: (r: RunnerBoardTreeCreateResult) => void) => void;
+  "boardTree.status": (p: RunnerBoardTree, ack: (r: RunnerBoardTreeStatusResult) => void) => void;
+  "boardTree.remove": (p: RunnerBoardTreeRemove, ack: (r: RunnerBoardTreeRemoveResult) => void) => void;
   "commands.list": (p: RunnerCommandsList, ack: (r: RunnerCommandsListResult) => void) => void;
   "runner.update": (p: RunnerUpdate, ack: (r: RunnerUpdateResult) => void) => void;
   "runner.restart": (p: RunnerRestart, ack: (r: RunnerRestartResult) => void) => void;
@@ -658,7 +671,61 @@ export const RunnerWorktreeRemoveResult = z.discriminatedUnion("ok", [
 ]);
 export type RunnerWorktreeRemoveResult = z.infer<typeof RunnerWorktreeRemoveResult>;
 
-/** 천장 검사가 걸린 항목 — run.error RUNNER_CEILING 의 message 가 이 이름 하나다 */
+// ── 현황판이 맡긴 일의 워크트리(현황판 스펙 15절) — 사람이 만든 워크트리와 길을 나눈다. 러너는 만들 때 남긴 표식과 자리와 브랜치가 모두 맞을
+// 때만 지운다. message 는 경로를 가린 git 의 오류
+
+export const RunnerBoardTree = z
+  .object({
+    repo: RunnerProjectRef,
+    target: RunnerProjectRef,
+    branch: z.string().regex(/^dodok\/[\w][\w.-]{0,59}$/),
+    /** 서버가 짓는 표식 — 저장소의 git 폴더에 남긴다 */
+    mark: Id,
+  })
+  .strict();
+export type RunnerBoardTree = z.infer<typeof RunnerBoardTree>;
+
+export const RunnerBoardTreeCreateResult = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true) }),
+  z.object({
+    ok: z.literal(false),
+    reason: z.enum([
+      "missing",
+      "not_git",
+      "target_exists",
+      "branch_in_use",
+      // 저장소에 적힌 프로그램을 실행하지 않고는 파일이 온전하지 않다
+      "filters",
+      "submodules",
+      "git_failed",
+    ]),
+    message: z.string().max(200).optional(),
+  }),
+]);
+export type RunnerBoardTreeCreateResult = z.infer<typeof RunnerBoardTreeCreateResult>;
+
+export const RunnerBoardTreeStatusResult = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), status: BoardTreeStatus }),
+  z.object({ ok: z.literal(false), reason: z.enum(["gone", "not_ours", "git_failed"]) }),
+]);
+export type RunnerBoardTreeStatusResult = z.infer<typeof RunnerBoardTreeStatusResult>;
+
+export const RunnerBoardTreeRemove = RunnerBoardTree.extend({
+  /** 사람이 보고 함께 지우기로 한 목록의 지문. null 이면 무시하는 파일이 있을 때 지우지 않는다 */
+  ignoredKey: z.string().max(64).nullable(),
+}).strict();
+export type RunnerBoardTreeRemove = z.infer<typeof RunnerBoardTreeRemove>;
+export const RunnerBoardTreeRemoveResult = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    /** 커밋이 하나도 없어 브랜치도 지웠다 */
+    branchDeleted: z.boolean(),
+  }),
+  z.object({ ok: z.literal(false), reason: BoardTreeKept, status: BoardTreeStatus.optional() }),
+]);
+export type RunnerBoardTreeRemoveResult = z.infer<typeof RunnerBoardTreeRemoveResult>;
+
+/** 천장 검사가 걸린 항목 — run.error RUNNER_CEILING 의 message 가 이 이름이다(자리면 까닭이 붙는다 — ceilingMessage) */
 export const RunnerCeilingItem = z.enum([
   "root",
   "path",
@@ -669,6 +736,37 @@ export const RunnerCeilingItem = z.enum([
   "outsideWorkdir",
 ]);
 export type RunnerCeilingItem = z.infer<typeof RunnerCeilingItem>;
+
+/** 항목이 path 일 때 그 자리를 못 쓰는 까닭 */
+export const RunnerPathReason = z.enum([
+  "not_found",
+  "not_directory",
+  "outside_root",
+  // 워크트리에서 하던 대화인데 프로젝트 폴더에서 실행하라고 왔다 — 워크트리를 모르는 옛 서버로 되돌렸을 때
+  "tree_elsewhere",
+]);
+export type RunnerPathReason = z.infer<typeof RunnerPathReason>;
+/** 프로젝트의 폴더를 못 쓰는 까닭 — project.check 의 답에서 */
+export const ProjectPathIssue = z.enum(["not_found", "not_directory", "outside_root"]);
+export type ProjectPathIssue = z.infer<typeof ProjectPathIssue>;
+
+/**
+ * RUNNER_CEILING 의 message. 까닭은 새 칸이 아니라 항목 뒤에 붙인다 — 옛 서버는 모르는 글이면 항목 이름만 빼고 같은 카드를 낸다. 옛
+ * 러너는 까닭 없이 `path` 만 보낸다
+ */
+export const ceilingMessage = (item: RunnerCeilingItem, reason?: RunnerPathReason): string =>
+  reason === undefined ? item : `${item}:${reason}`;
+
+/** 러너가 보낸 글이라 아는 값만 읽는다. 모르는 항목이면 null */
+export function parseCeilingMessage(
+  message: string,
+): { item: RunnerCeilingItem; reason?: RunnerPathReason } | null {
+  const [head, tail] = message.split(":", 2);
+  const item = RunnerCeilingItem.safeParse(head);
+  if (!item.success) return null;
+  const reason = item.data === "path" ? RunnerPathReason.safeParse(tail) : undefined;
+  return reason?.success ? { item: item.data, reason: reason.data } : { item: item.data };
+}
 
 // ── 명령 목록(에이전트 명령 스펙 C8) — 서버 → 러너 ack 요청. 프로젝트마다 묻는다(프로젝트 명령이 cwd 마다 다르다). 봇은 그 봇
 // 폴더로 묻는다(러너 봇 스펙 B13 — 능력 `bots` 인 러너에만)

@@ -13,6 +13,7 @@ import {
   BoardItemCreateBody,
   BoardItemPatchBody,
   BoardItemReopenBody,
+  BoardTreeRemoveBody,
   BoardItemsQuery,
   BoardItemStartBody,
   BoardLinkBody,
@@ -48,6 +49,7 @@ import {
   waitItem,
 } from "./service";
 import { type BoardConnections, boardSettings } from "./settings";
+import type { BoardTreeKeeper } from "./trees";
 import { type BoardStartDeps, briefFor, startItem } from "./start";
 import {
   type BoardItem,
@@ -70,6 +72,7 @@ const LinkParams = z.object({ id: Id, linkId: Id });
 export function registerBoardRoutes(
   fastify: FastifyInstance,
   ctx: BoardStartDeps & {
+    treeKeeper: BoardTreeKeeper;
     auth: Auth;
     workspaceId: string;
     connections: BoardConnections;
@@ -225,6 +228,32 @@ export function registerBoardRoutes(
     changing((request, caller) =>
       closeItem(ctx, caller, idOf(request), parseBody(BoardItemCloseBody, request.body)),
     ),
+  );
+  // 러너의 답을 기다리는 동안 DB 의 구역을 잡지 않는다
+  const treeWork =
+    (work: (itemId: string, request: FastifyRequest) => Promise<void>) =>
+    async (request: FastifyRequest): Promise<BoardItemDetail> => {
+      const user = sessionUser(request);
+      const id = idOf(request);
+      await db.section(async () => readableItem(db, user.id, id));
+      await work(id, request);
+      return db.section(async () => itemDetail(db, await readableItem(db, user.id, id), user.id));
+    };
+  fastify.post(
+    `${ROOT}/board-items/:id/tree/refresh`,
+    opts,
+    treeWork(async (id) => ctx.treeKeeper.refresh(id)),
+  );
+  fastify.post(
+    `${ROOT}/board-items/:id/tree/remove`,
+    opts,
+    treeWork(async (id, request) => {
+      const { ignoredKey } = parseBody(BoardTreeRemoveBody, request.body);
+      await db.section(async () =>
+        assertChannelWritable(db, (await readableItem(db, sessionUser(request).id, id)).channelId),
+      );
+      await ctx.treeKeeper.removeByPerson(id, sessionUser(request).id, ignoredKey);
+    }),
   );
   fastify.post(
     `${ROOT}/board-items/:id/reopen`,

@@ -19,6 +19,7 @@ import { createOrchestrator, type Orchestrator, type RunTimeouts } from "./modul
 import * as store from "./modules/runs/store";
 import { createSubsessionService, type SubsessionService } from "./modules/subsessions/service";
 import type { BoardStartDeps } from "./modules/board/start";
+import { type BoardTreeKeeper, createTreeKeeper, type TreeRunners } from "./modules/board/trees";
 import { createProjectReads, type ProjectReader, type ProjectReads } from "./modules/board/projects";
 import { createBoardScan } from "./modules/board/scan";
 import { placeOwn } from "./modules/board/self-add";
@@ -46,7 +47,7 @@ export type ServicesDeps = {
   /** 현황판이 멈춤을 재는 시계 — 시험이 돌린다 */
   boardNow?: () => Date;
   /** 현황판이 프로젝트를 읽는 러너. 없으면 읽지 못한 것으로 보인다 */
-  boardRunners?: ProjectReader | null;
+  boardRunners?: (ProjectReader & TreeRunners) | null;
   subsessionTimings?: { settleMs?: number; restartRecheckMs?: number };
 };
 
@@ -66,6 +67,7 @@ export type Services = {
   board: {
     deps: BoardStartDeps;
     watch: BoardWatch;
+    trees: BoardTreeKeeper;
     wakes: BoardWakes;
     reads: ProjectReads;
     scan: { tick(): Promise<void> };
@@ -214,6 +216,8 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
     ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
     ...(deps.boardNow === undefined ? {} : { now: deps.boardNow }),
     kick: () => wakes.kick(),
+    trees: deps.boardRunners ?? null,
+    kickTrees: () => db.afterCommit(() => db.detached(() => void trees.sweep())),
   };
   // 깨우기가 먼저 끝난 실행을 거두고, 그 뒤에 판정이 항목을 잰다 — 거꾸로면 끝난 깨우기를 아직 도는 일로 본다
   const wakes = createBoardWakes({
@@ -236,6 +240,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
   ];
   const watch = createBoardWatch({ ...boardDeps, logger });
   const reads = createProjectReads({ ...boardDeps, logger, runners: deps.boardRunners ?? null });
+  const trees = createTreeKeeper({ ...boardDeps, logger });
   const scan = createBoardScan({ ...boardDeps, logger, reads });
   bus.on("run.state", async ({ run }) => watch.onRunState(run));
   bus.on("subsession.attention", async ({ conversation }) => watch.onAttention(conversation.id));
@@ -284,7 +289,9 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
       wakes,
       reads,
       scan,
+      trees,
       close() {
+        trees.close();
         for (const off of offPlace) off();
         reads.close();
       },

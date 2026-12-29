@@ -57,7 +57,7 @@ const exec: StatusRunner = (file, args, { cwd, signal, input, host = "github.com
   });
 
 /** 저장소 설정이 명령을 실행하는 길을 끈다. 환경 변수(gitReadEnv)와 함께여야 한다 */
-const SAFE = [
+export const SAFE = [
   "--no-pager",
   "--no-optional-locks",
   ...[
@@ -123,23 +123,33 @@ export async function readProject(
 }
 type Git = (args: string[], input?: string) => Promise<Ran>;
 
-/**
- * 바뀐 파일의 수. 필터(`filter.<이름>.clean`)는 fsmonitor 와 훅을 꺼도 실행되므로 이름마다 비운다. 비우면 필터를 쓰는 파일은 바뀌지 않았어도
- * 바뀐 것으로 나온다 — 그런 파일이 섞였으면 세지 않는다
- */
-async function changedFiles(git: Git): Promise<number | null> {
+/** 설정에 적힌 필터의 이름과, 그것을 모두 비우는 인자. 비울 수 없는 이름이 있으면 undefined */
+export async function configuredFilters(
+  git: (args: string[]) => Promise<{ code: number; stdout: string }>,
+): Promise<{ names: Set<string>; off: string[] } | undefined> {
   const listed = await git(["config", "-z", "--name-only", "--get-regexp", "^filter\\."]);
-  if (listed.code > 1) return null;
+  if (listed.code > 1) return undefined;
   const names = new Set(
     listed.stdout.split("\0").flatMap((key) => {
       const name = key.slice("filter.".length, key.lastIndexOf("."));
       return key === "" ? [] : [name];
     }),
   );
-  if ([...names].some((name) => !FILTER_NAME.test(name))) return null;
+  if ([...names].some((name) => !FILTER_NAME.test(name))) return undefined;
   const off = [...names].flatMap((name) =>
     ["clean=", "smudge=", "process=", "required=false"].flatMap((v) => ["-c", `filter.${name}.${v}`]),
   );
+  return { names, off };
+}
+
+/**
+ * 바뀐 파일의 수. 필터(`filter.<이름>.clean`)는 fsmonitor 와 훅을 꺼도 실행되므로 이름마다 비운다. 비우면 필터를 쓰는 파일은 바뀌지 않았어도
+ * 바뀐 것으로 나온다 — 그런 파일이 섞였으면 세지 않는다
+ */
+async function changedFiles(git: Git): Promise<number | null> {
+  const filters = await configuredFilters(git);
+  if (!filters) return null;
+  const { names, off } = filters;
   const r = await git([
     ...off,
     "status",

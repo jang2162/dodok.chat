@@ -323,6 +323,40 @@ const sendStart = (socket: ServerSocket, start: ReturnType<typeof runStart>) =>
     .emitWithAck("run.start", start)
     .then((a) => RunnerRunAck.parse(a));
 
+/** 현황판의 워크트리를 만들 저장소 — 머신의 git 설정에 기대지 않는다 */
+function boardRepo(root: string): void {
+  for (const [k, v] of [
+    ["GIT_CONFIG_GLOBAL", "/dev/null"],
+    ["GIT_CONFIG_NOSYSTEM", "1"],
+  ] as const) {
+    const saved = process.env[k];
+    process.env[k] = v;
+    cleanups.push(() => {
+      if (saved === undefined) delete process.env[k];
+      else process.env[k] = saved;
+    });
+  }
+  const repo = join(root, "app");
+  mkdirSync(repo);
+  for (const args of [
+    ["init", "-q", "-b", "main"],
+    ["commit", "-q", "--allow-empty", "-m", "init"],
+  ])
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo });
+}
+const BOARD_TREE = {
+  repo: { rootId: "src", relPath: "app" },
+  target: { rootId: "src", relPath: "app/.worktrees/5-k3f9" },
+  branch: "dodok/5-k3f9",
+  mark: "0192f000-0000-7000-8000-0000000000aa",
+};
+const treeAsk =
+  (socket: ServerSocket) =>
+  async (event: string, req: object): Promise<unknown> =>
+    (
+      socket.timeout(10_000) as unknown as { emitWithAck(e: string, p: object): Promise<unknown> }
+    ).emitWithAck(event, req);
+
 describe("startRunnerConnection", () => {
   it("붙으면 hello V2 — 루트는 id·라벨만, 프로그램은 detect 결과·상한, 경로 원문·토큰 없음", async () => {
     const { server, logs, dirs } = await setup();
@@ -339,6 +373,7 @@ describe("startRunnerConnection", () => {
         "approvals",
         "attachments",
         "worktrees",
+        "boardTrees",
         "commands",
         "bots",
         "botMcp",
@@ -738,8 +773,8 @@ describe("startRunnerConnection", () => {
     // 미리 허용한 도구가 없는 에이전트(상한 ["Read"] 에 든다)에서 한 항목씩 어긋나게 한다
     const cases: Array<[Partial<RunnerRunAgent>, string]> = [
       [{ project: { rootId: "gone", relPath: "my-repo" } }, "root"],
-      [{ project: { rootId: "src", relPath: "nope" } }, "path"],
-      [{ project: { rootId: "src", relPath: "escape" } }, "path"],
+      [{ project: { rootId: "src", relPath: "nope" } }, "path:not_found"],
+      [{ project: { rootId: "src", relPath: "escape" } }, "path:outside_root"],
       [{ program: "codex" }, "program"],
       [{ permissionMode: "acceptEdits" }, "permissionMode"],
       [{ allowedTools: ["Read", "Write"] }, "allowedTools"],
@@ -1114,6 +1149,46 @@ describe("startRunnerConnection", () => {
     await waitFor(() => server.hellos.length === 1);
     expect(server.hellos[0]!.capabilities).toContain("worktrees");
   });
+
+  it("현황판의 워크트리 — 실행이 쓰는 동안은 지우지 않고, 하던 대화가 프로젝트 폴더로 오면 거절한다", async () => {
+    const { server, fake, dirs } = await setup();
+    boardRepo(dirs.root);
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const tree = BOARD_TREE;
+    const ask = treeAsk(socket);
+    expect(await ask("boardTree.create", tree)).toEqual({ ok: true });
+    fake.script(script.init(), { sleep: 1_500 }, ...script.textTurn("msg_1", ["끝"]));
+    await sendStart(socket, runStart({ agent: { project: tree.target } }));
+    await waitFor(() => fake.calls.length === 1);
+    expect(await ask("boardTree.remove", { ...tree, ignoredKey: null })).toEqual({
+      ok: false,
+      reason: "in_use",
+    });
+    expect(await ask("boardTree.status", tree)).toMatchObject({
+      ok: true,
+      status: { commits: 0, changed: 0 },
+    });
+    await waitFor(() => server.finals.length === 1, 8_000);
+    // 같은 대화가 프로젝트 폴더로 왔다 — 워크트리를 모르는 옛 서버
+    await sendStart(socket, runStart({ runId: RUN_2, agent: { project: tree.repo } }));
+    await waitFor(() => server.errors.length === 1);
+    expect(server.errors[0]).toEqual({
+      runId: RUN_2,
+      code: "RUNNER_CEILING",
+      message: "path:tree_elsewhere",
+    });
+    expect(fake.calls).toHaveLength(1);
+    await waitFor(() => fake.calls[0]!.finished);
+    expect(await ask("boardTree.remove", { ...tree, ignoredKey: null })).toEqual({
+      ok: true,
+      branchDeleted: true,
+    });
+    expect(await ask("boardTree.remove", { ...tree, mark: "x", ignoredKey: null })).toEqual({
+      ok: false,
+      reason: "git_failed",
+    });
+  }, 20_000);
 
   it("worktree.create ack goes through createWorktree", async () => {
     // 머신의 git 설정(전역 훅 등)에 기대지 않게 — 러너가 부르는 git 도 이 env 를 물려받는다
@@ -2220,6 +2295,28 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     expect(fake.calls[1]!.inputClosed).toBe(false);
     expect(fake.calls[1]!.finished).toBe(false);
   });
+
+  it("백그라운드 작업이 붙들고 있는 현황판의 워크트리는 실행이 끝나도 지우지 않는다", async () => {
+    const { server, fake, dirs } = await setup({ background: true, tasksThrottleMs: 10 });
+    boardRepo(dirs.root);
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const ask = treeAsk(socket);
+    expect(await ask("boardTree.create", BOARD_TREE)).toEqual({ ok: true });
+    fake.script(...heldScript(), { waitInput: true });
+    const start = runStart({ agent: { project: BOARD_TREE.target } });
+    await sendStart(socket, start);
+    await waitFor(() => server.finals.length === 1);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(fake.calls[0]!.finished).toBe(false);
+    expect(await ask("boardTree.remove", { ...BOARD_TREE, ignoredKey: null })).toEqual({
+      ok: false,
+      reason: "in_use",
+    });
+    socket.emit("session.release", { sessionKey: start.deliver.sessionKey });
+    await waitFor(() => fake.calls[0]!.finished, 8_000);
+    expect(await ask("boardTree.remove", { ...BOARD_TREE, ignoredKey: null })).toMatchObject({ ok: true });
+  }, 20_000);
 
   it("throttles tasks.update to once per second per session", async () => {
     const { server, slot } = await setup({ background: true, tasksThrottleMs: 80 });

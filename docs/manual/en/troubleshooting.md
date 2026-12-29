@@ -13,7 +13,8 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | A failed run with `ADAPTER_UNAVAILABLE` | The Gateway or runner was not connected | Reconnect it, then select **다시 실행** (Run again) |
 | A failed run with `TIMEOUT` | The answer did not finish in the allowed time | Run it again. If it keeps happening, ask for smaller steps |
 | **러너의 Claude Code 로그인을 확인하세요** (Check the runner's Claude Code sign-in) | Claude Code on the runner's computer is signed out | On that computer, run `claude`, use `/login`, then run again |
-| **러너 설정이 이 에이전트를 허용하지 않습니다(…)** (The runner settings do not allow this agent) | The agent's folder, program, or permission is outside the runner's limits | Change **실행 설정** (Run settings) on the runner's page. If it says **보안 제한으로 조정됨** (Limited by the ceiling), change the file on that computer |
+| **러너 설정이 이 에이전트를 허용하지 않습니다(…)** (The runner settings do not allow this agent) | The agent's root, program, or permission is outside the runner's limits | Change **실행 설정** (Run settings) on the runner's page. If it says **보안 제한으로 조정됨** (Limited by the ceiling), change the file on that computer |
+| **프로젝트의 폴더가 러너에 없습니다** (The project's folder is not on the runner) | The agent's project folder was deleted or moved | Put the folder back in the same place and press **다시 실행** (Run again). If you no longer need it, create a new agent in another project |
 | **릴레이 한도(…)에 도달했습니다** (Relay limit reached) | Agents called each other up to the turn limit | Select **이어가기** (Continue), or mention an agent yourself |
 | **오늘 런 한도(…)에 도달했습니다** (Daily run limit reached) | The workspace or channel used up its runs for today | Wait until midnight, or ask an admin to raise the limit |
 | An automation posted, but no agent answered | The message does not mention an agent in that channel | Add the mention, and add the agent to the channel |

@@ -4,6 +4,7 @@ import {
   permissionModeRank,
   RUNNER_BOT_ID_PATTERN,
   type RunnerCeilingItem,
+  type RunnerPathReason,
   type RunnerProgram,
   type RunnerProjectRef,
   type RunnerRunAgent,
@@ -13,7 +14,9 @@ import type { ResolvedRoot, ResolvedRunnerConfig } from "./config";
 // 천장 검사(러너 일반화 스펙 3장) — 서버가 run.start 에 실은 에이전트 정의가 이 머신의 설정 안인가. 러너는 무상태라 런마다 다시
 // 본다: 설정을 바꾸면 다음 런부터 맞다. 걸린 항목 이름만 서버로 간다(경로 원문 없음)
 
-export type CeilingResult = { ok: true; workdir: string } | { ok: false; item: RunnerCeilingItem };
+export type CeilingResult =
+  | { ok: true; workdir: string }
+  | { ok: false; item: RunnerCeilingItem; /** 항목이 path 일 때만 */ reason?: RunnerPathReason };
 
 /** child 가 root 자신이거나 그 아래인가 — 둘 다 realpath 여야 한다 */
 export const isInside = (root: string, child: string): boolean =>
@@ -93,7 +96,10 @@ export function checkCeiling(
     workdir = bot.path;
   } else if (agent.project !== undefined) {
     const project = resolveProject(cfg.roots, agent.project);
-    if (!project.ok) return { ok: false, item: project.reason === "root_missing" ? "root" : "path" };
+    if (!project.ok) {
+      const { reason } = project;
+      return reason === "root_missing" ? { ok: false, item: "root" } : { ok: false, item: "path", reason };
+    }
     workdir = project.path;
   } else {
     // 계약(RunnerRunAgent)이 정확히 하나를 강제한다 — 여기 오지 않는다

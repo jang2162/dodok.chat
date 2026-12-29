@@ -51,6 +51,7 @@ import {
   users,
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
+import { treeOf } from "./trees";
 import { trustedPrs } from "./pr-links";
 import { ownsProjects, projectsOf } from "./project-store";
 import { rowToConversation } from "../conversations/store";
@@ -575,6 +576,7 @@ export async function itemDetail(
   });
   const [summary] = await toSummaries(db, [item], userId);
   const question = await openQuestion(db, item.id);
+  const tree = await treeOf(db, item, userId);
   const unsent =
     item.status === "needs_you" && item.attentionReason === "stalled"
       ? await unsentAnswer(db, item.id)
@@ -594,6 +596,7 @@ export async function itemDetail(
     ...(question && item.priorResult !== null ? { priorResult: item.priorResult } : {}),
     ...(unsent ? { unsentAnswer: { questionSetId: unsent.id, askedTo: unsent.askedTo } } : {}),
     links: await toLinks(db, item.boardId, await linksOf(db, item.id)),
+    ...(tree ? { tree } : {}),
     activities,
     earlierActivities: (activities[0]?.seq ?? 1) - 1,
   };

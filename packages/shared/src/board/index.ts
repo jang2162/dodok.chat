@@ -195,6 +195,9 @@ export const BoardActivityKind = z.enum([
   "waiting",
   "due",
   "wake_failed",
+  // 여기부터 0.9.0
+  "tree_removed",
+  "tree_kept",
 ]);
 export type BoardActivityKind = z.infer<typeof BoardActivityKind>;
 export const BoardActivity = z.object({
@@ -210,6 +213,55 @@ export const BoardActivity = z.object({
   createdAt: IsoDateTime,
 });
 export type BoardActivity = z.infer<typeof BoardActivity>;
+
+/** git 이 무시하는 파일 가운데 이름을 보내는 수 */
+export const BOARD_TREE_IGNORED_NAMES = 10;
+export const BoardTreeStatus = z.object({
+  /** 시작한 커밋 뒤의 커밋 */
+  commits: z.int().min(0),
+  /** 그 가운데 원격에 없는 것. 받은 원격이 없으면 null */
+  unpushed: z.int().min(0).nullable(),
+  /** 커밋하지 않은 파일(추적하지 않는 것 포함) */
+  changed: z.int().min(0),
+  /** 어느 브랜치에도 없는 커밋이 있다 */
+  lost: z.boolean(),
+  /** 지우면 함께 사라지는, git 이 무시하는 것. 설치하면 다시 생기는 폴더(node_modules 등)는 세지 않는다 */
+  ignored: z.object({
+    names: z.array(z.string().max(100)).max(BOARD_TREE_IGNORED_NAMES),
+    count: z.int().min(0),
+    /** 이 목록의 지문 — 사람이 보고 지우기로 한 그 목록인지 지울 때 견준다 */
+    key: z.string().max(64),
+  }),
+});
+export type BoardTreeStatus = z.infer<typeof BoardTreeStatus>;
+/** 지우지 않은 까닭 — 알 수 없으면(git_failed) 남긴다 */
+export const BoardTreeKept = z.enum([
+  "in_use",
+  "dirty",
+  "lost",
+  "ignored",
+  "nested",
+  "branch_changed",
+  "not_ours",
+  "git_failed",
+]);
+export type BoardTreeKept = z.infer<typeof BoardTreeKept>;
+/** 이 항목의 일을 한 워크트리 — 마지막 것 */
+export const BoardTree = z.object({
+  branch: z.string(),
+  /** removing 은 지울 수 있을 때를 기다리는 것도. kept 는 까닭(reason)이 있어 남긴 것 */
+  state: z.enum(["active", "removing", "kept", "removed"]),
+  reason: BoardTreeKept.optional(),
+  status: BoardTreeStatus.optional(),
+  checkedAt: IsoDateTime.optional(),
+  /** 러너의 이름 */
+  runner: z.string(),
+  /** 커밋이 없어 브랜치도 지웠다 */
+  branchDeleted: z.boolean(),
+  /** 보는 사람이 직접 지울 수 있다(맡긴 사람, 러너의 소유자, 관리자) */
+  mayRemove: z.boolean(),
+});
+export type BoardTree = z.infer<typeof BoardTree>;
 
 export const BoardItemDetail = BoardItemSummary.extend({
   description: z.string(),
@@ -229,6 +281,7 @@ export const BoardItemDetail = BoardItemSummary.extend({
   /** 답은 저장했지만 에이전트를 실행하지 못했다 — 이 묶음의 답을 다시 보낼 수 있다 */
   unsentAnswer: z.object({ questionSetId: Id, askedTo: z.array(Id) }).optional(),
   links: z.array(BoardLink),
+  tree: BoardTree.optional(),
   /** 오래된 것이 앞 */
   activities: z.array(BoardActivity),
   /** 싣지 않은 앞의 기록 수 */
@@ -379,6 +432,15 @@ export const BoardItemPatchBody = z
   .refine((b) => Object.keys(b).length > 1, { message: "변경할 값이 없습니다" });
 export type BoardItemPatchBody = z.infer<typeof BoardItemPatchBody>;
 
+/** 새 워크트리에서 할 수 없는 까닭 */
+export const BoardTreeUnavailable = z.enum(["not_git", "is_worktree", "offline", "outdated", "full"]);
+export type BoardTreeUnavailable = z.infer<typeof BoardTreeUnavailable>;
+/** 어디서 할까 — auto 는 프로젝트가 비어 있으면 거기서, 다른 일을 하고 있으면 새 워크트리에서 */
+export const BoardPlace = z.enum(["auto", "project", "worktree"]);
+export type BoardPlace = z.infer<typeof BoardPlace>;
+/** 한 프로젝트에 두는 현황판의 워크트리 */
+export const BOARD_TREES_MAX = 5;
+
 /** GET /board-items/:id/brief — 맡기기 전에 보는 것. 글은 에이전트가 받을 그대로다 */
 export const BoardItemBrief = z.object({
   brief: z.string(),
@@ -389,10 +451,32 @@ export const BoardItemBrief = z.object({
   othersWrote: z.boolean(),
   /** 다른 항목을 하고 있어 지금 맡길 수 없는 에이전트와 그 항목의 번호 */
   busy: z.array(z.object({ agentId: Id, number: z.int().min(1).nullable() })),
+  /** 에이전트마다 새 워크트리에서 할 수 있는가. 없는 에이전트는 자리를 고르지 않는다(봇, OpenClaw) */
+  places: z.array(
+    z.object({
+      agentId: Id,
+      /** 프로젝트의 지금 브랜치 — 읽은 적이 있으면 */
+      from: z.string().optional(),
+      changed: z.int().min(0).optional(),
+      tree: z.discriminatedUnion("ok", [
+        z.object({
+          ok: z.literal(true),
+          branch: z.string(),
+          /** 남아 있는 워크트리에서 이어 한다 */
+          resumes: z.boolean(),
+        }),
+        z.object({ ok: z.literal(false), why: BoardTreeUnavailable }),
+      ]),
+      /** 새 워크트리에서 할 때 맡기는 글의 끝에 붙는 글 */
+      note: z.string().optional(),
+    }),
+  ),
 });
 export type BoardItemBrief = z.infer<typeof BoardItemBrief>;
 // POST /board-items/:id/start
-export const BoardItemStartBody = z.object({ agentId: Id, contentVersion: Version }).strict();
+export const BoardItemStartBody = z
+  .object({ agentId: Id, contentVersion: Version, place: BoardPlace.default("auto") })
+  .strict();
 export type BoardItemStartBody = z.infer<typeof BoardItemStartBody>;
 
 // POST /board-items/:id/close
@@ -404,9 +488,13 @@ export const BoardItemCloseBody = z
     text: z.string().trim().min(1).max(BOARD_LIMITS.resultMax),
     /** 남은 일이 있어도 닫는다 — 실행 중인 일은 멈추지 않는다 */
     force: z.boolean().default(false),
+    /** 화면에서 본, git 이 무시하는 파일의 목록의 지문 — 워크트리와 함께 지우기로 한 것. 도구에는 없다 */
+    treeIgnoredKey: z.string().max(64).optional(),
   })
   .strict();
 export type BoardItemCloseBody = z.infer<typeof BoardItemCloseBody>;
+// POST /board-items/:id/tree/remove — 남은 워크트리를 직접 지운다
+export const BoardTreeRemoveBody = z.object({ ignoredKey: z.string().max(64).nullable() }).strict();
 // POST /board-items/:id/reopen
 export const BoardItemReopenBody = z.object({ version: Version }).strict();
 // POST /board-items/:id/wait — 대기 중으로. wakeAt 이 없으면 BOARD_WAIT_DEFAULT_DAYS 뒤 오전 9시
@@ -529,6 +617,12 @@ export function boardBrief(item: {
     .filter((part) => part !== "")
     .join("\n\n");
 }
+
+/**
+ * 새 워크트리에서 할 때 맡기는 글의 끝에 붙는다. 커밋하지 않으면 결과가 브랜치에 남지 않고 워크트리도 지우지 못한다
+ */
+export const boardTreeNote = (branch: string): string =>
+  `이 일은 새 워크트리(브랜치 ${branch})에서 합니다. 바꾼 것은 이 브랜치에 커밋하고, push와 병합은 하지 마세요.`;
 
 /**
  * 스스로 추가해도 되는 채널에서 턴마다 싣는 줄. 고치려면 여기 한 곳만 — 언제 올리는지가 이 글로 정해진다. 도구의 칸을 모르는 옛 러너와
