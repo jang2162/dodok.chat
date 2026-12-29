@@ -738,8 +738,8 @@ describe("startRunnerConnection", () => {
     // 미리 허용한 도구가 없는 에이전트(상한 ["Read"] 에 든다)에서 한 항목씩 어긋나게 한다
     const cases: Array<[Partial<RunnerRunAgent>, string]> = [
       [{ project: { rootId: "gone", relPath: "my-repo" } }, "root"],
-      [{ project: { rootId: "src", relPath: "nope" } }, "path"],
-      [{ project: { rootId: "src", relPath: "escape" } }, "path"],
+      [{ project: { rootId: "src", relPath: "nope" } }, "path:not_found"],
+      [{ project: { rootId: "src", relPath: "escape" } }, "path:outside_root"],
       [{ program: "codex" }, "program"],
       [{ permissionMode: "acceptEdits" }, "permissionMode"],
       [{ allowedTools: ["Read", "Write"] }, "allowedTools"],

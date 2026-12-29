@@ -10,6 +10,7 @@ import {
   RunnerApprovalResolve,
   RunnerCommandsList,
   type RunnerCommandsListResult,
+  ceilingMessage,
   RunnerHelloResult,
   RunnerOutboundAck,
   RunnerPathCheck,
@@ -831,9 +832,14 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     // 거절도 dispatch 뒤 run.error 로 — drop 이면 어댑터가 런을 놓아 오류 카드가 사라진다(리뷰 M1)
     const ceiling = checkCeiling(config, agent, (program) => available.get(program) === true);
     if (!ceiling.ok) {
-      logger.warn(`dodok-runner: 보안 제한에 걸려 거절 ${runId}(${ceiling.item})`);
+      const message = ceilingMessage(ceiling.item, ceiling.reason);
+      logger.warn(
+        ceiling.item === "path"
+          ? `dodok-runner: 프로젝트 폴더를 사용할 수 없어 거절 ${runId}(${message})`
+          : `dodok-runner: 보안 제한에 걸려 거절 ${runId}(${message})`,
+      );
       ack({ runId, admission: "dispatch" });
-      emit.error("RUNNER_CEILING", ceiling.item);
+      emit.error("RUNNER_CEILING", message);
       return;
     }
     // 천장 검사가 그 프로그램이 켜져 있고 드라이버가 있음을 확인했다

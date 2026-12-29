@@ -648,7 +648,7 @@ export const RunnerWorktreeRemoveResult = z.discriminatedUnion("ok", [
 ]);
 export type RunnerWorktreeRemoveResult = z.infer<typeof RunnerWorktreeRemoveResult>;
 
-/** 천장 검사가 걸린 항목 — run.error RUNNER_CEILING 의 message 가 이 이름 하나다 */
+/** 천장 검사가 걸린 항목 — run.error RUNNER_CEILING 의 message 가 이 이름이다(자리면 까닭이 붙는다 — ceilingMessage) */
 export const RunnerCeilingItem = z.enum([
   "root",
   "path",
@@ -659,6 +659,28 @@ export const RunnerCeilingItem = z.enum([
   "outsideWorkdir",
 ]);
 export type RunnerCeilingItem = z.infer<typeof RunnerCeilingItem>;
+
+/** 항목이 path 일 때 그 자리를 못 쓰는 까닭 */
+export const RunnerPathReason = z.enum(["not_found", "not_directory", "outside_root"]);
+export type RunnerPathReason = z.infer<typeof RunnerPathReason>;
+
+/**
+ * RUNNER_CEILING 의 message. 까닭은 새 칸이 아니라 항목 뒤에 붙인다 — 옛 서버는 모르는 글이면 항목 이름만 빼고 같은 카드를 낸다. 옛
+ * 러너는 까닭 없이 `path` 만 보낸다
+ */
+export const ceilingMessage = (item: RunnerCeilingItem, reason?: RunnerPathReason): string =>
+  reason === undefined ? item : `${item}:${reason}`;
+
+/** 러너가 보낸 글이라 아는 값만 읽는다. 모르는 항목이면 null */
+export function parseCeilingMessage(
+  message: string,
+): { item: RunnerCeilingItem; reason?: RunnerPathReason } | null {
+  const [head, tail] = message.split(":", 2);
+  const item = RunnerCeilingItem.safeParse(head);
+  if (!item.success) return null;
+  const reason = item.data === "path" ? RunnerPathReason.safeParse(tail) : undefined;
+  return reason?.success ? { item: item.data, reason: reason.data } : { item: item.data };
+}
 
 // ── 명령 목록(에이전트 명령 스펙 C8) — 서버 → 러너 ack 요청. 프로젝트마다 묻는다(프로젝트 명령이 cwd 마다 다르다). 봇은 그 봇
 // 폴더로 묻는다(러너 봇 스펙 B13 — 능력 `bots` 인 러너에만)

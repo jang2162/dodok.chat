@@ -23,7 +23,7 @@ import {
   type RunnerApprovalRequested,
   type RunnerApprovalResolve,
   type AgentCommand,
-  type RunnerCeilingItem,
+  ceilingMessage,
   RunnerCommandsList,
   type RunnerCommandsListResult,
   type RunnerHello,
@@ -300,14 +300,17 @@ export function fakeCeilingItem(
   tree: FakeTree,
   agent: RunnerRunAgent,
   reported?: RunnerSettingsReport["programs"],
-): RunnerCeilingItem | null {
+): string | null {
   // 봇 런(러너 봇 스펙 B1) — 봇 폴더는 러너가 만든다. 능력 bots 가 없는 러너라면 형식 오류지만 서버가 보내지 않는다(B7)
   if (agent.bot !== undefined) {
     if (!hello.capabilities.includes("bots")) return "bot";
   } else {
     if (agent.project === undefined) return "path";
     const resolved = resolveFake(hello, tree, agent.project);
-    if (!resolved.ok) return resolved.reason === "root_missing" ? "root" : "path";
+    if (!resolved.ok) {
+      if (resolved.reason === "root_missing") return "root";
+      return ceilingMessage("path", resolved.reason);
+    }
   }
   const program = hello.programs.find((p) => p.program === agent.program);
   if (!program?.available) return "program";
