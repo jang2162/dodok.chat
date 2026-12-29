@@ -1,6 +1,6 @@
 {
-  "id": "15521309-70a9-4556-b65f-3b677a79ac94",
-  "prevId": "4ec7c266-e07e-4662-819d-e933ef4d6262",
+  "id": "bead0054-6db1-48f2-8f17-e8a792add5da",
+  "prevId": "f67510e8-3004-4000-b6c7-c9f4dfbb394a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6647,6 +6647,13 @@
         },
         "branch_deleted": {
           "name": "branch_deleted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "tree_ready": {
+          "name": "tree_ready",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

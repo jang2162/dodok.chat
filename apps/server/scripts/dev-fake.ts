@@ -87,6 +87,7 @@ import {
   type RunnerProjectStatusRead,
   type RunnerProjectStatusResult,
   type RunnerSettings,
+  helloModels,
   RUNNER_NO_DRIVER_REASON,
   RunnerRootId,
   type TeamRole,
@@ -328,6 +329,31 @@ export const DEV_FAKE_MODELS: RunnerModelOption[] = [
 ];
 
 /** 「설치되지 않음」 Codex 줄 — 에이전트 추가에서 흐리게 보인다 */
+/** 쓸 수 있는 Codex — 모델은 0.180.0 의 `model/list` 에서 옮겼다. 다섯 밖의 추론 강도(none)를 하나 섞어 넓은 목록(modelCatalog)으로 보낸다 */
+const DEV_FAKE_CODEX: RunnerProgramStatus = {
+  program: "codex",
+  available: true,
+  version: "0.180.0",
+  auth: "ok",
+  login: "default",
+  cli: "installed",
+  capabilities: ["approvals", "images", "interrupt", "mcpTools"],
+  ceiling: { maxPermissionMode: "auto", allowedToolsCeiling: null },
+  ...helloModels([
+    {
+      value: "default",
+      displayName: "Default",
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+      resolvedLabel: "GPT-6.3-Astra",
+    },
+    {
+      value: "gpt-6.3-astra",
+      displayName: "GPT-6.3-Astra",
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+    },
+    { value: "gpt-5.5", displayName: "GPT-5.5", efforts: ["none", "low", "medium", "high", "xhigh"] },
+  ]),
+};
 const DEV_FAKE_CODEX_MISSING: RunnerProgramStatus = {
   program: "codex",
   available: false,
@@ -536,7 +562,7 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
             allowOutsideWorkdir: true,
           },
         },
-        DEV_FAKE_CODEX_MISSING,
+        DEV_FAKE_CODEX,
         DEV_FAKE_OPENCODE_NO_DRIVER,
       ],
     },
@@ -558,6 +584,13 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
           disallowedTools: [],
           allowedToolsCeiling: null,
           allowOutsideWorkdir: true,
+        },
+        codex: {
+          enabled: true,
+          maxPermissionMode: "auto",
+          disallowedTools: [],
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: false,
         },
       },
     },
@@ -594,6 +627,7 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
             allowOutsideWorkdir: false,
           },
         },
+        DEV_FAKE_CODEX_MISSING,
       ],
     },
     tree: () => ({

@@ -12,19 +12,20 @@ import {
   RUNNER_EFFORTS,
   RUNNER_PERMISSION_MODES,
   RUNNER_PROGRAM_NAME,
-  type RunnerEffort,
+  type RunnerModelEntry,
   type RunnerPermissionMode,
   type RunnerProgram,
+  programModels,
   type SessionDefaults,
   permissionModeRank,
 } from "@dodok/shared";
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { detailField, formError } from "@/api/formErrors";
-import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
+import { effortLabel } from "@/features/conversations/agentSettings";
 import { type BotTools, BotToolsFields, botToolsOf, EMPTY_BOT_TOOLS } from "./BotToolsFields";
 import {
-  PERMISSION_MODE_LABEL,
+  permissionModeText,
   ROOT_MISSING,
   projectPlace,
   runnerRequestError,
@@ -700,10 +701,14 @@ export function RunnerAgentForm({
   );
 }
 
-/** 노력치(effort) 선택지 — 「기본」 뒤 다섯(shared RUNNER_EFFORTS), 화면 이름은 EFFORT_LABEL */
-export const EFFORT_OPTIONS = RUNNER_EFFORTS;
+/** 추론 강도의 선택지 — 러너가 알린 그 프로그램의 모델들이 받는 것. 모르면 다섯. 저장된 값이 거기 없으면 뒤에 붙인다 */
+export function effortOptions(models: readonly RunnerModelEntry[], saved: string | null): string[] {
+  const listed = [...new Set(models.flatMap((m) => m.efforts))];
+  const options: string[] = listed.length > 0 ? listed : [...RUNNER_EFFORTS];
+  return saved === null || options.includes(saved) ? options : [...options, saved];
+}
 
-type DefaultsDraft = { model: string; effort: RunnerEffort | ""; permissionMode: RunnerPermissionMode | "" };
+type DefaultsDraft = { model: string; effort: string; permissionMode: RunnerPermissionMode | "" };
 
 /**
  * 러너 에이전트의 「새 세션 기본값」(세션 설정 스펙 S10) — 설정 행이 없는 새 세션이 이 값으로 돈다. 모델·effort·권한 모드 모두 비워 둘
@@ -733,9 +738,9 @@ export function SessionDefaultsForm({
   const projects = useRunnerProjects(tokenId);
   const project = projects.data?.find((p) => p.id === projectId);
   const program = agent.program ?? "claude";
-  const ceiling = runner?.connected
-    ? runner.programs.find((p) => p.program === program)?.ceiling.maxPermissionMode
-    : undefined;
+  const status = runner?.connected ? runner.programs.find((p) => p.program === program) : undefined;
+  const ceiling = status?.ceiling.maxPermissionMode;
+  const efforts = effortOptions(programModels(status), defaults.effort);
   const ceilingPending = tokenId !== undefined && runners.isPending;
   const [draft, setDraft] = useState<DefaultsDraft>({
     model: defaults.model ?? "",
@@ -799,12 +804,12 @@ export function SessionDefaultsForm({
         <NativeSelect
           value={draft.effort}
           disabled={pending}
-          onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value as DefaultsDraft["effort"] }))}
+          onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value }))}
         >
           <option value="">{DEFAULT_LABEL}</option>
-          {EFFORT_OPTIONS.map((level) => (
+          {efforts.map((level) => (
             <option key={level} value={level}>
-              {EFFORT_LABEL[level]}
+              {effortLabel(level)}
             </option>
           ))}
         </NativeSelect>
@@ -825,7 +830,7 @@ export function SessionDefaultsForm({
             <option value="">{DEFAULT_LABEL}</option>
             {options.map(({ mode, disabled }) => (
               <option key={mode} value={mode} disabled={disabled}>
-                {PERMISSION_MODE_LABEL[mode]}
+                {permissionModeText(program, mode)}
               </option>
             ))}
           </NativeSelect>

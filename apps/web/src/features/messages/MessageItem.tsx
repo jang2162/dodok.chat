@@ -29,7 +29,7 @@ import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { referencedAttachmentIds } from "@/features/attachments/resolve";
 import { Components } from "@/features/components/Components";
 import { Surface } from "@/features/surfaces/Surface";
-import { AnsweredBy } from "./AnsweredBy";
+import { AnsweredByButton } from "./AnsweredBy";
 import { DelegationStatus } from "./DelegationStatus";
 import { SubsessionAnchor } from "./SubsessionAnchor";
 import { useChannelArchived } from "@/features/channels/archived";
@@ -196,12 +196,14 @@ export function AuthorLine({
   children,
   onOpen,
   onMention,
-  underActions = false,
+  answeredBy,
+  actions = 0,
 }: {
   author: Author;
   children: ReactNode;
-  /** 오른쪽 위에 동작 버튼이 뜨는 행 — 버튼이 늘 보이는 손가락 화면에서 본문을 가리지 않게 버튼 높이만큼 자리를 둔다 */
-  underActions?: boolean;
+  answeredBy?: Message["answeredBy"];
+  /** 오른쪽 위에 뜨는 동작 버튼의 수 — 버튼이 늘 보이는 손가락 화면에서 본문과 이 줄을 가리지 않게 버튼만큼 자리를 둔다 */
+  actions?: number;
   /** 이름을 누르면 프로필(프로필 스펙 3.1) — 세션 화면에서만 */
   onOpen?: (() => void) | undefined;
   /** 에이전트 이름을 누르면 「멘션」·「프로필」 메뉴(UI 시안 02) — 이 자리 작성기에 멘션을 넣는다 */
@@ -211,7 +213,8 @@ export function AuthorLine({
     <div
       className={cn(
         "flex items-baseline gap-2 text-[15px] leading-snug",
-        underActions && "[@media(hover:none)]:min-h-(--ui-h-sm)",
+        actions > 0 && "[@media(hover:none)]:min-h-(--ui-h-sm) [@media(hover:none)]:items-center",
+        answeredBy && touchGutter(actions),
       )}
     >
       {author.isAgent && onMention ? (
@@ -225,7 +228,7 @@ export function AuthorLine({
       )}
       {author.isAgent && (
         <Badge
-          className="self-center"
+          className="shrink-0 self-center"
           style={{
             backgroundColor: `color-mix(in oklch, ${author.colorVar ?? "var(--ui-muted)"} 18%, transparent)`,
           }}
@@ -236,7 +239,8 @@ export function AuthorLine({
       )}
       {author.archived && <Badge>삭제됨</Badge>}
       {author.deactivated && <Badge>비활성</Badge>}
-      <span className="text-xs text-ui-muted">{children}</span>
+      <span className={cn("text-xs text-ui-muted", answeredBy && "shrink-0")}>{children}</span>
+      <AnsweredByButton by={answeredBy} />
     </div>
   );
 }
@@ -617,10 +621,10 @@ export function MessageItem({
             author={author}
             onOpen={openAuthor}
             onMention={mentionAuthor}
-            underActions={!editing && actions > 0}
+            answeredBy={message.answeredBy}
+            actions={editing ? 0 : compact ? Math.min(1, actions) : actions}
           >
             <MessageTime iso={message.createdAt} />
-            <AnsweredBy by={message.answeredBy} className="ml-2 max-w-48 align-bottom" />
             {inThread && message.alsoInChannel && (
               <>
                 <span aria-hidden className="mx-1">

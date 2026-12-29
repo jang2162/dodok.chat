@@ -411,6 +411,22 @@ describe("연결 단위 대조", () => {
     });
     await t.flush();
     expect(await stored()).toBe("thread_1");
+
+    // 이어 갈 세션이 러너에 없어 새로 열었다 — 지금 값이 그것일 때만 바꾼다
+    const replaced = async (providerSessionId: string, replaces?: string) => {
+      t.claude.emit({
+        kind: "run_session",
+        runId: run.id,
+        connectionId: tid("tok-laptop"),
+        providerSessionId,
+        ...(replaces === undefined ? {} : { replaces }),
+      });
+      await t.flush();
+      return stored();
+    };
+    expect(await replaced("thread_2")).toBe("thread_1");
+    expect(await replaced("thread_2", "thread_0")).toBe("thread_1");
+    expect(await replaced("thread_2", "thread_1")).toBe("thread_2");
   });
 
   it("기다리던 런이 그 사이 묶인 러너로 나가면 send 결과의 연결이 런에 남고 그 런의 승인이 그 런에 붙는다", async () => {

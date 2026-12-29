@@ -1,14 +1,14 @@
-<!-- source: docs/manual/en/how-to/connect-a-runner.md @ 2026-12-25 -->
+<!-- source: docs/manual/en/how-to/connect-a-runner.md @ 2026-12-29 -->
 # 러너 연결하기
 
-내 컴퓨터에서 Claude Code 에이전트를 돌리고 dodok 에서 씁니다. 프로젝트가 있는 컴퓨터를 가진 사람을 위한 문서입니다.
+내 컴퓨터에서 Claude Code 나 Codex 에이전트를 돌리고 dodok 에서 씁니다. 프로젝트가 있는 컴퓨터를 가진 사람을 위한 문서입니다.
 
 러너는 명령줄 프로그램 `dodok-runner` 입니다. 서버로 나가는 연결만 쓰고, 내 컴퓨터의 포트를 열지 않습니다.
 
 ## 시작하기 전에
 
 - macOS 또는 Linux, Node.js 22 이상
-- 그 컴퓨터에서 로그인된 Claude Code. 로그인하지 않았으면 `claude` 를 실행하고 `/login` 을 쓰세요.
+- 그 컴퓨터에서 로그인된 Claude Code. 로그인하지 않았으면 `claude` 를 실행하고 `/login` 을 쓰세요. Codex 를 쓰려면 [Codex 쓰기](#codex-쓰기)를 보세요.
 
 ## 1. 러너 토큰 발급하기
 
@@ -61,6 +61,33 @@ dodok-runner service install
 에이전트를 채널에 넣으면 이야기할 수 있습니다.
 
 git 프로젝트에서는 일마다 워크트리를 따로 둘 수 있습니다. 프로젝트에서 **워크트리 만들기**를 누르세요.
+
+## Codex 쓰기
+
+그 컴퓨터에 Codex 0.180.0 이상이 있고 `codex login` 으로 로그인되어 있어야 합니다. macOS 와 Linux 에서 됩니다.
+
+1. 러너 화면의 **실행 설정**에서 **Codex 켜기**를 켜고 **저장**을 누르세요.
+2. **에이전트 프로그램**에 버전과 로그인 상태가 보이는지 확인하세요.
+3. 에이전트를 만들 때 **프로그램**에서 **Codex** 를 고르세요. 만든 뒤에는 바꿀 수 없습니다.
+
+Codex 에이전트의 명령은 샌드박스 안에서 실행됩니다. 프로젝트 폴더는 읽을 수 있고, 파일 쓰기와 네트워크는 승인해야 됩니다. `acceptEdits` 이면 프로젝트 안의 파일 수정은 묻지 않습니다.
+
+- `auto` 는 `acceptEdits` 로 실행됩니다.
+- git 커밋은 승인해야 됩니다. `~/.gitconfig` 에 비밀번호나 토큰이 있으면 git 명령마다 승인해야 합니다.
+- `plan` 과 `dontAsk` 가 아니면 `/tmp` 는 묻지 않고 읽을 수 있습니다. 비밀이 든 파일을 두지 마세요.
+- `~/.codex/AGENTS.md` 의 글은 에이전트에게 지시로 들어갑니다. 프로젝트의 `AGENTS.md` 와 `.codex` 는 들어가지 않습니다.
+- 터미널의 Codex 에서 **항상 허용**한 명령이 있으면, 승인한 명령도 네트워크를 쓸 수 없습니다. `~/.codex/rules` 의 허용을 지우면 풀립니다.
+- 샌드박스를 쓸 수 없는 컴퓨터에서는 실행되지 않습니다. Docker 컨테이너와 일부 Linux 가 그렇습니다.
+
+평소 로그인과 나누려면 `~/.dodok-runner/config.json` 에 폴더를 적고, 그 폴더로 로그인하세요.
+
+```json
+"programs": { "codex": { "configDir": "~/.dodok-runner/codex" } }
+```
+
+```bash
+CODEX_HOME=~/.dodok-runner/codex codex login
+```
 
 ## 보안 제한 두기
 

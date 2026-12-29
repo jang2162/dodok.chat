@@ -53,7 +53,7 @@ pnpm -F @dodok/web dev             # 웹 — 포트 5173
 | Claude Code 상한 | `acceptEdits` | `plan`, 도구 상한 Read·Grep·Glob |
 | 둘러보기 | 고정 나무 — git·`many` 500 넘음·특수 문자 이름·숨김·루트 밖 링크·파일 | 꺼짐 |
 | 천장 | 없음(앱 설정 러너) | 위 값이 머신 천장(옛 설정 파일 꼴) |
-| 그 밖 | 「설치되지 않음」 Codex, 드라이버 없음 OpenCode | 프로젝트 `sandbox/demo` |
+| 그 밖 | 쓸 수 있는 Codex(최대 권한 `auto`), 드라이버 없음 OpenCode | 「설치되지 않음」 Codex, 프로젝트 `sandbox/demo` |
 
 - 작업 목록과 끝난 실행의 서브에이전트 활동은 실제 러너처럼 1초씩 묶어 보낸다. 그래서 백그라운드 작업의 첫 목록에는 `subagentRunId` 가 없고, 끝날 때는 목록에서 먼저 빠진 뒤 끝 이벤트가 온다.
 - 둘 다 실제 러너처럼 런마다 천장을 본다. 에이전트 `coder` 는 새 DB 에서 「dev-fake」의 프로젝트 `src/dodok` 로 만든다.

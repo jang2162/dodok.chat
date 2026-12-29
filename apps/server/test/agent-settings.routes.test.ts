@@ -133,6 +133,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       [{ permissionMode: null }],
       [{ model: "opus" }],
       [{ effort: "max" }],
+      [{ effort: "ultra" }],
       [{ model: null, effort: null }],
     ])("member 가 %j 를 저장한다 — 200", async (body) => {
       const { conversationId, agent } = await setup();

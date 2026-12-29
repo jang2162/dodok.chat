@@ -37,6 +37,7 @@ import { type AppMcpCeiling, AppMcpMode, McpAutoAllowMap, McpServers, RunnerBotB
 // `/runner` 계약(러너 스펙 3장, 계획 판정 P1) — Socket.IO 네임스페이스, 프레임은 이벤트 이름 + ack. 경계에서 이 Zod 로 파싱한다.
 // 하트비트는 Socket.IO 가 한다 — ping/pong 프레임은 두지 않는다
 
+export * from "./failures";
 export * from "./prompt";
 export * from "./bot-templates";
 export * from "./mcp";
@@ -216,6 +217,27 @@ export const RunnerApprovalRequested = z.object({
 });
 export type RunnerApprovalRequested = z.infer<typeof RunnerApprovalRequested>;
 
+/**
+ * 승인하면 넓어지는 것을 요약(summary)의 첫 줄에 싣는다 — 옛 서버의 카드에도 보인다. 러너는 요약의 줄바꿈을 `⏎` 로 바꾸므로 명령이 이
+ * 줄을 지어낼 수 없다. 카드는 이 줄을 코드 글꼴 밖에 보인다
+ */
+export const APPROVAL_NOTICES = {
+  sandbox: "승인하면 샌드박스 밖에서 실행됩니다.",
+  confined:
+    "승인하면 작업 디렉터리 밖의 파일에도 접근합니다. 이 컴퓨터의 Codex에 저장된 허용 규칙이 있어 네트워크는 계속 막힙니다.",
+  outside: "작업 디렉터리 밖의 파일을 변경합니다.",
+  protected: "설정이나 자동 실행 파일을 변경합니다.",
+} as const;
+
+/** 요약에서 안내 줄을 가른다 — 없으면 요약 그대로 */
+export function splitApprovalNotice(summary: string): { notice?: string; text: string } {
+  const cut = summary.indexOf("\n");
+  const first = cut < 0 ? summary : summary.slice(0, cut);
+  return (Object.values(APPROVAL_NOTICES) as string[]).includes(first)
+    ? { notice: first, text: cut < 0 ? "" : summary.slice(cut + 1) }
+    : { text: summary };
+}
+
 /** 콜백 signal 이 끊겼다(런 중지 등) — 카드는 철회로 닫힌다 */
 export const RunnerApprovalWithdrawn = z.object({ providerApprovalId: z.string() });
 export type RunnerApprovalWithdrawn = z.infer<typeof RunnerApprovalWithdrawn>;
@@ -295,6 +317,7 @@ export interface RunnerClientToServerEvents {
   "control.call": (p: RunnerControlCall, ack: (r: ControlResult) => void) => void;
   "tasks.update": (p: RunnerTasksUpdate) => void;
   "subagent.events": (p: RunnerSubagentEvents) => void;
+  "programs.update": (p: RunnerProgramsUpdate) => void;
   "run.followup": (p: RunnerFollowupRequest, ack: (r: RunnerFollowupResult) => void) => void;
 }
 
@@ -476,6 +499,10 @@ export const RunnerProgramStatus = z.object({
 });
 export type RunnerProgramStatus = z.infer<typeof RunnerProgramStatus>;
 
+/** 붙어 있는 동안 달라진 프로그램의 상태(기능 programsUpdate) — 앱에서 프로그램을 켜면 다시 붙지 않아도 보인다. hello 의 값을 통째로 갈아 끼운다 */
+export const RunnerProgramsUpdate = z.object({ programs: z.array(RunnerProgramStatus).max(8) });
+export type RunnerProgramsUpdate = z.infer<typeof RunnerProgramsUpdate>;
+
 /** 그 프로그램이 받는 모델 — 넓은 목록이 있으면 그것 */
 export const programModels = (
   status: Pick<RunnerProgramStatus, "models" | "modelCatalog"> | undefined,
@@ -558,6 +585,7 @@ export const RUNNER_SERVER_FEATURES = [
   "board",
   "boardSelfAdd",
   "a2ui",
+  "programsUpdate",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 
@@ -630,8 +658,15 @@ export const RunnerRunStart = z.object({
 });
 export type RunnerRunStart = z.infer<typeof RunnerRunStart>;
 
-/** 프로그램이 스스로 지은 세션 id — 서버가 세션 행에 저장해 다음 런에 싣는다 */
-export const RunnerRunSession = z.object({ runId: Id, providerSessionId: z.string().min(1).max(128) });
+/**
+ * 프로그램이 스스로 지은 세션 id — 서버가 세션 행에 저장해 다음 런에 싣는다. `replaces` 는 이어 가려던 세션이 그 컴퓨터에 없어 새로 열었을
+ * 때 그 앞의 id 다. 서버는 지금 값이 그것일 때만 바꾼다
+ */
+export const RunnerRunSession = z.object({
+  runId: Id,
+  providerSessionId: z.string().min(1).max(128),
+  replaces: z.string().min(1).max(128).optional(),
+});
 export type RunnerRunSession = z.infer<typeof RunnerRunSession>;
 
 /** fs.list — 디렉터리만, 숨김(`.` 시작) 빼고, 루트 밖을 가리키는 링크 빼고, 이름순 500개 */

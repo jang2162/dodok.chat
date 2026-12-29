@@ -325,13 +325,14 @@ async function currentInstructionsRevision(db: DbOrTx, agentId: string): Promise
 /**
  * 프로그램이 스스로 지은 세션 id(러너 run.session — 계획 판정 PR3)를 그 세션 행에 저장한다. 이미 값이 있으면 덮지 않는다 — 한
  * 세션 행은 세션 하나이고, 비우는 것은 renewSessionOnPromptChange 뿐이다. 세션이 그사이 다른 프로그램으로 바뀌었으면 늦게 온 것이라 버린다.
- * 저장했으면 true
+ * `replaces` 가 있으면 지금 값이 그것일 때만 바꾼다 — 이어 갈 세션이 러너에 없어 새로 열었다. 저장했으면 true
  */
 export async function storeProgramSessionId(
   db: Db,
   sessionId: string,
   providerSessionId: string,
   program: RunnerProgram | null,
+  replaces?: string,
 ): Promise<boolean> {
   return (
     (await changed(
@@ -341,7 +342,9 @@ export async function storeProgramSessionId(
         .where(
           and(
             eq(agentSessions.id, sessionId),
-            isNull(agentSessions.providerSessionId),
+            replaces === undefined
+              ? isNull(agentSessions.providerSessionId)
+              : eq(agentSessions.providerSessionId, replaces),
             program === null
               ? undefined
               : or(isNull(agentSessions.program), eq(agentSessions.program, program)),

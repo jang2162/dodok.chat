@@ -29,7 +29,6 @@ import {
   buildQueryOptions,
   isAutoAllowedTool,
   preToolDecision,
-  ENV_ALLOWLIST,
   isSessionInUseText,
   runOnce,
   supportsThinkingDisplay,
@@ -38,6 +37,7 @@ import {
   type RunContext,
   writeSoul,
 } from "../src/drivers/claude/run";
+import { ENV_ALLOWLIST } from "../src/env";
 import { CONTROL_TOOL_FULL_NAMES, RUNNER_CONTROL_TOOL_FULL_NAMES } from "../src/control-tools";
 import { POST_STOPPED_MESSAGE, POST_TOOL_FULL_NAME } from "../src/post-tool";
 import {

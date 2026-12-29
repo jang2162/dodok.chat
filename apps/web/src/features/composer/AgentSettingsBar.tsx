@@ -246,6 +246,7 @@ function SettingsLine({
     <AgentSettingChips
       handle={agent.handle}
       row={row}
+      program={agent.program ?? "claude"}
       models={row.models}
       canRaise={canRaise}
       saving={patch.isPending}

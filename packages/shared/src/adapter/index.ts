@@ -144,7 +144,13 @@ export type AdapterEvent =
     }
   | { kind: "canonical"; connectionId: ConnectionId; message: OutboundMessage }
   // 프로그램이 스스로 지은 세션 id(러너 run.session) — serverSessionIds 가 없는 러너 프로그램만. 서버가 그 런의 세션 행에 저장한다
-  | { kind: "run_session"; runId: string; connectionId: ConnectionId; providerSessionId: string }
+  | {
+      kind: "run_session";
+      runId: string;
+      connectionId: ConnectionId;
+      providerSessionId: string;
+      replaces?: string;
+    }
   | { kind: "status"; status: AdapterStatus; capabilities: AdapterCapabilities }
   // 승인은 런 이벤트가 아니다 — 런 상관(연결 id + sessionKey + toolCallId)은 서버가 한다(설계 4.1·4.2)
   | { kind: "approval"; connectionId: ConnectionId; approval: ProviderApproval }

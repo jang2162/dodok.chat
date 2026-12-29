@@ -2,7 +2,10 @@ import {
   BOARD_LIMITS,
   type Conversation,
   parseCeilingMessage,
+  readRunnerFailure,
+  RUNNER_PROGRAM_NAME,
   type RunnerPathReason,
+  type RunnerProgram,
   type RunState,
   type RunTriggerKind,
 } from "@dodok/shared";
@@ -52,7 +55,6 @@ const STALLED_TEXT: Record<string, string> = {
   SERVER_RESTART: "서버가 다시 시작되어 실행이 중단됐습니다.",
   TIMEOUT: "실행 시간 제한을 넘었습니다.",
   ADAPTER_UNAVAILABLE: "에이전트의 연결이 끊겨 실행하지 못했습니다.",
-  PROVIDER_AUTH: "러너의 Claude 로그인이 풀려 실행하지 못했습니다.",
 };
 const STALLED_OTHER = "실행이 오류로 끝났습니다.";
 /** 러너가 거절한 실행 — 프로젝트 폴더를 못 쓰는 까닭 */
@@ -74,11 +76,17 @@ export const STALLED_ABORTED = "실행을 중지했습니다.";
 export const runFailureText = (
   run: {
     status: string;
+    program?: RunnerProgram | null;
     error?: { code: string; message?: string } | null | undefined;
   },
   inTree = false,
 ): string => {
   if (run.status === "aborted") return STALLED_ABORTED;
+  const program = run.program ?? "claude";
+  if (run.error?.code === "PROVIDER_AUTH")
+    return `러너의 ${RUNNER_PROGRAM_NAME[program]} 로그인이 풀려 실행하지 못했습니다.`;
+  const known = readRunnerFailure(run.error?.message ?? "", program);
+  if (known !== undefined) return `${known}.`;
   if (run.error?.code === "RUNNER_CEILING") return ceilingText(run.error.message ?? "", inTree);
   return STALLED_TEXT[run.error?.code ?? ""] ?? STALLED_OTHER;
 };

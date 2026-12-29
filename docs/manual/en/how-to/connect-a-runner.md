@@ -1,13 +1,13 @@
 # Connect a runner
 
-Run Claude Code agents on your own computer and use them in dodok. For anyone with a computer that holds the projects.
+Run Claude Code or Codex agents on your own computer and use them in dodok. For anyone with a computer that holds the projects.
 
 A runner is a command-line program, `dodok-runner`. It connects out to the server and opens no port on your computer.
 
 ## Before you start
 
 - macOS or Linux, with Node.js 22 or later.
-- Claude Code on that computer, signed in. Run `claude` and use `/login` if you are not.
+- Claude Code on that computer, signed in. Run `claude` and use `/login` if you are not. For Codex, see [Use Codex](#use-codex).
 
 ## 1. Issue a runner token
 
@@ -60,6 +60,33 @@ You can add projects only from inside these folders. Keep the list short.
 Add the agent to a channel to start talking to it.
 
 In a git project, you can give each task its own worktree: select **워크트리 만들기** (Create worktree) on the project.
+
+## Use Codex
+
+The computer needs Codex 0.180.0 or later, signed in with `codex login`. It works on macOS and Linux.
+
+1. In **실행 설정** (Run settings) on the runner's page, turn on **Codex 켜기** (Turn on Codex) and select **저장** (Save).
+2. Check that **에이전트 프로그램** (Agent programs) shows its version and sign-in.
+3. When you create an agent, choose **Codex** under **프로그램** (Program). You cannot change it later.
+
+Commands of a Codex agent run in a sandbox. They can read the project folder. Writing files and using the network need your approval. With `acceptEdits`, edits to files inside the project are not asked about.
+
+- `auto` runs as `acceptEdits`.
+- Git commits need your approval. If `~/.gitconfig` holds a password or token, every git command does.
+- Except in `plan` and `dontAsk`, commands can read `/tmp` without asking. Do not keep secrets there.
+- The text in `~/.codex/AGENTS.md` reaches the agent as instructions. The project's `AGENTS.md` and `.codex` do not.
+- If you chose to always allow a command in Codex in a terminal, commands you approve in dodok cannot use the network. Remove the allow rules in `~/.codex/rules` to lift this.
+- On a computer where the sandbox does not work, the agent does not run. Docker containers and some Linux systems are like this.
+
+To keep the sign-in separate, name a folder in `~/.dodok-runner/config.json` and sign in with that folder.
+
+```json
+"programs": { "codex": { "configDir": "~/.dodok-runner/codex" } }
+```
+
+```bash
+CODEX_HOME=~/.dodok-runner/codex codex login
+```
 
 ## Set a security ceiling
 

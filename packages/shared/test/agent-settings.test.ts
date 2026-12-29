@@ -30,11 +30,13 @@ describe("AgentSettingsPatch", () => {
     });
   });
 
-  it("모르는 권한 모드·effort 는 거절한다 — auto·bypassPermissions 는 받는다(상한은 서버가 본다)", () => {
+  it("모르는 권한 모드와 이름 꼴이 아닌 effort 는 거절한다 — auto·bypassPermissions 는 받는다(상한은 서버가 본다)", () => {
     expect(AgentSettingsPatch.safeParse({ permissionMode: "yolo" }).success).toBe(false);
     for (const permissionMode of ["auto", "bypassPermissions"] as const)
       expect(AgentSettingsPatch.parse({ permissionMode })).toEqual({ permissionMode });
-    expect(AgentSettingsPatch.safeParse({ effort: "extreme" }).success).toBe(false);
+    // 단계의 이름은 프로그램마다 는다 — 모르는 이름은 받는다
+    expect(AgentSettingsPatch.parse({ effort: "extreme" })).toEqual({ effort: "extreme" });
+    expect(AgentSettingsPatch.safeParse({ effort: "--yolo x" }).success).toBe(false);
     expect(AgentSettingsPatch.safeParse({ model: "" }).success).toBe(false);
   });
 });

@@ -16,7 +16,7 @@ export const PROGRAM_META: Record<
   { name: string; short: string; tone: "clay" | "blue" | "violet"; driver: boolean }
 > = {
   claude: { name: RUNNER_PROGRAM_NAME.claude, short: "CC", tone: "clay", driver: true },
-  codex: { name: RUNNER_PROGRAM_NAME.codex, short: "CX", tone: "blue", driver: false },
+  codex: { name: RUNNER_PROGRAM_NAME.codex, short: "CX", tone: "blue", driver: true },
   opencode: { name: RUNNER_PROGRAM_NAME.opencode, short: "OC", tone: "violet", driver: false },
 };
 

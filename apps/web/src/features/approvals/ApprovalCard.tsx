@@ -6,6 +6,7 @@ import type {
   ApprovalSeverity,
   ApprovalStatus,
 } from "@dodok/shared";
+import { splitApprovalNotice } from "@dodok/shared";
 import { InfoIcon, type LucideIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useRef, useState } from "react";
@@ -83,6 +84,20 @@ const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: st
  * 러너 전체 인자의 `…(뒤 N자 생략)`(러너 approvals `fullToolArgs`)
  */
 const TRUNCATED = /\[\+\d+ chars hidden\]|…\(가운데 \d+자 생략\)…|…\(뒤 \d+자 생략\)$/;
+
+/**
+ * 여러 줄 명령을 줄 그대로 — 나머지 칸은 그 아래에 둔다. 러너가 숨는 글자를 드러내며 바꾼 인자는 JSON 이 아닐 수 있다. 그때는 받은
+ * 그대로 보인다
+ */
+function commandLines(args: string): string {
+  try {
+    const { command, ...rest } = JSON.parse(args) as { command?: unknown };
+    if (typeof command !== "string" || !command.includes("\n")) return args;
+    return `${command}\n\n${JSON.stringify(rest)}`;
+  } catch {
+    return args;
+  }
+}
 
 function TruncatedNote({ args }: { args: string }) {
   return TRUNCATED.test(args) ? <p className="mt-1 text-xs text-ui-muted">일부만 표시합니다.</p> : null;
@@ -176,7 +191,9 @@ export function ApprovalCard({
   const args = approval.detail ?? approval.description;
   // 도구 승인에 둘 다 있으면 새 러너 — 요약은 description, 입력 전체는 detail(runner-adapter approvals)
   const toolFull = tool && approval.description !== undefined ? approval.detail : undefined;
-  const toolSummary = toolFull === undefined ? args : approval.description;
+  const { notice, text: toolSummary } = splitApprovalNotice(
+    (toolFull === undefined ? args : approval.description) ?? "",
+  );
   const handleOf = (userId: string | undefined) =>
     userId === undefined ? undefined : author({ authorType: "user", authorId: userId }).handle;
   const requester = handleOf(approval.requestedBy);
@@ -242,8 +259,9 @@ export function ApprovalCard({
             <ControlBody summary={approval.description} origin={approval.detail} />
           ) : tool ? (
             // 요약이 빈 문자열(예: Bash command "")이어도 입력 전체가 있으면 「전체 보기」는 남긴다
-            (toolSummary || toolFull) && (
+            (toolSummary || toolFull || notice) && (
               <div>
+                {notice && <p className="mb-1.5 text-xs font-medium text-ui-warn-text">{notice}</p>}
                 {toolSummary && (
                   <>
                     <code className="block rounded-ui-sm bg-ui-sunken px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">
@@ -252,7 +270,13 @@ export function ApprovalCard({
                     <TruncatedNote args={toolSummary} />
                   </>
                 )}
-                {toolFull && <Arguments args={toolFull} showLabel="전체 보기" hideLabel="전체 접기" />}
+                {toolFull && (
+                  <Arguments
+                    args={notice ? commandLines(toolFull) : toolFull}
+                    showLabel="전체 보기"
+                    hideLabel="전체 접기"
+                  />
+                )}
               </div>
             )
           ) : (
@@ -343,7 +367,7 @@ function Arguments({
       </Button>
       {open && (
         <>
-          <pre className="mt-1 max-h-48 overflow-auto rounded-ui-sm bg-ui-sunken px-2 py-1.5 text-xs whitespace-pre-wrap">
+          <pre className="mt-1 max-h-48 overflow-auto rounded-ui-sm bg-ui-sunken px-2 py-1.5 text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">
             {args}
           </pre>
           <TruncatedNote args={args} />

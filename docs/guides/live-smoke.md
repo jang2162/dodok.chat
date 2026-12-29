@@ -986,7 +986,7 @@ api POST /api/v1/channels/$CH/members '{"memberType":"agent","memberId":"<에이
 - 가짜 API 의 대본은 **마지막 비시스템 메시지**의 도구 결과로 턴을 끝낸다. CLI 는 도구 결과 뒤에도 `role: "system"` 메시지(`<system-reminder>`)를 붙이므로 맨 끝 메시지만 보면 도구 결과를 못 보고 같은 도구를 다시 내 — 승인이 끝없이 되풀이된다(드라이버의 자동 허용과 만나면 수십 번 돈다). 대본을 고칠 때 이 자리를 지킨다.
 - 러너 세션을 새로 열어도(규칙·지시 변경) 앞 세션 전사는 러너의 `configDir/projects/<cwd 경로>/` 에 남는다 — 스크래치 `cfg/` 를 지울 때 함께 지운다.
 - 러너 표준 오류에 **런마다** SDK 경고 `[CLAUDE_SDK_CAN_USE_TOOL_SHADOWED] canUseTool will not be invoked for: …`(`mcp__dodok__post` 와 제어 도구를 늘어놓는 한 줄)가 찍힌다 — 의도한 미리 허용이라 해롭지 않다.
-- 러너 상태 `state/cli-processes.json`(러너 설정 파일 옆, 0600) — 러너가 띄운 CLI 마다 `pid`·`runnerPid`·OS 시작 시각·명령을 적고 CLI 가 끝나면 지운다. 러너가 강제 종료(`kill -9`)된 뒤 다음 시작이 서버에 붙기 전에 남은 CLI 를 끈다(pid·시작 시각·명령이 기록과 같을 때만 CLI pid 에 `SIGTERM`, 2초 뒤 남은 CLI·자손 트리에 `SIGKILL`) — 러너 로그 `앞 러너가 남긴 Claude Code 프로세스 N개를 껐습니다`. 백그라운드 셸은 CLI 가 `setsid` 로 띄워 CLI 의 그룹 밖이지만 CLI 가 `SIGTERM` 에 스스로 정리한다(설치본 2.1.331 실측). 정리는 pid 1·러너 자신·러너의 프로세스 그룹을 끄지 않고, `SIGKILL` 직전에 자손마다 시작 시각을 다시 대조한다. `SIGINT`·`SIGTERM`·`SIGHUP`(터미널 창 닫기·SSH 끊김)은 모두 정상 종료 길이다 — 런을 멈추고 CLI 에 `SIGTERM` 을 보내 끝나기를 기다려(로그 `최대 약 11초`) 기록이 빈다. 남는 틈: CLI 가 먼저 죽고 셸만 남으면(셸 ppid 1) 찾지 못한다. 감싸개 스크립트(exec 로 바뀌는 실행 파일)로 띄운 CLI 는 첫 1초 동안 기록의 명령이 감싸개의 것이라, 그 사이 러너가 `kill -9` 되면 다음 시작이 「다른 프로세스」로 보고 기록만 지우고 CLI 는 남는다(설치본 `claude` 가 감싸개가 아니면 해당 없음). Windows 는 기록·정리를 하지 않는다. 재기: `HX-BG-FOREVER` 뒤 러너 `kill -9` → 다시 띄우기 → `pgrep -fl 'hx-bg-forever|sleep 100000'` 빈 줄·CLI pid 없음·기록 `[]`, `Ctrl+C` 뒤에도 기록 `[]`(2026-11-25 모두 기대대로).
+- 러너 상태 `state/cli-processes.json`(러너 설정 파일 옆, 0600) — 러너가 띄운 CLI 마다 `pid`·`runnerPid`·OS 시작 시각·명령을 적고 CLI 가 끝나면 지운다. 러너가 강제 종료(`kill -9`)된 뒤 다음 시작이 서버에 붙기 전에 남은 CLI 를 끈다(pid·시작 시각·명령이 기록과 같을 때만 CLI pid 에 `SIGTERM`, 2초 뒤 남은 CLI·자손 트리에 `SIGKILL`) — 러너 로그 `이전 러너가 남긴 에이전트 프로세스 N개를 종료했습니다`. 백그라운드 셸은 CLI 가 `setsid` 로 띄워 CLI 의 그룹 밖이지만 CLI 가 `SIGTERM` 에 스스로 정리한다(설치본 2.1.331 실측). 정리는 pid 1·러너 자신·러너의 프로세스 그룹을 끄지 않고, `SIGKILL` 직전에 자손마다 시작 시각을 다시 대조한다. `SIGINT`·`SIGTERM`·`SIGHUP`(터미널 창 닫기·SSH 끊김)은 모두 정상 종료 길이다 — 런을 멈추고 CLI 에 `SIGTERM` 을 보내 끝나기를 기다려(로그 `최대 약 11초`) 기록이 빈다. 남는 틈: CLI 가 먼저 죽고 셸만 남으면(셸 ppid 1) 찾지 못한다. 감싸개 스크립트(exec 로 바뀌는 실행 파일)로 띄운 CLI 는 첫 1초 동안 기록의 명령이 감싸개의 것이라, 그 사이 러너가 `kill -9` 되면 다음 시작이 「다른 프로세스」로 보고 기록만 지우고 CLI 는 남는다(설치본 `claude` 가 감싸개가 아니면 해당 없음). Windows 는 기록·정리를 하지 않는다. 재기: `HX-BG-FOREVER` 뒤 러너 `kill -9` → 다시 띄우기 → `pgrep -fl 'hx-bg-forever|sleep 100000'` 빈 줄·CLI pid 없음·기록 `[]`, `Ctrl+C` 뒤에도 기록 `[]`(2026-11-25 모두 기대대로).
 - 러너를 `SIGTERM`(또는 `Ctrl+C`)으로 끄면 도는 런을 멈추고 끝난다 — 그 런은 `ADAPTER_UNAVAILABLE` 카드와 「다시 실행」으로 닫힌다(`docs/guides/docker-deploy.md` 「러너 설치」 절의 「끄기」).
 - hello 의 프로그램 `auth` 는 로그인 디렉터리(`configDir`)가 있는지만 본다(자격 증명을 읽지 않는다) — 스크래치 `cfg/` 면 「로그인 상태 알 수 없음」(`unknown`)이 정상이다.
 - 런의 세션이 어느 길로 열렸는지는 러너 로그 `dodok-runner: 실행 <runId> 세션 resume`·`… 세션 새로 열기`(전사 확인이 실패했으면 `… 세션 새로 열기(전사 확인 실패)`)로 본다. CLI 가 「이미 있는 세션」으로 거절해 다시 열었으면 `… 이미 있는 세션이라 resume으로 다시 엽니다` 가 함께 남는다. 이 줄을 러너 로거로 잇는 연결(`packages/claude-runner/src/main.ts` 의 `logger`)은 시험이 잡지 않으니 하네스·실연 때 그 줄이 나오는지 눈으로 본다.
@@ -1302,3 +1302,17 @@ env -i HOME=<임시 HOME> USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 - `open` 으로 띄운 번들은 Launch Services 에 등록된다 — `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <번들 경로>` 로 푼다(안 풀면 `dodok://` 링크가 그 디버그 번들로 간다).
 - 임시 HOME 을 지운다. `dev:fake` 를 워크트리에서 띄웠으면 그 워크트리의 `data/dev-fake.sqlite*` 도 지운다(최상위의 `data/` 는 건드리지 않는다).
 
+## Codex 러너의 안전 시험 — 진짜 Codex + 가짜 Responses API
+
+Codex 의 버전을 올리거나 `packages/claude-runner/src/drivers/codex` 의 권한을 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 `~/.codex` 는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 수가 보인다).
+
+```bash
+mkdir -p /tmp/codex-lab && (cd /tmp/codex-lab && npm init -y && npm i @openai/codex@0.180.0)
+cd packages/claude-runner
+DODOK_CODEX_BIN=/tmp/codex-lab/node_modules/.bin/codex pnpm exec vitest run test/codex-real --maxWorkers=3
+```
+
+- 66개가 돈다. `codex-real.events` 는 활동, 이어 가기, 중지를, `codex-real.worktree` 는 워크트리와 git 을 본다. 0개나 「skipped」 뿐이면 `DODOK_CODEX_BIN` 이 빠진 것이다.
+- `DODOK_CODEX_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 11.1 도 고친다.
+- 시험 폴더는 macOS 는 `/Users/Shared`, Linux 는 홈 아래다. 임시 폴더는 Codex 가 따로 다루어 쓸 수 없다. `DODOK_CODEX_LAB` 으로 바꾼다.
+- Linux 는 컨테이너에서 `--network none --privileged --user root` 로 돌린다. Docker 기본 설정에서는 샌드박스가 뜨지 않아 「쓸 수 없음」 이 나오는 것이 맞다.

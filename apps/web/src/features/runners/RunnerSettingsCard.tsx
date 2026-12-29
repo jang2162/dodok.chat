@@ -16,7 +16,7 @@ import { ApiRequestError } from "@/api/http";
 import { DetailCard } from "@/features/connections/DetailCard";
 import { DetailPending } from "@/features/connections/NotFoundDetail";
 
-import { PERMISSION_MODE_LABEL, runnerRequestError } from "./copy";
+import { permissionModeText, runnerRequestError } from "./copy";
 import { useCheckRunnerPath, useSaveRunnerSettings } from "./mutations";
 import { PROGRAM_META } from "./programMeta";
 import { type RunnerSettingsView, useRunnerSettings } from "./queries";
@@ -613,7 +613,7 @@ function ProgramFields({
             >
               {RUNNER_PERMISSION_MODES.map((mode) => (
                 <option key={mode} value={mode}>
-                  {PERMISSION_MODE_LABEL[mode]}
+                  {permissionModeText(program, mode)}
                 </option>
               ))}
             </NativeSelect>

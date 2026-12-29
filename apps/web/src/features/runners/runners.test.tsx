@@ -155,7 +155,7 @@ describe("러너 카드", () => {
           programs: [
             programOf(),
             programOf({
-              program: "codex",
+              program: "opencode",
               available: false,
               auth: "unknown",
               reason: RUNNER_NO_DRIVER_REASON,
@@ -166,14 +166,10 @@ describe("러너 카드", () => {
     });
     renderRunnersPage();
     const programs = within(await card("맥북")).getByRole("region", { name: "에이전트 프로그램" });
-    const codex = within(programs).getByRole("listitem", { name: "Codex" });
-    expect(within(codex).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(codex).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
-    expect(codex).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
-    expect(within(codex).queryByText("설치 방법")).not.toBeInTheDocument();
-    // hello 에 없어도 같다
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
-    expect(within(opencode).getByText("지원 예정")).toBeInTheDocument();
+    expect(within(opencode).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
+    expect(opencode).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
+    expect(opencode).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
     expect(within(opencode).queryByText("설치 방법")).not.toBeInTheDocument();
   });
 

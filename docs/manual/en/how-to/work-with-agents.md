@@ -16,7 +16,7 @@ When one message calls two or more agents, their answers are grouped under that 
 Runner agents have chips below the message box for the model, effort, and permission mode. A change is saved at once and applies from the next run in this session.
 
 > [!WARNING]
-> The `auto` and `bypassPermissions` modes run tools without an approval card. Only the runner's owner and admins can choose them, and only when the runner allows it.
+> The `auto` and `bypassPermissions` modes run tools without an approval card. Only the runner's owner and admins can choose them, and only when the runner allows it. For Codex agents, `auto` runs as `acceptEdits`.
 
 The gauge next to the chips shows how full the agent's context was after its last run.
 

@@ -289,7 +289,7 @@ describe("MessageItem", () => {
     expect(avatar.style.borderColor).toBe(agentColorVar("dev"));
   });
 
-  it("러너의 답은 시각 옆에 프로그램과 모델 — 모델을 모르면 배지만, 러너가 아니면 없다", () => {
+  it("러너의 답은 시각 옆에 프로그램과 모델 — 모델을 모르면 배지만, 러너가 아니면 없다", async () => {
     const agent = { authorType: "agent" as const, authorId: AGENT, bodyMd: "답" };
     renderWithClient(
       <>
@@ -304,6 +304,12 @@ describe("MessageItem", () => {
     const [known, unknown, none] = screen.getAllByRole("article") as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(known).getByRole("img", { name: "Claude Code" })).toBeInTheDocument();
     expect(within(known).getByText("Opus 5.6")).toBeInTheDocument();
+    // 좁아서 이름이 줄어들면 눌러서 전체를 본다
+    await userEvent.click(within(known).getByRole("button", { name: "Claude Code Opus 5.6" }));
+    expect(await screen.findByRole("dialog", { name: "답한 프로그램과 모델" })).toHaveTextContent(
+      "Claude Code Opus 5.6",
+    );
+    await userEvent.keyboard("{Escape}");
     expect(within(unknown).getByRole("img", { name: "Codex" })).toHaveTextContent("CX");
     for (const name of ["Claude Code", "Codex"]) expect(within(none).queryByRole("img", { name })).toBeNull();
   });

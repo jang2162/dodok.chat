@@ -490,11 +490,25 @@ describe("핸드셰이크", () => {
     expect(await closed).toBe("transport close");
   });
 
+  it("붙어 있는 동안 programs.update 가 오면 프로그램의 상태를 갈아 끼우고 알린다. 틀린 것은 버린다", async () => {
+    const h = await setup();
+    const r = await h.runner(TOKEN_A);
+    await r.hello();
+    const [claude] = h.adapter.runnerInfo(RUNNER_A_CONNECTION)!.programs;
+    const codex = { ...claude!, program: "codex" as const, version: "0.180.0" };
+    const setups = () => h.events.filter((e) => e.kind === "setup").length;
+    const before = setups();
+    r.send("programs.update", { programs: [{ program: "codex" }] });
+    r.send("programs.update", { programs: [claude, codex, { ...codex, version: "9" }] });
+    await until(() => setups() > before, "setup");
+    expect(h.adapter.runnerInfo(RUNNER_A_CONNECTION)!.programs).toEqual([claude, codex]);
+  });
+
   it("hello 를 받으면 모르는 능력은 버리고 status·setup 을 알린다", async () => {
     const h = await setup();
     const r = await h.runner(TOKEN_A);
     const res = await r.hello({ bundleSha256: "not-a-sha" });
-    expect(res).toEqual({ ok: true, serverVersion: "test-server" });
+    expect(res).toEqual({ ok: true, serverVersion: "test-server", features: ["programsUpdate"] });
     expect(h.adapter.status()).toEqual({ provider: "runner", runners: { connected: 1, tokens: 2 } });
     const detail = h.adapter.setupDetail();
     expect(detail.provider).toBe("runner");
@@ -604,7 +618,11 @@ describe("러너 여러 대", () => {
     await readyRunner(h, TOKEN_B);
     const aClosed = waitDisconnect(a);
     const a2 = await h.runner(TOKEN_A);
-    expect(await a2.hello()).toEqual({ ok: true, serverVersion: "test-server" });
+    expect(await a2.hello()).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["programsUpdate"],
+    });
     await aClosed;
     expect(h.adapter.setupDetail().runners.map((c) => c.label)).toEqual(["laptop", "desktop"]);
     const input = await startRun(h, a2);
@@ -2835,6 +2853,7 @@ describe("러너 프레임 속도 제한 — 소켓마다 버킷, 넘치면 버�
       "tasks.update": "events",
       "subagent.events": "events",
       "run.followup": "control",
+      "programs.update": "control",
     });
   });
 
@@ -3084,11 +3103,15 @@ describe("서브에이전트 활동(서브에이전트 보기 스펙 5.3)", () =
     expect(await (await h.runner(TOKEN_A)).hello()).toEqual({
       ok: true,
       serverVersion: "test-server",
-      features: ["subagentEvents"],
+      features: ["programsUpdate", "subagentEvents"],
     });
     await teardown();
     const old = await setup();
-    expect(await (await old.runner(TOKEN_A)).hello()).toEqual({ ok: true, serverVersion: "test-server" });
+    expect(await (await old.runner(TOKEN_A)).hello()).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["programsUpdate"],
+    });
   });
 
   it("소속 붙은 run.event 는 저장으로만 가고 런 상태를 움직이지 않는다", async () => {
@@ -3196,17 +3219,22 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     expect(await (await both.runner(TOKEN_A)).hello()).toEqual({
       ok: true,
       serverVersion: "test-server",
-      features: ["backgroundTasks"],
+      features: ["programsUpdate", "backgroundTasks"],
     });
     await teardown();
     const noFollowup = await setup();
     expect(await (await noFollowup.runner(TOKEN_A)).hello()).toEqual({
       ok: true,
       serverVersion: "test-server",
+      features: ["programsUpdate"],
     });
     await teardown();
     const noTasks = await setup({ followup, noTasks: true });
-    expect(await (await noTasks.runner(TOKEN_A)).hello()).toEqual({ ok: true, serverVersion: "test-server" });
+    expect(await (await noTasks.runner(TOKEN_A)).hello()).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["programsUpdate"],
+    });
   });
 
   it("followup registers a started run that accepts events", async () => {
@@ -3406,7 +3434,7 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
     expect(await r.hello(APP_HELLO)).toEqual({
       ok: true,
       serverVersion: "test-server",
-      features: ["runnerSettings"],
+      features: ["programsUpdate", "runnerSettings"],
       settings: apply(4),
     });
     expect(asked[0]).toEqual([RUNNER_A_CONNECTION, ["src"]]);
@@ -3420,17 +3448,18 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
     expect(await old.hello()).toEqual({
       ok: true,
       serverVersion: "test-server",
-      features: ["runnerSettings"],
+      features: ["programsUpdate", "runnerSettings"],
     });
     expect(asked.every(([tokenId]) => tokenId === RUNNER_A_CONNECTION)).toBe(true);
     expect(await h.adapter.pushSettings(RUNNER_B_CONNECTION, apply(5))).toBeNull();
     await teardown();
 
-    // 옛 서버 흉내(settingsFor 없음) — features·settings 둘 다 없다
+    // 옛 서버 흉내(settingsFor 없음) — settings 가 없다
     const plain = await setup();
     expect(await (await plain.runner(TOKEN_A)).hello(APP_HELLO)).toEqual({
       ok: true,
       serverVersion: "test-server",
+      features: ["programsUpdate"],
     });
   });
 
@@ -3487,7 +3516,11 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
       },
     });
     const res = await (await h.runner(TOKEN_A)).hello(APP_HELLO);
-    expect(res).toEqual({ ok: true, serverVersion: "test-server", features: ["runnerSettings"] });
+    expect(res).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["programsUpdate", "runnerSettings"],
+    });
   });
 
   it("pushSettings returns the runner report and hands it to onSettingsReport; null when not connected", async () => {

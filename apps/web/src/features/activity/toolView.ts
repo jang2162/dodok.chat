@@ -21,6 +21,10 @@ const search = z
   .object({ pattern: filled })
   .transform((args): ToolView => ({ kind: "search", pattern: args.pattern }));
 
+const command = z
+  .object({ command: filled })
+  .transform((args): ToolView => ({ kind: "command", command: args.command }));
+
 /** Claude Code 의 도구 이름과 인자 칸. 이름만 같고 칸이 다른 도구(다른 에이전트의 `Read` 등)는 여기서 걸러진다 */
 const TOOLS = new Map<string, z.ZodType<ToolView>>([
   [
@@ -45,10 +49,9 @@ const TOOLS = new Map<string, z.ZodType<ToolView>>([
     "Read",
     z.object({ file_path: filled }).transform((args): ToolView => ({ kind: "read", path: args.file_path })),
   ],
-  [
-    "Bash",
-    z.object({ command: filled }).transform((args): ToolView => ({ kind: "command", command: args.command })),
-  ],
+  ["Bash", command],
+  // Codex — 러너가 명령의 껍데기를 벗겨 이 이름으로 보낸다. 파일 변경은 위의 이름을 쓴다
+  ["Shell", command],
   ["Grep", search],
   ["Glob", search],
 ]);
