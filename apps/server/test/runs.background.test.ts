@@ -501,6 +501,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     expect(ctx.runner.helloResult).toMatchObject({
       ok: true,
       features: [
+        "programsUpdate",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",

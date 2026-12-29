@@ -560,6 +560,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     expect(r.helloResult).toMatchObject({
       ok: true,
       features: [
+        "programsUpdate",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",
