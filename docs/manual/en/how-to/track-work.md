@@ -36,12 +36,24 @@ Admins can change this for each channel with **에이전트가 스스로 추가*
 ## Hand an item to an agent
 
 1. Open the item and select **에이전트에게 맡기기** (Assign to agent).
-2. Choose an agent. An agent that is working on another item cannot be chosen.
-3. Read what the agent will receive, and select **맡기기** (Assign).
+2. Choose an agent.
+3. Check **작업 위치** (Work location). If another item is in progress in the project, **새 워크트리** (New worktree) is already selected.
+4. Read what the agent will receive, and select **맡기기** (Assign).
 
 The agent works with your permissions. If another person wrote the text, read it carefully first.
 
 To do it yourself, select **직접 하기** (Do it myself).
+
+## Hand out several items at once
+
+A worktree is a separate working copy of a git repository. Each agent works in its own, so their files do not mix.
+
+- It starts from the last commit of the project. Uncommitted files, `.env`, and installed packages are not in it.
+- The result is committed to the branch shown on the item. Push and merge it yourself.
+- Each project can have up to 5.
+- Projects that are not git repositories, or that use Git LFS or submodules, take one item at a time.
+
+Closing the item deletes the worktree and keeps the branch. A worktree with uncommitted files is not deleted. **Files that git ignores, such as `.env`, are deleted with it and cannot be recovered.** Check their names in the dialog before you close the item.
 
 ## Check what needs you
 
@@ -57,6 +69,8 @@ The number next to **현황** (Board) counts the items that need you. You also g
 A stop shows on the board about two minutes after it happens.
 
 The people who were asked and admins can answer. Only the first set of answers counts. The agent then continues with the permissions of the person who answered. You can answer days later.
+
+Items from all your channels are gathered under **현황** (Board) in the sidebar. What needs you comes first.
 
 ## Put an item on hold
 

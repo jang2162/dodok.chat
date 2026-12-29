@@ -677,6 +677,24 @@ export function createTreeKeeper(
                 ),
               ),
             );
+          // 닫힌 항목인데 지워 달라는 표시가 없다 — 워크트리를 모르는 옛 서버로 되돌린 동안 닫았다
+          await db
+            .update(runnerProjects)
+            .set({ removeRequestedAt: now })
+            .where(
+              and(
+                ours,
+                isNull(runnerProjects.removeRequestedAt),
+                isNull(runnerProjects.worktreeCleanup),
+                inArray(
+                  runnerProjects.boardItemId,
+                  db
+                    .select({ id: boardItems.id })
+                    .from(boardItems)
+                    .where(inArray(boardItems.status, ["done", "canceled"])),
+                ),
+              ),
+            );
           return db
             .select({ id: runnerProjects.id })
             .from(runnerProjects)

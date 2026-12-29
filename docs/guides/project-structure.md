@@ -287,7 +287,7 @@ src/
 │  └─ validate.ts         경계 Zod 파싱(body·query·params·wire payload·저장값)
 ├─ modules/
 │  ├─ board/              현황판(스펙 `docs/superpowers/specs/2026-12-28-board-design.md`). rules.ts(순수: 상태가 옮겨 가는 길의 표) · store.ts(읽기 — 모두 채널의 읽기 범위로 거른다) ·
-│  │                      service.ts(쓰기. 저장은 `apply` 하나로, 함수마다 스스로 구역을 잡는다) · start.ts(에이전트에게 맡기기) · watch.ts(실행을 보고 질문·결과 확인·멈춤을 정한다. 2분과 30초는 여기 상수) ·
+│  │                      service.ts(쓰기. 저장은 `apply` 하나로, 함수마다 스스로 구역을 잡는다) · start.ts(에이전트에게 맡기기) · trees.ts(항목마다의 새 워크트리 — 만들고, 닫으면 지운다. 러너 쪽은 `claude-runner/src/board-trees.ts`) · overview.ts(여러 채널의 현황) · watch.ts(실행을 보고 질문·결과 확인·멈춤을 정한다. 2분과 30초는 여기 상수) ·
 │  │                      questions.ts(질문 묶음과 답) · wakes.ts(담당 봇과 답으로 에이전트를 한 번 실행하는 줄 — 한 줄은 한 번만) · prompts.ts(그 에이전트가 받는 글) ·
 │  │                      self-add.ts(시키지 않았는데 올리는 것의 규칙)·own-items.ts(답 아래의 카드) · settings.ts(옛 버전인 에이전트) · projects.ts(프로젝트 연결과 읽기)·project-store.ts·pr-links.ts(항목에 연결한 PR) · scan.ts(둘러보기 — 볼 것을 모델 없이 정한다)·scan-times.ts · agent-tools.ts(채널 안 에이전트의 도구 다섯) ·
 │  │                      tools.ts(바깥 `/mcp` 의 도구 넷) · routes.ts(`/api/v1/orgs/:orgSlug/channels/:id/board`·`/boards/:id`·`/board-items/:id`). 맡기는 글은 shared `boardBrief` 하나다

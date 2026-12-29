@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   agents,
   agentSessions,
+  boardItems,
   boardProjects,
   conversations,
   memberships,
@@ -28,6 +29,9 @@ import { treesByProject } from "../src/modules/board/trees";
 import { bootBoard, closing, codeOf } from "./helpers/board";
 import { quiet } from "./helpers/db";
 import { addTestUser, createRunnerAgentForTest } from "./helpers/seed";
+
+// 시험마다 DB 를 새로 만들고 러너와 여러 번 주고받는다. 바쁜 기계에서는 15초를 넘는다
+vi.setConfig({ testTimeout: 60_000 });
 
 async function boot() {
   const t = await bootBoard();
@@ -517,6 +521,22 @@ describe("닫을 때", () => {
     expect((await t.at(c.id)).activities.at(-1)!.text).toContain(".env");
   });
 
+  it("워크트리를 모르는 옛 서버에서 닫은 항목의 것도 다시 올리면 치운다. 남기기로 한 것은 다시 묻지 않는다", async () => {
+    const t = await boot();
+    const { b } = await t.two();
+    await t.done(b.id);
+    await t.db.update(boardItems).set({ status: "done" }).where(eq(boardItems.id, b.id));
+    await t.later(0);
+    expect(await t.live()).toEqual([]);
+    const c = await t.add("셋");
+    await t.start(c.id, t.coder);
+    await t.done(c.id);
+    t.runners.onRemove = async () => ({ ok: false, reason: "dirty" });
+    await t.close(c.id);
+    const asked = t.runners.removals.length;
+    await t.later(60_000);
+    expect(t.runners.removals).toHaveLength(asked);
+  });
   it("직접 지울 수 없는 사람이 닫으면 무시하는 파일을 함께 지우지 않는다", async () => {
     const t = await boot();
     const { b } = await t.two();
