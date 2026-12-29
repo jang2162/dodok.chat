@@ -362,6 +362,30 @@ describe("누르기", () => {
     expect(screen.getByRole("button", { name: "중지" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
+  it("하나를 누르면 모두 잠기고 까닭은 한 번만. 에이전트가 새 버튼을 내면 그것만 눌리고 잠긴 것의 이름을 적는다", () => {
+    const pair = [...button("a", "A 업체", event("pick")), ...button("b", "B 업체", event("pick"))];
+    const { rerender } = render(card([column("a", "b"), ...pair], {}, { consumed: ["a", "b"] }));
+    for (const name of ["A 업체", "B 업체"]) {
+      const locked = screen.getByRole("button", { name });
+      expect(locked).toHaveAttribute("aria-disabled", "true");
+      expect(locked).toHaveAccessibleDescription(DISABLED_REASON_TEXT.consumed);
+    }
+    expect(screen.getAllByText(DISABLED_REASON_TEXT.consumed)).toHaveLength(1);
+    rerender(
+      show(
+        card(
+          [column("a", "b", "yes"), ...pair, ...button("yes", "확정", event("yes"))],
+          {},
+          { consumed: ["a", "b"], revision: 2, componentsRevision: 2 },
+        ),
+      ),
+    );
+    expect(screen.getByRole("button", { name: "확정" })).not.toHaveAttribute("aria-disabled", "true");
+    const [hint, ...more] = document.querySelectorAll('[data-slot="disabled-hint"]');
+    expect(more).toEqual([]);
+    expect(hint).toHaveTextContent(`A 업체, B 업체: ${DISABLED_REASON_TEXT.consumed}`);
+  });
+
   it("링크 버튼은 새 탭 링크다. 데이터에서 온 위험한 주소는 열지 않는다", () => {
     render(
       card(

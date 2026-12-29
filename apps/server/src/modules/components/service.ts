@@ -13,7 +13,7 @@ import { getDelegation } from "../delegations/store";
 import { DIRECT_RUN_BLOCK_REASON, directRunBlock } from "../directs/service";
 import { assertDmWritable } from "../dms/service";
 import { assertConversationWritable } from "../conversations/store";
-import { consumeComponentItem, getMessage } from "../messages/service";
+import { consumeCard, getMessage } from "../messages/service";
 import type { RunGate } from "../ops/budget";
 import { blockedCommandReason, commandOfMessage, isPairAllowed } from "../router/decide";
 import { CONTINUE_RELAY_ITEM, RETRY_RUN_ITEM } from "../router/service";
@@ -46,7 +46,7 @@ type Checked = {
 /**
  * 스펙 3.10·계약 9.3 — 검사(NOT_FOUND → CHANNEL_ARCHIVED → EXPIRED → FORBIDDEN → CONSUMED → VALIDATION) → 관문(RUN_LIMIT) → component_interactions 저장
  * → 1회용이면 consumed 갱신 → message.updated(상호작용마다, 설계 4.3) → 대상 에이전트에 continue | interaction | 다시 실행 런.
- * 검사·저장·소비는 한 동기 트랜잭션이라 같은 아이템을 동시에 눌러도 한 번만 통과한다.
+ * 검사·저장·소비는 한 동기 트랜잭션이라 같은 카드의 아이템 둘을 동시에 눌러도 하나만 통과한다.
  * 버스로 내보내는 Message 에는 상호작용 기록을 붙이지 않는다 — 붙이는 것은 wire 팬아웃(realtime/events.ts)이다.
  */
 export function interact(deps: InteractDeps, input: InteractInput): Promise<{ interactionId: string }> {
@@ -86,7 +86,7 @@ async function interactInSection(
     });
 
     // 재사용 카드도 결과 줄이 실시간으로 늘어야 하므로 상호작용마다 방송한다 — 소비는 1회용만(설계 4.3)
-    const updated = components.reusable ? message : await consumeComponentItem(tx, message, input.itemId);
+    const updated = components.reusable ? message : await consumeCard(tx, message);
     const interactionText = formatInteractionText({
       userHandle: user.handle,
       components,

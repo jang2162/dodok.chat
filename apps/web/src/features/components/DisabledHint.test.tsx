@@ -160,8 +160,7 @@ function hidingClasses(el: HTMLElement, region: HTMLElement): string[] {
  * (3) 그 글은 스크린 리더가 문서를 훑을 때 따로 읽지 않는다(aria-hidden) — 설명으로 한 번, 글로 또 한 번 읽히지 않게.
  * (4) title 은 없다 — 비활성 버튼에는 툴팁이 뜨지 않고, 있으면 설명 계산이 사라진 힌트를 가린다
  */
-function expectSeenAndSpokenOnce(spot: Spot, text: string) {
-  const region = spot.region();
+function expectSeenAndSpokenOnce(spot: Spot, text: string, region = spot.region()) {
   const seen = within(region).getAllByText(text);
   expect(seen).toHaveLength(1);
   const [hint] = seen as [HTMLElement];
@@ -225,10 +224,15 @@ describe("비활성 사유는 보이는 글이다 — 여덟 사유 × 버튼·�
           </ConversationClosedContext.Provider>
         </ChannelArchivedContext.Provider>
       );
-      const { rerender } = renderWithClient(inChannel(card()));
+      const { rerender, container } = renderWithClient(inChannel(card()));
       await spot.ready?.();
       await lock[reason](spot, (m, flags) => rerender(inChannel(m, flags)));
-      expectSeenAndSpokenOnce(spot, shown(reason));
+      // 하나를 보내면 카드가 통째로 잠긴다 — 자리마다가 아니라 카드에 한 번. 열린 대화상자 안에는 따로 보인다
+      expectSeenAndSpokenOnce(
+        spot,
+        shown(reason),
+        reason === "consumed" && spot.name !== "모달 제출" ? container : undefined,
+      );
     });
 
     it("누를 수 있을 때는 사유 글이 없고 자리도 차지하지 않는다", async () => {

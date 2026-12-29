@@ -56,7 +56,7 @@ import { isConversationClosed } from "../conversations/store";
 import { directRunBlock } from "../directs/service";
 import { dmReadOnlyReason } from "../dms/service";
 import {
-  consumeComponentItem,
+  consumeCard,
   createAgentMessage,
   createSystemMessage,
   getMessage,
@@ -1664,7 +1664,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   /**
    * 답이 이미 왔으니 그 런의 「다시 실행」 카드를 쓴 것으로 닫는다 — 눌러서 같은 일을 두 번 돌리지 않게. 사람이 누른 것과 같은
-   * 1회용 소비 길(consumeComponentItem)이고, 카드는 채널에서 「이미 사용됨」으로 바뀐다
+   * 1회용 소비 길(consumeCard)이고, 카드는 채널에서 「이미 사용됨」으로 바뀐다
    */
   async function closeRetryCards(run: Run): Promise<void> {
     try {
@@ -1673,7 +1673,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           (await runErrorMessages(tx, run.channelId, run.id)).filter(
             (card) => card.componentState?.consumed.includes(RETRY_RUN_ITEM) === false,
           ),
-          async (card) => consumeComponentItem(tx, card, RETRY_RUN_ITEM),
+          async (card) => consumeCard(tx, card),
         ),
       );
       for (const message of updated) await bus.emit("message.updated", { message });

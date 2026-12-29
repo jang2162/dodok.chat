@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
-import { componentInteractions, conversations } from "../src/db/schema";
+import { componentInteractions, conversations, messages } from "../src/db/schema";
 import { createAgent, updateAgent } from "../src/modules/agents/service";
 import { addMember, createChannel, removeMember, updateChannel } from "../src/modules/channels/service";
 import { insertDelegation, updateDelegation } from "../src/modules/delegations/store";
@@ -448,6 +448,92 @@ describe("components service — interact", () => {
     }
   });
 
+  describe("하나를 보내면 같은 카드의 나머지도 잠긴다", () => {
+    const MIXED: CardComponents = {
+      blocks: [
+        {
+          type: "actions",
+          items: [
+            { type: "button", id: "go", label: "진행" },
+            { type: "button", id: "stop", label: "그만" },
+            { type: "button", id: "doc", label: "문서", url: "https://example.com" },
+          ],
+        },
+        {
+          type: "actions",
+          items: [{ type: "select", id: "target", options: [{ value: "web", label: "웹" }] }],
+        },
+      ],
+      modal: {
+        id: "form",
+        title: "양식",
+        triggerLabel: "적기",
+        fields: [{ type: "text", id: "why", label: "까닭" }],
+      },
+    };
+    const PRESSES: [string, Record<string, unknown>][] = [
+      ["go", {}],
+      ["stop", {}],
+      ["target", { values: ["web"] }],
+      ["form", { fields: {} }],
+    ];
+
+    it.each(PRESSES)(
+      "%s 를 보내면 버튼·셀렉트·모달이 모두 잠긴다. 링크는 넣지 않는다",
+      async (id, values) => {
+        const t = await setup();
+        const message = await t.card(t.dev, MIXED);
+        await interact(t.deps, t.click(message, id, values));
+        expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual([
+          "go",
+          "stop",
+          "target",
+          "form",
+        ]);
+        for (const [other, v] of PRESSES)
+          await expect(interact(t.deps, t.click(message, other, v)), other).rejects.toMatchObject({
+            body: { code: "CONSUMED" },
+          });
+        expect(t.enqueue).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("둘이 서로 다른 아이템을 함께 눌러도 하나만 통과한다", async () => {
+      const t = await setup();
+      const message = await t.card(t.dev, MIXED);
+      const both = await Promise.allSettled([
+        interact(t.deps, t.click(message, "go")),
+        interact(t.deps, t.click(message, "stop")),
+      ]);
+      expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+      expect(await t.interactionRows()).toHaveLength(1);
+    });
+
+    it("값이 틀려 거절된 것은 누른 것으로 세지 않는다", async () => {
+      const t = await setup();
+      const message = await t.card(t.dev, MIXED);
+      await expect(interact(t.deps, t.click(message, "target", { values: ["x"] }))).rejects.toMatchObject({
+        body: { code: "VALIDATION" },
+      });
+      await interact(t.deps, t.click(message, "go"));
+    });
+
+    it("아이템마다 잠그던 때 눌린 카드는 남은 것이 한 번 더 눌리고, 그때 모두 잠긴다", async () => {
+      const t = await setup();
+      const message = await t.card(t.dev, MIXED);
+      const state = message.componentState;
+      if (!state) throw new Error("no state");
+      await t.db
+        .update(messages)
+        .set({ componentState: { ...state, consumed: ["go"] } })
+        .where(eq(messages.id, message.id));
+      await interact(t.deps, t.click(message, "stop"));
+      await expect(interact(t.deps, t.click(message, "form", { fields: {} }))).rejects.toMatchObject({
+        body: { code: "CONSUMED" },
+      });
+    });
+  });
+
   it("한도에 걸리면 RUN_LIMIT — 저장·소비·런 없음, 누를 수 없는 아이템은 그 사유가 먼저", async () => {
     const t = await setup();
     const message = await t.card(t.dev); // 오늘 런 1개(카드를 낸 런)
@@ -725,7 +811,11 @@ describe("components service — interact", () => {
     expect(await t.interactionRows()).toHaveLength(1);
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.updated).toHaveLength(1);
-    expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual(["go"]);
+    expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual([
+      "go",
+      "boss_only",
+      "target",
+    ]);
   });
 
   it("오류 코드와 순서는 계약 9.3 — NOT_FOUND → EXPIRED → FORBIDDEN → CONSUMED → VALIDATION", async () => {

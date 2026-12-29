@@ -23,7 +23,7 @@ import {
   type InteractDeps,
   pressableMessage,
 } from "../components/service";
-import { consumeButton, getSurface, stateOf, type SurfaceRow } from "./store";
+import { consumeButtons, getSurface, stateOf, type SurfaceRow } from "./store";
 
 export type PressInput = SurfaceAction & { userId: string };
 
@@ -31,7 +31,7 @@ type EventAction = Extract<ResolvedAction, { kind: "event" }>;
 
 /**
  * A2UI 카드의 버튼을 누른다(A2UI 스펙 5.6). 동작의 이름과 값은 저장된 카드에서 계산한다 — 웹이 보낸 값은 본 것과 같은지 보는 데만 쓴다.
- * 검사 → 하루 한도 → 다시 검사하고 기록·소비 → `message.updated` → 런. 한 구역이라 둘이 함께 눌러도 1회용은 한 번만 통과한다.
+ * 검사 → 하루 한도 → 다시 검사하고 기록·소비 → `message.updated` → 런. 한 구역이라 둘이 같은 카드의 다른 버튼을 함께 눌러도 1회용은 하나만 통과한다.
  */
 export function pressSurface(deps: InteractDeps, input: PressInput): Promise<{ interactionId: string }> {
   const { db, bus, gate, workspaceId } = deps;
@@ -63,7 +63,7 @@ export function pressSurface(deps: InteractDeps, input: PressInput): Promise<{ i
         values,
         createdAt: now,
       });
-      if (!row.policy.reusable) await consumeButton(tx, row, input.sourceComponentId);
+      if (!row.policy.reusable) await consumeButtons(tx, row);
       const interactionText = actionText(user.handle, {
         ...values,
         surfaceId: row.id,

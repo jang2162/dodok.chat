@@ -110,7 +110,7 @@ export const MessageSurface = z.object({
   /** 부품이 바뀐 때만 `revision` 을 따라 오른다 */
   componentsRevision: z.int().min(1),
   expiresAt: IsoDateTime,
-  /** 이미 누른 버튼들(1회용 카드) */
+  /** 잠긴 버튼들(1회용 카드) — 하나를 누를 때 카드에 있던 것 모두 */
   consumed: z.array(z.string()),
 });
 export type MessageSurface = z.infer<typeof MessageSurface>;

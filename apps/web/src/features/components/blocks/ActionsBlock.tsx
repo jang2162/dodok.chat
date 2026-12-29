@@ -1,9 +1,9 @@
 import { Button } from "@develma/ui";
 import type { Block, Message } from "@dodok/shared";
-import { useId } from "react";
+import { useContext, useId } from "react";
 import { useMe } from "@/api/queries";
 import { CARD_BUTTON_WRAP } from "../cardButton";
-import { reasonHints } from "../DisabledHint";
+import { reasonHints, SpentHintId } from "../DisabledHint";
 import { itemState, reasonText } from "../state";
 import type { Interact } from "../useInteract";
 import { cardLink } from "./artifact";
@@ -32,6 +32,7 @@ type Props = { block: Extract<Block, { type: "actions" }>; message: Message; io:
 export function ActionsBlock({ block, message, io, expired }: Props) {
   const meId = useMe().data?.user.id;
   const hintBase = useId();
+  const spentId = useContext(SpentHintId);
 
   // 셀렉트는 블록에 홀로 있다(shared 스키마)
   const select = block.items.find((i) => i.type === "select");
@@ -60,8 +61,9 @@ export function ActionsBlock({ block, message, io, expired }: Props) {
       allowedUsers: item.allowedUsers,
       itemId: item.id,
     });
-    const why = reasonText(state);
-    return { item, label, kind: "button" as const, state, why };
+    const spent = state.reason === "consumed" ? spentId : undefined;
+    const why = spent ? undefined : reasonText(state);
+    return { item, label, kind: "button" as const, state, why, spent };
   });
 
   const { hintId, hints } = reasonHints(hintBase, rows);
@@ -98,7 +100,7 @@ export function ActionsBlock({ block, message, io, expired }: Props) {
             </Button>
           );
         }
-        const { item, state } = row;
+        const { item, state, spent } = row;
         return (
           <Button
             size="sm"
@@ -106,7 +108,7 @@ export function ActionsBlock({ block, message, io, expired }: Props) {
             {...STYLE[item.style]}
             className={CARD_BUTTON_WRAP}
             disabled={state.disabled}
-            aria-describedby={hintId(row.why)}
+            aria-describedby={spent ?? hintId(row.why)}
             onClick={() => void io.send(item.id, {}, block.id ? { blockId: block.id } : {})}
           >
             {row.label}

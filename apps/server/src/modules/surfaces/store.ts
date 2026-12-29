@@ -119,12 +119,16 @@ export const appliedRevision = async (
     )
   )?.revision;
 
-/** 1회용 카드의 버튼을 쓴 것으로 — 번호와 고친 때는 그대로다. 누르기는 에이전트의 수정이 아니다 */
-export async function consumeButton(tx: DbOrTx, row: SurfaceRow, buttonId: string): Promise<void> {
-  if (row.consumed.includes(buttonId)) return;
+/**
+ * 1회용 카드의 버튼 하나를 눌렀다 — 지금 카드에 있는 버튼을 모두 쓴 것으로 둔다. 에이전트가 그 뒤에 새 id 로 넣은 버튼만 눌린다.
+ * 지금 링크인 버튼도 넣는다: 같은 id 를 동작 버튼으로 바꿔 풀리지 않게. 링크는 이 값을 보지 않는다.
+ * 번호와 고친 때는 그대로다. 누르기는 에이전트의 수정이 아니다
+ */
+export async function consumeButtons(tx: DbOrTx, row: SurfaceRow): Promise<void> {
+  const buttons = row.components.filter((c) => c.component === "Button").map((c) => c.id);
   await tx
     .update(messageSurfaces)
-    .set({ consumed: [...row.consumed, buttonId] })
+    .set({ consumed: [...new Set([...row.consumed, ...buttons])] })
     .where(eq(messageSurfaces.id, row.id));
 }
 

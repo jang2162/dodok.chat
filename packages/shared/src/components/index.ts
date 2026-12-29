@@ -235,6 +235,16 @@ export function collectIds(c: z.infer<typeof ComponentsV1Base>): string[] {
   return ids;
 }
 
+/** 사람이 보낼 수 있는 아이템(버튼·셀렉트·모달)의 id — 링크 버튼은 보내는 것이 없어 뺀다 */
+export function sendableIds(c: z.infer<typeof ComponentsV1Base>): string[] {
+  const ids = c.blocks.flatMap((b) =>
+    b.type === "actions"
+      ? b.items.filter((i) => i.type === "select" || i.url === undefined).map((i) => i.id)
+      : [],
+  );
+  return c.modal ? [...ids, c.modal.id] : ids;
+}
+
 /** 에이전트에게 노출하는 message 툴 스키마 조각 (서버 부여 id 제외) */
 export function componentsToolJsonSchema(): Record<string, unknown> {
   return z.toJSONSchema(ComponentsV1Base.omit({ id: true }), { io: "input" }) as Record<string, unknown>;

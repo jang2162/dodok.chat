@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { type ItemState, reasonText } from "./state";
 
 /**
@@ -40,6 +40,15 @@ export function DisabledHint({ state, id }: { state: ItemState; id: string }) {
   return <ReasonHint id={id} text={text} />;
 }
 
+/** 카드가 통째로 처리됐을 때 카드에 한 번만 보이는 사유의 id — 없으면 자리마다 자기 사유를 보인다 */
+export const SpentHintId = createContext<string | undefined>(undefined);
+
+/** 이 자리의 사유가 카드의 한 줄로 대신되면 그 id */
+export function useSpentHint(state: ItemState): string | undefined {
+  const id = useContext(SpentHintId);
+  return state.reason === "consumed" ? id : undefined;
+}
+
 /**
  * 버튼 여럿의 사유. 사유가 같은 버튼은 한 줄을 함께 가리킨다 — 만료·끊김이면 모두 같은 사유라 한 번만 보인다.
  * 사유가 둘 이상 섞이면 어느 버튼의 것인지 앞에 적고 줄을 하나씩 쓴다(회색 버튼만으로는 짝을 못 짓는다)
@@ -47,6 +56,8 @@ export function DisabledHint({ state, id }: { state: ItemState; id: string }) {
 export function reasonHints(
   base: string,
   rows: readonly { label: string; why: string | undefined }[],
+  /** 눌리는 버튼과 섞여 있으면 어느 버튼의 사유인지 늘 적는다 */
+  named = false,
 ): {
   hintId(why: string | undefined): string | undefined;
   hints: ReactNode[];
@@ -65,7 +76,7 @@ export function reasonHints(
         key={h.id}
         id={h.id}
         text={h.text}
-        subject={groups.length > 1 ? h.labels.join(", ") : undefined}
+        subject={named || groups.length > 1 ? h.labels.join(", ") : undefined}
       />
     )),
   };

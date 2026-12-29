@@ -2,7 +2,7 @@ import { Button } from "@develma/ui";
 import type { Message, Select } from "@dodok/shared";
 import { useId, useState } from "react";
 import { useMe } from "@/api/queries";
-import { DisabledHint, reasonProps } from "../DisabledHint";
+import { DisabledHint, reasonProps, useSpentHint } from "../DisabledHint";
 import { OptionList, withinBounds } from "../OptionList";
 import { itemState } from "../state";
 import type { Interact } from "../useInteract";
@@ -25,8 +25,8 @@ const pickMore = (min: number) => (min === 1 ? "하나를 선택하세요" : `${
  */
 export function SelectItem({ item, blockId, message, io, expired }: Props) {
   const meId = useMe().data?.user.id;
-  const hintId = useId();
-  const pickId = `${hintId}-pick`;
+  const ownId = useId();
+  const pickId = `${ownId}-pick`;
   const [picked, setPicked] = useState<string[]>([]);
 
   const min = item.minValues ?? (item.multi ? 0 : 1);
@@ -44,6 +44,8 @@ export function SelectItem({ item, blockId, message, io, expired }: Props) {
     allowedUsers: item.allowedUsers,
     itemId: item.id,
   });
+  const spent = useSpentHint(state);
+  const hintId = spent ?? ownId;
   const ready = withinBounds(picked.length, min, max);
   // 잠긴 사유가 먼저다 — 잠긴 카드에 「고르세요」를 내지 않는다
   const pickHint = !state.reason && !ready;
@@ -70,7 +72,7 @@ export function SelectItem({ item, blockId, message, io, expired }: Props) {
         >
           보내기
         </Button>
-        <DisabledHint state={state} id={hintId} />
+        {!spent && <DisabledHint state={state} id={hintId} />}
         {/* 덜 고른 것은 보이게 말한다 — 더 고른 것은 OptionList 가 잠가 막고 「최대」 줄로 말한다 */}
         {pickHint && (
           <span id={pickId} className="text-xs text-ui-muted">

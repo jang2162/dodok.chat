@@ -1,12 +1,20 @@
-import { type Block, INTERACTIONS_MAX, type Message, type MessageInteraction } from "@dodok/shared";
-import { useEffect, useRef, useState } from "react";
+import {
+  type Block,
+  INTERACTIONS_MAX,
+  type Message,
+  type MessageInteraction,
+  sendableIds,
+} from "@dodok/shared";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { ActionsBlock } from "./blocks/ActionsBlock";
 import { FileBlock } from "./blocks/FileBlock";
 import { MediaBlock } from "./blocks/MediaBlock";
 import { SectionBlock } from "./blocks/SectionBlock";
 import { SeparatorBlock } from "./blocks/SeparatorBlock";
+import { ReasonHint, SpentHintId } from "./DisabledHint";
 import { type InteractionSummary, oldestFirst, summarize } from "./interactions";
+import { DISABLED_REASON_TEXT, itemState } from "./state";
 import { type Interact, useInteract } from "./useInteract";
 import { ComponentModal } from "./modal/ComponentModal";
 
@@ -127,21 +135,32 @@ export function Components({ message }: { message: Message }) {
   const c = message.components;
   const expired = useExpired(message.componentState?.expiresAt);
   const io = useInteract(message);
+  const spentId = useId();
   if (!c) return null;
+  // 하나를 보내면 모두 잠긴다. 보내는 자리(버튼 줄·셀렉트·모달)가 여럿이면 같은 사유를 자리마다 되풀이하지 않는다
+  const places = c.blocks.filter((b) => b.type === "actions").length + (c.modal ? 1 : 0);
+  const state = itemState({ ...io, message, expired, meId: undefined, allowedUsers: undefined, itemId: "" });
+  const spent =
+    places > 1 &&
+    !state.disabled &&
+    sendableIds(c).every((itemId) => !c.reusable && message.componentState?.consumed.includes(itemId));
   return (
-    <div className="mt-2 flex flex-col gap-2" data-slot="components">
-      {c.blocks.map((b, i) => (
-        <BlockView key={i} block={b} message={message} io={io} expired={expired} />
-      ))}
+    <SpentHintId value={spent ? spentId : undefined}>
+      <div className="mt-2 flex flex-col gap-2" data-slot="components">
+        {c.blocks.map((b, i) => (
+          <BlockView key={i} block={b} message={message} io={io} expired={expired} />
+        ))}
 
-      {c.modal && <ComponentModal modal={c.modal} message={message} io={io} expired={expired} />}
+        {c.modal && <ComponentModal modal={c.modal} message={message} io={io} expired={expired} />}
+        {spent && <ReasonHint id={spentId} text={DISABLED_REASON_TEXT.consumed} />}
 
-      <InteractionLog
-        summarize={(ix) => summarize(c, ix)}
-        interactions={message.interactions}
-        focusId={io.focusId}
-        onFocused={io.focusDone}
-      />
-    </div>
+        <InteractionLog
+          summarize={(ix) => summarize(c, ix)}
+          interactions={message.interactions}
+          focusId={io.focusId}
+          onFocused={io.focusDone}
+        />
+      </div>
+    </SpentHintId>
   );
 }

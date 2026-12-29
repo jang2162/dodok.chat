@@ -438,7 +438,7 @@ src/
 │  ├─ surfaces/           A2UI 카드. express.ts(글 → A2UI JSON. `@a2ui/agent` 를 부르는 유일한 파일) · store.ts(`message_surfaces`·`surface_updates`, 메시지에 붙이기) ·
 │  │                      service.ts(고치기 — 읽기부터 저장까지 한 구역) · action.ts(누르기 — 값은 저장된 카드에서 계산하고 웹의 값은 견주기만 한다)
 │  ├─ components/         interact.ts(순수: 검사 순서·값 스키마·인바운드 텍스트) + service.ts(저장·소비·continue/interaction/retry 런.
-│  │                      상호작용마다 message.updated — reusable 카드도 결과 줄이 실시간으로 는다. 소비(consumed)는 1회용만.
+│  │                      상호작용마다 message.updated — reusable 카드도 결과 줄이 실시간으로 는다. 소비(consumed)는 1회용만이고 카드의 아이템 모두를 넣는다.
 │  │                      검사(트랜잭션 밖) → 관문 check(막히면 RUN_LIMIT, 소비 안 함) → 트랜잭션 안 재검사·저장·소비 → 관문 enqueue.
 │  │                      retry_run: 원래 런이 error 이고 트리거 메시지가 있을 때만, 같은 트리거·rootMessageId·relayDepth 로 parentRunId 를 단 새 런 — relay 런이면 쌍(트리거를 쓴 에이전트 → 대상)을
 │  │                      지금 allowPairs 로 다시 본다(턴 상한·반복은 안 본다))

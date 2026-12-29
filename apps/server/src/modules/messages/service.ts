@@ -15,6 +15,7 @@ import {
   type SystemMeta,
   type ThreadSummary,
   tokenize,
+  sendableIds,
 } from "@dodok/shared";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
@@ -1267,16 +1268,19 @@ async function rootSeqAt(
 }
 
 /**
- * 1회용 컴포넌트 아이템을 쓴 것으로 남긴다(설계 4.3) — 사람의 상호작용(components/service.ts interact)과 서버가 닫는 카드가 같은
- * 길을 쓴다. 상태가 없거나 이미 쓴 아이템이면 그대로 돌려준다
+ * 1회용 카드를 쓴 것으로 남긴다 — 아이템 하나를 보내면 그 카드의 버튼·셀렉트·모달이 모두 잠긴다. 사람의 상호작용
+ * (components/service.ts interact)과 서버가 닫는 카드가 같은 길을 쓴다. 상태가 없거나 이미 다 잠겼으면 그대로 돌려준다.
+ * 아이템마다 잠그던 때(0.10.0 까지)에 눌린 카드는 남은 아이템이 만료 전까지 눌리고, 그때 모두 잠긴다
  */
-export async function consumeComponentItem(tx: DbOrTx, message: Message, itemId: string): Promise<Message> {
-  const state = message.componentState;
-  if (!state || state.consumed.includes(itemId)) return message;
+export async function consumeCard(tx: DbOrTx, message: Message): Promise<Message> {
+  const { componentState: state, components } = message;
+  if (!state || !components) return message;
+  const consumed = [...new Set([...state.consumed, ...sendableIds(components)])];
+  if (consumed.length === state.consumed.length) return message;
   const row = await one(
     tx
       .update(messages)
-      .set({ componentState: { ...state, consumed: [...state.consumed, itemId] } })
+      .set({ componentState: { ...state, consumed } })
       .where(eq(messages.id, message.id))
       .returning(),
   );

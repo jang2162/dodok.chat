@@ -63,7 +63,12 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
       press: () => io.press(id, action),
     };
   });
-  const { hintId, hints } = reasonHints(hintBase, rows);
+  // 누른 뒤 에이전트가 새 버튼을 내면 잠긴 버튼과 섞인다
+  const { hintId, hints } = reasonHints(
+    hintBase,
+    rows,
+    rows.some((r) => "press" in r && r.why === undefined),
+  );
   const buttons = new Map<string, ButtonView>(
     rows.map(({ why, ...row }) => [
       row.id,

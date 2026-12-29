@@ -70,6 +70,87 @@ describe("카드 누르기", () => {
     expect(t.enqueue).toHaveBeenCalledTimes(3);
   });
 
+  describe("하나를 누르면 같은 카드의 다른 버튼도 잠긴다", () => {
+    const PAY = `$/label = "A 업체 126,000원"
+root = Column([a, b, site])
+a = Button(Text($/label), action=Event("pick", {to: "a"}))
+b = Button(Text("B 업체 118,500원"), action=Event("pick", {to: "b"}))
+site = Button(Text("견적"), action=openUrl("https://example.com"))`;
+    const A = { sourceComponentId: "a", seenTexts: ["A 업체 126,000원"], seenContext: { to: "a" } };
+    const B = { sourceComponentId: "b", seenTexts: ["B 업체 118,500원"], seenContext: { to: "b" } };
+    const consumedOf = async (t: SurfaceSetup) =>
+      (await t.db.select().from(messageSurfaces))[0]?.consumed.toSorted();
+
+    it("둘이 서로 다른 버튼을 함께 눌러도 하나만 통과한다", async () => {
+      const t = await surfaceSetup();
+      const card = await t.card(PAY);
+      const both = await Promise.allSettled([t.press(card, A), t.press(card, B)]);
+      expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+      expect(both[1]).toMatchObject({ reason: refused("CONSUMED") });
+      expect(await t.db.select().from(componentInteractions)).toHaveLength(1);
+      expect(t.enqueue).toHaveBeenCalledTimes(1);
+      expect(await consumedOf(t)).toEqual(["a", "b", "site"]);
+    });
+
+    it("데이터만 바꾸거나 같은 id 를 고치고 뺐다 넣어도 풀리지 않는다 — 링크였던 id 도", async () => {
+      const t = await surfaceSetup();
+      const card = await t.card(PAY);
+      await t.press(card, A);
+      const edits: [string, object][] = [
+        ['$/label = "A 업체 99,000원"', { ...A, seenTexts: ["A 업체 99,000원"] }],
+        [
+          'b = Button(Text("다시 결제"), action=Event("pay"))',
+          { ...B, seenTexts: ["다시 결제"], seenContext: {} },
+        ],
+        [`surface("${card.surfaceId}", update=true)\nroot = Column([a])`, A],
+        [
+          `surface("${card.surfaceId}", update=true)\nroot = Column([a, b, site])
+b = Button(Text("B 업체 118,500원"), action=Event("pick", {to: "b"}))
+site = Button(Text("견적"), action=openUrl("https://example.com"))`,
+          B,
+        ],
+        [
+          'site = Button(Text("결제"), action=Event("pay"))',
+          { sourceComponentId: "site", seenTexts: ["결제"], seenContext: {} },
+        ],
+      ];
+      for (const [code, seen] of edits) {
+        t.pass(1000);
+        await t.update(card.surfaceId, code);
+        await expect(t.press(card, seen), code).rejects.toMatchObject(refused("CONSUMED"));
+      }
+      expect(t.enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("새 id 로 넣은 버튼은 눌리고, 그것을 누르면 다시 모두 잠긴다", async () => {
+      const t = await surfaceSetup();
+      const card = await t.card(PAY);
+      await t.press(card, A);
+      t.pass(1000);
+      await t.update(
+        card.surfaceId,
+        `surface("${card.surfaceId}", update=true)
+root = Column([a, yes, no])
+yes = Button(Text("확정"), action=Event("yes"))
+no = Button(Text("취소"), action=Event("no"))`,
+      );
+      const seen = { componentsRevision: 2, seenContext: {} };
+      const yes = { ...seen, sourceComponentId: "yes", seenTexts: ["확정"] };
+      await expect(t.press(card, { ...A, componentsRevision: 2 })).rejects.toMatchObject(refused("CONSUMED"));
+      await t.press(card, yes);
+      for (const p of [yes, { ...seen, sourceComponentId: "no", seenTexts: ["취소"] }])
+        await expect(t.press(card, p)).rejects.toMatchObject(refused("CONSUMED"));
+      expect(t.enqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it("재사용 카드는 잠기지 않는다", async () => {
+      const t = await surfaceSetup();
+      const card = await t.card(PAY, { reusable: true });
+      for (const p of [A, B, A]) await t.press(card, p);
+      expect(await consumedOf(t)).toEqual([]);
+    });
+  });
+
   it("만료·권한", async () => {
     const t = await surfaceSetup();
     const mia = await addTestUser(t.db, "mia");

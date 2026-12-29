@@ -1405,7 +1405,7 @@ export const messageSurfaces = pgTable(
     dataModel: json<Record<string, unknown>>("data_model_json").notNull(),
     policy: json<SurfacePolicy>("policy_json").notNull(),
     expiresAt: ts("expires_at").notNull(),
-    /** 1회용 카드에서 이미 누른 버튼들 */
+    /** 1회용 카드에서 잠긴 버튼들 — 하나를 누를 때 카드에 있던 것 모두 */
     consumed: json<string[]>("consumed_json").notNull(),
     revision: integer("revision").notNull(),
     componentsRevision: integer("components_revision").notNull(),
