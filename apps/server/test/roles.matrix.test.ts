@@ -663,7 +663,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         ["{name, topic}", "member", { topic: "설명" }],
         ["{name, prompt}", "admin", { prompt: "새 프롬프트" }],
         ["{name, relayPolicy}", "admin", { relayPolicy: { maxRelayTurns: 2, allowPairs: "all" } }],
-        ["{name, visibility}", "admin", { visibility: "private" }],
+        ["{name, visibility}", "admin", { visibility: "public" }],
       ] as const
     ).map(([label, min, extra]): Case => ({
       name: `POST /channels ${label}`,
@@ -682,7 +682,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         ["{name, topic}", "member", { name: "새 이름", topic: null }],
         ["{prompt}", "admin", { prompt: "새 프롬프트" }],
         ["{relayPolicy}", "admin", { relayPolicy: { maxRelayTurns: 2, allowPairs: "all" } }],
-        ["{visibility}", "admin", { visibility: "private" }],
+        ["{visibility}", "admin", { visibility: "public" }],
         ["{sessionPolicy}", "admin", { sessionPolicy: { create: "managers" } }],
       ] as const
     ).map(([label, min, payload]): Case => ({
