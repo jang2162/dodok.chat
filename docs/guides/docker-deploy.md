@@ -777,7 +777,7 @@ docker compose logs app | grep '"event":"ops.'
 | `POST /api/v1/invites`·`POST /api/v1/members/:userId/reset-link`(링크 발급) | `inviteIssuePerMin`(사용자당 분당, 둘이 한 버킷) | 429 |
 | 로그인 뒤 REST `/api/v1/*` | `restPerMin`(사용자당 분당) | 429 `rate_limited`(옛 주소는 `{"code":"RATE_LIMITED"}`) |
 | 첨부 업로드 `POST /api/v1/attachments` | `uploadPerMin`(사용자당 분당, REST 상한 위에 한 번 더) | 429 `RATE_LIMITED` |
-| wire `message.send`·`component.interact`·`run.abort` | `wire.heavy`(소켓마다 토큰 버킷 — 분당·연속) | ack `RATE_LIMITED` — 작성기는 「메시지를 너무 많이 보냈습니다. 잠시 뒤 다시 시도하세요.」, 「다시 보내기」는 같은 메시지라 런이 두 번 뜨지 않는다 |
+| wire `message.send`·`component.interact`·`surface.action`·`run.abort` | `wire.heavy`(소켓마다 토큰 버킷 — 분당·연속) | ack `RATE_LIMITED` — 작성기는 「메시지를 너무 많이 보냈습니다. 잠시 뒤 다시 시도하세요.」, 「다시 보내기」는 같은 메시지라 런이 두 번 뜨지 않는다 |
 | wire `run.events.replay` | `wire.replay` | ack `RATE_LIMITED` |
 | wire `approval.resolve` | `wire.approval` | ack `RATE_LIMITED` |
 | wire `typing`·`presence.update` | `wire.chatter` | 조용히 버린다(ack 없음) |
