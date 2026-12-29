@@ -257,6 +257,35 @@ export async function createWorktree(
   }
 }
 
+const NESTED_MESSAGE = "이 워크트리 안에 다른 워크트리가 있습니다";
+/** 이 줄 앞의 커밋은 다음 커밋이 이어받았거나 고쳐 쓴 것이다 */
+const CARRIED_ON = /^(?:commit|rebase|merge|cherry-pick|revert|am)\b/;
+const LOST_CHECK_MAX = 500;
+
+/**
+ * 폴더와 함께 사라질 커밋이 있는가 — git worktree remove 는 커밋을 지켜 주지 않고 이 워크트리의 reflog 도 지운다. 지금 HEAD 와, reflog 에서
+ * 떠나거나(checkout) 버린(reset) 커밋 가운데 어느 브랜치에도 닿지 않는 것을 찾는다. amend 와 rebase 로 고쳐 쓴 것은 잃은 것이 아니다.
+ * 알 수 없으면 던진다
+ */
+async function hasLostCommits(git: GitRunner, dir: string): Promise<boolean> {
+  const ok = (r: GitResult): string => {
+    if (r.code !== 0) throw new GitFailed(r.stderr);
+    return r.stdout;
+  };
+  const head = await git(["rev-parse", "--verify", "--quiet", "HEAD"], dir);
+  // 커밋이 하나도 없는 브랜치
+  if (head.code !== 0) return false;
+  const entries = ok(await git(["log", "-g", "--format=%H %gs", "HEAD", "--"], dir))
+    .split("\n")
+    .filter((l) => l !== "")
+    .map((l) => ({ sha: l.slice(0, l.indexOf(" ")), why: l.slice(l.indexOf(" ") + 1) }));
+  const left = entries.filter((_, i) => i > 0 && !CARRIED_ON.test(entries[i - 1]!.why)).map((e) => e.sha);
+  const shas = [...new Set([head.stdout.trim(), ...left])];
+  if (shas.length > LOST_CHECK_MAX || shas.some((s) => !/^[0-9a-f]{40,64}$/.test(s))) throw new GitFailed("");
+  return ok(await git(["rev-list", "--max-count=1", ...shas, "--not", "--branches"], dir)).trim() !== "";
+}
+class GitFailed extends Error {}
+
 export async function removeWorktree(
   cfg: Pick<ResolvedRunnerConfig, "roots">,
   req: RunnerWorktreeRemove,
@@ -285,26 +314,17 @@ export async function removeWorktree(
     if (!existsSync(dotGit) || lstatSync(dotGit).isDirectory()) return fail("not_worktree");
     const registered = await listWorktrees(git, repo.path);
     if (!registered.has(target.path) || target.path === realpathOr(repo.path)) return fail("not_worktree");
-    // 분리된 HEAD 의 커밋은 git worktree remove 가 지켜 주지 않는다(reflog 도 함께 지워진다) — 어떤 브랜치에도 닿지 않으면 지우지 않는다
-    const onBranch = await git(["symbolic-ref", "-q", "HEAD"], target.path);
-    if (onBranch.code !== 0) {
-      const head = await git(["rev-parse", "--verify", "--quiet", "HEAD"], target.path);
-      const sha = head.stdout.trim();
-      if (head.code === 0 && sha !== "") {
-        if (!/^[0-9a-f]{7,64}$/.test(sha)) return fail("git_failed");
-        const contains = await git(
-          ["for-each-ref", "--count=1", "--format=%(refname)", "--contains", sha, "refs/heads"],
-          repo.path,
-        );
-        if (contains.code !== 0) return fail("git_failed", contains.stderr);
-        if (contains.stdout.trim() === "") return fail("unmerged_detached");
-      }
-    }
+    if ([...registered.keys()].some((p) => p !== target.path && isInside(target.path, p)))
+      return fail("git_failed", NESTED_MESSAGE);
+    if (await hasLostCommits(git, target.path)) return fail("unmerged_detached");
     const rm = await git(["worktree", "remove", "--", target.path], repo.path);
     if (rm.code === 0) return { ok: true };
     if (/contains modified or untracked files/.test(rm.stderr)) return fail("dirty", rm.stderr);
     return fail("git_failed", rm.stderr);
   } catch (e) {
-    return fail("git_failed", isGitMissing(e) ? GIT_MISSING_MESSAGE : undefined);
+    return fail(
+      "git_failed",
+      isGitMissing(e) ? GIT_MISSING_MESSAGE : e instanceof GitFailed ? e.message : undefined,
+    );
   }
 }
