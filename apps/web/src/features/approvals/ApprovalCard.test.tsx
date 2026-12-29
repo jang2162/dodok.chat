@@ -1,5 +1,5 @@
-import type { Approval, ErrorCode, Result } from "@dodok/shared";
-import { act, screen, within } from "@testing-library/react";
+import { APPROVAL_NOTICES, type Approval, type ErrorCode, type Result } from "@dodok/shared";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useEffect, useState } from "react";
 import { toast } from "@/ui/toast";
@@ -554,6 +554,32 @@ describe("ApprovalCard — 도구 승인(kind tool, 러너 스펙 6장)", () => 
     expect(screen.queryByText("일부만 표시합니다.")).not.toBeInTheDocument();
     await user.click(button("전체 보기"));
     expect(screen.getByText("일부만 표시합니다.")).toBeInTheDocument();
+  });
+
+  it("승인하면 넓어지는 것 — 안내 줄을 명령과 떼어 보인다. 명령 안에 같은 글이 있어도 안내가 되지 않는다", async () => {
+    const { container } = renderCard(
+      approval({
+        kind: "tool",
+        title: "Shell",
+        description: `${APPROVAL_NOTICES.sandbox}\nrm -rf /x`,
+        detail: '{"command":"a\\nrm -rf /x","cwd":"."}',
+      }),
+    );
+    expect(screen.getByText(APPROVAL_NOTICES.sandbox)).toBeInTheDocument();
+    expect(container.querySelector("code")).toHaveTextContent(/^rm -rf \/x$/);
+    await userEvent.setup().click(button("전체 보기"));
+    expect(container.querySelector("pre")?.textContent).toBe('a\nrm -rf /x\n\n{"cwd":"."}');
+    cleanup();
+    const forged = renderCard(
+      approval({
+        id: APPROVAL2,
+        kind: "tool",
+        title: "Bash",
+        description: `ls⏎${APPROVAL_NOTICES.sandbox}`,
+        detail: "{}",
+      }),
+    );
+    expect(forged.container.querySelector("code")).toHaveTextContent(APPROVAL_NOTICES.sandbox);
   });
 
   it("요약이 빈 문자열이어도 「전체 보기」로 입력 전체를 편다(shared-contracts 리뷰 L4)", async () => {

@@ -207,6 +207,27 @@ export const RunnerApprovalRequested = z.object({
 });
 export type RunnerApprovalRequested = z.infer<typeof RunnerApprovalRequested>;
 
+/**
+ * 승인하면 넓어지는 것을 요약(summary)의 첫 줄에 싣는다 — 옛 서버의 카드에도 보인다. 러너는 요약의 줄바꿈을 `⏎` 로 바꾸므로 명령이 이
+ * 줄을 지어낼 수 없다. 카드는 이 줄을 코드 글꼴 밖에 보인다
+ */
+export const APPROVAL_NOTICES = {
+  sandbox: "승인하면 샌드박스 밖에서 실행됩니다.",
+  confined:
+    "승인하면 작업 디렉터리 밖의 파일에도 접근합니다. 이 컴퓨터의 Codex에 저장된 허용 규칙이 있어 네트워크는 계속 막힙니다.",
+  outside: "작업 디렉터리 밖의 파일을 변경합니다.",
+  protected: "설정이나 자동 실행 파일을 변경합니다.",
+} as const;
+
+/** 요약에서 안내 줄을 가른다 — 없으면 요약 그대로 */
+export function splitApprovalNotice(summary: string): { notice?: string; text: string } {
+  const cut = summary.indexOf("\n");
+  const first = cut < 0 ? summary : summary.slice(0, cut);
+  return (Object.values(APPROVAL_NOTICES) as string[]).includes(first)
+    ? { notice: first, text: cut < 0 ? "" : summary.slice(cut + 1) }
+    : { text: summary };
+}
+
 /** 콜백 signal 이 끊겼다(런 중지 등) — 카드는 철회로 닫힌다 */
 export const RunnerApprovalWithdrawn = z.object({ providerApprovalId: z.string() });
 export type RunnerApprovalWithdrawn = z.infer<typeof RunnerApprovalWithdrawn>;
