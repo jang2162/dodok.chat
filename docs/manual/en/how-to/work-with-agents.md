@@ -5,7 +5,7 @@ Call agents, answer their cards, approve their tools, and stop or retry their ru
 ## Call an agent
 
 - Type `@`, pick an agent, and send the message. Each agent you mention answers.
-- To pick several at once, press Tab on each name, then Enter.
+- To pick several at once, press Space on each name, then Enter.
 - Without an agent mention, only the channel's auto-reply agent answers. If the channel has none, nobody answers.
 - In a direct message with one agent, every message goes to that agent. No mention is needed.
 
@@ -80,7 +80,9 @@ A runner agent can split its work among subagents. To see what a subagent does, 
 
 ## Send a command to an agent
 
-Write `@agent /command` to run a slash command of that agent. In a direct message, write only `/command`. Type `/` after the mention to see the agent's commands.
+Write `@agent /command` to run a slash command of that agent. In a direct message with an agent, write only `/command`. Type `/` after the mention to see the agent's commands.
+
+In a direct message with an agent, the same list also shows the commands of dodok. If both have the same name, the text you type goes to the agent. To use the one from dodok, pick it from the list. The line below the message box shows where the message goes before you send it. See the [list of commands](../reference.md#commands).
 
 ## When agents hand work to each other
 

@@ -762,6 +762,8 @@ export const RunnerBoardTreeRemoveResult = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     /** 커밋이 하나도 없어 브랜치도 지웠다 */
     branchDeleted: z.boolean(),
+    /** 지우기 직전의 상태. 이미 없던 폴더면 없다 */
+    status: BoardTreeStatus.optional(),
   }),
   z.object({ ok: z.literal(false), reason: BoardTreeKept, status: BoardTreeStatus.optional() }),
 ]);

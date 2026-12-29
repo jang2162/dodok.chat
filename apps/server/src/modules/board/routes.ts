@@ -15,6 +15,8 @@ import {
   BoardItemReopenBody,
   BoardTreeRemoveBody,
   BoardItemsQuery,
+  BoardOverviewGroup,
+  BoardOverviewQuery,
   BoardItemStartBody,
   BoardLinkBody,
   Id,
@@ -22,6 +24,7 @@ import {
   prOfUrl,
   roleAtLeast,
 } from "@dodok/shared";
+import { inArray } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -49,6 +52,9 @@ import {
   waitItem,
 } from "./service";
 import { type BoardConnections, boardSettings } from "./settings";
+import { agents } from "../../db/schema";
+import { myTurnTotal, overview, overviewItems } from "./overview";
+import type { ProjectPaths } from "../runners/project-paths";
 import type { BoardTreeKeeper } from "./trees";
 import { type BoardStartDeps, briefFor, startItem } from "./start";
 import {
@@ -73,6 +79,7 @@ export function registerBoardRoutes(
   fastify: FastifyInstance,
   ctx: BoardStartDeps & {
     treeKeeper: BoardTreeKeeper;
+    paths: Pick<ProjectPaths, "check">;
     auth: Auth;
     workspaceId: string;
     connections: BoardConnections;
@@ -199,6 +206,26 @@ export function registerBoardRoutes(
     ),
   );
   fastify.get(
+    `${ROOT}/board-items/overview`,
+    opts,
+    inSection(db, async (request) => overview(db, sessionUser(request).id)),
+  );
+  // 사이드바의 숫자
+  fastify.get(
+    `${ROOT}/board-items/my-turn`,
+    opts,
+    inSection(db, async (request) => ({ total: await myTurnTotal(db, sessionUser(request).id) })),
+  );
+  fastify.get(
+    `${ROOT}/board-items/overview/:group`,
+    opts,
+    inSection(db, async (request) => {
+      const { group } = parseParams(z.object({ group: BoardOverviewGroup }), request.params);
+      const { cursor } = parseQuery(BoardOverviewQuery, request.query);
+      return overviewItems(db, sessionUser(request).id, group, cursor);
+    }),
+  );
+  fastify.get(
     `${ROOT}/board-items/:id`,
     opts,
     changing((request) => readableItem(db, sessionUser(request).id, idOf(request))),
@@ -210,11 +237,25 @@ export function registerBoardRoutes(
       editItem(ctx, caller, idOf(request), parseBody(BoardItemPatchBody, request.body)),
     ),
   );
-  fastify.get(
-    `${ROOT}/board-items/:id/brief`,
-    opts,
-    inSection(db, async (request) => briefFor(ctx, callerOf(request), idOf(request))),
-  );
+  fastify.get(`${ROOT}/board-items/:id/brief`, opts, async (request) => {
+    const read = async () => db.section(async () => briefFor(ctx, callerOf(request), idOf(request)));
+    const brief = await read();
+    if (brief.gone.length === 0) return brief;
+    // 맡기기를 막는 표시다 — 그사이 폴더가 돌아왔는지 다시 확인하고 답한다
+    const tokens = await db.section(async () =>
+      db
+        .selectDistinct({ id: agents.runnerTokenId })
+        .from(agents)
+        .where(
+          inArray(
+            agents.id,
+            brief.gone.map((g) => g.agentId),
+          ),
+        ),
+    );
+    await Promise.all(tokens.map(async ({ id }) => (id === null ? undefined : ctx.paths.check(id))));
+    return read();
+  });
   fastify.post(
     `${ROOT}/board-items/:id/start`,
     opts,

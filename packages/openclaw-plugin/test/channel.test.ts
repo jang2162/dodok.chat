@@ -308,6 +308,7 @@ describe("hello capabilities", () => {
       "documents",
       "boardSelfAdd",
       "a2ui",
+      "launchdUpdate",
     ]);
   });
 

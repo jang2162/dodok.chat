@@ -1,17 +1,16 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  closeSync,
   existsSync,
   lstatSync,
   mkdtempSync,
-  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -36,7 +35,7 @@ import {
   hasLostCommits,
   hidesChanges,
   isGitTop,
-  listWorktrees,
+  knownWorktrees,
   realpathOr,
 } from "./worktrees";
 
@@ -44,7 +43,12 @@ import {
 // 표식과 자리와 브랜치가 모두 맞아야 하고, 잃을 것이 있거나 알 수 없으면 남긴다. 저장소의 설정이 실행하는 것(훅, fsmonitor, 필터)은 모두 끈다
 
 type Git = (args: string[], cwd: string, over?: GitOver) => Promise<GitResult>;
-type GitOver = { input?: string; env?: Record<string, string> };
+type GitOver = {
+  input?: string;
+  env?: Record<string, string>;
+  /** 0 이면 끊지 않는다 */
+  timeout?: number;
+};
 type Config = Pick<ResolvedRunnerConfig, "roots">;
 
 /** 체크아웃이 가장 오래 걸린다 — 서버의 ack 상한(RUNNER_BOARD_TREE_TIMEOUT_MS)보다 짧게 */
@@ -62,8 +66,8 @@ const Mark = z.object({
 });
 type Mark = z.infer<typeof Mark>;
 
-/** 설치하거나 실행하면 다시 생기는 것 — 이름이 그대로일 때만. 빌드 결과(dist 등)는 사람이 둔 것일 수 있어 넣지 않는다 */
-const REMADE = new Set([
+/** 설치하거나 실행하면 다시 생기는 것 — 지웠다고 말할 것도 없다 */
+const INSTALLED = new Set([
   "node_modules",
   ".pnpm-store",
   "__pycache__",
@@ -73,6 +77,84 @@ const REMADE = new Set([
   ".turbo",
   ".DS_Store",
 ]);
+/** 빌드하거나 시험하면 다시 생기는 폴더. 우리가 빈 채로 만든 워크트리라 그 안에서 만든 것이다 */
+const BUILT = new Set([
+  "dist",
+  "build",
+  "out",
+  "target",
+  "coverage",
+  ".nyc_output",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".svelte-kit",
+  ".astro",
+  ".angular",
+  ".vite",
+  ".cache",
+  ".parcel-cache",
+  ".gradle",
+  ".venv",
+  "venv",
+  ".tox",
+  ".eggs",
+  "test-results",
+  "playwright-report",
+]);
+/** 그런 폴더 안에 있어도 다시 생기지 않는 것 */
+const PRECIOUS = /^\.env(?:rc|\..+)?$|\.(?:db|db3|sqlite|sqlite3)$/i;
+/** 저장소의 맨 위인가 — 작업 폴더 없는 저장소는 `.git` 없이 그 안의 것이 바로 있다 */
+const isRepo = (names: readonly string[]): boolean =>
+  names.includes(".git") || ["HEAD", "objects", "refs"].every((n) => names.includes(n));
+/** 우리가 쥔 HEAD.lock 의 내용 — git 의 것에는 커밋이나 브랜치가 적힌다 */
+const OUR_LOCK = "dodok-runner\n";
+const LOOK_MAX = 200_000;
+
+/**
+ * 빌드 결과의 폴더 안에서 다시 만들 수 없는 것 — 따로 받은 저장소(dist 에 둔 gh-pages 등)는 git 이 말없이 함께 지운다. 끝까지 볼 수 없으면
+ * 폴더째로 그런 것으로 본다. 링크는 따라가지 않는다(git 도 링크만 지운다)
+ */
+async function preciousIn(root: string, folder: string, budget: { left: number }): Promise<string[]> {
+  const found: string[] = [];
+  const rest = [folder];
+  try {
+    for (let dir = rest.pop(); dir !== undefined; dir = rest.pop()) {
+      const entries = await readdir(join(root, dir), { withFileTypes: true });
+      budget.left -= entries.length;
+      if (budget.left < 0) return [folder];
+      if (isRepo(entries.map((e) => e.name))) {
+        found.push(dir);
+        continue;
+      }
+      for (const e of entries) {
+        const at = `${dir}${e.name}${e.isDirectory() ? "/" : ""}`;
+        if (PRECIOUS.test(e.name)) found.push(at);
+        else if (e.isDirectory()) rest.push(at);
+      }
+    }
+  } catch {
+    return [folder];
+  }
+  return found;
+}
+
+/** 설치한 패키지 사이에 따로 받아 둔 저장소 — 패키지는 저장소째로 설치되지 않는다. 범위(@)까지만 본다 */
+async function clonesIn(root: string, folder: string): Promise<string[]> {
+  const found: string[] = [];
+  try {
+    const at = async (dir: string) =>
+      (await readdir(join(root, dir), { withFileTypes: true }))
+        .filter((e) => e.isDirectory())
+        .map((e) => `${dir}${e.name}/`);
+    const top = await at(folder);
+    const scoped = await Promise.all(top.filter((d) => basename(d).startsWith("@")).map(at));
+    for (const dir of [...top, ...scoped.flat()]) if (existsSync(join(root, dir, ".git"))) found.push(dir);
+  } catch {
+    return [folder];
+  }
+  return found;
+}
 
 export const execBoardGit: Git = (args, cwd, over = {}) =>
   new Promise((done, reject) => {
@@ -81,7 +163,7 @@ export const execBoardGit: Git = (args, cwd, over = {}) =>
       args,
       {
         cwd,
-        timeout: GIT_TIMEOUT_MS,
+        timeout: over.timeout ?? GIT_TIMEOUT_MS,
         maxBuffer: 64 * 1024 * 1024,
         env: { ...gitReadEnv(), ...over.env },
       },
@@ -163,6 +245,16 @@ const adminOf = (common: string, path: string): string | undefined =>
     }
   });
 
+/** 지우다 꺼진 러너가 남긴 우리 잠금을 거둔다. 같은 저장소의 일은 하나씩 하므로, 여기서 보이는 것은 지금 쥔 것이 아니다 */
+function dropStaleLock(admin: string): void {
+  const file = join(admin, "HEAD.lock");
+  try {
+    if (readFileSync(file, "utf8") === OUR_LOCK) rmSync(file);
+  } catch {
+    // 없거나 남의 것이다
+  }
+}
+
 type Found = { repo: Repo; path: string; admin: string; mark: Mark };
 /** 서버가 말한 것이 정말 우리가 만든 것인가. gone 은 폴더도 등록도 없다 */
 async function find(cfg: Config, req: RunnerBoardTree, git: Git): Promise<Found | "gone" | "not_ours"> {
@@ -174,8 +266,12 @@ async function find(cfg: Config, req: RunnerBoardTree, git: Git): Promise<Found 
   if (admin === undefined) return existsSync(path) ? "not_ours" : "gone";
   const mark = readMark(admin);
   if (mark?.mark !== req.mark || mark.branch !== req.branch) return "not_ours";
+  dropStaleLock(admin);
   return { repo, path, admin, mark };
 }
+
+const shown = (paths: string[]): string[] =>
+  paths.slice(0, BOARD_TREE_IGNORED_NAMES).map((p) => p.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 100));
 
 async function statusOf(git: Git, { path, mark }: Found): Promise<BoardTreeStatus> {
   const count = async (...args: string[]) =>
@@ -188,20 +284,33 @@ async function statusOf(git: Git, { path, mark }: Found): Promise<BoardTreeStatu
   )
     .split("\0")
     .filter((e) => e !== "");
-  const ignored = entries
-    .flatMap((e) => (e.startsWith("!! ") ? [e.slice(3)] : []))
-    .filter((p) => !REMADE.has(basename(p)))
-    .sort();
+  const ignored: string[] = [];
+  const built: string[] = [];
+  const budget = { left: LOOK_MAX };
+  for (const p of entries.flatMap((e) => (e.startsWith("!! ") ? [e.slice(3)] : []))) {
+    if (INSTALLED.has(basename(p))) {
+      if (basename(p) === "node_modules" && p.endsWith("/")) ignored.push(...(await clonesIn(path, p)));
+      continue;
+    }
+    const folder = p.endsWith("/") && BUILT.has(basename(p));
+    if (!folder && !p.endsWith(".tsbuildinfo")) {
+      ignored.push(p);
+      continue;
+    }
+    const precious = folder ? await preciousIn(path, p, budget) : [];
+    if (precious.length > 0) ignored.push(...precious);
+    else built.push(p);
+  }
+  ignored.sort();
   return {
     commits: await count(),
     unpushed: remote === "" ? null : await count("--not", "--remotes"),
     // 숨긴 변경은 수를 알 수 없다 — 있다는 것만
     changed: entries.filter((e) => !e.startsWith("!! ")).length + ((await hidesChanges(git, path)) ? 1 : 0),
     lost: await hasLostCommits(git, path),
+    built: { names: shown(built.sort()), count: built.length },
     ignored: {
-      names: ignored
-        .slice(0, BOARD_TREE_IGNORED_NAMES)
-        .map((p) => p.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 100)),
+      names: shown(ignored),
       count: ignored.length,
       key:
         ignored.length === 0
@@ -251,6 +360,8 @@ export function createBoardTrees(opts: {
 }): BoardTrees {
   const raw = opts.git ?? execBoardGit;
   const removing = new Set<string>();
+  /** 지운 것의 답 — 서버가 답을 못 받고 다시 물으면 그대로 준다 */
+  const removed = new Map<string, RunnerBoardTreeRemoveResult>();
   /** 같은 저장소에서는 한 번에 하나 — 겹쳐 만들면 git 이 실패한다 */
   const last = new Map<string, Promise<unknown>>();
   function alone<T>(req: RunnerBoardTree, work: () => Promise<T>): Promise<T> {
@@ -302,7 +413,7 @@ export function createBoardTrees(opts: {
       if (why) return { ok: false, reason: why };
       const ref = `refs/heads/${req.branch}`;
       const fresh = (await git(["rev-parse", "--verify", "--quiet", ref], repo.path)).code !== 0;
-      if ([...(await listWorktrees(git, repo.path)).values()].includes(req.branch))
+      if ([...(await knownWorktrees(git, repo.path)).values()].includes(req.branch))
         return { ok: false, reason: "branch_in_use" };
       const base = fresh ? head : must(await git(["merge-base", head, ref], repo.path)).trim();
       const add = await git(
@@ -333,7 +444,7 @@ export function createBoardTrees(opts: {
     let lock: string | undefined;
     try {
       const found = await find(cfg, req, raw);
-      if (found === "gone") return { ok: true, branchDeleted: false };
+      if (found === "gone") return removed.get(req.mark) ?? { ok: true, branchDeleted: false };
       if (found === "not_ours") return keep("not_ours");
       const { repo, path, admin, mark } = found;
       // 묻기와 막기 사이에 기다리지 않는다 — 그 틈에 새 실행이 서지 않게
@@ -343,16 +454,17 @@ export function createBoardTrees(opts: {
       const { git } = await safeGit(raw, repo.path);
       let status: BoardTreeStatus | undefined;
       if (existsSync(path)) {
-        if (existsSync(join(admin, "locked")) || existsSync(join(admin, "index.lock"))) return keep("in_use");
+        if (existsSync(join(admin, "locked"))) return keep("locked");
+        if (existsSync(join(admin, "index.lock"))) return keep("in_use");
         // 이 워크트리의 커밋과 체크아웃을 막는다 — 검사와 삭제 사이에 새 커밋이 생기지 않게. 지우면 관리 폴더와 함께 사라진다
         const file = join(admin, "HEAD.lock");
         try {
-          closeSync(openSync(file, "wx"));
+          writeFileSync(file, OUR_LOCK, { flag: "wx" });
         } catch {
           return keep("in_use");
         }
         lock = file;
-        const others = [...(await listWorktrees(git, repo.path)).keys()];
+        const others = [...(await knownWorktrees(git, repo.path)).keys()];
         if (others.some((p) => p !== path && isInside(path, p))) return keep("nested");
         const head = await git(["symbolic-ref", "--quiet", "HEAD"], path);
         status = await statusOf(git, found);
@@ -364,13 +476,20 @@ export function createBoardTrees(opts: {
         // 폴더는 사람이 지웠지만 등록까지 지우면 떠 있는 커밋의 기록이 사라진다
         return keep("lost");
       }
-      const removed = await git(["worktree", "remove", "--", path], repo.path);
-      if (removed.code !== 0)
-        return /contains modified or untracked files/.test(removed.stderr)
+      // 큰 폴더는 오래 걸린다. 끊으면 반쯤 지워져, 다음부터는 커밋하지 않은 변경으로 보인다
+      const r = await git(["worktree", "remove", "--", path], repo.path, { timeout: 0 });
+      if (r.code !== 0)
+        return /contains modified or untracked files/.test(r.stderr)
           ? keep("dirty", status)
           : keep("git_failed", status);
       lock = undefined;
-      return { ok: true, branchDeleted: await dropBranch(git, repo.path, mark) };
+      const result = {
+        ok: true as const,
+        branchDeleted: await dropBranch(git, repo.path, mark),
+        ...(status ? { status } : {}),
+      };
+      removed.set(req.mark, result);
+      return result;
     } catch {
       return keep("git_failed");
     } finally {
@@ -386,7 +505,7 @@ export function createBoardTrees(opts: {
       const ref = `refs/heads/${mark.branch}`;
       const tip = await git(["rev-parse", "--verify", "--quiet", ref], repo);
       if (tip.code !== 0 || tip.stdout.trim() !== mark.base) return false;
-      if ([...(await listWorktrees(git, repo)).values()].includes(mark.branch)) return false;
+      if ([...(await knownWorktrees(git, repo)).values()].includes(mark.branch)) return false;
       return (await git(["update-ref", "-d", ref, mark.base], repo)).code === 0;
     } catch {
       return false;
@@ -395,18 +514,21 @@ export function createBoardTrees(opts: {
 
   return {
     create: async (cfg, req) => alone(req, async () => make(cfg, req)),
-    async status(cfg, req) {
-      try {
-        const found = await find(cfg, req, raw);
-        if (typeof found === "string") return { ok: false, reason: found };
-        if (!existsSync(found.path)) return { ok: false, reason: "gone" };
-        const { git } = await safeGit(raw, found.repo.path);
-        return { ok: true, status: await statusOf(git, found) };
-      } catch {
-        return { ok: false, reason: "git_failed" };
-      }
-    },
+    // 지우는 중이면 끝난 뒤에 답한다 — 서버가 이 답을 보고 이어 쓸지 정한다
+    status: async (cfg, req) => alone(req, async () => look(cfg, req)),
     remove: async (cfg, req) => alone(req, async () => take(cfg, req)),
     removing: (workdir) => [...removing].some((p) => isInside(p, workdir)),
   };
+
+  async function look(cfg: Config, req: RunnerBoardTree): Promise<RunnerBoardTreeStatusResult> {
+    try {
+      const found = await find(cfg, req, raw);
+      if (typeof found === "string") return { ok: false, reason: found };
+      if (!existsSync(found.path)) return { ok: false, reason: "gone" };
+      const { git } = await safeGit(raw, found.repo.path);
+      return { ok: true, status: await statusOf(git, found) };
+    } catch {
+      return { ok: false, reason: "git_failed" };
+    }
+  }
 }

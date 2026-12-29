@@ -1,5 +1,8 @@
 import {
   boardBrief,
+  type BoardItemBrief,
+  type BoardTree,
+  type BoardTreeStatus,
   type BoardItemDetail,
   type BoardItemSummary,
   type BoardView,
@@ -80,6 +83,8 @@ let archivedAt: string | null;
 let answer: Map<string, (body: Record<string, unknown>) => Response>;
 let sent: { key: string; body: Record<string, unknown> }[];
 let othersWrote: boolean;
+let places: BoardItemBrief["places"];
+let gone: BoardItemBrief["gone"];
 let busy: { agentId: string; number: number | null }[];
 let restore: Array<() => void>;
 
@@ -128,6 +133,8 @@ beforeEach(() => {
   answer = new Map();
   sent = [];
   busy = [];
+  places = [];
+  gone = [];
   othersWrote = false;
   vi.stubGlobal(
     "fetch",
@@ -179,6 +186,8 @@ beforeEach(() => {
                 updatedBy: item.contentUpdatedBy,
                 updatedAt: item.contentUpdatedAt,
                 othersWrote,
+                places,
+                gone,
                 busy,
               }
             : item,
@@ -787,6 +796,8 @@ describe("프로젝트", () => {
     id: uid(6_000),
     projectId: uid(6_100),
     name: "서점-앱",
+    trees: [],
+    otherTrees: 0,
     runner: "작업실 맥",
     includePrs: true,
     status: {
@@ -1163,5 +1174,269 @@ describe("안 읽음", () => {
     await within(p).findByText("항목 1");
     await waitFor(() => expect(within(p).queryByText("읽지 않음")).toBeNull());
     expect(sent.filter((s) => s.key.endsWith("/read"))).toHaveLength(1);
+  });
+});
+
+const status = (over: Partial<BoardTreeStatus> = {}): BoardTreeStatus => ({
+  commits: 3,
+  unpushed: 3,
+  changed: 0,
+  lost: false,
+  built: { names: [], count: 0 },
+  ignored: { names: [], count: 0, key: "" },
+  ...over,
+});
+const treeOf = (over: Partial<BoardTree> = {}): BoardTree => ({
+  branch: "dodok/1-k3f9",
+  state: "active",
+  status: status(),
+  checkedAt: new Date().toISOString(),
+  runner: "맥북",
+  branchDeleted: false,
+  folderKept: false,
+  mayRemove: true,
+  ...over,
+});
+const ENV = { names: [".env"], count: 1, key: "k1" };
+
+describe("작업 위치", () => {
+  const NOTE = "이 일은 새 워크트리에서 합니다";
+  const placed = (tree: BoardItemBrief["places"][number]["tree"]) => {
+    items = [itemOf(1)];
+    places = [{ agentId: AGENT, from: "main", changed: 2, tree, ...(tree.ok ? { note: NOTE } : {}) }];
+  };
+  const pick = async () => {
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    await click("에이전트에게 맡기기");
+    const dialog = await screen.findByRole("dialog", { name: "에이전트에게 맡기기" });
+    await within(dialog).findByRole("group", { name: "받을 내용 전체" });
+    await click(/@dev/, "radio", dialog);
+    return {
+      dialog,
+      text: within(dialog).getByRole("group", { name: "받을 내용 전체" }),
+      go: within(dialog).getByRole("button", { name: "맡기기" }),
+      at: (name: RegExp) => within(dialog).queryByRole("radio", { name }),
+    };
+  };
+  const place = () => bodyOf(`POST /board-items/${items[0]!.id}/start`)?.place;
+  beforeEach(() => {
+    answer.set(`POST /board-items/${uid(9_001)}/start`, () => json(200, items[0]));
+  });
+
+  it("비어 있으면 프로젝트. 새 워크트리를 고르면 에이전트가 받을 글에 그 말이 붙는다", async () => {
+    placed({ ok: true, branch: "dodok/1-k3f9", resumes: false });
+    const { text, go, at, dialog } = await pick();
+    expect(at(/이 프로젝트/)).toBeChecked();
+    expect(text).not.toHaveTextContent(NOTE);
+    await userEvent.click(at(/새 워크트리/)!);
+    expect(text).toHaveTextContent(NOTE);
+    expect(dialog).toHaveTextContent("커밋하지 않은 파일 2개");
+    await userEvent.click(go);
+    await waitFor(() => expect(place()).toBe("worktree"));
+  });
+  it("다른 일을 하고 있으면 새 워크트리로 시작하고, 프로젝트는 고르지 못한다", async () => {
+    placed({ ok: true, branch: "dodok/1-k3f9", resumes: false });
+    busy = [{ agentId: AGENT, number: 6 }];
+    const { text, at, go } = await pick();
+    expect(at(/이 프로젝트.*6번을 하는 중/)).toBeDisabled();
+    expect(at(/새 워크트리/)).toBeChecked();
+    expect(text).toHaveTextContent(NOTE);
+    expect(go).toBeEnabled();
+  });
+  it.each([
+    ["not_git", /git 저장소가 아니라/],
+    ["full", /5개까지입니다/],
+    ["outdated", /러너를 업데이트하세요/],
+    ["offline", /러너를 실행하거나/],
+  ] as const)("바쁜데 나란히 할 수 없으면 까닭을 말하고 막는다 — %s", async (why, said) => {
+    placed({ ok: false, why });
+    busy = [{ agentId: AGENT, number: 6 }];
+    const { dialog, go } = await pick();
+    expect(dialog).toHaveTextContent(said);
+    expect(go).toBeDisabled();
+  });
+  it("폴더가 없는 프로젝트의 에이전트는 고르지 못한다", async () => {
+    placed({ ok: false, why: "not_git" });
+    gone = [{ agentId: AGENT, issue: "not_found" }];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    await click("에이전트에게 맡기기");
+    expect(await screen.findByRole("radio", { name: /@dev.*프로젝트 폴더 없음/ })).toBeDisabled();
+  });
+});
+
+describe("워크트리", () => {
+  const section = async () => within(await panel()).findByRole("region", { name: "워크트리" });
+  it("무엇이 남아 있는지 보이고, 낡았으면 새로 읽는다", async () => {
+    items = [itemOf(1, { status: "in_progress", tree: treeOf({ checkedAt: AT }) })];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/tree/refresh`, () => {
+      items = [{ ...items[0]!, tree: treeOf({ status: status({ commits: 4, unpushed: 1, changed: 2 }) }) }];
+      return json(200, items[0]);
+    });
+    renderRoute(`${PAGE}/${id}`);
+    const s = await section();
+    await waitFor(() =>
+      expect(s).toHaveTextContent("커밋 4개, 그중 1개는 push하지 않음 · 커밋하지 않은 파일 2개"),
+    );
+    expect(within(s).queryByRole("button", { name: "워크트리 삭제" })).toBeNull();
+  });
+  it("남긴 까닭을 말한다. 커밋한 뒤 다시 누르면 러너가 판정한다", async () => {
+    items = [
+      itemOf(1, {
+        status: "done",
+        tree: treeOf({ state: "kept", reason: "dirty", status: status({ changed: 2 }) }),
+      }),
+    ];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    const s = await section();
+    expect(s).toHaveTextContent("커밋하지 않은 파일이 있어 워크트리를 남겼습니다");
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/tree/remove`, () => json(200, items[0]));
+    await click("워크트리 삭제", "button", s);
+    expect(await screen.findByText(/워크트리를 남겼습니다. 이유를/)).toBeInTheDocument();
+  });
+  it("무시하는 파일이 있으면 이름을 보이고 물은 뒤, 본 목록의 지문과 함께 지운다", async () => {
+    items = [
+      itemOf(1, {
+        status: "done",
+        tree: treeOf({ state: "kept", reason: "ignored", status: status({ ignored: ENV }) }),
+      }),
+    ];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/tree/remove`, () =>
+      json(200, { ...items[0]!, version: 2, tree: treeOf({ state: "removed" }) }),
+    );
+    renderRoute(`${PAGE}/${id}`);
+    await click("워크트리 삭제", "button", await section());
+    const ask = await screen.findByRole("dialog", { name: "워크트리를 삭제할까요?" });
+    expect(ask).toHaveTextContent(/되돌릴 수 없습니다: \.env/);
+    expect(sent).toEqual([]);
+    await click("삭제", "button", ask);
+    await waitFor(() => expect(bodyOf(`POST /board-items/${id}/tree/remove`)).toEqual({ ignoredKey: "k1" }));
+    expect(await section()).toHaveTextContent("커밋 3개는 이 브랜치에 남아 있습니다");
+  });
+  it("닫기 창 — 함께 지워질 이름을 보이고 그 목록의 지문을 보낸다", async () => {
+    items = [
+      itemOf(1, {
+        status: "needs_you",
+        attentionReason: "review",
+        attentionText: "했습니다",
+        tree: treeOf({ status: status({ ignored: ENV, built: { names: ["dist/"], count: 1 } }) }),
+      }),
+    ];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/close`, () =>
+      json(200, { ...items[0]!, status: "done", version: 2 }),
+    );
+    renderRoute(`${PAGE}/${id}`);
+    await click("더 보기", "button", await panel());
+    await click("닫기", "menuitem");
+    const dialog = await screen.findByRole("dialog", { name: "항목 닫기" });
+    expect(dialog).toHaveTextContent("커밋 3개는 브랜치 dodok/1-k3f9에 남습니다");
+    expect(dialog).toHaveTextContent("함께 삭제되고 되돌릴 수 없습니다: .env");
+    expect(dialog).toHaveTextContent("빌드 결과도 삭제됩니다: dist/");
+    await click("완료로 닫기", "button", dialog);
+    await waitFor(() =>
+      expect(bodyOf(`POST /board-items/${id}/close`)).toMatchObject({ treeIgnoredKey: "k1" }),
+    );
+  });
+  it.each<[string, Partial<BoardTree>, RegExp]>([
+    [
+      "커밋하지 않은 파일",
+      { status: status({ changed: 2, ignored: ENV }) },
+      /2개 있어 삭제하지 않고 남깁니다/,
+    ],
+    [
+      "지울 수 없는 사람",
+      { mayRemove: false, status: status({ ignored: ENV }) },
+      /무시하는 파일이 있어 삭제하지 않고 남깁니다/,
+    ],
+    ["읽는 중", { checkedAt: AT, status: status({ ignored: ENV }) }, /상태를 읽는 중/],
+  ])("닫기 창 — 목록을 보이지 않았으면 지문도 보내지 않는다: %s", async (_, over, said) => {
+    items = [itemOf(1, { tree: treeOf(over) })];
+    const id = items[0]!.id;
+    answer.set(`POST /board-items/${id}/tree/refresh`, () => new Promise(() => {}) as never);
+    answer.set(`POST /board-items/${id}/close`, () =>
+      json(200, { ...items[0]!, status: "done", version: 2 }),
+    );
+    renderRoute(`${PAGE}/${id}`);
+    await click("더 보기", "button", await panel());
+    await click("닫기", "menuitem");
+    const dialog = await screen.findByRole("dialog", { name: "항목 닫기" });
+    expect(dialog).toHaveTextContent(said);
+    expect(dialog).not.toHaveTextContent(".env");
+    await userEvent.type(within(dialog).getByRole("textbox"), "끝");
+    await click("완료로 닫기", "button", dialog);
+    await waitFor(() => expect(bodyOf(`POST /board-items/${id}/close`)).toBeDefined());
+    expect(bodyOf(`POST /board-items/${id}/close`)).not.toHaveProperty("treeIgnoredKey");
+  });
+  it("서브세션이 열려 있으면 그것을 닫아야 삭제한다고 닫기 창과 항목에서 말한다", async () => {
+    items = [itemOf(1, { links: [subLink("needs_attention")], tree: treeOf() })];
+    const id = items[0]!.id;
+    renderRoute(`${PAGE}/${id}`);
+    await click("더 보기", "button", await panel());
+    await click("닫기", "menuitem");
+    await click("강제로 닫기", "checkbox", await screen.findByRole("dialog"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("항목과 서브세션을 모두 닫으면 삭제합니다");
+    cleanup();
+    items = [{ ...items[0]!, status: "done", tree: treeOf({ state: "removing" }) }];
+    renderRoute(`${PAGE}/${id}`);
+    expect(await section()).toHaveTextContent("서브세션이 열려 있으면 닫은 뒤에");
+  });
+  it("오래 시작하지 않은 실행은 순서를 기다린다고 말한다", async () => {
+    items = [itemOf(1, { status: "in_progress", queuedSince: AT })];
+    renderRoute(`${PAGE}/${items[0]!.id}`);
+    expect(await within(await panel()).findByText(/순서를 기다리는 중입니다/)).toBeInTheDocument();
+  });
+});
+
+describe("여러 채널의 현황", () => {
+  it("내가 할 것부터 채널 이름과 함께 보이고, 누르면 그 채널에서 연다. 사이드바에 수가 보인다", async () => {
+    const mine = itemOf(1, { status: "needs_you", attentionReason: "review" });
+    const others = itemOf(2, { status: "needs_you", attentionReason: "question" });
+    items = [mine, others];
+    answer.set("GET /board-items/my-turn", () => json(200, { total: 1 }));
+    answer.set("GET /board-items/overview", () =>
+      json(200, {
+        groups: [
+          { group: "mine", total: 1, items: [mine] },
+          { group: "others", total: 1, items: [others] },
+        ],
+      }),
+    );
+    renderRoute("/board");
+    const page = await screen.findByTestId("page-board");
+    const link = await within(page).findByRole("link", { name: /항목 1/ });
+    expect(link).toHaveTextContent(`#${channelOf(CH).name}`);
+    expect(link).toHaveAttribute("href", `/c/${CH}/board/${mine.id}`);
+    expect(within(page).queryByRole("link", { name: /항목 2/ })).toBeNull();
+    await click(/다른 사람이 할 것/, "button", page);
+    expect(within(page).getByRole("link", { name: /항목 2/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^현황.*1.*내가 할 것/ })).toHaveAttribute("href", "/board");
+  });
+  it("다른 채널의 변경이 줄지어 와도 숫자는 곧바로 한 번, 그 뒤 한 번만 새로 받는다", async () => {
+    let asked = 0;
+    answer.set("GET /board-items/my-turn", () => (asked++, json(200, { total: asked })));
+    const { queryClient } = renderRoute(PAGE);
+    await panel();
+    await waitFor(() => expect(asked).toBe(1));
+    for (let i = 0; i < 20; i++) {
+      boardChanged(queryClient, { channelId: MIA });
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() => expect(asked).toBe(3), { timeout: 5000 });
+    expect(await screen.findByRole("link", { name: /^현황.*3/ })).toBeInTheDocument();
+  });
+  it("없으면 비었다고, 실패하면 다시 시도하게 한다", async () => {
+    let ok = false;
+    answer.set("GET /board-items/overview", () =>
+      ok ? json(200, { groups: [] }) : failure("VALIDATION", {}, 400),
+    );
+    renderRoute("/board");
+    await screen.findByText(/현황을 불러오지 못했습니다/, {}, { timeout: 5000 });
+    ok = true;
+    await click("다시 시도");
+    expect(await screen.findByText("할 일이 없습니다")).toBeInTheDocument();
   });
 });

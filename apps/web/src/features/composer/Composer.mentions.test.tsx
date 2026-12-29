@@ -14,7 +14,7 @@ import { render } from "@testing-library/react";
 import { Composer } from "./Composer";
 import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
 import { confirmed, flushEditorFrames, renderComposer } from "../../../test/composerHarness";
-import { MentionList, mentionSuggestion } from "./MentionList";
+import { MentionList, type MentionListHandle, mentionSuggestion } from "./MentionList";
 import { type MentionCandidate, mentionCandidates } from "./mentions";
 import { DEV, FIN, ME, memberOf } from "../../../test/composerHarness";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -71,7 +71,7 @@ describe("멘션", () => {
 
   it("후보 목록: 「AI」 배지, 꺼진 에이전트는 흐리게 + 「꺼짐」, ↑↓·Enter 로 고른다", () => {
     const command = vi.fn();
-    const ref: { current: { onKeyDown(e: KeyboardEvent): boolean } | null } = { current: null };
+    const ref: { current: MentionListHandle | null } = { current: null };
     render(<MentionList items={candidates()} command={command} ref={ref} />);
     const options = within(screen.getByRole("listbox", { name: "멘션 후보" })).getAllByRole("option");
     expect(options.map(rowText)).toEqual(["개발봇@devAI", "Finance@finAI꺼짐", "주인@owner"]);
@@ -432,6 +432,49 @@ describe("@ 단추 — 넣을 에이전트가 있을 때만 [UI 시안 02]", () 
   });
 });
 
+describe("@ 단추의 창 — 키보드", () => {
+  const openPicker = async () => {
+    const user = userEvent.setup();
+    const view = renderComposer();
+    await flushEditorFrames();
+    await user.click(screen.getByRole("button", { name: "에이전트 멘션" }));
+    const dialog = await screen.findByRole("dialog", { name: "에이전트 멘션" });
+    const box = (name: string) => within(dialog).getByRole("checkbox", { name });
+    const search = within(dialog).getByRole("searchbox", { name: "에이전트 검색" });
+    await waitFor(() => expect(search).toHaveFocus());
+    return { ...view, user, dialog, box, search };
+  };
+
+  it("검색칸에서 ↓ 로 내려가 ↑↓ 로 다니고, 빈칸으로 체크, Enter 로 넣는다", async () => {
+    const { user, editor, box, search } = await openPicker();
+    await user.keyboard("{ArrowDown}");
+    expect(box("@dev")).toHaveFocus();
+    await user.keyboard(" {ArrowDown}{ArrowDown}");
+    expect(box("@owner")).toHaveFocus();
+    await user.keyboard(" {ArrowDown}");
+    expect(box("@owner")).toHaveFocus();
+    expect(box("@dev")).toBeChecked();
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(search).toHaveFocus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(mentionsIn(editor.getJSON())).toEqual(["dev", "owner"]));
+  });
+
+  it("체크한 것이 없으면 줄에서 누른 Enter 는 그 하나, 검색칸의 Enter 는 아무것도 하지 않는다", async () => {
+    const { user, editor, dialog } = await openPicker();
+    await user.keyboard("{Enter}");
+    expect(dialog).toBeInTheDocument();
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await waitFor(() => expect(mentionsIn(editor.getJSON())).toEqual(["fin"]));
+  });
+
+  it("검색칸의 빈칸은 글자다", async () => {
+    const { user, search } = await openPicker();
+    await user.keyboard("a b");
+    expect(search).toHaveValue("a b");
+  });
+});
+
 describe("insertMention — 바깥에서 작성기에 멘션 [UI 시안 02·03]", () => {
   it("등록한 자리에만 넣는다 — 같은 대화의 스레드 작성기·다른 세션·닫힌 세션 작성기로는 새지 않는다", async () => {
     const ROOT = uid(78);
@@ -495,6 +538,15 @@ describe("insertMention — 바깥에서 작성기에 멘션 [UI 시안 02·03]"
   });
 });
 
+/** 키를 거치지 않고 들어온 글자 — ProseMirror 가 바뀐 DOM 을 읽어 부르는 자리(조합 뒤의 빈칸·화면 키보드) */
+const textInput = (editor: Editor, text: string) => {
+  const { from, to } = editor.state.selection;
+  const { view } = editor;
+  return !!view.someProp("handleTextInput", (f) =>
+    f(view, from, to, text, () => view.state.tr.insertText(text, from, to)),
+  );
+};
+
 describe("@ 입력 목록 — 여럿 고르기", () => {
   async function openAt(text = "@") {
     const view = renderComposer();
@@ -521,25 +573,25 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     expect(screen.queryByRole("button", { name: /명 넣기$/ })).toBeNull();
   });
 
-  it("Tab 은 강조된 줄의 체크를 켜고 끈다 — 목록은 열린 채, 넣지 않는다", async () => {
+  it("빈칸은 강조된 줄의 체크를 켜고 끈다 — 목록은 열린 채, 넣지 않는다", async () => {
     const { box, editor } = await openAt();
-    fireEvent.keyDown(box, { key: "Tab" });
+    fireEvent.keyDown(box, { key: " " });
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
     expect(screen.getByRole("listbox", { name: "멘션 후보" })).toBeInTheDocument();
     expect(mentionsIn(editor.getJSON())).toEqual([]);
     expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
-    fireEvent.keyDown(box, { key: "Tab" });
+    fireEvent.keyDown(box, { key: " " });
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "false"));
     expect(screen.queryByRole("button", { name: /명 넣기$/ })).toBeNull();
   });
 
-  it("Tab 둘(↓ 사이) → Enter — 체크한 둘이 `@쿼리` 자리에 목록 순서로, 칩마다 공백", async () => {
+  it("빈칸 둘(↓ 사이) → Enter — 체크한 둘이 `@쿼리` 자리에 목록 순서로, 칩마다 공백", async () => {
     fake.onAck("message.send", confirmed);
     const { box, editor } = await openAt();
     fireEvent.keyDown(box, { key: "ArrowDown" });
-    fireEvent.keyDown(box, { key: "Tab" }); // fin
+    fireEvent.keyDown(box, { key: " " }); // fin
     fireEvent.keyDown(box, { key: "ArrowUp" });
-    fireEvent.keyDown(box, { key: "Tab" }); // dev
+    fireEvent.keyDown(box, { key: " " }); // dev
     await waitFor(() => expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument());
     fireEvent.keyDown(box, { key: "Enter" });
     await closed();
@@ -578,12 +630,12 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
 
   it("검색어를 더 쳐서 줄이 좁혀져도 체크는 남고, N 은 체크 전체", async () => {
     const { box, editor } = await openAt();
-    fireEvent.keyDown(box, { key: "Tab" }); // dev
+    fireEvent.keyDown(box, { key: " " }); // dev
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
     act(() => void editor.commands.insertContent("f"));
     await waitFor(() => expect(screen.getAllByRole("option").map(rowText)).toEqual(["Finance@finAI꺼짐"]));
     expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
-    fireEvent.keyDown(box, { key: "Tab" }); // fin
+    fireEvent.keyDown(box, { key: " " }); // fin
     await waitFor(() => expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument());
     // 맞는 줄이 없어도 체크가 있으면 목록(넣기 단추)은 남고 Enter 는 넣기
     act(() => void editor.commands.insertContent("zz"));
@@ -595,15 +647,20 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     expect(editor.getText()).toBe("@dev @fin ");
   });
 
-  it("체크만 있고 보이는 줄이 0개여도 Tab·↑↓ 는 목록이 먹는다 — 초점·커서가 새지 않고 체크는 그대로", async () => {
+  it("체크만 있고 보이는 줄이 0개여도 빈칸·Shift+Tab·↑↓ 는 목록이 먹는다 — 초점·커서가 새지 않고 체크는 그대로", async () => {
     const { box, editor } = await openAt();
-    fireEvent.keyDown(box, { key: "Tab" }); // dev
+    fireEvent.keyDown(box, { key: " " }); // dev
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
     act(() => void editor.commands.insertContent("zz"));
     await waitFor(() => expect(screen.queryAllByRole("option")).toEqual([]));
-    for (const key of ["Tab", "ArrowUp", "ArrowDown"]) {
+    for (const init of [
+      { key: " " },
+      { key: "Tab", shiftKey: true },
+      { key: "ArrowUp" },
+      { key: "ArrowDown" },
+    ]) {
       // false = preventDefault 됨
-      expect(fireEvent.keyDown(box, { key }), key).toBe(false);
+      expect(fireEvent.keyDown(box, init), init.key).toBe(false);
     }
     expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Enter" });
@@ -611,7 +668,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     expect(editor.getText()).toBe("@dev ");
   });
 
-  it("이미 초안에 든 후보는 체크된 채 잠기고 「추가됨」 — Tab·클릭으로 바뀌지 않는다", async () => {
+  it("이미 초안에 든 후보는 체크된 채 잠기고 「추가됨」 — 빈칸·클릭으로 바뀌지 않는다", async () => {
     const user = userEvent.setup();
     const view = renderComposer();
     setDoc(view.editor, doc(p(mention(`a:${DEV.id}`, "dev"), t(" "))));
@@ -623,7 +680,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     await screen.findByRole("listbox", { name: "멘션 후보" });
     expect(option("dev")).toHaveAttribute("aria-checked", "true");
     expect(option("dev")).toHaveTextContent("추가됨");
-    fireEvent.keyDown(view.box, { key: "Tab" });
+    fireEvent.keyDown(view.box, { key: " " });
     await user.click(option("dev"));
     expect(option("dev")).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByRole("button", { name: /명 넣기$/ })).toBeNull();
@@ -651,7 +708,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
 
   it("Esc 로 닫으면 체크를 버린다 — 다시 @ 를 치면 빈 체크", async () => {
     const { box, editor } = await openAt();
-    fireEvent.keyDown(box, { key: "Tab" });
+    fireEvent.keyDown(box, { key: " " });
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
     fireEvent.keyDown(box, { key: "Escape" });
     await closed();
@@ -661,6 +718,108 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     expect(option("dev")).toHaveAttribute("aria-checked", "false");
     expect(screen.queryByRole("button", { name: /명 넣기$/ })).toBeNull();
     expect(mentionsIn(editor.getJSON())).toEqual([]);
+  });
+
+  it("Tab 은 Enter 와 같이 넣는다 — 체크가 없으면 강조된 하나, 있으면 체크한 것", async () => {
+    const { box, editor } = await openAt();
+    fireEvent.keyDown(box, { key: "Tab" });
+    await closed();
+    expect(editor.getText()).toBe("@dev ");
+    act(() => void editor.commands.insertContent("@"));
+    await flushEditorFrames();
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: " " }); // fin
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: " " }); // owner
+    await waitFor(() => expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument());
+    fireEvent.keyDown(box, { key: "Tab" });
+    await closed();
+    expect(editor.getText()).toBe("@dev @fin @owner ");
+  });
+
+  it("Shift+Tab 은 아무 일도 하지 않고 목록이 먹는다", async () => {
+    const { box, editor } = await openAt();
+    expect(fireEvent.keyDown(box, { key: "Tab", shiftKey: true })).toBe(false);
+    expect(option("dev")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("listbox", { name: "멘션 후보" })).toBeInTheDocument();
+    expect(editor.getText()).toBe("@");
+  });
+
+  it.each(["@dev", "@DEV"])("핸들을 끝까지 손으로 쳤으면(%s) 빈칸은 글자다", async (text) => {
+    const { box, editor } = await openAt(text);
+    expect(fireEvent.keyDown(box, { key: " " })).toBe(true);
+    expect(textInput(editor, " ")).toBe(false);
+    expect(mentionsIn(editor.getJSON())).toEqual([]);
+  });
+
+  it("핸들이 다른 핸들의 앞부분이어도 끝까지 친 쪽은 글자, 덜 친 쪽은 체크", async () => {
+    const devops = { ...DEV, id: uid(9_301), handle: "devops", name: "배포" };
+    const { box, editor, qc } = renderComposer();
+    act(() => {
+      qc.setQueryData(qk.agents, [DEV, FIN, devops]);
+      qc.setQueryData(qk.members(CH), [memberOf(DEV.id), memberOf(devops.id)]);
+    });
+    await flushEditorFrames();
+    act(() => {
+      editor.commands.focus();
+      editor.commands.insertContent("@dev");
+    });
+    await flushEditorFrames();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(fireEvent.keyDown(box, { key: " " })).toBe(true);
+    act(() => void editor.commands.insertContent("o"));
+    await flushEditorFrames();
+    expect(fireEvent.keyDown(box, { key: " " })).toBe(false);
+    await waitFor(() => expect(option("devops")).toHaveAttribute("aria-checked", "true"));
+  });
+
+  it("체크한 것이 있으면 핸들을 끝까지 쳐도 빈칸은 체크다", async () => {
+    const { box, editor } = await openAt();
+    fireEvent.keyDown(box, { key: " " }); // dev
+    await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
+    act(() => void editor.commands.insertContent("fin"));
+    await flushEditorFrames();
+    expect(fireEvent.keyDown(box, { key: " " })).toBe(false);
+    await waitFor(() => expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument());
+  });
+
+  it("조합 중의 keydown 은 건드리지 않고, 뒤에 글자로 오는 빈칸이 체크한다", async () => {
+    const { box, editor } = await openAt("@f");
+    expect(fireEvent.keyDown(box, { key: " ", keyCode: 229, isComposing: true })).toBe(true);
+    expect(option("fin")).toHaveAttribute("aria-checked", "false");
+    act(() => void expect(textInput(editor, " ")).toBe(true));
+    await waitFor(() => expect(option("fin")).toHaveAttribute("aria-checked", "true"));
+    expect(editor.getText()).toBe("@f");
+  });
+
+  it("글자가 먼저 오고 keydown 이 뒤따라도(WKWebView) 한 번만 체크한다", async () => {
+    const { box, editor } = await openAt("@f");
+    const event = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    act(() => void expect(textInput(editor, " ")).toBe(true));
+    Object.defineProperty(event, "timeStamp", { value: performance.now() - 50 });
+    act(() => void box.dispatchEvent(event));
+    await flushEditorFrames();
+    expect(option("fin")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("마지막 음절과 빈칸이 한 덩어리로 들어오면 음절은 남기고 체크한다", async () => {
+    const { editor } = await openAt("@f");
+    act(() => void expect(textInput(editor, "i ")).toBe(true));
+    await waitFor(() => expect(option("fin")).toHaveAttribute("aria-checked", "true"));
+    expect(editor.getText()).toBe("@fi");
+  });
+
+  it("그 덩어리로 핸들이 끝났으면(자동 완성) 빈칸까지 글자다", async () => {
+    const { editor } = await openAt("@de");
+    act(() => void expect(textInput(editor, "v ")).toBe(true));
+    await waitFor(() => expect(editor.getText()).toBe("@dev "));
+  });
+
+  it("목록이 없으면 빈칸은 그대로 글자다", async () => {
+    const { editor } = renderComposer();
+    act(() => void editor.commands.insertContent("@없는이름"));
+    await flushEditorFrames();
+    expect(textInput(editor, " ")).toBe(false);
   });
 });
 

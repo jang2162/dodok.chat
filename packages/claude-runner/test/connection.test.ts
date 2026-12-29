@@ -1181,7 +1181,7 @@ describe("startRunnerConnection", () => {
     });
     expect(fake.calls).toHaveLength(1);
     await waitFor(() => fake.calls[0]!.finished);
-    expect(await ask("boardTree.remove", { ...tree, ignoredKey: null })).toEqual({
+    expect(await ask("boardTree.remove", { ...tree, ignoredKey: null })).toMatchObject({
       ok: true,
       branchDeleted: true,
     });

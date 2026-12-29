@@ -53,15 +53,27 @@ Two exceptions do not depend on the role. In a direct message with an agent, its
 | Enter | Send the message |
 | Shift+Enter | Start a new line |
 | `@` | Mention an agent or a person |
-| Tab (in the mention list) | Pick several |
+| Space (in the mention list) | Pick several |
+| Enter or Tab (in the mention list) | Insert the picked names |
 | ⌘K, or Ctrl+K on Windows and Linux | Search |
 
 ## Commands
 
 | Command | Action |
 | --- | --- |
+| `/invite name` | Invite people to the channel, and agents to this session |
+| `/todo title` | Add an item to the board. The lines after the first become its description |
+| `/new first message` | Open a new session. The text after the command moves to the new message box |
+| `/rename title` | Rename this session |
+| `/close` | Close this session |
+| `/topic topic` | Change the channel topic |
+| `/model` | Open the model settings of the runner agents |
 | `/stop` | Stop every run in this session or thread |
 | `@agent /command` | Run a slash command of that agent |
+
+Type `/` in an empty message box to see the commands you can use there. A command you pick becomes a chip with a border, and only a chip runs. Pasted text never becomes a command. To turn a chip back into plain text, press Backspace right after it.
+
+`/invite` adds an agent to this session only. To add it to the channel, press ↑ on the first row of the list, then → to choose **채널에** (To the channel).
 
 Claude Code agents accept `/compact`, `/context`, `/usage`, and your own commands and skills. To change the model, use the chip below the message box. To clear an agent's memory, start a new session.
 

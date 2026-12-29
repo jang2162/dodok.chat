@@ -298,6 +298,9 @@ function ProjectChoice({
           <Checkbox isSelected={draft.prs} isDisabled={!row.mine} onChange={(prs) => onChange({ prs })}>
             GitHub PR도 읽기
           </Checkbox>
+          {draft.prs && (
+            <p className="text-sm text-ui-muted">대기 중인 항목에 연결한 PR은 5분마다 확인합니다.</p>
+          )}
           {draft.prs && row.held?.prError && <Alert color="danger">{prErrorText(row.held.prError)}</Alert>}
         </div>
       )}

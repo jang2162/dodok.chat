@@ -148,9 +148,25 @@ describe("러너 워크트리 REST", () => {
   };
 
   it("RunnerProject 에 parentProjectId·branch·isGit·cleanupIssue", () => {
-    const wt = { ...project, parentProjectId: ID, branch: "dodok/feat", isGit: false, cleanupIssue: "dirty" };
+    const wt = {
+      ...project,
+      parentProjectId: ID,
+      branch: "dodok/feat",
+      isGit: false,
+      cleanupIssue: "dirty",
+      pathIssue: "not_found",
+      board: true,
+    };
     expect(RunnerProject.parse(wt)).toEqual(wt);
-    const plain = { ...project, parentProjectId: null, branch: null, isGit: true, cleanupIssue: null };
+    const plain = {
+      ...project,
+      parentProjectId: null,
+      branch: null,
+      isGit: true,
+      cleanupIssue: null,
+      pathIssue: null,
+      board: false,
+    };
     expect(RunnerProject.parse(plain)).toEqual(plain);
     expect(RunnerProject.safeParse(project).success).toBe(false);
   });

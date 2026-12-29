@@ -80,7 +80,7 @@ import {
 import { computeBundleSha256 } from "./bundle-hash";
 import { getDodokRuntime } from "./runtime";
 import { generationOf, isContinuing, sessionGenerations } from "./session-continuity";
-import { readLastUpdate, startPluginUpdate } from "./self-update";
+import { readLastUpdate, startPluginUpdate, watchUpdateFailure } from "./self-update";
 
 export const DODOK_CHANNEL_ID = "dodok";
 declare const __DODOK_PLUGIN_VERSION__: string;
@@ -109,6 +109,7 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "documents",
   "boardSelfAdd",
   "a2ui",
+  "launchdUpdate",
 ];
 
 /**
@@ -552,22 +553,25 @@ async function startDodokAccount(ctx: {
   const stateDir = resolveStateDir(process.env);
   const remoteUpdateEnabled = () =>
     resolveRemoteUpdate(sectionOf(runtime.config.current() as OpenClawConfig));
-  const lastUpdate = readLastUpdate(stateDir);
 
   const bridge: BridgeClient = createBridgeClient({
     url: account.bridgeUrl,
     token: account.token,
-    hello: pluginHello({
-      gatewayVersion: runtime.version,
-      remoteUpdate: remoteUpdateEnabled(),
-      ...(lastUpdate ? { lastUpdate } : {}),
-    }),
+    hello: () => {
+      const lastUpdate = readLastUpdate(stateDir);
+      return pluginHello({
+        gatewayVersion: runtime.version,
+        remoteUpdate: remoteUpdateEnabled(),
+        ...(lastUpdate ? { lastUpdate } : {}),
+      });
+    },
     logger,
     handlers: {
       onInbound: (delivery) => dispatchInbound({ delivery, account, channelRuntime, bridge, logger }),
       onConfigSet: (payload) => writeChannelConfig(runtime, payload, logger),
       onReady: () => setStatus({ accountId: account.accountId, running: true, connected: true }),
       onPluginUpdate: async (payload) => {
+        const previousAt = readLastUpdate(stateDir)?.at;
         const result = await startPluginUpdate({
           ...payload,
           enabled: remoteUpdateEnabled(),
@@ -583,6 +587,13 @@ async function startDodokAccount(ctx: {
             ? "dodok: 원격 업데이트를 시작합니다. 곧 Gateway가 다시 시작됩니다"
             : `dodok: 원격 업데이트를 하지 않았습니다(${result.reason}): ${result.message ?? ""}`,
         );
+        if (result.ok)
+          void watchUpdateFailure({
+            stateDir,
+            previousAt,
+            signal: ctx.abortSignal,
+            report: (outcome) => bridge.sendUpdateResult(outcome),
+          });
         return result;
       },
     },

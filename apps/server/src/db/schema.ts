@@ -1710,6 +1710,8 @@ export const runnerProjects = pgTable(
     treeStatusAt: ts("tree_status_at"),
     /** 커밋이 없어 브랜치도 지웠다 */
     branchDeleted: boolean("branch_deleted").notNull().default(false),
+    /** 러너가 다 만들었다고 답했다 — 이것이 없으면 만드는 중이거나 만들다 만 것이라 이어 쓰지 않는다 */
+    treeReady: boolean("tree_ready").notNull().default(false),
     /** 폴더를 못 쓰는 까닭(없음, 폴더가 아님, 루트 밖). 멀쩡하면 null */
     pathIssue: str("path_issue").$type<ProjectPathIssue>(),
     pathCheckedAt: ts("path_checked_at"),

@@ -8,6 +8,8 @@ import {
   type BoardItemList,
   type BoardItemPatchBody,
   type BoardItemStartBody,
+  type BoardOverview,
+  type BoardOverviewGroup,
   type BoardItemWaitBody,
   BoardLeftover,
   type BoardLinkBody,
@@ -32,6 +34,8 @@ import { useChannel } from "@/api/queries";
 const VIEW = (channelId: string) => ["board", "view", channelId] as const;
 const ITEM = (id: string) => ["board", "item", id] as const;
 const LISTS = ["board", "items"] as const;
+/** 여러 채널의 현황과 사이드바의 숫자 */
+const OVERVIEW = ["board", "overview"] as const;
 
 const viewQuery = (channelId: string) =>
   queryOptions({
@@ -49,6 +53,10 @@ export function useBoardView(channelId: string) {
 /** 메시지마다 있는 메뉴가 쓴다 — 머리가 받아 둔 것만 보고 스스로 묻지 않는다 */
 export const useKnownBoard = (channelId: string) =>
   useQuery({ ...viewQuery(channelId), enabled: false }).data?.board ?? undefined;
+
+/** 받아 둔 현황판 — 없는 채널이면 null, 아직 받지 않았으면 undefined */
+export const cachedBoard = (qc: QueryClient, channelId: string): BoardView["board"] | undefined =>
+  qc.getQueryData(viewQuery(channelId).queryKey)?.board;
 
 /** 묶음의 나머지나 찾은 것 — 쪽은 커서로 잇는다 */
 export const useBoardItems = (
@@ -86,8 +94,40 @@ const itemQuery = (id: string) =>
     },
     meta: { silent: true },
   });
-export const useBoardItem = (id: string) => useQuery(itemQuery(id));
+export const useBoardItem = (id: string) =>
+  useQuery({
+    ...itemQuery(id),
+    // 실행이 시작한 것은 항목의 상태가 바뀌지 않아 실시간으로 오지 않는다 — 순서를 기다리는 동안만 다시 묻는다
+    refetchInterval: ({ state }) => (state.data?.queuedSince === undefined ? false : 5_000),
+  });
 export const useBoardItemsById = (ids: readonly string[]) => useQueries({ queries: ids.map(itemQuery) });
+
+export const useOverview = () =>
+  useQuery({
+    queryKey: [...OVERVIEW, "groups"] as const,
+    queryFn: async () => api<BoardOverview>("GET", "/board-items/overview"),
+    meta: { silent: true },
+  });
+export const useOverviewItems = (group: BoardOverviewGroup, enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: [...OVERVIEW, "group", group] as const,
+    queryFn: async ({ pageParam }) =>
+      api<BoardItemList>(
+        "GET",
+        `/board-items/overview/${group}${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ""}`,
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+    meta: { silent: true },
+  });
+/** 사이드바의 숫자 — 내가 할 것 */
+export const useMyTurnTotal = () =>
+  useQuery({
+    queryKey: [...OVERVIEW, "my-turn"] as const,
+    queryFn: async () => (await api<{ total: number }>("GET", "/board-items/my-turn")).total,
+    meta: { silent: true },
+  });
 
 /** 에이전트가 받을 글 — 서버가 만든 그대로 보인다. 창을 열 때마다 새로 받는다 */
 export const useBrief = (id: string) =>
@@ -99,10 +139,29 @@ export const useBrief = (id: string) =>
     meta: { silent: true },
   });
 
+const OVERVIEW_EVERY_MS = 3_000;
+const waiting = new WeakMap<QueryClient, { again: boolean }>();
+/** 읽을 수 있는 모든 채널의 변경이 여기로 온다. 에이전트가 바쁘면 줄지어 와서, 곧바로 한 번 받고 그 뒤로는 3초에 한 번까지만 받는다 */
+function overviewChanged(qc: QueryClient): void {
+  const held = waiting.get(qc);
+  if (held) {
+    held.again = true;
+    return;
+  }
+  const mine = { again: false };
+  waiting.set(qc, mine);
+  void qc.invalidateQueries({ queryKey: OVERVIEW });
+  setTimeout(() => {
+    waiting.delete(qc);
+    if (mine.again) overviewChanged(qc);
+  }, OVERVIEW_EVERY_MS);
+}
+
 /** 실시간 — 바뀌었다는 것만 온다. 보고 있는 것만 다시 받는다 */
 export function boardChanged(qc: QueryClient, p: { channelId: string; itemId?: string | undefined }): void {
   void qc.invalidateQueries({ queryKey: VIEW(p.channelId) });
   void qc.invalidateQueries({ queryKey: LISTS });
+  overviewChanged(qc);
   if (p.itemId !== undefined) void qc.invalidateQueries({ queryKey: ITEM(p.itemId) });
 }
 
@@ -111,6 +170,7 @@ function put(qc: QueryClient, item: BoardItemDetail): void {
   qc.setQueryData(itemQuery(item.id).queryKey, (held) => (held && held.version > item.version ? held : item));
   void qc.invalidateQueries({ queryKey: VIEW(item.channelId) });
   void qc.invalidateQueries({ queryKey: LISTS });
+  overviewChanged(qc);
 }
 
 function useChange<V>(send: (v: V) => Promise<BoardItemDetail>) {
@@ -156,6 +216,14 @@ export const useReopenItem = (id: string) =>
   );
 export const useWaitItem = (id: string) =>
   useChange(async (body: BoardItemWaitBody) => api<BoardItemDetail>("POST", `/board-items/${id}/wait`, body));
+/** 워크트리의 지금 상태를 읽는다. 읽지 못하면 앞의 것이 남는다 */
+export const useRefreshTree = (id: string) =>
+  useChange<void>(async () => api<BoardItemDetail>("POST", `/board-items/${id}/tree/refresh`));
+/** 남긴 워크트리를 지운다 — 본 목록의 지문과 함께 */
+export const useRemoveTree = (id: string) =>
+  useChange(async (ignoredKey: string | null) =>
+    api<BoardItemDetail>("POST", `/board-items/${id}/tree/remove`, { ignoredKey }),
+  );
 /** 제안을 예정으로 */
 export const useAcceptItem = (id: string) =>
   useChange(async (version: number) =>

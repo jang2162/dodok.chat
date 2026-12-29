@@ -1,7 +1,7 @@
 /**
  * 원격 업데이트 진행(원격 업데이트 스펙 U9) — 서버 메모리에만 쥔다(재시작하면 잊는다). 연결 하나(러너 토큰·Gateway)에 하나. 진행 중이면
  * 두 번째 요청은 409(Review Focus 4). 끝은 다시 붙은 연결의 hello 로 가른다 — 러너는 새 판으로 붙으면 끝, 플러그인은 hello 의
- * lastUpdate(요청 때 본 것과 다른 결과)나 같은 빌드로 붙으면 끝. 상한(러너 3분·플러그인 5분) 안에 다시 붙지 않으면 timeout
+ * lastUpdate(요청 때 본 것과 다른 결과)나 같은 빌드로 붙으면 끝(Gateway 가 내려가지 않은 실패는 붙은 채로 온다). 상한(러너 3분·플러그인 5분) 안에 다시 붙지 않으면 timeout
  */
 import { released } from "../../db/section";
 import type {
@@ -113,7 +113,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
       }
       return toView(entry);
     },
-    /** 플러그인 — 진행 중에 새 연결이 이번 결과(lastUpdate)를 실었으면 그것으로, 결과 없이 서버와 같은 빌드면 끝 */
+    /** 플러그인 — 진행 중에 이번 실패가 지금의 연결로 오거나, 새 연결이 이번 결과(lastUpdate)를 실었으면 그것으로, 결과 없이 서버와 같은 빌드면 끝 */
     gatewayView(
       gatewayId: string,
       plugin: {
@@ -127,8 +127,11 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
       const key = `gateway:${gatewayId}`;
       const entry = current(key);
       if (!entry) return null;
-      if (entry.state === "updating" && plugin && Date.parse(plugin.connectedAt) > entry.startedAt) {
-        const result = plugin.lastUpdate;
+      const result = plugin?.lastUpdate;
+      const reconnected =
+        plugin !== null && entry.state === "updating" && Date.parse(plugin.connectedAt) > entry.startedAt;
+      // 실패는 다시 붙지 않아도 온다 — Gateway 가 내려가지 않은 채 끝나면 플러그인이 지금의 연결로 알린다(plugin.update.result)
+      if (entry.state === "updating" && plugin && (reconnected || result?.ok === false)) {
         if (result && result.at !== entry.prevLastUpdateAt) {
           if (result.ok) {
             entries.delete(key);
@@ -144,8 +147,9 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         }
         // npm 갈래는 목표 판으로 붙으면 끝(npm 판은 서버 번들과 sha 가 다르다 — 플러그인 npm 배포 D4)
         if (
-          (entry.targetVersion !== null && plugin.version === entry.targetVersion) ||
-          (serverBundleSha256 !== null && plugin.bundleSha256 === serverBundleSha256)
+          reconnected &&
+          ((entry.targetVersion !== null && plugin.version === entry.targetVersion) ||
+            (serverBundleSha256 !== null && plugin.bundleSha256 === serverBundleSha256))
         ) {
           entries.delete(key);
           return null;

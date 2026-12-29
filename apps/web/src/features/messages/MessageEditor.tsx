@@ -9,6 +9,7 @@ import { formError } from "@/api/formErrors";
 import { EDITOR_BOX } from "@/ui/leaveEditor";
 import { mentionSuggestion } from "@/features/composer/MentionList";
 import { BrokenHangul, mendBrokenHangul } from "@/features/composer/brokenHangul";
+import { type PickMenu, PickSpace } from "@/features/composer/pickSpace";
 import { SubmitKeys } from "@/features/composer/submitKeys";
 import { useMentionCandidates } from "@/features/composer/useMentionCandidates";
 import { useSessionInvites } from "@/features/conversations/invitedAgents";
@@ -72,7 +73,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
   const hintId = useId();
   const live = useRef({ candidates, save: () => {}, cancel: () => {} });
   live.current.candidates = candidates;
-  const menu = useRef({ open: false }).current;
+  const menu = useRef<PickMenu>({ open: false }).current;
 
   const editor = useEditor({
     extensions: [
@@ -97,6 +98,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
         renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
         suggestion: mentionSuggestion(() => live.current.candidates, menu),
       }),
+      PickSpace.configure({ menus: () => [menu] }),
       BrokenHangul,
       SubmitKeys.configure({ onSubmit: () => live.current.save(), menuOpen: () => menu.open }),
       // 작성기 키보다 먼저 — 목록 확장이 없어 줄바꿈은 늘 줄 나눔, Esc 는 @ 후보가 닫혀 있을 때만 취소

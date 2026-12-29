@@ -324,6 +324,16 @@ describe("프로젝트 줄", () => {
     expect(gone).toHaveTextContent("gone/x");
   });
 
+  it("폴더가 없으면 까닭과 할 일을 보이고 워크트리 만들기를 감춘다. 끊긴 러너의 것은 말하지 않는다", async () => {
+    const projects = [projectOf(1, { label: "dodok", relPath: "dodok", pathIssue: "not_found" })];
+    stub({ projects });
+    renderRunnersPage();
+    const row = await within(await card("러너-1")).findByRole("listitem", { name: /^dodok \(/ });
+    expect(row).toHaveTextContent("폴더 없음");
+    expect(row).toHaveTextContent("‘위치 변경’으로 다시 선택하고");
+    expect(within(row).queryByRole("button", { name: /워크트리 만들기/ })).toBeNull();
+  });
+
   it("라벨이 같은 프로젝트 둘은 줄·버튼의 접근성 이름이 자리로 갈린다(O2) — 화면 글은 라벨 그대로", async () => {
     stub({
       projects: [
@@ -356,7 +366,7 @@ describe("프로젝트 줄", () => {
         within(menu)
           .getAllByRole("menuitem")
           .map((i) => i.textContent),
-      ).toEqual(["확인", "이름 바꾸기", "이동", "보관"]);
+      ).toEqual(["확인", "이름 바꾸기", "위치 변경", "이동", "보관"]);
       await userEvent.click(within(menu).getByRole("menuitem", { name: "이름 바꾸기" }));
       expect(
         await within(row).findByRole("textbox", { name: `dodok (${place}) 새 이름` }),

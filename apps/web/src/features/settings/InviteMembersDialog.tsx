@@ -11,6 +11,7 @@ import { isDeactivated } from "@/features/members/deactivated";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 
 import { type MemberRef, useAddMember } from "./mutations";
+import { pickerKeys } from "@/ui/pickerKeys";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 후보 한 줄 — 사람이면 person, 에이전트면 agent */
@@ -160,75 +161,77 @@ export function InviteMembersDialog({
       }
       title="채널에 초대"
     >
-      <SearchInput
-        className="w-full"
-        aria-label="사람·에이전트 검색"
-        placeholder="이름, 핸들"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onClear={() => setQuery("")}
-      />
-      {agents === undefined && (
-        <div role="status" className="flex items-center gap-3 text-sm text-ui-muted">
-          {agentsError ? "에이전트 목록을 불러오지 못했습니다" : "에이전트 목록을 불러오는 중…"}
-          {agentsError && onRetryAgents && (
-            <Button size="sm" color="neutral" onClick={onRetryAgents}>
-              다시 시도
-            </Button>
-          )}
-        </div>
-      )}
-      {agents !== undefined && liveAgents.length === 0 && (
-        <p className="text-sm text-ui-muted">
-          등록된 에이전트가 없습니다
-          {canManage && (
-            <>
-              {" "}
-              <Link
-                to="/settings/connection"
-                className="text-ui-accent-text underline-offset-4 hover:underline"
-              >
-                설정의 연결에서 추가하세요
-              </Link>
-            </>
-          )}
-        </p>
-      )}
-      {liveAgents.length > 0 && !all.some((c) => c.kind === "agent") && (
-        <p className="text-xs text-ui-muted">
-          등록된 에이전트가 모두 채널에 있습니다.
-          {canManage && (
-            <>
-              {" "}
-              <Link
-                to="/settings/connection"
-                className="text-ui-accent-text underline-offset-4 hover:underline"
-              >
-                에이전트 등록
-              </Link>
-            </>
-          )}
-        </p>
-      )}
-      {all.length === 0 ? (
-        <p className="text-sm text-ui-muted">초대할 사람이나 에이전트가 없습니다</p>
-      ) : shown.length === 0 ? (
-        <p className="text-sm text-ui-muted">검색 결과가 없습니다</p>
-      ) : (
-        <ul aria-label="초대 후보" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
-          {shown.map((c) => (
-            <CandidateRow
-              key={c.key}
-              candidate={c}
-              on={picked.includes(c.key)}
-              disabled={busy}
-              error={errors[c.key]}
-              errorId={`${id}-${c.key}-error`}
-              onToggle={() => toggle(c.key)}
-            />
-          ))}
-        </ul>
-      )}
+      <div className="contents" {...pickerKeys(() => void submit())}>
+        <SearchInput
+          className="w-full"
+          aria-label="사람·에이전트 검색"
+          placeholder="이름, 핸들"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onClear={() => setQuery("")}
+        />
+        {agents === undefined && (
+          <div role="status" className="flex items-center gap-3 text-sm text-ui-muted">
+            {agentsError ? "에이전트 목록을 불러오지 못했습니다" : "에이전트 목록을 불러오는 중…"}
+            {agentsError && onRetryAgents && (
+              <Button size="sm" color="neutral" onClick={onRetryAgents}>
+                다시 시도
+              </Button>
+            )}
+          </div>
+        )}
+        {agents !== undefined && liveAgents.length === 0 && (
+          <p className="text-sm text-ui-muted">
+            등록된 에이전트가 없습니다
+            {canManage && (
+              <>
+                {" "}
+                <Link
+                  to="/settings/connection"
+                  className="text-ui-accent-text underline-offset-4 hover:underline"
+                >
+                  설정의 연결에서 추가하세요
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+        {liveAgents.length > 0 && !all.some((c) => c.kind === "agent") && (
+          <p className="text-xs text-ui-muted">
+            등록된 에이전트가 모두 채널에 있습니다.
+            {canManage && (
+              <>
+                {" "}
+                <Link
+                  to="/settings/connection"
+                  className="text-ui-accent-text underline-offset-4 hover:underline"
+                >
+                  에이전트 등록
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+        {all.length === 0 ? (
+          <p className="text-sm text-ui-muted">초대할 사람이나 에이전트가 없습니다</p>
+        ) : shown.length === 0 ? (
+          <p className="text-sm text-ui-muted">검색 결과가 없습니다</p>
+        ) : (
+          <ul aria-label="초대 후보" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+            {shown.map((c) => (
+              <CandidateRow
+                key={c.key}
+                candidate={c}
+                on={picked.includes(c.key)}
+                disabled={busy}
+                error={errors[c.key]}
+                errorId={`${id}-${c.key}-error`}
+                onToggle={() => toggle(c.key)}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
       <DialogActions>
         <Button
           size="sm"

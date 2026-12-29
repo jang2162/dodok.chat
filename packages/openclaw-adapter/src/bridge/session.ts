@@ -9,6 +9,7 @@ import {
   Id,
   OutboundMessage,
   OutboundSurface,
+  RemoteUpdateOutcome,
   type ErrorCode,
   type Result,
 } from "@dodok/shared";
@@ -66,6 +67,7 @@ const CLIENT_EVENT_SCHEMAS = {
   "outbound.surface": OutboundSurface,
   "outbound.typing": OutboundTyping,
   status: BridgeStatus,
+  "plugin.update.result": RemoteUpdateOutcome,
 } as const;
 
 export type BridgeClientEventName = keyof typeof CLIENT_EVENT_SCHEMAS;

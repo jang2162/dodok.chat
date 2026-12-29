@@ -6,6 +6,7 @@ ALTER TABLE "runner_projects" ADD COLUMN "remove_ignored_key" text COLLATE "C";-
 ALTER TABLE "runner_projects" ADD COLUMN "tree_status_json" jsonb;--> statement-breakpoint
 ALTER TABLE "runner_projects" ADD COLUMN "tree_status_at" timestamp (3) with time zone;--> statement-breakpoint
 ALTER TABLE "runner_projects" ADD COLUMN "branch_deleted" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "runner_projects" ADD COLUMN "tree_ready" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "runner_projects" ADD COLUMN "path_issue" text COLLATE "C";--> statement-breakpoint
 ALTER TABLE "runner_projects" ADD COLUMN "path_checked_at" timestamp (3) with time zone;--> statement-breakpoint
 ALTER TABLE "conversations" ADD CONSTRAINT "conversations_worktree_fk" FOREIGN KEY ("org_id","worktree_project_id") REFERENCES "public"."runner_projects"("org_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

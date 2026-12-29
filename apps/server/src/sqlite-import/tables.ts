@@ -90,6 +90,7 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.runnerProjects.treeStatus,
   pgSchema.runnerProjects.treeStatusAt,
   pgSchema.runnerProjects.branchDeleted,
+  pgSchema.runnerProjects.treeReady,
   pgSchema.runnerProjects.pathIssue,
   pgSchema.runnerProjects.pathCheckedAt,
   pgSchema.agentSessions.program,

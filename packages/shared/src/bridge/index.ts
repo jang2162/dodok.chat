@@ -25,6 +25,7 @@ export const BridgeCapability = z.enum([
   "outOfScope", // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 플러그인(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
   "documents", // 문서 도구를 낸다 — 서버가 hello 결과 features 로 documents 를 알린 뒤에만(문서 스펙 6.2)
   "messageChanges", // InboundContext.messageChanges 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(메시지 수정·삭제 5.4)
+  "launchdUpdate", // macOS 에서도 업데이트된다(launchd 서비스 밖에서 스크립트를 돌린다) — 없는 플러그인의 macOS Gateway 에는 버튼 대신 명령
   "boardSelfAdd", // create_board_items 의 onOwnInitiative 와 InboundContext.boardSelfAdd 를 안다
   "a2ui", // 카드 도구를 낸다 — 서버가 hello 결과 features 로 a2ui 를 알린 뒤에만(A2UI 스펙 5.7)
 ]);
@@ -510,6 +511,8 @@ export interface BridgeClientToServerEvents {
   "outbound.typing": (p: { channelId: Id; agentId: string }) => void;
   status: (p: BridgeStatus) => void;
   "control.call": (p: BridgeControlCall, ack: (r: ControlResult) => void) => void;
+  /** Gateway 가 내려가지 않은 채 실패한 plugin.update 의 결과 — 내려갔다 올라오면 hello 의 lastUpdate 로 온다. 옛 서버는 지나친다 */
+  "plugin.update.result": (p: RemoteUpdateOutcome) => void;
 }
 export interface BridgeServerToClientEvents {
   // 서버 → 플러그인

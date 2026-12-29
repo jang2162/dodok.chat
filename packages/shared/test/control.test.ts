@@ -278,6 +278,15 @@ describe("도구 입력 — REST 본문 스키마를 재사용한다", () => {
     ).toBe(false);
   });
 
+  it("create_channel 은 공개만 받는다 — 모델이 보는 모양과 설명에 고를 것이 없고, 비공개는 까닭과 할 일을 말한다", () => {
+    const { input, description } = findControlTool("create_channel");
+    expect(input.safeParse({ name: "x", visibility: "public" }).success).toBe(true);
+    const refused = input.safeParse({ name: "x", visibility: "private" });
+    expect(refused.error?.issues[0]?.message).toContain("공개 채널로 대신 만들지 말고");
+    expect(JSON.stringify(controlToolJsonSchema({ input }))).not.toContain("private");
+    expect(description).toContain("do not create a public one instead");
+  });
+
   it("REST 본문은 부분 갱신에서 빠진 필드를 기본값으로 채우지 않는다", () => {
     expect(UpdateChannelMemberBody.parse({ aliases: [] })).not.toHaveProperty("autoRespond");
     expect(UpdateChannelBody.parse({ name: "x" })).not.toHaveProperty("topic");
