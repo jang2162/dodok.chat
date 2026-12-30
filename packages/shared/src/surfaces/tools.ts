@@ -30,6 +30,24 @@ ${SURFACE_CREATE_EXAMPLE}
 - One press locks every button on the card.
 - On an error, fix what it names and call again.`;
 
+/** 폼의 예시 — 「검사」 의 순서와 `{form: $/f}` 로 모두 보내는 것까지 보여 준다 */
+export const SURFACE_FORM_EXAMPLE = `$/f = {when: "", room: [], people: "", memo: ""}
+root = Column([when, room, people, memo, send])
+when = DateTimeInput("시작", $/f/when, enableDate=true, enableTime=true, checks=[?required()])
+room = ChoicePicker("회의실", ["A룸", "B룸"], $/f/room, checks=[?required()])
+people = TextField("인원", $/f/people, variant="number", checks=[?required(), ?numeric(1, 12)])
+memo = TextField("메모", $/f/memo, variant="longText")
+send = Button(Text("예약"), variant="primary", action=Event("book_room", {form: $/f}))`;
+
+/** 서버가 폼을 받는다고 알릴 때만 `show_ui` 의 설명 뒤에 붙인다 */
+const FORM_DESCRIPTION = `
+Forms: use one when you need several answers at once. One person fills it in and sends it once; everyone in the conversation then sees what was sent. If only one person should answer, set allowedUsers. Example:
+${SURFACE_FORM_EXAMPLE}
+- Inputs: ${surfaceSignatures("input")}
+- value is a $/path. Every input's path must be inside the button's context; {form: $/f} sends all of it.
+- Checks go in checks=[...] in this order: ?required(), ?length(min, max), ?numeric(min, max); _ skips one. The app writes the error text.
+- To ask again after a send, explain in a Text and add a Button under a new name; what they typed stays.`;
+
 const UPDATE_UI_DESCRIPTION = `Change a card sent with show_ui, in place. ui holds only what changed:
 ${SURFACE_UPDATE_EXAMPLE}
 null removes a value. To change a component, assign its variable again with all its arguments. To change root (e.g. to drop buttons), start with surface("<surfaceId>", update=true). After a press the old buttons stay locked: to ask again, add a Button under a new variable name. deleteSurface("<surfaceId>") removes the card. Send only meaningful changes, at most one per second. Nobody is notified: when the work ends, say so in your reply.`;
@@ -56,6 +74,12 @@ export const AGENT_SURFACE_TOOLS = [
   { name: "show_ui", description: SHOW_UI_DESCRIPTION, input: ShowUiInput },
   { name: "update_ui", description: UPDATE_UI_DESCRIPTION, input: UpdateUiInput },
 ] as const;
+type SurfaceToolDef = { name: AgentSurfaceToolName; description: string; input: z.ZodObject };
+/** 그 서버에 맞는 도구들. 폼을 모르는 서버에 폼의 설명을 실으면 모델이 보낸 폼이 모두 거절된다 */
+export const surfaceToolsFor = (server: { forms: boolean }): readonly SurfaceToolDef[] =>
+  AGENT_SURFACE_TOOLS.map((t) =>
+    server.forms && t.name === "show_ui" ? { ...t, description: t.description + FORM_DESCRIPTION } : t,
+  );
 export type AgentSurfaceToolName = (typeof AGENT_SURFACE_TOOLS)[number]["name"];
 
 type Refusal = { ok: false; code: ErrorCode; message: string };

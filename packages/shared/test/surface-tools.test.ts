@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_SURFACE_TOOLS,
+  INPUT_COMPONENT_NAMES,
+  surfaceToolsFor,
   callSurfaceTool,
   controlToolJsonSchema,
   mapExpressStrings,
@@ -35,12 +37,18 @@ function harness(ack: () => ShowUiAck | UpdateUiAck) {
 
 describe("카드 도구의 정의", () => {
   it("부품을 모두 적고, 매 실행에 싣는 글이 길어지지 않는다", () => {
-    const [show] = AGENT_SURFACE_TOOLS;
-    for (const name of SURFACE_COMPONENT_NAMES) expect(show.description).toContain(`${name}(`);
-    const total = AGENT_SURFACE_TOOLS.map(
-      (t) => t.description + JSON.stringify(controlToolJsonSchema(t as never)),
-    ).join("").length;
-    expect(total).toBeLessThan(3600);
+    const sizeOf = (tools: ReturnType<typeof surfaceToolsFor>) =>
+      tools.map((t) => t.description + JSON.stringify(controlToolJsonSchema(t as never))).join("").length;
+    const [plain, forms] = [surfaceToolsFor({ forms: false }), surfaceToolsFor({ forms: true })];
+    for (const name of SURFACE_COMPONENT_NAMES) expect(forms[0]?.description).toContain(`${name}(`);
+    expect(sizeOf(plain)).toBeLessThan(3600);
+    expect(sizeOf(forms)).toBeLessThan(5200);
+  });
+
+  it("서버가 폼을 알리지 않으면 1단계의 설명 그대로다", () => {
+    const plain = surfaceToolsFor({ forms: false });
+    expect(plain).toEqual(AGENT_SURFACE_TOOLS);
+    for (const name of INPUT_COMPONENT_NAMES) expect(JSON.stringify(plain)).not.toContain(name);
   });
 });
 

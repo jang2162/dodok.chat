@@ -1,5 +1,6 @@
 import { SafeUrl } from "../components";
 import { SURFACE_LIMITS, type SurfaceButtonAction } from "./catalog";
+import { fail } from "./error";
 
 /** 카드의 데이터 */
 export type DataModel = Record<string, unknown>;
@@ -36,7 +37,49 @@ export function readPointer(data: unknown, path: string): unknown {
   return at;
 }
 
-const pathOf = (v: unknown): string | undefined =>
+type Container = Record<string, unknown> | unknown[];
+const isContainer = (v: unknown): v is Container => typeof v === "object" && v !== null;
+
+/** `path` 의 값을 바꾼다(`data` 를 고친다). 없는 경로는 만들고 null 은 지운다. 배열에서 지우면 뒤가 당겨진다 */
+export function setPointer(data: DataModel, path: string, value: unknown): DataModel {
+  const segments = parsePointer(path) ?? fail(`\`${path}\` 는 쓸 수 없는 경로입니다`);
+  const last = segments.pop();
+  if (last === undefined) {
+    if (value === null) return {};
+    if (!isContainer(value) || Array.isArray(value)) return fail("데이터 전체는 객체여야 합니다");
+    return value;
+  }
+  let at: Container = data;
+  for (const [i, s] of segments.entries()) {
+    checkIndex(at, s, path);
+    const here = at as Record<string, unknown>;
+    let next = Object.hasOwn(here, s) ? here[s] : undefined;
+    if (next === undefined || next === null) {
+      if (value === null) return data;
+      next = ARRAY_INDEX_RE.test(segments[i + 1] ?? last) ? [] : {};
+      here[s] = next;
+    }
+    if (!isContainer(next)) return fail(`\`${path}\` 를 고칠 수 없습니다. \`${s}\` 는 값 하나입니다`);
+    at = next;
+  }
+  if (value === null) {
+    if (!Array.isArray(at)) delete at[last];
+    else if (ARRAY_INDEX_RE.test(last)) at.splice(Number(last), 1);
+    return data;
+  }
+  checkIndex(at, last, path);
+  (at as Record<string, unknown>)[last] = value;
+  return data;
+}
+
+function checkIndex(at: Container, segment: string, path: string): void {
+  if (!Array.isArray(at)) return;
+  if (!ARRAY_INDEX_RE.test(segment)) fail(`\`${path}\` 의 \`${segment}\` 는 배열 번호여야 합니다`);
+  if (Number(segment) > at.length)
+    fail(`\`${path}\` 를 고칠 수 없습니다. 배열에 항목이 ${at.length}개뿐입니다`);
+}
+
+export const pathOf = (v: unknown): string | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) && Object.hasOwn(v, "@path")
     ? String((v as { "@path": unknown })["@path"])
     : undefined;

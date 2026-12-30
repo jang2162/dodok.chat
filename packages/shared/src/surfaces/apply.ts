@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   A2UI_VERSION,
+  childrenOf,
   CHECKLIST_STATES,
   isButtonId,
   isSurfaceComponentName,
@@ -12,31 +13,26 @@ import {
   type SurfaceComponent,
   type SurfaceComponentOf,
 } from "./catalog";
+import { fail } from "./error";
 import {
-  ARRAY_INDEX_RE,
   type DataModel,
   isReservedKey,
   isSafeUrl,
   actionFits,
   fitsJson,
-  parsePointer,
   resolveAction,
   type ResolvedAction,
   resolveText,
   resolveValue,
   sameJson,
+  setPointer,
 } from "./eval";
+import { validateForm } from "./forms";
 
-/** 카드로 받을 수 없는 까닭. `message` 를 에이전트가 읽고 고친다 — 무엇을 고칠지 적는다 */
-export class SurfaceError extends Error {
-  override readonly name = "SurfaceError";
-}
-function fail(message: string): never {
-  throw new SurfaceError(message);
-}
+export { SurfaceError } from "./error";
 
 export const SURFACE_TOO_BIG_MESSAGE = `카드가 너무 큽니다(최대 ${SURFACE_LIMITS.bytes / 1024}KB)`;
-export const BUTTON_ID_MESSAGE = "버튼과 입력 칸은 소문자 변수에 할당하세요(영문 소문자로 시작, 40자까지)";
+export const BUTTON_ID_MESSAGE = "버튼은 소문자 변수에 할당하세요(영문 소문자로 시작, 40자까지. 예: pick_a)";
 
 /** 합친 카드의 구조와 데이터 */
 export type SurfaceState = {
@@ -73,21 +69,6 @@ export const SurfaceUpdateMessage = z.union([
   z.strictObject({ version, deleteSurface: z.strictObject({ surfaceId: z.string() }) }),
 ]);
 export type SurfaceUpdateMessage = z.infer<typeof SurfaceUpdateMessage>;
-
-/** 부품이 가리키는 자식들. 못 읽는 부품은 자식이 없다 */
-export function childrenOf(c: StoredSurfaceComponent): readonly string[] {
-  const known = readComponent(c);
-  switch (known?.component) {
-    case "Column":
-    case "Row":
-      return known.children;
-    case "Card":
-    case "Button":
-      return [known.child];
-    default:
-      return [];
-  }
-}
 
 /** `root` 에서 닿는 부품들 */
 function reachableFrom(byId: ReadonlyMap<string, StoredSurfaceComponent>): Set<string> {
@@ -241,48 +222,7 @@ export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
   if (!fitsJson(resolveValue(s.components, s.dataModel), SURFACE_LIMITS.bytes))
     fail(`같은 데이터를 너무 여러 번 가리킵니다. 펼친 카드는 ${SURFACE_LIMITS.bytes / 1024}KB까지입니다`);
   for (const id of byId.keys()) checkValues(id, byId, s.dataModel);
-}
-
-type Container = Record<string, unknown> | unknown[];
-const isContainer = (v: unknown): v is Container => typeof v === "object" && v !== null;
-
-/** `path` 의 값을 바꾼다(`data` 를 고친다). 없는 경로는 만들고 null 은 지운다. 배열에서 지우면 뒤가 당겨진다 */
-function setPointer(data: DataModel, path: string, value: unknown): DataModel {
-  const segments = parsePointer(path) ?? fail(`\`${path}\` 는 쓸 수 없는 경로입니다`);
-  const last = segments.pop();
-  if (last === undefined) {
-    if (value === null) return {};
-    if (!isContainer(value) || Array.isArray(value)) return fail("데이터 전체는 객체여야 합니다");
-    return value;
-  }
-  let at: Container = data;
-  for (const [i, s] of segments.entries()) {
-    checkIndex(at, s, path);
-    const here = at as Record<string, unknown>;
-    let next = Object.hasOwn(here, s) ? here[s] : undefined;
-    if (next === undefined || next === null) {
-      if (value === null) return data;
-      next = ARRAY_INDEX_RE.test(segments[i + 1] ?? last) ? [] : {};
-      here[s] = next;
-    }
-    if (!isContainer(next)) return fail(`\`${path}\` 를 고칠 수 없습니다. \`${s}\` 는 값 하나입니다`);
-    at = next;
-  }
-  if (value === null) {
-    if (!Array.isArray(at)) delete at[last];
-    else if (ARRAY_INDEX_RE.test(last)) at.splice(Number(last), 1);
-    return data;
-  }
-  checkIndex(at, last, path);
-  (at as Record<string, unknown>)[last] = value;
-  return data;
-}
-
-function checkIndex(at: Container, segment: string, path: string): void {
-  if (!Array.isArray(at)) return;
-  if (!ARRAY_INDEX_RE.test(segment)) fail(`\`${path}\` 의 \`${segment}\` 는 배열 번호여야 합니다`);
-  if (Number(segment) > at.length)
-    fail(`\`${path}\` 를 고칠 수 없습니다. 배열에 항목이 ${at.length}개뿐입니다`);
+  validateForm(s);
 }
 
 export type SurfaceChange = {

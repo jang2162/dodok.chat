@@ -24,6 +24,14 @@ export const SURFACE_LIMITS = {
   componentIdLength: 200,
   /** 데이터와 Express 글의 중첩 — 이보다 깊으면 재귀로 읽는 쪽이 멈춘다 */
   nesting: 50,
+  /** 입력 칸 */
+  inputs: 20,
+  shortText: 200,
+  longText: 2000,
+  options: 25,
+  checks: 5,
+  /** 한 사람이 폼 하나를 보내는 횟수 — 에이전트가 새 버튼을 거듭 내도 실행이 끝없이 이어지지 않게 */
+  sendsPerMin: 5,
 } as const;
 
 /** 버튼의 id — 상호작용 기록(`component_interactions.item_id`)이 받는 모양보다 좁다 */
@@ -43,6 +51,32 @@ export type DynamicString = z.infer<typeof DynamicString>;
 export const DynamicNumber = z.union([z.number(), DataBinding]);
 export type DynamicNumber = z.infer<typeof DynamicNumber>;
 export const DynamicValue = z.unknown();
+
+/** 입력 칸의 값은 데이터 경로에만 둔다 — 글자 그대로면 사람이 쓴 것을 실을 자리가 없다 */
+const boundTo = () => z.strictObject({ "@path": z.string() }, "`$/경로` 여야 합니다");
+const BoundString = boundTo();
+const BoundBoolean = boundTo();
+const BoundStringList = boundTo();
+
+const checkArgs = <T extends z.ZodRawShape>(shape: T) => z.strictObject({ value: DataBinding, ...shape });
+/** 상한과 하한이 모두 없으면 늘 통과하는 검사다. 변환기는 문구를 앞에 쓰면 뒤의 숫자를 오류 없이 버린다 */
+const bounded = (n: z.ZodNumber, example: string) =>
+  checkArgs({ min: n.optional(), max: n.optional() }).refine(
+    (a) => a.min !== undefined || a.max !== undefined,
+    `하한이나 상한이 없습니다. 숫자를 먼저 쓰세요: ${example}`,
+  );
+export const InputCheck = z.strictObject({
+  condition: z.discriminatedUnion("@call", [
+    z.strictObject({ "@call": z.literal("required"), args: checkArgs({}) }),
+    z.strictObject({ "@call": z.literal("length"), args: bounded(z.int().min(0), '?length(2, 5, "문구")') }),
+    z.strictObject({ "@call": z.literal("numeric"), args: bounded(z.number(), '?numeric(1, 12, "문구")') }),
+  ]),
+  message: z.string().max(200).optional(),
+});
+export type InputCheck = z.infer<typeof InputCheck>;
+export const CHECK_NAMES = ["required", "length", "numeric"] as const;
+const checks = { "@checks": z.array(InputCheck).max(SURFACE_LIMITS.checks).optional() };
+const ChoiceOption = z.strictObject({ label: DynamicString, value: z.string().min(1).max(200) });
 
 const Child = z.string();
 const ChildList = z.array(Child);
@@ -87,7 +121,37 @@ const PROPS = {
   Progress: { label: DynamicString, value: DynamicNumber, max: DynamicNumber },
   Checklist: { items: DynamicValue },
   KeyValue: { items: DynamicValue },
+  TextField: {
+    label: DynamicString,
+    value: BoundString,
+    placeholder: DynamicString.optional(),
+    variant: z.enum(["shortText", "longText", "number"]).optional(),
+    ...checks,
+  },
+  CheckBox: { label: DynamicString, value: BoundBoolean, ...checks },
+  ChoicePicker: {
+    label: DynamicString,
+    options: z.array(ChoiceOption).min(1).max(SURFACE_LIMITS.options),
+    value: BoundStringList,
+    variant: z.enum(["mutuallyExclusive", "multipleSelection"]).optional(),
+    ...checks,
+  },
+  DateTimeInput: {
+    label: DynamicString,
+    value: BoundString,
+    enableDate: z.boolean().optional(),
+    enableTime: z.boolean().optional(),
+    min: DynamicString.optional(),
+    max: DynamicString.optional(),
+    ...checks,
+  },
 } as const;
+
+/** 사람이 채우는 부품 — 폼을 받는다고 알린 서버에만 보낸다 */
+export const INPUT_COMPONENT_NAMES = ["TextField", "CheckBox", "ChoicePicker", "DateTimeInput"] as const;
+export type InputComponentName = (typeof INPUT_COMPONENT_NAMES)[number];
+export const isInputName = (name: string): name is InputComponentName =>
+  INPUT_COMPONENT_NAMES.some((n) => n === name);
 
 export type SurfaceComponentName = keyof typeof PROPS;
 export const SURFACE_COMPONENT_NAMES = Object.keys(PROPS) as SurfaceComponentName[];
@@ -139,11 +203,29 @@ export function readComponent(c: StoredSurfaceComponent): SurfaceComponent | und
   return r.success ? r.data : undefined;
 }
 
+/** 부품이 가리키는 자식들. 못 읽는 부품은 자식이 없다 */
+export function childrenOf(c: StoredSurfaceComponent): readonly string[] {
+  const known = readComponent(c);
+  switch (known?.component) {
+    case "Column":
+    case "Row":
+      return known.children;
+    case "Card":
+    case "Button":
+      return [known.child];
+    default:
+      return [];
+  }
+}
+
 /** 규격의 공용 타입과 이름이 같은 것 — 카탈로그 JSON 은 모양을 풀어 쓰지 않고 `$ref` 로 가리킨다 */
 const COMMON_REFS = new Map<z.core.$ZodType, string>([
   [DynamicString, "DynamicString"],
   [DynamicNumber, "DynamicNumber"],
   [DynamicValue, "DynamicValue"],
+  [BoundString, "DynamicString"],
+  [BoundBoolean, "DynamicBoolean"],
+  [BoundStringList, "DynamicStringList"],
   [Child, "Child"],
   [ChildList, "ChildList"],
   [SurfaceButtonAction, "Action"],
@@ -154,35 +236,52 @@ function propertySchema(schema: z.core.$ZodType): Record<string, unknown> {
   const inner = schema instanceof z.ZodOptional ? schema.unwrap() : schema;
   const ref = COMMON_REFS.get(inner);
   if (ref !== undefined) return commonRef(ref);
+  // 변환기는 `{label, value}` 의 배열인 것을 보고 글만 적은 선택지(`["A", "B"]`)를 풀어 준다
+  if (inner instanceof z.ZodArray && inner.element === ChoiceOption)
+    return {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { label: commonRef("DynamicString"), value: { type: "string" } },
+        required: ["label", "value"],
+      },
+    };
   const { $schema: _, ...json } = z.toJSONSchema(inner) as Record<string, unknown>;
   return json;
 }
 
+/** 부품의 속성들. 검사(`@checks`)는 이름이 아니라 `?required()` 꼴로 쓰므로 속성으로 알리지 않는다 */
+const propsOf = (name: SurfaceComponentName) =>
+  (Object.entries(PROPS[name]) as [string, z.core.$ZodType][]).filter(([key]) => key !== "@checks");
+
 /** 모델에게 주는 부품 목록 — `Text(text, variant?: caption|body)`. 카탈로그에서 만들어 설명과 변환기가 어긋나지 않게 한다 */
-export function surfaceSignatures(): string {
-  return SURFACE_COMPONENT_NAMES.map((name) => {
-    const args = (Object.entries(PROPS[name]) as [string, z.core.$ZodType][]).map(([key, schema]) => {
-      if (!(schema instanceof z.ZodOptional)) return key;
-      const inner = schema.unwrap();
-      // 배치의 값은 많고 틀려도 오류가 알려 준다 — 매 실행에 싣지 않는다
-      const values = inner instanceof z.ZodEnum && key !== "justify" ? `: ${inner.options.join("|")}` : "";
-      return `${key}?${values}`;
-    });
-    return `${name}(${args.join(", ")})`;
-  }).join(", ");
+export function surfaceSignatures(kind: "display" | "input" = "display"): string {
+  return SURFACE_COMPONENT_NAMES.filter((name) => isInputName(name) === (kind === "input"))
+    .map((name) => {
+      const args = propsOf(name).map(([key, schema]) => {
+        if (!(schema instanceof z.ZodOptional)) return key;
+        const inner = schema.unwrap();
+        // 배치의 값은 많고 틀려도 오류가 알려 준다 — 매 실행에 싣지 않는다
+        const values = inner instanceof z.ZodEnum && key !== "justify" ? `: ${inner.options.join("|")}` : "";
+        return `${key}?${values}`;
+      });
+      return `${name}(${args.join(", ")})`;
+    })
+    .join(", ");
 }
 
 /** 위 스키마로 만든 A2UI 카탈로그 JSON. 변환기가 읽는다 */
 export function surfaceCatalogJson(): Record<string, unknown> {
   const components = Object.fromEntries(
     SURFACE_COMPONENT_NAMES.map((name) => {
-      const props = Object.entries(PROPS[name]) as [string, z.core.$ZodType][];
+      const props = propsOf(name);
       return [
         name,
         {
           type: "object",
           allOf: [
             commonRef("ComponentCommon"),
+            ...(isInputName(name) ? [commonRef("Checkable")] : []),
             {
               type: "object",
               properties: {
@@ -216,6 +315,29 @@ export function surfaceCatalogJson(): Record<string, unknown> {
       returnType: "void",
       requiresUserActivation: true,
     },
+    ...Object.fromEntries(
+      CHECK_NAMES.map((name) => {
+        const type = name === "length" ? "integer" : "number";
+        const bounds = name === "required" ? {} : { min: { type }, max: { type } };
+        return [
+          name,
+          {
+            type: "object",
+            properties: {
+              "@call": { const: name },
+              args: {
+                type: "object",
+                properties: { value: commonRef("DynamicValue"), ...bounds },
+                required: ["value"],
+                additionalProperties: false,
+              },
+            },
+            required: ["@call", "args"],
+            returnType: "boolean",
+          },
+        ];
+      }),
+    ),
   };
   const refs = (kind: string, of: object) => ({
     oneOf: Object.keys(of).map((name) => ({ $ref: `#/${kind}/${name}` })),

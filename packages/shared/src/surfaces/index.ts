@@ -8,6 +8,7 @@ export * from "./apply";
 export * from "./catalog";
 export * from "./eval";
 export * from "./express-text";
+export * from "./forms";
 export * from "./policy";
 export * from "./tools";
 
@@ -58,7 +59,7 @@ export const SurfaceAction = z.object({
   sourceComponentId: z.string().max(SURFACE_LIMITS.componentIdLength),
   /** 사용자가 본 화면 구조의 번호 */
   componentsRevision: z.int().min(1),
-  /** 입력 부품 id 와 값 */
+  /** 입력 부품 id 와 값 — 누른 버튼이 보내는 칸(`inputsSentBy`)만, 빠짐없이 */
   inputs: SentValues,
   /** 웹이 계산한 동작 값 — 서버의 계산과 비교하는 데만 쓴다 */
   seenContext: SentValues,
@@ -75,6 +76,12 @@ export const SurfaceInteractionValues = z.object({
   name: z.string(),
   userMessage: z.string().optional(),
   context: z.record(z.string(), z.unknown()),
+  /** 폼으로 보낸 칸의 이름과 글(`sentFields`) */
+  fields: z
+    .array(z.object({ id: z.string(), label: z.string(), text: z.string(), value: z.unknown().optional() }))
+    .optional(),
+  /** 보낸 내용을 삭제했다 — `context` 와 `fields` 가 비어 있다 */
+  erased: z.literal(true).optional(),
 });
 export type SurfaceInteractionValues = z.infer<typeof SurfaceInteractionValues>;
 
