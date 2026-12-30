@@ -23,6 +23,7 @@ import {
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { Server } from "socket.io";
@@ -215,6 +216,27 @@ const isClean = (left: { files: string[]; jobs: string[] }) => left.files.length
 
 // --- 확인 -------------------------------------------------------------------------------------------------------------
 
+/** 이번 결과를 실은 플러그인이 붙어 있는가 — 끊긴 동안은 아니다 */
+const fresh = (previous: string | undefined) => {
+  const at = plugin()?.lastUpdate?.at;
+  return at !== undefined && at !== previous;
+};
+/** 끊긴 설치가 남긴 OpenClaw 의 플러그인 잠금(5분) */
+function leaseHeld(): boolean {
+  const db = new DatabaseSync(join(stateDir, "state", "openclaw.sqlite"), { readOnly: true });
+  try {
+    const row = db
+      .prepare(
+        "select expires_at as at from state_leases where scope = 'core:plugin-lifecycle' and lease_key = 'global'",
+      )
+      .get() as { at: number } | undefined;
+    return row !== undefined && row.at > Date.now();
+  } finally {
+    db.close();
+  }
+}
+const noLease = () => until("플러그인 잠금이 풀림", () => !leaseHeld(), 330_000);
+
 /** 설치 단계에 들어선 횟수를 세려고 — update() 뒤에 한 번 늘어난다 */
 let installMark = 0;
 const installs = () => installMark;
@@ -316,7 +338,7 @@ async function main(): Promise<void> {
   chmodSync(extensions, 0o500);
   await update(NEW_A.tgz);
   const asked = Date.now();
-  await until("실패 결과", () => plugin()?.lastUpdate?.at !== previous);
+  await until("실패 결과", () => fresh(previous));
   chmodSync(extensions, 0o755);
   check("실패를 알린다", plugin()?.lastUpdate?.ok === false, plugin()?.lastUpdate);
   check("연결을 끊지 않았다", plugin()?.connectedAt === connectedAt, `${Date.now() - asked}ms`);
@@ -344,13 +366,14 @@ async function main(): Promise<void> {
   for (const row of [killed.pid, ...killed.children.map((child) => child.split(/\s+/)[0])])
     if (row) process.kill(Number(row), "SIGKILL");
   let since = Date.now();
-  await until("다시 붙음", () => plugin()?.lastUpdate?.at !== previous, 120_000);
+  await until("다시 붙음", () => fresh(previous), 120_000);
   check("지킴이가 켰다", (await gatewayPid()) !== undefined, `${Math.round((Date.now() - since) / 1000)}초`);
   check("중단을 알린다", plugin()?.lastUpdate?.ok === false, plugin()?.lastUpdate);
   left = await settled();
   check("지킴이도 남지 않는다", isClean(left), left);
 
   log("7. 설치가 멈춘다 — 상한 뒤에 옛 플러그인으로 켠다");
+  await noLease();
   previous = plugin()?.lastUpdate?.at;
   installMark = readLog().split("openclaw plugins install").length;
   await update(NEW_A.tgz);
@@ -362,7 +385,7 @@ async function main(): Promise<void> {
   for (const row of killed.children)
     if (!row.includes("sleep")) process.kill(Number(row.split(/\s+/)[0]), "SIGSTOP");
   since = Date.now();
-  await until("다시 붙음", () => plugin()?.lastUpdate?.at !== previous, 240_000);
+  await until("다시 붙음", () => fresh(previous), 240_000);
   check("상한 뒤에 켰다", (await gatewayPid()) !== undefined, `${Math.round((Date.now() - since) / 1000)}초`);
   check(
     "까닭을 알린다",
@@ -372,6 +395,22 @@ async function main(): Promise<void> {
   check("옛 플러그인 그대로", plugin()?.version === old, plugin()?.version);
   left = await settled();
   check("작업과 파일이 남지 않는다", isClean(left), left);
+
+  if (leaseHeld()) {
+    log("7-2. 끊긴 설치의 잠금이 남은 동안 다시 누른다 — Gateway 를 내리지 않고 거절한다");
+    const pidBefore = await gatewayPid();
+    previous = plugin()?.lastUpdate?.at;
+    await update(NEW_A.tgz);
+    await until("거절", () => fresh(previous));
+    check(
+      "잠금을 알린다",
+      /다른 플러그인 작업/.test(plugin()?.lastUpdate?.message ?? ""),
+      plugin()?.lastUpdate,
+    );
+    check("Gateway 는 그대로", (await gatewayPid()) === pidBefore);
+    await settled();
+    await noLease();
+  }
 
   log("8. 그 뒤에도 업데이트된다 — 그리고 사람이 끈 Gateway 는 켜지 않는다");
   await update(NEW_A.tgz);

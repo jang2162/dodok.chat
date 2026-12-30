@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { LOCK_STALE_MS, readLastUpdate, updatePaths } from "../src/self-update";
 import {
@@ -203,6 +204,26 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
       ok: false,
       message: expect.stringContaining("Gateway는 변경되지 않았습니다"),
     });
+  });
+
+  it("내리기 전 확인 — OpenClaw 의 플러그인 잠금을 다른 것이 쥐고 있으면 건드리지 않는다. 지난 잠금은 보지 않는다", async () => {
+    for (const [left, held] of [
+      [60_000, true],
+      [-1_000, false],
+    ] as const) {
+      const t = setup({}, { limits: { ...ROOMY, check: 4 } });
+      mkdirSync(join(t.state, "state"));
+      const db = new DatabaseSync(join(t.state, "state", "openclaw.sqlite"));
+      db.exec("create table state_leases (scope text, lease_key text, expires_at integer)");
+      db.prepare("insert into state_leases values ('core:plugin-lifecycle', 'global', ?)").run(
+        Date.now() + left,
+      );
+      db.close();
+      await t.run();
+      expect(t.calls().some((c) => c.includes("gateway stop"))).toBe(!held);
+      expect(t.isUp()).toBe(true);
+      expect(readLastUpdate(t.state)?.ok).toBe(!held);
+    }
   });
 
   it("내리기 전 확인 — 꾸러미가 깨졌거나 설치할 자리에 쓸 수 없으면 건드리지 않는다", async () => {

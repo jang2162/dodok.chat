@@ -45,7 +45,7 @@ const BRING_UP_ATTEMPTS = 2;
 /** 업데이트 스크립트가 가장 오래 걸릴 때(초) — 새 플러그인으로 켜지지 않아 옛것으로 되돌려 한 번 더 켜는 것까지 */
 export function longestUpdateSeconds(limits: UpdateLimits = UPDATE_LIMITS): number {
   const bringUp = limits.native + limits.ready * 2 + limits.start;
-  return limits.check * 2 + limits.stop + limits.install + bringUp * (BRING_UP_ATTEMPTS + 1);
+  return limits.check * 3 + limits.stop + limits.install + bringUp * (BRING_UP_ATTEMPTS + 1);
 }
 
 /** 지킴이의 수명(분) — 업데이트의 처음부터 잰다. 지나면 한 번만 더 켜 보고 사라진다. 끝없이 켜면 그사이 사람이 끈 것까지 켠다 */
@@ -148,7 +148,12 @@ dodok_end_child() {
   [ -n "$pid" ] || return 0
   dodok_child=''
   dodok_kill_tree TERM "$pid"
-  sleep 1
+  # 스스로 정리할 틈 — OpenClaw 는 끊긴 설치를 되돌리고 잠금을 놓는다. KILL 하면 잠금이 5분 남는다
+  local ticks=25
+  while [ "$ticks" -gt 0 ] && kill -0 "$pid" 2>/dev/null; do
+    sleep 0.2
+    ticks=$((ticks - 1))
+  done
   dodok_kill_tree KILL "$pid"
   wait "$pid" 2>/dev/null
 }
@@ -298,6 +303,19 @@ dodok_cleanup() {
   dodok_unregister
 }
 trap dodok_cleanup EXIT
+# OpenClaw 의 플러그인 잠금을 다른 것이 쥐고 있는가(75) — 설치는 이것을 최대 10분 기다리므로 Gateway 를 내린 뒤에 만나면 그동안 꺼져 있다.
+# OpenClaw 의 내부 자료라 읽지 못하면 없는 것으로 친다(2026.12.21 src/plugins/plugin-lifecycle-lease.ts)
+dodok_lease_held() {
+  DODOK_STATE_DB="$dodok_state/state/openclaw.sqlite" dodok_limit 10 "\${DODOK_OPENCLAW_NODE:-node}" -e '
+const path = process.env.DODOK_STATE_DB;
+let db;
+try { const { DatabaseSync } = require("node:sqlite"); db = new DatabaseSync(path, { readOnly: true }); }
+catch { const { Database } = require("bun:sqlite"); db = new Database(path, { readonly: true }); }
+const row = db.prepare("select expires_at as at from state_leases where scope = ? and lease_key = ?").get("core:plugin-lifecycle", "global");
+process.exit(row && row.at > Date.now() ? 75 : 0);
+' 2>/dev/null
+  [ $? = 75 ]
+}
 # 내리기 전의 실패 — Gateway 는 그대로다. 0 으로 끝낸다: 곧바로 0 이 아니게 끝나면 띄운 쪽이 「시작하지 못했다」로 읽어 까닭을 잃는다
 dodok_refuse() {
   dodok_say "하지 않습니다: $1"
@@ -346,6 +364,12 @@ for dodok_place in "$dodok_state" "$dodok_state/extensions"; do
   [ -d "$dodok_place" ] || continue
   dodok_probe=$(mktemp "$dodok_place/.dodok-XXXXXX" 2>/dev/null) || dodok_refuse "$dodok_place 폴더에 쓸 수 없습니다"
   rm -f "$dodok_probe"
+done
+dodok_tries=${limits.check}
+while dodok_lease_held; do
+  [ "$dodok_tries" -gt 0 ] || dodok_refuse "OpenClaw가 다른 플러그인 작업을 하고 있습니다. 5분쯤 뒤에 다시 시도하세요"
+  dodok_tries=$((dodok_tries - 2))
+  sleep 2
 done
 if [ "$dodok_native" = 1 ] && ! dodok_running; then
   dodok_say "서비스가 도는 것을 확인하지 못해 openclaw 로만 켭니다"
@@ -402,7 +426,13 @@ dodok_plugin_update "$@"
 }
 
 /** 지킴이 — 한 번 보고 끝난다. 할 일이 없어졌으면(표시도 잠금도 없음) 스스로 등록을 지운다 */
-export function renderGuardScript(input: ScriptCommon & { prologue?: string }): string {
+export function renderGuardScript(
+  input: ScriptCommon & {
+    prologue?: string;
+    /** 죽은 업데이트가 남긴 launchd 작업을 지우는 셸 */
+    clearUpdate?: string;
+  },
+): string {
   const limits = input.limits ?? UPDATE_LIMITS;
   return `#!/bin/bash
 # dodok — 원격 업데이트의 지킴이. 업데이트가 죽어 Gateway 가 꺼진 채면 켠다 — 손으로 돌리지 않는다.
@@ -414,6 +444,7 @@ dodok_alive() { ps -o command= -p "$1" 2>/dev/null | grep -qF "$dodok_script"; }
 dodok_leave() {
   rm -rf "$dodok_backup" "$(dirname "$dodok_result")"/download-*
   rm -f "$dodok_down" "$dodok_lock" "$dodok_log.from"
+  ${input.clearUpdate ?? ":"}
   dodok_unregister
   exit 0
 }

@@ -680,11 +680,13 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
     spawnSync("bash", [paths.script], { env });
     const again = readFileSync(log, "utf8").trim().split("\n").slice(calls.length);
     expect(again).toEqual([`launchctl bootout ${TARGET}`]);
-    // 지킴이는 할 일이 없어진 것을 보고 스스로 사라진다
+    // 지킴이는 할 일이 없어진 것을 보고, 죽은 업데이트의 작업까지 치우고 스스로 사라진다
+    writeFileSync(join(paths.dir, `${LABEL}.plist`), "남은 것");
     spawnSync("bash", [paths.guard], { env });
-    expect(readFileSync(log, "utf8").trim().split("\n").at(-1)).toBe(
+    expect(readFileSync(log, "utf8").trim().split("\n").slice(-2)).toEqual([
+      `launchctl bootout ${TARGET}`,
       `launchctl bootout gui/501/chat.dodok.plugin-update.guard-${NOW}`,
-    );
+    ]);
     expect(readdirSync(paths.dir).sort()).toEqual(["guard.sh", "last.json", "update.sh"]);
   });
 

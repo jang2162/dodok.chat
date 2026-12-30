@@ -696,6 +696,11 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
       paths.guard,
       renderGuardScript({
         ...common,
+        ...(job
+          ? {
+              clearUpdate: `rm -f ${quote("plist", job.plist)} ${quote("env", job.envFile)}; ${quote("launchctl", launchctl)} bootout ${quote("target", job.target)} 2>/dev/null`,
+            }
+          : {}),
         prologue: jobPrologue({
           files: guardFiles,
           envFile: guardEnv,
