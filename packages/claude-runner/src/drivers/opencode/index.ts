@@ -70,7 +70,7 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
     const version = await readVersion(path, openCodeEnv(env, ceiling.configDir));
     if (version === undefined || compareVersions(version, OPENCODE_MIN_VERSION) < 0)
       return no(
-        `${LABEL} ${OPENCODE_MIN_VERSION} 이상이 필요합니다. 러너 머신에서 ${installCommand()}을(를) 실행하세요`,
+        `${LABEL} ${OPENCODE_MIN_VERSION} 이상이 필요합니다. 러너 머신에서 이 명령을 실행하세요: ${installCommand()}`,
         {
           issue: "outdated",
           ...(version === undefined ? {} : { version }),
@@ -78,7 +78,7 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
       );
     if (!OPENCODE_TESTED_VERSIONS.includes(version))
       return no(
-        `${LABEL} ${version}은(는) 확인하지 않은 버전이라 실행할 수 없습니다. 쓸 수 있는 버전: ${usableVersions()}. 러너를 업데이트하거나, 러너 머신에서 ${installCommand()}을(를) 실행하세요`,
+        `${LABEL} ${version}은(는) 확인하지 않은 버전이라 실행할 수 없습니다. 쓸 수 있는 버전: ${usableVersions()}. 러너를 업데이트하거나, 러너 머신에서 이 명령을 실행하세요: ${installCommand()}`,
         { version },
       );
 
