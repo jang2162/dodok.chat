@@ -507,19 +507,21 @@ describe("비공개 채널의 사람", () => {
       expect((await call(mia, "GET", `/runners/${runnerTokenId}/projects`)).statusCode).not.toBe(200);
     });
 
-    it("채널 관리자를 관리자로 보는 자리는 정해 둔 셋뿐이다 — 새 자리는 여기에 까닭과 함께 더한다", () => {
+    it("채널 관리자를 관리자로 보는 자리는 정해 둔 곳뿐이다 — 새 자리는 여기에 까닭과 함께 더한다", () => {
       const src = new URL("../src/", import.meta.url);
       const found = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
         (f) =>
           f.endsWith(".ts") &&
           f !== "modules/channels/seats.ts" &&
-          /\b(roleInChannel|isChannelAdmin|managesAnyChannel|channelAdminSql)\b/.test(
+          /\b(roleInChannel|isChannelAdmin|channelAdminIds|managesAnyChannel|channelAdminSql)\b/.test(
             readFileSync(new URL(f, src), "utf8"),
           ),
       );
       expect(found.sort()).toEqual([
+        "modules/approvals/deciders.ts", // 시킨 사람이 없는 실행의 승인 — 에이전트의 DM 허용도 함께 본다
         "modules/automations/routes.ts", // 그 채널의 자동화
         "modules/automations/store.ts",
+        "modules/board/questions.ts", // 현황판의 질문에 답하기
         "modules/board/routes.ts", // 현황판 만들기와 담당 봇
         "modules/channels/routes.ts", // 지시, 릴레이, 자동 응답, 보관, 세션 관리자
       ]);

@@ -10,6 +10,7 @@ import {
   type Participant,
   type TeamRole,
   tokenize,
+  dmAccessAllows,
 } from "@dodok/shared";
 import { and, desc, eq, max, sql, asc } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
@@ -21,7 +22,6 @@ import { apiError } from "../../http/errors";
 import { agentForRole, apiAgent, getAgent } from "../agents/service";
 import { type ChannelRecord, rowToChannel, toWireChannel } from "../channels/service";
 import { createConversation } from "../conversations/store";
-import { dmAccessAllows } from "../dms/service";
 import { listPeople } from "../members/people";
 
 // 사람 DM·그룹 DM(kind = 'direct' — 사람 간 DM 스펙) — 메시지·세션·런은 채널의 것을 그대로 쓰고, 여기는 direct 만의 것만 둔다:

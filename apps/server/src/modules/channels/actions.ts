@@ -67,7 +67,7 @@ export async function patchChannelAndNotify(
   return channel;
 }
 
-async function emitMembers(ctx: ChannelActionContext, channelId: string): Promise<ChannelMember[]> {
+export async function emitMembers(ctx: ChannelActionContext, channelId: string): Promise<ChannelMember[]> {
   const members = await listMembers(ctx.db, channelId);
   await ctx.bus.emit("channel.member.changed", { channelId, members });
   return members;

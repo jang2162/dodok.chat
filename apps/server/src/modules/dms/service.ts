@@ -2,10 +2,9 @@ import { isChannelLike } from "../../auth/channel-access";
 import { mapAsync } from "../../async";
 import {
   type Agent,
-  type DmAccess,
   type DmReadOnlyReason,
   type DmSummary,
-  roleAtLeast,
+  dmAccessAllows,
   type TeamRole,
 } from "@dodok/shared";
 import { and, desc, eq, max, sql } from "drizzle-orm";
@@ -28,12 +27,6 @@ const READ_ONLY_TEXT: Record<DmReadOnlyReason, string> = {
   dm_not_allowed: "이 에이전트와의 DM이 허용되지 않아 읽기 전용입니다",
   peer_deactivated: "상대가 비활성화되어 읽기 전용입니다",
 };
-
-/** dmAccess 가 그 역할을 들이는가 — off 는 아무도, admins 는 admin 이상, everyone 은 모든 활성 멤버(역할이 없으면 아무도) */
-export function dmAccessAllows(access: DmAccess, role: TeamRole | undefined): boolean {
-  if (access === "off") return false;
-  return roleAtLeast(role, access === "admins" ? "admin" : "member");
-}
 
 /**
  * DM 이 지금 읽기만 되는 사유 — 보관 → 꺼짐 → 허용 범위 순으로 하나, 쓸 수 있으면 null. 허용 범위는 주인의 **지금** 역할로 본다(강등되면

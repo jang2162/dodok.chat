@@ -2,6 +2,7 @@ import {
   type AdapterStatus,
   type Agent,
   type Channel,
+  type ChannelMember,
   type Message,
   type OpenClawGatewayStatus,
   type OpsStatus,
@@ -343,13 +344,15 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 셸(`AppShell`)이 채널·DM 목록을 늘 들어 두므로 모르는 창은 부팅 직후 목록 응답 전뿐이다
       const known = dm ?? cachedChannel(qc, approval.channelId);
       if (known === undefined) return;
-      if (!canDecideApproval(approval, qc.getQueryData<MeResponse>(qk.me), known)) return;
+      const agent = qc.getQueryData<Agent[]>(qk.agents)?.find((a) => a.id === approval.agentId);
+      const members = qc.getQueryData<ChannelMember[]>(qk.members(approval.channelId));
+      if (!canDecideApproval(approval, qc.getQueryData<MeResponse>(qk.me), known, { agent, members })) return;
       notifyApproval(approval, {
         visible: document.visibilityState === "visible",
         currentConversationId: notify.currentConversationId(),
         onClick: () => notify.openActivity(approval.channelId, approval.conversationId),
         // 캐시에 없으면(아직 못 받았다) 일반 문구로 — 알림 때문에 REST 를 부르지 않는다
-        handle: qc.getQueryData<Agent[]>(qk.agents)?.find((a) => a.id === approval.agentId)?.handle,
+        handle: agent?.handle,
         // DM 은 채널 이름 대신 「DM」(내부 이름 `dm` 을 드러내지 않는다)
         channelName: dm
           ? undefined

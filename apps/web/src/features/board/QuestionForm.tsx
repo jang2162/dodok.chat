@@ -2,7 +2,8 @@ import { BOARD_LIMITS, type BoardAnswer, type BoardItemDetail, type BoardQuestio
 import { Alert, Badge, Button, Radio, RadioGroup, Textarea } from "@develma/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useCanManage, useMe } from "@/api/queries";
+import { useCanManage, useMe, useMembers } from "@/api/queries";
+import { useSeat } from "@/features/channels/private";
 import { useNames } from "./parts";
 import { type AnswerQuestions, failText } from "./queries";
 
@@ -10,11 +11,14 @@ const OTHER = "other";
 type Draft = { picked: Record<string, string>; typed: Record<string, string> };
 const EMPTY: Draft = { picked: {}, typed: {} };
 
-/** 답할 수 있는가 — 지목된 사람과 관리자. 서버가 다시 본다 */
-export function useCanAnswer(askedTo: readonly string[]): boolean {
+/** 답할 수 있는가 — 지목된 사람과 관리자, 비공개 채널이면 채널 관리자도. 서버가 다시 본다 */
+export function useCanAnswer(askedTo: readonly string[], channelId: string): boolean {
   const me = useMe().data?.user.id;
   const admin = useCanManage();
-  return admin || (me !== undefined && askedTo.includes(me));
+  const { isPrivate, channelAdmin } = useSeat(channelId);
+  // 여러 채널의 현황에서 연 항목이면 그 채널의 참여자를 아직 받지 않았다
+  useMembers(channelId, { enabled: isPrivate });
+  return admin || channelAdmin || (me !== undefined && askedTo.includes(me));
 }
 
 /** 봇의 질문 묶음 — 추천은 표시만 하고 미리 고르지 않는다. 모두 답해야 한 번에 보낸다. 답할 수 없는 사람에게는 읽기 전용이다 */
@@ -31,7 +35,7 @@ export function QuestionForm({
   send: AnswerQuestions;
 }) {
   const { name } = useNames();
-  const canAnswer = useCanAnswer(set.askedTo) && writable;
+  const canAnswer = useCanAnswer(set.askedTo, item.channelId) && writable;
   const qc = useQueryClient();
   // 크게 보기로 옮기면 이 자리가 새로 만들어진다 — 고르던 답을 이어 쓴다. 새 묶음이면 열쇠가 달라 섞이지 않는다
   const key = ["board", "answer", item.id, set.id] as const;

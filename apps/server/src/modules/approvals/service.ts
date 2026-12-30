@@ -1,5 +1,5 @@
 import { roleOf } from "../../auth/roles";
-import { approvalRefusal } from "./deciders";
+import { approvalJudge } from "./deciders";
 import { released } from "../../db/section";
 import { type ProviderApproval, parseSessionKey } from "@dodok/openclaw-adapter";
 import type { Approval, ApprovalDecision, ApprovalReason, ApprovalStatus, RunSignal } from "@dodok/shared";
@@ -315,7 +315,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 생겨도 남이 결정하지 못하게). 확인 카드는 아래에서 끝났는지와 만료를 먼저 본다
         const refusal =
           channel && membersOnly(channel) && (approval.kind !== "dodok_control" || channel.kind === "direct")
-            ? approvalRefusal(approval, channel, {
+            ? (await approvalJudge(db, approval, channel))({
                 id: userId,
                 role: await roleOf(db, deps.workspaceId, userId),
               })

@@ -1,4 +1,5 @@
 export * from "./adapter";
+export * from "./approvals";
 export * from "./automations";
 export * from "./bridge";
 export * from "./commands";

@@ -21,15 +21,14 @@ import {
 } from "react";
 import { type QueryObserverResult, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
-import { useCachedMe, useMe } from "@/api/queries";
+import { useMe } from "@/api/queries";
 import { ApprovalBar } from "@/features/approvals/ApprovalBar";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useChannelArchived } from "@/features/channels/archived";
 import { approvalInView, findApprovalCard, useOffscreenApprovals } from "@/features/approvals/approvalInView";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
-import { canDecideApproval } from "@/features/approvals/decider";
+import { useCanDecide } from "@/features/approvals/useDecision";
 import { type ApprovalPlaces, placeApprovals } from "@/features/approvals/placeApprovals";
-import { useDmView } from "@/features/dms/context";
 import { useReadAtEnd } from "@/features/reads/readSender";
 import { useUnread } from "@/features/reads/useUnread";
 import { BubbleOrigin } from "@/features/runs/BubbleOrigin";
@@ -385,11 +384,10 @@ function ChannelMessages({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [quiet] = useState(() => new ScrollQuiet());
   // 작성기 위 알림 줄 — 내가 결정할 수 있는 대기 승인 가운데 카드가 화면 밖인 것. 판정은 카드의 단추와 같다(`ApprovalCard`)
-  const cachedMe = useCachedMe();
-  const dmChannel = useDmView()?.channel;
+  const canDecide = useCanDecide(channelId);
   const decidable = useMemo(
-    () => approvalFacts.filter((a) => a.status === "pending" && canDecideApproval(a, cachedMe, dmChannel)),
-    [approvalFacts, cachedMe, dmChannel],
+    () => approvalFacts.filter((a) => a.status === "pending" && canDecide(a)),
+    [approvalFacts, canDecide],
   );
   const decidableIds = useMemo(() => decidable.map((a) => a.id), [decidable]);
   const { offscreen, measure: measureApprovals } = useOffscreenApprovals(scrollRef, decidableIds);

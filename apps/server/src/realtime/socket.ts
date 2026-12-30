@@ -32,7 +32,7 @@ import { type Db, one } from "../db/client";
 import { apiError, HttpError } from "../http/errors";
 import { parsePayload } from "../http/validate";
 import type { Logger } from "../logger";
-import { approvalRefusal } from "../modules/approvals/deciders";
+import { approvalJudge } from "../modules/approvals/deciders";
 import { getApproval } from "../modules/approvals/store";
 import { canReadChannel } from "../auth/channel-access";
 import type { AdapterRegistry } from "../adapters/registry";
@@ -512,7 +512,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
               ? "워크스페이스 멤버가 아닙니다"
               : later || approvalChannel === undefined
                 ? null
-                : approvalRefusal(approval, approvalChannel, { id: userId, role });
+                : (await approvalJudge(ctx.db, approval, approvalChannel))({ id: userId, role });
           if (refusal !== null) throw apiError("FORBIDDEN", refusal);
         });
         await runs().resolveApproval({ approvalId, decision, userId });

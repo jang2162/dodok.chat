@@ -43,7 +43,7 @@ import {
 } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { removeLinksOfChannel, sharedInChannel } from "../documents/links";
-import { archiveChannelAndNotify, type ChannelActionContext } from "./actions";
+import { archiveChannelAndNotify, type ChannelActionContext, emitMembers } from "./actions";
 import {
   type ChannelRecord,
   getChannel,
@@ -78,9 +78,13 @@ async function activeSeats(db: DbOrTx, channelId: string): Promise<{ id: string;
     .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id));
 }
 
+/** 활성인 채널 관리자 — 비공개 채널에만 있다 */
+export const channelAdminIds = async (db: DbOrTx, channelId: string): Promise<string[]> =>
+  (await activeSeats(db, channelId)).filter((s) => s.channelAdmin).map((s) => s.id);
+
 export async function isChannelAdmin(db: DbOrTx, channel: ChannelRecord, userId: string): Promise<boolean> {
   if (!isPrivateChannel(channel)) return false;
-  return (await activeSeats(db, channel.id)).some((s) => s.id === userId && s.channelAdmin);
+  return (await channelAdminIds(db, channel.id)).includes(userId);
 }
 
 /** channels 행이 그 사람이 채널 관리자인 비공개 채널인가 — 부르는 사람은 활성이다(세션이 본다) */
@@ -109,7 +113,8 @@ export const managesAnyChannel = async (db: DbOrTx, userId: string): Promise<boo
 
 /**
  * 그 채널의 설정을 다룰 때의 역할 — 비공개 채널의 채널 관리자는 그 채널에서만 관리자와 같다. 비공개 채널에는 워크스페이스 관리자가 한 명도
- * 없을 수 있어, 그러지 않으면 지시·보관·자동화를 아무도 고치지 못한다. 도구 승인에는 쓰지 않는다(approvals/service.ts)
+ * 없을 수 있어, 그러지 않으면 지시·보관·자동화를 아무도 고치지 못한다. 도구 승인은 이것으로 보지 않는다 — 에이전트의 DM 허용을 함께
+ * 봐야 한다(approvals/deciders.ts)
  */
 export async function roleInChannel(
   db: DbOrTx,
@@ -134,23 +139,25 @@ export async function assertMayRemove(
 
 /**
  * 사람이 빠진 뒤 — 활성인 채널 관리자가 없으면 가장 먼저 들어온 사람이 이어받고, 활성 참여자가 없으면 보관한다(볼 사람 없이 예약 실행이
- * 이어지지 않게). 비활성이 된 관리자는 이어받은 사람이 있을 때만 관리자가 아니게 된다: 혼자였으면 다시 활성화했을 때 그대로 돌아온다
+ * 이어지지 않게). 비활성이 된 관리자는 이어받은 사람이 있을 때만 관리자가 아니게 된다: 혼자였으면 다시 활성화했을 때 그대로 돌아온다.
+ * 이어받은 사람이 생겼으면 true
  */
-export async function settleSeats(ctx: ChannelActionContext, channelId: string): Promise<void> {
+export async function settleSeats(ctx: ChannelActionContext, channelId: string): Promise<boolean> {
   const channel = await getChannel(ctx.db, channelId);
-  if (channel === undefined || !isPrivateChannel(channel)) return;
+  if (channel === undefined || !isPrivateChannel(channel)) return false;
   const active = await activeSeats(ctx.db, channelId);
   const [first] = active;
   if (first === undefined) {
     if (channel.archivedAt === null) await archiveChannelAndNotify(ctx, channelId, channel.workspaceId);
-    return;
+    return false;
   }
-  if (active.some((s) => s.channelAdmin)) return;
+  if (active.some((s) => s.channelAdmin)) return false;
   await ctx.db
     .update(channelMembers)
     .set({ channelAdmin: false })
     .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.channelAdmin, true)));
   await ctx.db.update(channelMembers).set({ channelAdmin: true }).where(seat(channelId, first.id));
+  return true;
 }
 
 /** 비활성이 된 사람이 들어 있던 비공개 채널마다 */
@@ -162,7 +169,8 @@ export async function settleSeatsOf(ctx: ChannelActionContext, userId: string): 
     .where(
       and(eq(channelMembers.memberType, "user"), eq(channelMembers.memberId, userId), privateChannelSql()),
     );
-  for (const { id } of rows) await settleSeats(ctx, id);
+  // 이어받은 사람의 화면이 새로 고치지 않아도 채널 관리자의 것이 되게
+  for (const { id } of rows) if (await settleSeats(ctx, id)) await emitMembers(ctx, id);
 }
 
 /** 이제 막 읽게 된 사람에게 앞의 글을 새 글로 세지 않는다 — 지금까지를 읽은 것으로 적는다. 앞서 읽은 자리는 뒤로 가지 않는다 */

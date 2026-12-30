@@ -14,6 +14,7 @@ import { boardQuestions, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { mapAsync } from "../../async";
 import { oneLine, visibleText } from "../../util/one-line";
+import { isChannelAdmin } from "../channels/seats";
 import { getChannel } from "../channels/service";
 import { qaText } from "./prompts";
 import { canMove } from "./rules";
@@ -131,7 +132,7 @@ async function questionOf(deps: BoardDeps, id: string): Promise<QuestionRow> {
   return q;
 }
 
-/** 지목된 사람이거나 관리자. 못 읽는 채널의 질문은 없는 질문과 같다 — writableItem 이 먼저 던진다 */
+/** 지목된 사람이거나 관리자, 비공개 채널이면 채널 관리자도 — 도구 실행이 아니라 에이전트의 DM 허용은 보지 않는다. 못 읽는 채널의 질문은 없는 질문과 같다 — writableItem 이 먼저 던진다 */
 async function answerable(
   deps: BoardDeps,
   caller: BoardCaller,
@@ -148,9 +149,12 @@ async function answerable(
     throw err;
   }
   const { userId } = caller;
+  const channel = await getChannel(deps.db, item.channelId);
   if (
     userId === null ||
-    (!q.askedTo.includes(userId) && !roleAtLeast(await roleOf(deps.db, item.workspaceId, userId), "admin"))
+    (!q.askedTo.includes(userId) &&
+      !roleAtLeast(await roleOf(deps.db, item.workspaceId, userId), "admin") &&
+      !(channel && (await isChannelAdmin(deps.db, channel, userId))))
   )
     throw apiError("FORBIDDEN", "질문을 받은 사람이나 관리자만 답할 수 있습니다");
   return { q, item, userId };

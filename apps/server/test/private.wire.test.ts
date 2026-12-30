@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { approvals, channels, runs } from "../src/db/schema";
 import { getApproval } from "../src/modules/approvals/store";
-import { addMember, getChannel, listMembers } from "../src/modules/channels/service";
+import { getChannel, listMembers } from "../src/modules/channels/service";
 import { getConversation } from "../src/modules/conversations/store";
 import { createAgentMessage, createUserMessage, getMessage } from "../src/modules/messages/service";
 import { createTriggerLookups, attachPushTriggers } from "../src/modules/push/service";
@@ -349,7 +349,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
     expect(ofRoom(out.seen)).toEqual([]);
   });
 
-  it("작업 중 신호의 스냅숏과 답할 사람 — 참여하지 않은 관리자는 들지 않고, 요청한 사람은 답할 수 있다", async () => {
+  it("작업 중 신호의 스냅숏과 답할 사람 — 참여하지 않은 관리자는 들지 않는다(결정할 사람은 private.approvals.test.ts)", async () => {
     await app.db
       .update(approvals)
       .set({ kind: "exec", requestedBy: mia.id })
@@ -366,30 +366,6 @@ describe("참여자만 읽는 채널 — 실시간", () => {
     expect(await work(jun)).toBeUndefined();
     expect(await work(mia)).toMatchObject({ needsReply: true });
     expect(await work(kai)).toMatchObject({ needsReply: true });
-  });
-
-  it("승인은 요청한 사람과 참여한 관리자만 결정한다", async () => {
-    await addMember(app.db, room.channelId, { memberType: "user", memberId: jun.id }, app.logger);
-    const decide = async (user: User) => {
-      await app.db
-        .update(approvals)
-        .set({ kind: "exec", requestedBy: mia.id, status: "pending" })
-        .where(eq(approvals.id, room.approvalId));
-      const { socket } = await listen(user);
-      const ack = (await socket.emitWithAck("approval.resolve", {
-        approvalId: room.approvalId,
-        decision: "deny",
-      } as never)) as { ok: boolean; error?: { code: string } };
-      return ack.ok ? "ok" : ack.error?.code;
-    };
-    expect(await decide(jun)).toBe("FORBIDDEN");
-    expect(await decide(owner)).toBe("NOT_FOUND");
-    expect(adapter.calls.resolveApproval).toEqual([]);
-    // 어댑터까지 갔으면 판정을 지난 것이다 — 가짜 어댑터는 심어 둔 이 승인을 모른다
-    for (const [i, user] of [mia, kai].entries()) {
-      await decide(user);
-      expect(adapter.calls.resolveApproval).toHaveLength(i + 1);
-    }
   });
 
   it("푸시와 데스크톱 알림은 참여자에게만 — 받을 사람을 잘못 골라도 걷는다", async () => {
@@ -414,7 +390,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
       message: { ...mention, mentions: { users: [owner.id, jun.id, kai.id], agents: [] } },
     });
     const approval = (await getApproval(app.db, room.approvalId))!;
-    await bus.emit("approval.requested", { approval: { ...approval, id: uuid(), kind: "exec" } });
+    await bus.emit("approval.requested", { approval: { ...approval, id: uuid() } });
     off.close();
     const got = [...new Set(sent.map((t) => t.userId))].sort();
     expect(got).toEqual([kai.id, mia.id].sort());

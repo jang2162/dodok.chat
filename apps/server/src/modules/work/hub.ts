@@ -1,7 +1,7 @@
 import type { ChannelWork } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
 import { canReadChannel, membersOnly, readableChannelSql, isPlainChannel } from "../../auth/channel-access";
-import { activeDeciders, approvalRefusal } from "../approvals/deciders";
+import { activeDeciders, approvalJudge } from "../approvals/deciders";
 import { type Db, type DbOrTx, one } from "../../db/client";
 import { approvals, boardItems, boardQuestions, boards, channels, runs } from "../../db/schema";
 import type { ServerBus } from "../../realtime/bus";
@@ -53,6 +53,7 @@ async function loadWork(
     .select({
       channel: channelFacts,
       kind: approvals.kind,
+      agentId: approvals.agentId,
       requestedBy: approvals.requestedBy,
       expiresAt: approvals.expiresAt,
     })
@@ -94,7 +95,8 @@ async function loadWork(
   const members = await activeDeciders(db);
   for (const row of waiting) {
     const entry = at(row.channel);
-    for (const who of members) if (approvalRefusal(row, row.channel, who) === null) entry.people.add(who.id);
+    const refusalOf = await approvalJudge(db, row, row.channel);
+    for (const who of members) if (refusalOf(who) === null) entry.people.add(who.id);
     if (entry.expiresAt === undefined || row.expiresAt < entry.expiresAt) entry.expiresAt = row.expiresAt;
   }
   // 관리자도 답할 수 있지만 물은 사람에게만 — 남에게 온 질문이 관리자의 목록을 채우지 않게
@@ -198,6 +200,16 @@ export function createWorkHub(deps: {
     if (channel) await publish(channel, work, everyone);
   }
 
+  async function recomputeAll(): Promise<void> {
+    if (closed) return;
+    const works = await loadWork(db, now());
+    for (const id of new Set([...last.keys(), ...works.keys()])) {
+      const work = works.get(id);
+      const channel = work?.channel ?? (await factsOf(id));
+      if (channel) await publish(channel, work);
+    }
+  }
+
   const offs = [
     bus.on("run.state", async ({ run }) => {
       const ended = TERMINAL_STATUSES.has(run.status);
@@ -217,15 +229,9 @@ export function createWorkHub(deps: {
       if (channel && membersOnly(channel)) await recompute(channelId, true);
     }),
     // 역할이 바뀌었거나 비활성화됐다 — 답할 수 있는 사람이 달라진다
-    bus.on("people.changed", async () => {
-      if (closed) return;
-      const works = await loadWork(db, now());
-      for (const id of new Set([...last.keys(), ...works.keys()])) {
-        const work = works.get(id);
-        const channel = work?.channel ?? (await factsOf(id));
-        if (channel) await publish(channel, work);
-      }
-    }),
+    bus.on("people.changed", recomputeAll),
+    // 에이전트의 DM 허용이 바뀌었거나 꺼졌다 — 비공개 채널의 승인을 결정할 사람이 달라진다
+    bus.on("agents.changed", recomputeAll),
   ];
 
   return {

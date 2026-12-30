@@ -241,6 +241,8 @@ export function useCachedChannel(id: string): Channel | undefined {
 }
 export const useCachedMembers = (channelId: string): ChannelMember[] | undefined =>
   useCached<ChannelMember[]>(qk.members(channelId));
+export const useCachedAgents = (): Agent[] | undefined => useCached<Agent[]>(qk.agents);
+export const useCachedPeople = (): Person[] | undefined => useCached<Person[]>(qk.people);
 
 /**
  * 연결 설정 같은 owner 전용 진입점을 가를 때(설정 마법사 스펙 「결정」 — setup 은 owner 만). role 이 없는 옛 me 는 owner 가 아니다.

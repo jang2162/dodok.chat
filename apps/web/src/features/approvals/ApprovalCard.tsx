@@ -11,7 +11,7 @@ import { InfoIcon, type LucideIcon, ShieldAlertIcon, TriangleAlertIcon } from "l
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { toast } from "@/ui/toast";
-import { meQuery, useCachedMe } from "@/api/queries";
+import { meQuery } from "@/api/queries";
 import { isDirectView, useDmView } from "@/features/dms/context";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
 import { useWire } from "@/realtime/WireProvider";
 import { useApprovalStore } from "./approvalStore";
 import { EXPIRED_LABEL, useRemaining } from "./countdown";
-import { canDecideApproval } from "./decider";
+import { useCanDecide, usePrivateWaiting } from "./useDecision";
 
 /** 버튼 차례와 글. `allowedDecisions` 에 있는 것만 그린다 — 목록 밖 값은 Gateway 가 조용히 거절로 확정한다(스파이크 4.4) */
 const DECISIONS = [
@@ -132,8 +132,9 @@ export function resolveErrorMessage(e: unknown, kind?: ApprovalKind): string {
  * 승인 카드(설계 5.3). 대화 안(묶음 줄·버블·글·목록 중 한 곳 — `placeApprovals`)과 활동 탭 맨 위가 같은 스토어를 본다.
  * 미해결이면 남은 시간과 버튼, 확정되면 **사라지지 않고** 결과 한 줄로 바뀐다(기록).
  * 클라이언트 시계로 0 이 되면 「만료됨」으로 보이되 서버 사실이 오면 그쪽이 이긴다(설계 5.5).
- * 결정은 admin 이상의 몫이다(팀 스펙 2장) — member 에게는 버튼 대신 「관리자가 결정합니다」. 확인 카드(`dodok_control`)는 시킨
- * 사람 본인만 결정한다(`canDecideApproval`) — 남에게는 역할과 상관없이 「@<시킨 사람> 의 확인을 기다립니다」, 본문은 바뀔 내용(`description`)과
+ * 공개 채널의 결정은 admin 이상의 몫이다(팀 스펙 2장) — member 에게는 버튼 대신 「관리자가 결정합니다」. 비공개 채널은 결정할 수 있는
+ * 참여자의 이름을, 아무도 없으면 관리자를 초대하라고 적는다. 확인 카드(`dodok_control`)는 시킨
+ * 사람 본인만 결정한다(규칙은 decider.ts) — 남에게는 역할과 상관없이 「@<시킨 사람> 의 확인을 기다립니다」, 본문은 바뀔 내용(`description`)과
  * 출처 줄(`detail` — 시킨 사람·릴레이 사슬)을 접지 않고 보인다. 「내가 시킨 일인가」를 누르기 전에 읽어야 해서다.
  * 도구 승인(`kind: "tool"`, 러너 스펙 6장·7장)은 제목이 도구 이름이고 요약(Bash 명령·작업 디렉터리 상대 경로 등)을 접지 않고 코드
  * 글꼴로 바로 보인다. 러너가 이미 앞·뒤를 남겨 줄였으므로 웹은 더 자르지 않는다 — 꼬리가 대개 위험한 부분이다. 새 러너는 요약을
@@ -149,10 +150,11 @@ export function ApprovalCard({
 }): ReactElement | null {
   const view = useApprovalStore((s) => s.byChannel[channelId]?.[approvalId]);
   const { author } = useAuthors();
-  const me = useCachedMe();
   // 에이전트 DM 의 승인은 주인만, 사람 DM·그룹 DM 의 승인은 시킨 사람만 결정한다(에이전트 DM 계획 판정 PD7·사람 간 DM 계획 판정 PH7) —
   // 채널 화면이 DM 이면 내려 준다
   const dm = useDmView();
+  const mayDecide = useCanDecide(channelId);
+  const privateWaiting = usePrivateWaiting(channelId, view?.approval);
   const pending = view?.approval.status === "pending";
   const { label: remaining, expired } = useRemaining(view?.approval.expiresAt ?? "", pending);
   /**
@@ -180,7 +182,7 @@ export function ApprovalCard({
   if (!view) return null;
 
   const { approval, sending } = view;
-  const canDecide = canDecideApproval(approval, me, dm?.channel);
+  const canDecide = mayDecide(approval);
   const control = approval.kind === "dodok_control";
   const { Icon, label: severityLabel, tone } = LOOK[approval.severity];
   const agent = author({ authorType: "agent", authorId: approval.agentId });
@@ -207,7 +209,7 @@ export function ApprovalCard({
       ? requester
         ? `@${requester}의 확인을 기다립니다`
         : "요청한 사람의 확인을 기다립니다"
-      : "관리자가 결정합니다";
+      : (privateWaiting ?? "관리자가 결정합니다");
   const decider = control ? handleOf(approval.decidedBy) : undefined;
   // 도구 승인은 제목이 곧 도구 이름이라 부제에 다시 적지 않는다
   const toolLabel =
