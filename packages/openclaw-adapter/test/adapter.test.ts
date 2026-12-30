@@ -363,7 +363,7 @@ describe("createOpenClawAdapter — 설정 상세(setupDetail)", () => {
     await until(() => events.some((e) => e.kind === "setup"), "setup event");
   });
 
-  it("macOS 의 옛 플러그인은 원격 업데이트를 못 한다 — launchdUpdate 능력이 있거나 macOS 가 아니거나 모르면 on", async () => {
+  it("macOS 의 옛 플러그인에는 원격 업데이트를 시키지 않는다 — updateGuard 능력이 있거나 macOS 가 아니거나 모르면 on", async () => {
     const support = () => adapter.setupDetail().bridge.plugin?.remoteUpdate;
     const old = { ...hello, capabilities: [...hello.capabilities, "remoteUpdate"] };
     const self = (platform: string) => ({
@@ -380,7 +380,10 @@ describe("createOpenClawAdapter — 설정 상세(setupDetail)", () => {
     gatewayHello = self("macos 27.3") as never;
     await adapter.connect();
     await until(() => support() === "unsupported", "macos known");
+    // 0.5.1·0.6.0 — launchd 에서 돌지만 멈추면 Gateway 가 꺼진 채 남는다
     await plugin({}, { ...old, capabilities: [...old.capabilities, "launchdUpdate"] });
+    expect(support()).toBe("unsupported");
+    await plugin({}, { ...old, capabilities: [...old.capabilities, "launchdUpdate", "updateGuard"] });
     expect(support()).toBe("on");
   });
 

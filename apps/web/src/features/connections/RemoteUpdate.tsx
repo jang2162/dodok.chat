@@ -28,7 +28,7 @@ export const RUNNER_UPDATE_COMMAND = "npm i -g @dodok/runner@latest";
 export const NO_RESPONSE_TEXT = "응답이 없습니다. 러너 머신에서 확인하세요.";
 export const GATEWAY_NO_RESPONSE_TEXT = "응답이 없습니다. Gateway 호스트에서 확인하세요.";
 /**
- * Gateway 호스트의 터미널에서 플러그인을 직접 설치하는 명령 한 줄 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.5.0 까지 등)과 실패한 뒤에
+ * Gateway 호스트의 터미널에서 플러그인을 직접 설치하는 명령 한 줄 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.6.0 까지 등)과 실패한 뒤에
  * 보인다. 계정 설정·토큰은 그대로다. 설치가 실패해도 Gateway 는 시작한다. `npm:` 이 없으면 OpenClaw 는 ClawHub 에서만 찾다가 실패한다
  */
 export const pluginUpdateCommand = (version: string) =>

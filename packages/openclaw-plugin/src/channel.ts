@@ -110,6 +110,7 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "boardSelfAdd",
   "a2ui",
   "launchdUpdate",
+  "updateGuard",
 ];
 
 /**

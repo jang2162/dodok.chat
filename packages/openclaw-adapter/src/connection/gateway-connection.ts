@@ -597,10 +597,10 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
                 tokenId: session.tokenId,
                 connectedAt: session.connectedAt.toISOString(),
                 // 원격 업데이트(원격 업데이트 스펙 U1·U8) — 능력이 없으면 옛 판, 있으면 hello 의 remoteUpdate(없으면 켜짐).
-                // macOS 의 0.5.0 까지는 능력이 있어도 늘 실패한다(launchd 서비스 안에서 gateway stop 이 거부된다)
+                // macOS 의 0.6.0 까지는 Gateway 가 꺼진 채 남을 수 있다(0.5.0 까지는 늘 실패한다)
                 remoteUpdate:
                   !hello.capabilities.includes("remoteUpdate") ||
-                  (detail.macos && !hello.capabilities.includes("launchdUpdate"))
+                  (detail.macos && !hello.capabilities.includes("updateGuard"))
                     ? "unsupported"
                     : hello.remoteUpdate === false
                       ? "off"

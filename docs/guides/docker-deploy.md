@@ -987,7 +987,7 @@ docker compose ps                               # app (healthy)
 
 - **순서** — 서버를 먼저 올리고 러너(0.22.1)와 플러그인(0.5.1)을 업데이트한다. 셋 중 옛것이 있어도 실행은 그대로 돈다. 옛 러너는 폴더를 못 쓰는 이유를 알리지 않고, 워크트리 보관은 러너를 올려야 고쳐진다.
 - **올리면 바로 달라지는 것** — 채널에서 맨 앞에 `/new` 처럼 dodok 명령의 이름을 직접 치면 에이전트에게 가지 않고 dodok 이 처리한다. 에이전트에게 보내려면 `@에이전트 /이름` 으로 쓴다.
-- **macOS 의 Gateway** — 0.5.0 까지의 플러그인은 스스로 업데이트하지 못한다. Gateway 밖의 터미널에서 한 번 실행한다. 그 뒤로는 화면의 「업데이트」 가 된다.
+- **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. Gateway 밖의 터미널에서 한 번 실행한다. 그 뒤로는 화면의 「업데이트」 가 된다.
 
   ```sh
   openclaw gateway stop --force && openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start

@@ -25,7 +25,8 @@ export const BridgeCapability = z.enum([
   "outOfScope", // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 플러그인(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
   "documents", // 문서 도구를 낸다 — 서버가 hello 결과 features 로 documents 를 알린 뒤에만(문서 스펙 6.2)
   "messageChanges", // InboundContext.messageChanges 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(메시지 수정·삭제 5.4)
-  "launchdUpdate", // macOS 에서도 업데이트된다(launchd 서비스 밖에서 스크립트를 돌린다) — 없는 플러그인의 macOS Gateway 에는 버튼 대신 명령
+  "launchdUpdate", // macOS 에서도 업데이트된다(launchd 서비스 밖에서 스크립트를 돌린다) — 지금은 updateGuard 가 가른다
+  "updateGuard", // 업데이트가 멈추거나 죽어도 Gateway 를 다시 켠다 — 없는 플러그인의 macOS Gateway 에는 버튼 대신 명령
   "boardSelfAdd", // create_board_items 의 onOwnInitiative 와 InboundContext.boardSelfAdd 를 안다
   "a2ui", // 카드 도구를 낸다 — 서버가 hello 결과 features 로 a2ui 를 알린 뒤에만(A2UI 스펙 5.7)
 ]);
