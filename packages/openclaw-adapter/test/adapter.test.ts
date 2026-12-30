@@ -1133,6 +1133,83 @@ describe("createOpenClawAdapter — Gateway 이벤트", () => {
     expect(events).toEqual([]);
   });
 
+  // OpenClaw 는 답 없이 끝난 실행(NO_REPLY)의 기록을 session.message 로 알리지 않는다. 기록에는 사용량이 있다(ADR 0005)
+  describe("사용량 프레임 없이 끝난 실행", () => {
+    const silent = (runId: string, output: number) => ({
+      role: "assistant",
+      content: [{ type: "text", text: "NO_REPLY" }],
+      model: "claude-opus-5-6",
+      usage: { input: 333, output, cost: { total: 0.002312 } },
+      idempotencyKey: `cli-assistant:${runId}`,
+      __openclaw: { importedFrom: "claude-cli", runId },
+    });
+    const silentFinal = () => {
+      const frame = f.chatFinal("");
+      delete (frame.payload as { message?: unknown }).message;
+      return frame;
+    };
+    const asked = () => gatewayCalls.filter((c) => c.method === "sessions.get");
+
+    it("세션 기록에서 그 실행의 것만 찾아 한 번 낸다", async () => {
+      gatewayResponses["sessions.get"] = () => ({
+        messages: [silent("01a09fc9-d204-7551-89d6-38544d07a2ee", 7), { role: "user" }, silent(f.RUN_ID, 49)],
+      });
+      await sentRun();
+      events = [];
+
+      gatewayEvent(silentFinal());
+      await until(() => ofKind("run_event").length > 0, "usage");
+
+      expect(asked()).toEqual([
+        { method: "sessions.get", params: { key: f.SESSION_KEY, limit: expect.any(Number) } },
+      ]);
+      expect(ofKind("run_event").map((e) => [e.runId, e.event])).toEqual([
+        [
+          f.RUN_ID,
+          {
+            type: "CUSTOM",
+            runId: f.RUN_ID,
+            name: "openclaw.usage",
+            value: { inputTokens: 333, outputTokens: 49, costUsd: 0.002312, model: "claude-opus-5-6" },
+          },
+        ],
+      ]);
+    });
+
+    it("이미 프레임으로 받았으면 묻지 않는다", async () => {
+      await sentRun();
+      gatewayEvent(f.sessionMessage());
+      gatewayEvent(f.chatFinal("PONG"));
+      expect(asked()).toEqual([]);
+    });
+
+    it("그 실행의 기록이 없거나 Gateway 가 거절해도 실행은 그대로 끝난다", async () => {
+      // message 도구로 답을 끝낸 실행은 OpenClaw 의 기록에도 값이 0 이고 실행 id 가 없다 — 0 으로 적지 않는다
+      gatewayResponses["sessions.get"] = () => ({
+        messages: [
+          { role: "assistant", usage: { input: 0, output: 0 }, idempotencyKey: `${f.RUN_ID}:message-tool:x` },
+        ],
+      });
+      await sentRun();
+      events = [];
+      gatewayEvent(silentFinal());
+      await until(() => asked().length === 1, "asked");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(ofKind("run_event")).toEqual([]);
+
+      gatewayResponses["sessions.get"] = () => {
+        throw new Error("unknown method: sessions.get");
+      };
+      adapter.forgetRun?.(f.RUN_ID);
+      await adapter.send(delivery(), { connectionId: CONNECTION_ID });
+      events = [];
+      gatewayEvent(silentFinal());
+      await until(() => asked().length === 2, "asked again");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(events.map((e) => e.kind)).toEqual(["run_signal", "run_signal"]);
+    });
+  });
+
   it.each([
     ["error", () => f.chatError({ errorKind: "timeout" })],
     ["aborted", () => f.chatAborted()],

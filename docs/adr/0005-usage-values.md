@@ -79,7 +79,7 @@ Gateway WS session.message  .payload.message.usage       ← usage 를 싣는 �
 
 OpenClaw 판을 올렸을 때 **모델 런 0회**로 먼저 잰다. 하네스에서 `session.message` 의 `output` 이 `77` 이거나 `cost.total` 이 0 이 아니면 층이 바뀐 것이다 — 그때만 모델 런으로 확인한다.
 
-**준비**: `docs/guides/live-smoke.md` 「런 0회 하네스」 절의 준비·가짜 claude CLI 를 그대로 쓰고, 서버 환경 파일에 `OPENCLAW_FRAME_DUMP_PATH=data/frames-<이름>.jsonl` 을, Gateway 에 `OPENCLAW_CLI_BACKEND_LOG_OUTPUT=1` 을 준다. 가짜 CLI 의 턴 본문(「가짜 claude CLI 스크립트」 절의 `startTurn`)을 아래로 바꿔 층마다 다른 값을 낸다.
+**준비**: `docs/guides/live-smoke.md` 「런 0회 하네스」 절의 준비·가짜 claude CLI 를 그대로 쓰고, 서버 환경 파일에 `DODOK_OPENCLAW_FRAME_DUMP_PATH=data/frames-<이름>.jsonl` 을, Gateway 에 `OPENCLAW_CLI_BACKEND_LOG_OUTPUT=1` 을 준다. 가짜 CLI 의 턴 본문(「가짜 claude CLI 스크립트」 절의 `startTurn`)을 아래로 바꿔 층마다 다른 값을 낸다.
 
 ```js
 out({ type: "system", subtype: "init", session_id: SID, model: "fake", tools: [] });
@@ -141,3 +141,19 @@ OpenClaw 층을 직접 볼 때는 설치본 dist 에서 `grep -rl total_cost_usd
 1. **캐시 토큰을 계약에 싣는다.** `RunUsage` 에 `cacheReadTokens`·`cacheWriteTokens`(선택)를 두고 매퍼가 `message.usage.cacheRead`·`cacheWrite` 를 옮긴다. 맞는 값이라 「입력 쪽 토큰」은 셀 수 있다 — 출력·비용이 없는 채로 화면에 무엇을 보일지와 함께 정한다.
 2. **upstream 요청.** claude-cli 백엔드가 `result` 의 `usage`·`total_cost_usd` 를 전사 assistant 메시지의 `usage`(또는 `chat` `final`)에 반영하게 해 달라고 OpenClaw 에 올린다. 반영되면 「다시 재는 법」 절의 하네스에서 `output 77`·`cost.total 0.1234` 가 보이고, 그때 `USAGE_TRUSTED` 를 다시 판정한다.
 3. **플러그인 쪽 우회는 확인이 먼저다.** 정확한 값을 담은 `model.usage` 진단 이벤트는 trusted 라 공개 `onDiagnosticEvent` 로는 보이지 않는다. `openclaw/plugin-sdk/diagnostic-runtime` 이 `onInternalDiagnosticEvent` 도 내보내지만 이름대로 내부용이다 — 채널 플러그인이 써도 되는지, 그 이벤트의 `costUsd` 가 claude-cli 에서 0 이 아닌지(가격표에 모델이 없으면 같은 0 이다)를 확인한 뒤에만 길로 삼는다.
+
+## 9. 답 없이 끝난 실행 (2026-12-30, OpenClaw 2026.12.1)
+
+카드만 보내고 답을 `NO_REPLY` 로 끝낸 실행에 사용량이 없었다. 진짜 Gateway 와 가짜 Messages API 로 네 꼴을 쟀다. CLI 의 `result` 는 네 꼴 모두 맞는 값을 냈다.
+
+| 실행의 끝 | `session.message`(assistant) | 세션 기록(`sessions.get`) | dodok |
+| --- | --- | --- | --- |
+| 답 글 | 온다. 실행의 합(333/49, $0.002312) | 같은 값 | 기록된다 |
+| `NO_REPLY`(카드 뒤에든 처음부터든) | **오지 않는다** | **있다.** 실행 id 와 합이 맞다 | 빠졌다. 이제 기록에서 읽는다 |
+| `message` 도구로 답하고 끝남 | 온다. 값이 모두 0 이고 실행 id 가 없다 | 같은 0 | 기록되지 않음. **OpenClaw 에 값이 없다** |
+| 빈 답 | 오지 않는다. 실행은 오류다 | 없다 | 기록되지 않음 |
+
+- **어댑터가 `final` 까지 사용량 프레임을 못 본 실행만 `sessions.get` 을 한 번 부른다**(`askUsage`, `packages/openclaw-adapter/src/connection/gateway-connection.ts`). 기록은 `final` 보다 먼저 써진다(13~14ms). 그 실행 id 의 것만 읽고, 없거나 거절되면 없는 채로 둔다. 플러그인과 Gateway 의 설정은 바뀌지 않는다.
+- `message` 도구로 끝난 실행은 0 으로 적지 않는다. 모르는 것과 0 은 다르다.
+- 버린 길: 플러그인 훅 `llm_output` 에는 합이 있지만 대화 원문을 읽는 권한(`allowConversationAccess`)을 사람이 켜야 한다. `sessions.list` 의 값은 실행의 합이 아니라 마지막 모델 요청 하나의 것이다(111/2).
+- 위 「측정」 절의 출력 1, 비용 0 은 2026.9.5 의 값이다. 2026.12.1 에서는 답 글이 있는 실행의 출력과 비용이 CLI 의 값과 같았다. `USAGE_TRUSTED` 를 다시 판정하지는 않았다.

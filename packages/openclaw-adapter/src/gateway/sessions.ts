@@ -12,6 +12,14 @@ export function sessionKeyFor(
   return dodokSessionKey(providerAgentId, conversationId, threadRootId);
 }
 
+const SessionGetResult = z.looseObject({ messages: z.array(z.unknown()) });
+
+/** `sessions.get` 응답의 기록들 — `session.message` 프레임의 `message` 와 같은 모양이라 매퍼가 읽는다 */
+export function parseSessionMessages(response: unknown): unknown[] {
+  const parsed = SessionGetResult.safeParse(response);
+  return parsed.success ? parsed.data.messages : [];
+}
+
 const ChatHistoryResult = z.looseObject({
   kind: z.string().optional(),
   messages: z.array(z.unknown()).optional(),

@@ -12,6 +12,8 @@ export type MappedEvent = { runId: string; event?: RunEventBody; signal?: RunSig
 
 export type GatewayEventMapper = {
   map(frame: EventFrame): MappedEvent[];
+  /** 세션 기록(`sessions.get`)에서 그 런의 사용량만. 프레임으로 오지 않은 것을 찾을 때 */
+  usageOf(runId: string, messages: readonly unknown[]): MappedEvent[];
   /** 런 상태와 종료 표시를 지운다. 어댑터가 런을 잊을 때(`knownRunIds` 에서 뺄 때) 함께 부른다. */
   forget(runId: string): void;
 };
@@ -304,6 +306,8 @@ export function createGatewayEventMapper(opts: { isOurRun: (runId: string) => bo
   }
 
   return {
+    usageOf: (runId, messages) =>
+      messages.flatMap((message) => mapSessionMessage({ message })).filter((e) => e.runId === runId),
     map(frame) {
       switch (frame.event) {
         case "chat":

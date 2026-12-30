@@ -55,6 +55,7 @@ import {
   type RecoverTarget,
 } from "../gateway/connection-manager";
 import { createGatewayEventMapper, frameRunId } from "../gateway/events";
+import { parseSessionMessages } from "../gateway/sessions";
 import { type FrameDump, openFrameDump } from "../gateway/frame-dump";
 
 export type GatewayConnectionConfig = {
@@ -98,6 +99,8 @@ const DELIVER_RETRY_DELAYS_MS = [1_000, 4_000, 16_000];
 const PLUGIN_READY_WAIT_MS = 120_000;
 // final 뒤에도 같은 런의 늦은 프레임(usage 등)이 온다 — 그동안은 우리 런으로 본다.
 const FORGET_AFTER_FINAL_MS = 60_000;
+// 사용량을 물을 때 읽는 세션 기록의 수. 방금 끝난 실행의 답은 끝에 있다 — 그사이 줄 선 글이 기록됐을 수 있어 하나보다 넉넉히
+const USAGE_LOOKBACK = 6;
 // 승인 병합 기억 상한. Gateway 의 세션 되감기 상한과 같은 1000 — 넘으면 오래 손대지 않은 것부터 버린다.
 const APPROVAL_DEDUPE_MAX = 1_000;
 // 연결을 닫을 때 보내는 chat.abort 의 런마다 상한(런끼리는 함께 보낸다) — 답 없는 Gateway 가 옛 링크 정리를 오래 붙잡지 않게.
@@ -193,6 +196,9 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
   const knownRunIds = new Set<string>();
   const openRuns = new Map<string, string>();
   const finalRuns = new Set<string>();
+  // 우리 런 → 세션 키, 사용량을 이미 받은 런. ack 보다 final 이 먼저 올 수 있어 openRuns 와 따로 둔다
+  const runSessions = new Map<string, string>();
+  const usageRuns = new Set<string>();
   // 열린 런 가운데 플러그인 경로로 정본이 온 것과, 툴 프레임으로 본 열린 툴 — 재접속 뒤 맞추기(reconcileOpenRuns)가 쓴다
   const canonicalRuns = new Set<string>();
   const openTools = new Map<string, Set<string>>();
@@ -271,6 +277,8 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     knownRunIds.delete(runId);
     openRuns.delete(runId);
     finalRuns.delete(runId);
+    runSessions.delete(runId);
+    usageRuns.delete(runId);
     canonicalRuns.delete(runId);
     openTools.delete(runId);
     mapper.forget(runId);
@@ -452,6 +460,26 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     deps.emit({ kind: "approval", connectionId: id, approval });
   }
 
+  /**
+   * 사용량 프레임 없이 끝난 런 — OpenClaw 는 답이 `NO_REPLY` 면(카드만 보낸 런) 기록은 남기되 `session.message` 로 알리지 않는다
+   * (docs/adr/0005-usage-values.md 「답 없이 끝난 실행」). 기록은 final 보다 먼저 써지므로 한 번만 묻고, 못 찾으면 없는 채로 둔다
+   */
+  async function askUsage(runId: string): Promise<void> {
+    const key = runSessions.get(runId);
+    if (key === undefined) return;
+    try {
+      const messages = parseSessionMessages(await ws.request("sessions.get", { key, limit: USAGE_LOOKBACK }));
+      if (closed || usageRuns.has(runId)) return;
+      for (const { event } of mapper.usageOf(runId, messages)) {
+        if (!event) continue;
+        usageRuns.add(runId);
+        deps.emit({ kind: "run_event", runId, connectionId: id, event });
+      }
+    } catch (error) {
+      logger.debug({ err: error, runId }, "run usage lookup failed");
+    }
+  }
+
   function onGatewayEvent(frame: EventFrame) {
     frameDump?.write(frame);
     if (isApprovalEvent(frame.event)) {
@@ -473,6 +501,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     for (const item of mapper.map(frame)) {
       if (item.event) {
         trackTools(item.runId, item.event);
+        if (item.event.type === "CUSTOM") usageRuns.add(item.runId);
         deps.emit({ kind: "run_event", runId: item.runId, connectionId: id, event: item.event });
       }
       if (!item.signal) continue;
@@ -485,6 +514,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
       });
       if (item.signal.kind === "gateway_final") {
         markFinal(item.runId);
+        if (!usageRuns.has(item.runId)) void askUsage(item.runId);
       } else if (item.signal.kind === "gateway_error" || item.signal.kind === "gateway_aborted") {
         forgetRun(item.runId);
       }
@@ -682,6 +712,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
       if (!config.enabled) throw unavailable("gateway is disabled");
       // 플러그인은 런이 시작될 때(onAgentRunStart) ack 하므로 Gateway 이벤트가 ack 보다 먼저 올 수 있다 — 전송 전에 등록한다
       knownRunIds.add(input.runId);
+      runSessions.set(input.runId, input.sessionKey);
       // 접속 뒤 새로 생긴 세션은 재접속 복구 구독에 없다 — 전송 전에 구독해야 Gateway 델타·툴 이벤트가 온다(Phase 1 실연에서 발견).
       // Gateway 가 끊겨 있으면 건너뛴다(정본은 플러그인 경로) — 다시 붙을 때 recover 가 agent_sessions 로 구독한다.
       try {
