@@ -87,6 +87,8 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   const read = { preHandler: requirePolicy(ctx, authorizeRead) };
   /** 본문을 보는 정책은 파싱 뒤 핸들러가 부른다(authorizeBody) */
   const authed = { preHandler: requireSession(ctx) };
+  /** 새 주소 — 조직 주소로만 연다 */
+  const orgOnly = { ...authed, config: { orgOnly: true } };
   /** 필드별 역할 검사 — 파싱 뒤, 어떤 쓰기보다 먼저 부른다(403 이면 아무 필드도 안 바뀐다). 모르는 키도 세도록 원래 본문을 넘긴다 */
   const authorizeBody = (request: FastifyRequest, policy: (role: TeamRole, body: unknown) => void) =>
     policy(sessionUser(request).role, request.body);
@@ -241,7 +243,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   /** 바꾸기 전에 보일 것(누가 계속 보나, 무엇이 드러나나)과 지금 바꿀 수 있는가 */
   fastify.get(
     "/api/v1/orgs/:orgSlug/channels/:id/visibility",
-    authed,
+    orgOnly,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
       const channel = await loadManageable(request, id);
@@ -251,7 +253,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
 
   fastify.post(
     "/api/v1/orgs/:orgSlug/channels/:id/visibility",
-    authed,
+    orgOnly,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
       const channel = await loadManageable(request, id);
@@ -266,7 +268,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   /** 앞 버전에서 비공개 표시만 남은 채널 — 어느 쪽인지 고를 사람에게만 */
   fastify.get(
     "/api/v1/orgs/:orgSlug/channels/marked",
-    authed,
+    orgOnly,
     inSection(ctx.db, async (request) =>
       markedChannels(ctx.db, sessionUser(request).workspaceId, sessionUser(request)),
     ),
@@ -275,7 +277,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   /** 활성 참여자가 없는 비공개 채널(admin) — 이름 없이 */
   fastify.get(
     "/api/v1/orgs/:orgSlug/channels/abandoned",
-    authed,
+    orgOnly,
     inSection(ctx.db, async (request) => {
       authorizeRole(request, authorizeChannelArchive);
       return abandonedChannels(ctx.db, sessionUser(request).workspaceId);
@@ -284,7 +286,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
 
   fastify.delete(
     "/api/v1/orgs/:orgSlug/channels/abandoned/:id",
-    authed,
+    orgOnly,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
       authorizeRole(request, authorizeChannelArchive);
