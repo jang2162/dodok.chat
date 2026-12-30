@@ -59,7 +59,7 @@ export function RunnerDefaults({ agent, defaults }: { agent: Agent; defaults: Se
           programs={programs}
           scope="새 세션의 기본값입니다."
           error={errors.model}
-          onRefresh={() => refreshModels({ runnerId: agent.runner?.tokenId ?? "" })}
+          onRefresh={(quiet) => refreshModels({ runnerId: agent.runner?.tokenId ?? "" }, quiet)}
           onChange={async ({ program: to, ...sessionDefaults }) => {
             setErrors((e) => ({ ...e, model: undefined }));
             try {

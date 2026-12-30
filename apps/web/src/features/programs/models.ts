@@ -16,12 +16,34 @@ export const EFFORT_UNSUPPORTED = "이 모델에서 지원하지 않는 추론 �
 const DEFAULT_MODEL_VALUE = "default";
 
 /** group 은 묶어 보일 이름 — OpenCode 의 공급자 */
-export type ModelChoice = { value: string | null; label: string; group?: string };
+export type ModelChoice = { value: string | null; label: string; group?: string; detail?: string };
+/** 이 세션이 「기본」으로 유지하는 모델이 있는가(SessionProgram.kept) */
+export type KeptModel = "ok" | "gone" | undefined;
 export type ProgramChoice = { program: RunnerProgram; model: string | null; effort: string | null };
+
+/** 「기본」이 지금 무엇인지 — 러너가 알리지 않았으면 undefined */
+export const resolvedDefault = (models: readonly RunnerModelEntry[]): string | undefined =>
+  models.find((m) => m.value === DEFAULT_MODEL_VALUE)?.resolvedLabel;
+
+const FOLLOWS_LAST = "마지막에 사용한 모델을 따라갑니다(터미널 포함)";
+const KEEPS = "이 세션에서 사용하던 모델을 유지합니다";
+const KEPT_GONE = "사용하던 모델을 더 이상 사용할 수 없습니다. 아래에서 선택하세요";
+const UNKNOWN = "모델을 확인하지 못했습니다. 아래에서 선택하세요";
+
+/** 「기본」이 무엇을 따르는지 — 저절로 바뀌는 프로그램만 말한다 */
+function defaultDetail(
+  program: RunnerProgram,
+  models: readonly RunnerModelEntry[],
+  kept: KeptModel,
+): string | undefined {
+  if (kept !== undefined) return kept === "ok" ? KEEPS : KEPT_GONE;
+  if (program !== "opencode" || models.length === 0) return undefined;
+  return resolvedDefault(models) === undefined ? UNKNOWN : FOLLOWS_LAST;
+}
 
 /** 「기본」의 글 — 러너가 지금 쓰는 모델을 알렸으면 「기본 · <이름>」 */
 export function defaultModelLabel(models: readonly RunnerModelEntry[]): string {
-  const resolved = models.find((m) => m.value === DEFAULT_MODEL_VALUE)?.resolvedLabel;
+  const resolved = resolvedDefault(models);
   return resolved ? `${DEFAULT_LABEL} · ${resolved}` : DEFAULT_LABEL;
 }
 
@@ -33,6 +55,7 @@ export function modelChoices(
   program: RunnerProgram,
   models: readonly RunnerModelEntry[],
   saved: string | null,
+  kept?: KeptModel,
 ): ModelChoice[] {
   const presets = program === "claude" ? MODEL_PRESETS : [];
   const listed: ModelChoice[] =
@@ -45,7 +68,11 @@ export function modelChoices(
             label: m.displayName || m.value,
             ...(m.group ? { group: m.group } : {}),
           }));
-  const choices: ModelChoice[] = [{ value: null, label: defaultModelLabel(models) }, ...listed];
+  const detail = defaultDetail(program, models, kept);
+  const choices: ModelChoice[] = [
+    { value: null, label: defaultModelLabel(models), ...(detail === undefined ? {} : { detail }) },
+    ...listed,
+  ];
   if (saved !== null && !choices.some((c) => c.value === saved))
     return [{ value: saved, label: saved }, ...choices];
   return choices;

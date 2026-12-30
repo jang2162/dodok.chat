@@ -300,7 +300,7 @@ function SettingsLine({
       row={row}
       program={row.program ?? agent.program ?? "claude"}
       picker={{
-        onRefresh: () => refreshModels({ agentId: agent.id }),
+        onRefresh: (quiet) => refreshModels({ agentId: agent.id }, quiet),
         scope: SCOPE_SESSION,
         error: picking ? error : undefined,
         lastProgram: row.lastProgram,

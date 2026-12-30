@@ -6,6 +6,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubMedia } from "../../../test/media";
 import {
+  defaultMovedNote,
   handoffNote,
   ModelPicker,
   type ModelPickerProps,
@@ -92,13 +93,77 @@ describe("모델 고르기", () => {
     expect(picker).not.toHaveTextContent("opencode.json");
     await user.click(tab(picker, "OpenCode"));
     expect(picker).toHaveTextContent("opencode.json에만 적은 모델은 사용할 수 없습니다");
-    expect(options(picker)).toEqual(["기본 · Opus 5.6", "Opus 5.6", "Haiku 5.5", "Opus 5.6"]);
+    expect(options(picker)).toEqual([
+      "기본 · Opus 5.6마지막에 사용한 모델을 따라갑니다(터미널 포함)",
+      "Opus 5.6",
+      "Haiku 5.5",
+      "Opus 5.6",
+    ]);
     const group = within(picker).getByRole("group", { name: "OpenCode Zen" });
     expect(options(group)).toEqual(["Opus 5.6"]);
     await user.type(within(picker).getByRole("searchbox"), "zen");
     expect(options(picker)).toEqual(["Opus 5.6 OpenCode Zen"]);
     await user.click(within(picker).getByRole("option", { name: "Opus 5.6 OpenCode Zen" }));
     expect(onChange).toHaveBeenLastCalledWith({ program: "opencode", model: "zen/opus", effort: null });
+  });
+
+  const basic = (at: HTMLElement) => within(at).getAllByRole("option")[0]!;
+  it.each([
+    ["ok", "기본 · Opus 5.6이 세션에서 사용하던 모델을 유지합니다"],
+    ["gone", "기본 · Opus 5.6사용하던 모델을 더 이상 사용할 수 없습니다. 아래에서 선택하세요"],
+  ] as const)("하던 세션의 「기본」은 쓰던 모델이다 — %s", async (kept, text) => {
+    const { picker } = await open({
+      value: { program: "opencode", model: null, effort: null },
+      programs: [claude(), { ...OPENCODE, kept }],
+    });
+    expect(basic(picker)).toHaveTextContent(text);
+    // 사라졌으면 추론 강도보다 모델이 먼저다
+    expect(picker.textContent?.includes("추론 강도")).toBe(kept === "ok");
+  });
+
+  it("「기본」이 무엇인지 모르면 이름을 짓지 않고 고르라고 한다. 다른 프로그램에는 설명이 없다", async () => {
+    const { picker, user } = await open({
+      value: { program: "opencode", model: null, effort: null },
+      programs: [claude(), { ...OPENCODE, models: OPENCODE.models.slice(1) }],
+    });
+    expect(basic(picker)).toHaveTextContent("기본모델을 확인하지 못했습니다. 아래에서 선택하세요");
+    await user.click(tab(picker, "Claude Code"));
+    expect(basic(picker).textContent).toBe("기본 · Opus 5.6");
+  });
+
+  it("창을 열 때 한 번 조용히 다시 묻고, 그 사이 「기본」이 바뀌면 알린다. 못 물어도 말하지 않는다", async () => {
+    const onRefresh = vi.fn(async (_quiet?: boolean) => {
+      throw new Error("한도");
+    });
+    const props = (label: string): ModelPickerProps => ({
+      handle: "@coder",
+      scope: "",
+      value: { program: "opencode", model: null, effort: null },
+      programs: [
+        claude(),
+        {
+          ...OPENCODE,
+          models: [{ ...OPENCODE.models[0]!, resolvedLabel: label }, ...OPENCODE.models.slice(1)],
+        },
+      ],
+      onChange: () => true,
+      onRefresh,
+    });
+    const { rerender } = render(<ModelPicker {...props("Opus 5.6")} />);
+    await userEvent.click(screen.getByRole("button", { name: /^@coder 모델:/ }));
+    const picker = await screen.findByRole("dialog", { name: PICKER_TITLE });
+    expect(onRefresh.mock.calls).toEqual([[true]]);
+    expect(within(picker).queryByRole("alert")).toBeNull();
+    rerender(<ModelPicker {...props("Haiku 5.5")} />);
+    expect(within(picker).getByText(defaultMovedNote("Opus 5.6", "Haiku 5.5"))).toBeVisible();
+    expect(basic(picker)).toHaveTextContent("기본 · Haiku 5.5");
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("「기본」이 저절로 바뀌는 프로그램이 없으면 창을 열어도 묻지 않는다", async () => {
+    const onRefresh = vi.fn(async () => {});
+    await open({ onRefresh });
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 
   it.each([

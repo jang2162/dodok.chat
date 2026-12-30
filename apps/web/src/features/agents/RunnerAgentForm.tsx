@@ -590,7 +590,7 @@ export function RunnerAgentForm({
                 programs={asSessionPrograms(runner.programs)}
                 disabled={pending}
                 scope="만든 뒤에도 에이전트 설정에서 변경할 수 있습니다."
-                onRefresh={() => refreshModels({ runnerId: runner.id })}
+                onRefresh={(quiet) => refreshModels({ runnerId: runner.id }, quiet)}
                 onChange={(patch) => {
                   clear();
                   setPick((p) => ({ ...(p ?? { program: "claude", model: null, effort: null }), ...patch }));

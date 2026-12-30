@@ -15,6 +15,7 @@ import { Header, ListBox, ListBoxItem, ListBoxSection, ToggleButton } from "reac
 import { effortLabel } from "@/features/conversations/agentSettings";
 import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { josa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import {
   choiceText,
@@ -26,6 +27,7 @@ import {
   modelChoices,
   modelLabelOf,
   type ProgramChoice,
+  resolvedDefault,
 } from "./models";
 import { blockCopy, type ProgramRow, programRows } from "./programState";
 
@@ -35,6 +37,8 @@ export const RUNNING_NOTE = "실행 중입니다. 다음 실행부터 적용됩�
 /** 다음 실행이 대화를 넘겨받는다 — 무엇이 넘어가고 무엇이 아닌지 */
 export const handoffNote = (from: string) =>
   `${from}에서 바뀝니다. 최근 대화 20개를 넘기고, 읽은 파일과 도구 결과는 넘기지 않습니다. ${from}로 돌아오면 이어서 합니다.`;
+export const defaultMovedNote = (from: string, to: string) =>
+  `기본 모델이 ${from}에서 ${to}${/[178l]$/i.test(to) ? "로" : josa(to, "으로", "로")} 바뀌었습니다.`;
 export const tasksNote = (count: number, to: string) =>
   `백그라운드 작업 ${count}개가 남아 있습니다. ${to}로 변경하면 다음 실행을 시작할 때 종료됩니다.`;
 
@@ -45,8 +49,8 @@ export type ModelPickerProps = {
   programs: readonly SessionProgram[];
   /** 고르면 바로 저장한다. 프로그램을 바꾸면 셋을 함께 보낸다. 저장하지 못했으면 거짓 */
   onChange: (patch: Partial<ProgramChoice>) => Promise<boolean> | boolean;
-  /** 실패하면 보일 글을 던진다 */
-  onRefresh: () => Promise<void>;
+  /** 실패하면 보일 글을 던진다. quiet 는 창이 열릴 때 스스로 묻는 것 */
+  onRefresh: (quiet?: boolean) => Promise<void>;
   /** 어디까지 적용되는지 한 줄 */
   scope: string;
   error?: string | undefined;
@@ -168,6 +172,12 @@ function PickerBody({
     const timer = setTimeout(() => search.current?.focus());
     return () => clearTimeout(timer);
   }, [narrow]);
+  const ask = useRef(onRefresh);
+  // 「기본」이 저절로 바뀌는 프로그램이 있으면 연 때의 것을 본다. 실패해도 말하지 않는다 — 쥔 목록은 그대로 쓸 수 있다
+  const follows = programs.some((p) => p.program === "opencode" && p.available);
+  useEffect(() => {
+    if (follows) void ask.current(true).catch(() => undefined);
+  }, [follows]);
   useEffect(() => {
     if (!asking) return;
     // 누른 항목이 초점을 다 받은 뒤에 옮긴다
@@ -180,7 +190,12 @@ function PickerBody({
     program === value.program ? value : programs.find((p) => p.program === program);
   const modelsOf = (program: RunnerProgram) => programs.find((p) => p.program === program)?.models ?? [];
   const choices = (program: RunnerProgram) =>
-    modelChoices(program, modelsOf(program), saved(program)?.model ?? null);
+    modelChoices(
+      program,
+      modelsOf(program),
+      saved(program)?.model ?? null,
+      programs.find((p) => p.program === program)?.kept,
+    );
 
   const q = query.trim();
   const found = rows.flatMap((row) => {
@@ -238,7 +253,7 @@ function PickerBody({
   }
 
   /** note 는 같은 이름의 모델을 가르는 말 — 묶음의 머리가 보이지 않는 자리(검색)에서만 */
-  const option = (key: string, label: string, note?: string) => (
+  const option = (key: string, label: string, note?: string, detail?: string) => (
     <ListBoxItem
       key={key}
       id={key}
@@ -257,6 +272,9 @@ function PickerBody({
                 {" "}
                 <span className="font-normal text-ui-muted">{note}</span>
               </>
+            )}
+            {detail !== undefined && (
+              <span className="mt-0.5 block text-xs font-normal text-ui-muted">{detail}</span>
             )}
           </span>
           {isSelected && <CheckIcon className="size-4 shrink-0" aria-hidden />}
@@ -284,7 +302,13 @@ function PickerBody({
     </ListBox>
   );
 
+  const nowDefault = resolvedDefault(modelsOf("opencode"));
+  const [openedWith] = useState(nowDefault);
+  const moved =
+    tab === "opencode" && openedWith !== undefined && nowDefault !== undefined && openedWith !== nowDefault;
   const current = rows.find((r) => r.program === tab);
+  // 유지하던 모델이 사라졌다 — 모델부터 골라야 한다
+  const lost = value.model === null && programs.find((p) => p.program === value.program)?.kept === "gone";
   const blocked = q === "" && current ? blockCopy(current) : undefined;
   const switched = lastProgram !== undefined && lastProgram !== value.program;
   const to = asking && RUNNER_PROGRAM_NAME[asking.program];
@@ -392,7 +416,7 @@ function PickerBody({
                 `${RUNNER_PROGRAM_NAME[tab]} 모델`,
                 groupChoices(choices(tab)).map(({ group, items }) =>
                   group === undefined ? (
-                    items.map((c) => option(keyOf(tab, c.value), c.label))
+                    items.map((c) => option(keyOf(tab, c.value), c.label, undefined, c.detail))
                   ) : (
                     <ListBoxSection key={group}>
                       <Header className={GROUP_HEAD}>{group}</Header>
@@ -427,13 +451,19 @@ function PickerBody({
         </div>
       ) : (
         <>
-          {!blocked && (
+          {!blocked && !lost && (
             <EffortRow
               value={value}
               efforts={effortChoices(modelsOf(value.program), value.model)}
               name={modelLabelOf(value, modelsOf(value.program))}
               onChange={(effort) => apply({ ...value, effort })}
             />
+          )}
+          {moved && !blocked && (
+            <p role="status" className={cn(NOTE, "flex gap-1.5")}>
+              <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>{defaultMovedNote(openedWith, nowDefault)}</span>
+            </p>
           )}
           {switched && !blocked && (
             <p className={cn(NOTE, "flex gap-1.5")}>

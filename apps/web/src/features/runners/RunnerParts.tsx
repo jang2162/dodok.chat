@@ -1,4 +1,5 @@
 import {
+  programModels,
   RUNNER_NO_DRIVER_REASON,
   type RunnerProgram,
   type RunnerProgramStatus,
@@ -8,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 import { DetailCard, StatusChip } from "@/features/connections/DetailCard";
 import type { StateTone } from "@/features/connections/tree";
+import { resolvedDefault } from "@/features/programs/models";
 import { AUTH_LABEL, LOGIN_LABEL } from "./copy";
 import { ProgramBadge } from "./ProgramBadge";
 import { PROGRAM_META, type ProgramRowState, programRows } from "./programMeta";
@@ -86,12 +88,14 @@ export function ProgramsCard({ runner }: { runner: RunnerSummary }) {
  */
 function summaryOf(status: RunnerProgramStatus): ReactNode {
   const tools = status.ceiling.allowedToolsCeiling;
+  const basic = resolvedDefault(programModels(status));
   return (
     <>
       {status.version}
       {status.cli && <> ({CLI_LABEL[status.cli]})</>} ·{" "}
       {status.auth === "unknown" ? "로그인 확인 안 됨" : AUTH_LABEL[status.auth]}
-      {status.login && <> ({LOGIN_LABEL[status.login]})</>} · 최대 권한{" "}
+      {status.login && <> ({LOGIN_LABEL[status.login]})</>}
+      {basic !== undefined && <> · 기본 모델 {basic}</>} · 최대 권한{" "}
       <code className="font-mono text-xs">{status.ceiling.maxPermissionMode}</code>
       {tools !== null && <> · 허용 도구 {tools.length === 0 ? "없음" : tools.join(", ")}</>}
       {status.ceiling.allowOutsideWorkdir === true && <> · 작업 디렉터리 밖 접근 허용</>}
