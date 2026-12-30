@@ -25,10 +25,11 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { manualPluginUpdateCommand } from "@dodok/shared";
+import { manualPluginUpdateCommand, type OutboundMessage } from "@dodok/shared";
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { createOpenClawAdapter } from "../openclaw-adapter";
+import { askOnce, startFakeModel } from "./fake-model";
 
 if (process.env.GITHUB_ACTIONS !== "true") {
   console.error(
@@ -136,6 +137,8 @@ app.get("/api/v1/setup/plugin.tgz", async (request, reply) => {
   return reply.type("application/gzip").send(readFileSync(served));
 });
 const io = new Server(app.server, { transports: ["websocket"] });
+const outbox: OutboundMessage[] = [];
+const model = await startFakeModel();
 const quiet = { debug: () => undefined, info: () => undefined };
 const adapter = createOpenClawAdapter({
   gatewaysDir: join(work, "gateways"),
@@ -150,7 +153,10 @@ const adapter = createOpenClawAdapter({
     warn: (...args: unknown[]) => log(`adapter ${JSON.stringify(args.at(-1))}`),
     error: (...args: unknown[]) => log(`adapter ${JSON.stringify(args.at(-1))}`),
   } as Parameters<typeof createOpenClawAdapter>[0]["logger"],
-  onCanonical: async () => ({}),
+  onCanonical: async (message) => {
+    outbox.push(message);
+    return {};
+  },
 });
 adapter.upsertGateway({
   id: GATEWAY_ID,
@@ -277,6 +283,7 @@ async function main(): Promise<void> {
     JSON.stringify({
       gateway: { mode: "local", port: PORT, bind: "loopback", auth: { mode: "token", token: gatewayToken } },
       cron: { enabled: false },
+      ...model.config,
     }),
     { mode: 0o600 },
   );
@@ -338,6 +345,10 @@ async function main(): Promise<void> {
   check("Gateway 가 다시 시작됐다", (await gatewayPid()) !== pid);
   let left = await settled();
   check("작업과 파일이 남지 않는다", isClean(left), left);
+
+  await until("Gateway WS", () => detail().gateway.state === "connected");
+  const answer = await askOnce(adapter, GATEWAY_ID, outbox);
+  check("에이전트가 답한다(가짜 모델)", answer.ok, { ...answer, model: model.calls() });
 
   log("4. 설치 실패 — 옛 플러그인으로 다시 올라온다");
   pid = await gatewayPid();

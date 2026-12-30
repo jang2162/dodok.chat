@@ -4,7 +4,7 @@
  *
  * npm 에 나간 플러그인(FROM_PLUGIN)이 하는 업데이트를 고치지 않고 그대로 지켜본다. OpenClaw 를 까는 방식(SCENARIO)만 바꾼다. 모델은 부르지 않는다.
  *
- * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·owner-interrupted·owner-line-only·app, 그리고 -fixed), OPENCLAW_VERSION
+ * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·owner-interrupted·owner-line-only·owner-on-24·app, 그리고 -fixed), OPENCLAW_VERSION
  */
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -24,10 +24,17 @@ import { type AddressInfo, connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GATEWAY_START_COMMAND, manualPluginUpdateCommand, OPENCLAW_UPDATE_COMMAND } from "@dodok/shared";
+import {
+  GATEWAY_START_COMMAND,
+  manualPluginUpdateCommand,
+  OPENCLAW_UPDATE_COMMAND,
+  type OutboundMessage,
+  pluginNpmSpec,
+} from "@dodok/shared";
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { createOpenClawAdapter } from "../openclaw-adapter";
+import { askOnce, startFakeModel } from "./fake-model";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "darwin") {
   console.error("GitHub Actions 의 일회용 macOS 에서만 돈다");
@@ -38,10 +45,13 @@ const VERSION = process.env.OPENCLAW_VERSION ?? "2026.12.21";
 if (!/^\d+\.\d+\.\d+$/.test(VERSION)) throw new Error("OPENCLAW_VERSION 의 꼴이 다르다");
 /** release 두 조합이 처음 까는 판(여기서 `openclaw update` 로 VERSION 이 된다)과, 그 뒤에 덮어 까는 새 판 */
 const OLDER = "2026.12.15";
-const NEWER = "2026.12.23";
+const NEWER = SCENARIO.includes("-24") ? "2026.12.24" : "2026.12.23";
 /** `-fixed` 는 이 커밋의 플러그인으로, 나머지는 npm 에 나간 것으로 */
 const FIXED = SCENARIO.endsWith("-fixed");
-const FROM_PLUGIN = FIXED ? "0.6.901" : "0.5.1";
+/** 사람이 치는 순서는 npm 의 것으로 — 0.6.0 에서 이 판으로 */
+const OWNER = SCENARIO.startsWith("owner");
+const OWNER_TARGET = "0.7.0";
+const FROM_PLUGIN = FIXED ? "0.6.901" : OWNER ? "0.6.0" : "0.5.1";
 const TO_PLUGIN = FIXED ? "0.6.902" : "0.6.0";
 const PORT = 18_789;
 const GATEWAY_ID = "check";
@@ -116,6 +126,8 @@ app.get("/api/v1/setup/plugin.tgz", async (request, reply) => {
 });
 const io = new Server(app.server, { transports: ["websocket"] });
 const quiet = () => undefined;
+const outbox: OutboundMessage[] = [];
+const model = await startFakeModel();
 const adapter = createOpenClawAdapter({
   gatewaysDir: join(work, "gateways"),
   bridge: {
@@ -127,7 +139,10 @@ const adapter = createOpenClawAdapter({
   logger: { debug: quiet, info: quiet, warn: quiet, error: quiet } as Parameters<
     typeof createOpenClawAdapter
   >[0]["logger"],
-  onCanonical: async () => ({}),
+  onCanonical: async (message) => {
+    outbox.push(message);
+    return {};
+  },
 });
 await app.listen({ host: "127.0.0.1", port: 0 });
 const bridgeUrl = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/bridge`;
@@ -426,10 +441,15 @@ async function owner(): Promise<string> {
     await step(OPENCLAW_UPDATE_COMMAND, 100_000, { npm_config_registry: "http://127.0.0.1:9/" });
     check("끊어도 Gateway 는 떠 있다", await listening());
   }
-  const next = stamp("0.6.901");
+  log(`npm 의 openclaw latest ${(await run("npm", ["view", "openclaw", "dist-tags.latest"])).out}`);
+  const began = Date.now();
   if (SCENARIO !== "owner-line-only") await step(OPENCLAW_UPDATE_COMMAND);
+  await until("첫 줄 뒤에 붙음", () => plugin(), 60_000).catch(() => undefined);
+  log(
+    `첫 줄 뒤 — ${(await run("openclaw", ["--version"])).out.split("\n")[0]} / 붙은 Gateway ${plugin()?.gatewayVersion}`,
+  );
   if (SCENARIO === "owner-interrupted") check("업데이트가 거부돼도 Gateway 는 떠 있다", await listening());
-  await step(manualPluginUpdateCommand(`'${next}'`));
+  await step(manualPluginUpdateCommand(pluginNpmSpec(OWNER_TARGET)));
   if (SCENARIO === "owner-interrupted") {
     // 끊은 뒤에도 업데이트 프로세스가 살아 잠금을 쥐면 stop 은 되고 start 는 거부된다. 컴퓨터를 다시 시작한 것처럼 그 프로세스를 없앤다
     const lock = join(stateDir, "git-install", "releases", ".update.lock");
@@ -461,13 +481,23 @@ async function owner(): Promise<string> {
       await step(GATEWAY_START_COMMAND);
     }
   }
-  await until("새 플러그인이 붙음", () => plugin()?.version === "0.6.901", 5 * 60_000);
-  log(`${(await run("openclaw", ["--version"])).out} / 붙은 Gateway ${plugin()?.gatewayVersion}`);
-  served = stamp("0.6.902");
+  await until("새 플러그인이 붙음", () => plugin()?.version === OWNER_TARGET, 5 * 60_000);
+  log(
+    `둘째 줄 뒤 — 모두 ${Math.round((Date.now() - began) / 1000)}초, ${(await run("openclaw", ["--version"])).out.split("\n")[0]} / 붙은 Gateway ${plugin()?.gatewayVersion}, 플러그인 ${plugin()?.version}`,
+  );
+  await answers("둘째 줄 뒤");
+  served = stamp("0.7.901");
   const sha256 = createHash("sha256").update(readFileSync(served)).digest("hex");
   log(`버튼 업데이트 ${JSON.stringify(await adapter.updatePlugin(GATEWAY_ID, { sha256 }))}`);
-  await until("버튼으로 올라감", () => plugin()?.version === "0.6.902", 5 * 60_000);
-  return "됐다 — 새 플러그인으로 붙었고 버튼 업데이트도 됐다";
+  await until("버튼으로 올라감", () => plugin()?.version === "0.7.901", 5 * 60_000);
+  await answers("버튼 뒤");
+  return `됐다 — npm 의 ${OWNER_TARGET} 으로 붙어 답했고, 버튼 업데이트 뒤에도 답했다(Gateway ${plugin()?.gatewayVersion})`;
+}
+async function answers(when: string): Promise<void> {
+  await until("Gateway WS", () => adapter.gatewaySetupDetails()[0]?.gateway.state === "connected", 60_000);
+  const answer = await askOnce(adapter, GATEWAY_ID, outbox);
+  log(`${when} 답 ${JSON.stringify(answer)}, 모델 ${model.calls()}번`);
+  if (!answer.ok) throw new Error(`${when} 에이전트가 답하지 않는다`);
 }
 function check(name: string, ok: boolean): void {
   log(`${ok ? "PASS" : "FAIL"} ${name}`);
@@ -482,6 +512,7 @@ try {
     stamped: release,
     "owner-off": release,
     "owner-on": release,
+    "owner-on-24": release,
     "owner-interrupted": release,
     "owner-line-only": release,
     "stamped-fixed": release,
@@ -500,6 +531,7 @@ try {
     "--force",
     "--accept-capabilities",
   );
+  await patchConfig(model.config);
   await patchConfig({ channels: { dodok: { accounts: { default: { bridgeUrl, token: bridgeToken } } } } });
   await openclaw("gateway", "restart");
   adapter.upsertGateway({

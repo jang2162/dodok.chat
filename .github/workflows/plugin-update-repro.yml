@@ -7,6 +7,7 @@ on:
     branches-ignore: [main]
     paths:
       - packages/openclaw-adapter/src/spike/plugin-update-repro.ts
+      - packages/openclaw-adapter/src/spike/fake-model.ts
       - .github/workflows/plugin-update-repro.yml
   workflow_dispatch:
 
@@ -23,10 +24,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scenario: owner-off, os: macos-15 }
           - { scenario: owner-on, os: macos-15 }
-          - { scenario: owner-interrupted, os: macos-15 }
-          - { scenario: owner-line-only, os: macos-15 }
+          - { scenario: owner-on-24, os: macos-15 }
+          - { scenario: owner-off, os: macos-15 }
     name: ${{ matrix.scenario }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
