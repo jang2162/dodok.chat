@@ -2,7 +2,7 @@
  * 대화 × 러너 에이전트의 세션 설정(세션 설정 스펙 5.1) — 저장·조회. 행이 없으면 에이전트의 「새 세션 시작값」(S5·S10)이다.
  * 권한 판정(누가 무엇을 고르나)은 호출자(REST·첫 글) 몫이다 — 여기는 값만 다룬다
  */
-import { permissionModeRank, programModels, RUNNER_PROGRAM_NAME } from "@dodok/shared";
+import { keepsModel, permissionModeRank, programModels, RUNNER_PROGRAM_NAME } from "@dodok/shared";
 import type {
   AgentSettingsPatch,
   ConversationAgentSettings,
@@ -263,6 +263,57 @@ async function lastContextRun(
   return null;
 }
 
+type KeptModel = { model: string; label: string };
+
+/**
+ * 「기본」으로 이어 가는 이 대화가 유지할 모델 — 그 프로그램으로 한 마지막 실행이 실제로 쓴 것. 직접 고른 것이었어도 같다. 러너에 보내는 값과
+ * 화면의 이름이 모두 여기서 나온다. 그 실행이 쓴 모델을 모르면(앞 버전의 러너) null — 다음 실행은 그때의 기본으로 하고, 그것부터 유지한다
+ */
+export async function keptModelOf(
+  db: DbOrTx,
+  key: SessionKey,
+  program: RunnerProgram | null,
+): Promise<KeptModel | null> {
+  if (!keepsModel(program)) return null;
+  const rows = await db
+    .select({ usage: runs.usage, label: runs.modelLabel, status: runs.status })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.conversationId, key.conversationId),
+        eq(runs.agentId, key.agentId),
+        key.threadRootId === undefined ? isNull(runs.threadRootId) : eq(runs.threadRootId, key.threadRootId),
+        eq(runs.program, program),
+      ),
+    )
+    .orderBy(desc(runs.createdAt), desc(runs.id))
+    .limit(20);
+  for (const { usage, label, status } of rows) {
+    if (usage?.model !== undefined) return { model: usage.model, label: label ?? usage.model };
+    if (status === "done") return null;
+  }
+  return null;
+}
+
+/** 유지할 모델을 그 프로그램의 「기본」 자리에 얹는다 */
+export function withKeptModel(status: SessionProgram, kept: KeptModel | null): SessionProgram {
+  if (kept === null || status.models.length === 0) return status;
+  const basic = status.models.find((m) => m.value === "default");
+  const hit = status.models.find((m) => m.value === kept.model);
+  const label = (hit?.displayName || kept.label).slice(0, 80);
+  // Codex 는 목록에 없는 모델도 실행한다. 새 세션과 같은 기본이면 따로 말할 것이 없다
+  if (status.program === "codex" && basic?.resolvedLabel === label) return status;
+  const efforts = hit?.efforts ?? (status.program === "codex" ? (basic?.efforts ?? []) : []);
+  return {
+    ...status,
+    models: [
+      { value: "default", displayName: "Default", efforts, resolvedLabel: label },
+      ...status.models.filter((m) => m !== basic),
+    ],
+    kept: hit || status.program === "codex" ? "ok" : "gone",
+  };
+}
+
 /** 그 세션에서 마지막으로 시작한 실행의 프로그램 — 화면이 「다음 실행이 넘겨받는다」 를 알린다 */
 async function lastProgramOf(
   db: DbOrTx,
@@ -346,16 +397,21 @@ export async function toConversationAgentSettings(
   );
   const agent = { runnerTokenId: placed?.runnerTokenId ?? null, program };
   const lastProgram = await lastProgramOf(db, key, defaults.program);
+  const keeps =
+    agent.runnerTokenId !== null && (runners?.hasCapability(agent.runnerTokenId, "keepModel") ?? false);
+  const programs: SessionProgram[] = [];
+  for (const p of sessionPrograms(runners, agent, (of) => choiceOf(row, defaults, of)))
+    programs.push(keeps ? withKeptModel(p, await keptModelOf(db, key, p.program)) : p);
   return {
     agentId: key.agentId,
     ...(program === null ? {} : { program }),
     ...(lastProgram === null ? {} : { lastProgram }),
-    programs: sessionPrograms(runners, agent, (p) => choiceOf(row, defaults, p)),
+    programs,
     ...settings,
     contextPercent: percentOf(last),
     ceiling: runnerPermissionCeiling(runners, agent),
     context: contextOfUsage(last),
-    models: runnerModels(runners, agent),
+    models: programs.find((p) => p.program === program)?.models ?? runnerModels(runners, agent),
   };
 }
 

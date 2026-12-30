@@ -56,7 +56,7 @@ import { selfAddFor } from "../board/own-items";
 import { agentProjectLabel, getAgent, providerAgentIdIs } from "../agents/service";
 import { getChannel, isChannelArchived } from "../channels/service";
 import { sessionAgentIds } from "../conversations/invited-agents";
-import { getEffectiveSettings } from "../conversations/agent-settings";
+import { getEffectiveSettings, keptModelOf } from "../conversations/agent-settings";
 import { isConversationClosed } from "../conversations/store";
 import { directRunBlock } from "../directs/service";
 import { dmReadOnlyReason } from "../dms/service";
@@ -1402,6 +1402,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       : capabilities.promptEveryRun
         ? ((await getSessionRow(db, session.id))?.providerSessionId ?? undefined)
         : undefined;
+    const kept = await keptModelOf(db, run, program);
     // ack 전 상한 — 어댑터는 플러그인이 없으면 120s, ack 가 없으면 재시도로 더 기다린다. 그동안에도 런은 queued 이므로
     // queuedMs 안에 전달되지 않으면 닫는다(스펙 8장 「브리지 단절·ack 없음 → ADAPTER_UNAVAILABLE」). ack 뒤에는 아래에서 다시 건다.
     // 전달 커서는 ack 가 아니라 런 시작에서 올린다(deliveredCandidates) — 시작 신호가 ack 보다 먼저 올 수 있어 보내기 전에 적는다
@@ -1418,6 +1419,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         connectionId,
         ...(providerSessionId === undefined ? {} : { providerSessionId }),
         ...(program === null ? {} : { program }),
+        ...(kept === null ? {} : { keepModel: kept.model }),
       }),
     );
     // 기다리기 시작하기 전에 거절돼도 「처리 안 된 거절」 로 세지 않게 — 거절은 dispatch 가 받는다
@@ -2391,6 +2393,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       case "run_session":
         if (await fromRunConnection(e.runId, e.connectionId, e.kind))
           await storeRunSession(e.runId, e.providerSessionId, e.replaces);
+        return;
+      case "run_model":
+        if (await fromRunConnection(e.runId, e.connectionId, e.kind)) {
+          const run = await store.getRun(db, e.runId);
+          if (run)
+            await store.updateRun(db, run.id, {
+              modelLabel: e.label,
+              usage: { ...run.usage, model: e.model },
+            });
+        }
         return;
       case "status":
         await bus.emit("adapter.status", e.status); // 어댑터마다 자기 상태로(판정 P7)

@@ -12,7 +12,7 @@ import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { inSection } from "../../http/in-section";
-import { parseParams } from "../../http/validate";
+import { parseParams, parseQuery } from "../../http/validate";
 import { runnerPlacement } from "../agents/service";
 import { findRunner, isOwner } from "../connections/owner";
 import { recordRateLimit } from "../ops/http-limits";
@@ -32,21 +32,31 @@ export type ModelRefreshRouteContext = {
 };
 
 const Params = z.object({ id: Id });
+const Query = z.object({ quiet: z.literal("1").optional() });
+/** 여러 사람이 창을 열어도 이 사이에는 한 번만 묻는다 */
+export const QUIET_REFRESH_MS = 30_000;
 
 export function registerModelRefreshRoutes(fastify: FastifyInstance, ctx: ModelRefreshRouteContext): void {
   const limiter = new KeyedLimiter({ perMin: ctx.limits.runnerModelsRefreshPerMin, now: ctx.now });
   const config = { orgOnly: true };
 
+  /** 러너마다 마지막으로 물은 때 */
+  const asked = new Map<string, number>();
+
   async function refresh(request: FastifyRequest, runnerId: string): Promise<{ ok: true }> {
+    // 고르는 창이 열릴 때 스스로 묻는 것 — 사람이 누르는 한도를 쓰지 않는다. 방금 물었으면 그 답이 이미 가 있거나 곧 간다
+    const quiet = parseQuery(Query, request.query).quiet !== undefined;
+    if (quiet && ctx.now() - (asked.get(runnerId) ?? -Infinity) < QUIET_REFRESH_MS) return { ok: true };
     liveRunner(ctx.runners, runnerId);
     if (!ctx.runners?.hasCapability(runnerId, "modelsRefresh"))
       throw apiError("CONFLICT", "러너를 업데이트하면 모델 목록을 새로고침할 수 있습니다", {
         reason: "unsupported",
       });
-    if (!limiter.take(runnerId)) {
+    if (!quiet && !limiter.take(runnerId)) {
       recordRateLimit(ctx.ops, request);
       throw apiError("RATE_LIMITED", "모델 목록 새로고침이 너무 많습니다. 잠시 후 다시 시도하세요");
     }
+    asked.set(runnerId, ctx.now());
     await askRunner(ctx.runners, (api) => api.modelsRefresh(runnerId));
     return { ok: true };
   }

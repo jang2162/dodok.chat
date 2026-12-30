@@ -102,6 +102,8 @@ export type FakeRunnerRun = {
   control(tool: string, args: Record<string, unknown>, opts?: { runId?: string }): Promise<ControlResult>;
   /** run.session — 세션 id 를 스스로 짓는 프로그램(serverSessionIds 없음)처럼 알린다 */
   session(providerSessionId: string): void;
+  /** run.model — 실제로 쓰는 모델과 이름 */
+  model(model: string, label: string): void;
   final(text: string, opts?: Partial<Omit<RunnerRunFinal, "runId" | "text">>): void;
   error(code: string, message: string): void;
   /** run.abort 를 받으면 풀린다 */
@@ -773,6 +775,9 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       },
       session(providerSessionId) {
         if (live()) s.emit("run.session", { runId, providerSessionId });
+      },
+      model(model, label) {
+        if (live()) s.emit("run.model", { runId, model, label });
       },
       final(text, extra = {}) {
         if (finish()) s.emit("run.final", { runId, text, stopReason: "end_turn", costKind: "api", ...extra });
