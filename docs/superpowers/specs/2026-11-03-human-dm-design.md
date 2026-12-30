@@ -78,6 +78,7 @@
 | 대화의 종류 | 읽는 사람 | owner·admin 예외 |
 | --- | --- | --- |
 | 일반 채널 `channel` | 워크스페이스의 활성 멤버 전원 | — |
+| 비공개 채널 `private` | 참여한 활성 멤버(`2026-12-29-private-channels-design.md`) | — |
 | 에이전트 DM `dm` | 그 DM 의 주인 사람 | 없음 |
 | 사람 DM·그룹 DM `direct` | **사람 참여자**(`channel_members` 의 user 행) 가운데 활성 멤버 | 없음 |
 

@@ -28,7 +28,8 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | --- | --- | --- |
 | **닫힌 세션입니다** (This session is closed) | Someone closed the session | Select **다시 열기** (Reopen), or start a new session |
 | **보관된 채널입니다.** (This channel is archived) | An admin archived the channel | Ask an admin to select **보관 해제** (Unarchive) |
-| **관리자가 결정합니다** (An admin decides) | Only admins approve tools in channels | Tell an admin |
+| **관리자가 결정합니다** (An admin decides) | Only admins approve tools in public channels | Tell an admin |
+| **이 채널에는 승인할 수 있는 사람이 없습니다. …** (Nobody in this channel can approve) | The private channel has no admin, and nobody in it can send the agent a direct message | Invite an admin |
 | **관리자만 변경할 수 있습니다** (Only admins can change this) | The setting needs the admin role | Ask an admin |
 | **이 에이전트와 DM을 열 수 없습니다** (You cannot open a direct message with this agent) | The agent does not allow direct messages from your role | Ask an admin to change **DM 허용** (Allow DM) |
 | **5 MB를 넘습니다** or **20 MB를 넘습니다** (Over 5 MB or 20 MB) | The attachment is too large | Make the image smaller, or split the file |

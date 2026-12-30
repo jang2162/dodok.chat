@@ -65,7 +65,8 @@ Who can decide depends on where the run started:
 
 | Place | Who decides |
 | --- | --- |
-| Channel | Owner and admins |
+| Public channel | Owner and admins |
+| Private channel | Admins who are in the channel, and participants who can send that agent a direct message |
 | Direct message with an agent | The person in that direct message |
 | Group direct message | The person who started the run |
 

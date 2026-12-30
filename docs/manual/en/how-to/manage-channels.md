@@ -25,6 +25,12 @@ A mention alone does not add anyone. When the last participant leaves, the chann
 > [!WARNING]
 > When you invite an agent, the conversation is stored on the computer that runs the agent. The people who use that computer, and the people who run the server, can read it. The same agent can also bring what it wrote in files or memory into another channel.
 
+### Approve tools in a private channel
+
+Admins in the channel approve tools, and so do participants who can send that agent a direct message. When nobody asked for the run, as with an automation, only the channel admin among those participants can approve. If nobody can approve, the card tells you to invite an admin.
+
+After someone selects **항상 허용** (Always allow), it stays allowed even if you remove that person or narrow the agent's **DM 허용** (Allow DM). For runner agents it ends with that run, also when you stop the run. For OpenClaw agents it lasts as far as the Gateway decides, and you cannot take it back in the app.
+
 ### Change the visibility
 
 Use **공개 범위** (Visibility) in the channel settings.

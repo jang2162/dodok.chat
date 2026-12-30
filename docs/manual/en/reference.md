@@ -26,7 +26,7 @@ A workspace has one owner, and any number of admins and members. "Admins" below 
 | Invite, reset, and deactivate members | No | Yes | Yes |
 | Invite and deactivate admins, change roles | No | No | Yes |
 
-Two exceptions do not depend on the role. In a direct message with an agent, its person approves tools. In a group, the person who started the run does. Session managers can manage every session in their channel.
+Three exceptions do not depend on the role. In a private channel, participants who can send the agent a direct message approve tools, along with the admins in the channel. In a direct message with an agent, its person approves tools. In a group, the person who started the run does. Session managers can manage every session in their channel.
 
 ## Limits
 
