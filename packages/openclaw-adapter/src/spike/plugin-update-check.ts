@@ -222,21 +222,41 @@ const fresh = (previous: string | undefined) => {
   const at = plugin()?.lastUpdate?.at;
   return at !== undefined && at !== previous;
 };
-/** 끊긴 설치가 남긴 OpenClaw 의 플러그인 잠금(5분) */
-function leaseHeld(): boolean {
-  const db = new DatabaseSync(join(stateDir, "state", "openclaw.sqlite"), { readOnly: true });
+/** OpenClaw 의 플러그인 잠금 — 살아 있을 때만. 떠 있는 Gateway 도 1초쯤씩 쥔다 */
+type Lease = Record<string, string | number | null>;
+const leaseDb = <T>(readOnly: boolean, use: (db: DatabaseSync) => T): T => {
+  const db = new DatabaseSync(join(stateDir, "state", "openclaw.sqlite"), { readOnly });
   try {
-    const row = db
-      .prepare(
-        "select expires_at as at from state_leases where scope = 'core:plugin-lifecycle' and lease_key = 'global'",
-      )
-      .get() as { at: number } | undefined;
-    return row !== undefined && row.at > Date.now();
+    return use(db);
   } finally {
     db.close();
   }
+};
+function heldLease(): Lease | undefined {
+  const row = leaseDb(true, (db) =>
+    db
+      .prepare("select * from state_leases where scope = 'core:plugin-lifecycle' and lease_key = 'global'")
+      .get(),
+  ) as Lease | undefined;
+  return row !== undefined && Number(row.expires_at) > Date.now() ? row : undefined;
 }
-const noLease = () => until("플러그인 잠금이 풀림", () => !leaseHeld(), 330_000);
+/** 앞에서 본 잠금을 5분 더 살아 있는 것으로 되돌려 놓는다 — 다른 플러그인 작업이 도는 것과 같은 상태 */
+function putLease(row: Lease): void {
+  const next: Lease = { ...row, expires_at: Date.now() + 5 * 60_000 };
+  const columns = Object.keys(next);
+  leaseDb(false, (db) =>
+    db
+      .prepare(
+        `insert or replace into state_leases (${columns.join(", ")}) values (${columns.map(() => "?").join(", ")})`,
+      )
+      .run(...Object.values(next)),
+  );
+}
+const dropLease = () =>
+  leaseDb(false, (db) =>
+    db.exec("delete from state_leases where scope = 'core:plugin-lifecycle' and lease_key = 'global'"),
+  );
+const noLease = () => until("플러그인 잠금이 풀림", () => heldLease() === undefined, 330_000);
 
 /** 설치 단계에 들어선 횟수를 세려고 — update() 뒤에 한 번 늘어난다 */
 let installMark = 0;
@@ -378,6 +398,8 @@ async function main(): Promise<void> {
   installMark = readLog().split("openclaw plugins install").length;
   await update(NEW_A.tgz);
   await until("설치 시작", () => readLog().split("openclaw plugins install").length > installs(), 90_000);
+  // 잠금을 쥔 채 멈추게 한다 — Gateway 는 내려가 있으니 쥔 것은 이 설치다
+  const lease = await until("설치가 잠금을 쥠", heldLease, 60_000);
   killed = await until("설치 명령", async () => {
     const now = await script();
     return now.children.some((row) => !row.includes("sleep")) ? now : null;
@@ -396,21 +418,21 @@ async function main(): Promise<void> {
   left = await settled();
   check("작업과 파일이 남지 않는다", isClean(left), left);
 
-  if (leaseHeld()) {
-    log("7-2. 끊긴 설치의 잠금이 남은 동안 다시 누른다 — Gateway 를 내리지 않고 거절한다");
-    const pidBefore = await gatewayPid();
-    previous = plugin()?.lastUpdate?.at;
-    await update(NEW_A.tgz);
-    await until("거절", () => fresh(previous));
-    check(
-      "잠금을 알린다",
-      /다른 플러그인 작업.*분 뒤에/.test(plugin()?.lastUpdate?.message ?? ""),
-      plugin()?.lastUpdate,
-    );
-    check("Gateway 는 그대로", (await gatewayPid()) === pidBefore);
-    await settled();
-    await noLease();
-  }
+  log("7-2. 다른 플러그인 작업이 잠금을 쥔 동안 누른다 — Gateway 를 내리지 않고 거절한다");
+  log(`끊긴 설치가 남긴 잠금: ${JSON.stringify(heldLease()?.expires_at ?? "없음")}`);
+  const pidBefore = await gatewayPid();
+  putLease(lease);
+  previous = plugin()?.lastUpdate?.at;
+  await update(NEW_A.tgz);
+  await until("거절", () => fresh(previous));
+  check(
+    "잠금을 알린다",
+    /다른 플러그인 작업.*분 뒤에/.test(plugin()?.lastUpdate?.message ?? ""),
+    plugin()?.lastUpdate,
+  );
+  check("Gateway 는 그대로", (await gatewayPid()) === pidBefore);
+  await settled();
+  dropLease();
 
   log("8. 그 뒤에도 업데이트된다 — 그리고 사람이 끈 Gateway 는 켜지 않는다");
   await update(NEW_A.tgz);
