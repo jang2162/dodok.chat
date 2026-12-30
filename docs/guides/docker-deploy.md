@@ -159,7 +159,7 @@ docker compose logs app | grep -E 'gateway connected|pairing required'
   1. 토큰 꼴(`dbt_…`)과 `openclaw`·`curl`·`node`·`mktemp`·sha256 도구(`sha256sum`, 없으면 `shasum -a 256`)를 확인한다.
   2. 그 토큰으로 서버가 품은 플러그인 tgz 를 `mktemp -d` 자리에 받는다(끝나면 지운다). 401 이면 「토큰이 틀렸거나 폐기됐습니다」, 404 면 서버에 파일이 없음, 409 면 서버를 재시작하라고 말하고 멈춘다.
   3. 받은 파일의 sha256 을 서버가 알린 값과 대조한다 — 어긋나면 Gateway 를 건드리지 않고 멈춘다.
-  4. Gateway 가 서비스로 깔렸는지 보고(`openclaw gateway status --json --no-probe` 의 `service.loaded`) 내린다(`openclaw gateway stop --force` — 2026.9.5 는 떠 있는 Gateway 에 라이브 리로드를 시도하다 실패하면서 파일도 안 바꾼다, `docs/guides/live-smoke.md` 「절차」 절 (b)).
+  4. Gateway 가 서비스로 깔렸는지 보고(`openclaw gateway status --json --no-probe` 의 `service.loaded`), `openclaw` 명령이 Gateway 보다 새 판이면 멈추고(그대로 설치하면 설정에 새 판이 적혀 옛 Gateway 가 시작을 거부한다. `openclaw update --yes` 로 맞춘다), 내린다(`openclaw gateway stop --force` — 2026.9.5 는 떠 있는 Gateway 에 라이브 리로드를 시도하다 실패하면서 파일도 안 바꾼다, `docs/guides/live-smoke.md` 「절차」 절 (b)).
   5. 설치한다(`openclaw plugins install <tgz> --force --accept-capabilities`).
   6. 로드(`openclaw plugins inspect dodok --json` 의 status `loaded`, channelIds 에 `dodok`)와 **번들 sha256**(설치된 `dist/index.js` — inspect 가 알려 준 자리, 없으면 `${OPENCLAW_STATE_DIR:-~/.openclaw}/extensions/dodok/dist/index.js`)을 대조한다.
   7. 계정 설정(`channels.dodok.accounts.default` 의 `bridgeUrl`·`token`)을 `openclaw config patch --stdin` 으로 넣는다.
@@ -956,6 +956,23 @@ docker compose ps                               # app (healthy)
 
 **러너 일반화 판(마이그레이션 `0030_runner_provider`·`0031_runner_projects`)으로 올릴 때는 `dodok-runner` 를 다시 설치하고 설정 파일을 새 꼴로 바꿔야 한다.** 러너 프로토콜이 2 로 올라 옛 러너는 `PROTOCOL_MISMATCH` 로 끝나고, 새 러너는 `agents` 키가 든 옛 설정을 거절한다(「러너 설치」 4). 서버는 기존 러너 에이전트의 작업 디렉터리를 모르므로(러너 설정에만 있었다) **0031 이 프로젝트 없는 러너 에이전트를 모두 보관한다** — 메시지·런의 작성자로 남고, 「보관한 에이전트」 줄은 「프로젝트가 없어 복원할 수 없습니다. 새로 만드세요.」다. 순서: 서버를 올린다 → [R] 에서 러너를 다시 설치하고(「러너 설치」 2) 설정을 `roots`·`programs` 로 바꿔 띄운다 → 설정 → 연결의 그 러너 상세에서 그 디렉터리를 프로젝트로 더하고 에이전트를 새로 만든다(핸들은 보관한 에이전트가 쥐고 있으니 다른 핸들로) → 채널에 넣는다. 플러그인은 그대로다.
 
+### 플러그인을 터미널에서 올리기
+
+Gateway 가 있는 컴퓨터의 터미널에서 두 줄을 차례로 실행한다. Gateway 가 꺼져 있어도, 설정에 더 새 판이 적혀 시작을 거부하고 있어도 같은 순서다. 한 줄에 몇 분씩 걸릴 수 있으니 끊지 말고 기다린다.
+
+```sh
+openclaw update --yes
+openclaw gateway stop --force; openclaw plugins install npm:@dodok/openclaw-plugin@0.7.0 --force --accept-capabilities; openclaw gateway start
+```
+
+- **첫 줄이 「couldn't finish updating」 으로 끝나면 둘째 줄을 치지 않는다.** Gateway 는 그대로 떠 있다. 네트워크를 확인하고 첫 줄을 다시 친다. 「already running」 이면 끊긴 업데이트가 뒤에 남아 있는 것이니 컴퓨터를 다시 시작한 뒤 첫 줄부터 한다.
+- **첫 줄이 「restart could not be confirmed」 로 끝나는 것은 괜찮다** — 꺼져 있던 Gateway 에서 그렇다. 둘째 줄로 간다.
+- **둘째 줄 뒤에 Gateway 가 꺼진 채면** 「설정 → 연결」 에서 몇 분 지켜보고, 그래도 끊겨 있으면 컴퓨터를 다시 시작한 뒤 `openclaw gateway start` 를 친다. 오류로 끝나도 Gateway 는 떠 있을 수 있으니 화면에서 연결됐는지 먼저 본다.
+
+왜 첫 줄이 있나 — PATH 의 `openclaw` 가 Gateway 보다 새 판이면 그것으로 플러그인을 설치할 때 설정에 새 판이 적히고, 옛 판의 Gateway 는 그 설정으로 시작하기를 거부한다. 둘째 줄만 쳐도 `gateway start` 가 OpenClaw 를 먼저 올려 끝까지 되지만, 그 업데이트가 실패하면 Gateway 가 이미 꺼진 뒤다.
+
+확인한 것과 못 한 것 — GitHub 의 macOS 에서 OpenClaw 2026.12.21(bun, `openclaw update` 로 깐 것)과 PATH 의 2026.12.23 으로 네 시작 상태를 끝까지 봤다(`.github/workflows/plugin-update-repro.yml`): 시작을 거부함, 떠 있음, 업데이트를 도중에 끊음, 둘째 줄만 침. 컴퓨터를 다시 시작하는 것은 남은 업데이트 프로세스를 없애는 것으로 대신했다. **OpenClaw 앱(OpenClaw.app)이 띄운 Gateway 는 확인하지 못했다** — 앱이 업데이트하는 동안 Gateway 를 다시 켜거나 다투는지 모른다.
+
 ### 비공개 채널이 있는 버전으로 올리기
 
 > **비공개 채널을 만든 뒤 앞 버전으로 되돌리면 그 채널에 아무도 들어갈 수 없습니다.** 참여자와 소유자도 같습니다. 대화는 지워지지 않고, 이 버전으로 다시 올리면 그대로 보입니다. DB 에서 `kind` 를 직접 `channel` 로 바꾸지 마세요. 그 순간 모든 멤버가 지난 대화까지 볼 수 있습니다.
@@ -963,6 +980,7 @@ docker compose ps                               # app (healthy)
 DB 에 열이 하나 늘고(0013) 설정은 바뀌지 않는다. 위 「업데이트」 대로 올린다.
 
 - **순서** — 서버를 먼저 올린다. 러너와 플러그인은 그대로 두어도 된다. 러너 0.24.0 과 플러그인 0.6.0 의 에이전트는 비공개 채널에서 답하지만 스스로 비공개 채널을 만들지는 못한다(도구가 옛 설명으로 거절한다). 플러그인을 업데이트해야 OpenClaw 에이전트의 머리글에 `비공개 채널:` 줄이 붙는다.
+- **macOS 의 Gateway 는 이번 한 번 터미널에서 올린다** — 업데이트를 하는 쪽은 옛 플러그인이라, 0.6.0 까지는 화면의 「업데이트」 가 Gateway 를 꺼진 채 남길 수 있다. 위 「플러그인을 터미널에서 올리기」. 0.7.0 부터 화면의 「업데이트」 를 쓴다.
 - **앞 버전에서 비공개로 표시한 채널** — 저절로 바뀌지 않고 지금처럼 모든 멤버가 본다. 만든 사람과 관리자의 「설정 → 채널」 에 나오면 하나씩 「공개로 유지」 나 「비공개로 변경」 을 고른다.
 - **서버의 주인** — DB 와 백업, 첨부 저장소를 볼 수 있는 사람은 비공개 채널의 글도 읽을 수 있다. 암호화된 대화가 아니다.
 
@@ -1000,10 +1018,10 @@ DB 에 열이 하나 늘고(0013) 설정은 바뀌지 않는다. 위 「업데�
 
 - **순서** — 서버를 먼저 올리고 러너(0.22.1)와 플러그인(0.5.1)을 업데이트한다. 셋 중 옛것이 있어도 실행은 그대로 돈다. 옛 러너는 폴더를 못 쓰는 이유를 알리지 않고, 워크트리 보관은 러너를 올려야 고쳐진다.
 - **올리면 바로 달라지는 것** — 채널에서 맨 앞에 `/new` 처럼 dodok 명령의 이름을 직접 치면 에이전트에게 가지 않고 dodok 이 처리한다. 에이전트에게 보내려면 `@에이전트 /이름` 으로 쓴다.
-- **macOS 의 Gateway** — 0.5.0 까지의 플러그인은 스스로 업데이트하지 못한다. Gateway 밖의 터미널에서 한 번 실행한다. 그 뒤로는 화면의 「업데이트」 가 된다.
+- **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. Gateway 밖의 터미널에서 실행한다. 0.7.0 부터 화면의 「업데이트」 를 쓴다.
 
   ```sh
-  openclaw gateway stop --force && openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start
+  openclaw gateway stop --force; openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start
   ```
 
 **되돌리기** — 0.8.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.** 러너와 플러그인은 되돌리지 않아도 된다.
@@ -1230,7 +1248,7 @@ docker compose ps     # app (healthy)
 | 러너가 `dodok-runner: 에이전트는 이제 앱에서 만듭니다. 설정에서 agents를 삭제하고 roots를 입력하세요` 로 끝남 | 에이전트를 러너 설정에 적던 옛 판의 설정 파일이다 | `agents` 를 지우고 `roots`·`programs` 를 적은 뒤(「러너 설치」 4) 앱에서 프로젝트·에이전트를 만든다(같은 절 6·7) |
 | 러너가 `서버가 러너 토큰을 거절했습니다(UNAUTHORIZED) — 토큰이 틀렸거나 폐기됐습니다 …` 로 끝남(종료 코드 2) | 토큰 파일의 값이 활성 러너 토큰이 아니다 | 새 러너 토큰 발급 → 토큰 파일 교체 → 다시 띄우기 |
 | 러너는 붙었는데 멘션이 「실행이 실패했습니다: ADAPTER_UNAVAILABLE」, 에이전트 상세에 「토큰이 폐기돼 맡을 러너가 없습니다」 | 그 에이전트의 프로젝트가 폐기한 러너 토큰에 있다 | 그 프로젝트 상세에서 붙어 있는 러너로 「이동」(「러너 설치」 「러너 폐기·옮기기」) |
-| 「@<에이전트> 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(<항목>). 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요」(런 오류 코드 `RUNNER_CEILING`) | 러너의 실효 설정(앱의 「실행 설정」과 머신 보안 제한) 밖이다 — `root` 루트가 빠졌거나 「보안 제한 밖」·「루트 없음」, `program` 프로그램이 꺼졌거나 쓸 수 없음, `permissionMode` 그 세션의 권한 모드가 상한 위 | 러너 상세 「실행 설정」(「보안 제한으로 조정됨」이면 [R] 의 `ceiling`)을 되돌리거나 채널 작성기 위 상태 줄의 권한 칩으로 그 세션의 권한을 낮춘 뒤 카드의 「다시 실행」 |
+| 「@<에이전트> 실행이 실패했습니다: …」 뒤에 실행 설정의 칸 이름(‘Codex 최대 권한’, ‘Codex 작업 디렉터리 밖 접근 허용’ 등)이 나온다(런 오류 코드 `RUNNER_CEILING`) | 러너의 실효 설정(앱의 「실행 설정」과 머신 보안 제한) 밖이다 — `root` 루트가 빠졌거나 「보안 제한 밖」·「루트 없음」, `program` 프로그램이 꺼졌거나 쓸 수 없음, `permissionMode` 그 세션의 권한 모드가 상한 위, `outsideWorkdir` 밖을 쓰는 에이전트인데 그 프로그램에는 꺼져 있음 | 러너 상세 「실행 설정」(「보안 제한으로 조정됨」이면 [R] 의 `ceiling`)을 되돌리거나 채널 작성기 위 상태 줄의 권한 칩으로 그 세션의 권한을 낮춘 뒤 카드의 「다시 실행」 |
 | 「@<에이전트> 실행이 실패했습니다: 프로젝트 `<이름>`의 폴더가 러너에 없습니다…」(「위치에 폴더가 아니라 파일이 있습니다」, 「폴더가 러너에서 허용한 루트 밖에 있습니다」) | 그 에이전트의 프로젝트 폴더를 지웠거나 옮겼거나, 루트 밖을 가리키는 링크로 바꿨다. 러너가 0.22.0 이하면 까닭을 가르지 못해 「폴더를 사용할 수 없습니다」 로 나온다 — 러너 상세의 그 프로젝트 「⋯」 → 「확인」 이 까닭을 말한다 | 같은 위치에 폴더를 되돌리고 「다시 실행」. 되돌리지 않을 폴더면 다른 프로젝트에 에이전트를 새로 만든다. 에이전트의 프로젝트는 바꿀 수 없고, 루트를 더해도 이미 있는 프로젝트는 처음 루트에 묶여 있다 |
 | 러너가 `서버가 이 러너의 연결을 해제했습니다. 같은 토큰으로 다른 러너가 연결되었거나 토큰이 폐기되었습니다` 로 끝남 | 같은 토큰을 두 머신에서 썼거나 「설정 → 연결」에서 폐기했다 | 머신마다 토큰을 따로 발급한다 |
 | 러너가 `서버가 러너를 거절했습니다(PROTOCOL_MISMATCH: …) — 서버와 러너 판본을 맞추세요` 로 끝남 | 서버를 올렸는데 러너가 옛 판이다(또는 그 반대) | 「러너 설치」 2 로 러너를 다시 설치한다 — npm 판이 서버보다 앞서거나 뒤처졌으면 2번의 「서버와 같은 빌드가 필요할 때」로 서버가 품은 tgz 를 깐다 |

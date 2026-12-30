@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
 import { RemoteUpdateOutcome, RemoteUpdateProgress, RemoteUpdateSupport } from "./remote-update";
 
+export * from "./openclaw-commands";
 export * from "./remote-update";
 
 // 설정 마법사 계약(스펙 2026-09-24-setup-wizard-design.md 2.6·3장). 브리지 토큰 원문은 IssueBridgeTokenResult.token 에만 있다

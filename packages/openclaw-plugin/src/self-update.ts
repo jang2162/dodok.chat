@@ -29,11 +29,19 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import {
+  type GatewayService,
+  GUARD_MINUTES,
+  quote,
+  renderGuardScript,
+  renderUpdateScript,
+} from "./update-script";
 import {
   isRegistryTarball,
   NpmIntegrity,
@@ -42,6 +50,7 @@ import {
   RemoteUpdateVersion,
   Sha256Hex,
   type PluginUpdateResult,
+  OPENCLAW_UPDATE_COMMAND,
 } from "@dodok/shared";
 
 export const UPDATE_DIR_NAME = "dodok-update";
@@ -52,7 +61,7 @@ export const LAUNCH_FAILED_MESSAGE = "업데이트 스크립트를 시작하지 
 export const NOT_SERVICE_MESSAGE =
   "이 Gateway 는 서비스(systemd·launchd)로 설치되어 있지 않아 원격 업데이트를 할 수 없습니다. 그 호스트에서 설치 명령을 실행하세요";
 /** 앞 업데이트의 잠금 파일이 이보다 오래됐으면 죽은 것으로 본다 — 서버 상한(5분)보다 길게 */
-export const LOCK_STALE_MS = 10 * 60_000;
+export const LOCK_STALE_MS = (GUARD_MINUTES + 10) * 60_000;
 /**
  * 받기·상태 확인의 상한 — 둘에 띄우기 지켜보기(LAUNCH_SETTLE_MS)까지 더해도(6+5+1=12초) 서버의 브리지 ack 상한(openclaw-adapter
  * bridge/server.ts 기본 15초)보다 짧게, 파일 쓰기 몫의 여유를 두고. 넘으면 서버는 답을 놓치고 상한(5분) 뒤 「응답이 없습니다」로만 보인다
@@ -73,139 +82,46 @@ const LAUNCHCTL = "/bin/launchctl";
 /** `ai.openclaw.` 으로 시작하지 않는다 — OpenClaw 가 자기 업데이트 작업이나 남의 Gateway 작업으로 읽는다 */
 const LAUNCHD_LABEL_PREFIX = "chat.dodok.plugin-update.";
 
-export type UpdatePaths = { dir: string; script: string; log: string; result: string; lock: string };
+export type UpdatePaths = {
+  dir: string;
+  script: string;
+  guard: string;
+  log: string;
+  result: string;
+  lock: string;
+  /** 우리가 Gateway 를 내렸다는 표시 — 다시 켜면 지운다 */
+  down: string;
+  /** 업데이트하기 전 플러그인 폴더의 사본 */
+  backup: string;
+};
 
 export function updatePaths(stateDir: string): UpdatePaths {
   const dir = join(stateDir, UPDATE_DIR_NAME);
   return {
     dir,
     script: join(dir, "update.sh"),
+    guard: join(dir, "guard.sh"),
     log: join(dir, "update.log"),
     result: join(dir, "last.json"),
     lock: join(dir, "running.lock"),
+    down: join(dir, "gateway-down"),
+    backup: join(dir, "previous-plugin"),
   };
 }
 
-/** 셸 작은따옴표 값 — 경로. 따옴표·줄바꿈이 있으면 스크립트를 깨뜨리므로 쓰지 않는다 */
-function quote(name: string, value: string): string {
-  if (/['\n\r\0]/.test(value)) throw new Error(`dodok update: ${name} 에 셸에 넣을 수 없는 글자가 있다`);
-  return `'${value}'`;
-}
-
-export type UpdateScriptInput = {
-  /** 이 프로세스가 받아 sha256 까지 대조한 plugin.tgz */
-  tgz: string;
-  /** tgz 를 담은 임시 디렉터리 — 스크립트가 끝나면 지운다 */
-  tmpDir: string;
-  paths: UpdatePaths;
-  /** 내리기 전 기다리는 초(시험은 0) */
-  stopDelaySeconds?: number;
-  /** macOS — 이 스크립트를 돌리는 임시 launchd 작업 */
-  launchd?: LaunchdJob & { launchctl: string };
-};
-
-/** launchd 작업의 머리와 끝 — 환경 파일을 한 번만 읽고 지운다. 없으면 이미 돈 것이라 아무것도 하지 않고 작업만 지운다 */
-function launchdPrologue(job: NonNullable<UpdateScriptInput["launchd"]>): string {
-  return `  # launchd 작업 — 끝나면 plist 와 등록을 지운다. bootout 은 부른 쪽까지 끝내므로 맨 끝에 exec 로
-  dodok_env=${quote("env", job.envFile)}
-  dodok_plist=${quote("plist", job.plist)}
-  dodok_unregister() {
-    rm -f "$dodok_env" "$dodok_plist"
-    exec ${quote("launchctl", job.launchctl)} bootout ${quote("target", job.target)}
-  }
-  trap dodok_unregister EXIT
-  [ -f "$dodok_env" ] || exit 1
-  . "$dodok_env"
-  rm -f "$dodok_env"
-`;
-}
-
 /**
- * 업데이트 스크립트 본문 — 받기·sha·서비스 확인은 이미 끝났다(startPluginUpdate). 결과 파일은 Gateway 를 올리기 **전에** 쓴다 — 새
- * 플러그인이 올라오자마자 결과를 읽어 hello 에 싣는다. bash 3.2(macOS 기본)에서도 돌게 `[[ =~ ]]`·연관 배열을 쓰지 않는다
+ * launchd 작업·systemd 타이머의 머리 — 환경 파일을 읽는다. 없으면 이미 끝난 것이라 등록만 지운다. `once` 면 읽자마자 지워 두 번 돌지 않는다.
+ * bootout 은 부른 쪽까지 끝내므로 맨 끝에 exec 로
  */
-export function renderPluginUpdateScript(input: UpdateScriptInput): string {
-  const { tgz, tmpDir, paths } = input;
-  const delay = input.stopDelaySeconds ?? STOP_DELAY_SECONDS;
-  if (!Number.isInteger(delay) || delay < 0) throw new Error("dodok update: 기다리는 초는 0 이상의 정수다");
-  return `#!/usr/bin/env bash
-# dodok — 원격 업데이트(웹의 「업데이트」). dodok 플러그인이 만들어 Gateway 밖에서 돌린다 — 손으로 돌리지 않는다.
-dodok_plugin_update() {
-  set -u
-${input.launchd ? launchdPrologue(input.launchd) : ""}  dodok_tgz=${quote("tgz", tgz)}
-  dodok_dir=${quote("tmpDir", tmpDir)}
-  dodok_result=${quote("result", paths.result)}
-  dodok_lock=${quote("lock", paths.lock)}
-  dodok_stopped=0
-
-  dodok_say() { printf '%s dodok: %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
-  # openclaw — PATH 에 없으면 Gateway 를 돌리던 node·진입 파일로(서비스 관리자의 PATH 는 좁을 수 있다)
-  dodok_openclaw() {
-    if command -v openclaw >/dev/null 2>&1; then
-      openclaw "$@" </dev/null
-    elif [ -n "\${DODOK_OPENCLAW_NODE:-}" ] && [ -n "\${DODOK_OPENCLAW_ENTRY:-}" ]; then
-      "$DODOK_OPENCLAW_NODE" "$DODOK_OPENCLAW_ENTRY" "$@" </dev/null
-    else
-      dodok_say "openclaw 명령을 찾지 못했습니다"
-      return 127
-    fi
-  }
-  # 결과 파일 — JSON 이스케이프는 node 가(메시지는 env 로 넘긴다). node 는 Gateway 를 돌리던 것 우선
-  dodok_node="\${DODOK_OPENCLAW_NODE:-node}"
-  dodok_write_result() {
-    DODOK_RESULT_OK="$1" DODOK_RESULT_MESSAGE="$2" DODOK_RESULT_FILE="$dodok_result" "$dodok_node" -e '
-const fs = require("fs");
-const out = { ok: process.env.DODOK_RESULT_OK === "1", at: new Date().toISOString() };
-if (process.env.DODOK_RESULT_MESSAGE) out.message = process.env.DODOK_RESULT_MESSAGE.slice(0, 400);
-fs.writeFileSync(process.env.DODOK_RESULT_FILE + ".tmp", JSON.stringify(out) + "\\n");
-fs.renameSync(process.env.DODOK_RESULT_FILE + ".tmp", process.env.DODOK_RESULT_FILE);
-' </dev/null || dodok_say "결과 파일을 쓰지 못했습니다"
-  }
-  # 실패 — 결과를 먼저 쓰고, 이 스크립트가 Gateway 를 내렸으면 다시 올린다(옛 플러그인 그대로)
-  dodok_fail() {
-    dodok_say "실패: $1"
-    dodok_write_result 0 "$1"
-    if [ "$dodok_stopped" = 1 ]; then
-      dodok_stopped=0
-      dodok_say "Gateway 를 다시 올립니다(openclaw gateway start)."
-      dodok_openclaw gateway start || dodok_say "Gateway를 시작하지 못했습니다. openclaw gateway start를 직접 실행하세요."
-    fi
-    exit 1
-  }
-  dodok_cleanup() {
-    rm -rf "$dodok_dir"
-    rm -f "$dodok_lock"${input.launchd ? "\n    dodok_unregister" : ""}
-  }
-  trap dodok_cleanup EXIT
-  trap 'dodok_fail "업데이트 스크립트가 중단됐습니다"' INT TERM HUP
-
-  [ -f "$dodok_tgz" ] || dodok_fail "받은 플러그인 파일이 없습니다. Gateway는 변경되지 않았습니다"
-  # 플러그인이 ok 를 서버에 답할 틈 — Gateway 를 내리면 플러그인도 끝난다
-  sleep ${delay}
-
-  # 1. 내리기 — 실패해도 반쯤 내려갔을 수 있어 내린 것으로 친다(dodok_fail 이 다시 올린다)
-  dodok_say "Gateway 를 내립니다(openclaw gateway stop)."
-  dodok_stopped=1
-  dodok_openclaw gateway stop --force || dodok_fail "Gateway 를 내리지 못했습니다(openclaw gateway stop)"
-
-  # 2. 설치 — 설정·토큰은 그대로
-  dodok_say "플러그인을 설치합니다(openclaw plugins install)."
-  dodok_openclaw plugins install "$dodok_tgz" --force --accept-capabilities ||
-    dodok_fail "플러그인을 설치하지 못했습니다(openclaw plugins install). 이전 플러그인으로 Gateway를 다시 시작했습니다"
-
-  # 3. 결과를 먼저 쓰고 올린다
-  dodok_write_result 1 ""
-  dodok_say "Gateway 를 올립니다(openclaw gateway start)."
-  dodok_stopped=0
-  if ! dodok_openclaw gateway start; then
-    dodok_write_result 0 "설치는 끝났지만 Gateway를 시작하지 못했습니다. openclaw gateway start를 직접 실행하세요"
-    exit 1
-  fi
-  dodok_say "끝."
+function jobPrologue(job: { files: string[]; envFile: string; unregister: string[]; once: boolean }): string {
+  return `dodok_env=${quote("env", job.envFile)}
+dodok_unregister() {
+  rm -f ${job.files.map((file) => quote("file", file)).join(" ")}
+  exec ${job.unregister.map((word) => quote("unregister", word)).join(" ")}
 }
-
-dodok_plugin_update "$@"
-`;
+[ -f "$dodok_env" ] || dodok_unregister
+. "$dodok_env"
+${job.once ? 'rm -f "$dodok_env"' : ""}`;
 }
 
 /** 지난 업데이트의 결과 — 없거나 꼴이 틀리면 undefined(hello 에 싣지 않는다) */
@@ -290,15 +206,8 @@ export function launchCommand(opts: {
   platform: NodeJS.Platform;
   now: number;
   exists?: (p: string) => boolean;
-  launchd?: LaunchdJob & { launchctl: string };
-}): { file: string; args: string[]; settleMs?: number } {
+}): { file: string; args: string[] } {
   const exists = opts.exists ?? existsSync;
-  if (opts.launchd)
-    return {
-      file: opts.launchd.launchctl,
-      args: ["bootstrap", opts.launchd.domain, opts.launchd.plist],
-      settleMs: LAUNCHCTL_SETTLE_MS,
-    };
   if (opts.platform === "linux" && opts.env.INVOCATION_ID) {
     const systemdRun = findOnPath("systemd-run", opts.env.PATH, exists);
     if (systemdRun)
@@ -318,18 +227,67 @@ export function launchCommand(opts: {
   return { file: "bash", args: [opts.script] };
 }
 
+const launchctlBootstrap = (job: LaunchdJob, launchctl: string) => ({
+  file: launchctl,
+  args: ["bootstrap", job.domain, job.plist],
+  settleMs: LAUNCHCTL_SETTLE_MS,
+});
+
+/**
+ * 사본을 두고 되돌려도 되는 플러그인 폴더인가 — 진짜 자리가 상태 폴더의 `extensions` 아래일 때만. 링크로 설치했거나 plugins.load.paths 로 소스를
+ * 쓰면 도는 파일의 자리가 사람의 저장소라, 되돌리기가 그 폴더를 지운다. 진짜 자리를 준다
+ */
+export function restorablePluginRoot(root: string | undefined, stateDir: string): string | undefined {
+  if (!root) return undefined;
+  try {
+    const real = realpathSync(root);
+    return dirname(real) === realpathSync(join(stateDir, "extensions")) ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 지킴이를 돌리는 간격 */
+export const GUARD_SECONDS = 10;
+
+/**
+ * Gateway 의 서비스 — 켤 때 openclaw 를 거치지 않으려고 이 프로세스(서비스의 자식)의 환경에서 읽는다. 모르면 undefined 이고 openclaw 로만 켠다
+ */
+export function gatewayService(opts: {
+  env: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
+  uid?: number;
+  launchctl: string;
+  exists: (p: string) => boolean;
+}): GatewayService | undefined {
+  const { env, exists } = opts;
+  if (opts.platform === "darwin") {
+    const label = env.OPENCLAW_LAUNCHD_LABEL?.trim() || env.XPC_SERVICE_NAME?.trim();
+    if (!label || !/^[\w.-]+\.[\w.-]+$/.test(label) || !env.HOME || opts.uid === undefined) return undefined;
+    const plist = join(env.HOME, "Library", "LaunchAgents", `${label}.plist`);
+    const domain = `gui/${opts.uid}`;
+    return exists(plist) && !/['\n]/.test(plist)
+      ? { kind: "launchd", launchctl: opts.launchctl, domain, target: `${domain}/${label}`, plist }
+      : undefined;
+  }
+  const unit = env.OPENCLAW_SYSTEMD_UNIT?.trim();
+  const systemctl = findOnPath("systemctl", env.PATH, exists);
+  if (opts.platform !== "linux" || !unit || !/^[\w@.:-]+$/.test(unit) || !systemctl) return undefined;
+  return { kind: "systemd", systemctl, unit: unit.endsWith(".service") ? unit : `${unit}.service` };
+}
+
 /** `target` 은 `gui/<uid>/<라벨>` */
 export type LaunchdJob = { domain: string; target: string; plist: string; envFile: string };
 
 const xml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
- * 새 작업에 넘기지 않는 환경 변수 — 앞 다섯은 OpenClaw 가 「서비스 안」으로 읽는 표시이고, 나머지는 bash 가 읽기 전용으로 두거나 스크립트의
+ * 새 작업에 넘기지 않는 환경 변수 — 앞 일곱은 OpenClaw 가 「서비스 안」이나 「release launcher 의 자식」으로 읽는 표시이고, 나머지는 bash 가 읽기 전용으로 두거나 스크립트의
  * 동작을 바꾸는 것이다. OPENCLAW_LAUNCHD_LABEL 은 넘긴다 — 라벨을 직접 정한 Gateway 에서 빼면 openclaw 가 다른 서비스를 내린다(표시
  * 둘이 없으면 그것만으로는 「서비스 안」이 아니다)
  */
 const LAUNCHD_ENV_SKIP =
-  /^(XPC_SERVICE_NAME|LAUNCH_JOB_LABEL|LAUNCH_JOB_NAME|OPENCLAW_SERVICE_MARKER|OPENCLAW_SERVICE_KIND|BASH.*|SHELLOPTS|ENV|IFS|PS4|CDPATH|POSIXLY_CORRECT|UID|EUID|PPID|PWD|OLDPWD|SHLVL|_)$/;
+  /^(OPENCLAW_LAUNCHER_IPC|OPENCLAW_RELEASE_LAUNCHER_FORWARDED|XPC_SERVICE_NAME|LAUNCH_JOB_LABEL|LAUNCH_JOB_NAME|OPENCLAW_SERVICE_MARKER|OPENCLAW_SERVICE_KIND|BASH.*|SHELLOPTS|ENV|IFS|PS4|CDPATH|POSIXLY_CORRECT|UID|EUID|PPID|PWD|OLDPWD|SHLVL|_)$/;
 
 /** 셸이 읽어 들이는 환경 파일 본문 */
 function renderEnvFile(env: NodeJS.ProcessEnv): string {
@@ -342,8 +300,8 @@ function renderEnvFile(env: NodeJS.ProcessEnv): string {
     .join("");
 }
 
-export function launchdJob(paths: UpdatePaths, uid: number, now: number): LaunchdJob {
-  const label = `${LAUNCHD_LABEL_PREFIX}${now}`;
+export function launchdJob(paths: UpdatePaths, uid: number, name: string): LaunchdJob {
+  const label = `${LAUNCHD_LABEL_PREFIX}${name}`;
   return {
     domain: `gui/${uid}`,
     target: `gui/${uid}/${label}`,
@@ -358,7 +316,13 @@ export function launchdJob(paths: UpdatePaths, uid: number, now: number): Launch
  * ~/Library/LaunchAgents 가 아니라 상태 폴더에 둔다 — 남아도 다음 로그인에 다시 등록되지 않는다. 환경 변수(API 키가 있을 수 있다)는
  * `launchctl print` 에 보이는 plist 대신 0600 파일로 넘기고 스크립트가 읽자마자 지운다
  */
-export function writeLaunchdJob(job: LaunchdJob, paths: UpdatePaths, env: NodeJS.ProcessEnv): void {
+export function writeLaunchdJob(
+  job: LaunchdJob,
+  paths: UpdatePaths,
+  env: NodeJS.ProcessEnv,
+  /** 돌릴 스크립트와, 되풀이하면 그 간격(초) */
+  program: { script: string; everySeconds?: number },
+): void {
   writeFileSync(job.envFile, renderEnvFile(env), { mode: 0o600 });
   const log = xml(paths.log);
   writeFileSync(
@@ -368,8 +332,8 @@ export function writeLaunchdJob(job: LaunchdJob, paths: UpdatePaths, env: NodeJS
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${xml(job.target.split("/").at(-1)!)}</string>
-  <key>ProgramArguments</key><array><string>/bin/bash</string><string>${xml(paths.script)}</string></array>
-  <key>RunAtLoad</key><true/>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>${xml(program.script)}</string></array>
+  ${program.everySeconds ? `<key>StartInterval</key><integer>${program.everySeconds}</integer>` : "<key>RunAtLoad</key><true/>"}
   <key>ProcessType</key><string>Interactive</string>
   <key>Umask</key><integer>63</integer>
   <key>StandardInPath</key><string>/dev/null</string>
@@ -556,6 +520,10 @@ export type StartPluginUpdateOptions = PluginUpdateSource & {
   /** Gateway 를 돌리는 node·진입 파일 — PATH 에 openclaw 가 없을 때 */
   openclawNode?: string;
   openclawEntry?: string;
+  /** 지금 도는 플러그인의 폴더 */
+  pluginRoot?: string;
+  /** 지금 도는 OpenClaw 의 버전 */
+  gatewayVersion?: string;
   fetch?: Fetcher;
   run?: CommandRunner;
   launch?: Launcher;
@@ -627,6 +595,32 @@ async function downloadVerified(opts: StartPluginUpdateOptions, dir: string): Pr
   return tgz;
 }
 
+const versionNumbers = (version: string) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number);
+
+/**
+ * 설정을 지금 Gateway 보다 새 openclaw 가 마지막으로 썼으면 그 버전. OpenClaw 는 이런 설정으로는 서비스를 시작하지 않고 되풀이해
+ * 끝나므로(2026.12.21 src/config/future-version-guard.ts), 지금 떠 있는 Gateway 를 내리면 돌아오지 않는다. 읽지 못하면 null
+ */
+export function newerConfigVersion(configPath: string, gatewayVersion: string): string | null {
+  const running = versionNumbers(gatewayVersion);
+  let touched: string | undefined;
+  try {
+    // JSON5 일 수 있어 그 줄만 본다
+    touched = /["']?lastTouchedVersion["']?\s*:\s*["']([^"']+)["']/.exec(
+      readFileSync(configPath, "utf8"),
+    )?.[1];
+  } catch {
+    return null;
+  }
+  const wrote = touched && versionNumbers(touched);
+  if (!touched || !wrote || !running) return null;
+  const at = wrote.findIndex((part, i) => part !== running[i]);
+  return at !== -1 && wrote[at]! > running[at]! ? touched : null;
+}
+
+export const newerConfigMessage = (touched: string, gatewayVersion: string) =>
+  `OpenClaw 설정을 Gateway(${gatewayVersion})보다 새 버전(${touched})이 저장했습니다. 지금 다시 시작하면 Gateway가 켜지지 않아 업데이트하지 않았습니다. Gateway가 있는 컴퓨터의 터미널에서 ${OPENCLAW_UPDATE_COMMAND}를 실행한 뒤 다시 시도하세요. OpenClaw 앱이 돌리는 Gateway면 앱을 업데이트하세요`;
+
 /** 3. Gateway 가 서비스인가 — 아니면 내린 뒤 gateway start 로 다시 올릴 수 없다 */
 async function ensureService(opts: StartPluginUpdateOptions, exists: (p: string) => boolean): Promise<void> {
   const { file, prefix } = openclawCommand(opts, exists);
@@ -692,56 +686,150 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
     return { ok: false, reason: "failed", message: "업데이트 위치(상태 디렉터리)를 만들지 못했습니다" };
   }
   let tmpDir: string | undefined;
-  let launchd: (LaunchdJob & { launchctl: string }) | undefined;
-  try {
-    // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
-    tmpDir = mkdtempSync(join(paths.dir, "download-"));
-    const tgz = await downloadVerified(opts, tmpDir);
-    await ensureService(opts, exists);
-    const uid = opts.uid ?? process.getuid?.();
-    if ((opts.platform ?? process.platform) === "darwin" && uid !== undefined) {
-      const launchctl = opts.launchctl ?? LAUNCHCTL;
-      const job = launchdJob(paths, uid, now);
-      await clearLaunchdJobs(paths.dir, job.domain, opts.run ?? nodeCommandRunner, launchctl, opts.env);
-      launchd = { ...job, launchctl };
-    }
-    writeFileSync(
-      paths.script,
-      renderPluginUpdateScript({
-        tgz,
-        tmpDir,
-        paths,
-        ...(opts.stopDelaySeconds === undefined ? {} : { stopDelaySeconds: opts.stopDelaySeconds }),
-        ...(launchd ? { launchd } : {}),
-      }),
-      { mode: 0o700 },
-    );
-    // 토큰은 넘기지 않는다 — 스크립트는 이미 받은 파일만 깐다
-    const env: NodeJS.ProcessEnv = {
-      ...opts.env,
-      ...(opts.openclawNode ? { DODOK_OPENCLAW_NODE: opts.openclawNode } : {}),
-      ...(opts.openclawEntry ? { DODOK_OPENCLAW_ENTRY: opts.openclawEntry } : {}),
-    };
-    delete env.DODOK_BRIDGE_TOKEN;
-    if (launchd) writeLaunchdJob(launchd, paths, env);
-    const command = launchCommand({
-      script: paths.script,
-      env,
-      platform: opts.platform ?? process.platform,
-      now,
-      exists,
-      ...(launchd ? { launchd } : {}),
-    });
+  const platform = opts.platform ?? process.platform;
+  const uid = opts.uid ?? process.getuid?.();
+  const launchctl = opts.launchctl ?? LAUNCHCTL;
+  const run = opts.run ?? nodeCommandRunner;
+  const job = platform === "darwin" && uid !== undefined ? launchdJob(paths, uid, String(now)) : undefined;
+  const guardJob = job && launchdJob(paths, uid!, `guard-${now}`);
+  const guardEnv = guardJob?.envFile ?? join(paths.dir, "guard.env");
+  // 토큰은 넘기지 않는다 — 스크립트는 이미 받은 파일만 깐다
+  const env: NodeJS.ProcessEnv = {
+    ...opts.env,
+    ...(opts.openclawNode ? { DODOK_OPENCLAW_NODE: opts.openclawNode } : {}),
+    ...(opts.openclawEntry ? { DODOK_OPENCLAW_ENTRY: opts.openclawEntry } : {}),
+    ...(opts.gatewayVersion ? { DODOK_OPENCLAW_VERSION: opts.gatewayVersion } : {}),
+  };
+  for (const name of ["DODOK_BRIDGE_TOKEN", "OPENCLAW_LAUNCHER_IPC", "OPENCLAW_RELEASE_LAUNCHER_FORWARDED"])
+    delete env[name];
+  const launch = async (command: { file: string; args: string[]; settleMs?: number }) => {
     try {
       await (opts.launch ?? nodeLauncher)({ ...command, env, logPath: paths.log });
     } catch {
       throw new PrepareError(LAUNCH_FAILED_MESSAGE);
     }
+  };
+  let guarding = false;
+  try {
+    const configPath = opts.env.OPENCLAW_CONFIG_PATH?.trim() || join(opts.stateDir, "openclaw.json");
+    const touched = opts.gatewayVersion && newerConfigVersion(configPath, opts.gatewayVersion);
+    if (touched) throw new PrepareError(newerConfigMessage(touched, opts.gatewayVersion!));
+    // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
+    tmpDir = mkdtempSync(join(paths.dir, "download-"));
+    const tgz = await downloadVerified(opts, tmpDir);
+    await ensureService(opts, exists);
+    if (job) await clearLaunchdJobs(paths.dir, job.domain, run, launchctl, opts.env);
+    rmSync(paths.down, { force: true });
+    const service = gatewayService({
+      env: opts.env,
+      platform,
+      launchctl,
+      exists,
+      ...(uid === undefined ? {} : { uid }),
+    });
+    const port = Number(opts.env.OPENCLAW_GATEWAY_PORT);
+    const pluginRoot = restorablePluginRoot(opts.pluginRoot, opts.stateDir);
+    const common = {
+      paths,
+      ...(service ? { service } : {}),
+      ...(pluginRoot ? { pluginRoot } : {}),
+      ...(Number.isInteger(port) && port > 0 && port < 65_536 ? { port } : {}),
+    };
+    const systemdRun =
+      platform === "linux" && opts.env.INVOCATION_ID
+        ? findOnPath("systemd-run", opts.env.PATH, exists)
+        : null;
+    const timer = `dodok-plugin-guard-${now}`;
+    const guardFiles = guardJob ? [guardJob.plist, guardEnv] : [guardEnv];
+    writeFileSync(
+      paths.guard,
+      renderGuardScript({
+        ...common,
+        ...(job
+          ? {
+              clearUpdate: `rm -f ${quote("plist", job.plist)} ${quote("env", job.envFile)}; ${quote("launchctl", launchctl)} bootout ${quote("target", job.target)} 2>/dev/null`,
+            }
+          : {}),
+        prologue: jobPrologue({
+          files: guardFiles,
+          envFile: guardEnv,
+          once: false,
+          unregister: guardJob
+            ? [launchctl, "bootout", guardJob.target]
+            : systemdRun
+              ? ["systemctl", "--user", "stop", `${timer}.timer`]
+              : ["true"],
+        }),
+      }),
+      { mode: 0o700 },
+    );
+    writeFileSync(
+      paths.script,
+      renderUpdateScript({
+        ...common,
+        tgz,
+        tmpDir,
+        stopDelaySeconds: opts.stopDelaySeconds ?? STOP_DELAY_SECONDS,
+        ...(job
+          ? {
+              prologue: jobPrologue({
+                files: [job.plist, job.envFile],
+                envFile: job.envFile,
+                once: true,
+                unregister: [launchctl, "bootout", job.target],
+              }),
+            }
+          : {}),
+      }),
+      { mode: 0o700 },
+    );
+    // 지킴이를 먼저 — 걸지 못하면 Gateway 를 내리지 않는다
+    if (guardJob) {
+      writeLaunchdJob(guardJob, paths, env, { script: paths.guard, everySeconds: GUARD_SECONDS });
+      await launch(launchctlBootstrap(guardJob, launchctl));
+    } else {
+      writeFileSync(guardEnv, renderEnvFile(env), { mode: 0o600 });
+      await launch(
+        systemdRun
+          ? {
+              file: systemdRun,
+              args: [
+                "--user",
+                "--collect",
+                "--quiet",
+                `--unit=${timer}`,
+                `--on-calendar=*:*:0/${GUARD_SECONDS}`,
+                "--timer-property=AccuracySec=1s",
+                "bash",
+                paths.guard,
+              ],
+            }
+          : {
+              file: "bash",
+              args: [
+                "-c",
+                `while [ -f "$1" ]; do bash "$2"; sleep ${GUARD_SECONDS}; done`,
+                "guard",
+                guardEnv,
+                paths.guard,
+              ],
+            },
+      );
+    }
+    guarding = true;
+    if (job) writeLaunchdJob(job, paths, env, { script: paths.script });
+    await launch(
+      job
+        ? launchctlBootstrap(job, launchctl)
+        : launchCommand({ script: paths.script, env, platform, now, exists }),
+    );
     return { ok: true };
   } catch (error) {
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
-    if (launchd) for (const file of [launchd.plist, launchd.envFile]) rmSync(file, { force: true });
     rmSync(paths.lock, { force: true });
+    if (job) for (const file of [job.plist, job.envFile]) rmSync(file, { force: true });
+    // 지킴이가 이미 걸렸으면 잠금이 없는 것을 보고 스스로 사라진다
+    if (!guarding) for (const file of [guardEnv, guardJob?.plist]) if (file) rmSync(file, { force: true });
     return {
       ok: false,
       reason: "failed",

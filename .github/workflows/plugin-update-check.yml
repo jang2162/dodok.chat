@@ -7,6 +7,7 @@ on:
     branches-ignore: [main]
     paths:
       - packages/openclaw-plugin/src/self-update.ts
+      - packages/openclaw-plugin/src/update-script.ts
       - packages/openclaw-adapter/src/spike/plugin-update-check.ts
       - .github/workflows/plugin-update-check.yml
   workflow_dispatch:
@@ -30,7 +31,7 @@ jobs:
           - { os: ubuntu-latest, openclaw: 2026.12.23, runtime: node }
     name: ${{ matrix.os }} openclaw ${{ matrix.openclaw }} ${{ matrix.runtime }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 

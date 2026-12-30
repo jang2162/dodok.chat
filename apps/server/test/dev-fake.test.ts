@@ -26,7 +26,9 @@ import {
   type ServerToClientEvents,
   WIRE_PROTOCOL,
   RUNNER_NO_DRIVER_REASON,
+  type RunnerCeilingItem,
 } from "@dodok/shared";
+import { ceilingText } from "../src/modules/runners/live";
 import { and, eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -3696,11 +3698,11 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
 
   it("「천장」 → 천장 카드(permissionMode)와 「다시 실행」, roots 훅으로 루트를 빼면 root 카드·「루트 없음」, 되돌리면 답한다", async () => {
     const ch = await coderChannel("runner-ceiling");
-    const ceilingCard = (item: string) =>
+    const ceilingCard = (item: RunnerCeilingItem) =>
       vi.waitFor(
         () => {
           const card = ch.created.find(
-            (m) => m.systemMeta?.kind === "run_error" && m.bodyMd.includes(`허용하지 않습니다(${item})`),
+            (m) => m.systemMeta?.kind === "run_error" && m.bodyMd.includes(ceilingText(item, "claude")),
           );
           expect(card?.components?.blocks).toBeDefined();
           return card;

@@ -52,6 +52,7 @@ const TOKEN_ID = "7a0e2d3c-2d1f-4f5e-9a6b-000000000001";
 const SESSION_ID = "0192f000-0000-4000-8000-00000000e001";
 const RUN_1 = "0192f000-0000-7000-8000-00000000a101";
 const RUN_2 = "0192f000-0000-7000-8000-00000000a102";
+const RUN_3 = "0192f000-0000-7000-8000-00000000a103";
 const UPLOADED = "0192f000-0000-7000-8000-0000000000f1";
 const SUGGESTION = {
   type: "addRules" as const,
@@ -127,14 +128,24 @@ async function startServer(
                   permissionMode: agentId === "yolo" ? ("bypassPermissions" as const) : ("auto" as const),
                 },
               }
-            : // 러너 설정에서 지운 루트의 프로젝트(Review Focus 2)
-              agentId === "ghost"
+            : agentId === "outsider"
               ? {
-                  name: "유령",
+                  name: agentId,
                   instructions: null,
-                  agent: { ...RUN_AGENT, project: { rootId: "gone", relPath: "" } },
+                  agent: {
+                    ...RUN_AGENT,
+                    project: { rootId: "src", relPath: "" },
+                    allowOutsideWorkdir: true as const,
+                  },
                 }
-              : null,
+              : // 러너 설정에서 지운 루트의 프로젝트(Review Focus 2)
+                agentId === "ghost"
+                ? {
+                    name: "유령",
+                    instructions: null,
+                    agent: { ...RUN_AGENT, project: { rootId: "gone", relPath: "" } },
+                  }
+                : null,
     frameLimit: {
       buckets: () => ({ events: { take: () => true }, control: { take: () => true } }),
       onLimited: () => {},
@@ -882,7 +893,12 @@ describe("앱의 러너 설정 ↔ 실제 러너 어댑터(러너 설정 앱 스
     };
   }
 
-  function startLoaded(server: ServerSide, loaded: ReturnType<typeof loadRunnerConfig>, cachePath: string) {
+  function startLoaded(
+    server: ServerSide,
+    loaded: ReturnType<typeof loadRunnerConfig>,
+    cachePath: string,
+    sdk: FakeSdk = createFakeSdk(),
+  ) {
     const logs: string[] = [];
     const conn = startRunnerConnection({
       config: loaded.config,
@@ -893,7 +909,7 @@ describe("앱의 러너 설정 ↔ 실제 러너 어댑터(러너 설정 앱 스
       token: loaded.token,
       drivers: [
         createClaudeDriver({
-          sdk: createFakeSdk(),
+          sdk,
           claudeCodeVersion: "2.1.283",
           baseEnv: { PATH: "/usr/bin" },
           closeGraceMs: 30,
@@ -980,4 +996,78 @@ describe("앱의 러너 설정 ↔ 실제 러너 어댑터(러너 설정 앱 스
       settings: { maxConcurrentRuns: 1 },
     });
   });
+
+  /** 붙어 있는 채 Claude Code 의 상한만 바꿔 저장한다. 러너의 보고까지 받고 돌아온다 */
+  const saveClaude = async (
+    server: ServerSide,
+    store: ReturnType<typeof settingsStore>,
+    patch: Partial<NonNullable<RunnerSettings["programs"]["claude"]>>,
+  ) => {
+    const { version, settings } = store.state.stored!;
+    const claude = { ...settings.programs.claude!, ...patch };
+    const next = { ...settings, programs: { ...settings.programs, claude } };
+    store.state.stored = { version: version + 1, settings: next, pristine: false };
+    const report = await server.adapter.pushSettings(TOKEN_ID, { version: version + 1, settings: next });
+    expect(report?.version).toBe(version + 1);
+  };
+  /** 상한이 닫힌 채 붙은 러너 — hello 가 닫힌 값을 알린다 */
+  const closedRunner = async (fake: FakeSdk) => {
+    const store = settingsStore();
+    const server = await startServer(0, { settings: store.hooks });
+    cleanups.push(() => server.close());
+    const { configPath, loaded } = legacyConfig()(server.url);
+    const first = startLoaded(server, loaded, settingsCachePathFor(configPath));
+    await waitFor(() => store.state.reports.some((r) => r.version === 2), "v2 보고");
+    await saveClaude(server, store, { maxPermissionMode: "acceptEdits", allowOutsideWorkdir: false });
+    await first.stop();
+    await waitFor(() => server.adapter.status().runners.connected === 0, "러너 끊김");
+    startLoaded(server, loaded, settingsCachePathFor(configPath), fake);
+    await waitFor(() => server.adapter.settingsReport(TOKEN_ID)?.version === 3, "v3 보고");
+    // 천장이 있는 러너도 hello 의 프로그램 상한은 지금 실효값이다
+    expect(liveCeiling(server)).toMatchObject({
+      maxPermissionMode: "acceptEdits",
+      allowOutsideWorkdir: false,
+    });
+    return { server, store };
+  };
+  const liveCeiling = (server: ServerSide) => server.adapter.runnerInfo(TOKEN_ID)!.programs[0]!.ceiling;
+  const send = (server: ServerSide, runId: string, agentId: string) =>
+    server.adapter.send(
+      { ...deliver(runId), agentId },
+      { connectionId: TOKEN_ID, providerSessionId: SESSION_ID },
+    );
+
+  it.each([
+    ["outsider", { allowOutsideWorkdir: true }, "outsideWorkdir"],
+    ["auto-coder", { maxPermissionMode: "auto" }, "permissionMode"],
+  ] as const)(
+    "켜 둔 프로그램의 상한을 넓히면 다시 붙지 않아도 다음 실행부터 지나가고, 좁히면 막힌다 — %s",
+    async (agentId, wider, item) => {
+      const fake = createFakeSdk();
+      const { server, store } = await closedRunner(fake);
+      const errors = (runId: string) => runEvents(server, runId).filter((e) => e.type === "RUN_ERROR");
+      await send(server, RUN_1, agentId);
+      await waitFor(() => errors(RUN_1).length === 1, "거절");
+      expect(errors(RUN_1)).toMatchObject([{ code: "RUNNER_CEILING", message: item }]);
+
+      await saveClaude(server, store, wider);
+      fake.script(script.init(), ...script.textTurn("msg_1", ["됐습니다"]));
+      await send(server, RUN_2, agentId);
+      await waitFor(() => server.outbound.length === 1 || errors(RUN_2).length > 0, "답");
+      expect(errors(RUN_2)).toEqual([]);
+      // 화면과 전환 검사가 읽는 자리도 새 값이다
+      await waitFor(
+        () => JSON.stringify(liveCeiling(server)).includes(JSON.stringify(wider).slice(1, -1)),
+        "알림",
+      );
+
+      await saveClaude(server, store, { maxPermissionMode: "acceptEdits", allowOutsideWorkdir: false });
+      await waitFor(() => liveCeiling(server).allowOutsideWorkdir === false, "좁힌 알림");
+      expect(liveCeiling(server).maxPermissionMode).toBe("acceptEdits");
+      await send(server, RUN_3, agentId);
+      await waitFor(() => errors(RUN_3).length === 1, "다시 거절");
+      expect(errors(RUN_3)).toMatchObject([{ code: "RUNNER_CEILING", message: item }]);
+      expect(fake.calls).toHaveLength(1);
+    },
+  );
 });

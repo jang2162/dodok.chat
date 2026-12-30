@@ -8,6 +8,7 @@ import {
   type PluginNpmRelease,
   type RunnerConnection,
   type SetupStatus,
+  type RemoteUpdateOutcome,
 } from "@dodok/shared";
 import type { GatewaySetupEntry } from "../../adapters/types";
 import type { RemoteUpdates } from "../connections/remote-updates";
@@ -88,7 +89,8 @@ export function buildSetupStatus(input: {
         },
         bridge: {
           state: plugin ? "connected" : "down",
-          plugin: plugin ? { ...plugin } : null,
+          // 실패의 기록(detail)은 update 로만 나간다
+          plugin: plugin ? { ...plugin, ...lastUpdateOf(plugin) } : null,
           ...(live && detail?.bridge.rejected ? { rejected: detail.bridge.rejected } : {}),
         },
         // 같은 빌드인가는 tgz 안의 번들 sha256 끼리 — 한쪽이라도 모르면 null(옛 플러그인은 bundleSha256 을 보내지 않는다)
@@ -120,6 +122,12 @@ export function npmGate(
   if (!releaseInstallableOn(release, gatewayVersion))
     return { installable: false, reason: gatewayTooOldMessage(gatewayVersion ?? "") };
   return { installable: true, reason: null };
+}
+
+function lastUpdateOf(plugin: { lastUpdate?: RemoteUpdateOutcome | null }) {
+  if (!plugin.lastUpdate) return {};
+  const { detail: _detail, ...lastUpdate } = plugin.lastUpdate;
+  return { lastUpdate };
 }
 
 /** 주소의 호스트(포트 포함)만 — 자격 증명·경로·쿼리는 싣지 않는다 */

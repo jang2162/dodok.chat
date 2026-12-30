@@ -5,13 +5,14 @@
 import { released } from "../../db/section";
 import {
   permissionModeRank,
+  RUNNER_PROGRAM_NAME,
   type RunnerCeilingItem,
   type RunnerRootState,
   type RunnerPermissionMode,
   type RunnerProgram,
   type RunnerProgramStatus,
 } from "@dodok/shared";
-import type { RunnerAdapter, RunnerLive } from "@dodok/runner-adapter";
+import { type RunnerAdapter, type RunnerLive, withReportedCeiling } from "@dodok/runner-adapter";
 import { AdapterError } from "../../adapters/types";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
@@ -78,30 +79,13 @@ export function runnerProgramsOf(
   if (!live) return [];
   const report = runners?.hasCapability(tokenId, "appSettings") ? runners.settingsReport(tokenId) : null;
   if (!report) return live.programs;
-  const reported = report.programs;
-  // 앱 MCP 천장은 러너 전체 값이라 프로그램마다 같은 값을 얹는다(hello 도 프로그램마다 같은 값을 싣는다)
-  const mcp = {
-    ...(report.appMcp === undefined ? {} : { appMcp: report.appMcp }),
-    ...(report.appMcpCommands === undefined ? {} : { appMcpCommands: report.appMcpCommands }),
-  };
   return live.programs.map((status) => {
-    if (!reported) return { ...status, ceiling: { ...status.ceiling, ...mcp } };
-    const r = reported[status.program];
     // 이미 못 쓰는 프로그램(설치 안 됨·드라이버 없음)은 그 사유가 더 쓸모 있다 — 덮지 않는다
-    if (!r?.enabled)
+    if (report.programs && !report.programs[status.program]?.enabled)
       return status.available
         ? { ...status, available: false, reason: PROGRAM_OFF_IN_APP_SETTINGS, issue: "off" }
         : status;
-    return {
-      ...status,
-      ceiling: {
-        ...status.ceiling,
-        ...mcp,
-        maxPermissionMode: r.maxPermissionMode,
-        allowedToolsCeiling: r.allowedToolsCeiling,
-        allowOutsideWorkdir: r.allowOutsideWorkdir,
-      },
-    };
+    return withReportedCeiling(status, report);
   });
 }
 
@@ -141,8 +125,36 @@ type CeilingFields = {
   allowOutsideWorkdir?: boolean;
 };
 
-const beyond = (item: RunnerCeilingItem) =>
-  apiError("VALIDATION", `러너 설정이 이 에이전트를 허용하지 않습니다(${item})`, { field: item });
+/** 실행 설정의 칸으로 넘을 수 없는 까닭 — 그 칸 옆에 ‘보안 제한으로 조정됨’ 이 보인다 */
+const BY_CEILING = "‘보안 제한으로 조정됨’이 보이면 러너 컴퓨터의 설정 파일을 수정하세요";
+
+/**
+ * 러너의 상한에 걸린 까닭과 할 일 — 실패 카드와 거절이 함께 쓴다. 칸 이름은 실행 설정 화면(web RunnerSettingsCard)의 글자다. path 는 카드가
+ * 프로젝트 이름과 함께 따로 말한다
+ */
+export function ceilingText(
+  item: RunnerCeilingItem,
+  program: RunnerProgram,
+  runner: "러너" | "이동할 러너" = "러너",
+): string {
+  const name = RUNNER_PROGRAM_NAME[program];
+  switch (item) {
+    case "outsideWorkdir":
+      return `이 에이전트는 작업 디렉터리 밖을 사용하는데, ${runner}의 실행 설정에서 ‘${name} 작업 디렉터리 밖 접근 허용’이 꺼져 있습니다. 실행 설정에서 켜세요. ${BY_CEILING}`;
+    case "permissionMode":
+      return `권한 모드가 ${runner}의 실행 설정에 있는 ‘${name} 최대 권한’보다 높습니다. 권한 모드를 낮추거나 최대 권한을 높이세요. ${BY_CEILING}`;
+    case "allowedTools":
+      return `에이전트가 쓰는 도구가 ${runner}의 실행 설정에 있는 ‘${name} 허용 도구’에 없습니다. 실행 설정에서 그 도구를 추가하세요. ${BY_CEILING}`;
+    case "program":
+      return `${runner}에서 ${name}를 사용할 수 없습니다. 꺼져 있거나 설치 또는 로그인이 필요합니다. 러너 상세에서 ${name}의 상태를 확인하세요`;
+    case "root":
+      return `프로젝트의 루트를 ${runner}에서 사용할 수 없습니다. 실행 설정이나 보안 제한에서 빠졌습니다. 러너 상세에서 루트를 확인하세요`;
+    case "bot":
+      return `봇의 폴더를 ${runner}에서 사용할 수 없습니다. 러너 컴퓨터에서 봇 폴더의 위치에 파일이나 링크가 있는지 확인하세요`;
+    case "path":
+      return `프로젝트의 폴더를 ${runner}에서 사용할 수 없습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 이유를 확인하세요`;
+  }
+}
 
 /**
  * 러너 에이전트 정의가 붙은 러너의 천장(runnerLiveOf·liveRunner 의 프로그램 상한) 밖이면 그 항목, 안이면 null(러너 일반화 스펙 2장 — 러너 ceiling.ts checkCeiling 과 같은
@@ -181,5 +193,5 @@ export function assertWithinCeiling(
   opts: { requireAvailable: boolean },
 ): void {
   const item = ceilingMiss(live, program, fields, opts);
-  if (item) throw beyond(item);
+  if (item) throw apiError("VALIDATION", ceilingText(item, program), { field: item });
 }

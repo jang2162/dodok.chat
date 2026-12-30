@@ -21,6 +21,8 @@ type Updating = {
   deadline: number;
   /** 요청 때 그 플러그인 hello 의 lastUpdate.at — 다시 붙은 hello 의 결과가 이번 것인지 가른다(두 머신의 시계를 견주지 않는다) */
   prevLastUpdateAt: string | null;
+  /** 시작할 때의 버전 — 끊긴 동안 보인다. 서버가 다시 떴으면 모른다 */
+  fromVersion?: string;
   /** 서버가 다시 떠서 되살린 것 — 요청 때의 lastUpdate 를 모른다 */
   restored?: true;
   /**
@@ -31,7 +33,7 @@ type Updating = {
 };
 type Entry =
   | Updating
-  | { state: "failed"; message: string; at: number }
+  | { state: "failed"; message: string; detail?: string; at: number }
   | { state: "timeout"; at: number; sent: Updating };
 
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
@@ -51,7 +53,13 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         startedAt: iso(entry.startedAt),
         deadline: iso(entry.deadline),
       };
-    if (entry.state === "failed") return { state: "failed", message: entry.message, at: iso(entry.at) };
+    if (entry.state === "failed")
+      return {
+        state: "failed",
+        message: entry.message,
+        ...(entry.detail ? { detail: entry.detail } : {}),
+        at: iso(entry.at),
+      };
     return { state: "timeout", at: iso(entry.at) };
   }
 
@@ -82,7 +90,12 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
     /** 진행 시작 — 이미 진행 중이면 409 CONFLICT. 돌려준 startedAt 은 fail 의 짝 */
     begin(
       key: string,
-      input: { targetVersion: string | null; deadlineMs: number; prevLastUpdateAt?: string | null },
+      input: {
+        targetVersion: string | null;
+        deadlineMs: number;
+        prevLastUpdateAt?: string | null;
+        fromVersion?: string;
+      },
     ): { view: RemoteUpdateProgress; startedAt: number } {
       if (current(key)?.state === "updating") throw apiError("CONFLICT", ALREADY_UPDATING_MESSAGE);
       const startedAt = now();
@@ -92,6 +105,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         startedAt,
         deadline: startedAt + input.deadlineMs,
         prevLastUpdateAt: input.prevLastUpdateAt ?? null,
+        ...(input.fromVersion ? { fromVersion: input.fromVersion } : {}),
       };
       entries.set(key, entry);
       return { view: toView(entry), startedAt };
@@ -116,6 +130,11 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
       return entry
         ? { state: entry.state, at: entry.state === "updating" ? entry.startedAt : entry.at }
         : null;
+    },
+    /** 진행 중이거나 응답이 없는 업데이트를 시작할 때의 버전 */
+    fromVersion(key: string): string | null {
+      const entry = current(key);
+      return (entry && sentOf(entry)?.fromVersion) ?? null;
     },
     /** 보내지 못한 까닭을 남긴다 — 사람이 보고 있지 않을 때 대기열이 보내려던 것 */
     failed(key: string, message: string): void {
@@ -192,6 +211,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         const failed: Entry = {
           state: "failed",
           message: result.message ?? "업데이트에 실패했습니다",
+          ...(result.detail ? { detail: result.detail } : {}),
           at: now(),
         };
         entries.set(key, failed);

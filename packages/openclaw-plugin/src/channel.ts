@@ -9,6 +9,9 @@
  *   첨부 바이트는 브리지 오리진 HTTP 로 — 인바운드 이미지는 GET 해 Gateway 미디어 저장소에, 아웃바운드 미디어는 POST 해 attachmentIds 로
  */
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   BRIDGE_PROTOCOL,
   checkCommand,
@@ -90,6 +93,11 @@ const SDK_VERSION = typeof __OPENCLAW_SDK_VERSION__ === "string" ? __OPENCLAW_SD
 // 번들(scripts/build.mjs, format esm)에서 import.meta.url 은 dist/index.js 자신이다. 빌드를 CJS 로 바꾸거나
 // import.meta 를 define 으로 치환하면 해시가 조용히 사라져 서버는 늘 「빌드를 알 수 없습니다」로 본다
 const BUNDLE_SHA256 = computeBundleSha256(import.meta.url);
+/** 이 플러그인의 폴더 — 매니페스트가 없으면(소스로 돌림) 모른다 */
+const PLUGIN_ROOT = (() => {
+  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+  return existsSync(join(root, "openclaw.plugin.json")) ? root : undefined;
+})();
 /**
  * hello 로 서버에 알리는 능력. `threads` 가 없으면 서버는 스레드 런을 PLUGIN_OUTDATED 로 끝내고(스펙 3.2), `control` 이 없으면
  * control.call 을 FORBIDDEN 으로 거절한다(제어 도구 — control-tools.ts). `threadUpdates` 가 없으면 서버는 스레드 소식을,
@@ -110,6 +118,7 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "boardSelfAdd",
   "a2ui",
   "launchdUpdate",
+  "updateGuard",
 ];
 
 /**
@@ -580,6 +589,8 @@ async function startDodokAccount(ctx: {
           stateDir,
           env: process.env,
           openclawNode: process.execPath,
+          gatewayVersion: runtime.version,
+          ...(PLUGIN_ROOT ? { pluginRoot: PLUGIN_ROOT } : {}),
           ...(process.argv[1] ? { openclawEntry: process.argv[1] } : {}),
         });
         logger.info(

@@ -148,7 +148,7 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
           id: gateway.id,
           name: gateway.name,
           owner: ownerOf(owner),
-          version: p?.version ?? null,
+          version: p?.version ?? ctx.remoteUpdates.fromVersion(`gateway:${gateway.id}`),
           // npm 으로 올리지 못하는 옛 플러그인은 서버에 포함된 빌드로 올라간다. 직접 할 때의 명령은 npm 버전을 쓴다
           latest: p && !npm && reason.state === "ready" ? null : plugin,
           ...reason,
@@ -169,7 +169,7 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
             id: token.id,
             name: token.label,
             owner: ownerOf(token.ownerUserId),
-            version: live?.runnerVersion ?? null,
+            version: live?.runnerVersion ?? ctx.remoteUpdates.fromVersion(`runner:${token.id}`),
             latest,
             ...reason,
             update: ctx.remoteUpdates.runnerView(token.id, live),

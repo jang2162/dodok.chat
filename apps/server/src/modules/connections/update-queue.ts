@@ -45,6 +45,8 @@ export type PreparedUpdate = {
   targetVersion: string | null;
   deadlineMs: number;
   prevLastUpdateAt?: string | null;
+  /** 지금 버전 */
+  fromVersion?: string;
   send(): Promise<RemoteUpdateAck>;
 };
 export type UpdateTarget = {

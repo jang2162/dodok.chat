@@ -3110,7 +3110,7 @@ describe("orchestrator", () => {
         "path:tree_elsewhere",
         "이 서브세션의 워크트리(브랜치 `board/7`)를 사용할 수 없습니다",
       ],
-      ["RUNNER_CEILING", "permissionMode", "러너 설정이 이 에이전트를 허용하지 않습니다(permissionMode)"],
+      ["RUNNER_CEILING", "permissionMode", "‘Codex 최대 권한’보다 높습니다"],
       ["INTERNAL", runnerFailureText("sandbox", "codex"), runnerFailureText("sandbox", "codex")],
     ] as const) {
       const t = await setup();

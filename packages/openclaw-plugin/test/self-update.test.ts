@@ -10,6 +10,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -25,14 +26,17 @@ import {
   LAUNCH_FAILED_MESSAGE,
   type LaunchSpec,
   fetchNpmPluginTgz,
+  gatewayService,
   NPM_TGZ_MAX_BYTES,
   npmTooLargeMessage,
   launchCommand,
   LOCK_STALE_MS,
   nodeLauncher,
+  newerConfigMessage,
+  newerConfigVersion,
   NOT_SERVICE_MESSAGE,
   readLastUpdate,
-  renderPluginUpdateScript,
+  restorablePluginRoot,
   startPluginUpdate,
   updatePaths,
   watchUpdateFailure,
@@ -44,6 +48,8 @@ import {
 const TOKEN = "dbt_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
 const TGZ = "fake plugin tgz bytes\n";
 const SHA = createHash("sha256").update(TGZ).digest("hex");
+
+const NOW = 1_700_000_000_000;
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -60,6 +66,18 @@ type Fail = "stop" | "install" | "start";
 
 /** 가짜 bin — openclaw 는 받은 인자를 log 에 한 줄씩 */
 function fakeBin(base: string, fail?: Fail) {
+  // 스크립트가 내리기 전에 여는 진짜 tgz
+  mkdirSync(join(base, "package"));
+  writeFileSync(join(base, "package", "openclaw.plugin.json"), "{}");
+  spawnSync("tar", ["czf", join(base, "real.tgz"), "-C", base, "package"]);
+  const tgz = readFileSync(join(base, "real.tgz"));
+  const served = {
+    sha256: createHash("sha256").update(tgz).digest("hex"),
+    fetch: (async () => ({
+      status: 200,
+      arrayBuffer: async () => new Uint8Array(tgz).buffer as ArrayBuffer,
+    })) as Fetcher,
+  };
   const bin = join(base, "bin");
   mkdirSync(bin);
   const log = join(base, "calls.log");
@@ -76,86 +94,8 @@ esac
 `,
   );
   chmodSync(join(bin, "openclaw"), 0o755);
-  return { bin, log };
+  return { bin, log, served };
 }
-
-function runScript(fail?: Fail, opts: { noTgz?: boolean } = {}) {
-  const base = temp();
-  const state = join(base, "state");
-  const paths = updatePaths(state);
-  mkdirSync(paths.dir, { recursive: true });
-  writeFileSync(paths.lock, "1\n");
-  const tmpDir = mkdtempSync(join(paths.dir, "download-"));
-  const tgz = join(tmpDir, "dodok-openclaw-plugin.tgz");
-  if (!opts.noTgz) writeFileSync(tgz, TGZ);
-  const fake = fakeBin(base, fail);
-  writeFileSync(paths.script, renderPluginUpdateScript({ tgz, tmpDir, paths, stopDelaySeconds: 0 }));
-  const result = spawnSync("bash", [paths.script], {
-    env: { PATH: `${fake.bin}:/usr/bin:/bin:${process.env.PATH ?? ""}`, HOME: base },
-    encoding: "utf8",
-  });
-  const openclaw = readFileSync(fake.log, "utf8")
-    .trim()
-    .split("\n")
-    .filter((c) => c.startsWith("openclaw "))
-    .map((c) => c.slice("openclaw ".length));
-  return { result, openclaw, paths, state, tgz, tmpDir };
-}
-
-describe("업데이트 스크립트 — 가짜 openclaw", () => {
-  it("성공 — 내리기 → 받은 파일 설치 → 결과 → 올리기, 끝나면 받은 파일·잠금을 치운다", () => {
-    const { result, openclaw, paths, state, tgz, tmpDir } = runScript();
-    expect(result.status).toBe(0);
-    expect(openclaw).toEqual([
-      "gateway stop --force",
-      `plugins install ${tgz} --force --accept-capabilities`,
-      "gateway start",
-    ]);
-    // 설정·토큰을 건드리는 명령(config patch 등)이 없다
-    expect(openclaw.some((c) => c.startsWith("config"))).toBe(false);
-    expect(readLastUpdate(state)).toEqual({ ok: true, at: expect.any(String) });
-    expect(existsSync(paths.lock)).toBe(false);
-    expect(existsSync(tmpDir)).toBe(false);
-  });
-
-  it("받은 파일이 없으면 Gateway 를 내리지 않는다", () => {
-    const { result, openclaw, state } = runScript(undefined, { noTgz: true });
-    expect(result.status).toBe(1);
-    expect(openclaw).toEqual([]);
-    expect(readLastUpdate(state)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining("파일이 없습니다"),
-    });
-  });
-
-  // Review Focus 3 — 내린 뒤 어느 단계에서 실패해도 Gateway 가 내려간 채로 남지 않는다
-  it.each([
-    ["stop", "Gateway 를 내리지 못했습니다"],
-    ["install", "플러그인을 설치하지 못했습니다"],
-  ] as const)("%s 실패 — 내린 뒤라 Gateway 를 다시 올린다", (fail, message) => {
-    const { result, openclaw, state } = runScript(fail);
-    expect(result.status).toBe(1);
-    expect(openclaw.at(-1)).toBe("gateway start");
-    expect(openclaw.filter((c) => c === "gateway start")).toHaveLength(1);
-    expect(readLastUpdate(state)).toMatchObject({ ok: false, message: expect.stringContaining(message) });
-  });
-
-  it("설치 뒤 올리기가 실패하면 결과를 실패로 바꾼다", () => {
-    const { result, openclaw, state } = runScript("start");
-    expect(result.status).toBe(1);
-    expect(openclaw.at(-1)).toBe("gateway start");
-    expect(readLastUpdate(state)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining("Gateway를 시작하지 못했습니다"),
-    });
-  });
-
-  it("셸에 넣을 수 없는 경로면 렌더를 멈춘다", () => {
-    const paths = updatePaths("/s");
-    expect(() => renderPluginUpdateScript({ tgz: "/x'; rm -rf /", tmpDir: "/x", paths })).toThrow();
-    expect(() => renderPluginUpdateScript({ tgz: "/x", tmpDir: "/x\n", paths })).toThrow();
-  });
-});
 
 describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(리뷰 M2)", () => {
   type Seen = {
@@ -194,7 +134,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
         run: statusRun(seen),
         launch: async (spec: LaunchSpec) => void seen.launched.push(spec),
         platform: "linux" as const,
-        now: () => 1_000_000,
+        now: () => NOW,
         exists: () => false,
         ...over(seen),
       },
@@ -218,11 +158,13 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
       ["/usr/bin/node", "/opt/openclaw/openclaw.mjs", "gateway", "status", "--json", "--no-probe"],
     ]);
     const paths = updatePaths(state);
-    expect(seen.launched).toHaveLength(1);
-    expect(seen.launched[0]).toMatchObject({ file: "bash", args: [paths.script], logPath: paths.log });
+    // 지킴이를 먼저 걸고 업데이트를 띄운다
+    expect(seen.launched).toHaveLength(2);
+    expect(seen.launched[0]).toMatchObject({ file: "bash", args: expect.arrayContaining([paths.guard]) });
+    expect(seen.launched[1]).toMatchObject({ file: "bash", args: [paths.script], logPath: paths.log });
     // 토큰은 스크립트·env·argv 어디에도 없다
-    expect(seen.launched[0]!.env.DODOK_BRIDGE_TOKEN).toBeUndefined();
-    expect(JSON.stringify(seen.launched[0])).not.toContain(TOKEN);
+    expect(seen.launched[1]!.env.DODOK_BRIDGE_TOKEN).toBeUndefined();
+    expect(JSON.stringify(seen.launched)).not.toContain(TOKEN);
     const script = readFileSync(paths.script, "utf8");
     expect(script).not.toContain(TOKEN);
     expect(script).not.toContain("curl");
@@ -317,7 +259,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
       reason: "busy",
       message: ALREADY_UPDATING_MESSAGE,
     });
-    expect(seen.launched).toHaveLength(1);
+    expect(seen.launched).toHaveLength(2);
     expect(seen.fetch).toHaveLength(1);
   });
 
@@ -326,10 +268,10 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
     const paths = updatePaths(state);
     mkdirSync(paths.dir, { recursive: true });
     writeFileSync(paths.lock, "0\n");
-    const old = (1_000_000 - LOCK_STALE_MS - 1000) / 1000;
+    const old = (NOW - LOCK_STALE_MS - 1000) / 1000;
     utimesSync(paths.lock, old, old);
     expect(await startPluginUpdate(opts)).toEqual({ ok: true });
-    expect(seen.launched).toHaveLength(1);
+    expect(seen.launched).toHaveLength(2);
   });
 
   it("오래된 잠금을 넘길 때 죽은 스크립트가 남긴 download-* 도 지운다", async () => {
@@ -338,7 +280,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
     mkdirSync(join(paths.dir, "download-DEAD01"), { recursive: true });
     writeFileSync(join(paths.dir, "download-DEAD01", "x.tgz"), "x");
     writeFileSync(paths.lock, "0\n");
-    const old = (1_000_000 - LOCK_STALE_MS - 1000) / 1000;
+    const old = (NOW - LOCK_STALE_MS - 1000) / 1000;
     utimesSync(paths.lock, old, old);
     expect(await startPluginUpdate(opts)).toEqual({ ok: true });
     expect(existsSync(join(paths.dir, "download-DEAD01"))).toBe(false);
@@ -349,7 +291,7 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
     const paths = updatePaths(state);
     mkdirSync(join(paths.dir, "download-LIVE01"), { recursive: true });
     writeFileSync(paths.lock, "0\n");
-    const fresh = 1_000_000 / 1000;
+    const fresh = NOW / 1000;
     utimesSync(paths.lock, fresh, fresh);
     expect((await startPluginUpdate(opts)).ok).toBe(false);
     expect(existsSync(join(paths.dir, "download-LIVE01"))).toBe(true);
@@ -559,7 +501,7 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
         run: (async () => ({ stdout: '{"service":{"loaded":true}}' })) as CommandRunner,
         launch: async (spec: LaunchSpec) => void seen.launched.push(spec),
         platform: "linux" as const,
-        now: () => 1_000_000,
+        now: () => NOW,
         exists: () => false,
       },
     };
@@ -571,7 +513,7 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
     const { opts, state } = npmOpts(registry(calls), seen);
     expect(await startPluginUpdate(opts)).toEqual({ ok: true });
     expect(calls.map((c) => c.url)).toEqual([META_URL, TARBALL]);
-    expect(seen.launched).toHaveLength(1);
+    expect(seen.launched).toHaveLength(2);
     const paths = updatePaths(state);
     const [download] = readdirSync(paths.dir).filter((n) => n.startsWith("download-"));
     // 스크립트가 가리키는 것은 받아 대조한 그 파일이다(이름을 가정하지 않는다 — 받기가 돌려준 경로)
@@ -616,7 +558,7 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
 
 // OpenClaw 는 자기 launchd 서비스 안에서 온 gateway stop 을 거부한다(환경 변수·부모 사슬·작업 묶음). launchctl 은 부르지 않고 흉내만 낸다
 describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", () => {
-  const LABEL = "chat.dodok.plugin-update.1000000";
+  const LABEL = `chat.dodok.plugin-update.${NOW}`;
   const TARGET = `gui/501/${LABEL}`;
   const GATEWAY_ENV = {
     PATH: "/opt/x/bin:/usr/bin:/bin",
@@ -658,7 +600,7 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
       launch: async (spec) => void launched.push(spec),
       platform: "darwin",
       uid: 501,
-      now: () => 1_000_000,
+      now: () => NOW,
       exists: () => false,
       stopDelaySeconds: 0,
       ...over,
@@ -670,11 +612,15 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
     const { result, paths, launched } = await start();
     expect(result).toEqual({ ok: true });
     const plist = join(paths.dir, `${LABEL}.plist`);
-    expect(launched).toHaveLength(1);
-    expect(launched[0]).toMatchObject({
-      file: "/bin/launchctl",
-      args: ["bootstrap", "gui/501", plist],
-    });
+    const guardLabel = `chat.dodok.plugin-update.guard-${NOW}`;
+    expect(launched.map((spec) => [spec.file, ...spec.args])).toEqual([
+      ["/bin/launchctl", "bootstrap", "gui/501", join(paths.dir, `${guardLabel}.plist`)],
+      ["/bin/launchctl", "bootstrap", "gui/501", plist],
+    ]);
+    const guard = readFileSync(join(paths.dir, `${guardLabel}.plist`), "utf8");
+    expect(guard).toContain(`<string>${paths.guard}</string>`);
+    expect(guard).toContain("<key>StartInterval</key><integer>10</integer>");
+    expect(guard).not.toContain("KeepAlive");
     const text = readFileSync(plist, "utf8");
     expect(text).toContain(`<key>Label</key><string>${LABEL}</string>`);
     expect(text).toContain(`<string>/bin/bash</string><string>${paths.script}</string>`);
@@ -690,7 +636,7 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
 
   it("스크립트 — PATH·HOME·프로필·상태 폴더는 그대로, 서비스 표시는 빼고 돌고, 끝나면 작업과 파일을 지운다", async () => {
     const base = temp();
-    const { bin, log } = fakeBin(base);
+    const { bin, log, served } = fakeBin(base);
     writeFileSync(
       join(bin, "openclaw"),
       `#!/bin/sh\nprintf 'openclaw %s\\n' "$*" >> '${log}'\nenv > '${base}/env.txt'\n`,
@@ -701,12 +647,15 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
       env: { ...GATEWAY_ENV, PATH: `${bin}:/usr/bin:/bin` },
       openclawNode: process.execPath,
       launchctl: join(bin, "launchctl"),
+      ...served,
     });
     // launchd 가 띄우는 것처럼 거의 빈 환경에서
     const env = { PATH: "/usr/bin:/bin", XPC_SERVICE_NAME: LABEL };
     expect(spawnSync("bash", [paths.script], { env, encoding: "utf8" }).status).toBe(0);
     const calls = readFileSync(log, "utf8").trim().split("\n");
     expect(calls.map((c) => c.split(" ").slice(0, 3).join(" "))).toEqual([
+      // Gateway 를 돌리던 진입 파일이 없어 PATH 의 openclaw 로 넘어왔다
+      "openclaw --version",
       "openclaw gateway stop",
       "openclaw plugins install",
       "openclaw gateway start",
@@ -724,22 +673,37 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
     for (const name of ["OPENCLAW_SERVICE_MARKER", "OPENCLAW_SERVICE_KIND", "LAUNCH_JOB_LABEL", "BASH_ENV"])
       expect(seen).not.toContain(`${name}=`);
     expect(readLastUpdate(state)).toMatchObject({ ok: true });
-    expect(readdirSync(paths.dir).sort()).toEqual(["last.json", "update.sh"]);
+    expect(readdirSync(paths.dir).sort()).toEqual([
+      `chat.dodok.plugin-update.guard-${NOW}.env`,
+      `chat.dodok.plugin-update.guard-${NOW}.plist`,
+      "guard.sh",
+      "last.json",
+      "update.sh",
+    ]);
     // 다시 불려도(작업이 남아 되살아나도) 아무것도 하지 않는다 — 환경 파일이 한 번짜리 표다
     spawnSync("bash", [paths.script], { env });
     const again = readFileSync(log, "utf8").trim().split("\n").slice(calls.length);
     expect(again).toEqual([`launchctl bootout ${TARGET}`]);
+    // 지킴이는 할 일이 없어진 것을 보고, 죽은 업데이트의 작업까지 치우고 스스로 사라진다
+    writeFileSync(join(paths.dir, `${LABEL}.plist`), "남은 것");
+    spawnSync("bash", [paths.guard], { env });
+    expect(readFileSync(log, "utf8").trim().split("\n").slice(-2)).toEqual([
+      `launchctl bootout ${TARGET}`,
+      `launchctl bootout gui/501/chat.dodok.plugin-update.guard-${NOW}`,
+    ]);
+    expect(readdirSync(paths.dir).sort()).toEqual(["guard.sh", "last.json", "update.sh"]);
   });
 
   it("설치가 실패해도 Gateway 를 다시 올리고 작업을 지운다", async () => {
     const base = temp();
-    const { bin, log } = fakeBin(base, "install");
+    const { bin, log, served } = fakeBin(base, "install");
     writeFileSync(join(bin, "launchctl"), `#!/bin/sh\nprintf 'launchctl %s\\n' "$*" >> '${log}'\n`);
     chmodSync(join(bin, "launchctl"), 0o755);
     const { paths, state } = await start({
       env: { ...GATEWAY_ENV, PATH: `${bin}:/usr/bin:/bin` },
       openclawNode: process.execPath,
       launchctl: join(bin, "launchctl"),
+      ...served,
     });
     spawnSync("bash", [paths.script], { env: { PATH: "/usr/bin:/bin" } });
     expect(readFileSync(log, "utf8").trim().split("\n").slice(-2)).toEqual([
@@ -756,7 +720,7 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
       },
     });
     expect(result).toEqual({ ok: false, reason: "failed", message: LAUNCH_FAILED_MESSAGE });
-    expect(readdirSync(paths.dir)).toEqual(["update.sh"]);
+    expect(readdirSync(paths.dir).sort()).toEqual(["guard.sh", "update.sh"]);
   });
 
   it("죽은 업데이트가 남긴 작업은 다음 업데이트가 지운다", async () => {
@@ -768,6 +732,135 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
     expect(result).toEqual({ ok: true });
     expect(run).toContainEqual(["/bin/launchctl", "bootout", "gui/501/chat.dodok.plugin-update.7"]);
     expect(readdirSync(dir).filter((n) => n.includes("update.7."))).toEqual([]);
+  });
+});
+
+describe("restorablePluginRoot — 사람의 폴더를 지우지 않는다", () => {
+  it("상태 폴더의 extensions 아래에 진짜로 있을 때만", () => {
+    const base = temp();
+    const state = join(base, "state");
+    const installed = join(state, "extensions", "dodok");
+    const repo = join(base, "repo", "packages", "openclaw-plugin");
+    for (const dir of [installed, repo, join(state, "npm", "dodok")]) mkdirSync(dir, { recursive: true });
+    expect(restorablePluginRoot(installed, state)).toBe(installed);
+    // 소스 폴더, npm 으로 설치한 자리, 없는 자리
+    for (const other of [repo, join(state, "npm", "dodok"), join(base, "none"), undefined])
+      expect(restorablePluginRoot(other, state)).toBeUndefined();
+    // 링크로 설치한 것 — extensions 아래의 이름이어도 가리키는 곳이 밖이다
+    rmSync(installed, { recursive: true });
+    symlinkSync(repo, installed);
+    expect(restorablePluginRoot(installed, state)).toBeUndefined();
+    // 상태 폴더 자체가 링크인 것은 괜찮다
+    rmSync(installed);
+    mkdirSync(installed);
+    symlinkSync(state, join(base, "alias"));
+    expect(restorablePluginRoot(join(base, "alias", "extensions", "dodok"), join(base, "alias"))).toBe(
+      installed,
+    );
+  });
+
+  it("링크로 설치한 플러그인이면 스크립트가 그 폴더를 모른다", async () => {
+    const base = temp();
+    const state = join(base, "state");
+    const repo = join(base, "repo");
+    for (const dir of [repo, join(state, "extensions")]) mkdirSync(dir, { recursive: true });
+    symlinkSync(repo, join(state, "extensions", "dodok"));
+    await startPluginUpdate({
+      sha256: SHA,
+      enabled: true,
+      bridgeOrigin: "https://chat.example",
+      token: TOKEN,
+      stateDir: state,
+      env: { PATH: "/usr/bin", HOME: base },
+      openclawNode: "/usr/bin/node",
+      openclawEntry: "/opt/openclaw/openclaw.mjs",
+      pluginRoot: join(state, "extensions", "dodok"),
+      fetch: async () => ({
+        status: 200,
+        arrayBuffer: async () => new TextEncoder().encode(TGZ).buffer as ArrayBuffer,
+      }),
+      run: async () => ({ stdout: '{"service":{"loaded":true}}' }),
+      launch: async () => undefined,
+      platform: "linux",
+      exists: () => false,
+    });
+    for (const file of [updatePaths(state).script, updatePaths(state).guard]) {
+      expect(readFileSync(file, "utf8")).toContain("dodok_plugin=''");
+      expect(readFileSync(file, "utf8")).not.toContain(repo);
+    }
+  });
+});
+
+describe("설정을 더 새 openclaw 가 썼으면 내리지 않는다 — 옛 Gateway 가 시작을 거부한다", () => {
+  it.each([
+    ['{"meta":{"lastTouchedVersion":"2026.12.23"}}', "2026.12.21", "2026.12.23"],
+    ["{ meta: { lastTouchedVersion: '2027.1.2' } }", "2026.12.21", "2027.1.2"],
+    ['{"meta":{"lastTouchedVersion":"2026.12.21"}}', "2026.12.21", null],
+    ['{"meta":{"lastTouchedVersion":"2026.12.9"}}', "2026.12.21", null],
+    ["{}", "2026.12.21", null],
+  ])("%s / Gateway %s", (text, running, expected) => {
+    const file = join(temp(), "openclaw.json");
+    writeFileSync(file, text);
+    expect(newerConfigVersion(file, running)).toBe(expected);
+    expect(newerConfigVersion(`${file}.none`, running)).toBeNull();
+  });
+
+  it("업데이트를 시작하지 않고 까닭을 바로 답한다", async () => {
+    const state = join(temp(), "state");
+    mkdirSync(state);
+    writeFileSync(join(state, "openclaw.json"), '{"meta":{"lastTouchedVersion":"2026.12.23"}}');
+    const launched: LaunchSpec[] = [];
+    const result = await startPluginUpdate({
+      sha256: SHA,
+      enabled: true,
+      bridgeOrigin: "https://chat.example",
+      token: TOKEN,
+      stateDir: state,
+      env: { PATH: "/usr/bin" },
+      gatewayVersion: "2026.12.21",
+      launch: async (spec) => void launched.push(spec),
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "failed",
+      message: newerConfigMessage("2026.12.23", "2026.12.21"),
+    });
+    expect(newerConfigMessage("2026.12.23-beta.10", "2026.12.21-beta.10").length).toBeLessThanOrEqual(400);
+    expect(launched).toEqual([]);
+    expect(existsSync(updatePaths(state).lock)).toBe(false);
+  });
+});
+
+describe("gatewayService — 켤 때 openclaw 를 거치지 않으려고 서비스를 읽는다", () => {
+  const read = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, exists = () => true) =>
+    gatewayService({ env, platform, uid: 501, launchctl: "/bin/launchctl", exists });
+
+  it("macOS — 라벨을 직접 정했으면 그것, 아니면 launchd 가 준 이름", () => {
+    const plist = "/Users/me/Library/LaunchAgents/ai.openclaw.gateway.plist";
+    expect(read("darwin", { HOME: "/Users/me", XPC_SERVICE_NAME: "ai.openclaw.gateway" })).toEqual({
+      kind: "launchd",
+      launchctl: "/bin/launchctl",
+      domain: "gui/501",
+      target: "gui/501/ai.openclaw.gateway",
+      plist,
+    });
+    expect(
+      read("darwin", { HOME: "/h", OPENCLAW_LAUNCHD_LABEL: "ai.openclaw.x", XPC_SERVICE_NAME: "y.z" }),
+    ).toMatchObject({ target: "gui/501/ai.openclaw.x" });
+  });
+
+  it("모르면 undefined — 터미널에서 띄운 것(XPC_SERVICE_NAME=0), plist 가 없는 것", () => {
+    expect(read("darwin", { HOME: "/h", XPC_SERVICE_NAME: "0" })).toBeUndefined();
+    expect(read("darwin", { HOME: "/h", XPC_SERVICE_NAME: "a.b" }, () => false)).toBeUndefined();
+    expect(read("linux", { PATH: "/usr/bin" })).toBeUndefined();
+  });
+
+  it("Linux — systemd 유닛", () => {
+    expect(read("linux", { PATH: "/usr/bin", OPENCLAW_SYSTEMD_UNIT: "openclaw-gateway" })).toEqual({
+      kind: "systemd",
+      systemctl: "/usr/bin/systemctl",
+      unit: "openclaw-gateway.service",
+    });
   });
 });
 

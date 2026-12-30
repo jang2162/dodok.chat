@@ -13,9 +13,12 @@ import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import {
   backgroundTasksOffText,
-  GATEWAY_NO_RESPONSE_TEXT,
+  GatewayCommandWait,
+  GatewayNoResponse,
+  gatewayUpdatingText,
   NO_RESPONSE_TEXT,
   pluginUpdateCommand,
+  UpdateLog,
   RUNNER_UPDATE_COMMAND,
 } from "./RemoteUpdate";
 import {
@@ -277,7 +280,10 @@ const commandOf = (item: ConnectionUpdate): string | null =>
 function Command({ item }: { item: ConnectionUpdate }) {
   const command = commandOf(item);
   return command === null ? null : (
-    <CopyBlock text={command} label={`${item.name} 업데이트 명령 복사`} wrap />
+    <>
+      <CopyBlock text={command} label={`${item.name} 업데이트 명령 복사`} wrap />
+      {item.kind === "gateway" && <GatewayCommandWait />}
+    </>
   );
 }
 
@@ -349,9 +355,10 @@ function ProgressRow({
           <Name item={item} />
           {state === "queued" && <Note>{queuedNote(item)}</Note>}
           {failed && <Note danger>{`업데이트하지 못했습니다. ${failed.message}`}</Note>}
-          {state === "timeout" && (
-            <Note danger>{item.kind === "runner" ? NO_RESPONSE_TEXT : GATEWAY_NO_RESPONSE_TEXT}</Note>
+          {state === "updating" && item.kind === "gateway" && item.update?.state === "updating" && (
+            <Note>{gatewayUpdatingText(item.update.startedAt, item.state !== "offline", Date.now())}</Note>
           )}
+          {state === "timeout" && item.kind === "runner" && <Note danger>{NO_RESPONSE_TEXT}</Note>}
         </span>
         <span role="status" className="flex shrink-0 items-center gap-2 text-sm">
           {state === "updating" && (
@@ -392,6 +399,14 @@ function ProgressRow({
           </Button>
         )}
       </div>
+      {failed && <UpdateLog detail={failed.detail} />}
+      {failed && item.state !== "current" && commandOf(item) !== null && <Note>직접 설치하려면:</Note>}
+      {state === "timeout" && item.kind === "gateway" && (
+        <>
+          <GatewayNoResponse name={item.name} />
+          {item.state !== "current" && <Note>그래도 안 되면 플러그인을 직접 설치하세요:</Note>}
+        </>
+      )}
       {(failed !== null || state === "timeout") && item.state !== "current" && <Command item={item} />}
     </>
   );

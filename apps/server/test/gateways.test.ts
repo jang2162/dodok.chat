@@ -6,6 +6,7 @@ import { DEFAULT_ORG_ID } from "../src/default-org";
 import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
+  PLUGIN_UPDATE_DEADLINE_MS,
   DeleteGatewayResult,
   GatewaySummary,
   IssueBridgeTokenResult,
@@ -846,11 +847,36 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
     }
   });
 
-  it("상한(5분) 안에 다시 붙지 않으면 timeout", async () => {
+  it("실패의 기록은 그 연결을 관리하는 사람에게만 — 관리자와 소유자는 보고, 관리하지 않는 멤버에게는 어느 주소로도 가지 않는다", async () => {
     const t = await setup();
     try {
       expect((await t.update()).statusCode).toBe(202);
-      clockOffset = 5 * 60_000 + 1000;
+      const detail = "openclaw plugins install 의 기록";
+      t.plugin({ lastUpdate: { ok: false, message: "설치 실패", detail, at: "2026-12-30T00:00:00.000Z" } });
+      const seen = async (headers: Record<string, string>) => {
+        const urls = ["/api/v1/orgs/default/setup/status", "/api/v1/orgs/default/updates"];
+        const bodies = [];
+        for (const url of urls)
+          bodies.push((await t.app.fastify.inject({ method: "GET", url, headers })).body);
+        return bodies.map((body) => body.includes(detail));
+      };
+      const as = async (role: "admin" | "member") => ({
+        authorization: `Bearer ${(await userWithRole(t.app, `log-${role}`, role)).token}`,
+      });
+      expect(await seen(t.owner)).toEqual([true, true]);
+      expect(await seen(await as("admin"))).toEqual([true, true]);
+      expect(await seen(await as("member"))).toEqual([false, false]);
+      expect(await t.status()).toMatchObject({ update: { state: "failed", detail } });
+    } finally {
+      await t.close();
+    }
+  });
+
+  it("상한 안에 다시 붙지 않으면 timeout", async () => {
+    const t = await setup();
+    try {
+      expect((await t.update()).statusCode).toBe(202);
+      clockOffset = PLUGIN_UPDATE_DEADLINE_MS + 1000;
       expect(await t.status()).toMatchObject({ update: { state: "timeout" } });
     } finally {
       await t.close();

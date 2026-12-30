@@ -72,7 +72,9 @@ beforeEach(() => {
     '[ "$1" = "--version" ] && { printf "OpenClaw %s (abc123)\\n" "${STUB_OC_VERSION:-2026.11.10}"; exit 0; }',
     'case "$1 $2" in',
     // gateway status — 서비스(launchd·systemd)로 깔렸는가. 2026.9.4 의 `gateway stop` 은 서비스가 없으면 실패하지 않고 떠 있는 비관리 Gateway 를 내린다
-    '  "gateway status") [ -n "$STUB_STATUS_FAIL" ] && exit 1; printf \'{"service":{"loaded":%s}}\\n\' "${STUB_LOADED:-true}"; exit 0;;',
+    '  "gateway status") [ -n "$STUB_STATUS_FAIL" ] && exit 1',
+    '    [ -n "$STUB_SERVICE_VERSION" ] && l=",\\"layout\\":{\\"packageVersion\\":\\"$STUB_SERVICE_VERSION\\"}" || l=""',
+    '    printf \'{"service":{"loaded":%s%s}}\\n\' "${STUB_LOADED:-true}" "$l"; exit 0;;',
     '  "gateway stop") [ -n "$STUB_STOP_FAIL" ] && exit 1; exit 0;;',
     '  "gateway start") exit 0;;',
     '  "plugins install")',
@@ -169,19 +171,39 @@ describe("plugin-install.sh — npm 갈래(기본)", () => {
     expect(logText()).not.toContain(TOKEN);
     const calls = openclawCalls();
     expect(calls[0]).toBe("openclaw --version");
-    expect(calls.slice(1, 3)).toEqual([
+    expect(calls.slice(1, 4)).toEqual([
       "openclaw gateway status --json --no-probe",
+      "openclaw --version",
       "openclaw gateway stop --force",
     ]);
-    expect(calls[3]).toMatch(
+    expect(calls[4]).toMatch(
       new RegExp(`^openclaw plugins install ${tmp}/[^ ]+\\.tgz --force --accept-capabilities$`),
     );
-    expect(calls.slice(4)).toEqual([
+    expect(calls.slice(5)).toEqual([
       "openclaw plugins inspect dodok --json",
       "openclaw config patch --stdin",
       "openclaw gateway start",
     ]);
     expect(res.stdout).toContain("0.2.0");
+  });
+
+  it("PATH 의 openclaw 가 Gateway 보다 새 판이면 내리기 전에 멈춘다 — 같거나 옛 판이거나 모르면 그대로 간다", () => {
+    for (const [cli, service, stops] of [
+      ["2026.12.23", "2026.12.21", false],
+      ["2026.12.21", "2026.12.21", true],
+      ["2026.12.9", "2026.12.21", true],
+      ["2026.12.23", "", true],
+    ] as const) {
+      rmSync(log, { force: true });
+      const result = run(npmScript(), npmEnv({ STUB_OC_VERSION: cli, STUB_SERVICE_VERSION: service }));
+      expect(result.status).toBe(stops ? 0 : 1);
+      expect(openclawCalls().some((c) => c.startsWith("openclaw gateway stop"))).toBe(stops);
+      if (!stops) {
+        expect(result.stderr).toContain("openclaw 2026.12.23, Gateway 2026.12.21");
+        expect(result.stderr).toContain("openclaw update --yes");
+        expect(openclawCalls().some((c) => /install|patch|start/.test(c))).toBe(false);
+      }
+    }
   });
 
   it("무결성이 다르면(잘린·바뀐 파일) Gateway 를 건드리지 않고 멈춘다", () => {
@@ -267,8 +289,9 @@ describe("plugin-install.sh", () => {
     const res = run(script());
     expect(res.status, res.stderr).toBe(0);
     const calls = openclawCalls();
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(7);
     expect(calls.shift()).toBe("openclaw gateway status --json --no-probe");
+    expect(calls.shift()).toBe("openclaw --version");
     expect(calls[0]).toBe("openclaw gateway stop --force");
     expect(calls[1]).toMatch(
       new RegExp(`^openclaw plugins install ${tmp}/[^ ]+\\.tgz --force --accept-capabilities$`),
@@ -328,6 +351,7 @@ describe("plugin-install.sh", () => {
     expect(res.status).not.toBe(0);
     expect(openclawCalls()).toEqual([
       "openclaw gateway status --json --no-probe",
+      "openclaw --version",
       "openclaw gateway stop --force",
       "openclaw gateway start",
     ]);
@@ -362,7 +386,7 @@ describe("plugin-install.sh", () => {
     const res = run(script(), { STUB_INSTALL_FAIL: "1" });
     expect(res.status).not.toBe(0);
     const calls = openclawCalls();
-    expect(calls[1]).toBe("openclaw gateway stop --force");
+    expect(calls[2]).toBe("openclaw gateway stop --force");
     expect(calls.at(-1)).toBe("openclaw gateway start");
     expect(calls.some((c) => c.startsWith("openclaw config patch"))).toBe(false);
   });
