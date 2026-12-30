@@ -10,7 +10,7 @@
  * 있어도(토큰 교체·재설치) `chmod 600` 으로 좁히고, 받은 스크립트는 `mktemp -d` 자리에 두어(템플릿을 줘야 macOS 도 `TMPDIR` 을 따른다)
  * 실패해도 `trap` 이 지운다 — 고정 `/tmp` 경로는 다른 사용자가 미리 만들어 둘 수 있다
  */
-import { PLUGIN_INSTALL_SCRIPT_PATH } from "@dodok/shared";
+import { PLUGIN_INSTALL_SCRIPT_PATH, OPENCLAW_UPDATE_COMMAND } from "@dodok/shared";
 import { RUNNER_TOKEN_FILE } from "../runners/routes";
 
 /** 서버가 품은 플러그인 tgz 의 두 해시 — 파일(받은 것 대조)과 안의 번들(설치한 것 대조) */
@@ -60,7 +60,7 @@ function gatewaySection(input: LlmsInput, file: LlmsFileInfo): string {
 - 번들 sha256(설치한 뒤 dist/index.js): ${file.bundleSha256}(서버 빌드 갈래에서 스크립트가 설치한 번들을 대조한다)
 - 계정 설정의 bridgeUrl: ${bridgeUrl}(스크립트가 넣는다)
 
-설치 스크립트가 하는 일: npm 판이면 openclaw --version 을 그 판이 받는 Gateway 판과 대조 → 그 판을 토큰 없이 받기 → 무결성 대조, 서버 빌드면 이 토큰으로 플러그인 파일 받기 → 파일 sha256 대조 → (둘 다) openclaw 명령이 Gateway 보다 새 판이면 멈춤(openclaw update --yes 로 맞춘 뒤 다시) → Gateway 내리기(openclaw gateway stop) → 설치 → 로드·번들 sha256 대조 → 계정 설정(bridgeUrl·토큰, openclaw config patch --stdin) → Gateway 올리기(openclaw gateway start). 대조가 어긋나거나 중간에 실패하면 멈추고, 자기가 내린 Gateway 는 다시 올린다.
+설치 스크립트가 하는 일: npm 판이면 openclaw --version 을 그 판이 받는 Gateway 판과 대조 → 그 판을 토큰 없이 받기 → 무결성 대조, 서버 빌드면 이 토큰으로 플러그인 파일 받기 → 파일 sha256 대조 → (둘 다) openclaw 명령이 Gateway 보다 새 판이면 멈춤(${OPENCLAW_UPDATE_COMMAND} 로 맞춘 뒤 다시) → Gateway 내리기(openclaw gateway stop) → 설치 → 로드·번들 sha256 대조 → 계정 설정(bridgeUrl·토큰, openclaw config patch --stdin) → Gateway 올리기(openclaw gateway start). 대조가 어긋나거나 중간에 실패하면 멈추고, 자기가 내린 Gateway 는 다시 올린다.
 
 0. 브리지 토큰은 dodok 에 이 Gateway 를 먼저 등록해야 나온다. 사람에게 브리지 토큰이 없으면 이렇게 안내하고 받을 때까지 기다린다 — dodok 설정 → 연결(${webOrigin}/settings/connection)의 「＋ 연결 추가」에서 「OpenClaw Gateway」를 골라 이름·주소(이 Gateway 의 ws:// 또는 wss:// 주소)·토큰(이 Gateway 의 공유 토큰 — 브리지 토큰이 아니다)을 넣고 「추가」한다. 저장되면 열리는 그 Gateway 상세의 「브리지 토큰」 카드에서 「새 토큰 발급」을 누른다. 이미 등록된 Gateway 면 그 상세에서 바로 「새 토큰 발급」을 누른다.
 

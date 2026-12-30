@@ -50,6 +50,7 @@ import {
   RemoteUpdateVersion,
   Sha256Hex,
   type PluginUpdateResult,
+  OPENCLAW_UPDATE_COMMAND,
 } from "@dodok/shared";
 
 export const UPDATE_DIR_NAME = "dodok-update";
@@ -618,7 +619,7 @@ export function newerConfigVersion(configPath: string, gatewayVersion: string): 
 }
 
 export const newerConfigMessage = (touched: string, gatewayVersion: string) =>
-  `OpenClaw 설정을 Gateway(${gatewayVersion})보다 새 버전(${touched})이 저장했습니다. 지금 다시 시작하면 Gateway가 켜지지 않아 업데이트하지 않았습니다. Gateway가 있는 컴퓨터의 터미널에서 openclaw update --yes를 실행한 뒤 다시 시도하세요. OpenClaw 앱이 돌리는 Gateway면 앱을 업데이트하세요`;
+  `OpenClaw 설정을 Gateway(${gatewayVersion})보다 새 버전(${touched})이 저장했습니다. 지금 다시 시작하면 Gateway가 켜지지 않아 업데이트하지 않았습니다. Gateway가 있는 컴퓨터의 터미널에서 ${OPENCLAW_UPDATE_COMMAND}를 실행한 뒤 다시 시도하세요. OpenClaw 앱이 돌리는 Gateway면 앱을 업데이트하세요`;
 
 /** 3. Gateway 가 서비스인가 — 아니면 내린 뒤 gateway start 로 다시 올릴 수 없다 */
 async function ensureService(opts: StartPluginUpdateOptions, exists: (p: string) => boolean): Promise<void> {

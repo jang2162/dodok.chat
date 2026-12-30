@@ -25,6 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { manualPluginUpdateCommand } from "@dodok/shared";
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { createOpenClawAdapter } from "../openclaw-adapter";
@@ -301,8 +302,7 @@ async function main(): Promise<void> {
   }
 
   log("2. 화면에 보이는 명령(apps/web RemoteUpdate.tsx pluginUpdateCommand 와 같은 줄)");
-  const manual = (spec: string) =>
-    `openclaw gateway stop --force && openclaw plugins install ${spec} --force --accept-capabilities; openclaw gateway start`;
+  const manual = manualPluginUpdateCommand;
   log(await must("bash", ["-c", manual(`npm:@dodok/openclaw-plugin@${LAST_OLD_VERSION}`)]));
   await until(`플러그인 ${LAST_OLD_VERSION}`, () => plugin()?.version === LAST_OLD_VERSION);
   check("npm 판으로 올라감", true, plugin()?.version);

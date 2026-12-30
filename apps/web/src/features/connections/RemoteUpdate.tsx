@@ -1,12 +1,14 @@
 import { Button } from "@develma/ui";
 import {
   compareVersions,
-  PLUGIN_NPM_NAME,
   type GatewaySetup,
   type GatewayUpdatePreview,
   type RemoteUpdateProgress,
   type RemoteUpdateStarted,
   type RunnerSummary,
+  GATEWAY_START_COMMAND,
+  manualPluginUpdateCommand,
+  pluginNpmSpec,
 } from "@dodok/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -28,8 +30,6 @@ export const RUNNER_UPDATE_COMMAND = "npm i -g @dodok/runner@latest";
 export const NO_RESPONSE_TEXT = "응답이 없습니다. 러너 머신에서 확인하세요.";
 export const GATEWAY_NO_RESPONSE_TEXT =
   "10분 동안 다시 연결되지 않았습니다. Gateway가 있는 컴퓨터의 터미널에서 Gateway를 시작하세요:";
-/** 꺼진 채 남은 Gateway 를 켜는 명령 — OpenClaw 가 자기 업데이트부터 하면 몇 분 걸린다 */
-export const GATEWAY_START_COMMAND = "openclaw gateway start";
 /** 플러그인을 업데이트하는 동안 — 언제까지 기다리면 되는지, 끊긴 것이 정상인지 */
 export function gatewayUpdatingText(startedAt: string, connected: boolean, now: number): string {
   const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000);
@@ -41,12 +41,8 @@ export function gatewayUpdatingText(startedAt: string, connected: boolean, now: 
     minutes < 2 ? "보통 1분쯤 걸립니다." : "하던 일이 있으면 끝나기를 기다리느라 10분까지 걸릴 수 있습니다.";
   return `${doing}${passed} ${until}`;
 }
-/**
- * Gateway 호스트의 터미널에서 플러그인을 직접 설치하는 명령 한 줄 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.6.0 까지 등)과 실패한 뒤에
- * 보인다. 계정 설정·토큰은 그대로다. 설치가 실패해도 Gateway 는 시작한다. `npm:` 이 없으면 OpenClaw 는 ClawHub 에서만 찾다가 실패한다
- */
-export const pluginUpdateCommand = (version: string) =>
-  `openclaw gateway stop --force && openclaw plugins install npm:${PLUGIN_NPM_NAME}@${version} --force --accept-capabilities; openclaw gateway start`;
+/** Gateway 가 있는 컴퓨터의 터미널에서 플러그인을 직접 설치하는 명령 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.6.0 까지 등)과 실패한 뒤에 보인다 */
+export const pluginUpdateCommand = (version: string) => manualPluginUpdateCommand(pluginNpmSpec(version));
 /** 업데이트 중에 상태를 다시 받는 간격 — 다시 붙음은 wire 로도 오지만 상한 지남은 오지 않는다 */
 const POLL_MS = 3_000;
 

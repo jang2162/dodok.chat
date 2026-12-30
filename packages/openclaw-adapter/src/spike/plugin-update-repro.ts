@@ -24,6 +24,12 @@ import { type AddressInfo, connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  GATEWAY_START_COMMAND,
+  GATEWAY_STOP_COMMAND,
+  OPENCLAW_UPDATE_COMMAND,
+  pluginInstallCommand,
+} from "@dodok/shared";
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { createOpenClawAdapter } from "../openclaw-adapter";
@@ -409,15 +415,13 @@ async function owner(): Promise<string> {
     log(`시작 상태 — 포트 ${await listening()}, 설정을 쓴 버전 ${configVersion()}`);
   } else {
     log("먼저, OpenClaw 의 업데이트가 실패하면 무엇이 보이는지(레지스트리에 닿지 않게)");
-    await step("openclaw update --yes", { npm_config_registry: "http://127.0.0.1:9/" });
+    await step(OPENCLAW_UPDATE_COMMAND, { npm_config_registry: "http://127.0.0.1:9/" });
     check("실패해도 Gateway 는 떠 있다", await listening());
   }
   const next = stamp("0.6.901");
-  await step("openclaw update --yes");
-  await step(
-    `openclaw gateway stop --force; openclaw plugins install '${next}' --force --accept-capabilities`,
-  );
-  await step("openclaw gateway start");
+  await step(OPENCLAW_UPDATE_COMMAND);
+  await step(`${GATEWAY_STOP_COMMAND}; ${pluginInstallCommand(`'${next}'`)}`);
+  await step(GATEWAY_START_COMMAND);
   await until("새 플러그인이 붙음", () => plugin()?.version === "0.6.901", 5 * 60_000);
   log(`${(await run("openclaw", ["--version"])).out} / 붙은 Gateway ${plugin()?.gatewayVersion}`);
   served = stamp("0.6.902");

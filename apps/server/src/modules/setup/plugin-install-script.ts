@@ -18,6 +18,10 @@ import {
   PLUGIN_INSTALL_SCRIPT_PATH,
   PLUGIN_NPM_META_URL,
   type PluginNpmRelease,
+  GATEWAY_START_COMMAND,
+  GATEWAY_STOP_COMMAND,
+  OPENCLAW_UPDATE_COMMAND,
+  pluginInstallCommand,
 } from "@dodok/shared";
 import type { LlmsFileInfo } from "./llms";
 
@@ -83,9 +87,9 @@ dodok_plugin_install() {
     dodok_err "$@"
     if [ "$dodok_stopped" = 1 ]; then
       dodok_stopped=0
-      dodok_err "Gateway 를 다시 올립니다(openclaw gateway start)."
-      openclaw gateway start </dev/null ||
-        dodok_err "Gateway 를 올리지 못했습니다 — openclaw gateway start 를 직접 돌리세요."
+      dodok_err "Gateway 를 다시 올립니다(${GATEWAY_START_COMMAND})."
+      ${GATEWAY_START_COMMAND} </dev/null ||
+        dodok_err "Gateway 를 올리지 못했습니다 — ${GATEWAY_START_COMMAND} 를 직접 돌리세요."
     fi
     exit 1
   }
@@ -229,17 +233,17 @@ if (gateway && cli) {
   if (i !== -1 && cli[i] > gateway[i]) process.stdout.write("openclaw " + cli.join(".") + ", Gateway " + gateway.join("."));
 }' </dev/null)" || dodok_newer=""
     [ -z "$dodok_newer" ] ||
-      dodok_fail "openclaw 명령이 Gateway 보다 새 판이라($dodok_newer) 설치하지 않았습니다. 그대로 설치하면 Gateway 가 시작되지 않습니다. openclaw update --yes 로 판을 맞춘 뒤 이 명령을 다시 돌리세요(OpenClaw 앱이 돌리는 Gateway 면 앱을 업데이트하세요)."
+      dodok_fail "openclaw 명령이 Gateway 보다 새 판이라($dodok_newer) 설치하지 않았습니다. 그대로 설치하면 Gateway 가 시작되지 않습니다. ${OPENCLAW_UPDATE_COMMAND} 로 판을 맞춘 뒤 이 명령을 다시 돌리세요(OpenClaw 앱이 돌리는 Gateway 면 앱을 업데이트하세요)."
     dodok_say "Gateway 를 내립니다(openclaw gateway stop)."
     # stop 이 실패해도 반쯤 내려갔을 수 있다 — 먼저 내린 것으로 쳐서, 실패하면 dodok_fail 이 start 를 한 번 시도한다
     dodok_stopped=1
-    openclaw gateway stop --force </dev/null ||
+    ${GATEWAY_STOP_COMMAND} </dev/null ||
       dodok_fail "Gateway 서비스를 내리지 못해 설치하지 않았습니다. $dodok_not_service"
   fi
 
   # 6. 설치
   dodok_say "플러그인을 설치합니다(openclaw plugins install)."
-  openclaw plugins install "$dodok_tgz" --force --accept-capabilities </dev/null ||
+  ${pluginInstallCommand('"$dodok_tgz"')} </dev/null ||
     dodok_fail "플러그인 설치에 실패했습니다(openclaw plugins install)."
 
   # 7. 로드 확인과 번들 sha256 — 번들 자리는 inspect 의 rootDir, 없으면 상태 디렉터리의 기본 자리
@@ -275,10 +279,10 @@ process.stdin.on("data", (d) => (s += d)).on("end", () => {
 
   # 9. Gateway 올리기
   if [ "$dodok_stopped" = 1 ]; then
-    dodok_say "Gateway 를 올립니다(openclaw gateway start)."
+    dodok_say "Gateway 를 올립니다(${GATEWAY_START_COMMAND})."
     dodok_stopped=0
-    openclaw gateway start </dev/null ||
-      { dodok_err "설치는 끝났지만 Gateway 를 올리지 못했습니다 — openclaw gateway start 를 직접 돌리세요."; exit 1; }
+    ${GATEWAY_START_COMMAND} </dev/null ||
+      { dodok_err "설치는 끝났지만 Gateway 를 올리지 못했습니다 — ${GATEWAY_START_COMMAND} 를 직접 돌리세요."; exit 1; }
   else
     dodok_say "설치가 끝났습니다. Gateway 를 직접 올리세요."
   fi
