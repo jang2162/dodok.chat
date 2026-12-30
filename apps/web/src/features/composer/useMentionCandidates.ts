@@ -1,6 +1,7 @@
 import type { Agent } from "@dodok/shared";
 import { useMemo } from "react";
-import { useAgents, useMe, useMembers, usePeople } from "@/api/queries";
+import { useAgents, useCachedChannel, useMe, useMembers, usePeople } from "@/api/queries";
+import { isPrivateChannel } from "@/features/channels/private";
 import { useDmView } from "@/features/dms/context";
 import { type MentionCandidate, mentionCandidates } from "./mentions";
 
@@ -15,6 +16,7 @@ export function useMentionCandidates(channelId: string, invited: readonly Agent[
   const me = useMe();
   const people = usePeople();
   const dmView = useDmView();
+  const isPrivate = isPrivateChannel(useCachedChannel(channelId));
   const dmKind = dmView?.kind;
   const dmAgentId = dmView?.channel.dmAgentId;
   return useMemo(() => {
@@ -26,11 +28,12 @@ export function useMentionCandidates(channelId: string, invited: readonly Agent[
       );
     }
     const all = mentionCandidates(members.data, agents.data, me.data, people.data, invited);
-    if (dmKind === undefined) return all;
+    // 비공개 채널도 참여자만 — 멘션으로 들어오지 않아 서버가 남의 토큰을 중화한다
+    if (dmKind === undefined && !isPrivate) return all;
     const participants = new Set([
       ...(members.data ?? []).map((m) => `${m.memberType === "agent" ? "a" : "u"}:${m.memberId}`),
       ...invited.map((a) => `a:${a.id}`),
     ]);
     return all.filter((c) => participants.has(c.id));
-  }, [dmKind, dmAgentId, members.data, agents.data, me.data, people.data, invited]);
+  }, [dmKind, isPrivate, dmAgentId, members.data, agents.data, me.data, people.data, invited]);
 }

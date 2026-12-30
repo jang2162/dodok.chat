@@ -3,6 +3,7 @@
  * 끝나 스스로 연 턴(run.followup)을 추가 응답 런으로 받는다. 작업 목록은 DB 에 두지 않는다(러너 연결의 RunnerLive 와 같은 결) — 서버를
  * 다시 띄우면 비고, 러너가 다시 붙으며 다시 보낸다
  */
+import { isChannelLike } from "../../auth/channel-access";
 import { filterAsync } from "../../async";
 import { released as outside } from "../../db/section";
 import {
@@ -199,7 +200,7 @@ export function createBackgroundService(deps: {
       return true;
     const agent = await getAgent(db, target.agentId);
     if (!agent || agent.archivedAt != null) return true;
-    if ((await getChannel(db, target.channelId))?.kind !== "channel") return false;
+    if (!isChannelLike(await getChannel(db, target.channelId))) return false;
     return !(
       await sessionAgentIds(db, {
         channelId: target.channelId,

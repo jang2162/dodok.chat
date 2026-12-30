@@ -2,13 +2,14 @@
  * 자동화 한 줄(shared AutomationSummary)과 목록 경고(자동화 스펙 「관리 API」 장). 경고는 읽을 때마다 지금 상태로 센다 — 문구의
  * 에이전트가 나중에 채널에서 빠지거나 꺼지거나 핸들이 바뀌어도 다음 목록에 보인다(계획 Review Focus 3). 게시는 경고와 무관하게 된다
  */
+import { plainChannelSql } from "../../auth/channel-access";
 import {
   AutomationSummary,
   type AutomationWarning,
   type Participant,
   plainMentionHandles,
 } from "@dodok/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
 import { agents, channelMembers, channels, users } from "../../db/schema";
 import { parseStored } from "../../http/validate";
@@ -81,13 +82,20 @@ export async function automationWarnings(
     .select({ memberId: channelMembers.memberId, aliases: channelMembers.aliases })
     .from(channelMembers)
     .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-    .where(and(eq(channels.workspaceId, row.workspaceId), eq(channelMembers.memberType, "agent")))) {
+    .where(
+      and(
+        eq(channels.workspaceId, row.workspaceId),
+        eq(channelMembers.memberType, "agent"),
+        // 남의 비공개 채널에서 붙인 별칭은 모르는 이름이다
+        or(plainChannelSql(), eq(channels.id, row.channelId)),
+      ),
+    )) {
     const agent = agentById.get(m.memberId);
     if (agent) for (const alias of m.aliases) aliasAgent.set(alias.normalize("NFC").toLowerCase(), agent);
   }
   // 게시(tokenize)와 같은 판정 — 워크스페이스가 아는 가장 긴 핸들(workspaceHandles). 그것이 채널에서 풀리지 않으면 짧은 핸들로
   // 내려가지 않는다: 「@개발봇에게」는 채널 밖 개발봇으로 경고하고, 채널의 「개발」로 읽지 않는다
-  const known = await workspaceHandles(db, { workspaceId: row.workspaceId }, row.bodyMd);
+  const known = await workspaceHandles(db, { channelId: row.channelId }, row.bodyMd);
   const handles = plainMentionHandles(row.bodyMd, (h) => resolved.has(h) || known(h));
 
   for (const handle of handles) {

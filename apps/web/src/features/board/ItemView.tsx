@@ -163,7 +163,7 @@ function NextStep({
   useEffect(() => {
     if (answered) moved();
   }, [answered]);
-  const canAnswer = useCanAnswer(item.unsentAnswer?.askedTo ?? []);
+  const canAnswer = useCanAnswer(item.unsentAnswer?.askedTo ?? [], item.channelId);
   const failure = (
     [
       [edit.error, "변경하지 못했습니다"],

@@ -3360,6 +3360,8 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       ...(opts.limits ? { limits: opts.limits } : {}),
       statfs,
       disconnectEventMs: opts.disconnectEventMs ?? DISCONNECT_EVENT_MS,
+      // 비공개 채널의 화면을 볼 수 있게
+      privateChannels: true,
       gatewayBackoff: DEV_FAKE_GATEWAY_BACKOFF,
       // npm 레지스트리에 묻지 않는다 — 훅 remote-update 가 바꾼다
       latestRunner: {

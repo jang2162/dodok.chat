@@ -159,6 +159,8 @@ export type AppDeps = {
   runnerApprovalTtlMs?: number;
   /** 러너가 다시 붙은 뒤 백그라운드 작업 목록을 기다리는 시간(기본 BACKGROUND_RESYNC_MS) — 시험이 줄인다 */
   backgroundResyncMs?: number;
+  /** 비공개 채널을 만들고 비공개로 바꾸는 길(기본 닫힘) — 이미 있는 비공개 채널은 이것과 상관없이 참여자만 읽는다 */
+  privateChannels?: boolean;
   /** 제어 도구 확인 카드 기한(기본 CONTROL_CONFIRM_TTL_MS 10분) — 테스트가 실제 시계로 잴 만큼 줄인다 */
   controlConfirmTtlMs?: number;
   /** 레이트리밋 숫자(기본 LIMITS, 얕게 덮는다) — 테스트가 수백 번 되풀이할 상한을 줄인다 */
@@ -728,6 +730,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       ops,
       logger,
       disconnectUser: (userId) => db.afterCommit(() => disconnectUser(io, workspaceId, userId)),
+      settleSeats: async (userId) => orgs.default.settleSeats(userId),
     });
     registerTokenRoutes(fastify, { auth, db, workspaceId });
     const agentTokenGuard: AgentTokenGuard = {

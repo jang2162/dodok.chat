@@ -1,5 +1,6 @@
 import type { RunEventBody } from "@dodok/shared";
 import type { PathMasker } from "../../mask";
+import { createTextStream } from "../../text-stream";
 import { TOOL_RESULT_MAX, toolResultText } from "../claude/stream-map";
 
 // app-server 의 알림 → 우리 활동과 최종 답. 알림의 모양은 판마다 는다 — 아는 칸만 읽고 모르는 항목은 버린다.
@@ -112,53 +113,11 @@ export function createCodexMapper(o: {
   usage(): CodexUsage | undefined;
 } {
   const { runId, mask, emit } = o;
-  type Open = { kind: "text" | "reasoning"; pending: string; seen: string };
-  const open = new Map<string, Open>();
+  const { begin, push, end, seen } = createTextStream({ runId, mask, emit });
   const calls = new Map<string, Call[]>();
   const messages: { text: string; phase: unknown; async: boolean }[] = [];
   let base: { input: number; output: number } | undefined;
   let usage: CodexUsage | undefined;
-
-  const TYPE = { text: "TEXT_MESSAGE", reasoning: "REASONING_MESSAGE" } as const;
-  /** 글을 낸 말 */
-  const said = new Set<string>();
-  const say = (messageId: string, kind: Open["kind"], delta: string) => {
-    if (!delta) return;
-    // 화면은 실행의 글을 말의 번호와 상관없이 이어 붙인다 — 새 말이면 줄을 띄운다
-    const gap = kind === "text" && said.size > 0 && !said.has(messageId) ? "\n\n" : "";
-    if (kind === "text") said.add(messageId);
-    emit({ type: `${TYPE[kind]}_CONTENT`, runId, messageId, delta: gap + delta });
-  };
-  function begin(id: string, kind: Open["kind"]): Open {
-    const known = open.get(id);
-    if (known) return known;
-    const made: Open = { kind, pending: "", seen: "" };
-    open.set(id, made);
-    emit(
-      kind === "text"
-        ? { type: "TEXT_MESSAGE_START", runId, messageId: id, role: "assistant" }
-        : { type: "REASONING_MESSAGE_START", runId, messageId: id },
-    );
-    return made;
-  }
-  /** 델타 둘에 걸친 경로를 가리려고 꼬리를 쥔다 */
-  function push(id: string, kind: Open["kind"], delta: string) {
-    const at = begin(id, kind);
-    at.seen += delta;
-    const all = at.pending + delta;
-    const cut = mask.safeCut(all);
-    at.pending = all.slice(cut);
-    say(id, kind, mask(all.slice(0, cut)));
-  }
-  function end(id: string, whole: string | undefined) {
-    const at = open.get(id);
-    if (!at) return;
-    // 델타 없이 오는 글(묻는 도구)과 놓친 꼬리
-    if (whole !== undefined && whole.startsWith(at.seen)) at.pending += whole.slice(at.seen.length);
-    say(id, at.kind, mask(at.pending));
-    emit({ type: `${TYPE[at.kind]}_END`, runId, messageId: id });
-    open.delete(id);
-  }
 
   function start(item: Record<string, unknown>) {
     const id = text(item.id);
@@ -273,7 +232,7 @@ export function createCodexMapper(o: {
         }
         case "item/reasoning/summaryPartAdded": {
           const id = text(p.itemId);
-          if (id && open.get(id)?.seen) push(id, "reasoning", "\n\n");
+          if (id && seen(id)) push(id, "reasoning", "\n\n");
           return;
         }
         case "thread/tokenUsage/updated":

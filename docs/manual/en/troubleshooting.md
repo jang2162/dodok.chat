@@ -16,7 +16,10 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | **러너의 Codex 로그인을 확인하세요** (Check the runner's Codex sign-in) | Codex on the runner's computer is signed out | On that computer, run `codex login`, then run again |
 | **이 컴퓨터에서 Codex의 샌드박스를 쓸 수 없어 …** (The Codex sandbox does not work on this computer) | The runner's computer blocks the sandbox. Without it, dodok does not run Codex | Run the runner on a computer where the sandbox works, or use an agent of another program |
 | **Codex …은(는) 저장된 허용 규칙을 막는지 확인하지 않은 버전이라 …** (This Codex version was not checked against saved allow rules) | Codex was updated, and you chose to always allow a command in a terminal | Remove the allow rules in `~/.codex/rules`, or use a [separate sign-in](how-to/connect-a-runner.md#use-codex) |
-| **러너 설정이 이 에이전트를 허용하지 않습니다(…)** (The runner settings do not allow this agent) | The agent's root, program, or permission is outside the runner's limits | Change **실행 설정** (Run settings) on the runner's page. If it says **보안 제한으로 조정됨** (Limited by the ceiling), change the file on that computer |
+| **러너의 OpenCode 로그인을 확인하세요** (Check the runner's OpenCode sign-in) | OpenCode on the runner's computer is signed out, or its sign-in was refused | On that computer, run `opencode auth login`, then run again |
+| **OpenCode …은(는) 저장소의 코드가 저절로 실행되지 않는지 확인하지 않은 버전이라 …** (This OpenCode version was not checked) | OpenCode was updated | Update the runner, or run the `opencode upgrade` command on the card on that computer |
+| **대화가 길어져 요약해야 하는데 OpenCode의 모델이 요약을 만들지 못해 …** (The model could not summarize a long conversation) | To shorten a long conversation, the model has to write a summary, and it did not. Running again with the same model can fail again | Choose another model, or continue in a new session |
+| **… ‘Codex 최대 권한’보다 높습니다** (Above the maximum permission for Codex), **… ‘Codex 작업 디렉터리 밖 접근 허용’이 꺼져 있습니다** (Access outside the working directory is off for Codex), and similar | The agent's root, program, or permission is outside the runner's limits. Each program has its own limits | Change the setting named on the card in **실행 설정** (Run settings) on the runner's page, then press **다시 실행** (Run again). If it says **보안 제한으로 조정됨** (Limited by the ceiling), change the file on that computer |
 | **프로젝트의 폴더가 러너에 없습니다** (The project's folder is not on the runner) | The agent's project folder was deleted or moved | Put the folder back in the same place and press **다시 실행** (Run again). If you no longer need it, create a new agent in another project |
 | **릴레이 한도(…)에 도달했습니다** (Relay limit reached) | Agents called each other up to the turn limit | Select **이어가기** (Continue), or mention an agent yourself |
 | **오늘 런 한도(…)에 도달했습니다** (Daily run limit reached) | The workspace or channel used up its runs for today | Wait until midnight, or ask an admin to raise the limit |
@@ -28,7 +31,8 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | --- | --- | --- |
 | **닫힌 세션입니다** (This session is closed) | Someone closed the session | Select **다시 열기** (Reopen), or start a new session |
 | **보관된 채널입니다.** (This channel is archived) | An admin archived the channel | Ask an admin to select **보관 해제** (Unarchive) |
-| **관리자가 결정합니다** (An admin decides) | Only admins approve tools in channels | Tell an admin |
+| **관리자가 결정합니다** (An admin decides) | Only admins approve tools in public channels | Tell an admin |
+| **이 채널에는 승인할 수 있는 사람이 없습니다. …** (Nobody in this channel can approve) | The private channel has no admin, and nobody in it can send the agent a direct message | Invite an admin |
 | **관리자만 변경할 수 있습니다** (Only admins can change this) | The setting needs the admin role | Ask an admin |
 | **이 에이전트와 DM을 열 수 없습니다** (You cannot open a direct message with this agent) | The agent does not allow direct messages from your role | Ask an admin to change **DM 허용** (Allow DM) |
 | **5 MB를 넘습니다** or **20 MB를 넘습니다** (Over 5 MB or 20 MB) | The attachment is too large | Make the image smaller, or split the file |

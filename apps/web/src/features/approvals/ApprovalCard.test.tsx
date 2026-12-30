@@ -1,4 +1,4 @@
-import { APPROVAL_NOTICES, type Approval, type ErrorCode, type Result } from "@dodok/shared";
+import { type Agent, APPROVAL_NOTICES, type Approval, type ErrorCode, type Result } from "@dodok/shared";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useEffect, useState } from "react";
@@ -775,5 +775,61 @@ describe("ApprovalCard — 그룹 DM(사람 간 DM 계획 판정 PH7)", () => {
     renderInGroup(control({ requestedBy: MIA }), controlClient("owner"));
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("@mia 님이 결정합니다")).toBeInTheDocument();
+  });
+});
+
+describe("ApprovalCard — 비공개 채널의 도구 승인", () => {
+  const KAI = "0f0f0f0f-0000-4000-8000-00000000a11b";
+  const seat = (memberId: string, channelAdmin = false) => ({ memberType: "user", memberId, channelAdmin });
+  /** 나는 멤버 미아다 */
+  function show(o: {
+    dmAccess: "admins" | "everyone";
+    requestedBy?: string;
+    seats: ReturnType<typeof seat>[];
+  }) {
+    const kai = { ...MIA_PERSON, id: KAI, handle: "kai", role: "admin" as const };
+    const qc = authorsClient(undefined, [OWNER_PERSON, MIA_PERSON, kai]);
+    qc.setQueryData(qk.me, { ...ME_USER, user: { ...ME_USER.user, id: MIA, handle: "mia" }, role: "member" });
+    qc.setQueryData(qk.channel(CH), channelOf(CH, { visibility: "private" }));
+    qc.setQueryData(qk.members(CH), o.seats);
+    const a = approval({ requestedBy: o.requestedBy });
+    const agents = qc.getQueryData<Agent[]>(qk.agents)!;
+    expect(agents.some((x) => x.id === a.agentId)).toBe(true);
+    qc.setQueryData(
+      qk.agents,
+      agents.map((x) => ({ ...x, enabled: true, archivedAt: null, dmAccess: o.dmAccess })),
+    );
+    renderControl(a, qc);
+    return qc;
+  }
+  const buttons = () => screen.queryAllByRole("button", { name: "이번만 허용" }).length;
+
+  it("결정할 수 있는 사람이 없으면 관리자를 초대하라고 적는다. 초대하면 그 사람의 이름으로 바뀐다", async () => {
+    const qc = show({ dmAccess: "admins", requestedBy: MIA, seats: [seat(MIA, true)] });
+    expect(buttons()).toBe(0);
+    expect(
+      screen.getByText("이 채널에는 승인할 수 있는 사람이 없습니다. 관리자를 초대하세요."),
+    ).toBeInTheDocument();
+    act(() => void qc.setQueryData(qk.members(CH), [seat(MIA, true), seat(KAI)]));
+    expect(await screen.findByText("@kai 님이 결정합니다")).toBeInTheDocument();
+  });
+
+  it("DM 이 모두에게 열린 에이전트면 참여자에게 버튼이 있다", () => {
+    show({ dmAccess: "everyone", requestedBy: KAI, seats: [seat(MIA)] });
+    expect(buttons()).toBe(1);
+  });
+
+  it("시킨 사람이 없는 실행은 채널 관리자에게만 — 이어받으면 버튼이 생긴다", async () => {
+    const qc = show({ dmAccess: "admins", seats: [seat(MIA), seat(OWNER_PERSON.id)] });
+    expect(screen.getByText("@owner 님이 결정합니다")).toBeInTheDocument();
+    act(() => {
+      qc.setQueryData<Agent[]>(qk.agents, (list) => list!.map((x) => ({ ...x, dmAccess: "everyone" })));
+      qc.setQueryData(qk.members(CH), [seat(MIA)]);
+    });
+    expect(
+      await screen.findByText("이 채널에는 승인할 수 있는 사람이 없습니다. 관리자를 초대하세요."),
+    ).toBeInTheDocument();
+    act(() => void qc.setQueryData(qk.members(CH), [seat(MIA, true)]));
+    expect(await screen.findByRole("button", { name: "이번만 허용" })).toBeInTheDocument();
   });
 });

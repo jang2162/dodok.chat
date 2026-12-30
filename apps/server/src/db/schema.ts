@@ -1,3 +1,4 @@
+import type { StoredChannelKind } from "../auth/channel-access";
 import {
   BOARD_WAKES_PER_DAY,
   type ApprovalDecision,
@@ -21,7 +22,6 @@ import {
   type AutomationSchedule,
   type AutomationStatus,
   type ComponentState,
-  type ChannelKind,
   type ComponentsV1,
   type DmAccess,
   type DocumentRemoved,
@@ -381,7 +381,7 @@ export const channels = pgTable(
     // 누가 새 세션을 만드나(채널 세션 스펙 「권한」 장) — 세션 관리자는 channel_members.role
     sessionPolicy: json<SessionPolicy>("session_policy_json").notNull().default({ create: "members" }),
     // dm 이면 주인 사람 하나 + 에이전트 하나의 1:1 — 읽기 판정은 auth/channel-access.ts 한 곳이다. 두 id 는 dm 일 때만 값이 있다
-    kind: str("kind").$type<ChannelKind>().notNull().default("channel"),
+    kind: str("kind").$type<StoredChannelKind>().notNull().default("channel"),
     dmOwnerId: uuid("dm_owner_id"),
     dmAgentId: uuid("dm_agent_id"),
     // direct 의 참여자 묶음 열쇠(사람 간 DM 스펙 3.1) — 만드는 함수는 modules/directs/service.ts directKey 하나. direct 가 아니면 null
@@ -653,6 +653,8 @@ export const channelMembers = pgTable(
     aliases: json<string[]>("aliases_json").notNull().default([]),
     // 사람 행만 — "member" | "manager"(그 채널의 세션 관리자, 채널 세션 스펙 「권한」 장). 에이전트 행은 null
     role: str("role"),
+    // 비공개 채널의 채널 관리자(사람 행만) — 내보내기와 공개로 바꾸기를 맡는다. role 의 세션 관리자와 다르다
+    channelAdmin: boolean("channel_admin").notNull().default(false),
     joinedAt: ts("joined_at").notNull(),
   },
   (t) => [

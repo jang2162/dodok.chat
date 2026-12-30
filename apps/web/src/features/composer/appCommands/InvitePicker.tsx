@@ -30,7 +30,7 @@ export type InviteSource = {
   /**
    * 채널을 고를 수 있는 자리인가 — DM 에는 채널에 넣는 일이 없어 고르는 자리도 없다. `off` 는 고를 수 없는 까닭
    */
-  channel: () => { shown: boolean; off: string | undefined };
+  channel: () => { shown: boolean; off: string | undefined; isPrivate?: boolean };
 };
 
 type Handle = { onKeyDown(event: KeyboardEvent): boolean; onSpace(): boolean };
@@ -38,7 +38,7 @@ type InvitePickerProps = {
   query: string;
   targets: InviteTarget[];
   scope: InviteScope;
-  channel: { shown: boolean; off: string | undefined };
+  channel: { shown: boolean; off: string | undefined; isPrivate?: boolean };
   onScope: (scope: InviteScope) => void;
   onPick: (picked: InviteTarget[]) => void;
   /** 편집기가 가리킬 지금 줄 */
@@ -255,6 +255,11 @@ export function InvitePicker({
           )}
         </div>
       </div>
+      {channel.isPrivate && (
+        <p className="border-t px-3 py-2 text-xs text-ui-muted">
+          비공개 채널입니다. 채널에 초대한 대상은 지난 대화도 모두 볼 수 있습니다.
+        </p>
+      )}
       {picked.length > 0 && (
         <div className="border-t p-1">
           <Button

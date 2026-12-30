@@ -46,7 +46,7 @@ describe("channels service", () => {
       expect.objectContaining({ memberType: "user", memberId: userId, autoRespond: false, aliases: [] }),
     ]);
     expect(await getChannel(db, channel.id)).toEqual(channel);
-    expect(await listChannels(db, workspaceId)).toEqual([channel]);
+    expect(await listChannels(db, workspaceId, { reader: userId })).toEqual([channel]);
   });
 
   it("다른 워크스페이스의 채널은 getChannel·listChannels 에 보이지 않는다", async () => {
@@ -55,7 +55,7 @@ describe("channels service", () => {
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     expect(await getChannel(db, channel.id, workspaceId)).toEqual(channel);
     expect(await getChannel(db, channel.id, other.workspaceId)).toBeUndefined();
-    expect(await listChannels(db, other.workspaceId)).toEqual([]);
+    expect(await listChannels(db, other.workspaceId, { reader: other.userId })).toEqual([]);
     expect(await getChannel(db, uuid())).toBeUndefined();
   });
 

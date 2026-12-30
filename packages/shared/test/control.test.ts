@@ -278,12 +278,12 @@ describe("도구 입력 — REST 본문 스키마를 재사용한다", () => {
     ).toBe(false);
   });
 
-  it("create_channel 은 공개만 받는다 — 모델이 보는 모양과 설명에 고를 것이 없고, 비공개는 까닭과 할 일을 말한다", () => {
+  it("create_channel 은 비공개를 받는다 — 누가 보는지와, 만들지 못했을 때 공개로 대신 만들지 말라는 것을 설명한다", () => {
     const { input, description } = findControlTool("create_channel");
-    expect(input.safeParse({ name: "x", visibility: "public" }).success).toBe(true);
-    const refused = input.safeParse({ name: "x", visibility: "private" });
-    expect(refused.error?.issues[0]?.message).toContain("공개 채널로 대신 만들지 말고");
-    expect(JSON.stringify(controlToolJsonSchema({ input }))).not.toContain("private");
+    for (const visibility of ["public", "private"])
+      expect(input.safeParse({ name: "x", visibility }).success).toBe(true);
+    expect(input.safeParse({ name: "x", visibility: "secret" }).success).toBe(false);
+    expect(description).toContain("you are not added");
     expect(description).toContain("do not create a public one instead");
   });
 

@@ -1,3 +1,4 @@
+import { roleInChannel } from "../channels/seats";
 import {
   BoardAnswerBody,
   BoardCommentBody,
@@ -122,7 +123,7 @@ export function registerBoardRoutes(
       inSection(db, async (request) => {
         const user = sessionUser(request);
         const channel = await loadReadableChannel(db, idOf(request), user.workspaceId, user.id);
-        requireAtLeast(user.role, "admin");
+        requireAtLeast(await roleInChannel(db, channel, user), "admin");
         return boardView(db, await createBoard(ctx, channel.id, user.id), user.id);
       }),
     ),
@@ -135,7 +136,8 @@ export function registerBoardRoutes(
       const caller = callerOf(request);
       // 못 읽는 채널의 것은 역할을 보기 전에 없는 것과 같다
       const board = await readableBoard(db, user.id, idOf(request));
-      requireAtLeast(user.role, "admin");
+      const channel = await loadReadableChannel(db, board.channelId, user.workspaceId, user.id);
+      requireAtLeast(await roleInChannel(db, channel, user), "admin");
       const patch = parseBody(BoardPatchBody, request.body);
       return boardView(db, await patchBoard(ctx, caller, board.id, patch), user.id);
     }),

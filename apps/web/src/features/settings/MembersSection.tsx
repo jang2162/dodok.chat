@@ -1,9 +1,11 @@
 import { Button } from "@develma/ui";
 import type { Agent, ChannelMember, Person } from "@dodok/shared";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/ui/toast";
 import { formError } from "@/api/formErrors";
-import { usePeople, useRole } from "@/api/queries";
+import { useCachedChannel, useCachedMembers, usePeople, useRole } from "@/api/queries";
+import { useSeat } from "@/features/channels/private";
 import { isArchived } from "@/features/agents/archived";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { AgentMemberRow } from "./AgentMemberRow";
@@ -50,6 +52,7 @@ export function MembersSection({
   onRetryAgents?: () => void;
 }) {
   const patch = usePatchMember(channelId);
+  const seat = useSeat(channelId);
   const people = usePeople().data;
   const [busy, setBusy] = useState(false);
   const rows = agentMembers(members, agents);
@@ -84,7 +87,7 @@ export function MembersSection({
   const byPerson = new Map((people ?? []).map((p) => [p.id, p]));
 
   return (
-    <Section title="멤버">
+    <Section title={seat.isPrivate ? "참여자" : "멤버"}>
       <InviteMembersDialog
         channelId={channelId}
         members={members}
@@ -97,7 +100,7 @@ export function MembersSection({
       {members === undefined ? (
         loadError ? (
           <div className="flex items-center gap-3 text-sm text-ui-muted">
-            멤버 목록을 불러오지 못했습니다
+            {seat.isPrivate ? "참여자 목록을 불러오지 못했습니다" : "멤버 목록을 불러오지 못했습니다"}
             <Button size="sm" color="neutral" onClick={onRetry}>
               다시 시도
             </Button>
@@ -170,10 +173,16 @@ export function MembersSection({
   );
 }
 
+/** 활성인 사람 참여자가 하나뿐인가 — 나가면 보관된다고 알린다 */
+function useLastSeat(channelId: string) {
+  const people = (useCachedMembers(channelId) ?? []).filter((m) => m.memberType === "user");
+  return { last: people.length === 1 };
+}
+
 /**
  * 채널의 사람 한 줄 — 아바타·이름·@핸들과 「내보내기」. 빼기는 누구나(팀 스펙 「역할과 권한」 — 서버 authorizeChannelMemberRemove 가
  * member 이상), 역할을 모르면(옛 me·guest) 숨긴다. 뺀 사람도 그 채널에 다시 쓰거나 멘션되면 저절로 참여한다(「채널 참여」).
- * 사람 목록에 없으면 「알 수 없는 사람」
+ * 비공개 채널은 채널 관리자만 내보내고, 누구나 나간다(서버 seats.ts `assertMayRemove`). 사람 목록에 없으면 「알 수 없는 사람」
  */
 function PersonMemberRow({
   channelId,
@@ -187,7 +196,13 @@ function PersonMemberRow({
   onRemoved: () => void;
 }) {
   const remove = useRemoveMember(channelId);
-  const canRemove = useRole() !== undefined;
+  const seat = useSeat(channelId);
+  const channelName = useCachedChannel(channelId)?.name ?? "";
+  const { last } = useLastSeat(channelId);
+  const navigate = useNavigate();
+  // 비공개 채널에서 내 줄은 「나가기」 다. 공개 채널은 나가도 볼 수 있어 지금처럼 「내보내기」 하나다
+  const leaving = seat.isPrivate && seat.isMe(member);
+  const canRemove = useRole() !== undefined && (leaving || seat.mayRemove);
   const [removing, setRemoving] = useState(false);
   const removeRef = useRef<HTMLButtonElement>(null);
   const name = person ? person.displayName || person.handle : "알 수 없는 사람";
@@ -203,6 +218,9 @@ function PersonMemberRow({
       />
       <span className="truncate font-medium">{name}</span>
       {person && <span className="truncate text-ui-muted">@{person.handle}</span>}
+      {member.channelAdmin && (
+        <span className="shrink-0 rounded-ui-sm border px-1 text-xs text-ui-muted">채널 관리자</span>
+      )}
       {canRemove && (
         <Button
           size="sm"
@@ -210,19 +228,33 @@ function PersonMemberRow({
           buttonStyle="plain"
           ref={removeRef}
           className="ml-auto"
-          aria-label={`${label} 내보내기`}
+          aria-label={leaving ? "채널 나가기" : `${label} 내보내기`}
           onClick={() => setRemoving(true)}
         >
-          내보내기
+          {leaving ? "나가기" : "내보내기"}
         </Button>
       )}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title={`${label} 멤버를 내보낼까요?`}
-        description={`이 채널에 메시지를 보내거나 멘션되면 다시 참여합니다.`}
-        confirmLabel="내보내기"
-        pendingLabel="내보내는 중…"
+        title={
+          leaving
+            ? `‘${channelName}’ 채널에서 나갈까요?`
+            : seat.isPrivate
+              ? `${name} 님을 내보낼까요?`
+              : `${label} 멤버를 내보낼까요?`
+        }
+        description={
+          leaving
+            ? last
+              ? "마지막 참여자입니다. 나가면 채널이 보관되고 아무도 다시 볼 수 없습니다. 관리자가 삭제할 수 있습니다."
+              : "이 채널을 더 볼 수 없습니다. 다시 들어오려면 참여자의 초대가 필요합니다."
+            : seat.isPrivate
+              ? "이 채널을 바로 볼 수 없게 됩니다. 다시 초대하면 지난 대화도 다시 보입니다."
+              : "이 채널에 메시지를 보내거나 멘션되면 다시 참여합니다."
+        }
+        confirmLabel={leaving ? "나가기" : "내보내기"}
+        pendingLabel={leaving ? "나가는 중…" : "내보내는 중…"}
         pending={remove.isPending}
         destructive
         returnFocus={removeRef}
@@ -233,7 +265,9 @@ function PersonMemberRow({
             .mutateAsync({ memberType: "user", memberId: member.memberId })
             .then(() => {
               setRemoving(false);
-              onRemoved();
+              // 나간 채널의 화면에 머물지 않는다 — 캐시는 곧 오는 channel.hidden 이 지운다
+              if (leaving) void navigate({ to: "/" });
+              else onRemoved();
             })
             .catch(() => {})
         }

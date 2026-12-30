@@ -66,6 +66,7 @@ import {
   DEFAULT_RUNNER_SETTINGS,
   type RunnerSettings,
   type RunnerSettingsApply,
+  type RunnerProgramStatus,
   RunnerSettingsReport,
   RunnerPathCheck,
   RunnerPathCheckResult,
@@ -1770,7 +1771,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         throw new AdapterError("VALIDATION", RUNNER_BOTS_UPDATE_MESSAGE);
       const bot = definition.agent.bot === undefined ? undefined : botForRunner(definition.agent.bot, runner);
       const status = runner.programs.find((p) => p.program === definition.agent.program);
-      const ceiling = status?.ceiling;
+      const ceiling = status && withReportedCeiling(status, settingsReports.get(runner)).ceiling;
       const agent = {
         ...definition.agent,
         ...(bot === undefined ? {} : { bot }),
@@ -1854,6 +1855,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
           participants: input.context.participants,
           ...(input.dm ? { dm: input.dm } : {}),
           ...(input.groupDm ? { groupDm: true as const } : {}),
+          ...(input.privateChannel ? { privateChannel: true as const } : {}),
           thread: input.threadId !== undefined,
           threadUpdates: input.context.threadUpdates,
           threadUpdatesOmitted: input.context.threadUpdatesOmitted,
@@ -2009,6 +2011,34 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
 
 // ── 앱의 러너 설정의 첫 값(러너 설정 앱 스펙 「처음 붙을 때」) — 서버가 만들고, 실제 러너와 맞물리는지는 러너 패키지의 통합 시험이
 // 같은 함수로 잰다(서버는 러너 패키지를, 러너는 서버를 들이지 않는다). 순수 함수다
+
+/**
+ * 프로그램 상태에 러너의 마지막 설정 보고(settings.apply 의 답)를 얹은 것. hello 는 연결 때의 상한이라, 앱에서 상한을 바꾸면 보고가 더 새것이다.
+ * 합치기는 러너가 한 값이라 여기서 규칙을 다시 세우지 않는다. 보고나 그 칸이 없으면(옛 러너) 받은 그대로
+ */
+export function withReportedCeiling(
+  status: RunnerProgramStatus,
+  report: RunnerSettingsReport | null | undefined,
+): RunnerProgramStatus {
+  if (!report) return status;
+  const own = report.programs?.[status.program];
+  return {
+    ...status,
+    ceiling: {
+      ...status.ceiling,
+      // 앱 MCP 천장은 러너 전체 값이라 프로그램마다 같다
+      ...(report.appMcp === undefined ? {} : { appMcp: report.appMcp }),
+      ...(report.appMcpCommands === undefined ? {} : { appMcpCommands: report.appMcpCommands }),
+      ...(own?.enabled
+        ? {
+            maxPermissionMode: own.maxPermissionMode,
+            allowedToolsCeiling: own.allowedToolsCeiling,
+            allowOutsideWorkdir: own.allowOutsideWorkdir,
+          }
+        : {}),
+    },
+  };
+}
 
 /** hello 의 천장 루트(id·라벨)를 「천장 루트 그대로」 앱 루트로 */
 function ceilingRootEntry(root: { id: string; label: string }): RunnerSettings["roots"][number] {

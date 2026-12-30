@@ -8,6 +8,7 @@ import {
   agentSessions,
   boardItems,
   boardProjects,
+  channels,
   conversations,
   memberships,
   projectSnapshots,
@@ -814,6 +815,10 @@ describe("화면에 보이는 것", () => {
     });
     const elsewhere = await treesByProject(t.db, "0199a000-0000-7000-8000-00000000dead", [t.projectId]);
     expect(elsewhere.get(t.projectId)).toEqual({ trees: [], otherTrees: 1 });
+    // 비공개 채널의 것은 수로도 나오지 않는다 — 그 채널에서는 그대로 보인다
+    await t.db.update(channels).set({ kind: "private" }).where(eq(channels.id, t.board.channelId));
+    expect((await treesByProject(t.db, "0199a000-0000-7000-8000-00000000dead", [t.projectId])).size).toBe(0);
+    expect((await projectsOf(t.db, t.board.id))[0]).toMatchObject({ trees: [{ itemId: b.id }] });
   });
   it("아직 시작하지 않은 실행은 순서를 기다리는 것으로", async () => {
     const t = await boot();

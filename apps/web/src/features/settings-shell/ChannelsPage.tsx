@@ -6,6 +6,8 @@ import { qk, useArchivedChannels, useCanManage } from "@/api/queries";
 import { useUnarchiveChannel } from "@/features/channels/mutations";
 import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
 import { useHide } from "@/features/hide/useHide";
+import { ChannelIcon, isPrivateChannel } from "@/features/channels/private";
+import { AbandonedChannels, MarkedChannels } from "@/features/channels/PrivateLists";
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 
@@ -15,6 +17,7 @@ const byArchivedDesc = (a: Channel, b: Channel) => (b.archivedAt ?? "").localeCo
 /**
  * 「설정 → 채널」 탭(`/settings/channels`, 채널 보관 스펙 「웹」 절) — 누구나 보는 보관한 채널 목록(이름·보관한 날·채널 열기).
  * admin 이상은 줄마다 「보관 해제」. 해제하면 응답이 캐시를 옮겨(`applyChannel`) 그 줄은 빠지고 사이드바에 돌아온다.
+ * 맨 위에는 어느 쪽인지 고를 채널과(만든 사람·관리자), 참여자가 없는 비공개 채널(관리자)이 있을 때만 나온다.
  * admin 이상은 줄마다 「삭제」·머리에 「모두 삭제」(비활성 항목 숨김 스펙 4.4) — 지운 채널은 링크·검색으로도 열 수 없어 한 건도 확인한다
  */
 export function ChannelsPage() {
@@ -42,6 +45,8 @@ export function ChannelsPage() {
           채널
         </h1>
       </header>
+      <MarkedChannels />
+      {canManage && <AbandonedChannels />}
       {!rows ? (
         archived.isError ? (
           <div className="flex items-center gap-2 text-sm text-ui-muted">
@@ -123,7 +128,14 @@ function ArchivedRow({
           params={{ channelId: channel.id }}
           className="truncate text-sm font-medium hover:underline"
         >
-          #{channel.name}
+          {isPrivateChannel(channel) ? (
+            <span className="flex items-center gap-1">
+              <ChannelIcon channel={channel} className="size-3.5 shrink-0 opacity-60" />
+              {channel.name}
+            </span>
+          ) : (
+            `#${channel.name}`
+          )}
         </Link>
         {channel.archivedAt && (
           <span className="text-xs text-ui-muted">

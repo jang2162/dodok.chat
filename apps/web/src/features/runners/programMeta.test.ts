@@ -16,9 +16,9 @@ function status(over: Partial<RunnerProgramStatus> = {}): RunnerProgramStatus {
 
 describe("PROGRAM_META", () => {
   it("이름은 shared 이름표, 배지는 글자 둘", () => {
-    expect(PROGRAM_META.claude).toEqual({ name: "Claude Code", short: "CC", tone: "clay", driver: true });
-    expect(PROGRAM_META.codex).toEqual({ name: "Codex", short: "CX", tone: "blue", driver: true });
-    expect(PROGRAM_META.opencode).toEqual({ name: "OpenCode", short: "OC", tone: "violet", driver: false });
+    expect(PROGRAM_META.claude).toEqual({ name: "Claude Code", short: "CC", tone: "clay" });
+    expect(PROGRAM_META.codex).toEqual({ name: "Codex", short: "CX", tone: "blue" });
+    expect(PROGRAM_META.opencode).toEqual({ name: "OpenCode", short: "OC", tone: "violet" });
   });
 });
 
@@ -28,14 +28,14 @@ describe("programRows", () => {
     expect(programRows([], false)).toEqual({ kind: "disconnected" });
   });
 
-  it("enum 순서로 줄 셋 — 드라이버를 아직 만들지 않은 프로그램은 planned", () => {
+  it("enum 순서로 줄 셋 — 러너가 알리지 않은 프로그램은 꺼짐", () => {
     const claude = status();
     expect(programRows([claude], true)).toEqual({
       kind: "rows",
       rows: [
         { program: "claude", state: "available", status: claude },
         { program: "codex", state: "off" },
-        { program: "opencode", state: "planned" },
+        { program: "opencode", state: "off" },
       ],
     });
   });
@@ -65,22 +65,19 @@ describe("programRows", () => {
     expect(programRows([], true)).toMatchObject({ rows: [{ program: "claude", state: "off" }, {}, {}] });
   });
 
-  it("아직 만들지 않은 프로그램은 드라이버가 없다는 사유로 알려도 planned — 그 줄의 status 는 남긴다", () => {
-    const opencode = status({
-      program: "opencode",
-      available: false,
-      auth: "unknown",
-      reason: RUNNER_NO_DRIVER_REASON,
-    });
-    const res = programRows([status(), opencode], true);
-    expect(res.kind === "rows" && res.rows[2]).toEqual({
-      program: "opencode",
-      state: "planned",
-      status: opencode,
-    });
-    // 다른 사유로 못 쓰는 것은 그대로 설치 안 됨
-    const codex = status({ program: "codex", available: false, reason: "설치되지 않음" });
-    expect(programRows([codex], true)).toMatchObject({ rows: [{}, { state: "not-installed" }, {}] });
+  it("쓸 수 없는 까닭을 러너가 알린 갈래로 — 앞 버전의 러너는 갈래를 싣지 않아 설치 안 됨이다", () => {
+    const of = (over: Partial<RunnerProgramStatus>) => {
+      const res = programRows(
+        [status({ program: "opencode", available: false, auth: "unknown", ...over })],
+        true,
+      );
+      return res.kind === "rows" ? res.rows[2]?.state : undefined;
+    };
+    expect(of({ issue: "unusable", reason: "확인하지 않은 버전" })).toBe("unusable");
+    expect(of({ issue: "outdated" })).toBe("program-outdated");
+    expect(of({ issue: "missing" })).toBe("not-installed");
+    expect(of({ reason: "설치되지 않음" })).toBe("not-installed");
+    expect(of({ reason: RUNNER_NO_DRIVER_REASON })).toBe("outdated");
   });
 
   it("같은 프로그램이 두 번 오면 앞의 것", () => {

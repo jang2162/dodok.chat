@@ -696,7 +696,7 @@ describe("자동화 관리 API", () => {
       await addMember(app.db, channel.id, { memberType: "user", memberId: admin.id }, app.logger);
       await app.db
         .update(channels)
-        .set({ kind: "private" as never })
+        .set({ kind: "later" as never })
         .where(eq(channels.id, channel.id));
       for (const authorization of [headers.authorization, `Bearer ${admin.token}`]) {
         const send = ({ method, url, payload }: Inject) =>

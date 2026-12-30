@@ -61,6 +61,8 @@ type UnreadState = {
    * 보관 해제 전으로 읽혀(`needsResync`) 현황을 한 번 다시 받는다
    */
   addChannel(channelId: string): void;
+  /** 더는 볼 수 없는 채널 — 모아 둔 신호에서도 뺀다 */
+  forgetChannels(ids: ReadonlySet<string>): void;
   /** 로그아웃·401 */
   reset(): void;
 };
@@ -180,6 +182,23 @@ export const useUnread = create<UnreadState>()((set) => ({
     set((s) =>
       s.loading ? { buffer: [...s.buffer, { kind: "channel", channelId }] } : withChannel(s, channelId),
     ),
+  forgetChannels: (ids) =>
+    set((s) => ({
+      byConversation: Object.fromEntries(
+        Object.entries(s.byConversation).filter(([, e]) => !ids.has(e.channelId)),
+      ),
+      channels: Object.fromEntries(Object.entries(s.channels).filter(([id]) => !ids.has(id))),
+      buffer: s.buffer.filter(
+        (b) =>
+          !ids.has(
+            b.kind === "activity"
+              ? b.activity.channelId
+              : b.kind === "read"
+                ? b.update.channelId
+                : b.channelId,
+          ),
+      ),
+    })),
   reset: () => {
     viewingAtEnd = undefined;
     set(INITIAL);

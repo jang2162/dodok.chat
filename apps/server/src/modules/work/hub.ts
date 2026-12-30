@@ -1,8 +1,9 @@
 import type { ChannelWork } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull, notInArray } from "drizzle-orm";
-import { canReadChannel, membersOnly, readableChannelSql } from "../../auth/channel-access";
+import { canReadChannel, membersOnly, readableChannelSql, isPlainChannel } from "../../auth/channel-access";
+import { activeDeciders, approvalJudge } from "../approvals/deciders";
 import { type Db, type DbOrTx, one } from "../../db/client";
-import { approvals, boardItems, boardQuestions, boards, channels, memberships, runs } from "../../db/schema";
+import { approvals, boardItems, boardQuestions, boards, channels, runs } from "../../db/schema";
 import type { ServerBus } from "../../realtime/bus";
 import { TERMINAL_STATUSES } from "../runs/machine";
 
@@ -52,6 +53,7 @@ async function loadWork(
     .select({
       channel: channelFacts,
       kind: approvals.kind,
+      agentId: approvals.agentId,
       requestedBy: approvals.requestedBy,
       expiresAt: approvals.expiresAt,
     })
@@ -90,34 +92,17 @@ async function loadWork(
   for (const row of working) at(row.channel).agents.add(row.agentId);
   if (waiting.length === 0 && asked.length === 0) return finish(db, found, new Set());
 
-  const members = await db
-    .select({ userId: memberships.userId, role: memberships.role })
-    .from(memberships)
-    .where(isNull(memberships.deactivatedAt));
-  const admins = members.filter((m) => m.role === "owner" || m.role === "admin").map((m) => m.userId);
+  const members = await activeDeciders(db);
   for (const row of waiting) {
     const entry = at(row.channel);
-    for (const id of deciders(row, admins)) entry.people.add(id);
+    const refusalOf = await approvalJudge(db, row, row.channel);
+    for (const who of members) if (refusalOf(who) === null) entry.people.add(who.id);
     if (entry.expiresAt === undefined || row.expiresAt < entry.expiresAt) entry.expiresAt = row.expiresAt;
   }
   // 관리자도 답할 수 있지만 물은 사람에게만 — 남에게 온 질문이 관리자의 목록을 채우지 않게
   for (const row of asked) for (const id of row.askedTo) at(row.channel).people.add(id);
-  const active = members.map((m) => m.userId).filter((id) => userId === undefined || id === userId);
+  const active = members.map((m) => m.id).filter((id) => userId === undefined || id === userId);
   return finish(db, found, new Set(active));
-}
-
-/** 그 승인을 결정할 수 있는 사람 — wire `approval.resolve`(realtime/socket.ts)와 승인 서비스의 판정을 합친 것이다 */
-function deciders(
-  row: { channel: ChannelFacts; kind: string; requestedBy: string | null },
-  admins: readonly string[],
-): readonly string[] {
-  const requester = row.requestedBy === null ? [] : [row.requestedBy];
-  if (row.channel.kind === "dm") {
-    const owner = row.channel.dmOwnerId;
-    return owner === null || (row.kind === "dodok_control" && row.requestedBy !== owner) ? [] : [owner];
-  }
-  if (row.channel.kind === "direct" || row.kind === "dodok_control") return requester;
-  return row.channel.kind === "channel" ? admins : [];
 }
 
 /** 지금 멤버이고 그 채널을 읽을 수 있는 사람만 남긴다 */
@@ -134,10 +119,7 @@ async function finish(
     const needs: string[] = [];
     for (const userId of [...people].sort())
       // 일반 채널은 멤버면 읽는다(지운 채널은 loadWork 가 뺐다) — 사람마다 묻지 않는다
-      if (
-        active.has(userId) &&
-        (channel.kind === "channel" || (await canReadChannel(db, { userId }, channel)))
-      )
+      if (active.has(userId) && (isPlainChannel(channel) || (await canReadChannel(db, { userId }, channel))))
         needs.push(userId);
     out.set(id, { channel, agentIds: [...agents].sort(), needs, expiresAt });
   }
@@ -218,6 +200,16 @@ export function createWorkHub(deps: {
     if (channel) await publish(channel, work, everyone);
   }
 
+  async function recomputeAll(): Promise<void> {
+    if (closed) return;
+    const works = await loadWork(db, now());
+    for (const id of new Set([...last.keys(), ...works.keys()])) {
+      const work = works.get(id);
+      const channel = work?.channel ?? (await factsOf(id));
+      if (channel) await publish(channel, work);
+    }
+  }
+
   const offs = [
     bus.on("run.state", async ({ run }) => {
       const ended = TERMINAL_STATUSES.has(run.status);
@@ -237,15 +229,9 @@ export function createWorkHub(deps: {
       if (channel && membersOnly(channel)) await recompute(channelId, true);
     }),
     // 역할이 바뀌었거나 비활성화됐다 — 답할 수 있는 사람이 달라진다
-    bus.on("people.changed", async () => {
-      if (closed) return;
-      const works = await loadWork(db, now());
-      for (const id of new Set([...last.keys(), ...works.keys()])) {
-        const work = works.get(id);
-        const channel = work?.channel ?? (await factsOf(id));
-        if (channel) await publish(channel, work);
-      }
-    }),
+    bus.on("people.changed", recomputeAll),
+    // 에이전트의 DM 허용이 바뀌었거나 꺼졌다 — 비공개 채널의 승인을 결정할 사람이 달라진다
+    bus.on("agents.changed", recomputeAll),
   ];
 
   return {

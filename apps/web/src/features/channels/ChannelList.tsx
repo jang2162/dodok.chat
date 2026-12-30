@@ -1,7 +1,6 @@
 import { Button } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
-import { HashIcon } from "lucide-react";
 import { useChannels } from "@/api/queries";
 import { useChannelUnread } from "@/features/reads/useUnread";
 import { RowMarks } from "@/features/work/RowMarks";
@@ -11,6 +10,7 @@ import { SidebarRow } from "@/features/sidebar/MoveToSectionMenu";
 import { useSidebarLayout } from "@/features/sidebar/queries";
 import { cn } from "@/lib/utils";
 import { isChannelArchived } from "./archived";
+import { ChannelIcon } from "./private";
 
 /**
  * 사이드바 채널 목록(스펙 2.4) — 보관한 채널은 없다(「설정 → 채널」 탭에 있다). 지금 채널은 Link 가 `aria-current="page"` 로 표시한다 — 앞머리 일치라 설정 패널이 열려 있어도.
@@ -80,7 +80,7 @@ export function ChannelLink({ channel, onNavigate }: { channel: Channel; onNavig
         const bold = !isActive && state?.unread === true;
         return (
           <>
-            <HashIcon className="size-3.5 shrink-0 opacity-60" aria-hidden />
+            <ChannelIcon channel={channel} className="size-3.5 shrink-0 opacity-60" />
             <span className={cn("truncate", bold && "font-semibold text-ui-fg")}>{channel.name}</span>
             {bold && <span className="sr-only"> (안 읽음)</span>}
             <RowMarks channelIds={[channel.id]} mentions={mentions} />

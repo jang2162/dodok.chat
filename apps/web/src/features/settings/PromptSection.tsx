@@ -2,7 +2,7 @@ import { Textarea } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { useId, useState } from "react";
 import { formError } from "@/api/formErrors";
-import { useCanManage } from "@/api/queries";
+import { useSeat } from "@/features/channels/private";
 
 import { usePatchChannel } from "./mutations";
 import { useRegisterDraft } from "./draft";
@@ -18,7 +18,7 @@ export const PROMPT_SAVED_NOTICE = "다음 실행부터 적용됩니다.";
  * 그 밖은 전역 토스트. admin 미만이면 값만 보이고 잠근다(팀 스펙 2장 — 서버도 막는다) — 잠긴 섹션은 막대에 들지 않는다
  */
 export function PromptSection({ channel }: { channel: Channel }) {
-  const locked = !useCanManage();
+  const locked = !useSeat(channel.id).canManage;
   const save = usePatchChannel(channel.id);
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState<string>();

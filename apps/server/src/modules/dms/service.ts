@@ -1,11 +1,10 @@
+import { isChannelLike } from "../../auth/channel-access";
 import { mapAsync } from "../../async";
 import {
   type Agent,
-  type Channel,
-  type DmAccess,
   type DmReadOnlyReason,
   type DmSummary,
-  roleAtLeast,
+  dmAccessAllows,
   type TeamRole,
 } from "@dodok/shared";
 import { and, desc, eq, max, sql } from "drizzle-orm";
@@ -15,7 +14,7 @@ import { type Db, type DbOrTx, one } from "../../db/client";
 import { agents, channelMembers, channels, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { agentForRole, apiAgent, getAgent, isAgentActive } from "../agents/service";
-import { type ChannelRecord, rowToChannel } from "../channels/service";
+import { type ChannelRecord, rowToChannel, toWireChannel } from "../channels/service";
 import { directReadOnlyReason } from "../directs/service";
 
 // 에이전트 DM(에이전트 DM 스펙) — DM 은 kind = 'dm' 인 채널이라 메시지·세션·런은 채널의 것을 그대로 쓰고, 여기는 DM 만의 것만 둔다:
@@ -29,12 +28,6 @@ const READ_ONLY_TEXT: Record<DmReadOnlyReason, string> = {
   peer_deactivated: "상대가 비활성화되어 읽기 전용입니다",
 };
 
-/** dmAccess 가 그 역할을 들이는가 — off 는 아무도, admins 는 admin 이상, everyone 은 모든 활성 멤버(역할이 없으면 아무도) */
-export function dmAccessAllows(access: DmAccess, role: TeamRole | undefined): boolean {
-  if (access === "off") return false;
-  return roleAtLeast(role, access === "admins" ? "admin" : "member");
-}
-
 /**
  * DM 이 지금 읽기만 되는 사유 — 보관 → 꺼짐 → 허용 범위 순으로 하나, 쓸 수 있으면 null. 허용 범위는 주인의 **지금** 역할로 본다(강등되면
  * 읽기 전용, 되돌리면 이어 쓴다 — Review Focus 3). 에이전트 DM 이 아니면 늘 null — 모르는 kind 는 이보다 앞의 접근 판정이 404 로 막는다.
@@ -42,7 +35,7 @@ export function dmAccessAllows(access: DmAccess, role: TeamRole | undefined): bo
  */
 export async function dmReadOnlyReason(
   db: DbOrTx,
-  channel: Pick<Channel, "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
+  channel: Pick<ChannelRecord, "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
   knownOwnerRole?: TeamRole,
 ): Promise<DmReadOnlyReason | null> {
   if (channel.kind !== "dm") return null;
@@ -64,7 +57,7 @@ export async function dmReadOnlyReason(
  */
 export async function assertDmWritable(
   db: DbOrTx,
-  channel: Pick<Channel, "id" | "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
+  channel: Pick<ChannelRecord, "id" | "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
   ownerRole?: TeamRole,
 ): Promise<void> {
   const reason =
@@ -80,8 +73,8 @@ export async function assertDmWritable(
  * 채널 관리(이름·주제·멤버·보관·세션 관리자·세션 정책·한도·제어 쓰기 도구 — 계획 판정 PD9)는 일반 채널에서만 — 에이전트 DM·direct
  * (사람 간 DM 스펙 4.3)·모르는 kind 는 VALIDATION. 못 읽는 사람은 이보다 먼저 접근 판정이 404 로 막는다 — 이것은 읽는 사람에게만 닿는다
  */
-export function assertNotDm(channel: Pick<Channel, "kind">): void {
-  if (channel.kind !== "channel") throw apiError("VALIDATION", "DM에서는 채널을 관리할 수 없습니다");
+export function assertNotDm(channel: Pick<ChannelRecord, "kind">): void {
+  if (!isChannelLike(channel)) throw apiError("VALIDATION", "DM에서는 채널을 관리할 수 없습니다");
 }
 
 /** DM 의 PATCH /channels/:id 는 prompt(「이 DM 의 지시」)만 받는다 — 다른 키가 하나라도 있으면 통째로 VALIDATION(계획 판정 PD9) */
@@ -220,7 +213,7 @@ export async function listDms(
   return mapAsync(rows, async ({ channel: row, agent, lastAt: at }) => {
     const channel = rowToChannel(row);
     return {
-      channel,
+      channel: toWireChannel(channel),
       agent: agentForRole(await apiAgent(db, agent), role),
       lastMessageAt: at === null ? null : new Date(at).toISOString(),
       readOnlyReason: await dmReadOnlyReason(db, channel, role),

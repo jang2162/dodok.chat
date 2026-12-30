@@ -10,8 +10,8 @@ export type TriggerLookups = {
   automationName(id: string): Promise<string | undefined>;
   /** 채널의 사람 멤버 id */
   humanMembers(channelId: string): Promise<string[]>;
-  /** 워크스페이스의 owner·admin id — 승인은 관리 일이라 채널 참여와 무관하게 이들에게만 간다 */
-  admins(): Promise<string[]>;
+  /** 그 승인을 지금 결정할 수 있는 사람 */
+  approvalDeciders(a: Approval): Promise<string[]>;
   /** 보관한 채널이면 true — 그 채널을 겨눈 알림은 보내지 않는다(채널 보관 스펙 「보관할 때 서버가 하는 일」 절) */
   channelArchived(id: string): Promise<boolean>;
   /** DM 이면 그 주인 id, 일반 채널·없는 채널이면 null — DM 의 알림은 주인에게만 간다(에이전트 DM 계획 판정 PD7) */
@@ -208,18 +208,8 @@ export async function targetsForMessage(m: Message, l: TriggerLookups): Promise<
 
 export async function targetsForApproval(a: Approval, l: TriggerLookups): Promise<PushTarget[]> {
   const body = `${await channelLabel(l, a.channelId)}에 승인 요청이 있습니다`;
-  // 확인 카드(dodok_control)는 그 일을 시킨 사람 본인만 결정한다 — 알림도 그 사람에게만(제어 MCP 스펙 「확인 카드」 장).
-  // DM 의 승인은 종류와 무관하게 주인만 결정한다 — owner·admin 은 그 DM 을 볼 수 없다(에이전트 DM 계획 판정 PD7).
-  // 그룹 DM(direct)의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다 — 알림도 그 사람에게만(사람 간 DM 결정 7·스펙 7.1)
-  const dmOwner = await l.dmOwner(a.channelId);
-  const receivers =
-    dmOwner !== null
-      ? [dmOwner]
-      : a.kind === "dodok_control" || (await directOf(l, a.channelId)) !== null
-        ? a.requestedBy === undefined
-          ? []
-          : [a.requestedBy]
-        : await l.admins();
+  // 결정할 수 있는 사람에게만(approvals/deciders.ts) — 누르는 쪽과 같은 규칙이다
+  const receivers = await l.approvalDeciders(a);
   return receivers.map((userId) => ({
     userId,
     conversationId: a.conversationId,

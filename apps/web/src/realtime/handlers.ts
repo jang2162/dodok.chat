@@ -2,6 +2,7 @@ import {
   type AdapterStatus,
   type Agent,
   type Channel,
+  type ChannelMember,
   type Message,
   type OpenClawGatewayStatus,
   type OpsStatus,
@@ -19,7 +20,9 @@ import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
 import { forgetApproval, notifyApproval } from "@/features/approvals/notify";
-import { applyChannel, forgetChannels, isChannelArchived } from "@/features/channels/archived";
+import { applyChannel, isChannelArchived } from "@/features/channels/archived";
+import { dropLostChannels, forgetChannels } from "@/features/channels/forget";
+import { clearLost } from "@/features/channels/private";
 import {
   agentSettingsKeys,
   applyAgentSettings,
@@ -341,13 +344,15 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 셸(`AppShell`)이 채널·DM 목록을 늘 들어 두므로 모르는 창은 부팅 직후 목록 응답 전뿐이다
       const known = dm ?? cachedChannel(qc, approval.channelId);
       if (known === undefined) return;
-      if (!canDecideApproval(approval, qc.getQueryData<MeResponse>(qk.me), known)) return;
+      const agent = qc.getQueryData<Agent[]>(qk.agents)?.find((a) => a.id === approval.agentId);
+      const members = qc.getQueryData<ChannelMember[]>(qk.members(approval.channelId));
+      if (!canDecideApproval(approval, qc.getQueryData<MeResponse>(qk.me), known, { agent, members })) return;
       notifyApproval(approval, {
         visible: document.visibilityState === "visible",
         currentConversationId: notify.currentConversationId(),
         onClick: () => notify.openActivity(approval.channelId, approval.conversationId),
         // 캐시에 없으면(아직 못 받았다) 일반 문구로 — 알림 때문에 REST 를 부르지 않는다
-        handle: qc.getQueryData<Agent[]>(qk.agents)?.find((a) => a.id === approval.agentId)?.handle,
+        handle: agent?.handle,
         // DM 은 채널 이름 대신 「DM」(내부 이름 `dm` 을 드러내지 않는다)
         channelName: dm
           ? undefined
@@ -376,6 +381,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
         return;
       }
       if (!isRegularChannel(channel)) return;
+      clearLost(channel.id);
+      // 못 보던 사이에 연 화면이 「찾을 수 없음」 에 머물지 않게
+      void qc.invalidateQueries({ queryKey: qk.channel(channel.id), exact: true });
+      // 그 화면의 구독은 거절된 채다 — 커서가 서지 않으면 글을 부르지 않는다
+      if (subscriptions.active() === channel.id)
+        void subscriptions.catchUp(channel.id).catch(() => undefined);
       qc.setQueryData<Channel[]>(qk.channels, (list) =>
         list && !list.some((c) => c.id === channel.id) ? [...list, channel] : list,
       );
@@ -404,8 +415,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       if (needsResync(channel)) void loadUnread();
     },
     /**
-     * 누가 채널을 목록에서 지웠다(워크스페이스 방 — 비활성 항목 숨김 스펙 4.3). 사이드바·「보관된 채널」 목록·상세 캐시에서 뺀다. 서버가
-     * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다. 지울 수 있는 것은 보관한 일반 채널뿐이라 읽지 않음 현황에는 없다
+     * 더는 볼 수 없는 채널 — 누가 보관한 채널을 지웠거나, 비공개 채널에서 빠졌거나, 비공개로 바뀌었다. 이 탭에 남은 것을 모두 지운다. 서버가
+     * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다
      */
     "channel.hidden": ({ channelIds }) => forgetChannels(qc, channelIds),
     "channel.member.changed": ({ channelId, members }) => qc.setQueryData(qk.members(channelId), members),
@@ -595,8 +606,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
 
     // 다시 붙으면 끊긴 사이 놓친 adapter.status·ops.event 를 메운다 — 서버는 접속 때 상태를 보내지 않는다(재검증 N1).
     // 떠 있는 쿼리만 다시 부른다: member 의 ops 쿼리는 관찰자가 없거나 꺼져 있어(owner 만 켠다) 요청이 나가지 않는다
+    // 연결이 없던 사이 볼 수 없게 된 채널을 지운다. 처음 붙을 때도 — 앱을 닫은 사이 빠졌으면 저장한 사본에 글이 남아 있다
+    const dropped = dropLostChannels(qc).catch(() => undefined);
     if (connectedOnce) {
       void qc.invalidateQueries({ queryKey: qk.adapter });
+      // 끊긴 사이 생긴 채널을 메운다 — 빠진 채널의 이름을 목록에서 읽은 뒤에
+      void dropped.then(() => refetchLatest(qc, { queryKey: qk.channels, exact: true }));
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다
       void qc.invalidateQueries({ queryKey: qk.agents, exact: true });

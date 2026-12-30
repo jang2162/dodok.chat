@@ -1,5 +1,5 @@
 import { Button } from "@develma/ui";
-import { useCanManage } from "@/api/queries";
+import { useSeat } from "./private";
 import { useUnarchiveChannel } from "./mutations";
 
 /**
@@ -8,7 +8,7 @@ import { useUnarchiveChannel } from "./mutations";
  * 같은 화면에 「보관 해제」가 둘이 되지 않게
  */
 export function ArchivedNotice({ channelId, unarchive = false }: { channelId: string; unarchive?: boolean }) {
-  const canManage = useCanManage();
+  const canManage = useSeat(channelId).canManage;
   const action = useUnarchiveChannel(channelId);
   return (
     <div className="flex flex-wrap items-center justify-center gap-3 border-t bg-ui-sunken/40 px-4 py-3 text-sm text-ui-muted">

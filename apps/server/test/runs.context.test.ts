@@ -884,6 +884,15 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
     expect(general.channelName).toEqual(expect.any(String));
   });
 
+  it("비공개 채널 런은 privateChannel 을 싣는다 — 공개 채널과 DM 에는 없다", async () => {
+    const { db, dm, conversationId, generalId, deliver } = await dmSetup();
+    const send = async () => deliver(generalId, await channelConversation(db, generalId), "@dev 안녕");
+    expect(await send()).not.toHaveProperty("privateChannel");
+    expect(await deliver(dm.id, conversationId, "안녕")).not.toHaveProperty("privateChannel");
+    await db.update(channels).set({ kind: "private" }).where(eq(channels.id, generalId));
+    expect(await send()).toMatchObject({ privateChannel: true, channelName: expect.any(String) });
+  });
+
   it("그룹 DM 런에는 channelName 이 없다 — 라벨은 groupDm 이 만든다", async () => {
     const { db, workspaceId, userId, agentId, deliver } = await dmSetup();
     const otherId = uuid();

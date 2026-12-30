@@ -6,6 +6,7 @@ import {
   RelayPolicy,
   type SessionPolicy,
   TeamRole,
+  ChannelKind,
 } from "@dodok/shared";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
@@ -16,6 +17,10 @@ import {
   type ChannelReader,
   isChannelHidden,
   readerSql,
+  channelLikeSql,
+  isPlainChannel,
+  plainChannelSql,
+  readableChannelSql,
 } from "../../auth/channel-access";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { roleOf } from "../../auth/roles";
@@ -42,9 +47,24 @@ type MemberRow = typeof channelMembers.$inferSelect;
 /** 비활성이 아닌 membership — memberships 를 (left) join 한 조회에서. join 할 행이 없으면(NULL) 통과한다 */
 const memberNotDeactivated = isNull(memberships.deactivatedAt);
 
-/** 도메인 Channel + 프롬프트 리비전(스펙 3.2 [신규]). REST 응답·세션 비교가 쓴다. */
-const StoredChannel = Channel.extend({ promptRevision: z.int().min(1) });
+/** 서버 안의 채널 — 종류는 DB 의 값 그대로다(StoredChannelKind). 밖으로는 toWireChannel 로만 낸다 */
+const StoredChannel = Channel.extend({
+  kind: z.enum([...ChannelKind.options, "private"]),
+  promptRevision: z.int().min(1),
+});
 export type ChannelRecord = z.infer<typeof StoredChannel>;
+/** 도메인 Channel + 프롬프트 리비전(스펙 3.2 [신규]) — REST 응답이 쓴다 */
+export type WireChannel = Channel & { promptRevision: number };
+
+/**
+ * 밖으로 나가는 채널 — REST·실시간·제어 도구가 모두 이것을 지난다. 비공개 채널은 옛 화면도 아는 종류(`channel`)에 `private` 를 달아 낸다.
+ * 일반 채널은 늘 `public` 이다: 앞 버전에서 표시만 남은 채널은 공개 채널로 다룬다
+ */
+export function toWireChannel(channel: ChannelRecord): WireChannel {
+  const { kind } = channel;
+  if (kind === "private") return { ...channel, kind: "channel", visibility: "private" };
+  return { ...channel, kind, ...(isPlainChannel(channel) ? { visibility: "public" as const } : {}) };
+}
 
 export type WarnLogger = Pick<Logger, "warn">;
 
@@ -116,27 +136,20 @@ export function rowToMember(row: MemberRow): ChannelMember {
       aliases: row.aliases,
       // 사람 행만 — 0026 이전에 들어온 행이나 역할을 쓰지 않은 행(null)은 member 다
       role: row.memberType === "user" ? (row.role === "manager" ? "manager" : "member") : undefined,
+      channelAdmin: row.memberType === "user" && row.channelAdmin ? true : undefined,
       joinedAt: row.joinedAt.toISOString(),
     },
     "channel member",
   );
 }
 
-/** 비공개 채널은 아직 없는 기능이라 새로 표시하지 못하게 한다. 이미 표시된 채널은 그대로 두고, 같은 값을 다시 보내는 것도 받는다 */
-const privateNotYet = () =>
-  apiError(
-    "VALIDATION",
-    "비공개 채널은 아직 만들 수 없습니다. 정해진 사람만 볼 대화는 DM이나 그룹 DM을 사용하세요",
-    { field: "visibility" },
-  );
-
 /**
- * 채널을 만들고 만든 사람을 첫 멤버로 넣는다. relayPolicy 는 계약 기본값 { maxRelayTurns: 4, allowPairs: "all" }. 세션은 만들지 않는다 —
+ * 채널을 만들고 만든 사람을 첫 멤버로 넣는다. 비공개면 그 사람이 채널 관리자다. 만들 수 있는지는 actions.ts 가 본다. relayPolicy 는 계약 기본값 { maxRelayTurns: 4, allowPairs: "all" }. 세션은 만들지 않는다 —
  * 첫 메시지가 만든다(채널 세션 스펙 결정 7)
  */
 export async function createChannel(db: Db, input: CreateChannelInput): Promise<ChannelRecord> {
-  if (input.visibility === "private") throw privateNotYet();
   const now = new Date();
+  const isPrivate = input.visibility === "private";
   return db.tx(async (tx) => {
     const row = await sole(
       tx
@@ -148,7 +161,7 @@ export async function createChannel(db: Db, input: CreateChannelInput): Promise<
           topic: input.topic ?? null,
           prompt: input.prompt ?? null,
           relayPolicy: RelayPolicy.parse(input.relayPolicy ?? {}),
-          visibility: input.visibility ?? "public",
+          ...(isPrivate ? { kind: "private", visibility: "private" } : { visibility: "public" }),
           createdBy: input.createdBy,
           createdAt: now,
         })
@@ -159,6 +172,7 @@ export async function createChannel(db: Db, input: CreateChannelInput): Promise<
       channelId: row.id,
       memberType: "user",
       memberId: input.createdBy,
+      channelAdmin: isPrivate,
       role: "member",
       joinedAt: now,
     });
@@ -175,12 +189,17 @@ export async function updateChannel(
   return db.tx(async (tx) => {
     const current = await one(tx.select().from(channels).where(eq(channels.id, id)));
     if (!current) throw apiError("NOT_FOUND", "channel not found");
-    if (patch.visibility === "private" && current.visibility !== "private") throw privateNotYet();
+    // 공개 범위는 여기서 바꾸지 않는다. 지금과 같은 값(밖에 보이는 것)은 다시 보낸 것으로 보고 넘긴다
+    if (patch.visibility === "private" && isPlainChannel(current) && current.visibility !== "private")
+      throw apiError("VALIDATION", "공개 범위는 채널 설정의 ‘공개 범위’에서 변경하세요", {
+        field: "visibility",
+      });
+    if (patch.visibility === "public" && !isPlainChannel(current))
+      throw apiError("VALIDATION", "비공개 채널을 공개로 바꿀 수 없습니다", { field: "visibility" });
     const set: PgUpdateSetSource<typeof channels> = {};
     let promptChanged = false;
     if (patch.name !== undefined) set.name = patch.name;
     if (patch.topic !== undefined) set.topic = patch.topic;
-    if (patch.visibility !== undefined) set.visibility = patch.visibility;
     if (patch.sessionPolicy !== undefined) set.sessionPolicy = patch.sessionPolicy;
     if (patch.prompt !== undefined) {
       set.prompt = patch.prompt;
@@ -201,13 +220,13 @@ export async function updateChannel(
 }
 
 /**
- * 기본은 살아 있는 채널만, archived 면 보관한 채널만(채널 보관 스펙 「채널 보관」 절의 API). reader 가 없으면 일반 채널만(REST 채널
- * 목록 — DM 은 따로 받는다), 있으면 그가 읽을 수 있는 채널(제어 도구 list_channels — 주체마다 범위가 다르다, auth/channel-access.ts readableChannelSqlFor)
+ * 기본은 살아 있는 채널만, archived 면 보관한 채널만(채널 보관 스펙 「채널 보관」 절의 API). reader 가 읽을 수 있는
+ * 채널만 준다. DM 과 그룹 DM 은 dms 를 켤 때만(제어 도구 list_channels — REST 는 따로 받는다)
  */
 export async function listChannels(
   db: DbOrTx,
   workspaceId: string,
-  opts: { archived?: boolean; reader?: ChannelReader } = {},
+  opts: { archived?: boolean; reader: ChannelReader; dms?: boolean },
 ): Promise<ChannelRecord[]> {
   return (
     await db
@@ -219,7 +238,8 @@ export async function listChannels(
           opts.archived ? isNotNull(channels.archivedAt) : isNull(channels.archivedAt),
           // 목록에서 지운 채널은 어느 목록에도 없다(비활성 항목 숨김 스펙 4.3)
           isNull(channels.hiddenAt),
-          opts.reader === undefined ? eq(channels.kind, "channel") : readerSql(opts.reader),
+          readerSql(opts.reader),
+          opts.dms ? undefined : channelLikeSql(),
         ),
       )
       .orderBy(asc(channels.createdAt), asc(channels.id))
@@ -341,31 +361,48 @@ export async function unarchiveChannel(db: DbOrTx, id: string, workspaceId: stri
   return rowToChannel(row);
 }
 
-/** 보관한 일반 채널 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409, 없거나 DM·direct 면 404 */
+/** 보관한 채널 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409, 없거나 DM·direct 면 404 */
 export async function hideChannel(db: DbOrTx, id: string, workspaceId: string): Promise<void> {
   await hideInactiveRow(
     db,
     channels,
     channels.archivedAt,
-    and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!,
+    and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), channelLikeSql())!,
     "channel not found",
   );
 }
 
 /**
- * 보관한 일반 채널을 모두 목록에서 지운다 — 지운 채널 id(알림·룸 비우기가 쓴다). 고르기와 지우기는 같은 구역이라 그 사이에 보관이
- * 바뀌지 않는다
+ * 보관한 채널 가운데 그 사람이 읽을 수 있는 것을 모두 목록에서 지운다 — 지운 채널(알림·룸 비우기가 쓴다). 고르기와 지우기는 같은 구역이라
+ * 그 사이에 보관이 바뀌지 않는다
  */
-export async function hideArchivedChannels(db: DbOrTx, workspaceId: string): Promise<string[]> {
-  const scope = and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!;
-  const ids = (
-    await db
-      .select({ id: channels.id })
-      .from(channels)
-      .where(and(scope, isNotNull(channels.archivedAt), isNull(channels.hiddenAt)))
-  ).map((r) => r.id);
-  await hideAllInactive(db, channels, channels.archivedAt, scope);
-  return ids;
+export async function hideArchivedChannels(
+  db: DbOrTx,
+  workspaceId: string,
+  userId: string,
+): Promise<{ id: string; kind: string }[]> {
+  const found = await db
+    .select({ id: channels.id, kind: channels.kind })
+    .from(channels)
+    .where(
+      and(
+        eq(channels.workspaceId, workspaceId),
+        channelLikeSql(),
+        readableChannelSql(userId),
+        isNotNull(channels.archivedAt),
+      ),
+    );
+  if (found.length > 0)
+    await hideAllInactive(
+      db,
+      channels,
+      channels.archivedAt,
+      inArray(
+        channels.id,
+        found.map((c) => c.id),
+      ),
+    );
+  return found;
 }
 
 /** 멤버는 채널과 같은 워크스페이스의 사용자(membership 이 있는)·에이전트여야 한다. autoRespond=true 가 둘 이상이 되면 저장하고 경고한다. */
@@ -482,12 +519,19 @@ export async function updateAgentMember(
 }
 
 /** memberId 는 사용자 또는 에이전트 id */
-export async function removeMember(db: DbOrTx, channelId: string, memberId: string): Promise<void> {
-  const removed = await db
-    .delete(channelMembers)
-    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, memberId)))
-    .returning({ id: channelMembers.id });
-  if (removed.length === 0) throw apiError("NOT_FOUND", "member not found");
+export async function removeMember(
+  db: DbOrTx,
+  channelId: string,
+  memberId: string,
+): Promise<{ memberType: string; memberId: string }> {
+  const removed = await one(
+    db
+      .delete(channelMembers)
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, memberId)))
+      .returning({ memberType: channelMembers.memberType, memberId: channelMembers.memberId }),
+  );
+  if (!removed) throw apiError("NOT_FOUND", "member not found");
+  return removed;
 }
 
 /** 사람이 채널에 없으면 넣고 true(호출자가 channel.member.changed 를 낸다). 이미 있으면 false(팀 스펙 「채널 참여」 절) */
@@ -545,7 +589,10 @@ export async function setSessionManager(
 ): Promise<ChannelMember> {
   return db.tx(async (tx) => {
     const channel = await one(
-      tx.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channelId)),
+      tx
+        .select({ workspaceId: channels.workspaceId, kind: channels.kind })
+        .from(channels)
+        .where(eq(channels.id, channelId)),
     );
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     const user = await one(
@@ -556,7 +603,8 @@ export async function setSessionManager(
     );
     if (!user || !(await roleOf(tx, channel.workspaceId, userId)))
       throw apiError("NOT_FOUND", "user not found");
-    if (on) await joinChannelIfAbsent(tx, channelId, userId, new Date());
+    // 비공개 채널은 초대로만 들어온다 — 참여자가 아니면 아래에서 NOT_FOUND
+    if (on && isPlainChannel(channel)) await joinChannelIfAbsent(tx, channelId, userId, new Date());
     const row = await one(
       tx
         .update(channelMembers)
@@ -799,7 +847,14 @@ export async function workspaceHandles(
       .select({ aliases: channelMembers.aliases })
       .from(channelMembers)
       .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-      .where(and(eq(channels.workspaceId, workspaceId), eq(channelMembers.memberType, "agent"))))
+      .where(
+        and(
+          eq(channels.workspaceId, workspaceId),
+          eq(channelMembers.memberType, "agent"),
+          // 남의 비공개 채널에서 붙인 별칭은 모르는 이름이다 — 아는 이름으로 다루면 있다는 것이 드러난다
+          or(plainChannelSql(), "channelId" in scope ? eq(channels.id, scope.channelId) : undefined),
+        ),
+      ))
       for (const alias of m.aliases) add(alias);
     return out;
   };

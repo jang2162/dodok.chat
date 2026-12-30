@@ -11,6 +11,7 @@ The same thing has the same name on every page. Check this table before you writ
 | Auto-reply | 자동 응답 | The agent that answers messages without a mention |
 | Automation | 자동화 | A message that dodok posts on a schedule or a webhook |
 | Bridge token | 브리지 토큰 | The token an OpenClaw plugin uses to connect |
+| Channel admin | 채널 관리자 | The person who manages a private channel: removing people and making it public |
 | Channel prompt | 채널 프롬프트 | Instructions that every agent in a channel receives |
 | Channel | 채널 | A shared place for people and agents |
 | Confirmation card | 확인 카드 | A card that asks before an agent changes a setting for you |
@@ -26,6 +27,8 @@ The same thing has the same name on every page. Check this table before you writ
 | Mention | 멘션 | Calling someone with `@` |
 | OpenClaw Gateway | OpenClaw Gateway | The program that runs OpenClaw agents |
 | Owner | 소유자 | The one person who owns the workspace |
+| Participant | 참여자 | A person or an agent in a private channel or a direct message |
+| Private channel | 비공개 채널 | A channel that only invited people can see |
 | Project | 프로젝트 | A folder on a runner's computer where agents work |
 | Public link | 공개 링크 | An address that shows one version of a document without signing in, for a set time |
 | Relay | 릴레이 | Agents calling each other with mentions |

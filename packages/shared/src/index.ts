@@ -1,4 +1,5 @@
 export * from "./adapter";
+export * from "./approvals";
 export * from "./automations";
 export * from "./bridge";
 export * from "./commands";
@@ -38,3 +39,4 @@ export * from "./messages/changes";
 export * from "./documents";
 export * from "./documents/agent-tools";
 export * from "./board";
+export * from "./channels";

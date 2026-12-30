@@ -1,10 +1,12 @@
+import { roleOf } from "../../auth/roles";
+import { approvalJudge } from "./deciders";
 import { released } from "../../db/section";
 import { type ProviderApproval, parseSessionKey } from "@dodok/openclaw-adapter";
 import type { Approval, ApprovalDecision, ApprovalReason, ApprovalStatus, RunSignal } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
-import { canReadChannel } from "../../auth/channel-access";
+import { canReadChannel, membersOnly } from "../../auth/channel-access";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
   type AdapterProvider,
@@ -269,9 +271,10 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           decidedAt: a.status === "pending" ? undefined : (isoToDate(a.resolvedAt) ?? receivedAt),
           createdAt: isoToDate(a.createdAt) ?? receivedAt,
           expiresAt: isoToDate(a.expiresAt),
-          // 그룹 DM 의 승인은 그 런을 시킨 사람이 결정한다(사람 간 DM 결정 7) — 새 행에만 쓰인다. 일반 채널·에이전트 DM 은 비워 둔다
+          // 그룹 DM 과 비공개 채널의 승인은 그 런을 시킨 사람이 결정할 수 있다(사람 간 DM 결정 7) — 새 행에만 쓰인다. 일반 채널·에이전트 DM 은
+          // 비워 둔다
           requestedBy:
-            channel.kind === "direct" && run !== undefined
+            membersOnly(channel) && run !== undefined
               ? ((await getRunRequestedBy(db, run.id)) ?? undefined)
               : undefined,
         });
@@ -308,10 +311,16 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 규칙은 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 주인 말고는 결정하지 못하게)
         if (channel && !(await canReadChannel(db, { userId }, channel)))
           throw apiError("NOT_FOUND", "approval not found");
-        // 그룹 DM 의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다(사람 간 DM 결정 7) — 역할은 보지 않는다. 시킨 사람이 비었으면
-        // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)
-        if (channel?.kind === "direct" && approval.requestedBy !== userId)
-          throw apiError("FORBIDDEN", "이 승인은 요청한 사람만 결정할 수 있습니다");
+        // 결정할 수 있는 사람인지는 wire 가 앞에서 같은 규칙으로 보지만, 참여자만 읽는 채널은 여기서도 본다(이 함수를 부르는 다른 길이
+        // 생겨도 남이 결정하지 못하게). 확인 카드는 아래에서 끝났는지와 만료를 먼저 본다
+        const refusal =
+          channel && membersOnly(channel) && (approval.kind !== "dodok_control" || channel.kind === "direct")
+            ? (await approvalJudge(db, approval, channel))({
+                id: userId,
+                role: await roleOf(db, deps.workspaceId, userId),
+              })
+            : null;
+        if (refusal !== null) throw apiError("FORBIDDEN", refusal);
         if (approval.status !== "pending") throw apiError("CONFLICT", "approval is already resolved");
         if (Date.parse(approval.expiresAt) <= now().getTime()) {
           throw apiError("CONFLICT", "approval has expired");

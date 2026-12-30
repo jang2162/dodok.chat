@@ -12,7 +12,9 @@ import {
   type Result,
   type RunnerHello,
   type RunnerRunStart,
+  type RunnerCeilingItem,
 } from "@dodok/shared";
+import { ceilingText } from "../../src/modules/runners/live";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import pino from "pino";
@@ -227,7 +229,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
     expect(card.bodyMd).toBe(
       item === "path"
         ? "@coder 실행이 실패했습니다: 프로젝트 `dodok`의 폴더가 러너에서 허용한 루트 밖에 있습니다. 폴더를 루트 안으로 옮기거나, 러너 상세에서 루트를 추가한 뒤 그 루트에 프로젝트를 새로 만드세요"
-        : `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}). 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`,
+        : `@coder 실행이 실패했습니다: ${ceilingText(item as RunnerCeilingItem, "claude")}`,
     );
     const before = ctx.runner.runStarts.length;
     await restore();

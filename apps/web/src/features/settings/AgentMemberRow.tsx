@@ -2,7 +2,7 @@ import { Badge, Button, Switch, Textarea } from "@develma/ui";
 import type { Agent, ChannelMember } from "@dodok/shared";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { formError } from "@/api/formErrors";
-import { useCanManage } from "@/api/queries";
+import { useSeat } from "@/features/channels/private";
 import { gatewaySuffix } from "@/features/agents/gatewaySuffix";
 import { DmAgentAvatar } from "@/features/dms/DmSection";
 import { useOpenProfile } from "@/features/profile/openProfile";
@@ -41,7 +41,7 @@ export function AgentMemberRow({
   onRemoved: () => void;
 }) {
   const remove = useRemoveMember(channelId);
-  const canManage = useCanManage();
+  const { canManage, mayRemove } = useSeat(channelId);
   const openProfile = useOpenProfile();
   // 확인이 필요한지 판단할 때의 계획 — 확인 때 지금 멤버로 다시 세운다(열린 사이 wire 로 다른 에이전트가 켜질 수 있다)
   const [switching, setSwitching] = useState<AutoRespondStep[]>();
@@ -101,7 +101,7 @@ export function AgentMemberRow({
       </div>
       <OverrideEditor channelId={channelId} member={member} handle={handle} readOnly={!canManage} />
       {!canManage && <LockedNotice />}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2" hidden={!mayRemove}>
         <Button
           size="sm"
           color="neutral"

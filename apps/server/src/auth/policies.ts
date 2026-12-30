@@ -64,9 +64,10 @@ export function authorizeOpsRead(role: TeamRole | undefined): void {
 
 // ── 채널 ────────────────────────────────────────────────────
 
-/** POST /channels — name·topic 만이면 누구나, 프롬프트·릴레이 정책·공개 범위를 실으면 admin 이상 */
+const CREATE_FIELDS: ReadonlySet<string> = new Set([...MEMBER_EDITABLE_CHANNEL_FIELDS, "visibility"]);
+/** POST /channels — 이름·주제·공개 범위는 누구나, 프롬프트·릴레이 정책을 실으면 admin 이상 */
 export function authorizeChannelCreate(role: TeamRole | undefined, body: unknown): void {
-  requireFields(role, body, MEMBER_EDITABLE_CHANNEL_FIELDS);
+  requireFields(role, body, CREATE_FIELDS);
 }
 
 /** PATCH /channels/:id — 이름·주제는 누구나, 그 밖(프롬프트·릴레이 정책·일일 한도·공개 범위)이 섞이면 통째로 admin 이상 */

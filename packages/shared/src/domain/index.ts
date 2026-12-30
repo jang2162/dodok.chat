@@ -359,6 +359,7 @@ export const ChannelMember = z.object({
   autoRespond: z.boolean().default(false), // agent만, 채널당 최대 1
   aliases: z.array(Handle).max(8).default([]), // agent만
   role: z.enum(["member", "manager"]).optional(), // user만 — manager 는 그 채널의 세션 관리자(채널 세션 스펙 「권한」 장)
+  channelAdmin: z.literal(true).optional(), // 비공개 채널의 채널 관리자(user만) — 내보내기와 공개로 바꾸기를 맡는다
   joinedAt: IsoDateTime,
 });
 export type ChannelMember = z.infer<typeof ChannelMember>;

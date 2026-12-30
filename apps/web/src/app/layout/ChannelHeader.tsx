@@ -5,7 +5,6 @@ import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
   CircleSlashIcon,
   FolderIcon,
-  HashIcon,
   ListTodoIcon,
   ListIcon,
   SettingsIcon,
@@ -16,6 +15,7 @@ import {
 import { type RefObject, useRef } from "react";
 import { useAgents, useChannel, useMembers, useRole } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
+import { ChannelIcon, isPrivateChannel } from "@/features/channels/private";
 import { isChannelArchived } from "@/features/channels/archived";
 import {
   CloseConversationButton,
@@ -199,8 +199,13 @@ export function ChannelHeader({
       )}
       <div className="min-w-0 flex-1">
         <h1 className="flex items-center gap-1 text-base font-semibold">
-          <HashIcon className="size-4 shrink-0 opacity-60" aria-hidden />
+          <ChannelIcon channel={channel.data} className="size-4 shrink-0 opacity-60" />
           <span className="truncate">{channel.data?.name}</span>
+          {isPrivateChannel(channel.data) && (
+            <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-xs font-normal text-ui-muted">
+              비공개
+            </span>
+          )}
           {channel.data && isChannelArchived(channel.data) && (
             <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-xs font-normal text-ui-muted">
               보관됨

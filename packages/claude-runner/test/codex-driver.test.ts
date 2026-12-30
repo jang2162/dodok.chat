@@ -193,7 +193,14 @@ describe("알아보기", () => {
     };
     expect(via({})).toEqual(["127.0.0.1,localhost", "127.0.0.1,localhost"]);
     expect(via({ no_proxy: "corp, 127.0.0.1" })).toEqual(Array(2).fill("corp,127.0.0.1,localhost"));
-    expect(via({ NO_PROXY: "*" })).toEqual(["*", undefined]);
+    // 두 이름의 값이 다르면 합친다. `*` 는 어느 쪽에 있어도 「모두」다
+    expect(via({ NO_PROXY: "a, b", no_proxy: "b,c" })).toEqual(Array(2).fill("a,b,c,127.0.0.1,localhost"));
+    expect(via({ NO_PROXY: "*" })).toEqual(["*", "*"]);
+    expect(via({ NO_PROXY: "corp", no_proxy: "*" })).toEqual(["*", "*"]);
+    // 넘기지 않는 이름이다
+    expect(codexEnv({ ALL_PROXY: "http://proxy", all_proxy: "http://proxy" })).not.toHaveProperty(
+      "ALL_PROXY",
+    );
   });
 
   it("판과 모델 목록", () => {

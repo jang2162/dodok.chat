@@ -5,7 +5,7 @@ import { api } from "@/api/http";
 import { qk } from "@/api/queries";
 import { applyChannel } from "./archived";
 
-export type CreateChannelInput = { name: string; topic?: string };
+export type CreateChannelInput = { name: string; topic?: string; visibility?: Channel["visibility"] };
 
 /**
  * `POST /channels` → 만든 채널(봉투를 벗긴 것). 목록 캐시에 넣고(다시 불러오지 않는다) 채널 캐시도 채운다.

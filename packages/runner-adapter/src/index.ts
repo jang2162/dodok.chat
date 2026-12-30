@@ -14,4 +14,5 @@ export {
   settingsFromHello,
   settingsWithCeiling,
   withCeilingRoots,
+  withReportedCeiling,
 } from "./runner-adapter";

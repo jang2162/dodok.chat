@@ -1,3 +1,4 @@
+import { assertMayRemove } from "../channels/seats";
 import {
   type AgentDocumentToolName,
   type AnyAgentBoardTool,
@@ -29,6 +30,7 @@ import {
   isChannelHidden,
   readableConversationSqlFor,
   unreadableError,
+  isChannelLike,
 } from "../../auth/channel-access";
 import {
   authorizeAgentArchive,
@@ -85,6 +87,7 @@ import {
   addChannelMemberAndNotify,
   archiveChannelAndNotify,
   type ChannelActionContext,
+  assertMayCreate,
   createChannelAndNotify,
   patchChannelAndNotify,
   removeChannelMemberAndNotify,
@@ -98,6 +101,7 @@ import {
   listChannels,
   listMembers,
   loadReadableChannel,
+  toWireChannel,
 } from "../channels/service";
 import { AGENT_BOARD, type AgentBoardCaller, boardCard, needsBoard } from "../board/agent-tools";
 import { boardWakeOf } from "../board/store";
@@ -333,7 +337,7 @@ async function writable(ctx: HandlerContext, channelId: string): Promise<void> {
 /** 확인 카드·변경 기록의 채널 이름 — 일반 채널만 #이름, DM·direct 는 내부용 이름 대신 「DM」(에이전트 DM 계획 판정 PD4) */
 const name = async (ctx: HandlerContext, channelId: string) => {
   const channel = await channelOf(ctx, channelId);
-  return channel.kind === "channel" ? `#${channel.name}` : "DM";
+  return isChannelLike(channel) ? `#${channel.name}` : "DM";
 };
 
 /** 목적격 조사 — 「을(를)」처럼 병기하지 않는다(util/josa.ts) */
@@ -378,10 +382,13 @@ export const HANDLERS: Handlers = {
     authorize: async (role) => authorizeRead(role),
     // 읽을 수 있는 채널 — 일반 채널 + 주체가 읽을 수 있는 DM(행마다 kind, 에이전트 DM 계획 판정 PD3)
     run: async (ctx, input, principal) => ({
-      channels: await listChannels(ctx.db, ctx.workspaceId, {
-        archived: input.archived === true,
-        reader: readerOf(principal),
-      }),
+      channels: (
+        await listChannels(ctx.db, ctx.workspaceId, {
+          archived: input.archived === true,
+          reader: readerOf(principal),
+          dms: true,
+        })
+      ).map(toWireChannel),
     }),
   },
   get_channel: {
@@ -394,7 +401,7 @@ export const HANDLERS: Handlers = {
         ...m,
         handle: handleOf(m.memberType === "agent" ? "a" : "u", m.memberId),
       }));
-      return { channel, members };
+      return { channel: toWireChannel(channel), members };
     },
   },
   list_agents: {
@@ -518,12 +525,16 @@ export const HANDLERS: Handlers = {
   // ── 채널 ────────────────────────────────────────────────────
   create_channel: {
     authorize: async (role, raw) => authorizeChannelCreate(role, raw),
-    wording: async (_ctx, input) => ({
-      want: `채널 #${input.name} ${eul(input.name)} 만들려 합니다`,
-      done: `채널 #${input.name} ${eul(input.name)} 만들었습니다`,
-    }),
+    check: async (ctx, input) => assertMayCreate(ctx.channels, input),
+    wording: async (_ctx, input) => {
+      const what = `${input.visibility === "private" ? "비공개 " : ""}채널 #${input.name} ${eul(input.name)}`;
+      return { want: `${what} 만들려 합니다`, done: `${what} 만들었습니다` };
+    },
     summary: async (_ctx, input) =>
       [
+        input.visibility === "private"
+          ? "공개 범위: 비공개. 초대한 사람만 볼 수 있습니다.\n처음 참여자: 요청한 사람만. 에이전트는 넣지 않습니다. 만든 뒤 초대하세요.\n이 카드와 채널 이름은 이 대화를 보는 모두에게 보입니다."
+          : undefined,
         input.topic === undefined ? undefined : `주제: ${clip(input.topic)}`,
         input.prompt === undefined ? undefined : `채널 프롬프트: ${clip(input.prompt)}`,
       ]
@@ -533,7 +544,9 @@ export const HANDLERS: Handlers = {
       if (principal.userId === null)
         throw apiError("FORBIDDEN", "사람이 요청한 실행에서만 변경할 수 있습니다");
       return {
-        channel: await createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId),
+        channel: toWireChannel(
+          await createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId),
+        ),
       };
     },
   },
@@ -557,7 +570,7 @@ export const HANDLERS: Handlers = {
         .join("\n") || undefined,
     run: async (ctx, input) => {
       const { channelId, ...patch } = input;
-      return { channel: await patchChannelAndNotify(ctx.channels, channelId, patch) };
+      return { channel: toWireChannel(await patchChannelAndNotify(ctx.channels, channelId, patch)) };
     },
   },
   set_channel_prompt: {
@@ -622,7 +635,10 @@ export const HANDLERS: Handlers = {
     },
   },
   remove_channel_agent: {
-    access: manageableChannel,
+    access: async (ctx, input, p) => {
+      await manageableChannel(ctx, input, p);
+      await assertMayRemove(ctx.db, await channelOf(ctx, input.channelId), p.userId ?? "", input.agentId);
+    },
     authorize: async (role) => authorizeChannelMemberRemove(role),
     // 사람 id 를 주면 사람 멤버가 빠진다(removeMember 는 종류를 보지 않는다) — 에이전트인지 먼저 본다
     check: async (ctx, input) => {

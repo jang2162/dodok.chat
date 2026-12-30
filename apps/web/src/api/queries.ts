@@ -17,6 +17,7 @@ import {
 import {
   notifyManager,
   type QueryClient,
+  hashKey,
   type QueryFilters,
   queryOptions,
   useQuery,
@@ -214,19 +215,35 @@ export const useMe = () => useQuery(meQuery);
 /**
  * 캐시에 있는 me — 불러오지 않고 캐시 구독으로 읽기만 한다. 관찰자를 두지 않는 까닭은 pwa/offline.ts `useMeDown` 의 주석
  */
-export function useCachedMe(): MeResponse | undefined {
+export const useCachedMe = (): MeResponse | undefined => useCached<MeResponse>(qk.me);
+
+/** 캐시에 있는 값 — 관찰자를 두지 않아 다시 부르지도, 그 쿼리의 옵션(`silent`)을 바꾸지도 않는다 */
+function useCached<T>(key: readonly unknown[]): T | undefined {
   const qc = useQueryClient();
+  const hash = hashKey(key);
   const subscribe = useCallback(
     (onChange: () => void) => {
       const notify = notifyManager.batchCalls(onChange);
       return qc.getQueryCache().subscribe((e) => {
-        if (e.query.queryKey[0] === qk.me[0]) notify();
+        if (e.query.queryHash === hash) notify();
       });
     },
-    [qc],
+    [qc, hash],
   );
-  return useSyncExternalStore(subscribe, () => qc.getQueryData<MeResponse>(qk.me));
+  return useSyncExternalStore(subscribe, () => qc.getQueryData<T>(key));
 }
+
+/** 받아 둔 채널 — 상세가 없으면 목록에서. 채널 화면 안의 조각이 채널의 종류를 볼 때 쓴다 */
+export function useCachedChannel(id: string): Channel | undefined {
+  const one = useCached<Channel>(qk.channel(id));
+  const list = useCached<Channel[]>(qk.channels);
+  return one ?? list?.find((c) => c.id === id);
+}
+export const useCachedMembers = (channelId: string): ChannelMember[] | undefined =>
+  useCached<ChannelMember[]>(qk.members(channelId));
+export const useCachedAgents = (): Agent[] | undefined => useCached<Agent[]>(qk.agents);
+export const useCachedPeople = (): Person[] | undefined => useCached<Person[]>(qk.people);
+
 /**
  * 연결 설정 같은 owner 전용 진입점을 가를 때(설정 마법사 스펙 「결정」 — setup 은 owner 만). role 이 없는 옛 me 는 owner 가 아니다.
  * 라우트 가드가 이미 받은 me 를 읽기만 한다(`useCachedMe`)

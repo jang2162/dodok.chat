@@ -1,3 +1,4 @@
+import { isPlainChannel } from "../../auth/channel-access";
 import { findAsync } from "../../async";
 import { released } from "../../db/section";
 import {
@@ -256,6 +257,8 @@ export function createControlService(deps: ControlDeps): ControlService {
         // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
         if (findRunnerControlTool(tool.name) && !(await hasRunnerControl(ctx, p)))
           throw apiError("FORBIDDEN", "이 봇의 ‘이 러너 설정 제어’가 꺼졌습니다");
+        // 기다리는 사이 그 채널에서 빠졌거나 채널이 비공개가 됐을 수 있다 — 역할보다 먼저 다시 본다
+        await handler.access?.(ctx, input, p);
         await authorize(handler, p, await roleFor(p, write), raw);
         await handler.check?.(ctx, input);
       }
@@ -427,6 +430,6 @@ function createdAgentId(data: unknown): string | undefined {
 
 /** 일반 채널이거나 없는 채널인가 — 운영 사건에 채널 id 를 실어도 되는가 */
 async function plainOrGone(db: Db, channelId: string): Promise<boolean> {
-  const kind = (await getChannel(db, channelId))?.kind;
-  return kind === undefined || kind === "channel";
+  const channel = await getChannel(db, channelId);
+  return channel === undefined || isPlainChannel(channel);
 }

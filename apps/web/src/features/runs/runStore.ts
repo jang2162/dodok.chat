@@ -131,6 +131,8 @@ type RunStore = {
    * 지운 글의 런에서 빼는 것과 같게 — 지우기 전에 이미 받은 스트리밍 본문이 이 탭에 남지 않게
    */
   forgetText(runId: string): void;
+  /** 더는 볼 수 없는 채널의 런 — 버블과 활동 기록까지 */
+  forgetChannels(ids: ReadonlySet<string>): void;
   reset(): void;
 };
 
@@ -234,6 +236,19 @@ export const useRunStore = create<RunStore>()((set) => ({
       const activity =
         had && events && events !== had.events ? { ...s.activity, [runId]: { ...had, events } } : s.activity;
       return runs === s.runs && activity === s.activity ? s : { runs, activity };
+    }),
+  forgetChannels: (ids) =>
+    set((s) => {
+      // `roots` 는 버블을 내린 뒤에도 남아, 본 적 있는 런의 채널을 모두 안다
+      const gone = new Set(Object.values(s.roots).flatMap((r) => (ids.has(r.channelId) ? [r.runId] : [])));
+      const keep = <T>(map: Record<string, T>) =>
+        Object.fromEntries(Object.entries(map).filter(([id]) => !gone.has(id)));
+      return {
+        runs: keep(s.runs),
+        activity: keep(s.activity),
+        threads: keep(s.threads),
+        roots: keep(s.roots),
+      };
     }),
   reset: () => set({ runs: {}, threads: {}, roots: {}, activity: {} }),
 }));

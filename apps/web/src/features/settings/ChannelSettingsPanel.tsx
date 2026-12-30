@@ -11,6 +11,7 @@ import { PromptSection } from "./PromptSection";
 import { RelayPolicySection } from "./RelayPolicySection";
 import { SaveBar } from "./SaveBar";
 import { SessionSection } from "./SessionSection";
+import { VisibilitySection } from "./VisibilitySection";
 
 /**
  * 채널 설정 패널(`/c/$channelId/s/$conversationId/settings`, 스펙 6.3·6.4) — 보관한 채널이면 편집 대신 안내만. 바깥 틀(패널 ↔ 시트·탭 머리·닫기)은 부모인
@@ -48,6 +49,7 @@ function SettingsBody({ channelId }: { channelId: string }) {
       <div className="flex min-h-full flex-col">
         <div className="flex flex-1 flex-col [&>*:nth-last-child(n+2)]:border-b">
           <BasicSection channel={channel.data} />
+          <VisibilitySection channel={channel.data} />
           <PromptSection channel={channel.data} />
           <RelayPolicySection
             channel={channel.data}

@@ -5,7 +5,6 @@ import {
   type RunnerProgramStatus,
   type SessionProgram,
 } from "@dodok/shared";
-import { PROGRAM_META } from "@/features/runners/programMeta";
 
 /** 프로그램을 지금 고를 수 있는가. ok 가 아니면 창에 까닭과 할 일을 보인다 */
 export type ProgramState =
@@ -30,15 +29,13 @@ function stateOf(status: SessionProgram | undefined): ProgramState {
   return status.auth === "missing" ? "login" : "ok";
 }
 
-/** 창의 프로그램 줄 — 아직 만들지 않은 프로그램은 뺀다. 러너가 끊겼으면 지금 프로그램만 고를 수 있다 */
+/** 창의 프로그램 줄. 러너가 끊겼으면 지금 프로그램만 고를 수 있다 */
 export function programRows(programs: readonly SessionProgram[], current: RunnerProgram): ProgramRow[] {
-  return RunnerProgram.options
-    .filter((program) => PROGRAM_META[program].driver || program === current)
-    .map((program) => {
-      if (programs.length === 0) return { program, state: program === current ? "ok" : "disconnected" };
-      const status = programs.find((p) => p.program === program);
-      return { program, state: stateOf(status), ...(status ? { status } : {}) };
-    });
+  return RunnerProgram.options.map((program) => {
+    if (programs.length === 0) return { program, state: program === current ? "ok" : "disconnected" };
+    const status = programs.find((p) => p.program === program);
+    return { program, state: stateOf(status), ...(status ? { status } : {}) };
+  });
 }
 
 /** 러너의 프로그램 상태를 창이 받는 모양으로 — 세션이 없는 자리(에이전트 만들기와 설정)라 기억하는 값이 없다 */
@@ -56,9 +53,15 @@ export const asSessionPrograms = (programs: readonly RunnerProgramStatus[]): Ses
     effort: null,
   }));
 
-const LOGIN: Partial<Record<RunnerProgram, { command: string; home: string }>> = {
+const LOGIN: Record<RunnerProgram, { command: string; home: string; dedicated?: string }> = {
   claude: { command: "claude auth login", home: "CLAUDE_CONFIG_DIR" },
   codex: { command: "codex login", home: "CODEX_HOME" },
+  // 떠 있는 평소 서비스에 붙으면 평소 자리에 저장된다 — 전용일 때는 따로 띄운다
+  opencode: {
+    command: "opencode auth login",
+    home: "XDG_DATA_HOME",
+    dedicated: "opencode auth login --standalone",
+  },
 };
 
 export type BlockCopy = {
@@ -88,13 +91,12 @@ export function blockCopy(row: ProgramRow): BlockCopy | undefined {
     case "login": {
       const how = LOGIN[row.program];
       const base = { chip: "로그인 필요", title: "로그인이 필요합니다" };
-      if (!how) return { ...base, body: `러너 머신에서 ${name}에 로그인한 뒤 새로고침하세요.` };
       const run = "러너 머신에서 아래 명령을 실행한 뒤 새로고침하세요.";
       if (row.status?.login !== "dedicated") return { ...base, body: run, command: how.command };
       return {
         ...base,
         body: `${run} 폴더는 러너 설정의 programs.${row.program}.configDir입니다.`,
-        command: `${how.home}=<폴더> ${how.command}`,
+        command: `${how.home}=<폴더> ${how.dedicated ?? how.command}`,
       };
     }
     case "off":

@@ -1,4 +1,5 @@
 /** 자동화 게시(자동화 스펙 「게시」 절) — 예약 틱·웹훅·「지금 실행」이 모두 여기로 게시한다 */
+import { isChannelLike } from "../../auth/channel-access";
 import { released } from "../../db/section";
 import type { Message } from "@dodok/shared";
 import { eq } from "drizzle-orm";
@@ -54,7 +55,7 @@ function ownSession(automation: AutomationRow): PickConversation {
       )) ?? automation;
     // 일반 채널에만 게시한다(DM·direct 는 아니다) — 만들기·바꾸기가 막으므로 여기는 방어선이다(에이전트 DM 계획 판정 PD5). 아무것도
     // 남기지 않고 던진다
-    if ((await assertChannelWritable(tx, current.channelId)).kind !== "channel")
+    if (!isChannelLike(await assertChannelWritable(tx, current.channelId)))
       throw apiError("VALIDATION", "자동화는 DM에 게시할 수 없습니다");
     const own =
       current.conversationId === null ? undefined : await getConversation(tx, current.conversationId);

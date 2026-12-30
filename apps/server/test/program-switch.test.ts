@@ -12,7 +12,9 @@ import {
   agentProgramSessions,
   agents,
   agentSessions,
+  channels,
   conversationAgentSettings,
+  conversations,
   messages,
   opsEvents,
   runs,
@@ -31,10 +33,10 @@ import {
 import { userWithRole } from "./helpers/app";
 import { openTransactions } from "./helpers/pg";
 import { bootLiveApp, type LiveApp } from "./helpers/live-app";
-import { openChannelWire, rest, sendMessage, type WireLog } from "./helpers/scenario-steps";
+import { openChannelWire, rest, sendMessage, subscribe, type WireLog } from "./helpers/scenario-steps";
 import { createRunnerAgentForTest, seedConversation } from "./helpers/seed";
 import { DEPLOY } from "./helpers/surfaces";
-import type { WireClient } from "./helpers/wire";
+import { connectWire, type WireClient } from "./helpers/wire";
 
 // 대화 중 프로그램 바꾸기(실행 프로그램 스펙 5장) — 실제 서버와 실제 러너 어댑터, 가짜 러너. 모델은 부르지 않는다
 
@@ -632,6 +634,35 @@ describe("바꿀 수 있는 사람과 프로그램", () => {
     expect(await refused({ program: "codex" })).toContain("MCP 서버를 쓰는 봇");
   });
 
+  it("새 세션의 첫 글로 고른 프로그램도 같은 검사를 지난다 — 거절되면 세션도 글도 생기지 않고, 상한을 열면 그 글이 그대로 간다", async () => {
+    await query(async () => db().update(agents).set({ allowOutsideWorkdir: true }));
+    const counts = () =>
+      query(async () => [
+        (await db().select().from(conversations).where(eq(conversations.channelId, channelId))).length,
+        (await db().select().from(messages).where(eq(messages.channelId, channelId))).length,
+      ]);
+    const before = await counts();
+    const first = () =>
+      log.socket.emitWithAck("message.send", {
+        channelId,
+        clientMsgId: "first-1",
+        bodyMd: `<@a:${agentId}> 새 세션`,
+        newConversation: {},
+        agentSettings: [{ agentId, program: "codex" }],
+      });
+    expect(await first()).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION", details: { field: "outsideWorkdir" } },
+    });
+    expect(await counts()).toEqual(before);
+    runner.close();
+    await connect([CLAUDE, { ...CODEX, ceiling: { ...CODEX.ceiling, allowOutsideWorkdir: true } }]);
+    await vi.waitFor(async () => expect(await first()).toMatchObject({ ok: true }));
+    await vi.waitFor(() =>
+      expect(runner.runStarts.at(-1)?.agent).toMatchObject({ program: "codex", allowOutsideWorkdir: true }),
+    );
+  });
+
   it("없거나 꺼진 프로그램은 까닭과 함께 거절하고, 러너가 끊겼으면 확인하지 못했다고 한다", async () => {
     runner.close();
     await vi.waitFor(async () => expect(await refused({ program: "codex" })).toContain("연결되어 있지 않아"));
@@ -739,5 +770,85 @@ it("앞 버전의 서버가 읽는 칸에는 늘 에이전트의 프로그램이
   expect(await columns()).toEqual({
     model: "gpt-5.6-luna",
     choices: { claude: { model: "opus", effort: null } },
+  });
+});
+
+describe("비공개 채널에서", () => {
+  const OPENCODE = {
+    ...FAKE_CODEX_PROGRAM,
+    program: "opencode" as const,
+    models: [{ value: "a/m1", displayName: "M1", efforts: [] }],
+  };
+  const PRIVATE_LINE =
+    "비공개 채널: 초대한 사람만 보는 대화입니다. 이 채널의 이름과 내용을 다른 대화에 옮기지 마세요.";
+  /** 참여자는 만든 사람과 미아(멤버) — 준은 다른 관리자이고 참여하지 않는다 */
+  async function closed() {
+    await connect([CLAUDE, CODEX, OPENCODE]);
+    const mia = await userWithRole(live.app, "mia", "member");
+    const jun = await userWithRole(live.app, "jun", "admin");
+    await rest(live, "POST", `/channels/${channelId}/members`, { memberType: "user", memberId: mia.id });
+    await query(async () =>
+      db().update(channels).set({ kind: "private", visibility: "private" }).where(eq(channels.id, channelId)),
+    );
+    const wire = async (token: string) => {
+      const socket = await connectWire(live.app, token);
+      sockets.push(socket);
+      const seen: string[] = [];
+      socket.onAny((event: string, p: unknown) => seen.push(`${event} ${JSON.stringify(p)}`));
+      return { socket, seen };
+    };
+    return { mia: await wire(mia.token), jun: await wire(jun.token) };
+  }
+
+  it("세 프로그램이 모두 비공개 채널의 줄을 받고, 바꾸면 그 세션의 대화만 넘어간다. 한 줄 안내도 참여자에게만 간다", async () => {
+    const { mia, jun } = await closed();
+    await subscribe(mia.socket, channelId);
+    const other = await query(async () => seedConversation(db(), channelId));
+    await sendMessage(log.socket, channelId, "다른 세션의 글", { conversationId: other });
+    const first = await ask("급여 이야기");
+    expect(first.start.turnFacts.split("\n")[1]).toBe(PRIVATE_LINE);
+    for (const program of ["codex", "opencode", "claude"] as const) {
+      await choose({ program });
+      const { start } = await ask(`${program} 에게`);
+      expect(start.agent.program).toBe(program);
+      expect(start.turnFacts.split("\n")[1]).toBe(PRIVATE_LINE);
+      expect(start.turnFacts).toContain("프로그램 전환");
+      expect(JSON.stringify(start)).not.toContain("다른 세션의 글");
+    }
+    expect(await notices()).toHaveLength(3);
+    await vi.waitFor(() => expect(mia.seen.join()).toContain("이어받았습니다"));
+    expect(jun.seen.join()).not.toContain(channelId);
+    expect(jun.seen.join()).not.toContain(conversationId);
+  });
+
+  it("도구 승인의 규칙은 세 프로그램이 같다 — 에이전트의 DM 허용과 역할, 참여만 본다", async () => {
+    const { mia, jun } = await closed();
+    const press = async (socket: WireClient, approvalId: string) => {
+      const ack = (await socket.emitWithAck("approval.resolve", {
+        approvalId,
+        decision: "allow-once",
+      } as never)) as { ok: boolean; error?: { code: string } };
+      return ack.ok ? "ok" : ack.error!.code;
+    };
+    runner.script = async (run) => {
+      const decided = await run.approval({ toolName: "Shell", summary: "ls" });
+      if (run.start.agent.program !== "claude" && run.start.providerSessionId === undefined)
+        run.session(`s-${++codexThreads}`);
+      run.final(`결정 ${decided?.decision}`);
+    };
+    for (const program of ["claude", "codex", "opencode"] as const) {
+      await choose({ program });
+      for (const dmAccess of ["admins", "everyone"] as const) {
+        expect((await rest(live, "PATCH", `/agents/${agentId}`, { dmAccess })).status).toBe(200);
+        const known = log.approvals.length;
+        const asked = ask(`${program} ${dmAccess}`);
+        const { id } = await log.until(async () => log.approvals[known], "승인 카드", 15_000);
+        expect(await press(jun.socket, id), program).toBe("NOT_FOUND");
+        const byMia = await press(mia.socket, id);
+        expect(byMia, `${program} ${dmAccess}`).toBe(dmAccess === "everyone" ? "ok" : "FORBIDDEN");
+        if (byMia !== "ok") expect(await press(log.socket, id)).toBe("ok");
+        await asked;
+      }
+    }
   });
 });

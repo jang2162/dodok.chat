@@ -86,7 +86,8 @@ const USAGE: ColumnSpec[] = [
  */
 function Name({ row, channel }: { row: OpsRunsRow; channel: boolean }) {
   if (!channel) return <AgentName row={row} />;
-  if (row.kind !== undefined) return <>{row.name}</>;
+  // 비공개 채널의 실행도 이 줄에 든다 — 서버가 보내는 이름은 옛 화면이 쓰던 「DM」 이다
+  if (row.kind !== undefined) return <>{row.kind === "dm" ? "DM과 비공개 채널" : row.name}</>;
   return (
     <Link to="/c/$channelId" params={{ channelId: row.id }} className="underline-offset-4 hover:underline">
       {row.name}

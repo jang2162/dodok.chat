@@ -1,4 +1,4 @@
-import { PLUGIN_UPDATE_DEADLINE_MS, RUNNER_UPDATE_DEADLINE_MS } from "@dodok/shared";
+import { PLUGIN_UPDATE_DEADLINE_MS, RUNNER_UPDATE_DEADLINE_MS, PRIVATE_CHANNELS_OPEN } from "@dodok/shared";
 import { type RunnerAdapter } from "@dodok/runner-adapter";
 import { eq } from "drizzle-orm";
 import { type FastifyInstance } from "fastify";
@@ -18,6 +18,7 @@ import { registerAutomationRoutes } from "./modules/automations/routes";
 import { tick } from "./modules/automations/scheduler";
 import { watchPluginHellos } from "./modules/channels/prompt-sync";
 import { registerChannelRoutes } from "./modules/channels/routes";
+import { settleSeatsOf } from "./modules/channels/seats";
 import { registerAgentSettingsRoutes } from "./modules/conversations/agent-settings.routes";
 import { registerInvitedAgentRoutes } from "./modules/conversations/invited-agents.routes";
 import { registerConversationRoutes } from "./modules/conversations/routes";
@@ -210,6 +211,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     subsessions: services.subsessions,
     runners: runnerAdapter,
     agentCommands,
+    privateChannels: deps.privateChannels ?? PRIVATE_CHANNELS_OPEN,
   };
   // 꺼진(또는 아직 승인되지 않은) Gateway 의 토큰은 401 이되 실패로 세지 않는다. 첨부 HTTP 는 핸드셰이크와 같은 값 — 어댑터에 넘기는
   // gatewayConfig 의 enabled(켜짐 && 승인)를 그대로 본다(승인 전에는 이 서버의 일에 끼지 않는다, 연결 탭 통합 스펙 5.4).
@@ -491,6 +493,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     acceptInstallerGateway,
     setupStatus,
     emitSetupStatus,
+    settleSeats: async (userId: string) => settleSeatsOf(routeContext, userId),
 
     /** 이 조직의 리소스 라우트 */
     registerRoutes(scope: FastifyInstance): void {

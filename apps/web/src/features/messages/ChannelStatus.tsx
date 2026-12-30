@@ -41,6 +41,29 @@ export function ChannelOffline() {
   );
 }
 
+/** 열어 둔 채 못 보게 됐다 — 이미 알던 채널이라 이름을 보인다. 새로고침하면 없는 채널과 같은 화면이 된다 */
+export function ChannelLost({ name }: { name: string }) {
+  const openSidebar = useOpenSidebar();
+  return (
+    <>
+      {openSidebar && (
+        <div className="flex h-14 shrink-0 items-center px-2">
+          <OpenSidebarButton />
+        </div>
+      )}
+      <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-lg font-semibold">이 채널을 더 볼 수 없습니다</h1>
+        <p className="text-sm text-ui-muted">
+          {`‘${name}’ 채널의 참여자가 아닙니다. 다시 보려면 참여자에게 초대를 요청하세요.`}
+        </p>
+        <LinkButton size="sm" color="neutral" to="/">
+          첫 화면으로
+        </LinkButton>
+      </div>
+    </>
+  );
+}
+
 /** 주소의 id 가 틀렸거나(VALIDATION) 없는 채널(404)이면 「찾을 수 없음」, 그 밖은 원인과 「다시 시도」 */
 export function ChannelUnavailable({
   error,
@@ -65,7 +88,9 @@ export function ChannelUnavailable({
         {notFound ? (
           <>
             <h1 className="text-lg font-semibold">채널을 찾을 수 없습니다</h1>
-            <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
+            <p className="text-sm text-ui-muted">
+              주소가 잘못되었거나 볼 수 없는 채널입니다. 참여해야 하는 채널이면 참여자에게 초대를 요청하세요.
+            </p>
             <LinkButton size="sm" color="neutral" to="/">
               첫 화면으로
             </LinkButton>

@@ -4,7 +4,7 @@ import type { Agent, Channel } from "@dodok/shared";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
-import { useCanManage } from "@/api/queries";
+import { useSeat } from "@/features/channels/private";
 
 import { usePatchChannel } from "./mutations";
 import { type RelayForm, type RelayFormField, fromForm, toForm } from "./relayPolicyForm";
@@ -17,7 +17,7 @@ import { DirtyLabel, Saved, Section } from "./Section";
  * admin 미만이면 값만 보이고 잠근다(팀 스펙 2장 — 릴레이 정책·일일 한도는 비용 설정이다)
  */
 export function RelayPolicySection({ channel, agents }: { channel: Channel; agents: Agent[] }) {
-  const locked = !useCanManage();
+  const locked = !useSeat(channel.id).canManage;
   const save = usePatchChannel(channel.id);
   const disabled = save.isPending || locked;
   const [draft, setDraft] = useState<RelayForm>();

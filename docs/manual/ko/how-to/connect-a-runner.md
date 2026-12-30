@@ -1,14 +1,14 @@
 <!-- source: docs/manual/en/how-to/connect-a-runner.md @ 2026-12-29 -->
 # 러너 연결하기
 
-내 컴퓨터에서 Claude Code 나 Codex 에이전트를 돌리고 dodok 에서 씁니다. 프로젝트가 있는 컴퓨터를 가진 사람을 위한 문서입니다.
+내 컴퓨터에서 Claude Code, Codex, OpenCode 에이전트를 돌리고 dodok 에서 씁니다. 프로젝트가 있는 컴퓨터를 가진 사람을 위한 문서입니다.
 
 러너는 명령줄 프로그램 `dodok-runner` 입니다. 서버로 나가는 연결만 쓰고, 내 컴퓨터의 포트를 열지 않습니다.
 
 ## 시작하기 전에
 
 - macOS 또는 Linux, Node.js 22 이상
-- 그 컴퓨터에서 로그인된 Claude Code. 로그인하지 않았으면 `claude` 를 실행하고 `/login` 을 쓰세요. Codex 를 쓰려면 [Codex 쓰기](#codex-쓰기)를 보세요.
+- 그 컴퓨터에서 로그인된 Claude Code. 로그인하지 않았으면 `claude` 를 실행하고 `/login` 을 쓰세요. Codex 를 쓰려면 [Codex 쓰기](#codex-쓰기)를, OpenCode 는 [OpenCode 쓰기](#opencode-쓰기)를 보세요.
 
 ## 1. 러너 토큰 발급하기
 
@@ -87,6 +87,33 @@ Codex 에이전트의 명령은 샌드박스 안에서 실행됩니다. 프로�
 
 ```bash
 CODEX_HOME=~/.dodok-runner/codex codex login
+```
+
+## OpenCode 쓰기
+
+그 컴퓨터에 OpenCode 2.5.1, 2.6.7, 2.7.0 가운데 하나가 있고 `opencode auth login` 으로 로그인되어 있어야 합니다. macOS 와 Linux 에서 됩니다.
+
+1. 러너 화면의 **실행 설정**에서 **OpenCode 켜기**를 켜고 **저장**을 누르세요.
+2. **에이전트 프로그램**에 버전과 로그인 상태가 보이는지 확인하세요.
+3. 에이전트를 만들 때 **프로그램과 모델**에서 **OpenCode** 의 모델을 고르세요. 만든 뒤에도 바꿀 수 있습니다.
+
+> [!WARNING]
+> OpenCode 에는 샌드박스가 없습니다. 승인한 명령은 프로젝트 밖의 파일과 네트워크도 쓸 수 있습니다. 카드의 명령을 끝까지 읽고 승인하세요.
+
+- 파일 수정과 명령은 승인해야 됩니다. `acceptEdits` 이면 프로젝트 안의 파일 수정은 묻지 않습니다. `auto` 는 `acceptEdits` 로 실행됩니다.
+- 터미널의 OpenCode 에서 **항상 허용**한 명령도 dodok 에서는 다시 묻습니다. dodok 의 **항상 허용**은 그 실행 동안만 기억합니다.
+- `opencode.json` 은 읽지 않습니다. 거기에만 적은 모델과 공급자는 쓸 수 없습니다.
+- `AGENTS.md`, 플러그인, 스킬, MCP 서버도 프로젝트의 것과 내 것 모두 쓰지 않습니다.
+- 다른 버전이면 실행하지 않습니다. OpenCode 는 스스로 업데이트하므로 갑자기 **사용할 수 없음**이 될 수 있습니다. 러너를 업데이트하거나, 그 컴퓨터에서 `opencode upgrade 2.7.0` 을 실행하세요.
+
+평소 로그인과 나누려면 `~/.dodok-runner/config.json` 에 폴더를 적고, 그 폴더로 로그인하세요.
+
+```json
+"programs": { "opencode": { "configDir": "~/.dodok-runner/opencode" } }
+```
+
+```bash
+XDG_DATA_HOME=~/.dodok-runner/opencode opencode auth login --standalone
 ```
 
 ## 보안 제한 두기

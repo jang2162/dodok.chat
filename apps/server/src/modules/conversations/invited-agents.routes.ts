@@ -1,3 +1,4 @@
+import { isChannelLike } from "../../auth/channel-access";
 import { Id, InviteAgentBody, type InvitedAgent, type TeamRole } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -131,7 +132,7 @@ async function assertInviteWritable(
   channel: ChannelRecord,
   role: TeamRole | undefined,
 ): Promise<void> {
-  if (channel.kind === "channel") return;
+  if (isChannelLike(channel)) return;
   await assertDmWritable(ctx.db, channel, role);
 }
 

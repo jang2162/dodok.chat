@@ -41,7 +41,9 @@ import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { touchRecentChannel, touchRecentConversation } from "@/pwa/persist";
 import { useChannelSubscription } from "@/realtime/WireProvider";
 import { Sheet } from "@/ui/sheet";
-import { ChannelLoading, ChannelUnavailable } from "./ChannelStatus";
+import { useLostChannels } from "@/features/channels/private";
+import { OutsiderNotice } from "@/features/channels/OutsiderNotice";
+import { ChannelLoading, ChannelLost, ChannelUnavailable } from "./ChannelStatus";
 import { requestJump } from "./jumpTarget";
 import { useMessageLinkEntry } from "./messageLink";
 import { MessageList } from "./MessageList";
@@ -95,6 +97,7 @@ export function ChannelPage() {
   const entryReadSeq = entry.conversationId === conversationId ? entry.seq : undefined;
   useChannelSubscription(channelId);
   const channel = useChannel(channelId);
+  const lost = useLostChannels((s) => s.names[channelId]);
   const dmChannel = isDmChannel(channel.data) ? channel.data : undefined;
   // DM 의 읽기 전용 사유·첫 안내는 DM 목록에서(채널이 아니면 부르지 않는다)
   const dm = useDm(channelId, dmChannel !== undefined);
@@ -273,7 +276,9 @@ export function ChannelPage() {
   if (!channel.data) {
     return (
       <div data-testid="page-channel" className="flex min-h-0 flex-1 flex-col">
-        {channel.isError ? (
+        {lost !== undefined ? (
+          <ChannelLost name={lost} />
+        ) : channel.isError ? (
           <ChannelUnavailable
             error={channel.error}
             retrying={channel.isFetching}
@@ -396,6 +401,7 @@ export function ChannelPage() {
                                   <div hidden={notice !== undefined}>
                                     <TypingIndicator conversationId={conversationId} />
                                     <Composer channelId={channelId} conversationId={conversationId} />
+                                    <OutsiderNotice channelId={channelId} timeline={session.timeline} />
                                   </div>
                                 </div>
                               </>

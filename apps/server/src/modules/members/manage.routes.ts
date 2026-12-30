@@ -30,6 +30,7 @@ export type MemberManageRouteContext = {
   logger: Logger;
   /** 비활성화한 사람의 열린 wire 소켓을 끊는다 — app.ts 가 realtime/socket.ts disconnectUser 를 묶어 준다 */
   disconnectUser(userId: string): void;
+  settleSeats(userId: string): Promise<void>;
 };
 
 const MemberParams = z.object({ userId: Id });

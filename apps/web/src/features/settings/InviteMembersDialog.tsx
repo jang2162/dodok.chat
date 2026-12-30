@@ -10,6 +10,7 @@ import { gatewaySuffix } from "@/features/agents/gatewaySuffix";
 import { isDeactivated } from "@/features/members/deactivated";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 
+import { InviteNotes } from "@/features/channels/InviteNotes";
 import { type MemberRef, useAddMember } from "./mutations";
 import { pickerKeys } from "@/ui/pickerKeys";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
@@ -232,6 +233,14 @@ export function InviteMembersDialog({
           </ul>
         )}
       </div>
+      <InviteNotes
+        className="pt-1"
+        channelId={channelId}
+        agents={chosen.flatMap((k) => {
+          const c = byKey.get(k);
+          return c?.kind === "agent" ? [c.agent] : [];
+        })}
+      />
       <DialogActions>
         <Button
           size="sm"

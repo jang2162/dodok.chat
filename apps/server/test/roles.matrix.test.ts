@@ -686,7 +686,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         ["{name, topic}", "member", { topic: "설명" }],
         ["{name, prompt}", "admin", { prompt: "새 프롬프트" }],
         ["{name, relayPolicy}", "admin", { relayPolicy: { maxRelayTurns: 2, allowPairs: "all" } }],
-        ["{name, visibility}", "admin", { visibility: "public" }],
+        ["{name, visibility}", "member", { visibility: "public" }],
       ] as const
     ).map(([label, min, extra]): Case => ({
       name: `POST /channels ${label}`,

@@ -26,7 +26,9 @@ import {
   type ServerToClientEvents,
   WIRE_PROTOCOL,
   RUNNER_NO_DRIVER_REASON,
+  type RunnerCeilingItem,
 } from "@dodok/shared";
+import { ceilingText } from "../src/modules/runners/live";
 import { and, eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -3411,7 +3413,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
           expect.objectContaining({ value: "gpt-5.5", efforts: expect.arrayContaining(["none"]) }),
         ]),
       }),
-      // 드라이버가 없는 프로그램 — 웹은 「지원 예정」으로 그린다
+      // 드라이버가 없는 프로그램 — 웹은 「업데이트 필요」로 그린다
       expect.objectContaining({ program: "opencode", available: false, reason: RUNNER_NO_DRIVER_REASON }),
     ]);
     expect(limited).toMatchObject({
@@ -3696,11 +3698,11 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
 
   it("「천장」 → 천장 카드(permissionMode)와 「다시 실행」, roots 훅으로 루트를 빼면 root 카드·「루트 없음」, 되돌리면 답한다", async () => {
     const ch = await coderChannel("runner-ceiling");
-    const ceilingCard = (item: string) =>
+    const ceilingCard = (item: RunnerCeilingItem) =>
       vi.waitFor(
         () => {
           const card = ch.created.find(
-            (m) => m.systemMeta?.kind === "run_error" && m.bodyMd.includes(`허용하지 않습니다(${item})`),
+            (m) => m.systemMeta?.kind === "run_error" && m.bodyMd.includes(ceilingText(item, "claude")),
           );
           expect(card?.components?.blocks).toBeDefined();
           return card;

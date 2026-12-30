@@ -2,7 +2,8 @@ import type { AutomationSummary, Message } from "@dodok/shared";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api } from "@/api/http";
-import { qk, useCanManage } from "@/api/queries";
+import { qk, useCanManage, useChannels } from "@/api/queries";
+import { isPrivateChannel } from "@/features/channels/private";
 
 /**
  * 자동화 목록(`GET /automations`, admin 이상 — 자동화 스펙 「관리 API」 장). 조회 실패는 설정 화면이 화면 안에 그리고, 작성자 이름
@@ -15,8 +16,18 @@ export const automationsQuery = queryOptions({
   meta: { silent: true },
 });
 
+/**
+ * 자동화 화면을 열 수 있는가 — 관리자, 또는 비공개 채널에 있는 사람(그 가운데 채널 관리자만 서버가 받는다. 아니면 403 이라 화면이 권한이
+ * 없다고 말한다). 비공개 채널이 하나도 없는 멤버는 부르지 않는다
+ */
+export function useMayOpenAutomations(): boolean {
+  const manager = useCanManage();
+  const inPrivate = useChannels().data?.some(isPrivateChannel) === true;
+  return manager || inPrivate;
+}
+
 /** 설정 화면 목록 — 권한이 있는 화면만 부른다(member 는 403) */
-export const useAutomations = () => useQuery(automationsQuery);
+export const useAutomations = (enabled = true) => useQuery({ ...automationsQuery, enabled });
 
 /**
  * 작성자 이름을 풀 목록 — 캐시만 읽고 스스로 부르지 않는다. 메시지 행마다 관찰자가 붙으므로 여기서 부르면 행이 그려질 때마다 다시

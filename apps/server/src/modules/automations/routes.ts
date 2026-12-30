@@ -1,7 +1,8 @@
 /**
- * 자동화 관리 API(자동화 스펙 「관리 API」 장) — 전부 admin 이상(팀 스펙 「역할과 권한」 표). 웹훅 토큰 원문은 만들기·재발급 응답의
+ * 자동화 관리 API(자동화 스펙 「관리 API」 장) — admin 이상(팀 스펙 「역할과 권한」 표), 비공개 채널의 것은 그 채널의 채널 관리자도. 웹훅 토큰 원문은 만들기·재발급 응답의
  * webhookUrl 에만 싣고 그 응답은 `Cache-Control: no-store`. 목록·수정 응답은 toAutomationSummary(경고 포함)
  */
+import { isChannelLike } from "../../auth/channel-access";
 import { mapAsync } from "../../async";
 import {
   type AutomationCreated,
@@ -11,11 +12,13 @@ import {
   Id,
   UpdateAutomationBody,
 } from "@dodok/shared";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import type { Auth } from "../../auth";
-import { requireRole, sessionUser } from "../../auth/roles";
+import { requireAtLeast } from "../../auth/policies";
+import { requireSession, sessionUser } from "../../auth/roles";
+import { managesAnyChannel, roleInChannel } from "../channels/seats";
 import type { Db, DbOrTx } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
@@ -48,6 +51,8 @@ export type AutomationRouteContext = {
   now?: () => Date;
 };
 
+type Manager = ReturnType<typeof sessionUser>;
+
 const AutomationParams = z.object({ id: Id });
 
 /** 같은 예약인가 — 저장된 JSON 의 키 차례와 무관하게 필드로 견준다 */
@@ -62,10 +67,16 @@ function scheduleKey(schedule: AutomationSchedule | null): string {
 }
 
 export function registerAutomationRoutes(fastify: FastifyInstance, ctx: AutomationRouteContext): void {
-  const admin = { preHandler: requireRole(ctx, "admin") };
+  const authed = { preHandler: requireSession(ctx) };
+  /** 관리자, 또는 비공개 채널의 채널 관리자 — 뒤의 사람은 그 채널의 것만 다룬다 */
+  const managerOf = async (request: FastifyRequest) => {
+    const user = sessionUser(request);
+    if (!(await managesAnyChannel(ctx.db, user.id))) requireAtLeast(user.role, "admin");
+    return user;
+  };
   const now = ctx.now ?? (() => new Date());
-  const requireAutomation = async (db: DbOrTx, id: string, userId: string): Promise<AutomationRow> => {
-    const row = await getManageableAutomation(db, ctx.workspaceId, id, userId);
+  const requireAutomation = async (db: DbOrTx, id: string, user: Manager): Promise<AutomationRow> => {
+    const row = await getManageableAutomation(db, ctx.workspaceId, id, user);
     if (!row) throw apiError("NOT_FOUND", "automation not found");
     return row;
   };
@@ -74,17 +85,19 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
    * 게시할 채널 — 못 읽는 채널은 없는 채널과 같은 404 가 먼저(auth/channel-access.ts), 읽는 채널이라도 일반 채널이 아니면(DM·direct)
    * VALIDATION(자동화는 DM 에 게시하지 않는다 — 에이전트 DM 스펙 5장·계획 판정 PD5), 보관했으면 CHANNEL_ARCHIVED, 없으면 NOT_FOUND
    */
-  const assertTarget = async (tx: DbOrTx, channelId: string, userId: string): Promise<void> => {
-    if ((await loadReadableChannel(tx, channelId, ctx.workspaceId, userId)).kind !== "channel")
+  const assertTarget = async (tx: DbOrTx, channelId: string, user: Manager): Promise<void> => {
+    const channel = await loadReadableChannel(tx, channelId, ctx.workspaceId, user.id);
+    if (!isChannelLike(channel))
       throw apiError("VALIDATION", "자동화는 DM에 게시할 수 없습니다", { field: "channelId" });
+    requireAtLeast(await roleInChannel(tx, channel, user), "admin");
     await assertChannelWritable(tx, channelId, ctx.workspaceId);
   };
 
   fastify.get(
     "/api/v1/orgs/:orgSlug/automations",
-    admin,
+    authed,
     inSection(ctx.db, async (request) =>
-      mapAsync(await listAutomations(ctx.db, ctx.workspaceId, sessionUser(request).id), async (row) =>
+      mapAsync(await listAutomations(ctx.db, ctx.workspaceId, await managerOf(request)), async (row) =>
         toAutomationSummary(ctx.db, row),
       ),
     ),
@@ -92,15 +105,16 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
 
   fastify.post(
     "/api/v1/orgs/:orgSlug/automations",
-    admin,
+    authed,
     inSection(ctx.db, async (request, reply) => {
+      const user = await managerOf(request);
       const body = parseBody(CreateAutomationBody, request.body);
-      const createdBy = sessionUser(request).id;
+      const createdBy = user.id;
       const at = now();
       const token = body.kind === "webhook" ? issueWebhookToken() : undefined;
       const row = await ctx.db.tx(async (tx) => {
         // 보관한 채널·DM 은 게시할 수 없다 — 만들 때부터 거절한다
-        await assertTarget(tx, body.channelId, createdBy);
+        await assertTarget(tx, body.channelId, user);
         const id = uuidv7();
         await insertAutomation(tx, {
           id,
@@ -118,7 +132,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           updatedAt: at,
         });
         await rescheduleOne(tx, ctx.workspaceId, id, await ctx.timeZone(), at);
-        return requireAutomation(tx, id, createdBy);
+        return requireAutomation(tx, id, user);
       });
       const result: AutomationCreated = {
         automation: await toAutomationSummary(ctx.db, row),
@@ -131,20 +145,20 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
 
   fastify.patch(
     "/api/v1/orgs/:orgSlug/automations/:id",
-    admin,
+    authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AutomationParams, request.params);
+      const user = await managerOf(request);
       const patch = parseBody(UpdateAutomationBody, request.body);
-      const userId = sessionUser(request).id;
       const at = now();
       const row = await ctx.db.tx(async (tx) => {
-        const before = await requireAutomation(tx, id, userId);
+        const before = await requireAutomation(tx, id, user);
         if (patch.schedule !== undefined && before.kind !== "schedule")
           throw apiError("VALIDATION", "schedule은 예약 자동화에만 지정할 수 있습니다", {
             field: "schedule",
           });
         if (patch.channelId !== undefined && patch.channelId !== before.channelId)
-          await assertTarget(tx, patch.channelId, userId);
+          await assertTarget(tx, patch.channelId, user);
         const after = await updateAutomation(tx, ctx.workspaceId, id, {
           name: patch.name,
           channelId: patch.channelId,
@@ -160,7 +174,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           scheduleKey(after.scheduleJson) !== scheduleKey(before.scheduleJson)
         )
           await rescheduleOne(tx, ctx.workspaceId, id, await ctx.timeZone(), at);
-        return requireAutomation(tx, id, userId);
+        return requireAutomation(tx, id, user);
       });
       return toAutomationSummary(ctx.db, row);
     }),
@@ -169,10 +183,10 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   // 게시한 메시지는 남는다 — 웹에서는 「지운 자동화」로 보인다
   fastify.delete(
     "/api/v1/orgs/:orgSlug/automations/:id",
-    admin,
+    authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
-      await requireAutomation(ctx.db, id, sessionUser(request).id);
+      await requireAutomation(ctx.db, id, await managerOf(request));
       await deleteAutomation(ctx.db, ctx.workspaceId, id);
       return reply.status(204).send();
     }),
@@ -181,12 +195,13 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   // 옛 해시를 갈아 끼운다 — 옛 URL 은 곧바로 404(모르는 토큰과 같다)
   fastify.post(
     "/api/v1/orgs/:orgSlug/automations/:id/token",
-    admin,
+    authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
+      const user = await managerOf(request);
       const token = issueWebhookToken();
       const row = await ctx.db.tx(async (tx) => {
-        if ((await requireAutomation(tx, id, sessionUser(request).id)).kind !== "webhook")
+        if ((await requireAutomation(tx, id, user)).kind !== "webhook")
           throw apiError("VALIDATION", "예약 자동화에는 웹훅 토큰이 없습니다");
         return updateAutomation(tx, ctx.workspaceId, id, {
           tokenHash: token.hash,
@@ -206,12 +221,12 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   // (틱의 회차와 따로 센다). 보관한 채널이면 CHANNEL_ARCHIVED 를 그대로 돌려주고 결과는 남기지 않는다 — 누른 사람이 그 자리에서 본다
   fastify.post(
     "/api/v1/orgs/:orgSlug/automations/:id/run",
-    admin,
+    authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
       const message = await postAutomationMessage(
         ctx.post,
-        await requireAutomation(ctx.db, id, sessionUser(request).id),
+        await requireAutomation(ctx.db, id, await managerOf(request)),
       );
       // 게시는 라우터를 기다린다 — 그사이 지워졌으면 결과를 남길 행이 없다(웹훅과 같다). 글은 올랐으니 202 로 답한다
       if ((await getAutomation(ctx.db, ctx.workspaceId, id)) !== undefined)

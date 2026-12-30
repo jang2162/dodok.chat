@@ -3,6 +3,7 @@ import { toast } from "@/ui/toast";
 import { CHANNEL_ARCHIVED_TEXT, isFormErrorCode } from "@/api/formErrors";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { meQuery, qk } from "@/api/queries";
+import { isForgotten } from "@/features/channels/private";
 
 /**
  * 쿼리·뮤테이션 meta. `silent` 면 전역 오류 토스트를 내지 않는다(401 처리는 그대로) — 오류를 스스로 보이는 곳이 쓴다.
@@ -17,6 +18,7 @@ declare module "@tanstack/react-query" {
   }
 }
 
+const isNotFound = (e: unknown) => e instanceof ApiRequestError && e.status === 404;
 const is401 = (e: unknown) => e instanceof ApiRequestError && e.status === 401;
 /** 역할이 모자라 서버가 막은 것(팀 스펙 2장) — 봉투 없는 403(프록시 등)은 아니다 */
 const isForbidden = (e: unknown) => e instanceof ApiRequestError && e.code === "FORBIDDEN";
@@ -47,7 +49,7 @@ function toastError(e: unknown, meta: RequestMeta | undefined) {
  * 쿼리·뮤테이션의 401 은 onUnauthorized(토스트 없음). 다만 값이 없는 me 의 401 은 여기서 아무것도 하지 않는다 — 라우트
  * 가드가 `/login?next=` 로 보내고(로그인 화면은 me 로 「이미 로그인」만 본다), 여기서도 보내면 로그인 화면으로 두 번 간다.
  * me 는 토스트하지 않는다(오프라인은 배너가 알린다).
- * 그 밖의 실패는 전역 토스트 — `meta.silent` 로 끄고, 뮤테이션의 VALIDATION·CONFLICT 는 저절로 빠진다.
+ * 그 밖의 실패는 전역 토스트 — `meta.silent` 로 끄고, 더는 볼 수 없어 지운 채널의 404 는 화면이 말하므로 빠지고, 뮤테이션의 VALIDATION·CONFLICT 는 저절로 빠진다.
  * 쿼리 onError 는 재시도가 다 끝난 뒤 한 번 온다. 재시도는 5xx·네트워크 실패만 2회.
  * `FORBIDDEN` 은 역할이 바뀐 것을 화면이 아직 모른다는 뜻이다(팀 스펙 6장 — 역할은 다음 `/auth/me` 부터 따른다) — 서버 문구 대신
  * 「권한이 없습니다」 한 줄을 띄우고, `silent` 여부와 상관없이 me 를 다시 받아 관리 화면을 잠근다
@@ -73,7 +75,8 @@ export function createQueryClient(onUnauthorized: () => void): QueryClient {
         }
         refreshRole(e);
         if (is401(e)) onUnauthorized();
-        else if (!query.meta?.silent) toastError(e, query.meta);
+        else if (!query.meta?.silent && !(isNotFound(e) && isForgotten(query.queryKey)))
+          toastError(e, query.meta);
       },
     }),
     mutationCache: new MutationCache({

@@ -1,3 +1,4 @@
+import { isChannelLike, isPrivateChannel } from "../../auth/channel-access";
 import { filterAsync, mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
@@ -34,6 +35,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
 import { treeBranchOf } from "../board/trees";
+import { ceilingText } from "../runners/live";
 import { notePathIssue } from "../runners/project-paths";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
@@ -1142,7 +1144,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function outsideSession(
     run: Pick<Run, "agentId" | "channelId" | "conversationId">,
   ): Promise<boolean> {
-    if ((await getChannel(db, run.channelId))?.kind !== "channel") return false;
+    if (!isChannelLike(await getChannel(db, run.channelId))) return false;
     return !(
       await sessionAgentIds(db, { channelId: run.channelId, conversationId: run.conversationId })
     ).includes(run.agentId);
@@ -1156,7 +1158,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const channel = await getChannel(db, run.channelId);
     if (channel === undefined) return false;
     // 그룹 DM 은 줄 선 사이 시킨 사람이 강등·비활성화되거나 dmAccess 가 좁아졌으면 같은 꼴로 닫는다(사람 간 DM 스펙 6.3 — 라우터와 같은 관문)
-    if (channel.kind === "direct")
+    // 비공개 채널은 시킨 사람이 그사이 참여자가 아니게 됐으면
+    if (channel.kind === "direct" || isPrivateChannel(channel))
       return (
         (await directRunBlock(db, {
           channelId: run.channelId,
@@ -2455,7 +2458,10 @@ function runErrorBody(
           : `${name}의 폴더를 사용할 수 없습니다. 폴더가 없거나 러너에서 허용한 루트 밖에 있습니다. 러너 상세에서 프로젝트의 ‘확인’을 눌러 이유를 확인하세요`;
         return `@${handle} 실행이 실패했습니다: ${text}`;
       }
-      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${at ? `(${at.item})` : ""}. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;
+      const text = at
+        ? ceilingText(at.item, program ?? "claude")
+        : "러너 설정이 이 에이전트를 허용하지 않습니다. 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요";
+      return `@${handle} 실행이 실패했습니다: ${text}`;
     }
     case "ADAPTER_ERROR:VALIDATION":
       // 능력 bots 가 없는 러너에 봇 런을, botMcp 가 없는 러너에 MCP 봇 런을 보내지 않았다(러너 봇 스펙 B7·2부 T5) — 정해진 글일 때만 싣는다

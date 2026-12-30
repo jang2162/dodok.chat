@@ -8,6 +8,7 @@ import {
   type RunEvent,
   type RunState,
   SUBAGENT_EVENTS_MAX,
+  runnerFailureMessage,
   runnerFailureText,
 } from "@dodok/shared";
 import { eq } from "drizzle-orm";
@@ -3082,6 +3083,8 @@ describe("orchestrator", () => {
   it("러너가 거절한 까닭은 아는 글일 때만 카드에 보인다", async () => {
     for (const [message, shown] of [
       [runnerFailureText("sandbox", "claude"), runnerFailureText("sandbox", "claude")],
+      // 옛 서버를 위해 머리를 붙여 온 것은 떼고 보인다
+      [runnerFailureMessage("compaction", "claude"), runnerFailureText("compaction", "claude")],
       ["[눌러](https://x) @all", undefined],
     ] as const) {
       const t = await setup();
@@ -3107,7 +3110,7 @@ describe("orchestrator", () => {
         "path:tree_elsewhere",
         "이 서브세션의 워크트리(브랜치 `board/7`)를 사용할 수 없습니다",
       ],
-      ["RUNNER_CEILING", "permissionMode", "러너 설정이 이 에이전트를 허용하지 않습니다(permissionMode)"],
+      ["RUNNER_CEILING", "permissionMode", "‘Codex 최대 권한’보다 높습니다"],
       ["INTERNAL", runnerFailureText("sandbox", "codex"), runnerFailureText("sandbox", "codex")],
     ] as const) {
       const t = await setup();

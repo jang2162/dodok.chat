@@ -22,10 +22,12 @@ import {
   cleanupLeftoverClis,
   createCliProcessRegistry,
   type CliProcessRegistry,
+  type CliSpawner,
 } from "./drivers/claude/cli-processes";
 import { applyClaudeConfigDirEnv } from "./drivers/claude/config-dir";
 import { realSdk } from "./drivers/claude/sdk";
 import { createCodexDriver } from "./drivers/codex";
+import { createOpenCodeDriver } from "./drivers/opencode";
 import { relaunchProcess, selfRestart, selfUpdate } from "./self-update";
 import { settingsCachePathFor } from "./settings";
 import { nodeServiceDeps, runServiceCommand, serviceHint } from "./service";
@@ -242,13 +244,17 @@ async function main(): Promise<void> {
   if (process.platform !== "win32") {
     const stateDir = join(dirname(configPath), "state");
     const onError = () => logger.warn("dodok-runner: 에이전트 프로세스 기록을 쓰지 못했습니다");
-    const { killed, dropped } = await cleanupLeftoverClis({ stateDir, onError });
+    const onLeft = (pgids: number[]) =>
+      logger.info(
+        `dodok-runner: 에이전트의 명령이 남긴 것인지 확인할 수 없는 프로세스 그룹 ${pgids.join(", ")}은(는) 종료하지 않았습니다`,
+      );
+    const { killed, dropped } = await cleanupLeftoverClis({ stateDir, onError, onLeft });
     if (killed + dropped > 0)
       logger.info(
         `dodok-runner: 이전 러너가 남긴 에이전트 프로세스 ${killed}개를 종료했습니다` +
           (dropped > 0 ? `. 이미 끝났거나 다른 프로세스가 된 기록 ${dropped}개는 삭제했습니다` : ""),
       );
-    cliProcesses = createCliProcessRegistry({ stateDir, onError });
+    cliProcesses = createCliProcessRegistry({ stateDir, onError, onLeft });
   }
 
   // 원격 업데이트·다시 시작이 다시 띄울 node — 지금(execPath 가 아직 있을 때) 띄운 경로로 정해 둔다(relaunchProcess)
@@ -260,6 +266,12 @@ async function main(): Promise<void> {
     env: process.env,
   });
 
+  // Windows 에는 프로세스 기록이 없다 — Codex 와 OpenCode 의 드라이버가 그 전에 지원하지 않는다고 답한다
+  const spawnCli: CliSpawner =
+    cliProcesses?.spawn ??
+    (() => {
+      throw new Error("unsupported");
+    });
   // 백그라운드 작업(백그라운드 작업 스펙 5.2) — 드라이버가 먼저 자리를 받고 연결이 잇는다
   const background = createBackgroundHooksSlot();
   const mcp = createDodokMcpHttp();
@@ -282,16 +294,13 @@ async function main(): Promise<void> {
         // 모델 목록을 받는 query 의 cwd — 첫 루트(작성기 칩 스펙 C10). 봇만 쓰는 러너는 루트가 없다 — 그때는 cwd 없이 묻는다
         ...(config.roots[0] ? { modelsCwd: config.roots[0].path } : {}),
       }),
-      createCodexDriver({
+      createCodexDriver({ sdk: realSdk, spawnCli, mcp, logger }),
+      createOpenCodeDriver({
         sdk: realSdk,
-        // Windows 에는 프로세스 기록이 없다 — 드라이버가 그 전에 지원하지 않는다고 답한다
-        spawnCli:
-          cliProcesses?.spawn ??
-          (() => {
-            throw new Error("unsupported");
-          }),
+        spawnCli,
         mcp,
         logger,
+        subagents: () => background.hooks.subagentEventsEnabled(),
       }),
     ],
     versions: {

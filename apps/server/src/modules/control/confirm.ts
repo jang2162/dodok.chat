@@ -1,3 +1,4 @@
+import { isChannelLike } from "../../auth/channel-access";
 import {
   type Approval,
   CONTROL_CONFIRM_TTL_BRIDGE_MS,
@@ -214,7 +215,7 @@ async function messageRef(
   const found = await getChannel(db, m.channelId);
   // 일반 채널만 #이름 — DM·direct 는 내부용 이름(「dm」·「direct」) 대신 「DM」. 카드를 보는 것은 그 대화의 사람뿐이지만 #이름을 쓰면
   // 뜻이 없다(에이전트 DM 계획 판정 PD4)
-  const place = found === undefined ? "#?" : found.kind === "channel" ? `#${found.name}` : "DM";
+  const place = found === undefined ? "#?" : isChannelLike(found) ? `#${found.name}` : "DM";
   const author =
     m.authorType === "user" && m.authorId !== undefined
       ? `@${handleOf("u", m.authorId) ?? "알 수 없음"}`

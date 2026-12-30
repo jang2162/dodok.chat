@@ -20,7 +20,14 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { z } from "zod";
-import { assertChannelReadable, type ChannelReader, readerSql } from "../../auth/channel-access";
+import {
+  assertChannelReadable,
+  type ChannelReader,
+  readerSql,
+  isChannelLike,
+  isPlainChannel,
+  membersOnly,
+} from "../../auth/channel-access";
 import { canDeleteMessage, canEditMessage } from "../../auth/message-access";
 import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import {
@@ -121,13 +128,14 @@ async function userMentions(
   text: string,
 ): Promise<{ bodyMd: string; mentions: { users: string[]; agents: string[] } }> {
   const kind = await channelKind(tx, key.channelId);
-  if (kind === "channel")
+  if (kind !== undefined && isPlainChannel({ kind }))
     return tokenize(
       text,
       await userSessionParticipants(tx, key),
       await workspaceHandles(tx, { channelId: key.channelId }, text),
     );
-  if (kind === "direct")
+  // 참여자만 토큰이 된다 — 비공개 채널은 멘션으로 들어오지 않는다
+  if (kind !== undefined && membersOnly({ kind }))
     return directMentions(
       text,
       await sessionParticipants(tx, key),
@@ -777,10 +785,11 @@ export async function sendUserMessage(
       message.id,
     );
     const now = new Date();
-    // 모두 부른다 — some 이면 앞에서 true 가 나올 때 뒤 사람을 건너뛴다. 자동 참여는 일반 채널만 — direct 의 참여자는 고정이고
+    // 모두 부른다 — some 이면 앞에서 true 가 나올 때 뒤 사람을 건너뛴다. 자동 참여는 누구나 읽는 채널만 — 비공개 채널은 초대로만 들어오고, direct 의 참여자는 고정이고
     // (보낸 사람도 이미 참여자) DM 은 주인 하나다
     const joined =
-      kind === "channel" &&
+      kind !== undefined &&
+      isPlainChannel({ kind }) &&
       (
         await mapAsync([input.authorId, ...message.mentions.users], async (userId) =>
           joinChannelIfAbsent(tx, channelId, userId, now),
@@ -1031,7 +1040,7 @@ export async function createAgentMessage(
       const now = new Date();
       const kind = await channelKind(tx, channelId);
       const { bodyMd, mentions } =
-        kind === "channel"
+        kind !== undefined && isChannelLike({ kind })
           ? agentMentions(
               input.bodyMd,
               await sessionParticipants(tx, { channelId, conversationId: conversation.id }),
@@ -1342,7 +1351,7 @@ export async function getReadableMessage(
       .where(and(eq(messages.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader))),
   );
   if (!row) return undefined;
-  const kind = row.channelKind as ReadableMessage["channelKind"];
+  const kind: ReadableMessage["channelKind"] = row.channelKind === "private" ? "channel" : row.channelKind;
   return {
     message: rowToMessage(row.message),
     channelKind: kind,
@@ -1413,7 +1422,8 @@ async function storeMessage(
   // 스레드는 일반 채널과 direct 에만 — 에이전트 DM 에는 없다(에이전트 DM 스펙 결정 7, 세션이 이미 주제를 가른다). 모르는 kind 도 막는다
   if (threadRootId !== undefined) {
     const kind = await channelKind(tx, channelId);
-    if (kind !== "channel" && kind !== "direct") throw apiError("VALIDATION", "DM에는 스레드가 없습니다");
+    if (kind === undefined || !(isChannelLike({ kind }) || kind === "direct"))
+      throw apiError("VALIDATION", "DM에는 스레드가 없습니다");
   }
   if (
     threadRootId !== undefined &&

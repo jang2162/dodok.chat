@@ -233,6 +233,17 @@ describe("formatInboundContext 그룹 DM", () => {
   });
 });
 
+describe("formatInboundContext 비공개 채널", () => {
+  it("문맥 줄 바로 다음에 비공개 채널 줄 — 공개 채널에는 없다", () => {
+    const lines = formatInboundContext({ ...deliver, privateChannel: true }).split("\n");
+    expect(lines[1]).toBe(
+      "비공개 채널: 초대한 사람만 보는 대화입니다. 이 채널의 이름과 내용을 다른 대화에 옮기지 마세요.",
+    );
+    expect(lines[2]).toMatch(/^세션: /);
+    expect(formatInboundContext(deliver)).not.toContain("비공개 채널");
+  });
+});
+
 describe("formatInboundContext — 세션에 초대한 에이전트 [세션 에이전트 초대 스펙 5.2]", () => {
   const participants = [
     ...deliver.context.participants,

@@ -57,7 +57,7 @@ pnpm -F @dodok/web dev             # 웹 — 포트 5173
 
 - 작업 목록과 끝난 실행의 서브에이전트 활동은 실제 러너처럼 1초씩 묶어 보낸다. 그래서 백그라운드 작업의 첫 목록에는 `subagentRunId` 가 없고, 끝날 때는 목록에서 먼저 빠진 뒤 끝 이벤트가 온다.
 - 둘 다 실제 러너처럼 런마다 천장을 본다. 에이전트 `coder` 는 새 DB 에서 「dev-fake」의 프로젝트 `src/dodok` 로 만든다.
-- **「dev-fake」** — OpenCode 는 연결 탭 러너 카드에서 「지원 예정」이다(실제 러너가 보내는 `RUNNER_NO_DRIVER_REASON` 사유). 러너 상세의 「다시 시작」은 끊었다 곧 다시 붙는다(원격 다시 시작). 「실행 설정」의 루트는 경로 `~/src`·`~/work` 이고 가짜 홈 `/home/dev-fake` 아래가 둘러보기 나무다. 그래서 루트 더하기의 경로 확인은 `~/src/website` 있음, `~/nope` 없음, `~/src/README.md` 디렉터리 아님이다.
+- **「dev-fake」** — OpenCode 는 연결 탭 러너 카드에서 「업데이트 필요」다(실제 러너가 보내는 `RUNNER_NO_DRIVER_REASON` 사유). 러너 상세의 「다시 시작」은 끊었다 곧 다시 붙는다(원격 다시 시작). 「실행 설정」의 루트는 경로 `~/src`·`~/work` 이고 가짜 홈 `/home/dev-fake` 아래가 둘러보기 나무다. 그래서 루트 더하기의 경로 확인은 `~/src/website` 있음, `~/nope` 없음, `~/src/README.md` 디렉터리 아님이다.
 - **「dev-fake 제한」** — 「실행 설정」에 천장 표시가 있고, 천장을 넘겨 저장하면 「보안 제한으로 조정됨」이다. 원격 다시 시작(`remoteRestart`)·헤더 시간대·`OUT_OF_SCOPE`·서브에이전트 활동(`subagentEvents`)을 모르는 옛 러너다 — 「다시 시작」 단추가 잠기고, 시킨 사람의 다른 DM 은 `NOT_FOUND` 다(「dev-fake」 러너와 가짜 플러그인은 `OUT_OF_SCOPE`).
 
 ## 대본 키워드

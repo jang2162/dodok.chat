@@ -28,6 +28,7 @@ import {
   type RunnerSettingsApply,
   type RunnerHello,
   RUNNER_PROTOCOL,
+  type RunnerProgramStatus,
   type RunnerSettingsReport,
 } from "@dodok/shared";
 import { Server } from "socket.io";
@@ -762,6 +763,18 @@ describe("send", () => {
       "다이렉트 메시지: @mia 님과 1:1",
       `세션: ${input.conversationTitle}`,
     ]);
+  });
+
+  it("비공개 채널 런은 턴 사실에 비공개 채널 줄이 있다 — 자리는 여느 채널과 같다", async () => {
+    const h = await setup();
+    const r = await readyRunner(h);
+    const input = await startRun(h, r, { privateChannel: true });
+    const facts = r.runStarts[0]?.turnFacts?.split("\n");
+    expect(facts?.slice(1, 3)).toEqual([
+      "비공개 채널: 초대한 사람만 보는 대화입니다. 이 채널의 이름과 내용을 다른 대화에 옮기지 마세요.",
+      `세션: ${input.conversationTitle}`,
+    ]);
+    expect(facts).toContain("자리: 채널");
   });
 
   it("그룹 DM 런은 groupDm 을 러너 틀에 넘긴다 — 턴 사실의 그룹 DM 줄·틀의 자리 문구, 세션 제목은 「DM」(채널 행 이름 `direct` 를 쓰지 않는다)", async () => {
@@ -3513,6 +3526,48 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
       serverVersion: "test-server",
       features: ["programsUpdate"],
     });
+  });
+
+  it("hello 뒤에 바뀐 상한은 러너의 보고로 안다 — programs.update 를 보내지 않는 옛 러너도 다시 붙지 않고 실행한다", async () => {
+    const h = await setup({ settingsFor: () => apply(1) });
+    const r = await h.runner(TOKEN_A);
+    const state = appRunner(r);
+    const ceilings: Pick<RunnerProgramStatus["ceiling"], "maxPermissionMode" | "allowOutsideWorkdir">[] = [
+      { maxPermissionMode: "acceptEdits", allowOutsideWorkdir: false },
+      { maxPermissionMode: "auto", allowOutsideWorkdir: true },
+      { maxPermissionMode: "plan", allowOutsideWorkdir: false },
+    ];
+    state.answer = (p) => ({
+      ...reportOf(p.version),
+      programs: {
+        claude: { enabled: true, allowedToolsCeiling: null, ...ceilings[p.version - 1]! },
+      } as RunnerSettingsReport["programs"],
+    });
+    await r.hello(APP_HELLO);
+    await until(() => h.adapter.settingsReport(RUNNER_A_CONNECTION)?.version === 1, "report");
+    const refusal = async (agent: Parameters<typeof h.defineAgent>[1]) => {
+      h.defineAgent("coder", agent);
+      const input = deliver();
+      const sent = r.runStarts.length;
+      await h.adapter.send(input, { connectionId: RUNNER_A_CONNECTION, providerSessionId: SESSION_ID });
+      await until(
+        () => r.runStarts.length > sent || signals(h, input.runId).includes("gateway_error"),
+        "sent or refused",
+      );
+      const [first] = runEvents(h, input.runId);
+      return first?.type === "RUN_ERROR" ? first.message : (r.runStarts.at(-1)?.agent.permissionMode ?? null);
+    };
+    const all = async () => [
+      await refusal({ permissionMode: "auto", allowOutsideWorkdir: false }),
+      await refusal({ permissionMode: "default", allowOutsideWorkdir: true }),
+      // 「기본」은 지금 상한 안으로 정한다
+      await refusal({ permissionMode: null, allowOutsideWorkdir: false }),
+    ];
+    expect(await all()).toEqual(["permissionMode", "outsideWorkdir", "default"]);
+    await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(2));
+    expect(await all()).toEqual(["auto", "default", "default"]);
+    await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(3));
+    expect(await all()).toEqual(["permissionMode", "outsideWorkdir", "plan"]);
   });
 
   it("설정을 읽는 동안에는 붙은 러너가 아니고, 그사이 저장된 설정은 답 바로 뒤에 간다", async () => {

@@ -1,4 +1,5 @@
 import type { Conversation, Id, RunEvent, ServerToClientEvents } from "@dodok/shared";
+import type { ChannelRecord } from "../modules/channels/service";
 
 type Payload<K extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[K]>[0];
 
@@ -18,11 +19,13 @@ export type BusEvents = {
   // 승인은 워크스페이스 룸으로 — 다른 채널을 보고 있어도 카드·알림이 닿아야 한다(판정 7, events.ts)
   "approval.requested": Payload<"approval.requested">;
   "approval.resolved": Payload<"approval.resolved">;
-  "channel.created": Payload<"channel.created">;
-  "channel.updated": Payload<"channel.updated">;
+  // 서버 안의 채널을 싣는다 — 받을 사람은 DB 의 종류로 정해야 한다. 팬아웃이 toWireChannel 로 바꿔 낸다
+  "channel.created": { channel: ChannelRecord };
+  "channel.updated": { channel: ChannelRecord };
   "channel.member.changed": Payload<"channel.member.changed">;
-  // 목록에서 지운 일반 채널 — 그 채널 룸을 비우고 워크스페이스 방으로 알린다(events.ts). 빈 목록이면 내지 않는다
-  "channel.hidden": Payload<"channel.hidden">;
+  // 더는 읽지 못하는 채널 — 그 채널 룸을 비우고 알린다(events.ts). to 가 없으면 모두에게(누구나 읽던 채널을 지웠다), 있으면 그 사람들에게만
+  // (비공개 채널을 지웠거나 그 사람을 내보냈다). 빈 목록이면 내지 않는다
+  "channel.hidden": Payload<"channel.hidden"> & { to?: Id[] };
   // 세션 만들기·제목·닫기·다시 열기 — 그 채널 룸으로(events.ts)
   "conversation.created": Payload<"conversation.created">;
   "conversation.updated": Payload<"conversation.updated">;
