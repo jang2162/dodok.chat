@@ -4,7 +4,7 @@
  *
  * npm 에 나간 플러그인(FROM_PLUGIN)이 하는 업데이트를 고치지 않고 그대로 지켜본다. OpenClaw 를 까는 방식(SCENARIO)만 바꾼다. 모델은 부르지 않는다.
  *
- * env: SCENARIO(release·release-newer·release-broken·app, 그리고 -fixed), OPENCLAW_VERSION
+ * env: SCENARIO(release·release-newer·release-broken·stamped·app, 그리고 -fixed), OPENCLAW_VERSION
  */
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -337,12 +337,52 @@ async function revive(): Promise<void> {
   }
 }
 
+const configVersion = () =>
+  /"lastTouchedVersion":\s*"([^"]+)"/.exec(read(join(stateDir, "openclaw.json")))?.[1] ?? "없음";
+
+/**
+ * 더 새 openclaw 가 설정을 써서 옛 Gateway 가 시작을 거부하는 상태를 만들고, 사람이 할 수 있는 명령으로 되살아나는지 본다. 옛 스크립트가 하던
+ * 순서 그대로다(내리고, PATH 의 openclaw 로 설치)
+ */
+async function stamped(): Promise<string> {
+  log(`설정을 쓴 버전 ${configVersion()}`);
+  await openclaw("gateway", "stop", "--force");
+  await openclaw("plugins", "install", served, "--force", "--accept-capabilities");
+  log(`PATH 의 openclaw 로 설치한 뒤 설정을 쓴 버전 ${configVersion()}`);
+  const plist = join(home, "Library", "LaunchAgents", "ai.openclaw.gateway.plist");
+  await must("/bin/launchctl", ["bootstrap", service.slice(0, service.lastIndexOf("/")), plist]);
+  const alone = await until("포트", listening, 60_000).catch(() => false);
+  log(`서비스만 켬 → ${alone ? "떴다" : "60초 동안 뜨지 않았다"}`);
+  if (alone) return "됐다 — 도장이 찍혀도 떴다";
+  for (const args of [
+    ["gateway", "start"],
+    ["gateway", "install", "--force"],
+  ]) {
+    const began = Date.now();
+    const { code, out } = await run("openclaw", args);
+    const up = await until("포트", listening, 90_000).catch(() => false);
+    const took = `${Math.round((Date.now() - began) / 1000)}초`;
+    log(
+      `openclaw ${args.join(" ")} → ${code}, ${up ? "떴다" : "뜨지 않았다"}(${took})\n${out.slice(-1_500)}`,
+    );
+    if (up) {
+      const version = await until("플러그인이 붙음", () => plugin()?.version, 90_000).catch(
+        () => "붙지 않음",
+      );
+      return `됐다 — openclaw ${args.join(" ")} 로 ${took} 만에 되살아났다, 플러그인 ${version}`;
+    }
+  }
+  return "돌아오지 않았다 — 두 명령 모두 듣지 않았다";
+}
+
 let outcome = "준비하다 멈춤";
 try {
   const scenarios: Record<string, () => Promise<void>> = {
     release,
     "release-newer": release,
     "release-broken": release,
+    stamped: release,
+    "stamped-fixed": release,
     "release-newer-fixed": release,
     "release-broken-fixed": release,
     app: macApp,
@@ -369,7 +409,7 @@ try {
   });
   await adapter.connect();
   await until(`플러그인 ${FROM_PLUGIN} 이 붙음`, () => plugin()?.version === FROM_PLUGIN);
-  if (/newer|broken/.test(SCENARIO)) await npmInstall(NEWER);
+  if (/newer|broken|stamped/.test(SCENARIO)) await npmInstall(NEWER);
   if (SCENARIO.includes("broken")) breakNewer();
   await describe();
   if (FIXED) served = stamp(TO_PLUGIN);
@@ -377,9 +417,13 @@ try {
     await must("npm", ["pack", `@dodok/openclaw-plugin@${TO_PLUGIN}`, "--pack-destination", work]);
     served = join(work, `dodok-openclaw-plugin-${TO_PLUGIN}.tgz`);
   }
-  outcome = await watch();
+  if (SCENARIO === "stamped-fixed") {
+    await openclaw("config", "set", "cron.enabled", "false");
+    log(`설정을 쓴 버전 ${configVersion()}`);
+  }
+  outcome = SCENARIO === "stamped" ? await stamped() : await watch();
   log(`결과 [${SCENARIO}] ${outcome}`);
-  await revive();
+  if (!SCENARIO.startsWith("stamped")) await revive();
 } catch (error) {
   outcome = `${outcome}: ${error instanceof Error ? error.message : String(error)}`;
 } finally {

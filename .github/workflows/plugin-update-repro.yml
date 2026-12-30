@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scenario: release-broken, os: macos-15 }
-          - { scenario: release-newer-fixed, os: macos-15 }
+          - { scenario: stamped, os: macos-15 }
+          - { scenario: stamped-fixed, os: macos-15 }
           - { scenario: release-broken-fixed, os: macos-15 }
           # OpenClaw.app 은 macOS 26.2 부터 돈다
           - { scenario: app, os: macos-26 }
