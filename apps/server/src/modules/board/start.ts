@@ -231,9 +231,7 @@ async function assertStartable(
   if (busy) {
     const number = busy.channelId === item.channelId ? busy.number : null;
     const doing =
-      number === null
-        ? "이 에이전트는 다른 채널의 항목을 하고 있습니다"
-        : `이 에이전트는 ${number}번을 하고 있습니다`;
+      number === null ? "이 에이전트는 다른 일을 하고 있습니다" : `이 에이전트는 ${number}번을 하고 있습니다`;
     throw apiError(
       "CONFLICT",
       want === "auto" && option && !option.ok ? `${doing}. ${UNAVAILABLE[option.why]}` : doing,

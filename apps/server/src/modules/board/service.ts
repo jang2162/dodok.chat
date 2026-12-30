@@ -812,5 +812,5 @@ async function assertManager(deps: BoardDeps, board: BoardRow, agentId: string):
       .from(boards)
       .where(and(eq(boards.managerAgentId, agentId), ne(boards.id, board.id))),
   );
-  if (other) throw apiError("CONFLICT", "이미 다른 채널의 현황판을 담당하는 에이전트입니다");
+  if (other) throw apiError("CONFLICT", "이미 다른 현황판을 담당하는 에이전트입니다");
 }

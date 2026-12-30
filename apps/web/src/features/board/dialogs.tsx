@@ -242,7 +242,7 @@ export function StartDialog({ item, open, onOpenChange, returnFocus }: Common & 
   const busyOf = new Map(
     (brief?.busy ?? []).map((b) => [
       b.agentId,
-      b.number === null ? "다른 채널의 항목을 하는 중" : `${b.number}번을 하는 중`,
+      b.number === null ? "다른 일을 하는 중" : `${b.number}번을 하는 중`,
     ]),
   );
   const placeOf = new Map((brief?.places ?? []).map((p) => [p.agentId, p]));

@@ -6,7 +6,7 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { approvals, channels, messages } from "../src/db/schema";
+import { approvals, channels, messages, opsEvents } from "../src/db/schema";
 import { listMembers } from "../src/modules/channels/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { errorOf, expectOk, openRun } from "./helpers/control";
@@ -104,6 +104,11 @@ describe("비공개 채널 만들기", () => {
       channelId: channel.id,
     });
     expect(errorOf(read).code).toBe("OUT_OF_SCOPE");
+    // 관리자가 보는 운영 기록에는 어느 채널인지 없다
+    const events = await app.db.select().from(opsEvents);
+    expect(events.some((e) => JSON.stringify(e).includes("create_channel"))).toBe(true);
+    expect(JSON.stringify(events)).not.toContain(channel.id);
+    expect(JSON.stringify(events)).not.toContain("처우");
     // 부탁한 대화에 남는 것은 카드뿐이다 — 새 채널을 알리는 글은 없다
     expect(await app.db.select().from(messages).where(eq(messages.channelId, here.id))).toEqual([]);
   });
