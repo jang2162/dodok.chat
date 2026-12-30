@@ -31,6 +31,7 @@ export function SurfaceRow({ c, node, children }: ViewProps<SurfaceComponentOf<"
   return (
     <div className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2", flex(c))}>
       {node.children.map((child, i) => {
+        if (children[i] === null) return null;
         const name = child.c?.component;
         const inline = name === "Text" || name === "Button" || name === undefined;
         // 세로 구분선은 줄의 높이를 따른다

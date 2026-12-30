@@ -115,6 +115,37 @@ describe("shouldPersist", () => {
 });
 
 describe("trimForPersist", () => {
+  it("폼으로 보낸 값은 담지 않는다 — 닫혀 있는 사이 삭제한 값이 다시 열 때 비치지 않게. 메모리의 것은 그대로다", () => {
+    const interactions = [
+      {
+        id: uid(900),
+        componentId: "srf_1",
+        userId: uid(9),
+        itemId: "send",
+        values: {
+          name: "go",
+          userMessage: "보낸 값",
+          context: { a: "보낸 값" },
+          fields: [{ id: "a", label: "값", text: "보낸 값" }],
+        },
+        createdAt: "2027-01-01T00:00:00.000Z",
+      },
+    ];
+    const items = [msg(1, { interactions }), msg(2, { interactions })];
+    const query = (queryKey: readonly unknown[]) => ({
+      queryKey,
+      queryHash: JSON.stringify(queryKey),
+      state: { data: timelineOf(0, { items }), status: "success" },
+    });
+    const state = {
+      mutations: [],
+      queries: [query(qk.timeline(CH, CH)), query(qk.thread(CH, CH, uid(1)))],
+    } as unknown as DehydratedState;
+    expect(JSON.stringify(trimForPersist(state))).not.toContain("보낸 값");
+    expect(JSON.stringify(trimForPersist(state)).match(/"withheld":true/g)).toHaveLength(4);
+    expect(JSON.stringify(state)).toContain("보낸 값");
+  });
+
   const state = (data: unknown, key: readonly unknown[] = qk.timeline(CH, CH)): DehydratedState => ({
     mutations: [],
     queries: [

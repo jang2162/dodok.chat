@@ -52,6 +52,7 @@ import {
   type Timeline,
   upsert,
 } from "@/features/messages/timeline";
+import { dropDraftsOf } from "@/features/surfaces/drafts";
 import { applyLinkedMessage } from "@/features/messages/useMessageMutations";
 import { usePresenceStore } from "@/features/presence/store";
 import { receiveSidebar, sidebarKey } from "@/features/sidebar/queries";
@@ -305,6 +306,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 캐시에 넣기 전에 걷는다 — 넣은 뒤면 아래 캐시 구독이 같은 지움을 한 번 더 처리한다
       subscriptions.forgetAnswer(p.message);
       applyMessage(p, true);
+      if (!p.message.surface) dropDraftsOf(p.message.id);
       // 링크 카드가 받아 둔 글도 갈아 끼운다 — 고친 글·지운 글이 인용 카드에 옛 본문으로 남지 않게(메시지 수정·삭제 스펙 2장)
       applyLinkedMessage(qc, p.message);
       // 지운 글(메시지 수정·삭제 스펙 5.1) — 첨부 행이 사라졌으니 그 채널의 파일 탭과 파일함 전체 화면을 낡게 두고(파일함 스펙 9장 「A 가

@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { dropDrafts } from "@/features/surfaces/drafts";
 
 const resets = new Set<() => void>();
 
@@ -12,6 +13,7 @@ export function registerSessionReset(fn: () => void): () => void {
 
 export function resetClientState(queryClient: QueryClient): void {
   for (const fn of resets) fn();
+  dropDrafts();
   queryClient.clear();
 }
 

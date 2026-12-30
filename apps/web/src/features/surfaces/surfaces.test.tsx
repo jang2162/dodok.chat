@@ -1,6 +1,7 @@
 import {
   applySurfaceMessages,
   CATALOG_ID,
+  isInputName,
   type Message,
   type MessageInteraction,
   MessageSurface,
@@ -114,7 +115,7 @@ afterEach(() => {
 });
 
 describe("부품", () => {
-  it("아홉 부품을 모두 그린다", () => {
+  it("보여 주는 부품을 모두 그린다", () => {
     const { container } = render(
       card([
         column("t", "row", "card", "bar", "list", "pairs"),
@@ -129,7 +130,8 @@ describe("부품", () => {
         { id: "pairs", component: "KeyValue", items: [{ label: "버전", value: 3 }] },
       ]),
     );
-    expect(SURFACE_COMPONENT_NAMES).toHaveLength(9);
+    // 입력 칸은 form.test.tsx 가 본다
+    expect(SURFACE_COMPONENT_NAMES.filter((n) => !isInputName(n))).toHaveLength(9);
     expect(screen.getByText("굵은")).toHaveAttribute("data-streamdown", "strong");
     expect(screen.getByText("안쪽")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "열기" })).toBeEnabled();

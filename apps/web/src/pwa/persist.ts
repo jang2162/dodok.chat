@@ -10,6 +10,7 @@ import type { DehydratedState, QueryClient } from "@tanstack/react-query";
 import { del, get, set } from "idb-keyval";
 import { qk } from "@/api/queries";
 import type { Timeline } from "@/features/messages/timeline";
+import { withholdSent } from "@/features/surfaces/sent";
 import type { RecentThreads } from "@/features/threads/queries";
 
 /** 최근 본 채널 수 · 채널마다 남기는 최근 메시지 수 · 사본의 최대 나이(스펙 4장) */
@@ -88,12 +89,12 @@ export function shouldPersist(
 }
 
 /**
- * 최근 50개·보내는 중 항목 없이. 복원한 세션은 낡은 것으로 두고(아래 `startPersistence`), 첫 구독이 커서를 세우면 최신 페이지로 다시
+ * 최근 50개·보내는 중 항목 없이, 폼으로 보낸 값도 없이(닫혀 있는 사이 삭제한 값이 다시 열 때 비친다). 복원한 세션은 낡은 것으로 두고(아래 `startPersistence`), 첫 구독이 커서를 세우면 최신 페이지로 다시
  * 받는다 — 앱이 닫혀 있던 동안의 카드 상호작용(`message.updated`)은 seq 가 그대로라 이어 받기로는 오지 않는다(p4-t4 리뷰 결함 1).
  * `lastSeq` 는 0 으로 — 다시 받기 전의 복원한 목록 끝으로 읽음을 보내지 않게(읽음 전송은 목록의 `lastSeq` 를 싣는다)
  */
 function trimTimeline(t: Timeline): Timeline {
-  const items = t.items.slice(-TIMELINE_KEEP);
+  const items = t.items.slice(-TIMELINE_KEEP).map(withholdSent);
   return { ...t, items, pending: [], hasOlder: t.hasOlder || items.length < t.items.length, lastSeq: 0 };
 }
 
@@ -102,7 +103,12 @@ function trimThread(t: Timeline): Timeline {
   const [root, ...replies] = t.items;
   if (!root) return { ...t, pending: [] };
   const kept = replies.slice(-TIMELINE_KEEP);
-  return { ...t, items: [root, ...kept], pending: [], hasOlder: t.hasOlder || kept.length < replies.length };
+  return {
+    ...t,
+    items: [root, ...kept].map(withholdSent),
+    pending: [],
+    hasOlder: t.hasOlder || kept.length < replies.length,
+  };
 }
 
 /**

@@ -5,7 +5,7 @@ import {
   type MessageInteraction,
   sendableIds,
 } from "@dodok/shared";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { ActionsBlock } from "./blocks/ActionsBlock";
 import { FileBlock } from "./blocks/FileBlock";
@@ -70,6 +70,8 @@ type LogProps = {
   /** 상호작용 하나의 문구 — 풀지 못하면 undefined 이고 그 줄은 그리지 않는다 */
   summarize(ix: MessageInteraction): InteractionSummary | undefined;
   interactions: readonly MessageInteraction[];
+  /** 줄 끝의 동작(폼의 「내용 삭제」) */
+  action?(ix: MessageInteraction): ReactNode;
   /** 초점을 옮길 줄의 상호작용 id — `Interact.focusId` */
   focusId: string | undefined;
   onFocused(): void;
@@ -84,7 +86,7 @@ type LogProps = {
  * 줄이 ack 보다 먼저 와도(서버는 message.updated 를 먼저 낸다) 뒤에 와도 옮긴다.
  * 줄이 화면 밖이면 스크롤해 보인다(긴 카드). 카드째 밀려나 있으면 초점만 옮긴다 — 끝에서 새 글을 따라가던 사람이 끝을 잃지 않게
  */
-export function InteractionLog({ summarize, interactions, focusId, onFocused }: LogProps) {
+export function InteractionLog({ summarize, interactions, action, focusId, onFocused }: LogProps) {
   const { mention } = useAuthors();
   const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -117,6 +119,7 @@ export function InteractionLog({ summarize, interactions, focusId, onFocused }: 
             >
               {handle ? `@${handle}` : UNKNOWN_USER} · {s.itemLabel}
               {s.valueText ? `: ${s.valueText}` : ""}
+              {action?.(ix)}
             </li>
           );
         })}

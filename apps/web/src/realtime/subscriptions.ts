@@ -13,6 +13,7 @@ import {
   upsertMany,
 } from "@/features/messages/timeline";
 import { TIMELINE_FIRST_PAGE } from "@/features/messages/useTimeline";
+import { withholdCached } from "@/features/surfaces/sent";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { catchUpAllWatched, createRunReplay, forgetRunText } from "./runReplay";
 import {
@@ -243,11 +244,15 @@ export function createSubscriptions(deps: { socket: WireSocket; queryClient: Que
     /** 채널을 떠난다. 캐시·커서는 남긴다(되돌아오면 곧바로 보이고 커서로 맞춘다). 끊긴 동안은 서버 쪽 룸도 없다 */
     leave(channelId: string): void {
       if (current === channelId) current = undefined;
+      // 여기부터 그 채널의 변경은 이 탭에 오지 않는다
+      withholdCached(qc, channelId);
       if (socket.connected) void emitAck(socket, "channel.unsubscribe", { channelId }).catch(() => undefined);
     },
     catchUp,
     /** 붙을 때마다(처음 포함): 보고 있는 채널을 커서로 다시 맞춘다(스펙 4.2) */
     async resubscribeAll(): Promise<void> {
+      // 끊긴 사이 삭제한 값은 이벤트로 오지 않았다. 보이는 카드는 다시 받아 채운다(`Surface`)
+      withholdCached(qc);
       if (current) await catchUp(current);
     },
     forgetAnswer,

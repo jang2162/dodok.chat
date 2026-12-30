@@ -557,6 +557,57 @@ describe("재진입 때 보이는 세션의 최신 한 쪽으로 가진 메시�
   }
   const latest = (id: string) => `/api/v1/orgs/default/conversations/${id}/messages?limit=200`;
 
+  /** 폼으로 보낸 값이 있는 글 */
+  const formSent = (seq: number, values: object, over: Partial<Message> = {}) =>
+    msg(seq, {
+      interactions: [
+        {
+          id: uid(9_010 + seq),
+          componentId: "srf_1",
+          userId: uid(9_002),
+          itemId: "send",
+          values: { name: "go", context: {}, ...values },
+          createdAt: "2027-01-15T08:01:00.000Z",
+        },
+      ],
+      ...over,
+    });
+  const SHOWN = { fields: [{ id: "a", label: "값", text: "삭제될 값" }] };
+
+  it("떠난 채널에 받아 둔 보낸 값은 떠나는 순간 가린다 — 돌아왔을 때 그사이 삭제한 값이 비치지 않게", async () => {
+    const { fake, queryClient, subs } = setup();
+    fake.onAck("channel.subscribe", () => subscribed([]));
+    await subs.enter(CH);
+    seed(queryClient, [formSent(1, SHOWN)]);
+    subs.leave(CH);
+    expect(JSON.stringify(getTimeline(queryClient, CH, CH))).not.toContain("삭제될 값");
+  });
+
+  it("다시 붙으면 모든 세션의 보낸 값을 먼저 가리고, 최신 한 쪽은 받은 것으로 채운다", async () => {
+    const { fake, queryClient, subs } = setup();
+    seed(queryClient, [formSent(1, SHOWN), formSent(2, SHOWN)]);
+    seed(queryClient, [inB(3, formSent(3, SHOWN))], CH, B);
+    setChannelSeq(queryClient, CH, 3);
+    stubConversationRest({ [CH]: [formSent(2, { erased: true })] });
+    await watching(queryClient);
+    fake.onAck("channel.subscribe", () => subscribed([], { latestSeq: 3 }));
+    await subs.enter(CH);
+    const reconnecting = subs.resubscribeAll();
+    // 응답을 기다리기 전에 이미 가렸다
+    for (const id of [CH, B])
+      expect(JSON.stringify(getTimeline(queryClient, CH, id))).not.toContain("삭제될 값");
+    await reconnecting;
+    await waitFor(() =>
+      expect(getTimeline(queryClient, CH, CH)?.items[1]?.interactions[0]?.values).toMatchObject({
+        erased: true,
+      }),
+    );
+    // 한 쪽 밖의 글은 가린 채다 — 보이면 그 카드가 스스로 받는다
+    expect(getTimeline(queryClient, CH, CH)?.items[0]?.interactions[0]?.values).toMatchObject({
+      withheld: true,
+    });
+  });
+
   it("떠난 사이 다른 탭이 누른 카드 — 재진입하면 결과 줄·consumed 가 맞는다", async () => {
     const { fake, queryClient, subs } = setup();
     seed(queryClient, [msg(1), card(false)]);

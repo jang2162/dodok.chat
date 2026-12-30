@@ -1,4 +1,4 @@
-import { type Message, roleAtLeast } from "@dodok/shared";
+import { type Message, type MessageInteraction, roleAtLeast } from "@dodok/shared";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { CHANNEL_ARCHIVED_TEXT, CONVERSATION_CLOSED_TEXT } from "@/api/formErrors";
 import { api, type ApiRequestError } from "@/api/http";
@@ -41,6 +41,18 @@ export function canDeleteInWeb(
   if (dm === null) return roleAtLeast(me.role, "admin");
   if (dm.kind === "dm") return m.authorType === "agent" && dm.channel.dmOwnerId === me.id;
   return false;
+}
+
+/** 폼으로 보낸 내용 삭제 — 서버 `eraseInteraction` 과 같은 표: 보낸 사람, 그리고 그 글을 지울 수 있는 관리자(`canDeleteMessage`) */
+export function canEraseSent(
+  m: Message,
+  ix: Pick<MessageInteraction, "userId">,
+  me: { id: string; role?: string | undefined } | undefined,
+  dm: DmView | null,
+): boolean {
+  if (me === undefined) return false;
+  if (ix.userId === me.id) return true;
+  return dm === null ? roleAtLeast(me.role, "admin") : dm.kind === "dm" && dm.channel.dmOwnerId === me.id;
 }
 
 /** 쓰기 거절 코드의 화면 문구 — 보내기와 같은 말(스펙 5.2 「보내기와 같은 거절」) */

@@ -7,6 +7,7 @@ import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { draftsOf } from "@/features/composer/drafts";
 import { useUnread } from "@/features/reads/useUnread";
 import { useRunStore } from "@/features/runs/runStore";
+import { dropDrafts } from "@/features/surfaces/drafts";
 import { isRegularChannel } from "@/features/dms/queries";
 import { isChannelArchived } from "./archived";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
@@ -80,6 +81,7 @@ export function forgetChannels(qc: QueryClient, channelIds: readonly string[]): 
     // invalidate 는 실패해도 옛 데이터를 남겨 화면이 그대로다 — 비우고 다시 받는다
     void qc.resetQueries({ predicate });
   }
+  dropDrafts(gone);
   useUnread.getState().forgetChannels(gone);
   useApprovalStore.getState().forgetChannels(gone);
   useBackgroundTaskStore.getState().forgetChannels(gone);

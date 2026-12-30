@@ -2,6 +2,8 @@ import { buttonText, type DataModel, type MessageInteraction, SurfaceInteraction
 import type { InteractionSummary } from "@/features/components/interactions";
 import { buttonsIn, type SurfaceNode } from "./tree";
 
+const SENT_LABEL = "보냄";
+
 /** 버튼의 글. 꾸밈 없이 글자로만 보인다 */
 export function buttonLabel(button: SurfaceNode, data: DataModel): string {
   return buttonText(button.children[0]?.c, data, button.id);
@@ -18,11 +20,14 @@ export function summarizeAction(
 ): InteractionSummary | undefined {
   const parsed = SurfaceInteractionValues.safeParse(ix.values);
   if (!parsed.success) return undefined;
-  const { name, userMessage } = parsed.data;
+  const { name, userMessage, erased } = parsed.data;
   const button = buttonsIn(root).find((b) => b.id === ix.itemId);
   const text = button?.children[0]?.c;
   const same = button && "event" in button.c.action && button.c.action.event.name === name;
   const bound = text?.component === "Text" && typeof text.text !== "string";
+  // 값을 비웠거나 가린 기록 — 칸에 연결된 버튼의 글은 지금 데이터로는 누를 때의 글이 아니다
+  if (erased || ix.values.withheld === true)
+    return { itemLabel: button && !bound ? buttonLabel(button, data) : SENT_LABEL };
   if (same && !(bound && userMessage)) return { itemLabel: buttonLabel(button, data) };
   return userMessage ? { itemLabel: userMessage } : undefined;
 }

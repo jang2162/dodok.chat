@@ -170,7 +170,7 @@ function isPicked(c: SurfaceComponentOf<"ChoicePicker">, v: readonly unknown[]):
 }
 
 /** 칸이 받는 모양인가 — 화면을 거치지 않고 온 값을 거른다 */
-function fits(c: SurfaceInput, v: unknown): v is InputValue {
+export function isInputValue(c: SurfaceInput, v: unknown): v is InputValue {
   switch (c.component) {
     case "CheckBox":
       return typeof v === "boolean";
@@ -183,7 +183,7 @@ function fits(c: SurfaceInput, v: unknown): v is InputValue {
   }
 }
 
-const isEmpty = (v: InputValue): boolean =>
+export const isEmptyInput = (v: InputValue): boolean =>
   typeof v === "string" ? v.trim() === "" : typeof v === "boolean" ? !v : v.length === 0;
 
 /** 변환기는 문구가 없는 검사에 영어 문구를 넣는다 */
@@ -193,10 +193,10 @@ const GENERATED_MESSAGE = /^(?:Required|Length|Numeric) check failed$/;
 function failedCheck(c: SurfaceInput, { condition }: InputCheck, v: InputValue): string | undefined {
   const pick = c.component === "ChoicePicker" || c.component === "DateTimeInput";
   if (condition["@call"] === "required") {
-    if (!isEmpty(v)) return undefined;
+    if (!isEmptyInput(v)) return undefined;
     return c.component === "CheckBox" ? "체크하세요." : pick ? "선택하세요." : "입력하세요.";
   }
-  if (isEmpty(v) || typeof v === "boolean") return undefined;
+  if (isEmptyInput(v) || typeof v === "boolean") return undefined;
   const { min, max } = condition.args;
   const n =
     condition["@call"] === "numeric"
@@ -218,10 +218,10 @@ function failedCheck(c: SurfaceInput, { condition }: InputCheck, v: InputValue):
 
 /** 이 값을 보낼 수 없는 까닭 — 칸 아래에 보인다. 보낼 수 있으면 undefined. 문구에 값을 넣지 않는다 */
 export function inputProblem(c: SurfaceInput, v: unknown, data: DataModel): string | undefined {
-  if (!fits(c, v)) return "사용할 수 없는 값입니다.";
+  if (!isInputValue(c, v)) return "사용할 수 없는 값입니다.";
   if (c.component === "TextField" && typeof v === "string") {
     if (countChars(v) > textLimit(c)) return `${textLimit(c)}자까지 입력하세요.`;
-    if (c.variant === "number" && !isEmpty(v) && numberOf(v) === undefined) return "숫자를 입력하세요.";
+    if (c.variant === "number" && !isEmptyInput(v) && numberOf(v) === undefined) return "숫자를 입력하세요.";
   }
   if (c.component === "DateTimeInput" && typeof v === "string" && v !== "") {
     const [min, max] = [c.min, c.max].map((x) => {
