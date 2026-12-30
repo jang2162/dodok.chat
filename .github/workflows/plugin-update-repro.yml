@@ -22,6 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { scenario: owner-off, os: macos-15 }
+          - { scenario: owner-on, os: macos-15 }
           - { scenario: stamped, os: macos-15 }
           - { scenario: stamped-fixed, os: macos-15 }
           - { scenario: release-broken-fixed, os: macos-15 }

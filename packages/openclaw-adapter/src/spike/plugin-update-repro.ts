@@ -4,7 +4,7 @@
  *
  * npm 에 나간 플러그인(FROM_PLUGIN)이 하는 업데이트를 고치지 않고 그대로 지켜본다. OpenClaw 를 까는 방식(SCENARIO)만 바꾼다. 모델은 부르지 않는다.
  *
- * env: SCENARIO(release·release-newer·release-broken·stamped·app, 그리고 -fixed), OPENCLAW_VERSION
+ * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·app, 그리고 -fixed), OPENCLAW_VERSION
  */
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -375,6 +375,61 @@ async function stamped(): Promise<string> {
   return "돌아오지 않았다 — 두 명령 모두 듣지 않았다";
 }
 
+/**
+ * 사람이 터미널에서 한 번 할 순서 — docs/guides/docker-deploy.md 와 화면이 보이는 것과 같아야 한다. 어느 상태에서 시작해도 새 플러그인으로 붙고,
+ * 그다음 버튼 업데이트가 된다. `owner-off` 는 더 새 openclaw 가 설정을 써서 Gateway 가 시작을 거부하는 상태, `owner-on` 은 떠 있고 PATH 의
+ * openclaw 만 더 새 상태에서 시작한다
+ */
+async function owner(): Promise<string> {
+  const step = async (line: string, extra: NodeJS.ProcessEnv = {}) => {
+    const began = Date.now();
+    const { code, out } = await new Promise<{ code: number; out: string }>((resolve) => {
+      execFile(
+        "/bin/zsh",
+        ["-f", "-c", line],
+        { env: { ...env, ...extra }, timeout: 15 * 60_000, maxBuffer: 64 * 1024 * 1024 },
+        (error, stdout, stderr) =>
+          resolve({
+            code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+            out: `${stdout}${stderr}`,
+          }),
+      );
+    });
+    log(
+      `$ ${line}\n→ ${code}, ${Math.round((Date.now() - began) / 1000)}초, 포트 ${await listening()}, 설정을 쓴 버전 ${configVersion()}\n${out.trim().slice(-2_500)}`,
+    );
+    return code;
+  };
+  if (SCENARIO === "owner-off") {
+    await openclaw("gateway", "stop", "--force");
+    await openclaw("plugins", "install", served, "--force", "--accept-capabilities");
+    const plist = join(home, "Library", "LaunchAgents", "ai.openclaw.gateway.plist");
+    await must("/bin/launchctl", ["bootstrap", service.slice(0, service.lastIndexOf("/")), plist]);
+    await sleep(20_000);
+    log(`시작 상태 — 포트 ${await listening()}, 설정을 쓴 버전 ${configVersion()}`);
+  } else {
+    log("먼저, OpenClaw 의 업데이트가 실패하면 무엇이 보이는지(레지스트리에 닿지 않게)");
+    await step("openclaw update --yes", { npm_config_registry: "http://127.0.0.1:9/" });
+    check("실패해도 Gateway 는 떠 있다", await listening());
+  }
+  const next = stamp("0.6.901");
+  await step("openclaw update --yes");
+  await step(
+    `openclaw gateway stop --force; openclaw plugins install '${next}' --force --accept-capabilities`,
+  );
+  await step("openclaw gateway start");
+  await until("새 플러그인이 붙음", () => plugin()?.version === "0.6.901", 5 * 60_000);
+  log(`${(await run("openclaw", ["--version"])).out} / 붙은 Gateway ${plugin()?.gatewayVersion}`);
+  served = stamp("0.6.902");
+  const sha256 = createHash("sha256").update(readFileSync(served)).digest("hex");
+  log(`버튼 업데이트 ${JSON.stringify(await adapter.updatePlugin(GATEWAY_ID, { sha256 }))}`);
+  await until("버튼으로 올라감", () => plugin()?.version === "0.6.902", 5 * 60_000);
+  return "됐다 — 새 플러그인으로 붙었고 버튼 업데이트도 됐다";
+}
+function check(name: string, ok: boolean): void {
+  log(`${ok ? "PASS" : "FAIL"} ${name}`);
+}
+
 let outcome = "준비하다 멈춤";
 try {
   const scenarios: Record<string, () => Promise<void>> = {
@@ -382,6 +437,8 @@ try {
     "release-newer": release,
     "release-broken": release,
     stamped: release,
+    "owner-off": release,
+    "owner-on": release,
     "stamped-fixed": release,
     "release-newer-fixed": release,
     "release-broken-fixed": release,
@@ -409,7 +466,7 @@ try {
   });
   await adapter.connect();
   await until(`플러그인 ${FROM_PLUGIN} 이 붙음`, () => plugin()?.version === FROM_PLUGIN);
-  if (/newer|broken|stamped/.test(SCENARIO)) await npmInstall(NEWER);
+  if (/newer|broken|stamped|owner/.test(SCENARIO)) await npmInstall(NEWER);
   if (SCENARIO.includes("broken")) breakNewer();
   await describe();
   if (FIXED) served = stamp(TO_PLUGIN);
@@ -421,9 +478,13 @@ try {
     await openclaw("config", "set", "cron.enabled", "false");
     log(`설정을 쓴 버전 ${configVersion()}`);
   }
-  outcome = SCENARIO === "stamped" ? await stamped() : await watch();
+  outcome = SCENARIO.startsWith("owner")
+    ? await owner()
+    : SCENARIO === "stamped"
+      ? await stamped()
+      : await watch();
   log(`결과 [${SCENARIO}] ${outcome}`);
-  if (!SCENARIO.startsWith("stamped")) await revive();
+  if (!/^(stamped|owner)/.test(SCENARIO)) await revive();
 } catch (error) {
   outcome = `${outcome}: ${error instanceof Error ? error.message : String(error)}`;
 } finally {
