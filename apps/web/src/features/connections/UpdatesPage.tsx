@@ -13,11 +13,9 @@ import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import {
   backgroundTasksOffText,
-  GatewayNoResponse,
-  gatewayUpdatingText,
+  GATEWAY_NO_RESPONSE_TEXT,
   NO_RESPONSE_TEXT,
   pluginUpdateCommand,
-  UpdateLog,
   RUNNER_UPDATE_COMMAND,
 } from "./RemoteUpdate";
 import {
@@ -351,10 +349,9 @@ function ProgressRow({
           <Name item={item} />
           {state === "queued" && <Note>{queuedNote(item)}</Note>}
           {failed && <Note danger>{`업데이트하지 못했습니다. ${failed.message}`}</Note>}
-          {state === "updating" && item.kind === "gateway" && item.update?.state === "updating" && (
-            <Note>{gatewayUpdatingText(item.update.startedAt, item.version !== null, Date.now())}</Note>
+          {state === "timeout" && (
+            <Note danger>{item.kind === "runner" ? NO_RESPONSE_TEXT : GATEWAY_NO_RESPONSE_TEXT}</Note>
           )}
-          {state === "timeout" && item.kind === "runner" && <Note danger>{NO_RESPONSE_TEXT}</Note>}
         </span>
         <span role="status" className="flex shrink-0 items-center gap-2 text-sm">
           {state === "updating" && (
@@ -395,13 +392,6 @@ function ProgressRow({
           </Button>
         )}
       </div>
-      {failed && <UpdateLog detail={failed.detail} />}
-      {state === "timeout" && item.kind === "gateway" && (
-        <>
-          <GatewayNoResponse name={item.name} />
-          {item.state !== "current" && <Note>그래도 안 되면 플러그인을 직접 설치하세요:</Note>}
-        </>
-      )}
       {(failed !== null || state === "timeout") && item.state !== "current" && <Command item={item} />}
     </>
   );

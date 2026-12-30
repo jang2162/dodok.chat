@@ -26,21 +26,7 @@ export const backgroundTasksOffText = (n: number) => `백그라운드 작업 ${n
 /** 옛 러너(능력 remoteUpdate 없음)에 보이는 명령 한 줄(U8) */
 export const RUNNER_UPDATE_COMMAND = "npm i -g @dodok/runner@latest";
 export const NO_RESPONSE_TEXT = "응답이 없습니다. 러너 머신에서 확인하세요.";
-export const GATEWAY_NO_RESPONSE_TEXT =
-  "10분 동안 다시 연결되지 않았습니다. Gateway가 있는 컴퓨터의 터미널에서 Gateway를 시작하세요:";
-/** 꺼진 채 남은 Gateway 를 켜는 명령 */
-export const GATEWAY_START_COMMAND = "openclaw gateway start";
-/** 플러그인을 업데이트하는 동안 — 언제까지 기다리면 되는지, 끊긴 것이 정상인지 */
-export function gatewayUpdatingText(startedAt: string, connected: boolean, now: number): string {
-  const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000);
-  const passed = minutes < 1 ? "" : ` ${minutes}분 지났습니다.`;
-  const doing = connected
-    ? "업데이트를 준비하고 있습니다."
-    : "Gateway를 다시 시작하고 있습니다. 그동안 연결이 끊깁니다.";
-  const until =
-    minutes < 2 ? "보통 1분쯤 걸립니다." : "하던 일이 있으면 끝나기를 기다리느라 10분까지 걸릴 수 있습니다.";
-  return `${doing}${passed} ${until}`;
-}
+export const GATEWAY_NO_RESPONSE_TEXT = "응답이 없습니다. Gateway 호스트에서 확인하세요.";
 /**
  * Gateway 호스트의 터미널에서 플러그인을 직접 설치하는 명령 한 줄 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.6.0 까지 등)과 실패한 뒤에
  * 보인다. 계정 설정·토큰은 그대로다. 설치가 실패해도 Gateway 는 시작한다. `npm:` 이 없으면 OpenClaw 는 ClawHub 에서만 찾다가 실패한다
@@ -73,55 +59,25 @@ function useProgressView(update: RemoteUpdateProgress | null | undefined, refres
   return update ?? null;
 }
 
-/** 실패한 업데이트의 기록 — 접어 둔다 */
-export function UpdateLog({ detail }: { detail: string | undefined }) {
-  if (!detail) return null;
-  return (
-    <details className="min-w-0 text-sm">
-      <summary className="cursor-pointer text-ui-muted">기록 보기</summary>
-      <div className="mt-1.5">
-        <CopyBlock text={detail} label="업데이트 기록 복사" wrap />
-      </div>
-    </details>
-  );
-}
-
-/** 꺼진 채 남았을 수 있는 Gateway — 켜는 명령을 먼저 */
-export function GatewayNoResponse({ name }: { name: string }) {
-  return (
-    <>
-      <p role="alert" className="text-sm font-medium text-ui-danger-text">
-        {GATEWAY_NO_RESPONSE_TEXT}
-      </p>
-      <CopyBlock text={GATEWAY_START_COMMAND} label={`${name} 시작 명령 복사`} />
-    </>
-  );
-}
-
 function ProgressLine({
   view,
   noResponse = NO_RESPONSE_TEXT,
-  updatingText = "업데이트 중…",
 }: {
   view: ReturnType<typeof useProgressView>;
   noResponse?: string;
-  updatingText?: string;
 }) {
   if (!view) return null;
   if (view.state === "updating")
     return (
       <p role="status" className="text-sm text-ui-muted">
-        {updatingText}
+        업데이트 중…
       </p>
     );
   if (view.state === "failed")
     return (
-      <>
-        <p role="alert" className="text-sm font-medium text-ui-danger-text">
-          업데이트하지 못했습니다. {view.message}
-        </p>
-        <UpdateLog detail={view.detail} />
-      </>
+      <p role="alert" className="text-sm font-medium text-ui-danger-text">
+        업데이트하지 못했습니다. {view.message}
+      </p>
     );
   return (
     <p role="alert" className="text-sm font-medium text-ui-danger-text">
@@ -277,7 +233,7 @@ function PluginQueued({ gatewayId }: { gatewayId: string }) {
 function ManualUpdate({ version }: { version: string }) {
   return (
     <>
-      <p className="text-ui-muted">그래도 안 되면 플러그인을 직접 설치하세요:</p>
+      <p className="text-ui-muted">계속 안 되면 Gateway 호스트의 터미널에서 직접 설치하세요:</p>
       <CopyBlock text={pluginUpdateCommand(version)} label="업데이트 명령 복사" />
     </>
   );
@@ -317,11 +273,7 @@ export function PluginUpdate({
     if (view?.state !== "updating" && view?.state !== "timeout") return null;
     return (
       <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
-        {view.state === "timeout" ? (
-          <GatewayNoResponse name={gateway.name} />
-        ) : (
-          <ProgressLine view={view} updatingText={gatewayUpdatingText(view.startedAt, false, Date.now())} />
-        )}
+        <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
         {view.state === "timeout" && npmRelease !== null && <ManualUpdate version={npmRelease} />}
       </div>
     );
@@ -398,16 +350,7 @@ export function PluginUpdate({
           </p>
         ))}
       <PluginQueued gatewayId={gateway.id} />
-      {view?.state === "timeout" ? (
-        <GatewayNoResponse name={gateway.name} />
-      ) : (
-        <ProgressLine
-          view={view}
-          {...(view?.state === "updating"
-            ? { updatingText: gatewayUpdatingText(view.startedAt, true, Date.now()) }
-            : {})}
-        />
-      )}
+      <ProgressLine view={view} noResponse={GATEWAY_NO_RESPONSE_TEXT} />
       {manualVersion &&
         plugin.remoteUpdate === "on" &&
         (view?.state === "failed" || view?.state === "timeout") && <ManualUpdate version={manualVersion} />}
