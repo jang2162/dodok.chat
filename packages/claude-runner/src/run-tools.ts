@@ -54,6 +54,7 @@ export function createRunMcpServer(o: {
               updateSurface: (u) => sink.updateSurface(u),
             }),
             unbound: "",
+            forms: sink.a2uiForms,
           })
         : []),
     ],

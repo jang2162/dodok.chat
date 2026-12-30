@@ -1,9 +1,10 @@
 /**
  * compat-loop — 이미 공개한 러너·플러그인·데스크톱 앱이 떠 있는 서버에 그대로 붙는지 끝까지 돌려 본다.
  *
- *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards]
+ *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms]
  *
- * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다. `--no-cards` 는 카드 도구(a2ui)를 모르는 서버에 붙일 때 준다.
+ * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다. `--no-cards` 는 카드 도구(a2ui)를, `--no-forms` 는 카드의 입력 칸(a2uiForms)을
+ * 모르는 서버에 붙일 때 준다.
  *
  * - 러너: npm 의 `@dodok/runner` 를 설치해 붙이고 글·파일·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude 이고 모델 자리는
  *   packages/claude-runner/scripts/fake-messages-api.ts 다.
@@ -21,6 +22,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -42,6 +44,7 @@ const { values: opts, positionals } = parseArgs({
     plugin: { type: "string", default: "0.2.0" },
     only: { type: "string" },
     "no-cards": { type: "boolean", default: false },
+    "no-forms": { type: "boolean", default: false },
   },
 });
 /** npm 의 판이나 묶음 파일의 경로 */
@@ -433,6 +436,14 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
   );
   await documentPart("HX-DOC", channel.id, agent.id, (line.capabilities as string[]).includes("documents"));
   await cardPart("HX-CARD", channel.id, agent.id, (line.capabilities as string[]).includes("a2ui"));
+  const bundle = join(prefix, "node_modules/@dodok/runner/dist");
+  await formPart(
+    channel.id,
+    agent.id,
+    readdirSync(bundle).some(
+      (f) => f.endsWith(".js") && readFileSync(join(bundle, f), "utf8").includes(FORMS_MARK),
+    ),
+  );
 }
 
 /**
@@ -523,6 +534,49 @@ async function cardPart(prompt: string, channelId: string, agentId: string, able
     ),
   );
   check("누른 것이 에이전트의 다음 실행이 된다", done.agentId === agentId, JSON.stringify(done));
+}
+
+/** 폼을 아는 러너와 플러그인의 `show_ui` 설명에만 있는 글(shared `surfaces/tools.ts`) */
+const FORMS_MARK = "Forms: use one when";
+/**
+ * 입력 칸이 있는 카드(A2UI 스펙 5부 「호환」). `knows` 는 이 러너(플러그인)가 폼을 아는가 — 서버까지 알 때만 도구의 설명에 폼이 있어야
+ * 한다. 서버가 알면 옛 러너가 보낸 폼도 받는다. `ui` 는 글 하나라 가르는 것은 서버다
+ */
+async function formPart(channelId: string, agentId: string, knows: boolean): Promise<void> {
+  const serverKnows = !opts["no-cards"] && !opts["no-forms"];
+  const said = await talk(channelId, agentId, "HX-FORM");
+  const described = talked(said).includes("forms=true");
+  check(
+    knows && serverKnows ? "도구의 설명에 폼이 있다" : "한쪽이 폼을 모르면 도구의 설명에 폼이 없다",
+    said.run.status === "done" && described === (knows && serverKnows),
+    talked(said),
+  );
+  const card = said.answers.find((m) => m.surface);
+  if (!serverKnows || !card) {
+    check("폼이 가지 않아도 실행은 끝난다", said.run.status === "done" && !card, talked(said));
+    return;
+  }
+  const send = (room: string[]) =>
+    emit("surface.action", {
+      messageId: card.id,
+      surfaceId: card.surface.message.createSurface.surfaceId,
+      sourceComponentId: "send",
+      componentsRevision: 1,
+      inputs: { title: "하네스 회의", room },
+      seenContext: { form: { title: "하네스 회의", room } },
+      seenTexts: ["예약"],
+    });
+  const refused = await send(["없는 방"]).catch((e: Error) => e.message);
+  check("선택지에 없는 값은 거절한다", /VALIDATION/.test(String(refused)), JSON.stringify(refused));
+  await send(["B룸"]);
+  const saved = ((await emit("channel.subscribe", { channelId, lastSeq: 0 })).messages as Json[]).find(
+    (m) => m.id === card.id,
+  );
+  check(
+    "보낸 값이 기록에 남는다",
+    JSON.stringify(saved?.interactions).includes("하네스 회의"),
+    JSON.stringify(saved?.interactions),
+  );
 }
 
 // ── 플러그인 ──
@@ -668,6 +722,14 @@ async function pluginPart(): Promise<void> {
     agent.id,
     !opts["no-cards"] && pluginManifest.includes("dodok_show_ui"),
   );
+  const pluginDist = join(work, "openclaw/.openclaw/extensions/dodok/dist");
+  await formPart(
+    channel.id,
+    agent.id,
+    readdirSync(pluginDist).some(
+      (f) => f.endsWith(".js") && readFileSync(join(pluginDist, f), "utf8").includes(FORMS_MARK),
+    ),
+  );
 
   const uploaded = await http("POST", "/bridge/attachments", {
     auth: issued.token,
@@ -692,6 +754,11 @@ async function pluginPart(): Promise<void> {
   );
 }
 
+const FORM_UI = `$/f = {title: "", room: []}
+root = Column([title, room, send])
+title = TextField("제목", $/f/title, checks=[?required()])
+room = ChoicePicker("회의실", ["A룸", "B룸"], $/f/room, checks=[?required()])
+send = Button(Text("예약"), action=Event("book", {form: $/f}))`;
 const CARD_UI = `$/done = 3
 root = Column([bar, stop])
 bar = Progress(label="하네스", value=$/done, max=8)
@@ -738,11 +805,13 @@ async function useTool(name, args, then) {
     return JSON.parse(text.startsWith("{") ? text : text.split("\\n").find((l) => l.startsWith("data:")).slice(5));
   };
   await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake", version: "0" } });
-  const tools = (await rpc("tools/list", {})).result.tools.map((t) => t.name);
+  const listed = (await rpc("tools/list", {})).result.tools;
+  const tools = listed.map((t) => t.name);
   if (!tools.includes(name)) return "NO_TOOL";
   let called = await rpc("tools/call", { name, arguments: args });
   if (then) called = await rpc("tools/call", then(called.result.content[0].text));
-  return JSON.stringify(called.result || called.error).slice(0, 400);
+  const forms = JSON.stringify(args).includes("TextField") ? "forms=" + JSON.stringify(listed).includes("Forms: use one when") + " " : "";
+  return forms + JSON.stringify(called.result || called.error).slice(0, 400);
 }
 function turn(asked) {
   const usage = { input_tokens: 0, output_tokens: 0 };
@@ -751,6 +820,7 @@ function turn(asked) {
     const used = asked.includes("HX-DOC") ? useTool("dodok_publish_document", { title: "하네스 문서", path: "hx-doc.md" })
       : asked.includes("HX-CARD") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 카드를 보냅니다.", ui: ${JSON.stringify(CARD_UI)} },
           (sent) => ({ name: "dodok_update_ui", arguments: { surfaceId: JSON.parse(sent).surfaceId, ui: "$/done = 8" } }))
+      : asked.includes("HX-FORM") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 폼을 보냅니다.", ui: ${JSON.stringify(FORM_UI)} })
       : undefined;
     const text = "FAKE_CLI_DONE" + (used ? " " + (await used.catch((e) => "MCP 실패 " + e.message)) : "");
     out({ type: "assistant", session_id, message: { id: "msg_fake", type: "message", role: "assistant", model: "fake", content: [{ type: "text", text }], stop_reason: "end_turn", usage } });

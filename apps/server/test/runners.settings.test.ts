@@ -568,6 +568,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
         "board",
         "boardSelfAdd",
         "a2ui",
+        "a2uiForms",
       ],
     });
     const first = (r.helloResult as { settings?: RunnerSettingsApply }).settings;

@@ -8,6 +8,7 @@ import {
   type RunnerOutboundPost,
   type RunnerSurfaceAck,
   SurfaceFailures,
+  surfaceToolsFor,
 } from "@dodok/shared";
 import { sdkShape } from "./control-tools";
 import { defineSdkTool, type SdkMcpTool } from "./drivers/claude/sdk";
@@ -33,12 +34,14 @@ export function createSurfaceTools(deps: {
   /** 지금 실행. 정해지지 않았으면 undefined — `unbound` 문구로 답한다 */
   binding: () => Promise<SurfaceRunBinding | undefined>;
   unbound: string;
+  /** 서버가 입력 칸을 받는다(기능 a2uiForms) */
+  forms: boolean;
   newId?: () => string;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }): SdkMcpTool[] {
   const failures = new SurfaceFailures();
-  return AGENT_SURFACE_TOOLS.map((tool) =>
+  return surfaceToolsFor(deps).map((tool) =>
     // SDK MCP 층은 모양만 본다 — 글의 길이와 비었는지는 callSurfaceTool 이 다시 본다
     defineSdkTool(tool.name, tool.description, sdkShape(tool.input.shape), async (args) => {
       const b = await deps.binding();

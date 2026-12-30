@@ -4,6 +4,7 @@ import {
   CONTROL_RESULT_UNKNOWN_MESSAGE,
   AGENT_BOARD_TOOLS,
   AGENT_SURFACE_TOOLS,
+  surfaceToolsFor,
   CONTROL_TOOLS,
   type ControlResult,
   type ControlUnknownResult,
@@ -310,6 +311,12 @@ describe("카드 도구 — show_ui, update_ui", () => {
     const { description, parameters } = toolOf(cards().tools, "show_ui");
     expect(description).toBe(AGENT_SURFACE_TOOLS[0].description);
     expect(parameters).toEqual(controlToolJsonSchema(AGENT_SURFACE_TOOLS[0] as never));
+  });
+
+  it("폼의 설명은 서버가 a2uiForms 도 알릴 때만 싣는다", () => {
+    const forms = cards({ supports: (f: string) => f === "a2ui" || f === "a2uiForms" });
+    expect(toolOf(forms.tools, "show_ui").description).toBe(surfaceToolsFor({ forms: true })[0]?.description);
+    expect(toolOf(forms.tools, "show_ui").description).toContain("ChoicePicker(");
   });
 
   it("그 세션의 스레드와 실행으로 보내고 고친다", async () => {

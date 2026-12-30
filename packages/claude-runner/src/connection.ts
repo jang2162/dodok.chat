@@ -257,6 +257,7 @@ export function createRunBridge(o: {
   board?: boolean;
   boardSelfAdd?: boolean;
   a2ui?: boolean;
+  a2uiForms?: boolean;
   /** 결정을 기다리는 승인(id 는 toolUseID) — 연결이 approval.resolve 를 여기로 넘긴다 */
   decisions: Map<string, (outcome: ApprovalOutcome) => void>;
   postAckTimeoutMs?: number;
@@ -286,6 +287,7 @@ export function createRunBridge(o: {
     board: o.board ?? false,
     boardSelfAdd: o.boardSelfAdd ?? false,
     a2ui: o.a2ui ?? false,
+    a2uiForms: o.a2uiForms ?? false,
     post: (message) => send("outbound.post", message, RunnerOutboundAck),
     updateSurface: (update) => send("outbound.surface", update, RunnerSurfaceAck),
     async control(call) {
@@ -433,6 +435,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverBoard = false;
   let serverBoardSelfAdd = false;
   let serverA2ui = false;
+  let serverA2uiForms = false;
   let serverPrograms = false;
   const projectReads = new Map<string, Promise<RunnerProjectStatusResult>>();
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
@@ -795,6 +798,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       board: serverBoard,
       boardSelfAdd: serverBoardSelfAdd,
       a2ui: serverA2ui,
+      a2uiForms: serverA2uiForms,
       decisions,
       ...(opts.postAckTimeoutMs === undefined ? {} : { postAckTimeoutMs: opts.postAckTimeoutMs }),
     });
@@ -829,6 +833,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         serverPrograms = result.features?.includes("programsUpdate") ?? false;
         serverBoardSelfAdd = result.features?.includes("boardSelfAdd") ?? false;
         serverA2ui = result.features?.includes("a2ui") ?? false;
+        serverA2uiForms = result.features?.includes("a2uiForms") ?? false;
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(

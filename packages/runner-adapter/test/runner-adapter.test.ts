@@ -3765,10 +3765,10 @@ describe("A2UI 카드", () => {
       await teardown();
       return res.ok ? (res.features ?? []) : undefined;
     };
-    expect(await features({ onSurface: async () => ({ surfaceId: "srf_1", revision: 2 }) })).toContain(
-      "a2ui",
+    expect(await features({ onSurface: async () => ({ surfaceId: "srf_1", revision: 2 }) })).toEqual(
+      expect.arrayContaining(["a2ui", "a2uiForms"]),
     );
-    expect(await features({})).not.toContain("a2ui");
+    expect((await features({}))?.filter((f) => f.startsWith("a2ui"))).toEqual([]);
   });
 
   it("보내기의 ack 에 카드 id 가 있고, 틀린 카드의 문구는 그대로, 다른 오류의 문구는 감춘다", async () => {

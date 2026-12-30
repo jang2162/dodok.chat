@@ -1111,6 +1111,64 @@ const PAY_CARD_UI = `$/pay = "3만 원 결제"
 root = Column([Text("서버 비용을 결제할까요?"), pay])
 pay = Button(Text($/pay), variant="primary", action=Event("pay"))`;
 
+/** 대본 「폼」 — 입력 칸 넷 종류가 모두 든 예약 폼 */
+const BOOKING = "예약 폼";
+const FORM_ROOMS =
+  '[{label: "A룸 (4명)", value: "a"}, {label: "B룸 (8명)", value: "b"}, {label: "C룸 (12명)", value: "c"}]';
+const FORM_INPUTS = `title = TextField("제목", $/f/title, checks=[?required(), ?length(_, 50)])
+when = DateTimeInput("시작", $/f/when, enableDate=true, enableTime=true, checks=[?required()])
+room = ChoicePicker("회의실", ${FORM_ROOMS}, $/f/room, checks=[?required()])
+gear = ChoicePicker("장비", ["빔 프로젝터", "마이크", "화이트보드"], $/f/gear, variant="multipleSelection")
+branch = ChoicePicker("지점", ["강남", "광화문", "분당", "성수", "여의도", "용산", "잠실"], $/f/branch)
+people = TextField("인원", $/f/people, variant="number", checks=[?required(), ?numeric(1, 12)])
+memo = TextField("메모", $/f/memo, variant="longText")
+remind = CheckBox("10분 전에 알림", $/f/remind)`;
+const FORM_IDS = "title, when, room, gear, branch, people, memo, remind";
+const BOOKING_UI = `$/f = {title: "", when: "", room: [], gear: [], branch: [], people: "", memo: "", remind: true}
+root = Column([${FORM_IDS}, buttons])
+${FORM_INPUTS}
+buttons = Row([send, cancel])
+send = Button(Text("예약"), variant="primary", action=Event("book_room", {form: $/f}))
+cancel = Button(Text("취소"), action=Event("cancel"))`;
+const SECRET_CARD_UI = `root = Column([host, token, go])
+host = TextField("서버 주소", $/host)
+token = TextField("배포 토큰", $/token)
+go = Button(Text("배포"), variant="primary", action=Event("deploy", {host: $/host, token: $/token}))`;
+
+/** 「예약 폼」 의 갈래: 바뀜(5초 뒤 B룸이 없어지고 인원의 처음 값이 바뀐다)·다시(20초 뒤 새 버튼으로 다시 묻는다)·잠깐(20초 뒤 만료)·없앰(15초 뒤 카드를 없앤다)·토큰(비밀을 묻는 칸) */
+function formCard(text: string): NonNullable<ScenarioScript["card"]> {
+  const card = { text: "회의실을 예약하겠습니다. 아래 내용을 채워 주세요.", ui: BOOKING_UI };
+  if (text.includes(`${BOOKING} 바뀜`))
+    return {
+      ...card,
+      updates: [
+        {
+          afterMs: 5_000,
+          ui: `room = ChoicePicker("회의실", [{label: "A룸 (4명)", value: "a"}, {label: "C룸 (12명)", value: "c"}], $/f/room, checks=[?required()])\n$/f/people = "4"`,
+        },
+      ],
+    };
+  if (text.includes(`${BOOKING} 다시`))
+    return {
+      ...card,
+      updates: [
+        {
+          afterMs: 20_000,
+          ui: (id) => `surface("${id}", update=true)
+root = Column([why, ${FORM_IDS}, again])
+why = Text("B룸은 그 시각에 이미 예약되어 있습니다.")
+again = Button(Text("다시 예약"), variant="primary", action=Event("book_room", {form: $/f}))`,
+        },
+      ],
+    };
+  if (text.includes(`${BOOKING} 잠깐`)) return { ...card, ttlMs: 20_000 };
+  if (text.includes(`${BOOKING} 없앰`))
+    return { ...card, updates: [{ afterMs: 15_000, ui: (id) => `deleteSurface("${id}")` }] };
+  if (text.includes(`${BOOKING} 토큰`))
+    return { text: "배포하려면 아래 정보가 필요합니다.", ui: SECRET_CARD_UI };
+  return card;
+}
+
 /** 「진행률」 의 갈래: 그대로(고치지 않는다)·잠깐(10초 뒤 만료)·여러 번(다시 누를 수 있다)·없앰(3초 뒤 카드를 없앤다)·금액(10초 뒤 금액이 바뀐다) */
 function liveCard(text: string): NonNullable<ScenarioScript["card"]> {
   const sent = "배포를 시작했습니다.";
@@ -1524,6 +1582,7 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   SUBSESSION,
   CALL_ME,
   LIVE_CARD,
+  BOOKING,
   ...COMPONENT_CARDS.map(([keyword]) => keyword),
   ...ATTACHMENT_REPLIES.map(([keyword]) => keyword),
 ];
@@ -1625,6 +1684,7 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
     ...(text.includes("승인") ? { approval: approvalScript(text) } : {}),
     ...(components ? { components } : {}),
     ...(author.type === "user" && text.includes(LIVE_CARD) ? { card: liveCard(text) } : {}),
+    ...(author.type === "user" && text.includes(BOOKING) ? { card: formCard(text) } : {}),
     ...(media ? { attachments: media[2] } : {}),
   };
 }

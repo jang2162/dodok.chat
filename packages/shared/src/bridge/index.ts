@@ -57,7 +57,7 @@ export const BridgeHelloResult = z.object({
   /** 서버가 아는 플러그인 기능(BRIDGE_SERVER_FEATURES) — 옛 플러그인은 지나치고, 옛 서버는 싣지 않는다 */
   features: z.array(z.string()).max(32).optional(),
 });
-export const BRIDGE_SERVER_FEATURES = ["documents", "board", "boardSelfAdd", "a2ui"] as const;
+export const BRIDGE_SERVER_FEATURES = ["documents", "board", "boardSelfAdd", "a2ui", "a2uiForms"] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;
 
 export const InboundAuthor = z.object({

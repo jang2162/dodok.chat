@@ -1,5 +1,5 @@
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import { AGENT_SURFACE_TOOLS, controlToolJsonSchema } from "@dodok/shared";
+import { controlToolJsonSchema, surfaceToolsFor } from "@dodok/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDodokMcpHttp, type DodokMcpHttp } from "../src/dodok-mcp-http";
 import { buildQueryOptions } from "../src/drivers/claude/run";
@@ -26,6 +26,7 @@ function harness(opts: Parameters<typeof createFakeBridge>[0] = {}, signal = new
       updateSurface: (u) => sink.updateSurface(u),
     }),
     unbound: "실행 없음",
+    forms: true,
     newId: () => "id",
     now: () => 0,
     wait: async () => {},
@@ -129,7 +130,8 @@ describe("127.0.0.1 의 MCP 서버", () => {
     const { tools } = (await rpc("tools/list", {})) as {
       tools: Array<{ name: string; description: string; inputSchema: { properties: object } }>;
     };
-    for (const tool of AGENT_SURFACE_TOOLS) {
+    // 폼을 아는 서버의 정의가 두 길 모두로 나간다(Codex 와 OpenCode 는 이 길로 받는다)
+    for (const tool of surfaceToolsFor({ forms: true })) {
       const shown = tools.find((t) => t.name === tool.name);
       expect(shown?.description).toBe(tool.description);
       const { properties } = controlToolJsonSchema(tool as never) as { properties: object };

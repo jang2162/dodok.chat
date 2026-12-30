@@ -713,7 +713,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
     ...(opts.documents ? (["documents"] as const) : []),
     ...(opts.board ? (["board", "boardSelfAdd"] as const) : []),
-    ...(opts.onSurface ? (["a2ui"] as const) : []),
+    ...(opts.onSurface ? (["a2ui", "a2uiForms"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,

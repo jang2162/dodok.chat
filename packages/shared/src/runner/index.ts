@@ -598,6 +598,8 @@ export const RUNNER_SERVER_FEATURES = [
   "board",
   "boardSelfAdd",
   "a2ui",
+  // 카드에 입력 칸을 받는다 — 0.11.0 부터의 서버는 a2ui 만 알린다. 알리지 않으면 폼의 설명을 싣지 않는다
+  "a2uiForms",
   "programsUpdate",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];

@@ -892,6 +892,7 @@ async function attempt(
               );
             },
             unbound: FOLLOWUP_UNBOUND_MESSAGE,
+            forms: ctx.sink.a2uiForms,
           })
         : []),
     ],

@@ -69,6 +69,8 @@ export type RunBridge = {
   boardSelfAdd: boolean;
   /** 서버가 카드 도구를 받는다(기능 a2ui) */
   a2ui: boolean;
+  /** 카드에 입력 칸도 받는다(기능 a2uiForms) */
+  a2uiForms: boolean;
   post(message: RunnerOutboundPost): Promise<RunnerOutboundAck>;
   /** 보낸 카드를 고친다 */
   updateSurface(update: OutboundSurface): Promise<RunnerSurfaceAck>;
@@ -118,6 +120,7 @@ export function createRunSink(o: {
     board: bridge.board,
     boardSelfAdd: bridge.boardSelfAdd,
     a2ui: bridge.a2ui,
+    a2uiForms: bridge.a2uiForms,
     event(event) {
       const masked = maskEvent(event, mask);
       if (masked) emit.event(masked);
