@@ -29,6 +29,7 @@ import {
   insertAutomation,
   listAutomations,
   updateAutomation,
+  getManageableAutomation,
 } from "./store";
 import { toAutomationSummary } from "./summary";
 import { issueWebhookToken } from "./tokens";
@@ -63,8 +64,8 @@ function scheduleKey(schedule: AutomationSchedule | null): string {
 export function registerAutomationRoutes(fastify: FastifyInstance, ctx: AutomationRouteContext): void {
   const admin = { preHandler: requireRole(ctx, "admin") };
   const now = ctx.now ?? (() => new Date());
-  const requireAutomation = async (db: DbOrTx, id: string): Promise<AutomationRow> => {
-    const row = await getAutomation(db, ctx.workspaceId, id);
+  const requireAutomation = async (db: DbOrTx, id: string, userId: string): Promise<AutomationRow> => {
+    const row = await getManageableAutomation(db, ctx.workspaceId, id, userId);
     if (!row) throw apiError("NOT_FOUND", "automation not found");
     return row;
   };
@@ -82,8 +83,8 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
   fastify.get(
     "/api/v1/orgs/:orgSlug/automations",
     admin,
-    inSection(ctx.db, async () =>
-      mapAsync(await listAutomations(ctx.db, ctx.workspaceId), async (row) =>
+    inSection(ctx.db, async (request) =>
+      mapAsync(await listAutomations(ctx.db, ctx.workspaceId, sessionUser(request).id), async (row) =>
         toAutomationSummary(ctx.db, row),
       ),
     ),
@@ -117,7 +118,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           updatedAt: at,
         });
         await rescheduleOne(tx, ctx.workspaceId, id, await ctx.timeZone(), at);
-        return requireAutomation(tx, id);
+        return requireAutomation(tx, id, createdBy);
       });
       const result: AutomationCreated = {
         automation: await toAutomationSummary(ctx.db, row),
@@ -137,7 +138,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
       const userId = sessionUser(request).id;
       const at = now();
       const row = await ctx.db.tx(async (tx) => {
-        const before = await requireAutomation(tx, id);
+        const before = await requireAutomation(tx, id, userId);
         if (patch.schedule !== undefined && before.kind !== "schedule")
           throw apiError("VALIDATION", "schedule은 예약 자동화에만 지정할 수 있습니다", {
             field: "schedule",
@@ -159,7 +160,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           scheduleKey(after.scheduleJson) !== scheduleKey(before.scheduleJson)
         )
           await rescheduleOne(tx, ctx.workspaceId, id, await ctx.timeZone(), at);
-        return requireAutomation(tx, id);
+        return requireAutomation(tx, id, userId);
       });
       return toAutomationSummary(ctx.db, row);
     }),
@@ -171,6 +172,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
     admin,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
+      await requireAutomation(ctx.db, id, sessionUser(request).id);
       await deleteAutomation(ctx.db, ctx.workspaceId, id);
       return reply.status(204).send();
     }),
@@ -184,7 +186,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
       const { id } = parseParams(AutomationParams, request.params);
       const token = issueWebhookToken();
       const row = await ctx.db.tx(async (tx) => {
-        if ((await requireAutomation(tx, id)).kind !== "webhook")
+        if ((await requireAutomation(tx, id, sessionUser(request).id)).kind !== "webhook")
           throw apiError("VALIDATION", "예약 자동화에는 웹훅 토큰이 없습니다");
         return updateAutomation(tx, ctx.workspaceId, id, {
           tokenHash: token.hash,
@@ -207,7 +209,10 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
     admin,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(AutomationParams, request.params);
-      const message = await postAutomationMessage(ctx.post, await requireAutomation(ctx.db, id));
+      const message = await postAutomationMessage(
+        ctx.post,
+        await requireAutomation(ctx.db, id, sessionUser(request).id),
+      );
       // 게시는 라우터를 기다린다 — 그사이 지워졌으면 결과를 남길 행이 없다(웹훅과 같다). 글은 올랐으니 202 로 답한다
       if ((await getAutomation(ctx.db, ctx.workspaceId, id)) !== undefined)
         await updateAutomation(ctx.db, ctx.workspaceId, id, { lastRunAt: now(), lastStatus: "ok" });

@@ -680,4 +680,60 @@ describe("자동화 관리 API", () => {
       expect((await listed(automation.id))?.warnings).toEqual([{ kind: "channel_archived" }]);
     });
   });
+
+  describe("다룰 수 있는 범위", () => {
+    const actions = (id: string): Inject[] => [
+      { method: "PATCH", url: `/automations/${id}`, payload: { enabled: false } },
+      { method: "POST", url: `/automations/${id}/token` },
+      { method: "POST", url: `/automations/${id}/run` },
+      { method: "DELETE", url: `/automations/${id}` },
+    ];
+
+    it("이 버전이 모르는 종류의 채널에 붙은 것은 없는 것과 같다 — 소유자와 관리자 모두", async () => {
+      const channel = await newChannel();
+      const { automation } = await webhook(channel.id);
+      const admin = await userWithRole(app, "scope-admin", "admin");
+      await addMember(app.db, channel.id, { memberType: "user", memberId: admin.id }, app.logger);
+      await app.db
+        .update(channels)
+        .set({ kind: "private" as never })
+        .where(eq(channels.id, channel.id));
+      for (const authorization of [headers.authorization, `Bearer ${admin.token}`]) {
+        const send = ({ method, url, payload }: Inject) =>
+          app.fastify.inject({ method, url: `/api/v1${url}`, headers: { authorization }, payload });
+        const all = await send({ method: "GET", url: "/automations" });
+        expect(all.statusCode).toBe(200);
+        expect(all.body).not.toContain(automation.id);
+        expect(all.body).not.toContain(channel.id);
+        for (const action of actions(automation.id)) {
+          const res = await send(action);
+          expect(res.statusCode, `${action.method} ${res.body}`).toBe(404);
+        }
+      }
+      expect(await getAutomation(app.db, app.workspaceId, automation.id)).toMatchObject({ enabled: true });
+      expect(await postsOf(automation.id)).toEqual([]);
+    });
+
+    it("일반 채널의 것과 목록에서 지운 채널의 것은 보이고 지워진다", async () => {
+      for (const hidden of [false, true]) {
+        const channel = await newChannel();
+        const { automation } = await schedule(channel.id);
+        if (hidden)
+          await app.db
+            .update(channels)
+            .set({ archivedAt: new Date(), hiddenAt: new Date() })
+            .where(eq(channels.id, channel.id));
+        expect(await listed(automation.id)).toMatchObject({ channelId: channel.id });
+        const off = await call({
+          method: "PATCH",
+          url: `/automations/${automation.id}`,
+          payload: { enabled: false },
+        });
+        expect(off.statusCode, off.body).toBe(200);
+        const gone = await call({ method: "DELETE", url: `/automations/${automation.id}` });
+        expect(gone.statusCode, gone.body).toBeLessThan(300);
+        expect(await listed(automation.id)).toBeUndefined();
+      }
+    });
+  });
 });
