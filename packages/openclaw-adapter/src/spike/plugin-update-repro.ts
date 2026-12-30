@@ -182,11 +182,27 @@ async function macApp(): Promise<void> {
   await must("/usr/bin/defaults", ["write", id, "openclaw.onboardingSeen", "-bool", "true"]);
   await must("/usr/bin/defaults", ["write", id, "openclaw.onboardingVersion", "-int", "8"]);
   await must("/usr/bin/defaults", ["write", id, "gatewayHosting", "service"]);
+  await must("/usr/bin/defaults", ["write", id, "openclaw.connectionMode", "local"]);
+  // 도는 동안 앱이 스스로 업데이트하지 않게
+  await must("/usr/bin/defaults", ["write", id, "SUEnableAutomaticChecks", "-bool", "false"]);
   await must("/usr/bin/open", ["-g", bundle]);
   env.PATH = [join(stateDir, "bin"), env.PATH].join(delimiter);
   try {
     await until("앱이 띄운 Gateway", gatewayPid, 6 * 60_000);
   } finally {
+    if (!(await gatewayPid())) {
+      const query = [
+        "show",
+        "--last",
+        "7m",
+        "--style",
+        "compact",
+        "--predicate",
+        'subsystem == "ai.openclaw"',
+      ];
+      log(`앱의 기록\n${(await run("/usr/bin/log", query)).out.slice(-12_000)}`);
+      log((await run("/bin/ls", ["-la", stateDir, join(stateDir, "runtime")])).out);
+    }
     await run("/usr/sbin/screencapture", ["-x", join(process.env.RUNNER_TEMP ?? work, "app.png")]);
     log((await processes()).join("\n"));
   }
