@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { QueryResultRow } from "pg";
 import pg from "pg";
-import { afterAll, afterEach, beforeEach, inject } from "vitest";
+import { afterAll, afterEach, beforeEach, inject, onTestFinished } from "vitest";
 import { createOrgDb, type Db } from "../../src/db/client";
 import { openPg } from "../../src/db/pg";
 import { DEFAULT_ORG_ID } from "../../src/default-org";
@@ -102,8 +102,13 @@ export function inOrg(db: Db, orgId: string): Db {
 }
 
 const urls = new WeakMap<object, string>();
-/** 앱을 띄운 헬퍼가 부른다 — rawSql 이 그 DB 를 찾게 */
-export const rememberDatabase = (db: Db, url: string): void => void urls.set(db.pg, url);
+/** 서버가 쥔 `Db` — 시험의 `app.db` 는 이것을 감싼 사본이라, 서버가 부르는 것을 지켜보려면 이쪽을 봐야 한다 */
+const served = new WeakMap<object, Db>();
+/** 앱을 띄운 헬퍼가 감싸기 전의 것으로 부른다 — rawSql 과 lineUp 이 그 DB 를 찾게 */
+export function rememberDatabase(db: Db, url: string): void {
+  urls.set(db.pg, url);
+  served.set(db.pg, db);
+}
 
 /** 정책과 권한을 거치지 않고 본다. `$1` 로 값을 준다 */
 export const rawSql = <R extends QueryResultRow = QueryResultRow>(
@@ -195,6 +200,61 @@ export function holdLine(db: Db): () => Promise<void> {
   return async () => {
     open();
     await quiet(db);
+  };
+}
+
+/**
+ * 구역의 줄을 붙잡고 일을 정한 차례로 세운다 — 얼마 동안 기다리는 대신 줄에 선 것을 보고 다음으로 간다.
+ * REST 요청은 줄을 두 번 선다(역할 확인, 처리기). 처리기의 차례를 정하려면 `times` 를 2 로 준다
+ */
+export async function lineUp(appDb: Db) {
+  const db = served.get(appDb.pg) ?? appDb;
+  // 이미 돌던 일이 서는 것을 세우려는 일로 세지 않게
+  await quiet(db);
+  const real = db.section;
+  let stood = 0;
+  let seen = () => {};
+  db.section = (work) => {
+    const result = real(work);
+    stood++;
+    seen();
+    return result;
+  };
+  /** 줄 끝에 막는 구역을 하나 세운다 */
+  const block = () => {
+    let free!: () => void;
+    const gate = new Promise<void>((resolve) => (free = resolve));
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    void real(async () => {
+      enter();
+      await gate;
+    });
+    return { entered, free };
+  };
+  let head = block();
+  const free = () => {
+    db.section = real;
+    head.free();
+  };
+  // 시험이 도중에 실패해도 줄을 막은 채 두지 않는다 — 앱을 함께 쓰는 뒤의 시험이 모두 멈춘다
+  onTestFinished(free);
+  await head.entered;
+  return {
+    /** 일을 시작하고, 그 일이 `times` 번째로 줄에 설 때까지 기다린다. 앞의 것들은 지나가게 한다 */
+    async stand<T>(work: () => Promise<T>, times = 1): Promise<{ done: Promise<T> }> {
+      const from = stood;
+      const done = work();
+      for (let n = 1; ; n++) {
+        while (stood < from + n) await new Promise<void>((resolve) => (seen = resolve));
+        if (n === times) return { done };
+        const next = block();
+        head.free();
+        head = next;
+        await head.entered;
+      }
+    },
+    free,
   };
 }
 

@@ -15,6 +15,7 @@ import { LIMITS } from "../src/modules/ops/limits";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
+import { lineUp, MANY_ROUND_TRIPS_MS } from "./helpers/db";
 import { bearer, leaks, type Room, seedRoom, type User } from "./helpers/private";
 import { createRunnerAgentForTest } from "./helpers/seed";
 import { connectWire, type WireClient } from "./helpers/wire";
@@ -337,7 +338,8 @@ describe("비공개 채널의 사람", () => {
       expect(await reads(kai)).toBe(404);
     });
 
-    it("구독과 내보내기가 겹쳐도 방에 남지 않는다 — 두 차례 모두, 그리고 마구 겹칠 때", async () => {
+    /** 구독과 내보내기를 겹칠 준비 — kai 의 소켓 하나 */
+    const overlap = async () => {
       const inRoom = () =>
         [...app.io.sockets.sockets.values()].filter(
           (s) => s.data.userId === kai.id && [...s.rooms].some((r) => r.includes(room.channelId)),
@@ -348,33 +350,45 @@ describe("비공개 채널의 사람", () => {
         socket.emitWithAck("channel.subscribe", { channelId: room.channelId } as never);
       const kick = async () => call(mia, "DELETE", at(`/members/${kai.id}`));
       const invite = async () => call(mia, "POST", at("/members"), { memberType: "user", memberId: kai.id });
+      return { inRoom, subscribe, kick, invite };
+    };
+
+    it("구독과 내보내기가 겹쳐도 방에 남지 않는다 — 구독이 먼저일 때와 내보내기가 먼저일 때", async () => {
+      const { inRoom, subscribe, kick, invite } = await overlap();
       for (const first of ["subscribe", "kick"] as const) {
-        // 줄을 막아 두고 둘을 정한 차례로 세운다
-        let free = () => {};
-        const held = app.db.section(async () => new Promise<void>((resolve) => (free = resolve)));
-        const order = first === "subscribe" ? [subscribe, kick] : [kick, subscribe];
-        const a = order[0]!();
-        await settle(40);
-        const b = order[1]!();
-        await settle(40);
-        free();
-        await Promise.all([held, a, b]);
+        const line = await lineUp(app.db);
+        // 내보내기는 처리기까지 줄에 세운다 — 역할 확인만 세우면 뒤에 온 구독이 처리기를 앞지른다
+        const kicked = first === "kick" ? await line.stand(kick, 2) : undefined;
+        const subscribed = await line.stand(subscribe);
+        const late = kicked ?? (await line.stand(kick));
+        line.free();
+        // 정한 차례로 돌았다 — 내보낸 뒤의 구독은 거절된다
+        expect(await subscribed.done, first).toMatchObject({ ok: first === "subscribe" });
+        expect((await late.done).statusCode).toBe(200);
         await app.db.idle();
         expect(await reads(kai)).toBe(404);
         expect(inRoom(), first).toBe(0);
         await invite();
       }
-      let joined = 0;
-      for (let i = 0; i < 25; i++) {
-        const [ack] = await Promise.all([subscribe(), settle(i % 5).then(kick), subscribe()]);
-        await app.db.idle();
-        if ((ack as { ok: boolean }).ok) joined++;
-        expect(inRoom(), `${i}`).toBe(0);
-        await invite();
-      }
-      // 구독이 먼저 들어간 일이 있어야 이 시험이 뜻이 있다
-      expect(joined).toBeGreaterThan(0);
     });
+
+    it(
+      "구독과 내보내기가 마구 겹쳐도 방에 남지 않는다",
+      async () => {
+        const { inRoom, subscribe, kick, invite } = await overlap();
+        let joined = 0;
+        for (let i = 0; i < 25; i++) {
+          const [ack] = await Promise.all([subscribe(), settle(i % 5).then(kick), subscribe()]);
+          await app.db.idle();
+          if ((ack as { ok: boolean }).ok) joined++;
+          expect(inRoom(), `${i}`).toBe(0);
+          await invite();
+        }
+        // 구독이 먼저 들어간 일이 있어야 이 시험이 뜻이 있다
+        expect(joined).toBeGreaterThan(0);
+      },
+      MANY_ROUND_TRIPS_MS,
+    );
   });
 
   describe("나가기와 이어받기", () => {
@@ -577,16 +591,14 @@ describe("비공개 채널의 사람", () => {
     });
     const approvalId = await asked;
     // 허용한 바로 뒤, 도구가 다시 줄을 서서 돌기 전에 내보내기가 낀다
-    let free = () => {};
-    const held = app.db.section(async () => new Promise<void>((resolve) => (free = resolve)));
-    const allowed = socket.emitWithAck("approval.resolve", { approvalId, decision: "allow-once" } as never);
-    await settle(60);
-    const kicked = call(mia, "DELETE", at(`/members/${kai.id}`));
-    await settle(60);
-    free();
-    await held;
-    expect(await allowed).toMatchObject({ ok: true });
-    expect((await kicked).statusCode).toBe(200);
+    const line = await lineUp(app.db);
+    const allowed = await line.stand(async () =>
+      socket.emitWithAck("approval.resolve", { approvalId, decision: "allow-once" } as never),
+    );
+    const kicked = await line.stand(async () => call(mia, "DELETE", at(`/members/${kai.id}`)));
+    line.free();
+    expect(await allowed.done).toMatchObject({ ok: true });
+    expect((await kicked.done).statusCode).toBe(200);
     expect(await result).toMatchObject({ ok: false });
     expect((await row()).name).toBe(`${room.mark}-방`);
   });

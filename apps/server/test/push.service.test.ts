@@ -678,17 +678,22 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
   });
 
   it("drain — 진행 중인 발송을 기다리되 상한을 넘기면 놓는다", async () => {
-    let release: (() => void) | undefined;
-    respond = () =>
-      new Promise((resolve) => {
-        release = () => resolve({ statusCode: 201 });
-      });
+    let release!: () => void;
+    const sending = new Promise<void>((started) => {
+      respond = () =>
+        new Promise((resolve) => {
+          release = () => resolve({ statusCode: 201 });
+          started();
+        });
+    });
     const d = dispatcher();
     const pending = d.dispatch([{ userId: bob, conversationId: CONV, payload: mention() }]);
+    // 받을 사람을 DB 에서 읽은 뒤에야 보낸다 — 걸린 발송이 생긴 다음에 잰다
+    await sending;
     const t0 = Date.now();
     await d.drain(50); // 걸린 발송이 있어도 상한에서 돌아온다
     expect(Date.now() - t0).toBeLessThan(1000);
-    release?.();
+    release();
     await pending;
     await d.drain(5_000); // 비었으면 바로
   });

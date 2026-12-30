@@ -20,7 +20,7 @@ import { createAgentMessage, createUserMessage } from "../src/modules/messages/s
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { insertRun } from "../src/modules/runs/store";
 import { bootBoard, codeOf, ORIGIN } from "./helpers/board";
-import { quiet } from "./helpers/db";
+import { MANY_ROUND_TRIPS_MS, quiet } from "./helpers/db";
 import { createDmChannelForTest, seedConversation } from "./helpers/seed";
 
 const DAY = 24 * 60 * 60_000;
@@ -347,54 +347,58 @@ describe("사람 없이 깨어난 담당 봇의 권한", () => {
     AGENT_DOCUMENT_TOOLS[0].name,
   ];
 
-  it("허용한 셋 말고는 모든 쓰기가 거절된다 — 추가 응답과 다시 실행에서도", async () => {
-    const t = await withManager();
-    const { item, run } = await t.woken();
-    const row = (await t.db.select().from(runs).where(eq(runs.id, run.id)))[0]!;
-    const child = async (triggerKind: "background" | "interaction" | "continue" | "relay") => {
-      const { id } = await insertRun(t.db, {
-        channelId: run.channelId,
-        conversationId: run.conversationId,
-        agentId: run.agentId,
-        triggerKind,
-        rootMessageId: run.rootMessageId,
-        relayDepth: 0,
-        sessionKey: run.sessionKey,
-        connectionId: row.connectionId,
-        requestedBy: null,
-        createdAt: new Date(),
-        ...(triggerKind === "background" ? { backgroundOriginRunId: run.id } : { parentRunId: run.id }),
-      });
-      return { ...run, id };
-    };
-    expect(WRITES.length).toBeGreaterThanOrEqual(20);
-    for (const r of [
-      run,
-      await child("background"),
-      await child("interaction"),
-      await child("continue"),
-      await child("relay"),
-    ]) {
-      for (const name of WRITES.filter((x) => !ALLOWED.includes(x)))
-        expect(await t.tool(r, name), name).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-      for (const { name } of RUNNER_CONTROL_TOOLS)
-        expect(await t.tool(r, name), name).toMatchObject({ ok: false });
-      const { version } = await t.at(item.id);
-      for (const status of ["done", "canceled"])
+  it(
+    "허용한 셋 말고는 모든 쓰기가 거절된다 — 추가 응답과 다시 실행에서도",
+    async () => {
+      const t = await withManager();
+      const { item, run } = await t.woken();
+      const row = (await t.db.select().from(runs).where(eq(runs.id, run.id)))[0]!;
+      const child = async (triggerKind: "background" | "interaction" | "continue" | "relay") => {
+        const { id } = await insertRun(t.db, {
+          channelId: run.channelId,
+          conversationId: run.conversationId,
+          agentId: run.agentId,
+          triggerKind,
+          rootMessageId: run.rootMessageId,
+          relayDepth: 0,
+          sessionKey: run.sessionKey,
+          connectionId: row.connectionId,
+          requestedBy: null,
+          createdAt: new Date(),
+          ...(triggerKind === "background" ? { backgroundOriginRunId: run.id } : { parentRunId: run.id }),
+        });
+        return { ...run, id };
+      };
+      expect(WRITES.length).toBeGreaterThanOrEqual(20);
+      for (const r of [
+        run,
+        await child("background"),
+        await child("interaction"),
+        await child("continue"),
+        await child("relay"),
+      ]) {
+        for (const name of WRITES.filter((x) => !ALLOWED.includes(x)))
+          expect(await t.tool(r, name), name).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+        for (const { name } of RUNNER_CONTROL_TOOLS)
+          expect(await t.tool(r, name), name).toMatchObject({ ok: false });
+        const { version } = await t.at(item.id);
+        for (const status of ["done", "canceled"])
+          expect(
+            await t.tool(r, "update_board_item", {
+              itemId: item.id,
+              action: "close",
+              version,
+              status,
+              text: "끝",
+            }),
+          ).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
         expect(
-          await t.tool(r, "update_board_item", {
-            itemId: item.id,
-            action: "close",
-            version,
-            status,
-            text: "끝",
-          }),
-        ).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-      expect(
-        await t.tool(r, "update_board_item", { itemId: item.id, action: "comment", text: "확인" }),
-      ).toMatchObject({ ok: true });
-    }
-  });
+          await t.tool(r, "update_board_item", { itemId: item.id, action: "comment", text: "확인" }),
+        ).toMatchObject({ ok: true });
+      }
+    },
+    MANY_ROUND_TRIPS_MS,
+  );
 
   it("추가는 제안이 되고, 사람이 받아들일 때 번호를 받는다", async () => {
     const t = await withManager();

@@ -213,6 +213,16 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
       },
     });
     await sendMessage(log.socket, setup.channel.id, "@dev 안녕");
+    // 한도에 닿기까지 실행이 셋이다 — 하나씩 기다려 상한(WAIT_MS)이 실행 하나의 것이 되게 한다
+    for (const [who, n] of [
+      [setup.dev, 0],
+      [setup.fin, 0],
+      [setup.dev, 1],
+    ] as const)
+      await log.until(
+        async () => log.created.filter((m) => m.authorType === "agent" && m.authorId === who.id)[n],
+        `${who.handle} 답 ${n}`,
+      );
     await log.until(
       async () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
       "relay_limit 시스템 메시지",

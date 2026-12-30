@@ -31,24 +31,32 @@ function track(result: Promise<ControlResult>): Pending {
   return { result, settled: () => done };
 }
 
-/** 그 런의 확인 카드가 열릴 때까지 — 카드는 call 안에서 동기로 열리지만 마이크로태스크 뒤라 행을 기다린다 */
-async function cardOf(app: App, runId: string): Promise<Approval> {
-  let card: Approval | undefined;
-  await vi.waitFor(async () => {
-    const row = await one(
-      app.db
-        .select({ id: approvals.id })
-        .from(approvals)
-        .where(and(eq(approvals.runId, runId), eq(approvals.kind, "dodok_control"))),
-    );
-    expect(row).toBeDefined();
-    card = (
-      await app.db.section(async () =>
-        app.services.approvals.pendingForChannel((await getRun(app.db, runId))?.channelId ?? ""),
-      )
-    ).find((a) => a.id === row?.id);
-    expect(card).toBeDefined();
+/** 열린 확인 카드의 런 — 부르기 전부터 들어야 빠뜨리지 않는다 */
+const openedCards = new Set<string>();
+const waitingCards = new Map<string, () => void>();
+function watchCards(app: App): void {
+  app.bus.on("approval.requested", async ({ approval }) => {
+    if (approval.kind !== "dodok_control" || approval.runId === undefined) return;
+    openedCards.add(approval.runId);
+    waitingCards.get(approval.runId)?.();
   });
+}
+
+/** 그 런의 확인 카드가 열릴 때까지 — 열기까지 질의가 많아 얼마나 걸릴지 모른다. 시간을 정해 되풀이해 읽지 않고 알림을 기다린다 */
+async function cardOf(app: App, runId: string): Promise<Approval> {
+  if (!openedCards.has(runId)) await new Promise<void>((resolve) => waitingCards.set(runId, resolve));
+  const row = await one(
+    app.db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(and(eq(approvals.runId, runId), eq(approvals.kind, "dodok_control"))),
+  );
+  const card = (
+    await app.db.section(async () =>
+      app.services.approvals.pendingForChannel((await getRun(app.db, runId))?.channelId ?? ""),
+    )
+  ).find((a) => a.id === row?.id);
+  expect(card).toBeDefined();
   return card as Approval;
 }
 
@@ -67,6 +75,7 @@ describe("확인 카드", () => {
       {},
       { adapters: [new FakeAdapter()], limitClock: () => clock, privateChannels: false },
     );
+    watchCards(app);
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = app.ownerUserId;
     ownerHandle = (await userHandle(app.db, owner)) ?? "";
