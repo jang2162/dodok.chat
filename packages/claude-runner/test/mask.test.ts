@@ -437,12 +437,14 @@ describe("createPathMasker — 걸리는 시간은 글 길이에 비례한다", 
   const SIZE = 480_000;
   const known = createPathMasker([ROOT, "/Users/me/My Project"], { topLevel: ["Users"] });
   const blind = createPathMasker([ROOT], { topLevel: null });
+  /** 벽시계는 바쁜 컴퓨터에서 다른 프로세스에 밀린 시간까지 센다. 이 프로세스가 쓴 CPU 시간만 잰다 */
   const ms = (run: () => unknown) => {
-    const began = performance.now();
+    const began = process.cpuUsage();
     run();
-    return performance.now() - began;
+    const { user, system } = process.cpuUsage(began);
+    return (user + system) / 1000;
   };
-  /** 다른 일에 밀린 것을 빼려고 가장 빠른 것을 본다 */
+  /** 쓰레기 수거처럼 어쩌다 끼는 일을 빼려고 가장 짧은 것을 본다 */
   const best = (run: () => unknown) => Math.min(ms(run), ms(run), ms(run));
   const WAYS: [string, (text: string) => unknown][] = [
     ["mask", known],
