@@ -11,7 +11,8 @@ export type RemoteUpdateVersion = z.infer<typeof RemoteUpdateVersion>;
 
 /** 다시 붙기를 기다리는 상한(U9) — 넘으면 웹이 「응답이 없습니다 — 그 머신에서 확인하세요」 */
 export const RUNNER_UPDATE_DEADLINE_MS = 180_000;
-export const PLUGIN_UPDATE_DEADLINE_MS = 300_000;
+/** OpenClaw 는 내리기 전에 하던 일을 최대 5분 30초 기다린다 — 확인·설치·켜기까지 더해 넘지 않게 */
+export const PLUGIN_UPDATE_DEADLINE_MS = 600_000;
 
 /**
  * 업데이트 요청의 답. disabled — 그 머신이 원격 업데이트를 껐다, busy — 런이 도는 중이거나 이미 업데이트하는 중, unsupported — 그 설치
@@ -37,6 +38,8 @@ export const RemoteUpdateOutcome = z.object({
   ok: z.boolean(),
   version: z.string().max(64).optional(),
   message: z.string().max(400).optional(),
+  /** 실패한 업데이트의 기록(토큰은 가렸다) — 옛 플러그인은 싣지 않는다 */
+  detail: z.string().max(4_000).optional().catch(undefined),
   at: IsoDateTime,
 });
 export type RemoteUpdateOutcome = z.infer<typeof RemoteUpdateOutcome>;
@@ -56,7 +59,12 @@ export const RemoteUpdateProgress = z.discriminatedUnion("state", [
     startedAt: IsoDateTime,
     deadline: IsoDateTime,
   }),
-  z.object({ state: z.literal("failed"), message: z.string().max(400), at: IsoDateTime }),
+  z.object({
+    state: z.literal("failed"),
+    message: z.string().max(400),
+    detail: z.string().max(4_000).optional(),
+    at: IsoDateTime,
+  }),
   z.object({ state: z.literal("timeout"), at: IsoDateTime }),
 ]);
 export type RemoteUpdateProgress = z.infer<typeof RemoteUpdateProgress>;

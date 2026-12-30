@@ -31,7 +31,7 @@ type Updating = {
 };
 type Entry =
   | Updating
-  | { state: "failed"; message: string; at: number }
+  | { state: "failed"; message: string; detail?: string; at: number }
   | { state: "timeout"; at: number; sent: Updating };
 
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
@@ -51,7 +51,13 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         startedAt: iso(entry.startedAt),
         deadline: iso(entry.deadline),
       };
-    if (entry.state === "failed") return { state: "failed", message: entry.message, at: iso(entry.at) };
+    if (entry.state === "failed")
+      return {
+        state: "failed",
+        message: entry.message,
+        ...(entry.detail ? { detail: entry.detail } : {}),
+        at: iso(entry.at),
+      };
     return { state: "timeout", at: iso(entry.at) };
   }
 
@@ -192,6 +198,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
         const failed: Entry = {
           state: "failed",
           message: result.message ?? "업데이트에 실패했습니다",
+          ...(result.detail ? { detail: result.detail } : {}),
           at: now(),
         };
         entries.set(key, failed);

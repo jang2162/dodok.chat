@@ -1,3 +1,4 @@
+import { createRemoteUpdates } from "../src/modules/connections/remote-updates";
 import { type GatewaySetupEntry, OPENCLAW_PINNED_VERSION } from "@dodok/openclaw-adapter";
 import { type RunnerConnection, SetupStatus } from "@dodok/shared";
 import { createHash } from "node:crypto";
@@ -317,6 +318,23 @@ describe("buildSetupStatus", () => {
     expect(
       first(buildSetupStatus({ ...base, gateways: [row], details: [entry(plugin)], pluginFile: null })),
     ).toMatchObject({ approved: true, gateway: { state: "connected" } });
+  });
+
+  it("실패한 업데이트의 기록은 진행(update)에만 싣는다", () => {
+    const remoteUpdates = createRemoteUpdates({ now: () => Date.parse("2026-12-30T00:00:00.000Z") });
+    remoteUpdates.begin(`gateway:${GW}`, { targetVersion: "0.8.0", deadlineMs: 600_000 });
+    const lastUpdate = { ok: false, message: "설치 실패", detail: "로그", at: "2026-12-30T00:01:00.000Z" };
+    const gateway = first(
+      buildSetupStatus({
+        ...base,
+        gateways: [row],
+        details: [entry({ ...plugin, lastUpdate })],
+        pluginFile: null,
+        remoteUpdates,
+      }),
+    );
+    expect(gateway.update).toMatchObject({ state: "failed", message: "설치 실패", detail: "로그" });
+    expect(gateway.bridge.plugin?.lastUpdate).toEqual({ ok: false, message: "설치 실패", at: lastUpdate.at });
   });
 
   it("러너 블록 — 붙은 러너 목록을 그대로, 러너 파일은 경로 없이", () => {

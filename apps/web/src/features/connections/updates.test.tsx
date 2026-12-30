@@ -121,6 +121,20 @@ describe("업데이트 화면", () => {
     expect(screen.getByRole("button", { name: "0개 업데이트" })).toBeDisabled();
   });
 
+  it("Gateway — 기다리는 동안 얼마나 걸리는지, 상한이 지나면 켜는 명령부터, 실패하면 기록을 보인다", async () => {
+    const gateway = { kind: "gateway" as const, latest: "0.8.0" };
+    const startedAt = new Date(Date.now() - 4 * 60_000).toISOString();
+    items = [
+      item(1, { ...gateway, state: "offline", version: null, update: { ...updating, startedAt } }),
+      item(2, { ...gateway, state: "offline", version: null, update: { state: "timeout", at: AT } }),
+      item(3, { ...gateway, update: { state: "failed", message: "실패", detail: "자세한 기록", at: AT } }),
+    ];
+    open();
+    expect(await rowOf("러너1")).toHaveTextContent(/연결이 끊깁니다. 4분 지났습니다.*10분까지/);
+    expect(await rowOf("러너2")).toHaveTextContent(/openclaw gateway start.*그래도 안 되면.*plugins install/);
+    expect(within(await rowOf("러너3")).getByText("자세한 기록")).not.toBeVisible();
+  });
+
   it("진행 — 끊겨 있어도 업데이트 중인 줄이 남고, 기다리는 까닭과 실패를 보이고, 취소와 다시 시도를 한다", async () => {
     items = [
       item(1, { state: "offline", version: null, update: updating }),
