@@ -41,11 +41,12 @@ send = Button(Text("예약"), variant="primary", action=Event("book_room", {form
 
 /** 서버가 폼을 받는다고 알릴 때만 `show_ui` 의 설명 뒤에 붙인다 */
 const FORM_DESCRIPTION = `
-Forms: use one when you need several answers at once. One person fills it in and sends it once; everyone in the conversation then sees what was sent. If only one person should answer, set allowedUsers. Example:
+Forms: use one when you need several answers at once. One person fills it in and sends it once; everyone in the conversation then sees what was sent. If someone says "ask me", set allowedUsers to their id; you are given only their @handle, so get the id from list_people. Example:
 ${SURFACE_FORM_EXAMPLE}
 - Inputs: ${surfaceSignatures("input")}
 - value is a $/path. Every input's path must be inside the button's context; {form: $/f} sends all of it.
 - Checks go in checks=[...] in this order: ?required(), ?length(min, max), ?numeric(min, max); _ skips one. The app writes the error text.
+- No check blocks a single value, such as one date. Do not say it cannot be picked; if it is sent, ask again.
 - To ask again after a send, explain in a Text and add a Button under a new name; what they typed stays.`;
 
 const UPDATE_UI_DESCRIPTION = `Change a card sent with show_ui, in place. ui holds only what changed:
