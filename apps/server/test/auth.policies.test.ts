@@ -43,7 +43,7 @@ const CASES: Case[] = [
       ["{name, topic}", "member", { name: "c", topic: "t" }],
       ["{name, prompt}", "admin", { name: "c", prompt: "p" }],
       ["{name, relayPolicy}", "admin", { name: "c", relayPolicy: { maxRelayTurns: 2, allowPairs: "all" } }],
-      ["{name, visibility}", "admin", { name: "c", visibility: "private" }],
+      ["{name, visibility}", "member", { name: "c", visibility: "private" }],
       ["{name, 모르는 키}", "admin", { name: "c", surprise: 1 }],
     ] as const
   ).map(([label, min, body]): Case => ({

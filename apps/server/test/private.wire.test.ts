@@ -7,7 +7,7 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { ClientToServerEvents, ServerToClientEvents } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import { approvals, channels, runs } from "../src/db/schema";
 import { getApproval } from "../src/modules/approvals/store";
@@ -356,8 +356,12 @@ describe("참여자만 읽는 채널 — 실시간", () => {
       .where(eq(approvals.id, room.approvalId));
     const work = async (user: User) => {
       const { seen } = await listen(user);
-      await settle();
-      const all = JSON.parse(seen.find((s) => s.event === "channel.work.snapshot")!.text) as {
+      const snapshot = await vi.waitFor(() => {
+        const found = seen.find((s) => s.event === "channel.work.snapshot");
+        expect(found).toBeDefined();
+        return found!;
+      }, 5_000);
+      const all = JSON.parse(snapshot.text) as {
         channels: { channelId: string; needsReply: boolean }[];
       };
       return all.channels.find((c) => c.channelId === room.channelId);

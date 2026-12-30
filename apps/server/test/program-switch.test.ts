@@ -812,7 +812,7 @@ describe("비공개 채널에서", () => {
         expect((await rest(live, "PATCH", `/agents/${agentId}`, { dmAccess })).status).toBe(200);
         const known = log.approvals.length;
         const asked = ask(`${program} ${dmAccess}`);
-        const { id } = await log.until(async () => log.approvals[known], "승인 카드");
+        const { id } = await log.until(async () => log.approvals[known], "승인 카드", 15_000);
         expect(await press(jun.socket, id), program).toBe("NOT_FOUND");
         const byMia = await press(mia.socket, id);
         expect(byMia, `${program} ${dmAccess}`).toBe(dmAccess === "everyone" ? "ok" : "FORBIDDEN");

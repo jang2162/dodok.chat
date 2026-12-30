@@ -6,7 +6,7 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { DmAccess } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import { approvals, boardItems, boardQuestions } from "../src/db/schema";
 import { getApproval } from "../src/modules/approvals/store";
@@ -16,8 +16,6 @@ import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
 import { bearer, type Room, seedRoom, type User } from "./helpers/private";
 import { connectWire, type WireClient } from "./helpers/wire";
-
-const settle = async (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("비공개 채널의 도구 승인", () => {
   let app: App;
@@ -126,15 +124,12 @@ describe("비공개 채널의 도구 승인", () => {
     }
   }
   /** 연결한 순간의 「답 필요」 */
-  async function needsReply(user: User): Promise<boolean> {
-    const seen = await listen(user);
-    return seen.now();
-  }
+  const needsReply = async (user: User): Promise<boolean> => (await listen(user)).now();
   async function listen(user: User) {
     const socket = await connectWire(app, user.token);
     sockets.push(socket);
-    let value = false;
-    let count = 0;
+    // 스냅숏은 비어 있어도 온다 — 그 전에 읽으면 「없다」 와 「아직 모른다」 를 가르지 못한다
+    let value: boolean | undefined;
     socket.onAny((event: string, p: unknown) => {
       const {
         channels,
@@ -147,13 +142,14 @@ describe("비공개 채널의 도구 승인", () => {
       };
       if (event === "channel.work.snapshot")
         value = channels!.some((c) => c.channelId === room.channelId && c.needsReply);
-      if (event === "channel.work" && channelId === room.channelId) {
-        value = needs!;
-        count += 1;
-      }
+      if (event === "channel.work" && channelId === room.channelId) value = needs!;
     });
-    await settle();
-    return { now: () => value, count: () => count };
+    await vi.waitFor(() => expect(value).toBeDefined(), 5_000);
+    return {
+      now: () => value!,
+      /** 바뀐 값이 올 때까지 */
+      becomes: async (wanted: boolean) => vi.waitFor(() => expect(value).toBe(wanted), 5_000),
+    };
   }
   /** 누르기, 푸시, 「답 필요」 가 고르는 사람이 모두 이것인지 */
   async function expectDeciders(...expected: User[]) {
@@ -220,8 +216,7 @@ describe("비공개 채널의 도구 승인", () => {
       await role(kai, "member");
       try {
         expect(await press(kai)).toBe("FORBIDDEN");
-        await settle();
-        expect(seen.now()).toBe(false);
+        await seen.becomes(false);
       } finally {
         await role(kai, "admin");
       }
@@ -235,11 +230,9 @@ describe("비공개 채널의 도구 승인", () => {
       await access("admins");
       expect(await press(jun, "allow-always")).toBe("FORBIDDEN");
       expect(await press(mia, "deny")).toBe("FORBIDDEN");
-      await settle();
-      expect(seen.now()).toBe(false);
+      await seen.becomes(false);
       await access("everyone");
-      await settle();
-      expect(seen.now()).toBe(true);
+      await seen.becomes(true);
     });
 
     it("내보내면 없는 승인과 같다 — 관리자여도", async () => {
@@ -260,8 +253,7 @@ describe("비공개 채널의 도구 승인", () => {
       expect(seen.now()).toBe(false);
       await kick(mia, mia);
       expect(await press(jun)).toBe("ok");
-      await settle();
-      expect(seen.now()).toBe(true);
+      await seen.becomes(true);
     });
 
     it("채널 관리자가 비활성이 되어도 이어받은 사람에게 간다", async () => {
@@ -270,8 +262,7 @@ describe("비공개 채널의 도구 승인", () => {
       const seen = await listen(jun);
       await call(owner, "POST", `/members/${mia.id}/deactivate`);
       try {
-        await settle();
-        expect(seen.now()).toBe(true);
+        await seen.becomes(true);
         expect(await press(jun)).toBe("ok");
       } finally {
         // 세션이 지워졌다 — 뒤의 시험은 새 사람으로
@@ -284,8 +275,7 @@ describe("비공개 채널의 도구 승인", () => {
     const seen = await listen(kai);
     expect(seen.now()).toBe(false);
     await invite(kai);
-    await settle();
-    expect(seen.now()).toBe(true);
+    await seen.becomes(true);
   });
 
   it("현황판의 질문은 물은 사람, 참여한 관리자, 채널 관리자가 답한다 — 에이전트의 DM 허용은 보지 않는다", async () => {
