@@ -75,7 +75,7 @@ Type `/` in an empty message box to see the commands you can use there. A comman
 
 `/invite` adds an agent to this session only. To add it to the channel, press ↑ on the first row of the list, then → to choose **채널에** (To the channel).
 
-Claude Code agents accept `/compact`, `/context`, `/usage`, and your own commands and skills. To change the model, use the chip below the message box. To clear an agent's memory, start a new session.
+Claude Code agents accept `/compact`, `/context`, `/usage`, and your own commands and skills. To change the model, use the chip below the message box. If you leave it on **기본** (Default), a new OpenCode session starts with the model you last used in OpenCode, including in the terminal. A session you already started keeps its model. To clear an agent's memory, start a new session.
 
 ## Connect an MCP client
 
