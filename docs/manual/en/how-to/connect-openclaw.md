@@ -47,6 +47,17 @@ Add the agent to a channel to start talking to it.
 1. Issue a new token and run its install command.
 2. When the old row says **플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.** (You can revoke it now), select **폐기** (Revoke) on that row.
 
+## Update the plugin
+
+When a new version is available, the **플러그인** (Plugin) box on the Gateway's page shows **업데이트** (Update). Select it, and the Gateway restarts after its current work finishes. This usually takes about a minute, and the Gateway is disconnected meanwhile.
+
+If you see a command instead of the button, update from a terminal on the Gateway's computer. This is the case for plugin 0.6.0 and earlier on macOS.
+
+1. Run `openclaw update --yes`. If it reports that it couldn't finish updating, stop here, check the network, and run it again.
+2. Copy the command shown on the page and run it.
+
+Each step can take a few minutes. Wait for it, and do not interrupt it. If you did interrupt it, restart the computer and begin again from step 1.
+
 ## Turn off or delete a Gateway
 
 Open the **⋯** menu on the Gateway's page.
