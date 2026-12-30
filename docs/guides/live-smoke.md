@@ -231,7 +231,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ### `compat-loop`
 
-`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards` 를 준다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
+`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
 
 | 부분 | 하는 일 |
 | --- | --- |

@@ -304,7 +304,10 @@ it("에이전트 안내의 예시를 그대로 쓰면 카드가 되고 고쳐진
     );
   const [create, ...others] = examples("create");
   const updates = examples("update");
-  expect([others.length, updates.length]).toEqual([0, 1]);
+  const forms = examples("form");
+  expect([others.length, updates.length, forms.length]).toEqual([0, 1, 1]);
+  expect(forms[0]!.trim()).toBe(SURFACE_FORM_EXAMPLE);
+  expect(compileCreate(forms[0]!, "srf_x").components.length).toBeGreaterThan(5);
   const card = compileCreate(create!, "srf_x");
   const { surface } = applySurfaceMessages(
     { surfaceId: "srf_x", components: card.components, dataModel: card.dataModel },

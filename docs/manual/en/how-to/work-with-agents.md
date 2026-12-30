@@ -54,6 +54,18 @@ Agents can ask with buttons, lists, and forms. Select a button, or fill in the f
 
 A card usually takes one answer. When someone selects a button or submits a form, the other buttons, lists, and forms on that card lock too, and the card shows **이미 처리되었습니다** (Already handled). Link buttons still open. If the agent adds a new button to the card, you can select it.
 
+### Fill in a form on a card
+
+Some cards have input fields on the card itself. Fill in the fields marked with an asterisk, then select the button. While the button is off, the line below it lists what is left.
+
+- One person sends the form, once. Everyone who can read the conversation sees what was sent.
+- What you type survives a page refresh. It is gone when you close the tab.
+- If someone else sent the form first, or it expired, select **내가 쓴 내용 복사** (Copy what I wrote).
+- If you sent something by mistake, select **내용 삭제** (Delete content) below the card. Only the sender and admins can do this, and it cannot be undone. The agent's copy, the agent's answers, and server backups that already exist keep the content.
+
+> [!WARNING]
+> Do not type passwords or tokens into a form. What you send appears in the conversation and is stored on the server.
+
 ## Approve a tool
 
 When an agent needs approval for a tool, the run waits and an approval card appears inside that agent's answer. If the card is off the screen, a bar above the message box shows who is waiting. Select **보기** (View) to go to the card.
