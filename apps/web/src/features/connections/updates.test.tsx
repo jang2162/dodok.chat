@@ -133,10 +133,10 @@ describe("업데이트 화면", () => {
     expect(await rowOf("러너1")).toHaveTextContent(/연결이 끊깁니다. 4분 지났습니다.*10분까지/);
     expect(await rowOf("러너1")).toHaveTextContent("0.7.0 → 0.8.0");
     expect(await rowOf("러너2")).toHaveTextContent(
-      /openclaw gateway start.*끊지 말고 기다리세요.*그래도 안 되면.*plugins install/,
+      /openclaw gateway start.*끊지 말고 기다리세요.*그래도 안 되면.*plugins install.*끊지 말고 기다리세요/,
     );
     expect(within(await rowOf("러너3")).getByText("자세한 기록")).not.toBeVisible();
-    expect(await rowOf("러너3")).toHaveTextContent(/직접 설치하려면:.*plugins install/);
+    expect(await rowOf("러너3")).toHaveTextContent(/직접 설치하려면:.*plugins install.*끊지 말고 기다리세요/);
   });
 
   it("진행 — 끊겨 있어도 업데이트 중인 줄이 남고, 기다리는 까닭과 실패를 보이고, 취소와 다시 시도를 한다", async () => {

@@ -13,6 +13,7 @@ import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import {
   backgroundTasksOffText,
+  GatewayCommandWait,
   GatewayNoResponse,
   gatewayUpdatingText,
   NO_RESPONSE_TEXT,
@@ -279,7 +280,10 @@ const commandOf = (item: ConnectionUpdate): string | null =>
 function Command({ item }: { item: ConnectionUpdate }) {
   const command = commandOf(item);
   return command === null ? null : (
-    <CopyBlock text={command} label={`${item.name} 업데이트 명령 복사`} wrap />
+    <>
+      <CopyBlock text={command} label={`${item.name} 업데이트 명령 복사`} wrap />
+      {item.kind === "gateway" && <GatewayCommandWait />}
+    </>
   );
 }
 

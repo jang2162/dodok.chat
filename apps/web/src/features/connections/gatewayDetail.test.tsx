@@ -392,6 +392,9 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       const box = await group();
       expect(box).toHaveTextContent("이 플러그인 버전은 원격 업데이트를 지원하지 않습니다");
       expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+      expect(box).toHaveTextContent(
+        new RegExp(`${COMMAND.slice(-22)}.*몇 분 걸릴 수 있습니다. 끊지 말고 기다리세요`),
+      );
       expect(within(box).queryByRole("button", { name: "업데이트" })).toBeNull();
     });
 
@@ -404,6 +407,9 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       const box = await group();
       expect(await within(box).findByRole("alert")).toBeInTheDocument();
       expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+      expect(box).toHaveTextContent(
+        new RegExp(`${COMMAND.slice(-22)}.*몇 분 걸릴 수 있습니다. 끊지 말고 기다리세요`),
+      );
     });
 
     // Gateway 를 내린 뒤 올라오지 않으면 플러그인이 끊긴 채 상한이 지난다 — 이때 안내가 가장 필요하다
@@ -432,6 +438,9 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       expect(within(box).getByRole("alert")).toHaveTextContent("10분 동안 다시 연결되지 않았습니다");
       expect(within(box).getByText("openclaw gateway start")).toBeInTheDocument();
       expect(within(box).getByText(COMMAND)).toBeInTheDocument();
+      expect(box).toHaveTextContent(
+        new RegExp(`${COMMAND.slice(-22)}.*몇 분 걸릴 수 있습니다. 끊지 말고 기다리세요`),
+      );
       expect(within(box).queryByRole("button", { name: "업데이트" })).toBeNull();
     });
 

@@ -82,6 +82,11 @@ export function UpdateLog({ detail }: { detail: string | undefined }) {
   );
 }
 
+/** Gateway 를 켜는 명령마다 — PATH 의 openclaw 가 더 새 판이면 켜기 전에 OpenClaw 의 업데이트부터 해서 3분쯤 걸린다 */
+export function GatewayCommandWait() {
+  return <p className="text-sm text-ui-muted">몇 분 걸릴 수 있습니다. 끊지 말고 기다리세요.</p>;
+}
+
 /** 꺼진 채 남았을 수 있는 Gateway — 켜는 명령을 먼저 */
 export function GatewayNoResponse({ name }: { name: string }) {
   return (
@@ -90,7 +95,7 @@ export function GatewayNoResponse({ name }: { name: string }) {
         {GATEWAY_NO_RESPONSE_TEXT}
       </p>
       <CopyBlock text={GATEWAY_START_COMMAND} label={`${name} 시작 명령 복사`} />
-      <p className="text-sm text-ui-muted">몇 분 걸릴 수 있습니다. 끊지 말고 기다리세요.</p>
+      <GatewayCommandWait />
     </>
   );
 }
@@ -276,6 +281,7 @@ function ManualUpdate({ version }: { version: string }) {
     <>
       <p className="text-ui-muted">그래도 안 되면 플러그인을 직접 설치하세요:</p>
       <CopyBlock text={pluginUpdateCommand(version)} label="업데이트 명령 복사" />
+      <GatewayCommandWait />
     </>
   );
 }
@@ -387,6 +393,7 @@ export function PluginUpdate({
               이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. Gateway 호스트의 터미널에서 실행하세요:
             </p>
             <CopyBlock text={pluginUpdateCommand(manualVersion)} label="업데이트 명령 복사" />
+            <GatewayCommandWait />
           </>
         ) : (
           <p className="text-ui-muted">
