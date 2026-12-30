@@ -589,6 +589,7 @@ async function startDodokAccount(ctx: {
           stateDir,
           env: process.env,
           openclawNode: process.execPath,
+          gatewayVersion: runtime.version,
           ...(PLUGIN_ROOT ? { pluginRoot: PLUGIN_ROOT } : {}),
           ...(process.argv[1] ? { openclawEntry: process.argv[1] } : {}),
         });

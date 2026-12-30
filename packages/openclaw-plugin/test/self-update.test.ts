@@ -32,6 +32,8 @@ import {
   launchCommand,
   LOCK_STALE_MS,
   nodeLauncher,
+  newerConfigMessage,
+  newerConfigVersion,
   NOT_SERVICE_MESSAGE,
   readLastUpdate,
   restorablePluginRoot,
@@ -786,6 +788,45 @@ describe("restorablePluginRoot — 사람의 폴더를 지우지 않는다", () 
       expect(readFileSync(file, "utf8")).toContain("dodok_plugin=''");
       expect(readFileSync(file, "utf8")).not.toContain(repo);
     }
+  });
+});
+
+describe("설정을 더 새 openclaw 가 썼으면 내리지 않는다 — 옛 Gateway 가 시작을 거부한다", () => {
+  it.each([
+    ['{"meta":{"lastTouchedVersion":"2026.12.23"}}', "2026.12.21", "2026.12.23"],
+    ["{ meta: { lastTouchedVersion: '2027.1.2' } }", "2026.12.21", "2027.1.2"],
+    ['{"meta":{"lastTouchedVersion":"2026.12.21"}}', "2026.12.21", null],
+    ['{"meta":{"lastTouchedVersion":"2026.12.9"}}', "2026.12.21", null],
+    ["{}", "2026.12.21", null],
+  ])("%s / Gateway %s", (text, running, expected) => {
+    const file = join(temp(), "openclaw.json");
+    writeFileSync(file, text);
+    expect(newerConfigVersion(file, running)).toBe(expected);
+    expect(newerConfigVersion(`${file}.none`, running)).toBeNull();
+  });
+
+  it("업데이트를 시작하지 않고 까닭을 바로 답한다", async () => {
+    const state = join(temp(), "state");
+    mkdirSync(state);
+    writeFileSync(join(state, "openclaw.json"), '{"meta":{"lastTouchedVersion":"2026.12.23"}}');
+    const launched: LaunchSpec[] = [];
+    const result = await startPluginUpdate({
+      sha256: SHA,
+      enabled: true,
+      bridgeOrigin: "https://chat.example",
+      token: TOKEN,
+      stateDir: state,
+      env: { PATH: "/usr/bin" },
+      gatewayVersion: "2026.12.21",
+      launch: async (spec) => void launched.push(spec),
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "failed",
+      message: newerConfigMessage("2026.12.23", "2026.12.21"),
+    });
+    expect(launched).toEqual([]);
+    expect(existsSync(updatePaths(state).lock)).toBe(false);
   });
 });
 

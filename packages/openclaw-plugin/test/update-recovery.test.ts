@@ -61,7 +61,14 @@ afterAll(() => {
 
 function setup(
   broken: Partial<Record<Step, Mode>> = {},
-  opts: { badTgz?: boolean; port?: number; limits?: UpdateLimits; oldPid?: number; newBreaks?: boolean } = {},
+  opts: {
+    badTgz?: boolean;
+    port?: number;
+    limits?: UpdateLimits;
+    oldPid?: number;
+    newBreaks?: boolean;
+    version?: string;
+  } = {},
 ) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "dodok-update-recovery-")));
   dirs.push(base);
@@ -106,7 +113,7 @@ function setup(
   write(
     "openclaw",
     `case "$1 $2" in
-  "--version "*) ${act("version", "echo 1")} ;;
+  "--version "*) ${act("version", `echo "OpenClaw ${opts.version ?? "1"} (abc)"`)} ;;
   "gateway stop") ${act("stop", `rm -f '${up}'`)} ;;
   "plugins install") ${act("install", `echo new > '${plugin}/openclaw.plugin.json'`)} ;;
   "gateway start") ${act("start", turnOn)} ;;
@@ -224,6 +231,19 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
       expect(t.isUp()).toBe(true);
       expect(readLastUpdate(t.state)?.ok).toBe(!held);
       if (held) expect(readLastUpdate(t.state)?.message).toContain("늦어도 1분 뒤에 다시 시도하세요");
+    }
+  });
+
+  it("내리기 전 확인 — PATH 로 넘어갔는데 Gateway 와 다른 버전이면 건드리지 않는다", async () => {
+    for (const [version, same] of [
+      ["2026.12.23", true],
+      ["2026.12.21", false],
+    ] as const) {
+      const t = setup({}, { limits: ROOMY, version: "2026.12.23" });
+      Object.assign(t.env, { DODOK_OPENCLAW_ENTRY: "/없는/openclaw.mjs", DODOK_OPENCLAW_VERSION: version });
+      await t.run();
+      expect(t.calls().some((c) => c.includes("gateway stop"))).toBe(same);
+      expect(t.isUp()).toBe(true);
     }
   });
 

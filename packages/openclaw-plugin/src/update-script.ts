@@ -45,7 +45,7 @@ const BRING_UP_ATTEMPTS = 2;
 /** 업데이트 스크립트가 가장 오래 걸릴 때(초) — 새 플러그인으로 켜지지 않아 옛것으로 되돌려 한 번 더 켜는 것까지 */
 export function longestUpdateSeconds(limits: UpdateLimits = UPDATE_LIMITS): number {
   const bringUp = limits.native + limits.ready * 2 + limits.start;
-  return limits.check * 3 + limits.stop + limits.install + bringUp * (BRING_UP_ATTEMPTS + 1);
+  return limits.check * 4 + limits.stop + limits.install + bringUp * (BRING_UP_ATTEMPTS + 1);
 }
 
 /** 지킴이의 수명(분) — 업데이트의 처음부터 잰다. 지나면 한 번만 더 켜 보고 사라진다. 끝없이 켜면 그사이 사람이 끈 것까지 켠다 */
@@ -158,7 +158,8 @@ dodok_end_child() {
   wait "$pid" 2>/dev/null
 }
 
-# openclaw — Gateway 를 돌리던 것을 먼저 쓴다. PATH 의 것은 판이 다를 수 있고, 새 판이면 gateway start 가 OpenClaw 의 업데이트부터 한다
+# openclaw — Gateway 를 돌리던 것을 먼저 쓴다. PATH 의 것은 판이 다를 수 있고, 새 판이면
+# 설정에 그 판을 적어 옛 Gateway 가 시작을 거부하게 만들고, gateway start 는 OpenClaw 의 업데이트부터 한다
 dodok_use=''
 dodok_openclaw() {
   local limit="$1"
@@ -359,6 +360,11 @@ if [ "$dodok_code" != 0 ] && [ -n "\${DODOK_OPENCLAW_ENTRY:-}" ]; then
   dodok_code=$?
 fi
 [ "$dodok_code" = 0 ] || dodok_refuse "openclaw 명령이 $(dodok_why "$dodok_code" ${limits.check})"
+# 새 판의 openclaw 로 설치하면 설정에 그 판이 적혀, 옛 Gateway 가 시작을 거부한다
+if [ "$dodok_use" = path ] && [ -n "\${DODOK_OPENCLAW_VERSION:-}" ]; then
+  dodok_openclaw ${limits.check} --version 2>/dev/null | grep -qwF "$DODOK_OPENCLAW_VERSION" ||
+    dodok_refuse "PATH의 openclaw가 Gateway($DODOK_OPENCLAW_VERSION)와 다른 버전입니다"
+fi
 tar -tzf "$dodok_tgz" 2>/dev/null | grep -qx 'package/openclaw.plugin.json' || dodok_refuse "받은 플러그인 파일을 열지 못했습니다"
 for dodok_place in "$dodok_state" "$dodok_state/extensions"; do
   [ -d "$dodok_place" ] || continue

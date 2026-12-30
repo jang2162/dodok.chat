@@ -521,6 +521,8 @@ export type StartPluginUpdateOptions = PluginUpdateSource & {
   openclawEntry?: string;
   /** 지금 도는 플러그인의 폴더 */
   pluginRoot?: string;
+  /** 지금 도는 OpenClaw 의 버전 */
+  gatewayVersion?: string;
   fetch?: Fetcher;
   run?: CommandRunner;
   launch?: Launcher;
@@ -591,6 +593,32 @@ async function downloadVerified(opts: StartPluginUpdateOptions, dir: string): Pr
   writeFileSync(tgz, body, { mode: 0o600 });
   return tgz;
 }
+
+const versionNumbers = (version: string) => /^v?(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number);
+
+/**
+ * 설정을 지금 Gateway 보다 새 openclaw 가 마지막으로 썼으면 그 버전. OpenClaw 는 이런 설정으로는 서비스를 시작하지 않고 되풀이해
+ * 끝나므로(2026.12.21 src/config/future-version-guard.ts), 지금 떠 있는 Gateway 를 내리면 돌아오지 않는다. 읽지 못하면 null
+ */
+export function newerConfigVersion(configPath: string, gatewayVersion: string): string | null {
+  const running = versionNumbers(gatewayVersion);
+  let touched: string | undefined;
+  try {
+    // JSON5 일 수 있어 그 줄만 본다
+    touched = /["']?lastTouchedVersion["']?\s*:\s*["']([^"']+)["']/.exec(
+      readFileSync(configPath, "utf8"),
+    )?.[1];
+  } catch {
+    return null;
+  }
+  const wrote = touched && versionNumbers(touched);
+  if (!touched || !wrote || !running) return null;
+  const at = wrote.findIndex((part, i) => part !== running[i]);
+  return at !== -1 && wrote[at]! > running[at]! ? touched : null;
+}
+
+export const newerConfigMessage = (touched: string, gatewayVersion: string) =>
+  `OpenClaw 설정을 Gateway(${gatewayVersion})보다 새 버전(${touched})이 저장했습니다. 지금 다시 시작하면 Gateway가 켜지지 않아 업데이트하지 않았습니다. Gateway가 있는 컴퓨터에서 OpenClaw를 먼저 업데이트하세요`;
 
 /** 3. Gateway 가 서비스인가 — 아니면 내린 뒤 gateway start 로 다시 올릴 수 없다 */
 async function ensureService(opts: StartPluginUpdateOptions, exists: (p: string) => boolean): Promise<void> {
@@ -669,6 +697,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
     ...opts.env,
     ...(opts.openclawNode ? { DODOK_OPENCLAW_NODE: opts.openclawNode } : {}),
     ...(opts.openclawEntry ? { DODOK_OPENCLAW_ENTRY: opts.openclawEntry } : {}),
+    ...(opts.gatewayVersion ? { DODOK_OPENCLAW_VERSION: opts.gatewayVersion } : {}),
   };
   for (const name of ["DODOK_BRIDGE_TOKEN", "OPENCLAW_LAUNCHER_IPC", "OPENCLAW_RELEASE_LAUNCHER_FORWARDED"])
     delete env[name];
@@ -681,6 +710,9 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
   };
   let guarding = false;
   try {
+    const configPath = opts.env.OPENCLAW_CONFIG_PATH?.trim() || join(opts.stateDir, "openclaw.json");
+    const touched = opts.gatewayVersion && newerConfigVersion(configPath, opts.gatewayVersion);
+    if (touched) throw new PrepareError(newerConfigMessage(touched, opts.gatewayVersion!));
     // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
     tmpDir = mkdtempSync(join(paths.dir, "download-"));
     const tgz = await downloadVerified(opts, tmpDir);
