@@ -1,14 +1,16 @@
-import type { Channel } from "@dodok/shared";
+import type { Channel, DirectSummary, DmSummary } from "@dodok/shared";
 import type { Query, QueryClient } from "@tanstack/react-query";
-import { api } from "@/api/http";
-import { qk } from "@/api/queries";
+import { api, ApiRequestError } from "@/api/http";
+import { qk, refetchLatest } from "@/api/queries";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { draftsOf } from "@/features/composer/drafts";
 import { useUnread } from "@/features/reads/useUnread";
 import { useRunStore } from "@/features/runs/runStore";
+import { isRegularChannel } from "@/features/dms/queries";
 import { isChannelArchived } from "./archived";
-import { noteLost } from "./private";
+import { NEW_CONVERSATION } from "@/features/messages/timeline";
+import { noteForgotten, noteLost } from "./private";
 
 /** 채널마다 줄 하나인 목록 — 통째로 버리지 않고 그 줄만 뺀다. 나머지는 채널의 것이 없거나 값이 곧 다시 온다 */
 const KEPT = new Set<unknown>([
@@ -42,10 +44,13 @@ export function forgetChannels(qc: QueryClient, channelIds: readonly string[]): 
       qc.getQueryData<Channel[]>(qk.channels)?.find((c) => c.id === id) ??
       qc.getQueryData<Channel>(qk.channel(id));
     // 보관한 채널을 지운 것은 「찾을 수 없음」 이 맞다 — 살아 있던 채널이 사라졌으면 못 보게 된 것이다
-    if (known && !isChannelArchived(known)) noteLost(id, known.name);
+    if (known && isRegularChannel(known) && !isChannelArchived(known)) noteLost(id, known.name);
   }
-  qc.setQueryData<Channel[]>(qk.channels, drop);
-  qc.setQueryData<Channel[]>(qk.archivedChannels, drop);
+  for (const queryKey of [qk.channels, qk.archivedChannels]) {
+    qc.setQueryData<Channel[]>(queryKey, drop);
+    // 받는 중이던 목록은 빠지기 전의 답일 수 있다
+    if (qc.isFetching({ queryKey, exact: true }) > 0) refetchLatest(qc, { queryKey, exact: true });
+  }
   qc.setQueryData<string[]>(qk.recentChannels, (list) => list?.filter((id) => !gone.has(id)));
   for (const key of [qk.recentConversations, qk.recentThreads])
     qc.setQueryData<Record<string, unknown>>(
@@ -57,11 +62,16 @@ export function forgetChannels(qc: QueryClient, channelIds: readonly string[]): 
       .getQueryCache()
       .getAll()
       .flatMap(({ queryKey: [head, channelId, conversationId] }) =>
-        (head === "timeline" || head === "thread") && channelId === id && typeof conversationId === "string"
+        (head === "timeline" || head === "thread") &&
+        channelId === id &&
+        typeof conversationId === "string" &&
+        // 새 세션 창의 이름은 모든 채널이 함께 쓴다
+        conversationId !== NEW_CONVERSATION
           ? [conversationId]
           : [],
       );
     const ids = new Set([id, ...sessions]);
+    noteForgotten(id, ids);
     const drafts = draftsOf(qc);
     for (const place of drafts.keys())
       if ([...ids].some((part) => place.includes(part))) drafts.delete(place);
@@ -76,19 +86,55 @@ export function forgetChannels(qc: QueryClient, channelIds: readonly string[]): 
   useRunStore.getState().forgetChannels(gone);
 }
 
+/** 이 탭이나 저장한 사본에 무엇이 남아 있을 수 있는 채널 — 최근 목록에만 있어도 사본에는 글이 있다(pwa/persist `carryOver`) */
+function knownChannels(qc: QueryClient): Set<string> {
+  const lists = [qk.channels, qk.archivedChannels].flatMap((key) => qc.getQueryData<Channel[]>(key) ?? []);
+  const maps = [qk.recentConversations, qk.recentThreads].flatMap((key) =>
+    Object.keys(qc.getQueryData<Record<string, unknown>>(key) ?? {}),
+  );
+  const cached = qc
+    .getQueryCache()
+    .getAll()
+    .flatMap(({ queryKey: [head, id] }) =>
+      (head === "channel" || head === "timeline") && typeof id === "string" ? [id] : [],
+    );
+  return new Set([
+    ...lists.map((c) => c.id),
+    ...(qc.getQueryData<string[]>(qk.recentChannels) ?? []),
+    ...maps,
+    ...cached,
+  ]);
+}
+
 /**
- * 다시 붙은 뒤 — 끊긴 사이 빠진 채널은 `channel.hidden` 을 받지 못했다. 목록을 다시 받아, 알던 채널이 살아 있는 목록에도 보관 목록에도
- * 없으면 지운다. 받지 못하면 그대로 둔다(다음에 붙을 때 다시 본다)
+ * 붙은 뒤 — 연결이 없던 사이(앱을 닫아 둔 사이도) 빠진 채널은 `channel.hidden` 을 받지 못했다. 아는 채널 가운데 어느 목록에도 없는 것을
+ * 하나씩 물어, 서버가 없다고 답한 것만 지운다. 목록에 없다는 것만으로 지우지 않는다 — DM 이 목록에 없을 수 있고, 목록을 받는 사이 다시
+ * 초대됐을 수 있다. 받지 못하면 그대로 둔다(다음에 붙을 때 다시 본다)
  */
 export async function dropLostChannels(qc: QueryClient): Promise<void> {
-  const before = qc.getQueryData<Channel[]>(qk.channels);
-  if (before === undefined) return;
-  const get = async (path: string) => (await api<{ channels: Channel[] }>("GET", path)).channels;
-  const [live, archived] = await Promise.all([get("/channels"), get("/channels?archived=1")]);
-  const readable = new Set([...live, ...archived].map((c) => c.id));
-  forgetChannels(
-    qc,
-    before.flatMap((c) => (readable.has(c.id) ? [] : [c.id])),
+  const known = knownChannels(qc);
+  if (known.size === 0) return;
+  const channels = async (path: string) => (await api<{ channels: Channel[] }>("GET", path)).channels;
+  const [live, archived, dms, directs] = await Promise.all([
+    channels("/channels"),
+    channels("/channels?archived=1"),
+    api<{ dms: DmSummary[] }>("GET", "/dms"),
+    api<{ directs: DirectSummary[] }>("GET", "/directs"),
+  ]);
+  for (const { id } of [
+    ...live,
+    ...archived,
+    ...dms.dms.map((d) => d.channel),
+    ...directs.directs.map((d) => d.channel),
+  ])
+    known.delete(id);
+  const lost = await Promise.all(
+    [...known].map((id) =>
+      api("GET", `/channels/${id}`).then(
+        () => [],
+        (e: unknown) => (e instanceof ApiRequestError && e.status === 404 ? [id] : []),
+      ),
+    ),
   );
-  qc.setQueryData<Channel[]>(qk.channels, live);
+  if (lost.some((ids) => ids.length > 0)) forgetChannels(qc, lost.flat());
 }

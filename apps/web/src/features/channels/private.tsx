@@ -59,9 +59,19 @@ export const revealed = (info: ChannelVisibilityInfo): string =>
 export const useLostChannels = create<{ names: Record<string, string> }>(() => ({ names: {} }));
 export const noteLost = (id: string, name: string) =>
   useLostChannels.setState((s) => ({ names: { ...s.names, [id]: name } }));
-export const clearLost = (id: string) =>
+
+/** 지운 채널마다 그 채널과 세션의 id. 이 탭이 그 쿼리를 다시 받으면 404 인데, 화면이 이미 말하므로 토스트하지 않는다(app/queryClient) */
+const forgotten = new Map<string, ReadonlySet<string>>();
+export const noteForgotten = (id: string, ids: ReadonlySet<string>) => void forgotten.set(id, ids);
+export const isForgotten = (queryKey: readonly unknown[]): boolean =>
+  [...forgotten.values()].some((ids) => queryKey.some((part) => typeof part === "string" && ids.has(part)));
+
+/** 다시 볼 수 있게 된 채널 */
+export const clearLost = (id: string) => {
+  forgotten.delete(id);
   useLostChannels.setState((s) => {
     if (!(id in s.names)) return s;
     const { [id]: _, ...names } = s.names;
     return { names };
   });
+};

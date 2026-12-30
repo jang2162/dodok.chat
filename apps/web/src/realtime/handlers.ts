@@ -603,10 +603,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
 
     // 다시 붙으면 끊긴 사이 놓친 adapter.status·ops.event 를 메운다 — 서버는 접속 때 상태를 보내지 않는다(재검증 N1).
     // 떠 있는 쿼리만 다시 부른다: member 의 ops 쿼리는 관찰자가 없거나 꺼져 있어(owner 만 켠다) 요청이 나가지 않는다
+    // 연결이 없던 사이 볼 수 없게 된 채널을 지운다. 처음 붙을 때도 — 앱을 닫은 사이 빠졌으면 저장한 사본에 글이 남아 있다
+    const dropped = dropLostChannels(qc).catch(() => undefined);
     if (connectedOnce) {
       void qc.invalidateQueries({ queryKey: qk.adapter });
-      // 끊긴 사이 빠진 비공개 채널을 지운다
-      void dropLostChannels(qc).catch(() => undefined);
+      // 끊긴 사이 생긴 채널을 메운다 — 빠진 채널의 이름을 목록에서 읽은 뒤에
+      void dropped.then(() => refetchLatest(qc, { queryKey: qk.channels, exact: true }));
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다
       void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
