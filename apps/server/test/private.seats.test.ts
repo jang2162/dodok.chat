@@ -256,7 +256,7 @@ describe("비공개 채널의 사람", () => {
     });
 
     it("길이 열리지 않았으면 거절하고 아무것도 바꾸지 않는다", async () => {
-      const shut = await bootTestApp({}, { adapters: [new FakeAdapter()] });
+      const shut = await bootTestApp({}, { adapters: [new FakeAdapter()], privateChannels: false });
       try {
         const token = (await login(shut)).token;
         const send = async (method: "GET" | "POST", url: string, payload?: object) =>
