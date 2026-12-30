@@ -237,6 +237,8 @@ export const InboundDeliver = z.object({
     .optional(),
   /** 그룹 DM(direct) 런만 — 헤더 `그룹 DM:` 줄(formatGroupDmLine). 선택 필드라 옛 플러그인은 버리고 받는다(그 줄이 없을 뿐) */
   groupDm: z.literal(true).optional(),
+  /** 비공개 채널 런만 — 헤더 `비공개 채널:` 줄(formatPrivateChannelLine). 선택 필드라 옛 플러그인은 버리고 받는다(그 줄이 없을 뿐) */
+  privateChannel: z.literal(true).optional(),
   /**
    * 일반 채널 런만 — 채널 이름. 플러그인이 OpenClaw 대화 라벨(`#<이름> · <세션 제목>`, 모델이 보는 group_subject·conversation_label)에
    * 쓴다. 사람이 쓴 글이라 받는 쪽이 foldHeaderText 로 접는다. 선택 필드라 옛 플러그인은 버리고 받는다(라벨이 세션 제목만일 뿐)
@@ -447,6 +449,11 @@ export function formatDmLine(
  */
 export function formatGroupDmLine(): string {
   return "그룹 DM: 참여자만 보는 대화";
+}
+
+/** 에이전트 헤더의 비공개 채널 줄 — 그룹 DM 줄과 같은 자리. 도구는 다른 자리에서 이 채널을 읽지 못하게 막지만 에이전트의 기억과 파일은 막지 못한다 */
+export function formatPrivateChannelLine(): string {
+  return "비공개 채널: 초대한 사람만 보는 대화입니다. 이 채널의 이름과 내용을 다른 대화에 옮기지 마세요.";
 }
 
 /**

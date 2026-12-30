@@ -63,7 +63,10 @@ describe("확인 카드", () => {
   let clock = 0;
 
   beforeAll(async () => {
-    app = await bootTestApp({}, { adapters: [new FakeAdapter()], limitClock: () => clock });
+    app = await bootTestApp(
+      {},
+      { adapters: [new FakeAdapter()], limitClock: () => clock, privateChannels: false },
+    );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = app.ownerUserId;
     ownerHandle = (await userHandle(app.db, owner)) ?? "";
@@ -89,7 +92,7 @@ describe("확인 카드", () => {
   const decide = async (token: string, approvalId: string, decision: string) =>
     (await wire(token)).emitWithAck("approval.resolve", { approvalId, decision } as never);
 
-  it("비공개 채널을 만드는 호출은 카드를 띄우지 않고 거절한다 — 공개로 대신 만들지 말고 알리라고 한다", async () => {
+  it("비공개 채널을 만드는 길이 닫혀 있으면 카드를 띄우지 않고 거절한다 — 공개로 대신 만들지 말고 알리라고 한다", async () => {
     const { run, principal } = await openRun(app, owner);
     const channelCount = async () => (await app.db.select({ id: channels.id }).from(channels)).length;
     const before = await channelCount();

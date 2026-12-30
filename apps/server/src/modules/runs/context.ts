@@ -18,7 +18,12 @@ import {
 } from "@dodok/shared";
 import { and, desc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import { linkedConversationIds, readableConversationSqlFor, isChannelLike } from "../../auth/channel-access";
+import {
+  linkedConversationIds,
+  readableConversationSqlFor,
+  isChannelLike,
+  isPrivateChannel,
+} from "../../auth/channel-access";
 import { type DbOrTx, one } from "../../db/client";
 import {
   agents,
@@ -275,6 +280,7 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
     // 일반 채널만 채널 이름 — 플러그인이 OpenClaw 대화 라벨(`#<이름> · <세션 제목>`)에 쓴다. DM·그룹 DM 의 이름은 사람이 지은 것이 아니라
     // 라벨을 dm·groupDm 이 만든다. 옛 플러그인은 버리고 받는다
     ...(isChannelLike(channel) ? { channelName: channel.name } : {}),
+    ...(isPrivateChannel(channel) ? { privateChannel: true } : {}),
     agentId: agent.providerAgentId,
     sessionKey: session.sessionKey,
     ...(run.threadRootId === undefined ? {} : { threadId: run.threadRootId }),

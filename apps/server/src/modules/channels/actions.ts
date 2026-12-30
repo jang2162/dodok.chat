@@ -6,6 +6,7 @@ import type {
 } from "@dodok/shared";
 import type { AdapterRegistry } from "../../adapters/registry";
 import type { Db } from "../../db/client";
+import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import { isPlainChannel, isPrivateChannel } from "../../auth/channel-access";
 import type { ServerBus } from "../../realtime/bus";
@@ -41,15 +42,28 @@ export type ChannelActionContext = {
   registry: Pick<AdapterRegistry, "forProvider">;
   /** 보관이 그 채널의 열린 런을 멈출 때 */
   orchestrator: Pick<Orchestrator, "activeRuns" | "abort">;
+  /** 비공개 채널을 만들 수 있는가(shared `PRIVATE_CHANNELS_OPEN`) */
+  privateChannels: boolean;
 };
 
-/** 만든 사람을 첫 멤버로 넣는다. 채널 룸에는 아직 아무도 없다 — 워크스페이스 룸으로 알려 다른 탭의 목록에 바로 뜨게 한다(계획서 8장 이월) */
+/** 비공개 채널을 만드는 길이 닫혀 있으면 거절한다 — 제어 도구는 확인 카드를 내기 전에 부른다 */
+export function assertMayCreate(ctx: Pick<ChannelActionContext, "privateChannels">, body: CreateChannelBody) {
+  if (body.visibility === "private" && !ctx.privateChannels)
+    throw apiError(
+      "VALIDATION",
+      "비공개 채널은 아직 만들 수 없습니다. 공개 채널로 대신 만들지 말고 요청한 사람에게 알리세요. 정해진 사람만 볼 대화는 DM이나 그룹 DM에서 할 수 있습니다",
+      { field: "visibility" },
+    );
+}
+
+/** 만든 사람을 첫 멤버로 넣는다. 채널 룸에는 아직 아무도 없다 — 워크스페이스 룸(비공개면 만든 사람)으로 알려 다른 탭의 목록에 바로 뜨게 한다(계획서 8장 이월) */
 export async function createChannelAndNotify(
   ctx: ChannelActionContext,
   body: CreateChannelBody,
   workspaceId: string,
   createdBy: string,
 ): Promise<ChannelRecord> {
+  assertMayCreate(ctx, body);
   const channel = await createChannel(ctx.db, { ...body, workspaceId, createdBy });
   await ctx.bus.emit("channel.created", { channel });
   return channel;

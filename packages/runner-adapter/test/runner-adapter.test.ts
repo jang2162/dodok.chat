@@ -764,6 +764,18 @@ describe("send", () => {
     ]);
   });
 
+  it("비공개 채널 런은 턴 사실에 비공개 채널 줄이 있다 — 자리는 여느 채널과 같다", async () => {
+    const h = await setup();
+    const r = await readyRunner(h);
+    const input = await startRun(h, r, { privateChannel: true });
+    const facts = r.runStarts[0]?.turnFacts?.split("\n");
+    expect(facts?.slice(1, 3)).toEqual([
+      "비공개 채널: 초대한 사람만 보는 대화입니다. 이 채널의 이름과 내용을 다른 대화에 옮기지 마세요.",
+      `세션: ${input.conversationTitle}`,
+    ]);
+    expect(facts).toContain("자리: 채널");
+  });
+
   it("그룹 DM 런은 groupDm 을 러너 틀에 넘긴다 — 턴 사실의 그룹 DM 줄·틀의 자리 문구, 세션 제목은 「DM」(채널 행 이름 `direct` 를 쓰지 않는다)", async () => {
     const h = await setup();
     const r = await readyRunner(h);

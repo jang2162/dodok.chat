@@ -3,6 +3,7 @@ import {
   formatConversationBlock,
   formatDmLine,
   formatGroupDmLine,
+  formatPrivateChannelLine,
   formatHeaderTime,
   formatLinkedMessages,
   formatMessageChanges,
@@ -35,6 +36,7 @@ export function formatInboundContext(d: InboundDeliver, opts: { continuing?: boo
   );
   if (d.dm) lines.push(formatDmLine(d.dm.ownerHandle, d.context.participants));
   if (d.groupDm) lines.push(formatGroupDmLine());
+  if (d.privateChannel) lines.push(formatPrivateChannelLine());
   lines.push(formatSessionLine(d.conversationTitle));
   if (d.subsession) lines.push(formatSubsessionLine(d.subsession));
   const sessionInvite = formatSessionInviteLine(

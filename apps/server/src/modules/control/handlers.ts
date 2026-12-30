@@ -87,6 +87,7 @@ import {
   addChannelMemberAndNotify,
   archiveChannelAndNotify,
   type ChannelActionContext,
+  assertMayCreate,
   createChannelAndNotify,
   patchChannelAndNotify,
   removeChannelMemberAndNotify,
@@ -524,12 +525,16 @@ export const HANDLERS: Handlers = {
   // ── 채널 ────────────────────────────────────────────────────
   create_channel: {
     authorize: async (role, raw) => authorizeChannelCreate(role, raw),
-    wording: async (_ctx, input) => ({
-      want: `채널 #${input.name} ${eul(input.name)} 만들려 합니다`,
-      done: `채널 #${input.name} ${eul(input.name)} 만들었습니다`,
-    }),
+    check: async (ctx, input) => assertMayCreate(ctx.channels, input),
+    wording: async (_ctx, input) => {
+      const what = `${input.visibility === "private" ? "비공개 " : ""}채널 #${input.name} ${eul(input.name)}`;
+      return { want: `${what} 만들려 합니다`, done: `${what} 만들었습니다` };
+    },
     summary: async (_ctx, input) =>
       [
+        input.visibility === "private"
+          ? "공개 범위: 비공개. 초대한 사람만 볼 수 있습니다.\n처음 참여자: 요청한 사람만. 에이전트는 넣지 않습니다. 만든 뒤 초대하세요.\n이 카드와 채널 이름은 이 대화를 보는 모두에게 보입니다."
+          : undefined,
         input.topic === undefined ? undefined : `주제: ${clip(input.topic)}`,
         input.prompt === undefined ? undefined : `채널 프롬프트: ${clip(input.prompt)}`,
       ]

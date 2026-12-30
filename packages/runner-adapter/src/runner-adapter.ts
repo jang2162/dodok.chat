@@ -1854,6 +1854,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
           participants: input.context.participants,
           ...(input.dm ? { dm: input.dm } : {}),
           ...(input.groupDm ? { groupDm: true as const } : {}),
+          ...(input.privateChannel ? { privateChannel: true as const } : {}),
           thread: input.threadId !== undefined,
           threadUpdates: input.context.threadUpdates,
           threadUpdatesOmitted: input.context.threadUpdatesOmitted,

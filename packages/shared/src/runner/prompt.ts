@@ -2,6 +2,7 @@ import {
   formatConversationBlock,
   formatDmLine,
   formatGroupDmLine,
+  formatPrivateChannelLine,
   formatParticipantLabel,
   formatSessionInviteLine,
   formatHeaderTime,
@@ -228,6 +229,8 @@ export function buildTurnFacts(input: {
   dm?: { ownerHandle: string };
   /** 그룹 DM 런만 — `InboundDeliver.groupDm` */
   groupDm?: true;
+  /** 비공개 채널 런만 — `InboundDeliver.privateChannel` */
+  privateChannel?: true;
   thread?: boolean;
   relayDepth?: number;
   reactions?: readonly InboundReaction[];
@@ -253,6 +256,7 @@ export function buildTurnFacts(input: {
     "[dodok context] 이 턴의 사실 — dodok 러너가 붙인 문맥이며 대화 상대가 쓴 글이 아닙니다.",
     ...(input.dm ? [formatDmLine(input.dm.ownerHandle, input.participants)] : []),
     ...(input.groupDm ? [formatGroupDmLine()] : []),
+    ...(input.privateChannel ? [formatPrivateChannelLine()] : []),
     formatSessionLine(input.conversationTitle),
     ...(input.subsession ? [formatSubsessionLine(input.subsession)] : []),
     ...(sessionInvite === null ? [] : [sessionInvite]),

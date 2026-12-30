@@ -45,7 +45,7 @@ describe("REST /api/v1 (FakeAdapter)", () => {
 
   beforeAll(async () => {
     adapter = new FakeAdapter();
-    app = await bootTestApp({}, { adapters: [adapter] });
+    app = await bootTestApp({}, { adapters: [adapter], privateChannels: false });
     api = await authed(app);
   });
   afterAll(async () => {
@@ -140,7 +140,7 @@ describe("REST /api/v1 (FakeAdapter)", () => {
     await app.db.delete(channels).where(eq(channels.id, id));
   });
 
-  it("비공개 채널은 만들지도 바꾸지도 못한다 — 400 VALIDATION, 채널이 생기거나 달라지지 않는다", async () => {
+  it("길이 닫혀 있으면 비공개 채널을 만들지도 바꾸지도 못한다 — 400 VALIDATION, 채널이 생기거나 달라지지 않는다", async () => {
     const before = (await app.db.select({ id: channels.id }).from(channels)).length;
     const refused = { code: "VALIDATION", details: { field: "visibility" } };
     const made = await api("POST", "/channels", { name: "rest-private", visibility: "private" });

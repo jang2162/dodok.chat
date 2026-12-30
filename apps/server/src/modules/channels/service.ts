@@ -143,21 +143,13 @@ export function rowToMember(row: MemberRow): ChannelMember {
   );
 }
 
-/** 비공개 채널은 아직 없는 기능이라 새로 표시하지 못하게 한다. 이미 표시된 채널은 그대로 두고, 같은 값을 다시 보내는 것도 받는다 */
-const privateNotYet = () =>
-  apiError(
-    "VALIDATION",
-    "비공개 채널은 아직 만들 수 없습니다. 정해진 사람만 볼 대화는 DM이나 그룹 DM을 사용하세요",
-    { field: "visibility" },
-  );
-
 /**
- * 채널을 만들고 만든 사람을 첫 멤버로 넣는다. relayPolicy 는 계약 기본값 { maxRelayTurns: 4, allowPairs: "all" }. 세션은 만들지 않는다 —
+ * 채널을 만들고 만든 사람을 첫 멤버로 넣는다. 비공개면 그 사람이 채널 관리자다. 만들 수 있는지는 actions.ts 가 본다. relayPolicy 는 계약 기본값 { maxRelayTurns: 4, allowPairs: "all" }. 세션은 만들지 않는다 —
  * 첫 메시지가 만든다(채널 세션 스펙 결정 7)
  */
 export async function createChannel(db: Db, input: CreateChannelInput): Promise<ChannelRecord> {
-  if (input.visibility === "private") throw privateNotYet();
   const now = new Date();
+  const isPrivate = input.visibility === "private";
   return db.tx(async (tx) => {
     const row = await sole(
       tx
@@ -169,7 +161,7 @@ export async function createChannel(db: Db, input: CreateChannelInput): Promise<
           topic: input.topic ?? null,
           prompt: input.prompt ?? null,
           relayPolicy: RelayPolicy.parse(input.relayPolicy ?? {}),
-          visibility: input.visibility ?? "public",
+          ...(isPrivate ? { kind: "private", visibility: "private" } : { visibility: "public" }),
           createdBy: input.createdBy,
           createdAt: now,
         })
@@ -180,6 +172,7 @@ export async function createChannel(db: Db, input: CreateChannelInput): Promise<
       channelId: row.id,
       memberType: "user",
       memberId: input.createdBy,
+      channelAdmin: isPrivate,
       role: "member",
       joinedAt: now,
     });
@@ -198,7 +191,9 @@ export async function updateChannel(
     if (!current) throw apiError("NOT_FOUND", "channel not found");
     // 공개 범위는 여기서 바꾸지 않는다. 지금과 같은 값(밖에 보이는 것)은 다시 보낸 것으로 보고 넘긴다
     if (patch.visibility === "private" && isPlainChannel(current) && current.visibility !== "private")
-      throw privateNotYet();
+      throw apiError("VALIDATION", "공개 범위는 채널 설정의 ‘공개 범위’에서 변경하세요", {
+        field: "visibility",
+      });
     if (patch.visibility === "public" && !isPlainChannel(current))
       throw apiError("VALIDATION", "비공개 채널을 공개로 바꿀 수 없습니다", { field: "visibility" });
     const set: PgUpdateSetSource<typeof channels> = {};
