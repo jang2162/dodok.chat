@@ -4,7 +4,7 @@
  *
  * npm 에 나간 플러그인(FROM_PLUGIN)이 하는 업데이트를 고치지 않고 그대로 지켜본다. OpenClaw 를 까는 방식(SCENARIO)만 바꾼다. 모델은 부르지 않는다.
  *
- * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·owner-interrupted·app, 그리고 -fixed), OPENCLAW_VERSION
+ * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·owner-interrupted·owner-line-only·app, 그리고 -fixed), OPENCLAW_VERSION
  */
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -379,7 +379,8 @@ async function stamped(): Promise<string> {
 /**
  * 사람이 터미널에서 한 번 할 순서 — docs/guides/docker-deploy.md 와 화면이 보이는 것과 같아야 한다. 어느 상태에서 시작해도 새 플러그인으로 붙고,
  * 그다음 버튼 업데이트가 된다. `owner-off` 는 더 새 openclaw 가 설정을 써서 Gateway 가 시작을 거부하는 상태, `owner-on` 은 떠 있고 PATH 의
- * openclaw 만 더 새 상태에서, `owner-interrupted` 는 거기서 OpenClaw 의 업데이트를 도중에 끊은 뒤 시작한다
+ * openclaw 만 더 새 상태에서, `owner-interrupted` 는 거기서 OpenClaw 의 업데이트를 도중에 끊은 뒤 시작한다. `owner-line-only` 는
+ * `owner-on` 과 같은 상태에서 화면이 보이는 한 줄만 친다 — 화면은 PATH 의 openclaw 가 더 새 판인지 모른다
  */
 async function owner(): Promise<string> {
   /** 터미널에서 치는 것처럼 — `limitMs` 가 지나면 Ctrl+C 처럼 묶음 전체에 SIGINT 를 보낸다 */
@@ -426,7 +427,7 @@ async function owner(): Promise<string> {
     check("끊어도 Gateway 는 떠 있다", await listening());
   }
   const next = stamp("0.6.901");
-  await step(OPENCLAW_UPDATE_COMMAND);
+  if (SCENARIO !== "owner-line-only") await step(OPENCLAW_UPDATE_COMMAND);
   await step(manualPluginUpdateCommand(`'${next}'`));
   await until("새 플러그인이 붙음", () => plugin()?.version === "0.6.901", 5 * 60_000);
   log(`${(await run("openclaw", ["--version"])).out} / 붙은 Gateway ${plugin()?.gatewayVersion}`);
@@ -450,6 +451,7 @@ try {
     "owner-off": release,
     "owner-on": release,
     "owner-interrupted": release,
+    "owner-line-only": release,
     "stamped-fixed": release,
     "release-newer-fixed": release,
     "release-broken-fixed": release,

@@ -26,6 +26,7 @@ jobs:
           - { scenario: owner-off, os: macos-15 }
           - { scenario: owner-on, os: macos-15 }
           - { scenario: owner-interrupted, os: macos-15 }
+          - { scenario: owner-line-only, os: macos-15 }
     name: ${{ matrix.scenario }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
