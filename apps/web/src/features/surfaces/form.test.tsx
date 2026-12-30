@@ -377,6 +377,16 @@ describe("보낸 뒤", () => {
     expect(write).toHaveBeenCalledWith("제목: 내 제목\n회의실: B룸");
   });
 
+  it("보낸 버튼이 없어지고 보낸 글(userMessage)도 없어도 기록과 「내용 삭제」 는 남는다", () => {
+    const again = form(
+      [title(), room(), people()],
+      spent,
+      button("again", "다시 예약", { form: path("/f") }),
+    );
+    render(again, { interactions: [sent(USER, { fields: FIELDS })] });
+    expect(screen.getByRole("listitem")).toHaveTextContent("보냄 · 내용 삭제");
+  });
+
   it("에이전트가 새 버튼을 내면 다시 열리고, 내가 보낸 값만 채운다", () => {
     const again = form(
       [title(), room(), people()],
