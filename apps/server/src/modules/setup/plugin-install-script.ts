@@ -217,6 +217,19 @@ process.stdin.on("data", (d) => (s += d)).on("end", () => {
   const j = JSON.parse(s.slice(s.indexOf("{")));
   process.exit(j.service && j.service.loaded === true ? 0 : 1);
 });' || dodok_fail "이 호스트의 Gateway 가 서비스로 깔려 있지 않아 설치하지 않았습니다(아무것도 바꾸지 않았습니다). $dodok_not_service"
+    # PATH 의 openclaw 가 Gateway 보다 새 판이면 설치하면서 설정에 그 판을 적고, 옛 Gateway 는 그 설정으로 시작하지 않는다(OpenClaw 2026.12.21
+    # src/config/future-version-guard.ts). 서비스의 판을 모르면(옛 OpenClaw) 그대로 간다
+    dodok_newer="$(DODOK_STATUS="$dodok_status" DODOK_CLI="$(openclaw --version </dev/null 2>/dev/null)" node -e '
+const parts = (v) => { const m = /(\\d+)\\.(\\d+)\\.(\\d+)/.exec(v || ""); return m && m.slice(1, 4).map(Number); };
+const s = process.env.DODOK_STATUS;
+const service = JSON.parse(s.slice(s.indexOf("{"))).service || {};
+const gateway = parts((service.layout || {}).packageVersion), cli = parts(process.env.DODOK_CLI);
+if (gateway && cli) {
+  const i = cli.findIndex((n, k) => n !== gateway[k]);
+  if (i !== -1 && cli[i] > gateway[i]) process.stdout.write("openclaw " + cli.join(".") + ", Gateway " + gateway.join("."));
+}' </dev/null)" || dodok_newer=""
+    [ -z "$dodok_newer" ] ||
+      dodok_fail "openclaw 명령이 Gateway 보다 새 판이라($dodok_newer) 설치하지 않았습니다. 그대로 설치하면 Gateway 가 시작되지 않습니다. openclaw update --yes 로 판을 맞춘 뒤 이 명령을 다시 돌리세요(OpenClaw 앱이 돌리는 Gateway 면 앱을 업데이트하세요)."
     dodok_say "Gateway 를 내립니다(openclaw gateway stop)."
     # stop 이 실패해도 반쯤 내려갔을 수 있다 — 먼저 내린 것으로 쳐서, 실패하면 dodok_fail 이 start 를 한 번 시도한다
     dodok_stopped=1

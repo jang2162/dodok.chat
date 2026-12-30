@@ -159,7 +159,7 @@ docker compose logs app | grep -E 'gateway connected|pairing required'
   1. 토큰 꼴(`dbt_…`)과 `openclaw`·`curl`·`node`·`mktemp`·sha256 도구(`sha256sum`, 없으면 `shasum -a 256`)를 확인한다.
   2. 그 토큰으로 서버가 품은 플러그인 tgz 를 `mktemp -d` 자리에 받는다(끝나면 지운다). 401 이면 「토큰이 틀렸거나 폐기됐습니다」, 404 면 서버에 파일이 없음, 409 면 서버를 재시작하라고 말하고 멈춘다.
   3. 받은 파일의 sha256 을 서버가 알린 값과 대조한다 — 어긋나면 Gateway 를 건드리지 않고 멈춘다.
-  4. Gateway 가 서비스로 깔렸는지 보고(`openclaw gateway status --json --no-probe` 의 `service.loaded`) 내린다(`openclaw gateway stop --force` — 2026.9.5 는 떠 있는 Gateway 에 라이브 리로드를 시도하다 실패하면서 파일도 안 바꾼다, `docs/guides/live-smoke.md` 「절차」 절 (b)).
+  4. Gateway 가 서비스로 깔렸는지 보고(`openclaw gateway status --json --no-probe` 의 `service.loaded`), `openclaw` 명령이 Gateway 보다 새 판이면 멈추고(그대로 설치하면 설정에 새 판이 적혀 옛 Gateway 가 시작을 거부한다. `openclaw update --yes` 로 맞춘다), 내린다(`openclaw gateway stop --force` — 2026.9.5 는 떠 있는 Gateway 에 라이브 리로드를 시도하다 실패하면서 파일도 안 바꾼다, `docs/guides/live-smoke.md` 「절차」 절 (b)).
   5. 설치한다(`openclaw plugins install <tgz> --force --accept-capabilities`).
   6. 로드(`openclaw plugins inspect dodok --json` 의 status `loaded`, channelIds 에 `dodok`)와 **번들 sha256**(설치된 `dist/index.js` — inspect 가 알려 준 자리, 없으면 `${OPENCLAW_STATE_DIR:-~/.openclaw}/extensions/dodok/dist/index.js`)을 대조한다.
   7. 계정 설정(`channels.dodok.accounts.default` 의 `bridgeUrl`·`token`)을 `openclaw config patch --stdin` 으로 넣는다.
@@ -987,7 +987,7 @@ docker compose ps                               # app (healthy)
 
 - **순서** — 서버를 먼저 올리고 러너(0.22.1)와 플러그인(0.5.1)을 업데이트한다. 셋 중 옛것이 있어도 실행은 그대로 돈다. 옛 러너는 폴더를 못 쓰는 이유를 알리지 않고, 워크트리 보관은 러너를 올려야 고쳐진다.
 - **올리면 바로 달라지는 것** — 채널에서 맨 앞에 `/new` 처럼 dodok 명령의 이름을 직접 치면 에이전트에게 가지 않고 dodok 이 처리한다. 에이전트에게 보내려면 `@에이전트 /이름` 으로 쓴다.
-- **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. Gateway 밖의 터미널에서 한 번 실행한다. 그 뒤로는 화면의 「업데이트」 가 된다.
+- **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. Gateway 밖의 터미널에서 실행한다. 0.7.0 부터 화면의 「업데이트」 를 쓴다.
 
   ```sh
   openclaw gateway stop --force && openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start
