@@ -24,7 +24,7 @@ import { type AddressInfo, connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { manualPluginUpdateCommand, OPENCLAW_UPDATE_COMMAND } from "@dodok/shared";
+import { GATEWAY_START_COMMAND, manualPluginUpdateCommand, OPENCLAW_UPDATE_COMMAND } from "@dodok/shared";
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { createOpenClawAdapter } from "../openclaw-adapter";
@@ -379,7 +379,7 @@ async function stamped(): Promise<string> {
 /**
  * 사람이 터미널에서 한 번 할 순서 — docs/guides/docker-deploy.md 와 화면이 보이는 것과 같아야 한다. 어느 상태에서 시작해도 새 플러그인으로 붙고,
  * 그다음 버튼 업데이트가 된다. `owner-off` 는 더 새 openclaw 가 설정을 써서 Gateway 가 시작을 거부하는 상태, `owner-on` 은 떠 있고 PATH 의
- * openclaw 만 더 새 상태에서, `owner-interrupted` 는 거기서 OpenClaw 의 업데이트를 도중에 끊은 뒤 시작한다. `owner-line-only` 는
+ * openclaw 만 더 새 상태에서, `owner-interrupted` 는 거기서 OpenClaw 의 업데이트를 도중에 끊은 뒤 시작해, 꺼진 채 남으면 되살아나는지 본다. `owner-line-only` 는
  * `owner-on` 과 같은 상태에서 화면이 보이는 한 줄만 친다 — 화면은 PATH 의 openclaw 가 더 새 판인지 모른다
  */
 async function owner(): Promise<string> {
@@ -428,7 +428,39 @@ async function owner(): Promise<string> {
   }
   const next = stamp("0.6.901");
   if (SCENARIO !== "owner-line-only") await step(OPENCLAW_UPDATE_COMMAND);
+  if (SCENARIO === "owner-interrupted") check("업데이트가 거부돼도 Gateway 는 떠 있다", await listening());
   await step(manualPluginUpdateCommand(`'${next}'`));
+  if (SCENARIO === "owner-interrupted") {
+    // 끊은 뒤에도 업데이트 프로세스가 살아 잠금을 쥐면 stop 은 되고 start 는 거부된다. 컴퓨터를 다시 시작한 것처럼 그 프로세스를 없앤다
+    const lock = join(stateDir, "git-install", "releases", ".update.lock");
+    const owner = Number((JSON.parse(read(lock) || "{}") as { pid?: number }).pid ?? 0);
+    const rows = (await run("ps", ["-axo", "pid=,ppid=,etime=,command="])).out
+      .split("\n")
+      .map((row) => row.trim());
+    const tree = new Set([owner]);
+    for (let size = 0; size !== tree.size;) {
+      size = tree.size;
+      for (const row of rows) {
+        const [pid, ppid] = row.split(/\s+/).map(Number);
+        if (pid && ppid && tree.has(ppid)) tree.add(pid);
+      }
+    }
+    const left = rows.filter((row) => tree.has(Number(row.split(/\s+/)[0])));
+    log(
+      `Gateway 포트 ${await listening()}, 살아남은 업데이트 ${owner}\n${left.map((row) => row.slice(0, 240)).join("\n")}`,
+    );
+    if (left.length > 0) {
+      for (const pid of tree) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // 그새 끝났다
+        }
+      }
+      await sleep(1_000);
+      await step(GATEWAY_START_COMMAND);
+    }
+  }
   await until("새 플러그인이 붙음", () => plugin()?.version === "0.6.901", 5 * 60_000);
   log(`${(await run("openclaw", ["--version"])).out} / 붙은 Gateway ${plugin()?.gatewayVersion}`);
   served = stamp("0.6.902");
