@@ -4,7 +4,7 @@ import {
   renderRunnerPrompt,
   RUNNER_PROGRAM_NAME,
   type RunnerFailure,
-  runnerFailureText,
+  runnerFailureMessage,
 } from "@dodok/shared";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
@@ -53,7 +53,7 @@ export type OpenCodeRunContext = {
 /** 막지 못하는 실행 — 까닭을 채널의 사람에게 보인다 */
 class Refused extends Error {
   constructor(kind: RunnerFailure, version?: string) {
-    super(runnerFailureText(kind, "opencode", version));
+    super(runnerFailureMessage(kind, "opencode", version));
   }
 }
 
@@ -66,13 +66,13 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
   const { deliver } = start;
   const { sink, signal } = ctx;
   if (!OPENCODE_TESTED_VERSIONS.includes(ctx.version)) {
-    sink.error("INTERNAL", runnerFailureText("untestedVersion", "opencode", untested(ctx.version)));
+    sink.error("INTERNAL", runnerFailureMessage("untestedVersion", "opencode", untested(ctx.version)));
     return;
   }
   const denied = deniedActions(spec.disallowedTools);
   if ("unknown" in denied) {
     ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL}에 적용할 수 없는 금지 도구: ${denied.unknown}`);
-    sink.error("VALIDATION", runnerFailureText("tool", "opencode"));
+    sink.error("VALIDATION", runnerFailureMessage("tool", "opencode"));
     return;
   }
 

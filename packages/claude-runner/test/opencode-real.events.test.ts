@@ -1,4 +1,4 @@
-import type { RunEventBody } from "@dodok/shared";
+import { type RunEventBody, runnerFailureMessage } from "@dodok/shared";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -265,6 +265,54 @@ describeOpenCode("진짜 OpenCode — 활동 %s", { timeout: 60_000 }, (bin) => 
     const asked = JSON.stringify(requests.filter((r) => !summaryHeads(r)).at(-1)!.messages);
     expect(asked).toContain("압축한 뒤의 물음");
     expect(asked).toContain("- 요약");
+  });
+
+  it("긴 대화를 요약하지 못하면 까닭과 할 일을 말한다 — 다른 모델과 새 세션은 되고, 같은 모델로는 또 실패한다", async () => {
+    const like = {
+      capabilities: { tools: true, input: ["text"], output: ["text"] },
+      limit: { context: 45_000, output: 2_000 },
+    };
+    const lab = await open({ models: { narrow: { name: "N", ...like }, other: { name: "O", ...like } } });
+    const { providerSessionId: _, ...fresh } = runStart();
+    const { deliver } = fresh;
+    const turn = async (text: string, session?: string, model = "narrow") => {
+      const start = {
+        ...fresh,
+        ...(session === undefined ? {} : { providerSessionId: session }),
+        deliver: { ...deliver, message: { ...deliver.message, text } },
+      };
+      const spec = { model: `fake/${model}`, start };
+      return lab.run({ mode: "default", steps: [{ text: "끝", tokens: 43_000 }], spec });
+    };
+    const said = async (text: string, session?: string, model?: string) => {
+      const r = await turn(text, session, model);
+      return r.error || r.final;
+    };
+    const failed = `INTERNAL ${runnerFailureMessage("compaction", "opencode")}`;
+    const answers: ChatStep[] = [{ text: "네, 했습니다" }, { text: "" }, { text: "길다", finish: "length" }];
+    for (const [i, answer] of answers.entries()) {
+      lab.api.summaries.set("narrow", answer);
+      const { session } = await turn(`@coder ${"긴 글입니다. ".repeat(2_500)}`);
+      await turn("둘째", session);
+      expect([i, await said("셋째", session)]).toEqual([i, failed]);
+      if (i > 0) continue;
+      expect(await said("다시", session)).toBe(failed);
+      expect(await said("다른 모델로", session, "other")).toBe("끝");
+      expect(await said("돌아와서", session)).toBe(failed);
+      expect(await said("새 세션에서")).toBe("끝");
+    }
+    // 요약하는 요청이 거절된 것은 요약을 못 만든 것이 아니다
+    for (const [status, shown] of [
+      [401, "PROVIDER_AUTH"],
+      [400, "INTERNAL OpenCode가 오류로 끝났습니다: "],
+    ] as const) {
+      lab.api.summaries.set("narrow", { status });
+      const { session } = await turn(`@coder ${"긴 글입니다. ".repeat(2_500)}`);
+      await turn("둘째", session);
+      const error = await said("셋째", session);
+      expect(error).toContain(shown);
+      expect(error).not.toBe(failed);
+    }
   });
 
   it("이미지를 보낸다", async () => {

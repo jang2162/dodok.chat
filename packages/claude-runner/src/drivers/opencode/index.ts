@@ -1,4 +1,4 @@
-import { compareVersions, helloModels, RUNNER_PROGRAM_NAME, runnerFailureText } from "@dodok/shared";
+import { compareVersions, helloModels, RUNNER_PROGRAM_NAME, runnerFailureMessage } from "@dodok/shared";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,7 +139,7 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
     },
     detect,
     async startRun(spec, sink, signal) {
-      const unavailable = () => sink.error("INTERNAL", runnerFailureText("unavailable", "opencode"));
+      const unavailable = () => sink.error("INTERNAL", runnerFailureMessage("unavailable", "opencode"));
       if (chosen === undefined) return unavailable();
       // OpenCode 는 스스로 업데이트한다. 바뀌었으면 처음부터 다시 본다
       const now = await readVersion(chosen.executable, openCodeEnv(env, spec.configDir));
@@ -153,7 +153,7 @@ export function createOpenCodeDriver(opts: OpenCodeDriverOptions): ProgramDriver
           if (again.version !== undefined && !OPENCODE_TESTED_VERSIONS.includes(again.version))
             return sink.error(
               "INTERNAL",
-              runnerFailureText("untestedVersion", "opencode", untested(again.version)),
+              runnerFailureMessage("untestedVersion", "opencode", untested(again.version)),
             );
           return unavailable();
         }

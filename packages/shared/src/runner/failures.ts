@@ -24,6 +24,8 @@ const TEXT = {
   usageLimit: (p: string) => `${p}의 사용 한도에 도달했습니다`,
   model: (p: string) => `${p}에서 이 모델을 쓸 수 없습니다. 다른 모델을 선택하세요`,
   context: (p: string) => `대화가 ${p} 모델의 컨텍스트 한도를 넘었습니다. 새 세션에서 이어 가세요`,
+  compaction: (p: string) =>
+    `대화가 길어져 요약해야 하는데 ${p}의 모델이 요약을 만들지 못해 답하지 못했습니다. 다른 모델을 선택하거나 새 세션에서 이어 가세요`,
   overloaded: (p: string) => `${p}의 서버가 바빠 답하지 못했습니다. 잠시 뒤 다시 실행하세요`,
   command: (p: string) =>
     `${p}에서는 슬래시 명령을 쓸 수 없어 실행하지 않았습니다. 이 세션의 프로그램을 Claude Code로 변경한 뒤 다시 보내세요`,
@@ -41,25 +43,35 @@ export const RUNNER_FAILURE_DETAIL_MAX = 300;
 export const runnerFailureDetail = (program: RunnerProgram, detail: string): string =>
   detailHead(program) + detail.replace(/\s+/g, " ").trim().slice(0, RUNNER_FAILURE_DETAIL_MAX);
 
+/**
+ * 러너가 보내는 글. 0.12.0 까지의 서버는 자기가 모르는 글이면 카드를 띄우지 않으므로, 그 뒤에 더한 까닭은 아는 머리를 붙여 보낸다 — 옛 서버는
+ * 프로그램이 낸 글로 보이고, 지금 서버는 머리를 떼고 보인다. TEXT 에 새로 더하면 여기에도 더한다
+ */
+const WRAPPED: ReadonlySet<RunnerFailure> = new Set(["untestedVersion", "answered", "compaction"]);
+export const runnerFailureMessage = (kind: RunnerFailure, program: RunnerProgram, version = ""): string => {
+  const text = runnerFailureText(kind, program, version);
+  return WRAPPED.has(kind) ? runnerFailureDetail(program, text) : text;
+};
+
 const VERSION = /\b\d+\.\d+\.\d+\b/;
 
 /**
  * 러너가 보낸 오류 글을 카드에 실을 글로 — 여기서 만든 글이 아니면 undefined. 프로그램이 낸 글은 링크나 멘션으로 풀리지 않게 코드로 싼다
  */
 export function readRunnerFailure(message: string, program: RunnerProgram): string | undefined {
-  const version = VERSION.exec(message)?.[0] ?? "";
+  const head = detailHead(program);
+  const body = message.startsWith(head) ? message.slice(head.length) : message;
+  const version = VERSION.exec(body)?.[0] ?? "";
   // 쓸 수 있는 버전의 목록은 러너가 안다 — 글에서 되읽는다
-  const all = [...new Set(message.match(new RegExp(VERSION, "g")) ?? [])].join(" ");
+  const all = [...new Set(body.match(new RegExp(VERSION, "g")) ?? [])].join(" ");
   if (
     (Object.keys(TEXT) as RunnerFailure[]).some((k) =>
-      [version, all].some((v) => runnerFailureText(k, program, v) === message),
+      [version, all].some((v) => runnerFailureText(k, program, v) === body),
     )
   )
-    return message;
-  const head = detailHead(program);
+    return body;
   if (!message.startsWith(head)) return undefined;
-  const detail = message
-    .slice(head.length)
+  const detail = body
     .replace(/[`\s]+/g, " ")
     .trim()
     .slice(0, RUNNER_FAILURE_DETAIL_MAX);

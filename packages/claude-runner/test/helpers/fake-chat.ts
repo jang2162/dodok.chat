@@ -6,7 +6,7 @@ export type ChatStep = {
   sub?: boolean;
   /** 이 요청에 든 토큰이라고 알릴 수 — 대화를 압축할지 OpenCode 가 이것으로 정한다 */ tokens?: number;
 } & (
-  | { text: string; reasoning?: string }
+  | { text: string; reasoning?: string; finish?: "length" }
   | { status: number }
   | { tool: string; args: Record<string, unknown>; id?: string }
   | { hang: true }
@@ -25,7 +25,9 @@ export const SUB_MARK = "SUBTASK";
 export function summaryHeads(request: ChatRequest): string[] | undefined {
   const content = request.messages.at(-1)?.content;
   const text = typeof content === "string" ? content : JSON.stringify(content);
-  return text.includes("structured summary") ? (text.match(/^## .+$/gm) ?? []) : undefined;
+  return /structured summary|required summary template/.test(text)
+    ? (text.match(/^## .+$/gm) ?? [])
+    : undefined;
 }
 
 /** OpenAI 호환 chat completions 를 흉내 낸다. 바깥으로 나가려는 요청은 프록시 자리의 덫에 걸린다 */
@@ -34,6 +36,8 @@ export async function startFakeChat() {
   const outside: string[] = [];
   let steps: (ChatStep & { used?: boolean })[] = [];
   let count = 0;
+  /** 모델마다 요약 요청에 줄 답 — 없으면 틀에 맞는 요약 */
+  const summaries = new Map<string, ChatStep>();
   const api = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -46,7 +50,7 @@ export async function startFakeChat() {
     // 제목을 짓는 요청에는 도구가 없다
     const heads = summaryHeads(request);
     const step: ChatStep & { used?: boolean } = heads
-      ? { text: heads.map((head) => `${head}\n- 요약`).join("\n\n") }
+      ? (summaries.get(request.model) ?? { text: heads.map((head) => `${head}\n- 요약`).join("\n\n") })
       : !request.tools?.length
         ? { text: "제목" }
         : (steps.find((s) => !s.used && s.sub === (sub || undefined)) ?? { text: "끝" });
@@ -64,7 +68,7 @@ export async function startFakeChat() {
     if ("text" in step) {
       if (step.reasoning) send({ role: "assistant", reasoning_content: step.reasoning });
       send({ role: "assistant", content: step.text });
-      send({}, "stop");
+      send({}, step.finish ?? "stop");
     } else {
       send({
         role: "assistant",
@@ -100,6 +104,7 @@ export async function startFakeChat() {
   return {
     requests,
     outside,
+    summaries,
     script: (next: ChatStep[]) => void (steps = next.map((s) => ({ ...s }))),
     /** 도구를 준 마지막 요청 */
     last: () => requests.filter((r) => r.tools?.length).at(-1)!,
