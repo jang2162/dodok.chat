@@ -60,10 +60,29 @@ export async function readModels(
         : {}),
     };
   });
-  const first = record(record(await server.request("GET", `/api/model/default${where}`)).data);
-  const basic = models.find((m) => m.ref.id === first.id && m.ref.providerID === first.providerID);
+  const basic = await readDefault(server, workdir, models);
   return { models, ...(basic ? { basic } : {}) };
 }
+
+/** 모델을 정하지 않은 새 세션이 쓸 모델 — OpenCode 는 가장 최근에 갱신된 세션의 것을 고른다(폴더와 상관없다) */
+export async function readDefault(
+  server: Pick<OpenCodeServer, "request">,
+  workdir: string,
+  models: readonly OpenCodeModel[],
+): Promise<OpenCodeModel | undefined> {
+  const first = record(
+    record(await server.request("GET", `/api/model/default${at(workdir)}`, undefined, 2_000)).data,
+  );
+  return models.find((m) => m.ref.id === first.id && m.ref.providerID === first.providerID);
+}
+
+export const defaultEntry = (basic: OpenCodeModel | undefined): RunnerModelEntry | undefined =>
+  basic && {
+    value: "default",
+    displayName: "Default",
+    efforts: basic.efforts,
+    resolvedLabel: basic.name.slice(0, 80),
+  };
 
 export const modelValue = ({ ref }: Pick<OpenCodeModel, "ref">): string => `${ref.providerID}/${ref.id}`;
 
@@ -82,15 +101,6 @@ export function toModelEntries({ models, basic }: OpenCodeModels): RunnerModelEn
         efforts: m.efforts,
       })),
   );
-  const head: RunnerModelEntry[] = basic
-    ? [
-        {
-          value: "default",
-          displayName: "Default",
-          efforts: basic.efforts,
-          resolvedLabel: basic.name.slice(0, 80),
-        },
-      ]
-    : [];
-  return [...head, ...entries].slice(0, RUNNER_MODEL_CATALOG_MAX);
+  const head = defaultEntry(basic);
+  return [...(head ? [head] : []), ...entries].slice(0, RUNNER_MODEL_CATALOG_MAX);
 }

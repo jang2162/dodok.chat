@@ -138,6 +138,9 @@ export async function createOpenCodeLab(
       stop: "",
       error: "",
       session: "",
+      /** 알린 모델과 이름, 실행하면서 다시 본 「기본」 */
+      model: undefined as [string, string] | undefined,
+      basic: undefined as string | undefined,
       events: [] as RunEventBody[],
       usage: undefined as RunnerRunFinal["usage"],
     };
@@ -167,6 +170,8 @@ export async function createOpenCodeLab(
         final: (f) => ((result.final = f.text), (result.stop = f.stopReason), (result.usage = f.usage)),
         error: (code, message) => (result.error = `${code} ${message}`),
         session: (id) => (result.session = id),
+        model: (model, label) => (result.model = [model, label]),
+        defaultModel: (row) => (result.basic = row?.resolvedLabel),
       },
     });
     const { providerSessionId: _, ...fresh } = runStart();

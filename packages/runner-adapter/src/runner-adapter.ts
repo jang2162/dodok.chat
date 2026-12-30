@@ -9,6 +9,7 @@ import {
   AdapterError,
   programModels,
   runnerModelLabel,
+  keepsModel,
   type RunExecution,
   type AdapterCapabilities,
   type AdapterEvent,
@@ -96,6 +97,7 @@ import {
   RunnerRunError,
   RunnerRunEvent,
   RunnerRunFinal,
+  RunnerRunModel,
   RunnerRunSession,
   RunnerProgramsUpdate,
   RunnerRunStart,
@@ -341,6 +343,7 @@ const FINAL_TRUNCATED_TAIL = "\n\n(길어서 잘렸습니다)";
 const RUNNER_FRAMES: ReadonlySet<string> = new Set<keyof RunnerClientToServerEvents>([
   "hello",
   "run.session",
+  "run.model",
   "run.event",
   "run.final",
   "run.error",
@@ -360,6 +363,7 @@ const RUNNER_FRAMES: ReadonlySet<string> = new Set<keyof RunnerClientToServerEve
 export const FRAME_BUCKET: Record<keyof RunnerClientToServerEvents, RunnerFrameBucket> = {
   hello: "control",
   "run.session": "control",
+  "run.model": "control",
   "run.event": "events",
   "run.final": "control",
   "run.error": "control",
@@ -709,6 +713,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   // 서버가 추가 응답·작업 목록을 받을 수 있을 때만 러너가 프로세스를 붙든다(리뷰 C1) — 둘 중 하나라도 없으면 알리지 않는다
   const features: RunnerServerFeature[] = [
     "programsUpdate",
+    "runModel",
     ...(opts.onFollowup && opts.onTasks ? (["backgroundTasks"] as const) : []),
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
@@ -1080,6 +1085,20 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       providerSessionId: parsed.data.providerSessionId,
       ...(parsed.data.replaces === undefined ? {} : { replaces: parsed.data.replaces }),
     });
+  }
+
+  function onRunModel(runner: Runner, payload: unknown) {
+    const parsed = RunnerRunModel.safeParse(payload);
+    if (!parsed.success) {
+      logger.warn(
+        { tokenId: runner.tokenId, issues: issues(parsed.error) },
+        "runner run.model violates contract",
+      );
+      return;
+    }
+    const { runId, model, label } = parsed.data;
+    if (ownRun(runner, runId, "run.model"))
+      emit({ kind: "run_model", runId, connectionId: runner.tokenId, model, label });
   }
 
   async function onOutboundPost(runner: Runner, payload: unknown, ack: unknown) {
@@ -1530,6 +1549,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       );
     });
     on("run.session", onRunSession);
+    on("run.model", onRunModel);
     on("run.event", onRunEvent);
     on("run.final", onRunFinal);
     on("run.error", onRunError);
@@ -1776,11 +1796,19 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         ...definition.agent,
         ...(bot === undefined ? {} : { bot }),
         permissionMode: resolvePermissionMode(definition.agent.permissionMode, ceiling?.maxPermissionMode),
+        ...(sendOpts.keepModel !== undefined &&
+        definition.agent.model === null &&
+        runner.capabilities.includes("keepModel")
+          ? { keepModel: sendOpts.keepModel }
+          : {}),
       };
       const execution: RunExecution = {
         program: agent.program,
         model: agent.model,
-        modelLabel: runnerModelLabel(programModels(status), agent.model),
+        // 알린 목록의 「기본」은 확인한 때의 것이다 — 그 뒤에 바뀌는 프로그램이면 러너가 알릴 때까지 비운다
+        ...(agent.model === null && keepsModel(agent.program)
+          ? {}
+          : { modelLabel: runnerModelLabel(programModels(status), agent.model) }),
         effort: agent.effort ?? null,
         permissionMode: agent.permissionMode,
       };

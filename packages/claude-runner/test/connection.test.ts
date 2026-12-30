@@ -393,6 +393,7 @@ describe("startRunnerConnection", () => {
         "a2ui",
         "projectStatus",
         "modelsRefresh",
+        "keepModel",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],
       browse: true,
@@ -2895,6 +2896,62 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
     await sendStart(server.sockets[1]!, runStart({ agent }));
     await waitFor(() => server.finals.length === 1);
     expect(server.errors).toEqual([]);
+  });
+
+  it("유지할 모델을 드라이버에 넘기고, 실제로 쓴 모델과 바뀐 「기본」을 알린다 — 그것을 아는 서버에만", async () => {
+    const entry = (label: string) => ({
+      value: "default",
+      displayName: "Default",
+      efforts: [],
+      resolvedLabel: label,
+    });
+    for (const known of [true, false]) {
+      const kept: (string | undefined)[] = [];
+      const codex: ProgramDriver = {
+        program: "codex",
+        label: "Codex",
+        capabilities: {} as ProgramDriver["capabilities"],
+        detect: async () => ({
+          available: true,
+          version: "1",
+          auth: "ok",
+          models: [entry("M1"), { value: "m2", displayName: "M2", efforts: [] }],
+        }),
+        async startRun(spec, sink) {
+          kept.push(spec.keepModel);
+          sink.defaultModel(entry("M2"));
+          sink.defaultModel(entry("M2"));
+          sink.model("m1", "M1");
+          sink.final({ text: "답", stopReason: "end_turn", costKind: "subscription_estimate" });
+        },
+      };
+      const more = known ? (["programsUpdate", "runModel"] as const) : [];
+      const { server, dirs } = await setup({
+        others: [codex],
+        helloResult: { ...NEW_SERVER, features: [...(NEW_SERVER.features ?? []), ...more] },
+      });
+      await waitFor(() => server.hellos.length === 1);
+      expect(server.hellos[0]!.capabilities).toContain("keepModel");
+      const socket = server.sockets[0]!;
+      const base = appSettings(dirs.root);
+      const claude = base.programs.claude!;
+      await apply(socket, { version: 5, settings: { ...base, programs: { claude, codex: claude } } });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const defaults: unknown[] = [];
+      const used: unknown[] = [];
+      socket.on("programs.update", (p: { programs: RunnerProgramStatus[] }) =>
+        defaults.push(p.programs.find((x) => x.program === "codex")?.models?.map((m) => m.resolvedLabel)),
+      );
+      socket.on("run.model", (p) => used.push(p));
+      await sendStart(
+        socket,
+        runStart({ agent: { ...agentIn("app"), program: "codex", model: null, keepModel: "m1" } }),
+      );
+      await waitFor(() => server.finals.length === 1);
+      expect(kept).toEqual(["m1"]);
+      expect(used).toEqual(known ? [{ runId: RUN_ID, model: "m1", label: "M1" }] : []);
+      expect(defaults).toEqual(known ? [["M2", undefined]] : []);
+    }
   });
 
   it("알아보기를 기다리는 시간이 서버의 hello 상한보다 짧고, Claude Code 가 쓰는 시간보다 길다", () => {

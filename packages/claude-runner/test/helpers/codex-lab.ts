@@ -149,6 +149,8 @@ export async function createCodexLab(
       stop: "",
       error: "",
       session: "",
+      model: undefined as [string, string] | undefined,
+      basic: undefined as string | undefined,
       replaces: undefined as string | undefined,
       usage: undefined as RunnerRunFinal["usage"],
       events: [] as RunEventBody[],
@@ -170,6 +172,8 @@ export async function createCodexLab(
         final: (f) => ((out.final = f.text), (out.stop = f.stopReason), (out.usage = f.usage)),
         error: (code, message) => (out.error = `${code} ${message}`),
         session: (id, replaces) => ((out.session = id), (out.replaces = replaces)),
+        model: (model, label) => (out.model = [model, label]),
+        defaultModel: (row) => (out.basic = row?.resolvedLabel),
       },
     });
     const start = runStart();

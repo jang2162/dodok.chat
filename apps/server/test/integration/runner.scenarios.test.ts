@@ -294,6 +294,7 @@ describe("러너 통합 시나리오", () => {
       serverVersion: expect.any(String),
       features: [
         "programsUpdate",
+        "runModel",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",
@@ -359,6 +360,7 @@ describe("러너 통합 시나리오", () => {
       serverVersion: expect.any(String),
       features: [
         "programsUpdate",
+        "runModel",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",
@@ -730,6 +732,7 @@ describe("러너 통합 시나리오", () => {
         serverVersion: expect.any(String),
         features: [
           "programsUpdate",
+          "runModel",
           "backgroundTasks",
           "runnerSettings",
           "subagentEvents",

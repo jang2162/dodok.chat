@@ -1,21 +1,15 @@
-import {
-  compareVersions,
-  helloModels,
-  RUNNER_PROGRAM_NAME,
-  runnerFailureText,
-  type RunnerModelEntry,
-} from "@dodok/shared";
+import { compareVersions, helloModels, RUNNER_PROGRAM_NAME, runnerFailureText } from "@dodok/shared";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { ProgramDetection, ProgramDriver } from "../../driver";
-import { EFFORT_LEVELS } from "../../effort-levels";
 import type { CliSpawner } from "../claude/cli-processes";
 import { findOnPath, type IsExecutable, isExecutableFile, type ReadVersion } from "../claude/executable";
 import type { SdkPort } from "../claude/sdk";
 import { LOGIN_REQUIRED, needsLogin } from "./errors";
 import { appServerArgs, lockdownConfig } from "./lockdown";
+import { type CodexModels, configuredModel, defaultEntry, readModelList } from "./models";
 import { readProfile } from "./permissions";
 import { codexOwnPath } from "./reads";
 import { type CodexRpc, openCodexRpc } from "./rpc";
@@ -45,50 +39,12 @@ export type CodexDriverOptions = {
 };
 
 const LABEL = RUNNER_PROGRAM_NAME.codex;
-const record = (v: unknown): Record<string, unknown> =>
-  typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
-
-/** `model/list` 의 한 쪽 — 모르는 모양의 줄은 뺀다 */
-export function toModelEntries(answer: unknown): RunnerModelEntry[] {
-  const data = record(answer).data;
-  const rows = (Array.isArray(data) ? data : []).map(record).filter((m) => m.hidden !== true);
-  const out = rows.flatMap((m): RunnerModelEntry[] => {
-    const value = m.model ?? m.id;
-    if (typeof value !== "string" || value === "" || value.length > 128) return [];
-    const efforts = Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : [];
-    return [
-      {
-        value,
-        displayName: (typeof m.displayName === "string" && m.displayName ? m.displayName : value).slice(
-          0,
-          80,
-        ),
-        efforts: efforts
-          .map((e) => record(e).reasoningEffort)
-          .filter((e): e is string => typeof e === "string" && EFFORT_LEVELS.has(e)),
-      },
-    ];
-  });
-  const basic = rows.find((m) => m.isDefault === true);
-  const chosen = out.find((m) => m.value === (basic?.model ?? basic?.id));
-  // 「기본」이 무엇인지 — 화면은 default 줄의 resolvedLabel 로 보인다
-  return chosen
-    ? [
-        {
-          value: "default",
-          displayName: "Default",
-          efforts: chosen.efforts,
-          resolvedLabel: chosen.displayName,
-        },
-        ...out,
-      ]
-    : out;
-}
 
 export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
   const env = opts.baseEnv ?? process.env;
   const isExecutable = opts.isExecutable ?? isExecutableFile;
   let chosen: { executable: string; version: string; features: ReadonlySet<string> } | undefined;
+  let listed: CodexModels = { models: [] };
   let lastCeiling: Parameters<ProgramDriver["detect"]>[0] | undefined;
 
   async function detect(ceiling: Parameters<ProgramDriver["detect"]>[0]): Promise<ProgramDetection> {
@@ -157,7 +113,12 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
           return no(`이 컴퓨터에서 ${LABEL}의 샌드박스를 쓸 수 없습니다`, { version });
         }
         const missing = needsLogin(await opened.request("account/read", { refreshToken: false }));
-        const models = toModelEntries(await opened.request("model/list", {}));
+        listed = readModelList(await opened.request("model/list", {}));
+        const configured = configuredModel(
+          await opened.request("config/read", { cwd: place, includeLayers: false }),
+        );
+        const first = defaultEntry(listed.models, configured ?? listed.basic);
+        const models = [...(first ? [first] : []), ...listed.models];
         chosen = { executable: path, version, features };
         return {
           available: true,
@@ -221,6 +182,7 @@ export function createCodexDriver(opts: CodexDriverOptions): ProgramDriver {
       }
       await runCodex(spec, {
         ...chosen,
+        listed,
         ...(opts.netTools ? { netTools: opts.netTools } : {}),
         baseEnv: env,
         spawnCli: opts.spawnCli,

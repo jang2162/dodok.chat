@@ -19,7 +19,7 @@ import { createOpenCodeApprovals } from "./approvals";
 import { lockdownConfig, writeConfig } from "./config";
 import { lockdownEnv, openCodeEnv, shellEnv } from "./env";
 import { LOGIN_REQUIRED, openCodeFailure, OpenCodeRunError } from "./errors";
-import { modelValue, readModels } from "./models";
+import { defaultEntry, modelValue, type OpenCodeModel, readDefault, readModels } from "./models";
 import { AGENT, deniedActions, DODOK_SERVER, openCodeMode, openCodeRules } from "./permissions";
 import { at, verifyServer } from "./self-check";
 import { OpenCodeApiError, type OpenCodeServer, openOpenCodeServer } from "./server";
@@ -88,6 +88,7 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
   let endpoint: Awaited<ReturnType<DodokMcpHttp["open"]>> | undefined;
   let sessionId: string | undefined;
   let running = false;
+  let found: OpenCodeModel[] = [];
   let mapper: ReturnType<typeof createOpenCodeMapper> | undefined;
   const refusals = new Map<string, string>();
   const measured = () => {
@@ -135,8 +136,11 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
       sink.error("PROVIDER_AUTH", LOGIN_REQUIRED);
       return;
     }
-    const chosen = spec.model === null ? known.basic : known.models.find((m) => modelValue(m) === spec.model);
-    if (!chosen) throw new Refused("model");
+    found = known.models;
+    const wanted = spec.model ?? spec.keepModel;
+    const chosen = wanted === undefined ? known.basic : known.models.find((m) => modelValue(m) === wanted);
+    if (!chosen) throw new Refused(spec.model === null && wanted !== undefined ? "keptModel" : "model");
+    sink.model(modelValue(chosen), chosen.name);
     const model = { ...chosen.ref, ...(spec.effort == null ? {} : { variant: spec.effort }) };
     signal.throwIfAborted();
 
@@ -264,6 +268,12 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
   } finally {
     mapper?.close();
     await interrupt();
+    // 이 실행이 「기본」을 바꿨을 수 있고, 그사이 터미널에서 바뀌었을 수도 있다
+    if (server && found.length > 0)
+      await readDefault(server, workdir, found).then(
+        (basic) => sink.defaultModel(defaultEntry(basic)),
+        () => undefined,
+      );
     await server?.close();
     await endpoint?.close();
     files.remove();

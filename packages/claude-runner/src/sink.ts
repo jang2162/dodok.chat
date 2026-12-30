@@ -7,6 +7,7 @@ import {
   type RunnerApprovalRequested,
   type RunnerApprovalResolve,
   type RunnerControlCall,
+  type RunnerModelEntry,
   type RunnerOutboundAck,
   type RunnerOutboundPost,
   type RunnerRunFinal,
@@ -57,6 +58,10 @@ export type RunEmitter = {
   error(code: ErrorCode, message: string): void;
   /** 프로그램이 스스로 지은 세션 id(run.session) — serverSessionIds 가 없는 드라이버만 */
   session(providerSessionId: string, replaces?: string): void;
+  /** 이 실행이 실제로 쓰는 모델 — 첫 글보다 먼저 알린다. 「기본」이 바뀌는 드라이버만 */
+  model?(model: string, label: string): void;
+  /** 지금 다시 본 「기본」(목록의 default 줄) — 화면이 쥔 이름을 고친다 */
+  defaultModel?(row: RunnerModelEntry | undefined): void;
 };
 
 /** 런이 서버와 주고받는 길 — 연결이 연결 세대에 묶어 만든다(끊긴 연결의 런은 새 연결로 보내지 않는다) */
@@ -82,7 +87,7 @@ export type RunBridge = {
   waitDecision(providerApprovalId: string, signal: AbortSignal): Promise<ApprovalOutcome>;
 };
 
-export type RunSink = RunEmitter &
+export type RunSink = Required<RunEmitter> &
   RunBridge & {
     /** 이 런의 작업 디렉터리 가림 */
     mask: PathMasker;
@@ -132,6 +137,8 @@ export function createRunSink(o: {
       emit.error(code, mask(message).slice(0, ERROR_MESSAGE_MAX));
     },
     session: (id, replaces) => emit.session(id, replaces),
+    model: (model, label) => emit.model?.(model, label),
+    defaultModel: (row) => emit.defaultModel?.(row),
     post(message) {
       return bridge.post({
         ...message,

@@ -144,6 +144,7 @@ describe("/runner 상수(P1)", () => {
       "a2ui",
       "boardTrees",
       "modelsRefresh",
+      "keepModel",
     ]);
   });
 });

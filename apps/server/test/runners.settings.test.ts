@@ -561,6 +561,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
       ok: true,
       features: [
         "programsUpdate",
+        "runModel",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",

@@ -16,7 +16,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDodokMcpHttp, type DodokMcpHttp } from "../src/dodok-mcp-http";
 import { createCliProcessRegistry } from "../src/drivers/claude/cli-processes";
 import type { SdkPort } from "../src/drivers/claude/sdk";
-import { createCodexDriver, toModelEntries } from "../src/drivers/codex";
+import { createCodexDriver } from "../src/drivers/codex";
+import { configuredModel, defaultEntry, readModelList } from "../src/drivers/codex/models";
 import { codexEnv } from "../src/drivers/codex/run";
 import { parseCodexVersion } from "../src/drivers/codex/version";
 import type { RunSpec } from "../src/driver";
@@ -214,13 +215,23 @@ describe("알아보기", () => {
         reasoningEffort,
       })),
     };
-    expect(
-      toModelEntries({ data: [{ ...model, isDefault: true }, { ...model, model: "b", hidden: true }, 3] }),
-    ).toEqual([
-      { value: "default", displayName: "Default", efforts: ["max"], resolvedLabel: "A" },
-      { value: "a", displayName: "A", efforts: ["max"] },
-    ]);
-    expect(toModelEntries(null)).toEqual([]);
+    const { models, basic } = readModelList({
+      data: [{ ...model, isDefault: true }, { ...model, model: "b", hidden: true }, 3],
+    });
+    expect({ models, basic }).toEqual({
+      models: [{ value: "a", displayName: "A", efforts: ["max"] }],
+      basic: "a",
+    });
+    expect(readModelList(null)).toEqual({ models: [] });
+    const row = { value: "default", displayName: "Default" };
+    expect(defaultEntry(models, basic)).toEqual({ ...row, efforts: ["max"], resolvedLabel: "A" });
+    // 사람이 적은 모델은 목록에 없어도 그 이름으로 보인다
+    expect(defaultEntry(models, configuredModel({ config: { model: "z" } }))).toEqual({
+      ...row,
+      efforts: [],
+      resolvedLabel: "z",
+    });
+    expect(configuredModel({ config: { model: null } })).toBeUndefined();
   });
 });
 

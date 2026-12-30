@@ -508,6 +508,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
       ok: true,
       features: [
         "programsUpdate",
+        "runModel",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",

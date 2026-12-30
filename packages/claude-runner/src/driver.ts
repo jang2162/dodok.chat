@@ -64,6 +64,8 @@ export type RunSpec = {
   /** 그 프로그램의 전용 로그인 디렉터리(설정 programs.<program>.configDir). 없으면 평소 로그인(러너 프로세스의 CLAUDE_CONFIG_DIR 또는 ~/.claude) */
   configDir?: string;
   model: string | null;
+  /** model 이 null 일 때 이 대화가 유지할 모델 — 쓸 수 없으면 다른 모델로 넘어가지 않고 거절한다 */
+  keepModel?: string;
   /** null·없음이면 프로그램 기본 — 천장이 없다(세션 설정 스펙 5.6). 단계의 이름은 프로그램마다 달라 드라이버가 자기 것인지 본다 */
   effort?: string | null;
   permissionMode: RunnerPermissionMode;

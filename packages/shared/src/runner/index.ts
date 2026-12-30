@@ -100,6 +100,8 @@ export const RunnerCapability = z.enum([
   "boardTrees",
   // 화면의 「모델 목록 새로고침」 — models.refresh 에 답한다
   "modelsRefresh",
+  // 이어 가는 대화의 모델 — run.start.agent.keepModel 로 실행한다. 없는 러너는 「기본」이면 그때의 기본으로 실행한다
+  "keepModel",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -311,6 +313,7 @@ export type RunnerSessionRelease = z.infer<typeof RunnerSessionRelease>;
 export interface RunnerClientToServerEvents {
   hello: (p: RunnerHello, ack: (r: RunnerHelloResult) => void) => void;
   "run.session": (p: RunnerRunSession) => void;
+  "run.model": (p: RunnerRunModel) => void;
   "run.event": (p: RunnerRunEvent) => void;
   "run.final": (p: RunnerRunFinal) => void;
   "run.error": (p: RunnerRunError) => void;
@@ -521,6 +524,13 @@ export const programModels = (
   status: Pick<RunnerProgramStatus, "models" | "modelCatalog"> | undefined,
 ): RunnerModelEntry[] => status?.modelCatalog ?? status?.models ?? [];
 
+/**
+ * 「기본」으로 이어 가는 대화가 앞에서 쓴 모델을 유지하는 프로그램. OpenCode 의 기본은 마지막에 쓴 모델이고 Codex 의 기본은 사람의 설정
+ * 파일이라 대화 도중에 바뀐다. Codex 는 스스로도 유지한다. Claude Code 의 기본은 CLI 의 값이라 늘 그것을 따른다
+ */
+export const keepsModel = (program: RunnerProgram | null): program is "codex" | "opencode" =>
+  program === "codex" || program === "opencode";
+
 /** 러너가 hello 에 실을 모델 칸 — 옛 서버도 받는 `models` 와, 거기 다 담지 못했을 때만 `modelCatalog` */
 export function helloModels(
   all: readonly RunnerModelEntry[],
@@ -601,6 +611,8 @@ export const RUNNER_SERVER_FEATURES = [
   // 카드에 입력 칸을 받는다 — 0.11.0 부터의 서버는 a2ui 만 알린다. 알리지 않으면 폼의 설명을 싣지 않는다
   "a2uiForms",
   "programsUpdate",
+  // 실제로 쓴 모델(run.model)을 받는다
+  "runModel",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 
@@ -639,6 +651,11 @@ export const RunnerRunAgent = z
     bot: RunnerRunBot.optional(),
     /** null 이면 프로그램 기본 모델 */
     model: z.string().min(1).max(128).nullable(),
+    /**
+     * model 이 null 일 때만 — 이 대화가 앞의 실행에서 쓴 모델. 쓸 수 없게 됐어도 러너는 다른 모델로 넘어가지 않고 거절한다. 서버는 능력
+     * keepModel 인 러너에만 싣는다
+     */
+    keepModel: z.string().min(1).max(128).optional(),
     permissionMode: RunnerPermissionMode,
     /** null·없음이면 프로그램 기본. 옛 서버는 싣지 않는다 — strict 가 아니라 옛 러너는 이 키를 버린다 */
     effort: EffortName.nullable().optional(),
@@ -683,6 +700,17 @@ export const RunnerRunSession = z.object({
   replaces: z.string().min(1).max(128).optional(),
 });
 export type RunnerRunSession = z.infer<typeof RunnerRunSession>;
+
+/**
+ * 그 실행이 실제로 쓰는 모델 — 러너는 프로그램이 모델을 정한 뒤, 첫 글보다 먼저 보낸다. 「기본」이 무엇이 될지는 실행하는 순간에 정해져
+ * 서버가 미리 알 수 없다. 서버가 기능 runModel 을 알릴 때만 보낸다
+ */
+export const RunnerRunModel = z.object({
+  runId: Id,
+  model: z.string().min(1).max(128),
+  label: z.string().min(1).max(80),
+});
+export type RunnerRunModel = z.infer<typeof RunnerRunModel>;
 
 /** fs.list — 디렉터리만, 숨김(`.` 시작) 빼고, 루트 밖을 가리키는 링크 빼고, 이름순 500개 */
 export const RUNNER_FS_LIST_MAX = 500;

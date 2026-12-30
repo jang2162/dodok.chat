@@ -42,6 +42,9 @@ import {
   SUBAGENT_TRUNCATED_EVENT,
   type BackgroundTask,
   type RunnerUpdateResult,
+  helloModels,
+  programModels,
+  type RunnerModelEntry,
   type RunnerCapability,
   type RunnerClientToServerEvents,
   type RunnerHello,
@@ -99,6 +102,7 @@ const CAPABILITIES: RunnerCapability[] = [
   "a2ui",
   "projectStatus",
   "modelsRefresh",
+  "keepModel",
 ];
 /** commands.list 를 끊는 시간 — 서버 ack 상한(RUNNER_COMMANDS_LIST_TIMEOUT_MS 30초)보다 앞서 failed 로 답한다 */
 export const COMMANDS_LIST_TIMEOUT_MS = 25_000;
@@ -460,6 +464,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverA2ui = false;
   let serverA2uiForms = false;
   let serverPrograms = false;
+  let serverRunModel = false;
   const projectReads = new Map<string, Promise<RunnerProjectStatusResult>>();
   // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
   // 서브에이전트 활동을 run.event 로 보낼지 subagent.events 로 보낼지 이것으로 가른다
@@ -784,7 +789,20 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     void settleRuns().then(() => opts.onFatal(2));
   }
 
-  function emitterFor(runId: string, gen: number): RunEmitter {
+  /** 실행하면서 다시 본 「기본」 — 달라졌을 때만 목록을 고쳐 알린다 */
+  function setDefaultModel(program: RunnerProgram | undefined, row: RunnerModelEntry | undefined): void {
+    const status = detected.find((p) => p.program === program);
+    const all = programModels(status);
+    if (!status || all.length === 0) return;
+    const before = all.find((m) => m.value === "default");
+    if (JSON.stringify(before) === JSON.stringify(row)) return;
+    const { models: _, modelCatalog: __, ...rest } = status;
+    const next = { ...rest, ...helloModels([...(row ? [row] : []), ...all.filter((m) => m !== before)]) };
+    detected = detected.map((p) => (p === status ? next : p));
+    announcePrograms();
+  }
+
+  function emitterFor(runId: string, gen: number, program?: RunnerProgram): RunEmitter {
     const live = () => socket.connected && gen === generation;
     const emitter: RunEmitter = {
       event: (event) => {
@@ -806,6 +824,11 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
             ...(replaces === undefined ? {} : { replaces }),
           });
       },
+      model: (model, label) => {
+        if (live() && serverRunModel)
+          socket.emit("run.model", { runId, model: model.slice(0, 128), label: label.slice(0, 80) });
+      },
+      defaultModel: (row) => setDefaultModel(program, row),
     };
     return emitter;
   }
@@ -856,6 +879,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         serverDocuments = result.features?.includes("documents") ?? false;
         serverBoard = result.features?.includes("board") ?? false;
         serverPrograms = result.features?.includes("programsUpdate") ?? false;
+        serverRunModel = result.features?.includes("runModel") ?? false;
         serverBoardSelfAdd = result.features?.includes("boardSelfAdd") ?? false;
         serverA2ui = result.features?.includes("a2ui") ?? false;
         serverA2uiForms = result.features?.includes("a2uiForms") ?? false;
@@ -959,7 +983,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     const start = parsed.data;
     const { agent } = start;
     const runId = start.deliver.runId;
-    const emit = emitterFor(runId, generation);
+    const emit = emitterFor(runId, generation, agent.program);
     if (updating) {
       ack({ runId, admission: "dispatch" });
       emit.error(
@@ -1005,6 +1029,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       workdir: ceiling.workdir,
       ...(programCeiling.configDir === undefined ? {} : { configDir: programCeiling.configDir }),
       model: agent.model,
+      ...(agent.keepModel === undefined ? {} : { keepModel: agent.keepModel }),
       effort: agent.effort ?? null,
       permissionMode: agent.permissionMode,
       allowedTools: agent.allowedTools,

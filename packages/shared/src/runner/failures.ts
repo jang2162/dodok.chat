@@ -23,6 +23,8 @@ const TEXT = {
   tool: (p: string) => `금지 도구에 ${p}에 적용할 수 없는 것이 있어 실행하지 않았습니다`,
   usageLimit: (p: string) => `${p}의 사용 한도에 도달했습니다`,
   model: (p: string) => `${p}에서 이 모델을 쓸 수 없습니다. 다른 모델을 선택하세요`,
+  keptModel: (p: string) =>
+    `이 대화에서 사용하던 모델을 ${p}에서 더 이상 사용할 수 없어 실행하지 않았습니다. 다른 모델을 선택한 뒤 다시 실행하세요`,
   context: (p: string) => `대화가 ${p} 모델의 컨텍스트 한도를 넘었습니다. 새 세션에서 이어 가세요`,
   compaction: (p: string) =>
     `대화가 길어져 요약해야 하는데 ${p}의 모델이 요약을 만들지 못해 답하지 못했습니다. 다른 모델을 선택하거나 새 세션에서 이어 가세요`,
@@ -47,7 +49,12 @@ export const runnerFailureDetail = (program: RunnerProgram, detail: string): str
  * 러너가 보내는 글. 0.12.0 까지의 서버는 자기가 모르는 글이면 카드를 띄우지 않으므로, 그 뒤에 더한 까닭은 아는 머리를 붙여 보낸다 — 옛 서버는
  * 프로그램이 낸 글로 보이고, 지금 서버는 머리를 떼고 보인다. TEXT 에 새로 더하면 여기에도 더한다
  */
-const WRAPPED: ReadonlySet<RunnerFailure> = new Set(["untestedVersion", "answered", "compaction"]);
+const WRAPPED: ReadonlySet<RunnerFailure> = new Set([
+  "untestedVersion",
+  "answered",
+  "compaction",
+  "keptModel",
+]);
 export const runnerFailureMessage = (kind: RunnerFailure, program: RunnerProgram, version = ""): string => {
   const text = runnerFailureText(kind, program, version);
   return WRAPPED.has(kind) ? runnerFailureDetail(program, text) : text;

@@ -135,6 +135,8 @@ export type SendOptions = {
   providerSessionId?: string;
   /** 러너만 — 이 실행의 프로그램. providerSessionId 가 그 프로그램의 것이라, 보내는 사이 설정이 바뀌어도 이것으로 돈다 */
   program?: RunnerProgram;
+  /** 러너만 — 「기본」이면 이 대화가 유지할 모델 */
+  keepModel?: string;
 };
 
 export type AdapterEvent =
@@ -156,6 +158,8 @@ export type AdapterEvent =
       providerSessionId: string;
       replaces?: string;
     }
+  // 그 실행이 실제로 쓰는 모델(러너 run.model)
+  | { kind: "run_model"; runId: string; connectionId: ConnectionId; model: string; label: string }
   | { kind: "status"; status: AdapterStatus; capabilities: AdapterCapabilities }
   // 승인은 런 이벤트가 아니다 — 런 상관(연결 id + sessionKey + toolCallId)은 서버가 한다(설계 4.1·4.2)
   | { kind: "approval"; connectionId: ConnectionId; approval: ProviderApproval }
@@ -177,11 +181,14 @@ export type AdapterSendResult = InboundDeliverResult & {
   execution?: RunExecution;
 };
 
-/** 실행 하나가 쓴 프로그램과 설정. model 은 고른 값(null 이면 프로그램 기본), modelLabel 은 그때 러너가 알린 표시 이름 */
+/**
+ * 실행 하나가 쓴 프로그램과 설정. model 은 고른 값(null 이면 프로그램 기본), modelLabel 은 그때 러너가 알린 표시 이름. 「기본」이 무엇이 될지
+ * 미리 알 수 없는 프로그램이면 싣지 않는다 — run_model 로 온다
+ */
 export type RunExecution = {
   program: RunnerProgram;
   model: string | null;
-  modelLabel: string | null;
+  modelLabel?: string | null;
   effort: string | null;
   permissionMode: RunnerPermissionMode;
 };

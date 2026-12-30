@@ -240,6 +240,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
       serverVersion: expect.any(String),
       features: [
         "programsUpdate",
+        "runModel",
         "backgroundTasks",
         "runnerSettings",
         "subagentEvents",

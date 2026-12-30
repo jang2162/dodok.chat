@@ -36,6 +36,11 @@ export const SessionProgram = z.object({
   login: RunnerProgramLogin.optional(),
   ceiling: PermissionCeiling,
   models: z.array(RunnerModelEntry),
+  /**
+   * 이 세션이 「기본」으로 쓸 때 앞의 실행에서 쓴 모델을 유지한다 — models 의 default 줄이 그 모델이다. gone 이면 그 모델을 이제 쓸 수 없어
+   * 「기본」으로는 실행되지 않는다. 없으면 새 세션과 같은 기본이다
+   */
+  kept: z.enum(["ok", "gone"]).optional(),
   model: z.string().nullable(),
   effort: EffortName.nullable(),
 });

@@ -20,6 +20,7 @@ import type { SdkPort } from "../claude/sdk";
 import { createCodexApprovals } from "./approvals";
 import { appServerArgs, dodokServerName, lockdownConfig, namedOverrides, verifyThread } from "./lockdown";
 import { codexFailure, CodexTurnError, hideAddresses, LOGIN_REQUIRED, needsLogin } from "./errors";
+import { type CodexModels, configuredModel, defaultEntry } from "./models";
 import { codexMode, codexTools, readProfile } from "./permissions";
 import { type GitReads, gitReads, toolReads } from "./reads";
 import { type CodexRpc, CodexRpcError, openCodexRpc } from "./rpc";
@@ -40,6 +41,8 @@ export type CodexRunContext = {
   version: string;
   /** 그 판이 아는 기능 이름 */
   features: ReadonlySet<string>;
+  /** 마지막으로 확인한 모델 목록 */
+  listed: CodexModels;
   baseEnv: NodeJS.ProcessEnv;
   spawnCli: CliSpawner;
   sdk: Pick<SdkPort, "createMcpServer">;
@@ -199,6 +202,7 @@ export async function runCodex(
       }
     }
     const configRead = await rpc.request("config/read", { cwd: workdir, includeLayers: true });
+    sink.defaultModel(defaultEntry(ctx.listed.models, configuredModel(configRead) ?? ctx.listed.basic));
     const named = namedOverrides({
       configRead,
       skillsList: await rpc.request("skills/list", { cwds: [workdir], forceReload: true }),
@@ -208,7 +212,8 @@ export async function runCodex(
     const open = {
       cwd: workdir,
       runtimeWorkspaceRoots: [workdir],
-      model: spec.model,
+      // 스스로도 이어 가는 스레드의 모델을 유지하지만, 스레드가 없어져 새로 열 때도 같게 한다
+      model: spec.model ?? spec.keepModel ?? null,
       approvalPolicy: mode.approvalPolicy,
       approvalsReviewer: "user",
       ...(profile ? { permissions: profile.name } : { sandbox: "danger-full-access" }),
@@ -264,6 +269,9 @@ export async function runCodex(
     const threadId = record(opened.thread).id;
     if (typeof threadId !== "string") throw new Error("Codex가 세션 번호를 주지 않았습니다");
     if (resumed === undefined) sink.session(threadId, resume);
+    const { model } = opened;
+    if (typeof model === "string" && model !== "")
+      sink.model(model, ctx.listed.models.find((m) => m.value === model)?.displayName ?? model);
     ctx.log?.(
       `dodok-runner: 실행 ${deliver.runId} ${LABEL} 세션 ${resumed === undefined ? "새로 열기" : "resume"}(준비 ${((Date.now() - began) / 1000).toFixed(1)}초)`,
     );
