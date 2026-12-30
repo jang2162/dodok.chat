@@ -380,7 +380,7 @@ PostgreSQL, Drizzle ORM. 0.2.x 까지는 SQLite 였고 0.3.0 이 옮긴다(`docs
 | **JSON → 폼/모달 렌더** | 우리 `components` 스키마를 **Zod**로 정의하고 `@develma/ui` 부품으로 직접 렌더(규모가 작음) | react-jsonschema-form(Apache-2.0) | 모달 필드 ≤5 제약이라 자체 렌더러가 더 가벼움 |
 | **이모지/리액션** | emoji-mart | — | 쓰지 않는다 — 리액션은 고정 8종이라 피커가 메뉴 하나다(리액션 스펙 결정 2) |
 | **에이전트 이벤트 표준** | **AG-UI**(MIT) 이벤트 모델을 내부 `RunEvent` 형식으로 채택 — TEXT_MESSAGE_*, TOOL_CALL_START/ARGS/END, STATE_*, CUSTOM | 자체 정의 | OpenClaw `chat`/`agent`(`stream:"tool"`) 이벤트를 AG-UI로 정규화하면 후속 Claude/Codex/Hermes 어댑터가 같은 형식으로 합류. CopilotKit·Pydantic AI·Mastra 등 1st-party 커넥터 존재 |
-| **선언적 UI 규약** | A2UI(Google, Apache-2.0) — OpenClaw도 `/__openclaw__/a2ui/` 호스팅 | — | v1은 Discord 미러링 규약으로 갔고, 고칠 수 있는 카드는 A2UI 1.0 으로 만들었다(1단계 — 표시와 버튼. 서버 0.11.0). 2단계의 입력 폼은 구현했고 배포와 진짜 모델 확인 전이다. `docs/superpowers/specs/2026-12-29-a2ui-design.md` |
+| **선언적 UI 규약** | A2UI(Google, Apache-2.0) — OpenClaw도 `/__openclaw__/a2ui/` 호스팅 | — | v1은 Discord 미러링 규약으로 갔고, 고칠 수 있는 카드는 A2UI 1.0 으로 만들었다(1단계 — 표시와 버튼. 서버 0.11.0). 2단계의 입력 폼은 서버 0.14.0, 러너 0.27.0, 플러그인 0.8.0 이고 배포 전이다. 진짜 모델로 20번 봤다(`docs/superpowers/reports/2026-12-30-a2ui-forms-live-smoke-report.md`). `docs/superpowers/specs/2026-12-29-a2ui-design.md` |
 | **실시간 전송** | **Socket.IO**(MIT) — 룸, 자동 재연결, ack, 바이너리 (확정) | `ws` + 자체 프로토콜 | Open WebUI·OpenClaw 플러그인 사례와 동일. 채널 = 룸 |
 | **HTTP/검증** | Fastify + Zod(스키마 공유) | Hono | |
 | **DB/ORM** | Drizzle + PostgreSQL | Prisma | |
