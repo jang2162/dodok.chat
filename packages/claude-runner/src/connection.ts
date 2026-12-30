@@ -361,21 +361,44 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     });
     const programsChanged =
       Object.keys(effective.programs).sort().join() !== Object.keys(config.programs).sort().join();
+    const before = announcedCeilings();
     config = effective;
     settingsVersion = report.version;
     settingsReport = report;
     scheduler.setMax(config.maxConcurrentRuns);
-    // 새로 켠 프로그램은 detect 해야 천장 검사의 「쓸 수 있나」가 맞다
+    // 새로 켠 프로그램은 detect 해야 천장 검사의 「쓸 수 있나」가 맞다. 상한만 바뀌었으면 아는 상태에 새 상한을 실어 보낸다
     if (programsChanged && socket.connected)
       void detectPrograms()
         .then(announcePrograms)
         .catch(() => {});
+    else if (announcedCeilings() !== before && socket.connected) announcePrograms();
+  }
+
+  /** 서버에 알리는 상한 — 설정이 바뀌었을 때 다시 알릴지 가른다 */
+  function announcedCeilings(): string {
+    return JSON.stringify(
+      (Object.entries(config.programs) as Array<[RunnerProgram, ProgramCeiling]>).map(([program, ceiling]) =>
+        baseStatus(program, ceiling),
+      ),
+    );
+  }
+
+  /**
+   * 보내는 순간의 상한을 싣는다 — detect 는 시작할 때의 상한을 쥐고 있어, 알아보는 사이 설정이 바뀌면 늦은 답이 옛 상한으로 덮는다. 그사이 꺼진
+   * 프로그램은 다음 detect 가 뺀다
+   */
+  function withCeilings(programs: RunnerProgramStatus[]): RunnerProgramStatus[] {
+    return programs.map((status) => {
+      const ceiling = config.programs[status.program];
+      return ceiling ? { ...status, ...baseStatus(status.program, ceiling) } : status;
+    });
   }
 
   /** hello 를 주고받는 중이면 붙은 뒤에 보낸다 */
   function announcePrograms(): void {
     owesPrograms = !ready;
-    if (ready && serverPrograms && socket.connected) socket.emit("programs.update", { programs: detected });
+    if (ready && serverPrograms && socket.connected)
+      socket.emit("programs.update", { programs: withCeilings(detected) });
   }
 
   /**
@@ -622,17 +645,19 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     return statuses;
   }
 
-  const baseStatus = (program: RunnerProgram, ceiling: ProgramCeiling) => ({
-    program,
-    ceiling: {
-      maxPermissionMode: ceiling.maxPermissionMode,
-      allowedToolsCeiling: ceiling.allowedToolsCeiling,
-      // 앱 MCP 천장(T3) — strict 가 아닌 이 자리에 싣는다(hello 최상위에 키를 두면 옛 서버가 거절한다)
-      appMcp: config.appMcp,
-      appMcpCommands: config.appMcpCommands ?? null,
-      allowOutsideWorkdir: ceiling.allowOutsideWorkdir === true,
-    },
-  });
+  function baseStatus(program: RunnerProgram, ceiling: ProgramCeiling) {
+    return {
+      program,
+      ceiling: {
+        maxPermissionMode: ceiling.maxPermissionMode,
+        allowedToolsCeiling: ceiling.allowedToolsCeiling,
+        // 앱 MCP 천장(T3) — strict 가 아닌 이 자리에 싣는다(hello 최상위에 키를 두면 옛 서버가 거절한다)
+        appMcp: config.appMcp,
+        appMcpCommands: config.appMcpCommands ?? null,
+        allowOutsideWorkdir: ceiling.allowOutsideWorkdir === true,
+      },
+    };
+  }
 
   async function statusOf(
     program: RunnerProgram,
@@ -804,7 +829,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     owesPrograms = false;
     void (async () => {
       try {
-        const hello = helloOf(await detectPrograms());
+        const hello = helloOf(withCeilings(await detectPrograms()));
         helloInFlight = true;
         const raw: unknown = await socket
           .timeout(HELLO_TIMEOUT_MS)
@@ -1118,7 +1143,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let refreshing: Promise<RunnerProgramStatus[]> | undefined;
   socket.on("models.refresh", (_payload, ack) => {
     refreshing ??= detectPrograms(true).finally(() => (refreshing = undefined));
-    void refreshing.then((programs) => ack({ programs }));
+    void refreshing.then((programs) => ack({ programs: withCeilings(programs) }));
   });
 
   // git 워크트리(워크트리 스펙 5.3) — 형식이 틀린 요청은 git 을 부르지 않고 git_failed

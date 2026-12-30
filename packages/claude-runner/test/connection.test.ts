@@ -44,6 +44,7 @@ import {
   RunnerWorktreeRemoveResult,
   DEFAULT_RUNNER_SETTINGS,
   RunnerPathCheckResult,
+  type RunnerProgramStatus,
   RunnerSettingsReport,
   type RunnerSettings,
   type RunnerSettingsApply,
@@ -2702,10 +2703,11 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
       const codex = settings.programs.claude!;
       await apply(socket, { version: 5, settings });
       await apply(socket, { version: 6, settings: { ...settings, programs: { claude: codex, codex } } });
-      if (known) await waitFor(() => updates.length === 1);
+      if (known) await waitFor(() => updates.length === 2);
       else await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(updates).toEqual(known ? [["claude", "codex"]] : []);
-      expect(frames).toBe(known ? 1 : 0);
+      // 앞의 것은 첫 설정이 상한을 바꿔서다
+      expect(updates).toEqual(known ? [["claude"], ["claude", "codex"]] : []);
+      expect(frames).toBe(known ? 2 : 0);
     }
   });
 
@@ -2726,6 +2728,133 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
     };
     return { waiting, driver };
   }
+
+  it("켜 둔 프로그램의 상한이나 앱 MCP 천장만 바뀌면 다시 알아보지 않고 새 상한을 알린다 — 그것을 아는 서버에만", async () => {
+    for (const known of [true, false]) {
+      let detects = 0;
+      const codex: ProgramDriver = {
+        program: "codex",
+        label: "Codex",
+        capabilities: {} as ProgramDriver["capabilities"],
+        detect: async () => ({ available: true, version: `${++detects}`, auth: "ok" }),
+        startRun: () => Promise.reject(new Error("not used")),
+      };
+      const { server, dirs } = await setup({
+        others: [codex],
+        helloResult: known
+          ? { ...NEW_SERVER, features: [...(NEW_SERVER.features ?? []), "programsUpdate"] }
+          : NEW_SERVER,
+      });
+      await waitFor(() => server.hellos.length === 1);
+      const socket = server.sockets[0]!;
+      const base = appSettings(dirs.root);
+      const claude = base.programs.claude!;
+      const settings = { ...base, programs: { claude, codex: claude } };
+      await apply(socket, { version: 5, settings });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const before = detects;
+      const updates: RunnerProgramStatus[][] = [];
+      socket.on("programs.update", (p) => updates.push(p.programs));
+      let version = 5;
+      const save = async (next: Partial<RunnerSettings>) => {
+        await apply(socket, { version: ++version, settings: { ...settings, ...next } });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return updates.splice(0).map((programs) => programs.map((p) => [p.version, p.ceiling]));
+      };
+      const of = (patch: object) => ({ programs: { claude, codex: { ...claude, ...patch } } });
+      const seen = [
+        await save(of({ allowOutsideWorkdir: true })),
+        await save(of({ allowOutsideWorkdir: true, maxPermissionMode: "auto" })),
+        await save(of({ allowedToolsCeiling: ["Bash"] })),
+        await save({ appMcp: "off" }),
+        // 상한과 상관없는 값이면 보낼 것이 없다
+        await save({ appMcp: "off", maxConcurrentRuns: 7 }),
+      ];
+      const at = (patch: object) => [
+        [
+          ["2.1.283", expect.anything()],
+          [`${before}`, expect.objectContaining(patch)],
+        ],
+      ];
+      expect(seen).toEqual(
+        known
+          ? [
+              at({ allowOutsideWorkdir: true }),
+              at({ allowOutsideWorkdir: true, maxPermissionMode: "auto" }),
+              at({ allowOutsideWorkdir: false, allowedToolsCeiling: ["Bash"] }),
+              at({ allowedToolsCeiling: null, appMcp: "off" }),
+              [],
+            ]
+          : [[], [], [], [], []],
+      );
+      expect(detects).toBe(before);
+    }
+  });
+
+  it("상한을 좁힌 것을 모르는 서버가 옛 값으로 보내도 러너가 지금 값으로 거절한다", async () => {
+    const { server, fake, dirs } = await setup({ helloResult: NEW_SERVER });
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const start = (extra: Partial<RunnerRunAgent>) =>
+      sendStart(socket, runStart({ agent: { ...AGENT, ...agentIn("app"), ...extra } }));
+    const refusals = async (count: number) => {
+      await waitFor(() => server.errors.length === count);
+      return server.errors.map((e) => [e.code, e.message]);
+    };
+    await apply(socket, {
+      version: 5,
+      settings: appSettings(dirs.root, { allowOutsideWorkdir: true, maxPermissionMode: "acceptEdits" }),
+    });
+    await apply(socket, {
+      version: 6,
+      settings: appSettings(dirs.root, { allowOutsideWorkdir: false, maxPermissionMode: "default" }),
+    });
+    await start({ allowOutsideWorkdir: true });
+    await refusals(1);
+    await start({ permissionMode: "acceptEdits" });
+    expect(await refusals(2)).toEqual([
+      ["RUNNER_CEILING", "outsideWorkdir"],
+      ["RUNNER_CEILING", "permissionMode"],
+    ]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("알아보는 중에 상한이 바뀌면, 늦게 온 답과 새로고침의 답도 새 상한을 싣는다", async () => {
+    const { driver, waiting } = stuckCodex();
+    const { server, dirs } = await setup({
+      detectHoldMs: 30,
+      others: [driver],
+      helloResult: { ...NEW_SERVER, features: [...(NEW_SERVER.features ?? []), "programsUpdate"] },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const updates: RunnerProgramStatus[][] = [];
+    socket.on("programs.update", (p) => updates.push(p.programs));
+    const base = appSettings(dirs.root);
+    const claude = base.programs.claude!;
+    const save = (version: number, allowOutsideWorkdir: boolean) =>
+      apply(socket, {
+        version,
+        settings: { ...base, programs: { claude, codex: { ...claude, allowOutsideWorkdir } } },
+      });
+    const codexIn = (programs: RunnerProgramStatus[]) => {
+      const p = programs.find((x) => x.program === "codex");
+      return [p?.version, p?.ceiling.allowOutsideWorkdir];
+    };
+    // 켜면서 알아보기 시작 — 끝나기 전에 밖을 연다
+    await save(5, false);
+    await waitFor(() => waiting.length === 1);
+    await save(6, true);
+    waiting[0]!("0.180.0");
+    await waitFor(() => updates.some((u) => codexIn(u)[0] === "0.180.0"));
+    expect(codexIn(updates.at(-1)!)).toEqual(["0.180.0", true]);
+    // 사람이 누른 새로고침을 기다리는 사이 다시 닫는다
+    const asked = socket.timeout(2000).emitWithAck("models.refresh", {});
+    await waitFor(() => waiting.length === 2);
+    await save(7, false);
+    waiting[1]!("0.181.0");
+    expect(codexIn((await asked).programs)).toEqual(["0.181.0", false]);
+  });
 
   it("프로그램 하나가 멎어도 나머지로 붙는다 — 늦은 것은 알아보는 대로 알리고 그때부터 실행한다", async () => {
     const { waiting, driver } = stuckCodex();
