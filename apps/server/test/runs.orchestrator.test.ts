@@ -8,6 +8,7 @@ import {
   type RunEvent,
   type RunState,
   SUBAGENT_EVENTS_MAX,
+  runnerFailureMessage,
   runnerFailureText,
 } from "@dodok/shared";
 import { eq } from "drizzle-orm";
@@ -3082,6 +3083,8 @@ describe("orchestrator", () => {
   it("러너가 거절한 까닭은 아는 글일 때만 카드에 보인다", async () => {
     for (const [message, shown] of [
       [runnerFailureText("sandbox", "claude"), runnerFailureText("sandbox", "claude")],
+      // 옛 서버를 위해 머리를 붙여 온 것은 떼고 보인다
+      [runnerFailureMessage("compaction", "claude"), runnerFailureText("compaction", "claude")],
       ["[눌러](https://x) @all", undefined],
     ] as const) {
       const t = await setup();

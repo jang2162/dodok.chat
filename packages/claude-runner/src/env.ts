@@ -29,10 +29,12 @@ export const ENV_ALLOWLIST: readonly string[] = [
  * `HTTP_PROXY` 만 있고 `NO_PROXY` 가 없으면 127.0.0.1 도 프록시로 보내는 프로그램이 있다(Codex 0.180.0 에서 잰 것)
  */
 export function withDirectLoopback(env: Record<string, string>): Record<string, string> {
-  const given = env.NO_PROXY ?? env.no_proxy ?? "";
-  // `*` 는 혼자 있을 때만 「모두」다
-  if (given.trim() === "*") return env;
-  const names = given.split(",").map((name) => name.trim());
-  const value = [...new Set([...names, "127.0.0.1", "localhost"])].filter(Boolean).join(",");
+  // 프로그램마다 보는 이름이 달라 둘을 합쳐 같은 값으로 준다
+  const given = [env.NO_PROXY ?? "", env.no_proxy ?? ""];
+  const names = given.flatMap((value) => value.split(",")).map((name) => name.trim());
+  // `*` 는 「모두 프록시를 지나지 않는다」인데 혼자 있을 때만 통한다
+  const value = given.some((v) => v.trim() === "*")
+    ? "*"
+    : [...new Set([...names, "127.0.0.1", "localhost"])].filter(Boolean).join(",");
   return { ...env, NO_PROXY: value, no_proxy: value };
 }

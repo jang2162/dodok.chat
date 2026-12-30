@@ -8,16 +8,13 @@ import {
   type RunnerFailure,
   runnerFailureText,
 } from "@dodok/shared";
-import { createControlTools } from "../../control-tools";
-import { createDocumentTools } from "../../document-tools";
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
 import { ENV_ALLOWLIST, withDirectLoopback } from "../../env";
 import { imageFailureNote, loadImageBlocks } from "../../images";
 import { createPathMasker, workdirRoots } from "../../mask";
-import { createDodokMcpServer, createPoster } from "../../post-tool";
+import { createRunMcpServer } from "../../run-tools";
 import { abortedFinal, type RunSink } from "../../sink";
-import { createSurfaceTools } from "../../surface-tools";
 import type { CliSpawner } from "../claude/cli-processes";
 import type { SdkPort } from "../claude/sdk";
 import { createCodexApprovals } from "./approvals";
@@ -172,52 +169,7 @@ export async function runCodex(
     (request) => approvals.onRequest(request),
   );
   const endpoint = await ctx.mcp
-    .open(
-      deliver.runId,
-      createDodokMcpServer({
-        sdk: ctx.sdk as SdkPort,
-        post: createPoster({
-          workdir,
-          deliver,
-          http: sink.http,
-          send: (m) => sink.post(m),
-          mask: sink.mask,
-          signal,
-        }),
-        tools: [
-          ...createControlTools({
-            runId: deliver.runId,
-            call: (call) => sink.control(call),
-            board: sink.board,
-            boardSelfAdd: sink.boardSelfAdd,
-          }),
-          ...(sink.documents
-            ? createDocumentTools({
-                workdir,
-                binding: async () => ({
-                  runId: deliver.runId,
-                  conversationId: deliver.conversationId,
-                  signal,
-                  http: sink.http,
-                  mask: sink.mask,
-                  control: (call) => sink.control(call),
-                }),
-              })
-            : []),
-          ...(sink.a2ui
-            ? createSurfaceTools({
-                binding: async () => ({
-                  deliver,
-                  signal,
-                  post: (m) => sink.post(m),
-                  updateSurface: (u) => sink.updateSurface(u),
-                }),
-                unbound: "",
-              })
-            : []),
-        ],
-      }),
-    )
+    .open(deliver.runId, createRunMcpServer({ sdk: ctx.sdk, deliver, sink, workdir, signal }))
     .catch(() => undefined);
 
   let again = false;

@@ -104,7 +104,7 @@ describe("러너 카드", () => {
     expect(within(mac).getByRole("listitem", { name: "Claude Code" })).toHaveTextContent(
       "Claude Code 2.1.283 · 로그인됨 · 최대 권한 default · 허용 도구 Read, Grep",
     );
-    // 프로그램 카드(연결 재설계 스펙 목표 4) — RunnerProgram 의 줄 셋: 쓸 수 있음 · 설치 안 됨(+설치 방법) · 지원 예정
+    // 프로그램 카드(연결 재설계 스펙 목표 4) — RunnerProgram 의 줄 셋: 쓸 수 있음 · 설치 안 됨(+설치 방법) · 꺼짐
     const programs = within(mac).getByRole("region", { name: "에이전트 프로그램" });
     expect(
       within(programs)
@@ -124,8 +124,7 @@ describe("러너 카드", () => {
     // 작업 디렉터리 밖 허용 상한을 알리지 않은 러너(옛 러너·막음)는 그 말이 없다
     expect(mac).not.toHaveTextContent("작업 디렉터리 밖");
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
-    expect(within(opencode).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(opencode).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
+    expect(within(opencode).getByText("꺼짐")).toHaveAttribute("data-tone", "muted");
   });
 
   it("작업 디렉터리 밖 허용 상한을 연 러너는 프로그램 줄 끝에 「작업 디렉터리 밖 접근 허용」", async () => {
@@ -147,19 +146,15 @@ describe("러너 카드", () => {
     );
   });
 
-  it("프로그램 줄 — hello 에 드라이버 없음 사유로 실린 프로그램은 아직 만들지 않은 것이면 「지원 예정」만(업데이트·설치 안내 없음)", async () => {
+  it("프로그램 줄 — 확인하지 않은 버전은 「사용할 수 없음」 과 까닭만. 설치되지 않은 것이 아니다", async () => {
+    const reason = "OpenCode 2.9.0은(는) 확인하지 않은 버전이라 실행할 수 없습니다";
     stub({
       runners: [
         runnerOf(1, {
           label: "맥북",
           programs: [
             programOf(),
-            programOf({
-              program: "opencode",
-              available: false,
-              auth: "unknown",
-              reason: RUNNER_NO_DRIVER_REASON,
-            }),
+            programOf({ program: "opencode", available: false, auth: "unknown", issue: "unusable", reason }),
           ],
         }),
       ],
@@ -167,9 +162,8 @@ describe("러너 카드", () => {
     renderRunnersPage();
     const programs = within(await card("맥북")).getByRole("region", { name: "에이전트 프로그램" });
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
-    expect(within(opencode).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(opencode).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
-    expect(opencode).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
+    expect(within(opencode).getByText("사용할 수 없음")).toHaveAttribute("data-tone", "muted");
+    expect(opencode).toHaveTextContent(reason);
     expect(within(opencode).queryByText("설치 방법")).not.toBeInTheDocument();
   });
 
@@ -186,7 +180,6 @@ describe("러너 카드", () => {
     const old = within(await card("옛 러너")).getByRole("listitem", { name: "Claude Code" });
     expect(within(old).getByText("업데이트 필요")).toHaveAttribute("data-tone", "warning");
     expect(old).toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
-    expect(old).not.toHaveTextContent("지원 예정");
     expect(old).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
     cleanup();
     stub({ runners: [runnerOf(1, { label: "맥북", programs: [] })] });
@@ -281,11 +274,11 @@ describe("러너 카드", () => {
     const home = await card("집");
     expect(within(home).getByText("연결 끊김")).toBeInTheDocument();
     expect(home).not.toHaveTextContent("dodok-runner");
-    // 끊긴 러너는 programs 가 빈 목록 — 「지원 예정」 줄을 만들지 않고 한 줄 안내만 [Review Focus 1]
+    // 끊긴 러너는 programs 가 빈 목록 — 프로그램 줄을 만들지 않고 한 줄 안내만 [Review Focus 1]
     const programs = within(home).getByRole("region", { name: "에이전트 프로그램" });
     expect(within(programs).queryAllByRole("listitem")).toHaveLength(0);
     expect(programs).toHaveTextContent("에이전트 프로그램러너가 연결되면 프로그램이 표시됩니다");
-    expect(programs).not.toHaveTextContent("지원 예정");
+    expect(within(programs).queryAllByRole("listitem")).toEqual([]);
     expect(within(home).getByRole("button", { name: "프로젝트 추가" })).toBeDisabled();
     cleanup();
     renderRunnersPage("admin", undefined, runnerPath(runnerId(2)));

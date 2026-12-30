@@ -32,7 +32,7 @@ Select a model of another program, and that program answers from the next run. T
 To change the default for new sessions, use **프로그램과 모델** (Program and model) in the agent's settings.
 
 > [!WARNING]
-> The `auto` and `bypassPermissions` modes run tools without an approval card. Only the runner's owner and admins can choose them, and only when the runner allows it. For Codex agents, `auto` runs as `acceptEdits`.
+> The `auto` and `bypassPermissions` modes run tools without an approval card. Only the runner's owner and admins can choose them, and only when the runner allows it. For Codex and OpenCode agents, `auto` runs as `acceptEdits`.
 
 The gauge next to the chips shows how full the agent's context was after its last run.
 

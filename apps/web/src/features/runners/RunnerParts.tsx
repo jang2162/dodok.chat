@@ -25,7 +25,8 @@ const ROW_CHIP: Record<Exclude<ProgramRowState, "unknown-auth">, { tone: StateTo
   "not-installed": { tone: "muted", label: "설치되지 않음" },
   off: { tone: "muted", label: "꺼짐" },
   outdated: { tone: "warning", label: "업데이트 필요" },
-  planned: { tone: "muted", label: "지원 예정" },
+  "program-outdated": { tone: "warning", label: "업데이트 필요" },
+  unusable: { tone: "muted", label: "사용할 수 없음" },
 };
 
 /** 쓰려면 할 일 — 러너의 사유 글(드라이버 없음) 대신 보인다 */
@@ -60,7 +61,7 @@ export function runnerFacts(runner: RunnerSummary): ReactNode[] {
 
 /**
  * 「에이전트 프로그램」 카드(연결 재설계 스펙 목표 4) — `RunnerProgram` 의 프로그램마다 한 줄: 배지 · 이름 · 판·로그인·권한 상한 요약 ·
- * 상태 칩. 아직 만들지 않은 프로그램은 「지원 예정」, 이 러너 판에만 없으면 「업데이트 필요」. 끊긴 러너는 한 줄 안내만
+ * 상태 칩. 이 러너 판에 없으면 「업데이트 필요」. 끊긴 러너는 한 줄 안내만
  */
 export function ProgramsCard({ runner }: { runner: RunnerSummary }) {
   const rows = programRows(runner.programs, runner.connected && !runner.revoked);

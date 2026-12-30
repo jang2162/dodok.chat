@@ -3411,7 +3411,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
           expect.objectContaining({ value: "gpt-5.5", efforts: expect.arrayContaining(["none"]) }),
         ]),
       }),
-      // 드라이버가 없는 프로그램 — 웹은 「지원 예정」으로 그린다
+      // 드라이버가 없는 프로그램 — 웹은 「업데이트 필요」로 그린다
       expect.objectContaining({ program: "opencode", available: false, reason: RUNNER_NO_DRIVER_REASON }),
     ]);
     expect(limited).toMatchObject({

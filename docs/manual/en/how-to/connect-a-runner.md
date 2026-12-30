@@ -1,13 +1,13 @@
 # Connect a runner
 
-Run Claude Code or Codex agents on your own computer and use them in dodok. For anyone with a computer that holds the projects.
+Run Claude Code, Codex, or OpenCode agents on your own computer and use them in dodok. For anyone with a computer that holds the projects.
 
 A runner is a command-line program, `dodok-runner`. It connects out to the server and opens no port on your computer.
 
 ## Before you start
 
 - macOS or Linux, with Node.js 22 or later.
-- Claude Code on that computer, signed in. Run `claude` and use `/login` if you are not. For Codex, see [Use Codex](#use-codex).
+- Claude Code on that computer, signed in. Run `claude` and use `/login` if you are not. For Codex, see [Use Codex](#use-codex). For OpenCode, see [Use OpenCode](#use-opencode).
 
 ## 1. Issue a runner token
 
@@ -86,6 +86,33 @@ To keep the sign-in separate, name a folder in `~/.dodok-runner/config.json` and
 
 ```bash
 CODEX_HOME=~/.dodok-runner/codex codex login
+```
+
+## Use OpenCode
+
+The computer needs OpenCode 2.5.1, 2.6.7, or 2.7.0, signed in with `opencode auth login`. It works on macOS and Linux.
+
+1. In **실행 설정** (Run settings) on the runner's page, turn on **OpenCode 켜기** (Turn on OpenCode) and select **저장** (Save).
+2. Check that **에이전트 프로그램** (Agent programs) shows its version and sign-in.
+3. When you create an agent, choose an **OpenCode** model under **프로그램과 모델** (Program and model). You can change it later.
+
+> [!WARNING]
+> OpenCode has no sandbox. A command you approve can also use files outside the project and the network. Read the whole command on the card before you approve it.
+
+- Editing files and running commands need your approval. With `acceptEdits`, edits to files inside the project are not asked about. `auto` runs as `acceptEdits`.
+- Commands you chose to always allow in OpenCode in a terminal are still asked about in dodok. **항상 허용** (Always allow) in dodok lasts only for that run.
+- `opencode.json` is not read. You cannot use models and providers that are set only there.
+- `AGENTS.md`, plugins, skills, and MCP servers are not used, neither the project's nor your own.
+- Other versions do not run. OpenCode updates itself, so it can suddenly show **사용할 수 없음** (Unavailable). Update the runner, or run `opencode upgrade 2.7.0` on that computer.
+
+To keep the sign-in separate, name a folder in `~/.dodok-runner/config.json` and sign in with that folder.
+
+```json
+"programs": { "opencode": { "configDir": "~/.dodok-runner/opencode" } }
+```
+
+```bash
+XDG_DATA_HOME=~/.dodok-runner/opencode opencode auth login --standalone
 ```
 
 ## Set a security ceiling

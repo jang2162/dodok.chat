@@ -61,6 +61,7 @@ import {
   type BackgroundHooksSlot,
   createBackgroundHooksSlot,
   createRunBridge,
+  DETECT_HOLD_MS,
   invalidFields,
   NO_DRIVER_REASON,
   RESTARTING_RUN_MESSAGE,
@@ -242,6 +243,7 @@ async function setup(
     appMcpCommands?: string[];
     selfUpdate?: RunnerConnectionOptions["selfUpdate"];
     selfRestart?: RunnerConnectionOptions["selfRestart"];
+    detectHoldMs?: number;
     /** claude 말고 더 붙일 드라이버 */
     others?: ProgramDriver[];
     /** 백그라운드 작업 훅 자리를 드라이버와 연결에 넘긴다 */
@@ -312,6 +314,7 @@ async function setup(
       opts.onFatal?.(code);
     },
     backoff: { minMs: 20, maxMs: 50 },
+    ...(opts.detectHoldMs === undefined ? {} : { detectHoldMs: opts.detectHoldMs }),
     ...(opts.stopWaitMs === undefined ? {} : { stopWaitMs: opts.stopWaitMs }),
     ...(opts.selfUpdate === undefined ? {} : { selfUpdate: opts.selfUpdate }),
     ...(opts.selfRestart === undefined ? {} : { selfRestart: opts.selfRestart }),
@@ -2704,6 +2707,70 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
       expect(updates).toEqual(known ? [["claude", "codex"]] : []);
       expect(frames).toBe(known ? 1 : 0);
     }
+  });
+
+  /** 풀어 줄 때까지 알아보기가 끝나지 않는 프로그램 */
+  function stuckCodex() {
+    const waiting: ((version: string) => void)[] = [];
+    const driver: ProgramDriver = {
+      program: "codex",
+      label: "Codex",
+      capabilities: {} as ProgramDriver["capabilities"],
+      detect: () =>
+        new Promise((resolve) =>
+          waiting.push((version) => resolve({ available: true, version, auth: "ok" })),
+        ),
+      async startRun(_spec, sink) {
+        sink.final({ text: "답", stopReason: "end_turn", costKind: "subscription_estimate" });
+      },
+    };
+    return { waiting, driver };
+  }
+
+  it("프로그램 하나가 멎어도 나머지로 붙는다 — 늦은 것은 알아보는 대로 알리고 그때부터 실행한다", async () => {
+    const { waiting, driver } = stuckCodex();
+    const { server } = await setup({
+      detectHoldMs: 200,
+      programs: { claude: CLAUDE_CEILING, codex: CLAUDE_CEILING },
+      others: [driver],
+      helloResult: { ...NEW_SERVER, features: [...(NEW_SERVER.features ?? []), "programsUpdate"] },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    const brief = (programs: { program: string; available: boolean; version?: string }[]) =>
+      programs.map((p) => [p.program, p.available, p.version]);
+    expect(brief(server.hellos[0]!.programs)).toEqual([
+      ["claude", true, "2.1.283"],
+      ["codex", false, undefined],
+    ]);
+    const updates: ReturnType<typeof brief>[] = [];
+    const listen = (socket: ServerSocket) =>
+      socket.on("programs.update", (p) => updates.push(brief(p.programs)));
+    listen(server.sockets[0]!);
+    // 그사이 다시 붙었다 — 앞 연결의 늦은 답은 버린다
+    server.sockets[0]!.conn.close();
+    await waitFor(() => server.hellos.length === 2);
+    listen(server.sockets[1]!);
+    await waitFor(() => waiting.length === 2);
+    waiting[0]!("앞의 것");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(updates).toEqual([]);
+    waiting[1]!("0.180.0");
+    await waitFor(() => updates.length === 1);
+    expect(updates).toEqual([
+      [
+        ["claude", true, "2.1.283"],
+        ["codex", true, "0.180.0"],
+      ],
+    ]);
+    const agent = { ...AGENT, program: "codex" as const };
+    await sendStart(server.sockets[1]!, runStart({ agent }));
+    await waitFor(() => server.finals.length === 1);
+    expect(server.errors).toEqual([]);
+  });
+
+  it("알아보기를 기다리는 시간이 서버의 hello 상한보다 짧고, Claude Code 가 쓰는 시간보다 길다", () => {
+    expect(DETECT_HOLD_MS).toBeLessThanOrEqual(HELLO_TIMEOUT_MS - 1000);
+    expect(DETECT_HOLD_MS).toBeGreaterThan(VERSION_TIMEOUT_MS + MODELS_TIMEOUT_MS);
   });
 
   it("모델 목록 새로고침 — 기억해 둔 목록을 쓰지 않고 다시 받아 답한다. 겹쳐 물으면 한 번만 확인한다", async () => {

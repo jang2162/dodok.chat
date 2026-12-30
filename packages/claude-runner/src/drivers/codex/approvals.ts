@@ -1,8 +1,8 @@
-import { lstatSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { APPROVAL_NOTICES, type RunnerApprovalRequested } from "@dodok/shared";
-import { ARGS_MAX, cutArgs, elide, revealHidden, SUMMARY_MAX } from "../../approval-text";
-import { isInside } from "../../ceiling";
+import { createApprovalCards } from "../../approval-cards";
+import { ARGS_MAX, cutArgs, revealHidden } from "../../approval-text";
+import { finalPath, placeOf } from "../../edit-places";
 import type { PathMasker } from "../../mask";
 import type { ApprovalOutcome } from "../../sink";
 import type { CodexRequest } from "./rpc";
@@ -14,71 +14,11 @@ import type { CodexRequest } from "./rpc";
 const ACCEPT = { decision: "accept" };
 const DECLINE = { decision: "decline" };
 
-/** 묻지 않고 고치지 않는 자리 — 여기 쓴 것은 다음에 저절로 실행되거나 권한을 바꾼다. 대소문자를 가리지 않는 디스크가 있다 */
-const PROTECTED = new Set([
-  ".git",
-  ".codex",
-  ".opencode",
-  ".claude",
-  ".agents",
-  ".cursor",
-  ".husky",
-  ".vscode",
-  ".idea",
-  ".gitconfig",
-  ".gitmodules",
-  ".mcp.json",
-  ".claude.json",
-  ".ripgreprc",
-  ".npmrc",
-  ".pnpmfile.cjs",
-  ".envrc",
-  ".bashrc",
-  ".bash_profile",
-  ".profile",
-  ".zshrc",
-  ".zprofile",
-  ".zshenv",
-  ".zlogin",
-  ".bash_login",
-]);
-
 type Change = { path: string; kind: string; to?: string; diff: string };
 
 const record = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
 const text = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
-
-/** 링크를 끝까지 푼 자리 — 아직 없는 파일이면 있는 부모까지 풀고 나머지를 붙인다. 풀 수 없으면(끊긴 링크, 권한) undefined */
-export function finalPath(path: string): string | undefined {
-  const rest: string[] = [];
-  for (let at = path; ; at = dirname(at)) {
-    try {
-      return join(realpathSync.native(at), ...rest);
-    } catch (error) {
-      // 끊긴 링크도 ENOENT 다 — 링크 자체는 있으므로 부모 목록으로 넘어가면 밖을 안으로 본다
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || isLink(at) || dirname(at) === at)
-        return undefined;
-      rest.unshift(basename(at));
-    }
-  }
-}
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-/** 이 파일 변경이 닿는 자리 */
-export function placeOf(path: string, workdir: string): "inside" | "protected" | "outside" {
-  const final = finalPath(resolve(workdir, path));
-  const root = finalPath(workdir);
-  if (final === undefined || root === undefined || !isInside(root, final) || final === root) return "outside";
-  const parts = final.slice(root.length).split("/");
-  return parts.some((p) => PROTECTED.has(p.normalize("NFC").toLowerCase())) ? "protected" : "inside";
-}
 
 /** `item/started` 의 파일 변경 — 물음에는 무엇을 바꾸는지가 없어 여기서 기억해 둔다. 모양이 다르면 undefined */
 function changesOf(item: Record<string, unknown>): Change[] | undefined {
@@ -121,45 +61,7 @@ export function createCodexApprovals(deps: CodexApprovalsDeps): {
   onNotification(method: string, params: unknown): void;
 } {
   const fileChanges = new Map<string, Change[]>();
-  const always = new Set<string>();
-  let count = 0;
-
-  /** 카드를 띄우고 답을 기다린다 — 허용이면 true. 답이 없으면(시간 초과, 중지, 끊김) false */
-  async function ask(card: {
-    itemId: string;
-    toolName: string;
-    notice?: string;
-    summary: string;
-    args: string;
-    key?: string;
-  }): Promise<boolean> {
-    if (deps.signal.aborted) return false;
-    if (card.key !== undefined && always.has(card.key)) return true;
-    // 같은 항목이 두 번 물을 수 있다(붙들어 둔 셸에 글 넣기)
-    const id = `${card.itemId.slice(0, 80)}:${++count}`;
-    const decision = deps.waitDecision(id, deps.signal);
-    const head = card.notice === undefined ? "" : `${card.notice}\n`;
-    deps.emit({
-      providerApprovalId: id,
-      runId: deps.runId,
-      sessionKey: deps.sessionKey,
-      toolCallId: card.itemId,
-      toolName: card.toolName,
-      summary: head + elide(card.summary, SUMMARY_MAX - head.length),
-      args: card.args,
-      canAllowAlways: card.key !== undefined,
-    });
-    let outcome: ApprovalOutcome;
-    try {
-      outcome = await decision;
-    } catch {
-      deps.withdraw(id);
-      return false;
-    }
-    if (outcome.decision === "deny") return false;
-    if (outcome.decision === "allow-always" && card.key !== undefined) always.add(card.key);
-    return true;
-  }
+  const ask = createApprovalCards(deps);
 
   async function command(params: Record<string, unknown>): Promise<object> {
     const line = text(params.command);
