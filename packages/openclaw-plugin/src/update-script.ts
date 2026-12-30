@@ -303,18 +303,18 @@ dodok_cleanup() {
   dodok_unregister
 }
 trap dodok_cleanup EXIT
-# OpenClaw 의 플러그인 잠금을 다른 것이 쥐고 있는가(75) — 설치는 이것을 최대 10분 기다리므로 Gateway 를 내린 뒤에 만나면 그동안 꺼져 있다.
+# OpenClaw 의 플러그인 잠금이 풀리기까지 남은 분, 아무도 쥐지 않으면 빈 글 — 설치는 이것을 최대 10분 기다리므로 Gateway 를 내린 뒤에 만나면 그동안 꺼져 있다.
 # OpenClaw 의 내부 자료라 읽지 못하면 없는 것으로 친다(2026.12.21 src/plugins/plugin-lifecycle-lease.ts)
-dodok_lease_held() {
+dodok_lease_left() {
   DODOK_STATE_DB="$dodok_state/state/openclaw.sqlite" dodok_limit 10 "\${DODOK_OPENCLAW_NODE:-node}" -e '
 const path = process.env.DODOK_STATE_DB;
 let db;
 try { const { DatabaseSync } = require("node:sqlite"); db = new DatabaseSync(path, { readOnly: true }); }
 catch { const { Database } = require("bun:sqlite"); db = new Database(path, { readonly: true }); }
 const row = db.prepare("select expires_at as at from state_leases where scope = ? and lease_key = ?").get("core:plugin-lifecycle", "global");
-process.exit(row && row.at > Date.now() ? 75 : 0);
-' 2>/dev/null
-  [ $? = 75 ]
+const left = row ? Math.ceil((row.at - Date.now()) / 60000) : 0;
+if (left > 0) console.log("dodok-lease " + left);
+' 2>/dev/null | sed -n 's/^dodok-lease \\([0-9]*\\)$/\\1/p'
 }
 # 내리기 전의 실패 — Gateway 는 그대로다. 0 으로 끝낸다: 곧바로 0 이 아니게 끝나면 띄운 쪽이 「시작하지 못했다」로 읽어 까닭을 잃는다
 dodok_refuse() {
@@ -366,8 +366,9 @@ for dodok_place in "$dodok_state" "$dodok_state/extensions"; do
   rm -f "$dodok_probe"
 done
 dodok_tries=${limits.check}
-while dodok_lease_held; do
-  [ "$dodok_tries" -gt 0 ] || dodok_refuse "OpenClaw가 다른 플러그인 작업을 하고 있습니다. 5분쯤 뒤에 다시 시도하세요"
+# 떠 있는 Gateway 도 1초쯤씩 쥔다 — 조금 기다려 본다
+while dodok_left=$(dodok_lease_left) && [ -n "$dodok_left" ]; do
+  [ "$dodok_tries" -gt 0 ] || dodok_refuse "OpenClaw가 다른 플러그인 작업을 하고 있습니다. 그 작업이 끝난 뒤, 늦어도 \${dodok_left}분 뒤에 다시 시도하세요"
   dodok_tries=$((dodok_tries - 2))
   sleep 2
 done
@@ -381,8 +382,6 @@ if [ -n "$dodok_plugin" ]; then
   rm -rf "$dodok_backup"
   cp -RP "$dodok_plugin" "$dodok_backup" || dodok_refuse "지금 플러그인을 복사해 두지 못했습니다"
 fi
-dodok_had_new=0
-[ ! -e "$dodok_state/extensions/dodok" ] || dodok_had_new=1
 sleep ${seconds("stopDelaySeconds", input.stopDelaySeconds)}
 dodok_step 확인
 
@@ -409,12 +408,15 @@ dodok_step 설치
 trap '' INT TERM HUP
 dodok_write_result 1 ""
 if ! dodok_finish ${BRING_UP_ATTEMPTS}; then
-  # 새 플러그인 때문일 수 있다 — 옛것으로 되돌려 한 번 더
-  dodok_say "새 플러그인으로 Gateway 가 뜨지 않아 이전 플러그인으로 되돌립니다."
-  [ "$dodok_had_new" = 1 ] || rm -rf "$dodok_state/extensions/dodok"
-  dodok_put_back
-  dodok_write_result 0 "새 플러그인으로 Gateway가 시작되지 않아 이전 플러그인으로 되돌렸습니다 ($dodok_steps)"
-  dodok_finish 1 || dodok_write_result 0 "설치는 끝났지만 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요 ($dodok_steps)"
+  # 새 플러그인 때문일 수 있다 — 사본이 있으면 옛것으로 되돌려 한 번 더. npm 이나 링크로 설치한 것은 사본을 두지 않는다
+  dodok_failed="설치는 끝났지만 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요"
+  if dodok_put_back; then
+    dodok_say "새 플러그인으로 Gateway 가 뜨지 않아 이전 플러그인으로 되돌립니다."
+    dodok_write_result 0 "새 플러그인으로 Gateway가 시작되지 않아 이전 플러그인으로 되돌렸습니다 ($dodok_steps)"
+    if dodok_finish 1; then exit 1; fi
+    dodok_failed="Gateway를 시작하지 못했습니다. 이전 플러그인으로 되돌렸습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요"
+  fi
+  dodok_write_result 0 "$dodok_failed ($dodok_steps)"
   exit 1
 fi
 dodok_write_result 1 ""

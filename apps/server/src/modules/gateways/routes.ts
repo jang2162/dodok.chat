@@ -140,6 +140,7 @@ export async function prepareGatewayUpdate(
     targetVersion: "npm" in payload ? payload.npm.version : null,
     deadlineMs: PLUGIN_UPDATE_DEADLINE_MS,
     prevLastUpdateAt: plugin.lastUpdate?.at ?? null,
+    fromVersion: plugin.version,
     send: async () => {
       const result = await ctx.gateways.updatePlugin(id, payload);
       if (!result.ok) throw apiError(result.error.code, result.error.message);

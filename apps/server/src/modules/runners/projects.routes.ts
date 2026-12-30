@@ -349,8 +349,9 @@ export async function prepareRunnerUpdate(
   id: string,
 ): Promise<PreparedUpdate> {
   if ((await runnerRowOf(ctx, id)).revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-  const { latest } = await updateTarget(ctx, id);
+  const { from, latest } = await updateTarget(ctx, id);
   return {
+    fromVersion: from,
     targetVersion: latest,
     deadlineMs: RUNNER_UPDATE_DEADLINE_MS,
     send: () => askRunner(ctx.runners, (api) => api.runnerUpdate(id, latest)),

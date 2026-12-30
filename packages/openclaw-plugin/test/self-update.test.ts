@@ -10,6 +10,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -33,6 +34,7 @@ import {
   nodeLauncher,
   NOT_SERVICE_MESSAGE,
   readLastUpdate,
+  restorablePluginRoot,
   startPluginUpdate,
   updatePaths,
   watchUpdateFailure,
@@ -728,6 +730,62 @@ describe("macOS — 임시 launchd 작업으로 서비스 밖에서 돌린다", 
     expect(result).toEqual({ ok: true });
     expect(run).toContainEqual(["/bin/launchctl", "bootout", "gui/501/chat.dodok.plugin-update.7"]);
     expect(readdirSync(dir).filter((n) => n.includes("update.7."))).toEqual([]);
+  });
+});
+
+describe("restorablePluginRoot — 사람의 폴더를 지우지 않는다", () => {
+  it("상태 폴더의 extensions 아래에 진짜로 있을 때만", () => {
+    const base = temp();
+    const state = join(base, "state");
+    const installed = join(state, "extensions", "dodok");
+    const repo = join(base, "repo", "packages", "openclaw-plugin");
+    for (const dir of [installed, repo, join(state, "npm", "dodok")]) mkdirSync(dir, { recursive: true });
+    expect(restorablePluginRoot(installed, state)).toBe(installed);
+    // 소스 폴더, npm 으로 설치한 자리, 없는 자리
+    for (const other of [repo, join(state, "npm", "dodok"), join(base, "none"), undefined])
+      expect(restorablePluginRoot(other, state)).toBeUndefined();
+    // 링크로 설치한 것 — extensions 아래의 이름이어도 가리키는 곳이 밖이다
+    rmSync(installed, { recursive: true });
+    symlinkSync(repo, installed);
+    expect(restorablePluginRoot(installed, state)).toBeUndefined();
+    // 상태 폴더 자체가 링크인 것은 괜찮다
+    rmSync(installed);
+    mkdirSync(installed);
+    symlinkSync(state, join(base, "alias"));
+    expect(restorablePluginRoot(join(base, "alias", "extensions", "dodok"), join(base, "alias"))).toBe(
+      installed,
+    );
+  });
+
+  it("링크로 설치한 플러그인이면 스크립트가 그 폴더를 모른다", async () => {
+    const base = temp();
+    const state = join(base, "state");
+    const repo = join(base, "repo");
+    for (const dir of [repo, join(state, "extensions")]) mkdirSync(dir, { recursive: true });
+    symlinkSync(repo, join(state, "extensions", "dodok"));
+    await startPluginUpdate({
+      sha256: SHA,
+      enabled: true,
+      bridgeOrigin: "https://chat.example",
+      token: TOKEN,
+      stateDir: state,
+      env: { PATH: "/usr/bin", HOME: base },
+      openclawNode: "/usr/bin/node",
+      openclawEntry: "/opt/openclaw/openclaw.mjs",
+      pluginRoot: join(state, "extensions", "dodok"),
+      fetch: async () => ({
+        status: 200,
+        arrayBuffer: async () => new TextEncoder().encode(TGZ).buffer as ArrayBuffer,
+      }),
+      run: async () => ({ stdout: '{"service":{"loaded":true}}' }),
+      launch: async () => undefined,
+      platform: "linux",
+      exists: () => false,
+    });
+    for (const file of [updatePaths(state).script, updatePaths(state).guard]) {
+      expect(readFileSync(file, "utf8")).toContain("dodok_plugin=''");
+      expect(readFileSync(file, "utf8")).not.toContain(repo);
+    }
   });
 });
 

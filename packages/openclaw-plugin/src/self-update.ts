@@ -29,11 +29,12 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import {
   type GatewayService,
   GUARD_MINUTES,
@@ -230,6 +231,20 @@ const launchctlBootstrap = (job: LaunchdJob, launchctl: string) => ({
   args: ["bootstrap", job.domain, job.plist],
   settleMs: LAUNCHCTL_SETTLE_MS,
 });
+
+/**
+ * 사본을 두고 되돌려도 되는 플러그인 폴더인가 — 진짜 자리가 상태 폴더의 `extensions` 아래일 때만. 링크로 설치했거나 plugins.load.paths 로 소스를
+ * 쓰면 도는 파일의 자리가 사람의 저장소라, 되돌리기가 그 폴더를 지운다. 진짜 자리를 준다
+ */
+export function restorablePluginRoot(root: string | undefined, stateDir: string): string | undefined {
+  if (!root) return undefined;
+  try {
+    const real = realpathSync(root);
+    return dirname(real) === realpathSync(join(stateDir, "extensions")) ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** 지킴이를 돌리는 간격 */
 export const GUARD_SECONDS = 10;
@@ -680,10 +695,11 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
       ...(uid === undefined ? {} : { uid }),
     });
     const port = Number(opts.env.OPENCLAW_GATEWAY_PORT);
+    const pluginRoot = restorablePluginRoot(opts.pluginRoot, opts.stateDir);
     const common = {
       paths,
       ...(service ? { service } : {}),
-      ...(opts.pluginRoot ? { pluginRoot: opts.pluginRoot } : {}),
+      ...(pluginRoot ? { pluginRoot } : {}),
       ...(Number.isInteger(port) && port > 0 && port < 65_536 ? { port } : {}),
     };
     const systemdRun =

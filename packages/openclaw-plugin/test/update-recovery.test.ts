@@ -223,6 +223,7 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
       expect(t.calls().some((c) => c.includes("gateway stop"))).toBe(!held);
       expect(t.isUp()).toBe(true);
       expect(readLastUpdate(t.state)?.ok).toBe(!held);
+      if (held) expect(readLastUpdate(t.state)?.message).toContain("늦어도 1분 뒤에 다시 시도하세요");
     }
   });
 

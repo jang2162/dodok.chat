@@ -168,6 +168,8 @@ describe("업데이트 한꺼번에 /updates", () => {
     await vi.waitFor(async () =>
       expect((await list("owner")).find((i) => i.id === ok.ref.id)).toMatchObject({
         state: "offline",
+        // 끊긴 동안에도 시작할 때의 버전을 보인다
+        version: "0.8.0",
         update: { state: "updating" },
       }),
     );

@@ -404,7 +404,7 @@ async function main(): Promise<void> {
     await until("거절", () => fresh(previous));
     check(
       "잠금을 알린다",
-      /다른 플러그인 작업/.test(plugin()?.lastUpdate?.message ?? ""),
+      /다른 플러그인 작업.*분 뒤에/.test(plugin()?.lastUpdate?.message ?? ""),
       plugin()?.lastUpdate,
     );
     check("Gateway 는 그대로", (await gatewayPid()) === pidBefore);
