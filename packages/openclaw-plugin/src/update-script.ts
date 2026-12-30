@@ -363,7 +363,7 @@ fi
 # 새 판의 openclaw 로 설치하면 설정에 그 판이 적혀, 옛 Gateway 가 시작을 거부한다
 if [ "$dodok_use" = path ] && [ -n "\${DODOK_OPENCLAW_VERSION:-}" ]; then
   dodok_openclaw ${limits.check} --version 2>/dev/null | grep -qwF "$DODOK_OPENCLAW_VERSION" ||
-    dodok_refuse "PATH의 openclaw가 Gateway($DODOK_OPENCLAW_VERSION)와 다른 버전입니다"
+    dodok_refuse "PATH의 openclaw가 Gateway($DODOK_OPENCLAW_VERSION)와 다른 버전입니다. 터미널에서 openclaw update --yes를 실행해 버전을 맞추세요"
 fi
 tar -tzf "$dodok_tgz" 2>/dev/null | grep -qx 'package/openclaw.plugin.json' || dodok_refuse "받은 플러그인 파일을 열지 못했습니다"
 for dodok_place in "$dodok_state" "$dodok_state/extensions"; do

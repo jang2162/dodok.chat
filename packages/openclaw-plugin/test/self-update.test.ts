@@ -825,6 +825,7 @@ describe("설정을 더 새 openclaw 가 썼으면 내리지 않는다 — 옛 G
       reason: "failed",
       message: newerConfigMessage("2026.12.23", "2026.12.21"),
     });
+    expect(newerConfigMessage("2026.12.23-beta.10", "2026.12.21-beta.10").length).toBeLessThanOrEqual(400);
     expect(launched).toEqual([]);
     expect(existsSync(updatePaths(state).lock)).toBe(false);
   });
