@@ -187,7 +187,7 @@ const readLog = () => (existsSync(updateLog) ? readFileSync(updateLog, "utf8") :
 const leftovers = () =>
   existsSync(updateDir)
     ? readdirSync(updateDir).filter(
-        (name) => !["last.json", "update.log", "update.sh", "guard.sh"].includes(name),
+        (name) => !["last.json", "update.log", "update.log.from", "update.sh", "guard.sh"].includes(name),
       )
     : [];
 

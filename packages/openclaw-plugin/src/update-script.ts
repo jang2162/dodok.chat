@@ -5,7 +5,8 @@
  * - 지킴이: 10초마다 따로 도는 짧은 스크립트. 업데이트 스크립트가 죽었거나 제 시간을 넘겼는데 Gateway 가 꺼져 있으면 켠다. 우리가 내렸다는
  *   표시(paths.down)가 있을 때만 켜므로 사람이 끈 Gateway 는 건드리지 않는다. 정한 시간이 지나면 스스로 사라진다.
  *
- * bash 3.2(macOS 기본)에서도 돌게 `wait -n`·연관 배열·`timeout` 을 쓰지 않는다. `openclaw` 를 import 하지 않는다 — 단위 시험 대상
+ * bash 3.2(macOS 기본)에서도 돌게 `wait -n`·연관 배열·`timeout` 을 쓰지 않는다. 한글 앞의 변수는 `${이름}` 으로 쓴다 — 한국어 로케일의 3.2 는
+ * `$이름번째` 의 한글까지 변수 이름으로 읽어 스크립트가 거기서 끝난다. `openclaw` 를 import 하지 않는다 — 단위 시험 대상
  */
 import type { UpdatePaths } from "./self-update";
 
@@ -34,6 +35,9 @@ export const UPDATE_LIMITS: UpdateLimits = {
   start: 90,
   margin: 30,
 };
+
+/** 실패한 결과에 싣는 기록의 길이(글자) — RemoteUpdateOutcome.detail 의 상한과 같다 */
+export const DETAIL_MAX = 4_000;
 
 /** 켜기를 되풀이하는 횟수 */
 const BRING_UP_ATTEMPTS = 2;
@@ -97,6 +101,7 @@ function common(input: ScriptCommon): string {
   return `set -u
 dodok_result=${quote("result", input.paths.result)}
 dodok_lock=${quote("lock", input.paths.lock)}
+dodok_log=${quote("log", input.paths.log)}
 dodok_down=${quote("down", input.paths.down)}
 dodok_script=${quote("script", input.paths.script)}
 dodok_port='${port}'
@@ -104,6 +109,7 @@ dodok_plugin=${quote("pluginRoot", input.pluginRoot ?? "")}
 dodok_backup=${quote("backup", input.paths.backup)}
 dodok_state=$(dirname "$(dirname "$dodok_result")")
 dodok_steps=''
+dodok_log_from=$(wc -c < "$dodok_log" 2>/dev/null || echo 0)
 dodok_child=''
 # 내리기 시작한 때와, 그때 돌던 Gateway 의 pid. 비어 있으면 내리기 전이다
 dodok_stopped_at=''
@@ -163,12 +169,21 @@ dodok_openclaw() {
 # 결과 파일 — JSON 이스케이프는 node 나 bun 이(값은 env 로 넘긴다)
 dodok_write_result() {
   DODOK_RESULT_OK="$1" DODOK_RESULT_MESSAGE="$2" DODOK_RESULT_STEPS="$dodok_steps" DODOK_RESULT_FILE="$dodok_result" \\
+    DODOK_RESULT_LOG="$dodok_log" DODOK_RESULT_LOG_FROM="$dodok_log_from" \\
     dodok_limit 10 "\${DODOK_OPENCLAW_NODE:-node}" -e '
 const fs = require("fs");
 const env = process.env;
 const out = { ok: env.DODOK_RESULT_OK === "1", at: new Date().toISOString() };
 if (env.DODOK_RESULT_MESSAGE) out.message = env.DODOK_RESULT_MESSAGE.slice(0, 400);
 if (env.DODOK_RESULT_STEPS) out.steps = env.DODOK_RESULT_STEPS;
+if (!out.ok) try {
+  // 이번 업데이트의 기록 — 화면에 보이므로 토큰처럼 생긴 것은 가린다
+  const text = fs.readFileSync(env.DODOK_RESULT_LOG).subarray(Number(env.DODOK_RESULT_LOG_FROM)).toString("utf8")
+    .replace(/\\x1b\\[[0-9;]*[A-Za-z]/g, "")
+    .replace(/\\b(dbt|drn|sk|xox[a-z]|gh[a-z])[-_][\\w-]{8,}/g, "[가림]")
+    .replace(/((?:token|password|secret|key)["=: ]+)[^ ",]+/gi, "$1[가림]");
+  out.detail = text.slice(-${DETAIL_MAX});
+} catch {}
 fs.writeFileSync(env.DODOK_RESULT_FILE + ".tmp", JSON.stringify(out) + "\\n");
 fs.renameSync(env.DODOK_RESULT_FILE + ".tmp", env.DODOK_RESULT_FILE);
 ' || dodok_say "결과 파일을 쓰지 못했습니다"
@@ -206,11 +221,11 @@ dodok_bring_up() {
   dodok_wait_old
   while [ "$attempt" -le "$1" ]; do
     if [ "$dodok_native" = 1 ]; then
-      dodok_say "Gateway 를 켭니다($attempt번째)."
+      dodok_say "Gateway 를 켭니다(\${attempt}번째)."
       dodok_running || dodok_native_start
       dodok_wait_ready ${seconds("ready", limits.ready)} && return 0
     fi
-    dodok_say "openclaw gateway start 로 켭니다($attempt번째)."
+    dodok_say "openclaw gateway start 로 켭니다(\${attempt}번째)."
     if dodok_openclaw ${seconds("start", limits.start)} gateway start; then
       [ "$dodok_native" = 1 ] || return 0
       dodok_wait_ready ${limits.ready} && return 0
@@ -279,7 +294,7 @@ dodok_step() {
 dodok_cleanup() {
   rm -rf "$dodok_dir"
   [ -f "$dodok_down" ] || rm -rf "$dodok_backup"
-  rm -f "$dodok_lock"
+  rm -f "$dodok_lock" "$dodok_log.from"
   dodok_unregister
 }
 trap dodok_cleanup EXIT
@@ -309,6 +324,12 @@ dodok_finish() {
 dodok_why() { if [ "$1" = 124 ]; then echo "$2초 안에 끝나지 않았습니다"; else echo "실패했습니다"; fi; }
 
 echo "$$" > "$dodok_lock"
+echo "$dodok_log_from" > "$dodok_log.from"
+
+# 다음에 까닭을 가를 수 있게 — 어느 openclaw 로 도는지
+dodok_say "Gateway 를 돌리던 것: \${DODOK_OPENCLAW_NODE:-?} \${DODOK_OPENCLAW_ENTRY:-?}"
+dodok_say "PATH 의 openclaw: $(command -v openclaw || echo 없음)"
+dodok_say "git-install: $(readlink "$dodok_state/git-install/openclaw" || echo 없음)"
 
 # 1. 내리기 전 확인 — 이 자리(launchd 작업)에서 정말 되는지를 Gateway 가 떠 있을 때 본다
 dodok_openclaw ${seconds("check", limits.check)} --version
@@ -392,10 +413,11 @@ ${common(input)}
 dodok_alive() { ps -o command= -p "$1" 2>/dev/null | grep -qF "$dodok_script"; }
 dodok_leave() {
   rm -rf "$dodok_backup" "$(dirname "$dodok_result")"/download-*
-  rm -f "$dodok_down" "$dodok_lock"
+  rm -f "$dodok_down" "$dodok_lock" "$dodok_log.from"
   dodok_unregister
   exit 0
 }
+dodok_log_from=$(cat "$dodok_log.from" 2>/dev/null || echo "$dodok_log_from")
 # 이 파일은 업데이트를 시작할 때 한 번만 쓴다
 dodok_old=$(find "$0" -mmin +${GUARD_MINUTES})
 if [ ! -f "$dodok_down" ]; then

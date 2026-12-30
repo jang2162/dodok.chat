@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -41,7 +43,7 @@ const ROOMY: UpdateLimits = {
   margin: 20,
 };
 type Step = "version" | "stop" | "install" | "start" | "bootstrap";
-type Mode = "hang" | "fail" | "slow";
+type Mode = "hang" | "fail" | "slow" | "leak";
 
 const dirs: string[] = [];
 const pids: number[] = [];
@@ -92,6 +94,7 @@ function setup(
     ({
       hang: "trap '' TERM; sleep 600 & sleep 600",
       fail: "exit 1",
+      leak: `echo 'dbt_abcdef123456789 password: hunter22'; exit 1`,
       slow: `sleep 1; ${effect}`,
       ok: effect,
     })[broken[step] ?? "ok"];
@@ -133,11 +136,15 @@ esac`,
   const env = {
     PATH: `${bin}:/usr/bin:/bin`,
     HOME: base,
+    // 주인의 Mac 과 같은 로케일 — bash 3.2 는 여기서 `$이름한글` 을 다르게 읽는다
+    LANG: "ko_KR.UTF-8",
     DODOK_OPENCLAW_NODE: process.execPath,
   };
   const bash = (script: string) =>
     new Promise<{ status: number | null }>((resolve) => {
-      const child = spawn("bash", [script], { env, detached: true, stdio: "ignore" });
+      const log = openSync(paths.log, "a");
+      const child = spawn("bash", [script], { env, detached: true, stdio: ["ignore", log, log] });
+      closeSync(log);
       pids.push(child.pid!);
       child.once("exit", (status) => resolve({ status }));
     });
@@ -270,7 +277,7 @@ describe.concurrent("업데이트 스크립트 — 되돌리기와 헷갈리기 
   });
 
   it("설치가 바꾸는 도중에 끊겨 폴더가 없으면 옛것을 되돌린다", async () => {
-    const t = setup({ install: "hang" }, { limits: ROOMY });
+    const t = setup({ install: "hang" });
     const child = await t.startUntil("plugins install");
     t.losePlugin();
     await new Promise((resolve) => child.once("exit", resolve));
@@ -287,6 +294,20 @@ describe.concurrent("업데이트 스크립트 — 되돌리기와 헷갈리기 
       ok: false,
       message: expect.stringContaining("이전 플러그인으로 되돌렸습니다"),
     });
+  });
+});
+
+describe.concurrent("실패의 기록", () => {
+  it("이번 업데이트의 로그를 토큰을 가려 싣는다 — 앞의 기록은 싣지 않는다", async () => {
+    const t = setup({ install: "leak" });
+    writeFileSync(t.paths.log, "지난 업데이트\n");
+    expect((await t.run()).status).toBe(1);
+    const { detail } = JSON.parse(readFileSync(t.paths.result, "utf8")) as { detail: string };
+    expect(detail).toContain("플러그인을 설치합니다");
+    expect(detail).toContain("PATH 의 openclaw");
+    expect(detail).not.toContain("지난 업데이트");
+    expect(detail).not.toMatch(/abcdef123456|hunter22/);
+    expect(detail).toContain("[가림]");
   });
 });
 
@@ -313,7 +334,7 @@ describe.concurrent("지킴이 — 스크립트가 강제로 죽어도 켠다", 
   });
 
   it("스크립트가 살아 있고 시간이 남았으면 끼어들지 않는다", async () => {
-    const t = setup({ install: "hang" });
+    const t = setup({ install: "hang" }, { limits: ROOMY });
     await t.startUntil("plugins install");
     await t.guard();
     expect(t.isUp()).toBe(false);
