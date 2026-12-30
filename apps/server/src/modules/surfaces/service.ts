@@ -1,11 +1,14 @@
 import { isChannelLike } from "../../auth/channel-access";
 import {
   applySurfaceMessages,
+  hasInputs,
   type OutboundMessageSurface,
   type OutboundSurfaceResult,
+  REUSABLE_FORM_MESSAGE,
   SURFACE_LIMITS,
   SurfaceError,
   SurfacePolicy,
+  type SurfaceState,
   type SurfaceUpdateMessage,
 } from "@dodok/shared";
 import { AdapterError } from "../../adapters/types";
@@ -30,10 +33,19 @@ export function asValidation<T>(work: () => T): T {
   }
 }
 
+/** 여러 번 보내는 폼은 뜻이 정해지지 않았다 — 하나를 보내면 카드가 잠기는 것이 폼의 규칙이다 */
+function assertPolicy({ components }: Pick<SurfaceState, "components">, policy: SurfacePolicy): void {
+  if (policy.reusable && hasInputs(components)) throw new SurfaceError(REUSABLE_FORM_MESSAGE);
+}
+
 /** 보내기에 실린 카드를 변환한다. DB 를 쓰지 않는다 — 구역 밖에서 부른다 */
 export function newSurface(sent: OutboundMessageSurface): NewSurface {
-  const card = asValidation(() => compileCreate(sent.code, newSurfaceId()));
-  return { card, policy: SurfacePolicy.parse(sent) };
+  const policy = SurfacePolicy.parse(sent);
+  return asValidation(() => {
+    const card = compileCreate(sent.code, newSurfaceId());
+    assertPolicy(card, policy);
+    return { card, policy };
+  });
 }
 
 /** 없는 카드, 없앤 카드, 남의 카드가 모두 같은 답이다 — 카드 id 로 다른 대화를 더듬지 못하게 */
@@ -87,9 +99,11 @@ export function updateSurface(
         "카드는 1초에 한 번만 고칠 수 있습니다. 의미 있는 변화만 보내세요",
       );
 
-    const { surface: state, componentsChanged } = asValidation(() =>
-      applySurfaceMessages(stateOf(row), input.messages),
-    );
+    const { surface: state, componentsChanged } = asValidation(() => {
+      const change = applySurfaceMessages(stateOf(row), input.messages);
+      if (change.surface) assertPolicy(change.surface, row.policy);
+      return change;
+    });
     const revision = await db.tx((tx) => saveUpdate(tx, row, { outboundId, state, componentsChanged, now }));
     await bus.emit("message.updated", { message });
     return { surfaceId, revision };

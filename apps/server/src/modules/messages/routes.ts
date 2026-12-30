@@ -12,6 +12,7 @@ import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import { resetAutoTitleOf } from "../conversations/service";
 import { getReadableConversation } from "../conversations/store";
 import type { Orchestrator } from "../runs/orchestrator";
+import { eraseInteraction } from "../surfaces/erase";
 import {
   deleteMessage,
   editMessage,
@@ -33,6 +34,7 @@ export type MessageRouteContext = {
 
 const ConversationParams = z.object({ id: Id });
 const MessageParams = z.object({ id: Id });
+const InteractionParams = z.object({ id: Id, interactionId: Id });
 const ThreadParams = z.object({ id: Id, rootId: Id });
 export const HistoryQuery = z
   .object({
@@ -147,6 +149,27 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
           resetAutoTitle: resetAutoTitleOf,
         },
         { messageId: id, userId: user.id },
+      );
+      return { message };
+    }),
+  );
+
+  /** 폼으로 보낸 내용 삭제(A2UI 스펙 5부 「보낸 값」) — 보낸 사람과 관리자. 누가 되는지와 404 의 까닭은 eraseInteraction */
+  fastify.delete(
+    "/api/v1/orgs/:orgSlug/messages/:id/interactions/:interactionId",
+    { preHandler: requirePolicy(ctx, authorizeRead), config: { orgOnly: true } },
+    inSection(ctx.db, async (request) => {
+      const { id, interactionId } = parseParams(InteractionParams, request.params);
+      const user = sessionUser(request);
+      const message = await eraseInteraction(
+        {
+          db: ctx.db,
+          bus: ctx.bus,
+          workspaceId: user.workspaceId,
+          abortRun: (runId) => ctx.orchestrator.abort(runId),
+          logger: request.log,
+        },
+        { messageId: id, interactionId, userId: user.id },
       );
       return { message };
     }),

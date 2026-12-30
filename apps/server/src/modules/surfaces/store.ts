@@ -3,13 +3,14 @@ import {
   type Message,
   MessageSurface,
   SURFACE_POLICY_KEY,
+  SurfaceInteractionValues,
   type SurfacePolicy,
   type SurfaceState,
 } from "@dodok/shared";
-import { and, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, type SQL } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { type DbOrTx, one } from "../../db/client";
-import { messageSurfaces, surfaceUpdates } from "../../db/schema";
+import { componentInteractions, messageSurfaces, surfaceUpdates } from "../../db/schema";
 import { parseStored } from "../../http/validate";
 
 export type SurfaceRow = typeof messageSurfaces.$inferSelect;
@@ -93,6 +94,8 @@ export async function saveUpdate(
       updatedAt: now,
     })
     .where(eq(messageSurfaces.id, row.id));
+  // 카드와 함께 보이지 않게 되는 값을 DB 에 남겨 두지 않는다
+  if (state === null) await eraseSent(tx, eq(componentInteractions.componentId, row.id));
   await tx
     .insert(surfaceUpdates)
     .values({ surfaceId: row.id, outboundId: change.outboundId, revision, createdAt: now });
@@ -102,6 +105,23 @@ export async function saveUpdate(
       and(eq(surfaceUpdates.surfaceId, row.id), lte(surfaceUpdates.revision, revision - UPDATE_KEYS_KEPT)),
     );
   return revision;
+}
+
+/**
+ * 누른 기록에서 보낸 내용을 비운다. 누른 사실(동작의 이름)만 남는다 — `userMessage` 에도 사람이 쓴 값이 들어갈 수 있다.
+ * 비운 기록의 수를 돌려준다
+ */
+export async function eraseSent(tx: DbOrTx, where: SQL): Promise<number> {
+  const rows = await tx.select().from(componentInteractions).where(where);
+  let erased = 0;
+  for (const { id, values } of rows) {
+    const sent = SurfaceInteractionValues.safeParse(values);
+    if (!sent.success || sent.data.fields === undefined) continue;
+    const kept: SurfaceInteractionValues = { name: sent.data.name, context: {}, erased: true };
+    await tx.update(componentInteractions).set({ values: kept }).where(eq(componentInteractions.id, id));
+    erased++;
+  }
+  return erased;
 }
 
 /** 그 수정을 이미 적용했으면 그때의 번호 */

@@ -209,6 +209,9 @@ const ROUTES: Record<string, Case> = {
   "GET /messages/:id": { at: (r) => `/messages/${r.messageId}`, open: true },
   "PATCH /messages/:id": { at: (r) => `/messages/${r.messageId}`, body: () => ({ bodyMd: "고친 글" }) },
   "DELETE /messages/:id": { at: (r) => `/messages/${r.messageId}` },
+  "DELETE /messages/:id/interactions/:interactionId": {
+    at: (r) => `/messages/${r.cardMessageId}/interactions/${r.interactionId}`,
+  },
   "PATCH /boards/:id": { at: board(), body: () => ({ selfAdd: "off" }) },
   "GET /boards/:id/settings": { at: board("/settings") },
   "POST /boards/:id/projects": {

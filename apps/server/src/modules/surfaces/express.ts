@@ -13,8 +13,10 @@ import {
 } from "@a2ui/agent";
 import {
   BUTTON_ID_MESSAGE,
+  CHECK_NAMES,
   CreateSurfaceMessage,
   EXPRESS_LITERALS,
+  isInputName,
   isSurfaceComponentName,
   SURFACE_COMPONENT_NAMES,
   SURFACE_LIMITS,
@@ -126,6 +128,12 @@ function expandedSize(statements: readonly Statement[]): number {
   return total;
 }
 
+const INPUT_ID_MESSAGE = "입력 칸은 변수에 할당하세요(예: people = TextField(...))";
+/** 변환기는 `?` 가 없으면 오류 없이 검사가 아닌 속성을 만든다 */
+const CHECK_MARK_MESSAGE = "검사는 `?` 를 붙여 쓰세요: ?required(), ?length(2, 5), ?numeric(1, 12)";
+/** 이름을 붙인 인자는 검사에서만 문법 오류다 */
+const NAMED_CHECK_ARG = /\?(?:required|length|numeric)\s*\([^()]*=/;
+
 const EXPECTED = "한 줄은 `이름 = 부품(...)` 이나 `$/경로 = 값` 이어야 합니다";
 
 /** 모델이 고칠 수 있는 글로 바꾼다 — 틀린 이름과 줄 번호를 담는다 */
@@ -138,6 +146,8 @@ function describe(err: unknown, masked: string): string {
   if (!(err instanceof ExpressCompilerError || err instanceof A2uiCompilationError)) throw err;
   const syntax = err instanceof ExpressSyntaxError ? err : err.cause;
   if (syntax instanceof RangeError) return "괄호가 너무 깊습니다";
+  if (syntax instanceof ExpressSyntaxError && NAMED_CHECK_ARG.test(masked))
+    return `${syntax.line}번째 줄: 검사의 인자는 이름 없이 순서로 쓰세요: ?length(2, 5), ?numeric(1, 12). 하나를 비우려면 _`;
   if (syntax instanceof ExpressSyntaxError)
     return `${syntax.line}번째 줄의 문법이 틀렸습니다: ${syntax.message.replace(/^Syntax error at line \d+:\d+: /, "")}`;
   const unknown =
@@ -147,7 +157,7 @@ function describe(err: unknown, masked: string): string {
         ? err.fnName
         : undefined;
   if (unknown !== undefined)
-    return `${lineOf(unknown)}\`${unknown}\` 은 없는 부품입니다. 쓸 수 있는 부품: ${SURFACE_COMPONENT_NAMES.join(", ")}. 함수: openUrl`;
+    return `${lineOf(unknown)}\`${unknown}\` 은 없는 부품입니다. 쓸 수 있는 부품: ${SURFACE_COMPONENT_NAMES.join(", ")}. 함수: openUrl, ${CHECK_NAMES.map((n) => `?${n}`).join(", ")}`;
   if (err instanceof ExpressUnknownPropertyError)
     return `${lineOf(err.compName)}\`${err.compName}\` 에 없는 속성입니다: ${err.propName}. 쓸 수 있는 속성: ${err.validProps.join(", ")}`;
   if (err instanceof ExpressMissingRequiredPropertyError)
@@ -188,6 +198,9 @@ function compile(code: string, surfaceId: string): Message[] {
     for (const c of Array.isArray(body?.components) ? (body.components as Record<string, unknown>[]) : []) {
       // 부품 안에 바로 쓴 버튼은 자리로 이름이 붙어, 앞에 부품을 하나 더하면 다른 버튼이 된다
       if (c.component === "Button" && !names.has(String(c.id))) fail(BUTTON_ID_MESSAGE);
+      if (!isInputName(String(c.component))) continue;
+      if (!names.has(String(c.id))) fail(INPUT_ID_MESSAGE);
+      if ("checks" in c) fail(`\`${String(c.id)}\`: ${CHECK_MARK_MESSAGE}`);
     }
   }
   return messages;

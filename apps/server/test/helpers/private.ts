@@ -13,6 +13,7 @@ import {
   boards,
   channelMembers,
   channels,
+  componentInteractions,
   delegations,
   messages,
 } from "../../src/db/schema";
@@ -110,6 +111,20 @@ export async function seedRoom(
     runId: run.id,
   });
   await insertSurface(app.db, { messageId: cardMessage.id, agentId, now }, card);
+  const interactionId = uuid();
+  await app.db.insert(componentInteractions).values({
+    id: interactionId,
+    messageId: cardMessage.id,
+    componentId: surfaceId,
+    userId: creator.id,
+    itemId: "send",
+    values: {
+      name: "book",
+      context: { memo: `${mark} 보낸 값` },
+      fields: [{ id: "memo", label: "메모", text: `${mark} 보낸 값` }],
+    },
+    createdAt: now,
+  });
 
   // 첨부 — 파일도 있다. 없으면 참여자도 404 라 판정을 재지 못한다
   const bytes = Buffer.from(`# ${mark} 파일`);
@@ -251,6 +266,7 @@ export async function seedRoom(
     messageId: message.id,
     cardMessageId: cardMessage.id,
     surfaceId,
+    interactionId,
     runId: run.id,
     attachmentId,
     approvalId,

@@ -2,16 +2,22 @@ import {
   A2UI_VERSION,
   actionFits,
   findButton,
+  inputProblem,
+  inputsSentBy,
   type Message,
   type ResolvedAction,
   resolveAction,
   sameJson,
   seenTexts,
+  type SentField,
+  sentFields,
   SURFACE_LIMITS,
   type SurfaceAction,
   type SurfaceInteractionValues,
+  type SurfaceState,
+  withInputs,
 } from "@dodok/shared";
-import { eq } from "drizzle-orm";
+import { and, count, eq, gt } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { type DbOrTx, one } from "../../db/client";
 import { componentInteractions, users } from "../../db/schema";
@@ -42,7 +48,7 @@ export function pressSurface(deps: InteractDeps, input: PressInput): Promise<{ i
     await assertRunAllowed(gate, pre.conversationId, pre.threadRootId);
 
     const pressed = await db.tx(async (tx) => {
-      const { message, row, action } = await check(tx, workspaceId, input, now);
+      const { message, row, action, fields } = await check(tx, workspaceId, input, now);
       const user = await one(
         tx.select({ handle: users.handle }).from(users).where(eq(users.id, input.userId)),
       );
@@ -52,6 +58,7 @@ export function pressSurface(deps: InteractDeps, input: PressInput): Promise<{ i
         name: action.name,
         ...(action.userMessage === undefined ? {} : { userMessage: action.userMessage }),
         context: action.context,
+        ...(fields === undefined ? {} : { fields }),
       };
       await tx.insert(componentInteractions).values({
         id: interactionId,
@@ -65,7 +72,9 @@ export function pressSurface(deps: InteractDeps, input: PressInput): Promise<{ i
       });
       if (!row.policy.reusable) await consumeButtons(tx, row);
       const interactionText = actionText(user.handle, {
-        ...values,
+        name: action.name,
+        ...(action.userMessage === undefined ? {} : { userMessage: action.userMessage }),
+        context: action.context,
         surfaceId: row.id,
         sourceComponentId: input.sourceComponentId,
         timestamp: now.toISOString(),
@@ -91,16 +100,15 @@ async function check(
   workspaceId: string,
   input: PressInput,
   now: Date,
-): Promise<{ message: Message; row: SurfaceRow; action: EventAction }> {
+): Promise<{ message: Message; row: SurfaceRow; action: EventAction; fields: SentField[] | undefined }> {
   const message = await pressableMessage(tx, workspaceId, input);
   const row = await getSurface(tx, input.surfaceId);
   if (!row || row.messageId !== message.id || row.deletedAt !== null)
     throw apiError("NOT_FOUND", "카드가 없습니다");
-  const state = stateOf(row);
-  const button = findButton(state, input.sourceComponentId);
+  const stored = stateOf(row);
+  const button = findButton(stored, input.sourceComponentId);
   if (!button) throw apiError("NOT_FOUND", "버튼이 없습니다. 카드를 다시 확인하세요");
-  const action = resolveAction(button.action, state.dataModel);
-  if (action.kind === "link") throw apiError("VALIDATION", "link button has no interaction");
+  if ("functionCall" in button.action) throw apiError("VALIDATION", "link button has no interaction");
   if (row.expiresAt.getTime() <= now.getTime()) throw apiError("EXPIRED", "surface expired");
   const { allowedUsers, reusable } = row.policy;
   if (allowedUsers && allowedUsers.length > 0 && !allowedUsers.includes(input.userId))
@@ -108,8 +116,10 @@ async function check(
   if (!reusable && row.consumed.includes(button.id)) throw apiError("CONSUMED", "button already used");
 
   if (input.componentsRevision !== row.componentsRevision) throw changed();
-  // 1단계에는 입력 부품이 없다
-  if (Object.keys(input.inputs).length > 0) throw apiError("VALIDATION", "surface has no inputs");
+  const { state, fields } = fillInputs(stored, button.id, input.inputs);
+  if (fields !== undefined) await assertSendRate(tx, row.id, input.userId, now);
+  const action = resolveAction(button.action, state.dataModel);
+  if (action.kind === "link") throw apiError("VALIDATION", "link button has no interaction");
   // 카드를 받을 때도 보지만, 상한을 줄이기 전에 저장한 카드가 있을 수 있다
   if (!actionFits(action))
     throw apiError(
@@ -122,7 +132,49 @@ async function check(
   if (!sameJson(seenTexts(state, button.id, action), input.seenTexts)) throw changed();
 
   await assertReachable(tx, message, { agentId: row.agentId, triggerKind: "interaction" }, input.userId);
-  return { message, row, action: { ...action, context } };
+  return { message, row, action: { ...action, context }, fields };
+}
+
+/**
+ * 사람이 쓴 값을 얹은 카드. 그 버튼이 보내는 칸만 빠짐없이 받고, 웹이 이미 본 검사를 다시 한다. 거절에는 칸의 id 만 싣는다 — 오류는
+ * 로그에 남을 수 있다
+ */
+function fillInputs(
+  stored: SurfaceState,
+  buttonId: string,
+  values: Record<string, unknown>,
+): { state: SurfaceState; fields: SentField[] | undefined } {
+  const inputs = inputsSentBy(stored.components, buttonId);
+  const known = new Set(inputs.map((c) => c.id));
+  if (Object.keys(values).some((id) => !known.has(id)))
+    throw apiError("VALIDATION", "이 버튼이 보내지 않는 입력값이 있습니다");
+  if (inputs.length === 0) return { state: stored, fields: undefined };
+  const wrong = inputs.filter(
+    (c) => !Object.hasOwn(values, c.id) || inputProblem(c, values[c.id], stored.dataModel) !== undefined,
+  );
+  if (wrong.length > 0)
+    throw apiError("VALIDATION", "입력값을 확인하세요", { inputs: wrong.map((c) => c.id) });
+  return {
+    state: { ...stored, dataModel: withInputs(stored, values) },
+    fields: sentFields(inputs, values, stored.dataModel),
+  };
+}
+
+/** 에이전트가 새 버튼을 거듭 내면 잠금만으로는 막히지 않는다. 기록을 세므로 여러 창에서 보내도 같다 */
+async function assertSendRate(tx: DbOrTx, surfaceId: string, userId: string, now: Date): Promise<void> {
+  const sent = await one(
+    tx
+      .select({ n: count() })
+      .from(componentInteractions)
+      .where(
+        and(
+          eq(componentInteractions.componentId, surfaceId),
+          eq(componentInteractions.userId, userId),
+          gt(componentInteractions.createdAt, new Date(now.getTime() - 60_000)),
+        ),
+      ),
+  );
+  if ((sent?.n ?? 0) >= SURFACE_LIMITS.sendsPerMin) throw apiError("RATE_LIMITED", "잠시 뒤에 다시 보내세요");
 }
 
 /** 사용자가 본 것과 지금 카드가 다르다 — 본 적 없는 값에 동의하지 않게 하고, 버튼은 살려 둔다 */

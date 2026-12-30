@@ -29,6 +29,7 @@ import {
   boardProjects,
   channelMembers,
   channels,
+  componentInteractions,
   conversations,
   memberships,
   messageReactions,
@@ -59,12 +60,14 @@ import { createTriggerLookups } from "../src/modules/push/service";
 import { insertRun } from "../src/modules/runs/store";
 import { targetsForApproval } from "../src/modules/push/triggers";
 import { issueBridgeToken, revokeBridgeToken } from "../src/modules/setup/tokens";
+import { newSurface } from "../src/modules/surfaces/service";
 import { issuePersonalToken, verifyPersonalToken } from "../src/modules/tokens/service";
 import { avatarsDirOf, bootTestApp, login, noExternalTransport, userWithRole } from "./helpers/app";
 import { expectOk, openRun as openControlRun, pat } from "./helpers/control";
 import { FAKE_CLAUDE_PROGRAM, type FakeRunner, startFakeRunner } from "./fakes/fake-runner";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { makePng } from "./helpers/png";
+import { DEPLOY } from "./helpers/surfaces";
 import { connectWire, openWire, recordEvents, waitFor, type WireClient } from "./helpers/wire";
 import {
   channelConversation,
@@ -1902,6 +1905,65 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
         expect(await deletedAt(m.id)).toBeNull();
       }
+    });
+  });
+
+  // 폼으로 보낸 내용 삭제(A2UI 스펙 5부) — 보낸 사람 + owner·admin. 새 주소라 조직 주소로만 연다
+  describe("보낸 내용 삭제(DELETE /messages/:id/interactions/:interactionId)", () => {
+    const sentBy = async (userId: string) => {
+      const { conversationId } = await ownerConversation();
+      const agent = await createAgent(app.db, {
+        gatewayId: FAKE_GATEWAY_ID,
+        workspaceId: app.workspaceId,
+        providerAgentId: `erase-${++n}`,
+        handle: `erase-${n}`,
+        name: `erase-${n}`,
+      });
+      const card = newSurface({ code: DEPLOY } as never);
+      const m = await createAgentMessage(app.db, app.bus, {
+        conversationId,
+        agentId: agent.id,
+        bodyMd: "폼",
+        externalId: `erase-${n}`,
+        surface: card,
+      });
+      const id = uuid();
+      await app.db.insert(componentInteractions).values({
+        id,
+        messageId: m.id,
+        componentId: card.card.surfaceId,
+        userId,
+        itemId: "stop",
+        values: { name: "go", context: { a: "비밀" }, fields: [{ id: "a", label: "값", text: "비밀" }] },
+        createdAt: new Date(),
+      });
+      return { id, path: `/messages/${m.id}/interactions/${id}` };
+    };
+    const erase = (role: TeamRole, path: string, prefix = "/api/v1/orgs/default") =>
+      call(tokens[role], { method: "DELETE", url: `${prefix}${path}` });
+    const valuesOf = async (id: string) =>
+      (await one(app.db.select().from(componentInteractions).where(eq(componentInteractions.id, id))))
+        ?.values;
+
+    it.each(ROLES)("%s 는 자기가 보낸 것을 지운다(200)", async (role) => {
+      const sent = await sentBy(ids[role]);
+      const res = await erase(role, sent.path);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.body).not.toContain("비밀");
+      expect(await valuesOf(sent.id)).toEqual({ name: "go", context: {}, erased: true });
+    });
+
+    it.each(ROLES)("%s — 남이 보낸 것은 admin 이상만(admin·owner 200, member 403)", async (role) => {
+      const sent = await sentBy(role === "member" ? ids.admin : ids.member);
+      const res = await erase(role, sent.path);
+      expect(res.statusCode, res.body).toBe(RANK[role] >= RANK.admin ? 200 : 403);
+      expect(JSON.stringify(await valuesOf(sent.id)).includes("비밀")).toBe(RANK[role] < RANK.admin);
+    });
+
+    it("옛 주소로는 열리지 않는다", async () => {
+      const sent = await sentBy(ids.owner);
+      expect((await erase("owner", sent.path, "/api/v1")).statusCode).toBe(404);
+      expect(JSON.stringify(await valuesOf(sent.id))).toContain("비밀");
     });
   });
 

@@ -2,6 +2,8 @@ import { join } from "node:path";
 import {
   SURFACE_COMPONENT_NAMES,
   SURFACE_CREATE_EXAMPLE,
+  SURFACE_FORM_EXAMPLE,
+  inputsSentBy,
   SURFACE_LIMITS,
   SURFACE_UPDATE_EXAMPLE,
   SurfaceError,
@@ -30,6 +32,9 @@ const card = (): SurfaceState => compileCreate(deploy, ID);
 const update = (code: string, from: SurfaceState = card()) =>
   applySurfaceMessages(from, compileUpdate(code, ID));
 
+/** 칸 `a` 를 보내는 카드의 나머지 줄 */
+const ASK = 'root = Column([a, go])\ngo = Button(Text("보내기"), action=Event("go", {a: $/a}))';
+
 describe("설계의 예시 — 변환기를 올려 문법이 바뀌면 여기서 걸린다", () => {
   it("5.2 의 배포 카드가 적힌 JSON 이 된다(정책은 뒤에 붙인다)", () => {
     const { createSurface } = JSON.parse(examples("a2ui-agent")[0] ?? "") as {
@@ -46,15 +51,23 @@ describe("설계의 예시 — 변환기를 올려 문법이 바뀌면 여기서
     expect(surface?.dataModel).toMatchObject({ done: 4, steps: [{}, { state: "done" }, {}] });
     expect(componentsChanged).toBe(false);
   });
-  it("5.6 의 예약 폼은 2단계 부품을 써서 거절된다", () => {
-    expect(() => compileCreate(booking, ID)).toThrow("3번째 줄: `DateTimeInput` 은 없는 부품입니다");
+  it("5.6 의 예약 폼이 카드가 되고, 검사의 문구가 남는다", () => {
+    const { components } = compileCreate(booking, ID);
+    expect(components.find((c) => c.id === "room")?.["@checks"]).toMatchObject([
+      { condition: { "@call": "required" }, message: "회의실을 선택하세요" },
+    ]);
   });
 });
 
 it("카탈로그의 부품을 모두 변환한다", () => {
   const { components } = compileCreate(
     `
-    root = Column([head, card, line, bar, list, pairs])
+    root = Column([head, card, line, bar, list, pairs, name, ok, pick, when, send])
+    name = TextField("이름", $/name, placeholder="홍길동", variant="longText", checks=[?required(), ?length(1, 50)])
+    ok = CheckBox("동의", $/ok, checks=[?required()])
+    pick = ChoicePicker("선택", ["A", "B"], $/pick, variant="multipleSelection")
+    when = DateTimeInput("날짜", $/when, enableDate=true, min="2027-01-01", max="2027-12-31")
+    send = Button(Text("보내기"), action=Event("go", {name: $/name, ok: $/ok, pick: $/pick, when: $/when}))
     head = Row([Text("제목", variant="caption"), go], justify="spaceBetween", align="center")
     go = Button(Text("열기"), variant="primary", action=openUrl("https://dodok.chat"))
     card = Card(Text("안"))
@@ -123,6 +136,25 @@ describe("새 카드로 받지 않는 것", () => {
       'root = Column([Go])\nGo = Button(Text("a"), action=Event("x"))',
       "소문자 변수에 할당하세요",
     ],
+    ["안에 바로 쓴 입력 칸", 'root = Column([TextField("a", $/a)])', "변수에 할당하세요"],
+    ["비밀번호 칸", 'root = Column([a])\na = TextField("a", $/a, variant="obscured")', "obscured"],
+    [
+      "`?` 를 빠뜨린 검사",
+      `${ASK}\na = TextField("이름", $/a, checks=[required("필수")])`,
+      "검사는 `?` 를 붙여 쓰세요",
+    ],
+    [
+      "문구를 앞에 쓴 검사",
+      `${ASK}\na = TextField("이름", $/a, checks=[?length("2~5자", 2, 5)])`,
+      '?length(2, 5, "문구")',
+    ],
+    ["객체로 쓴 하한", `${ASK}\na = TextField("이름", $/a, checks=[?length({min: 2, max: 5})])`, "min"],
+    [
+      "이름 붙인 검사 인자",
+      `${ASK}\na = TextField("이름", $/a, checks=[?length(min=2, max=5)])`,
+      "검사의 인자는 이름 없이",
+    ],
+    ["보내지 않는 칸", 'root = Column([a])\na = TextField("이름", $/a)', "보내는 버튼이 없습니다"],
     ["문법", 'root = Column([a)\na = Text("x")', "1번째 줄의 문법이 틀렸습니다"],
     [
       "위험한 주소",
@@ -279,4 +311,33 @@ it("에이전트 안내의 예시를 그대로 쓰면 카드가 되고 고쳐진
     compileUpdate(updates[0]!, "srf_x"),
   );
   expect(surface?.dataModel).toMatchObject({ done: 8, steps: [{ state: "done" }, { state: "done" }] });
+});
+
+describe("입력 폼", () => {
+  it("대문자 변수의 칸과 글만 적은 선택지를 받고, 검사를 상한까지 옮긴다", () => {
+    const { components } = compileCreate(
+      `root = Column([teamRoom, people, go])
+teamRoom = ChoicePicker("회의실", ["A룸", "B룸"], $/f/room, checks=[?required()])
+people = TextField("인원", $/f/people, variant="number", checks=[?required(), ?numeric(1, 12), ?length(_, 3, "세 자리까지")])
+go = Button(Text("예약"), action=Event("book", {form: $/f}))`,
+      ID,
+    );
+    const at = (id: string) => components.find((c) => c.id === id);
+    expect(at("teamRoom")).toMatchObject({
+      options: [
+        { label: "A룸", value: "A룸" },
+        { label: "B룸", value: "B룸" },
+      ],
+    });
+    expect(at("people")?.["@checks"]).toMatchObject([
+      { condition: { "@call": "required" } },
+      { condition: { "@call": "numeric", args: { min: 1, max: 12 } } },
+      { condition: { "@call": "length", args: { max: 3 } }, message: "세 자리까지" },
+    ]);
+  });
+
+  it("도구 설명의 폼 예시를 그대로 쓰면 카드가 된다", () => {
+    const { components } = compileCreate(SURFACE_FORM_EXAMPLE, ID);
+    expect(inputsSentBy(components, "send").map((c) => c.id)).toEqual(["when", "room", "people", "memo"]);
+  });
 });
