@@ -37,7 +37,8 @@ async function lettersRead(text: string, work: (s: string) => Promise<string>): 
   const counted = (s: string): string =>
     new Proxy(Object(s) as object, {
       get(_, key) {
-        if (typeof key === "string" && /^\d+$/.test(key)) {
+        // 정규식으로 가르지 않는다 — 아래에서 세는 exec 를 지나 글자마다 느려지고 자기 것까지 센다
+        if (typeof key === "string" && key >= "0" && key < ":") {
           n += 1;
           return s[Number(key)];
         }
