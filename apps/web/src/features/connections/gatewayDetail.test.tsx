@@ -336,7 +336,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     expect(await group()).toHaveTextContent("이 플러그인 버전은 원격 업데이트를 지원하지 않습니다");
   });
 
-  it("다시 붙은 플러그인이 실패를 알리면 그 사유, 상한이 지나면 「응답이 없습니다」", async () => {
+  it("다시 붙은 플러그인이 실패를 알리면 그 사유, 상한이 지나면 켜는 명령", async () => {
     stubSetupServer({
       status: statusOf({
         plugin: { remoteUpdate: "on" },
@@ -345,6 +345,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
           update: {
             state: "failed",
             message: "플러그인 설치에 실패했습니다(openclaw plugins install)",
+            detail: "openclaw plugins install 의 기록",
             at: PAST,
           },
         },
@@ -352,6 +353,10 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     });
     renderConnection();
     expect(await within(await group()).findByRole("alert")).toHaveTextContent("플러그인 설치에 실패했습니다");
+    const log = within(await group()).getByText("openclaw plugins install 의 기록");
+    expect(log).not.toBeVisible();
+    await userEvent.click(within(await group()).getByText("기록 보기"));
+    expect(log).toBeVisible();
     cleanup();
     vi.unstubAllGlobals();
     stubSetupServer({
@@ -363,7 +368,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     });
     renderConnection();
     expect(await within(await group()).findByRole("alert")).toHaveTextContent(
-      "응답이 없습니다. Gateway 호스트에서 확인하세요.",
+      "10분 동안 다시 연결되지 않았습니다",
     );
   });
 
@@ -415,16 +420,17 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       const deadline = new Date(Date.now() + 60_000).toISOString();
       gone({ state: "updating", targetVersion: "0.6.0", startedAt: PAST, deadline });
       renderConnection();
-      expect(within(await group()).getByRole("status")).toHaveTextContent("업데이트 중…");
+      expect(within(await group()).getByRole("status")).toHaveTextContent(
+        /Gateway를 다시 시작하고 있습니다.*분 지났습니다.*10분까지 걸릴 수 있습니다/,
+      );
       expect(within(await group()).queryByText(COMMAND)).toBeNull();
       cleanup();
       vi.unstubAllGlobals();
       gone({ state: "timeout", at: PAST });
       renderConnection();
       const box = await group();
-      expect(within(box).getByRole("alert")).toHaveTextContent(
-        "응답이 없습니다. Gateway 호스트에서 확인하세요.",
-      );
+      expect(within(box).getByRole("alert")).toHaveTextContent("10분 동안 다시 연결되지 않았습니다");
+      expect(within(box).getByText("openclaw gateway start")).toBeInTheDocument();
       expect(within(box).getByText(COMMAND)).toBeInTheDocument();
       expect(within(box).queryByRole("button", { name: "업데이트" })).toBeNull();
     });
