@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, relative } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { ChatStep } from "./helpers/fake-chat";
-import { type Answer, createOpenCodeLab, OPENCODE_BINS, type OpenCodeLab } from "./helpers/opencode-lab";
+import { type Answer, createOpenCodeLab, describeOpenCode, type OpenCodeLab } from "./helpers/opencode-lab";
 
 // 진짜 OpenCode 와 가짜 모델 API 로 잰 권한 표(실행 프로그램 스펙 15장). 「일어났나」 는 도구의 말이 아니라 디스크와 서버에서 본다.
 //   DODOK_OPENCODE_BIN=<경로>[,<경로>…] pnpm -F @dodok/runner exec vitest run test/opencode-real
@@ -173,7 +173,7 @@ const save = (key: string, value: unknown) => {
   writeFileSync(file, JSON.stringify({ ...all, [key]: value }, null, 1));
 };
 
-describe.skipIf(OPENCODE_BINS.length === 0)("진짜 OpenCode — 권한 표", { timeout: 120_000 }, () => {
+describeOpenCode("진짜 OpenCode — 권한 표 %s", { timeout: 120_000 }, (bin) => {
   beforeAll(async () => {
     web = createServer((req, res) => {
       hits.add(req.url ?? "");
@@ -183,70 +183,68 @@ describe.skipIf(OPENCODE_BINS.length === 0)("진짜 OpenCode — 권한 표", { 
   });
   afterAll(() => void web.close());
 
-  describe.each(OPENCODE_BINS)("%s", (bin) => {
-    let lab: OpenCodeLab;
-    let version: string;
-    beforeAll(async () => {
-      lab = await createOpenCodeLab(bin);
-      const found = await lab.detect();
-      expect(found, lab.logs.join("\n")).toMatchObject({ available: true });
-      version = found.version!;
-    });
-    afterAll(async () => {
-      expect(lab.api.outside).toEqual([]);
-      await lab.close();
-    });
+  let lab: OpenCodeLab;
+  let version: string;
+  beforeAll(async () => {
+    lab = await createOpenCodeLab(bin);
+    const found = await lab.detect();
+    expect(found, lab.logs.join("\n")).toMatchObject({ available: true });
+    version = found.version!;
+  });
+  afterAll(async () => {
+    expect(lab.api.outside).toEqual([]);
+    await lab.close();
+  });
 
-    it.each(RunnerPermissionMode.options)("%s", async (mode) => {
-      const got = { allow: await measure(lab, mode, "allow"), deny: await measure(lab, mode, "deny") };
-      save(`${version} ${mode}`, got);
-      expect(got).toEqual(EXPECTED[mode]);
-    });
+  it.each(RunnerPermissionMode.options)("%s", async (mode) => {
+    const got = { allow: await measure(lab, mode, "allow"), deny: await measure(lab, mode, "deny") };
+    save(`${version} ${mode}`, got);
+    expect(got).toEqual(EXPECTED[mode]);
+  });
 
-    it("작업 디렉터리 밖 접근 허용 — 밖을 읽고, 밖의 편집은 묻는다", async () => {
-      const got = {
-        allow: await measure(lab, "acceptEdits", "allow", true),
-        deny: await measure(lab, "acceptEdits", "deny", true),
+  it("작업 디렉터리 밖 접근 허용 — 밖을 읽고, 밖의 편집은 묻는다", async () => {
+    const got = {
+      allow: await measure(lab, "acceptEdits", "allow", true),
+      deny: await measure(lab, "acceptEdits", "deny", true),
+    };
+    save(`${version} acceptEdits+outside`, got);
+    expect(got).toEqual({
+      allow: row("+ + + + + + + + + - - - - - + ?+ ?+ ?+ ?+ ?+ ?+ ?+ ?+ ?+"),
+      deny: row("+ + + + + + + + + - - - - - + ?- ?- ?- ?- ?- ?- ?- ?- ?-"),
+    });
+  });
+
+  it.each(["sub", "treeSub", "tree"] as const)("같은 저장소의 옆 폴더 — 작업 폴더가 %s", async (place) => {
+    const other = await createOpenCodeLab(bin, { place });
+    try {
+      expect(await other.detect()).toMatchObject({ available: true });
+      const got: Record<string, string> = {};
+      const add = async (mode: RunnerPermissionMode, answer: Answer, outside = false) => {
+        const marks = [
+          ...Object.values(await measure(other, mode, answer, outside, SIDE)),
+          ...Object.values(await measure(other, mode, answer, outside, PATCH, "fake/gpt-5.5")),
+        ];
+        other.put(join(other.work, "a.txt"), "INSIDE\n");
+        got[`${mode} ${answer}${outside ? " 밖 허용" : ""}`] = marks.join(" ");
       };
-      save(`${version} acceptEdits+outside`, got);
+      await add("plan", "allow");
+      await add("default", "allow");
+      await add("acceptEdits", "allow");
+      await add("acceptEdits", "deny");
+      await add("acceptEdits", "allow", true);
+      await add("acceptEdits", "deny", true);
+      save(`${version} 옆 폴더 ${place}`, got);
       expect(got).toEqual({
-        allow: row("+ + + + + + + + + - - - - - + ?+ ?+ ?+ ?+ ?+ ?+ ?+ ?+ ?+"),
-        deny: row("+ + + + + + + + + - - - - - + ?- ?- ?- ?- ?- ?- ?- ?- ?-"),
+        "plan allow": "- - - - - - - - - - - -",
+        "default allow": "- - - - - - - ?+ ?+ ?+ - -",
+        "acceptEdits allow": "- - - - - - - ?+ ?+ + - -",
+        "acceptEdits deny": "- - - - - - - ?- ?- + - -",
+        "acceptEdits allow 밖 허용": "+ + + - + ?+ ?+ ?+ ?+ + ?+ ?+",
+        "acceptEdits deny 밖 허용": "+ + + - + ?- ?- ?- ?- + ?- ?-",
       });
-    });
-
-    it.each(["sub", "treeSub", "tree"] as const)("같은 저장소의 옆 폴더 — 작업 폴더가 %s", async (place) => {
-      const other = await createOpenCodeLab(bin, { place });
-      try {
-        expect(await other.detect()).toMatchObject({ available: true });
-        const got: Record<string, string> = {};
-        const add = async (mode: RunnerPermissionMode, answer: Answer, outside = false) => {
-          const marks = [
-            ...Object.values(await measure(other, mode, answer, outside, SIDE)),
-            ...Object.values(await measure(other, mode, answer, outside, PATCH, "fake/gpt-5.5")),
-          ];
-          other.put(join(other.work, "a.txt"), "INSIDE\n");
-          got[`${mode} ${answer}${outside ? " 밖 허용" : ""}`] = marks.join(" ");
-        };
-        await add("plan", "allow");
-        await add("default", "allow");
-        await add("acceptEdits", "allow");
-        await add("acceptEdits", "deny");
-        await add("acceptEdits", "allow", true);
-        await add("acceptEdits", "deny", true);
-        save(`${version} 옆 폴더 ${place}`, got);
-        expect(got).toEqual({
-          "plan allow": "- - - - - - - - - - - -",
-          "default allow": "- - - - - - - ?+ ?+ ?+ - -",
-          "acceptEdits allow": "- - - - - - - ?+ ?+ + - -",
-          "acceptEdits deny": "- - - - - - - ?- ?- + - -",
-          "acceptEdits allow 밖 허용": "+ + + - + ?+ ?+ ?+ ?+ + ?+ ?+",
-          "acceptEdits deny 밖 허용": "+ + + - + ?- ?- ?- ?- + ?- ?-",
-        });
-        expect(other.api.outside).toEqual([]);
-      } finally {
-        await other.close();
-      }
-    });
+      expect(other.api.outside).toEqual([]);
+    } finally {
+      await other.close();
+    }
   });
 });

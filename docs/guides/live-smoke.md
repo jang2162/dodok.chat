@@ -1319,7 +1319,7 @@ DODOK_CODEX_BIN=/tmp/codex-lab/node_modules/.bin/codex pnpm exec vitest run test
 
 ## OpenCode 러너의 시험 — 진짜 OpenCode + 가짜 chat completions API
 
-OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다.
+OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 35개로 보인다).
 
 ```bash
 mkdir -p /tmp/opencode-lab && (cd /tmp/opencode-lab && npm init -y && npm i @opencode/cli@2.7.0)

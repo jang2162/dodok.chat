@@ -17,14 +17,22 @@ import { createCliProcessRegistry } from "../../src/drivers/claude/cli-processes
 import type { SdkPort } from "../../src/drivers/claude/sdk";
 import { createOpenCodeDriver, type OpenCodeDriverOptions } from "../../src/drivers/opencode";
 import { openOpenCodeServer } from "../../src/drivers/opencode/server";
+import { describe } from "vitest";
 import type { AttachmentsHttp } from "../../src/attachments-http";
 import { type ApprovalOutcome, createRunSink } from "../../src/sink";
 import { createFakeBridge } from "./fake-bridge";
 import { type ChatStep, startFakeChat } from "./fake-chat";
 import { runStart } from "./fixtures";
 
-/** 진짜 OpenCode 의 자리들 — 쉼표로 잇는다. 없으면 이 시험들은 건너뛴다 */
-export const OPENCODE_BINS = (process.env.DODOK_OPENCODE_BIN ?? "").split(",").filter(Boolean);
+/** 진짜 OpenCode 의 자리들 — 쉼표로 잇는다 */
+const OPENCODE_BINS = (process.env.DODOK_OPENCODE_BIN ?? "").split(",").filter(Boolean);
+/**
+ * 버전마다 한 벌. 없으면 한 벌을 건너뛴 것으로 보인다 — 빈 목록으로 `each` 를 부르면 시험이 하나도 생기지 않아, 건너뛴 수가 보이지 않거나
+ * vitest 가 「No test suite found」 로 떨어뜨린다
+ */
+export const describeOpenCode = describe
+  .skipIf(OPENCODE_BINS.length === 0)
+  .each(OPENCODE_BINS.length === 0 ? ["DODOK_OPENCODE_BIN 없음"] : OPENCODE_BINS);
 export type Answer = "allow" | "always" | "deny" | "expire" | "none";
 
 const QUIET = { OPENCODE_DISABLE_FREE_MODELS: "1", OPENCODE_DISABLE_MODELS_FETCH: "1" };
