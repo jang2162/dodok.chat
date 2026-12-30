@@ -103,6 +103,12 @@ const CAPABILITIES: RunnerCapability[] = [
 /** commands.list 를 끊는 시간 — 서버 ack 상한(RUNNER_COMMANDS_LIST_TIMEOUT_MS 30초)보다 앞서 failed 로 답한다 */
 export const COMMANDS_LIST_TIMEOUT_MS = 25_000;
 const HELLO_TIMEOUT_MS = 15_000;
+/**
+ * 프로그램을 알아보느라 hello 를 붙드는 시간 — 서버는 연결부터 10초만 기다린다(runner-adapter HELLO_TIMEOUT_MS). 멎은 프로그램 하나가 러너
+ * 전체를 못 붙게 하지 않는다. Claude Code 가 쓰는 8초(판 읽기와 목록)보다는 길다
+ */
+export const DETECT_HOLD_MS = 8_500;
+const DETECTING_REASON = "확인이 오래 걸리고 있습니다. 끝나면 상태가 바뀝니다";
 /** outbound.post ack — 서버가 메시지를 저장하고 답한다. 넘으면 도구 결과로 실패를 돌려준다 */
 const POST_ACK_TIMEOUT_MS = 30_000;
 // 재접속 백오프 1초~30초(Global Constraints)
@@ -176,6 +182,8 @@ export type RunnerConnectionOptions = {
   postAckTimeoutMs?: number;
   /** 시험이 줄인다 — 기본 COMMANDS_LIST_TIMEOUT_MS */
   commandsListTimeoutMs?: number;
+  /** 시험이 줄인다 — 기본 DETECT_HOLD_MS */
+  detectHoldMs?: number;
   /**
    * 백그라운드 작업(백그라운드 작업 스펙 5.3·5.4) — 드라이버에 넘긴 훅 자리. 있고 background 가 있는 드라이버가 있으면 hello 능력
    * backgroundTasks 를 싣고 tasks.update·run.followup 을 내며 task.stop·session.release 를 받는다
@@ -360,10 +368,14 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     // 새로 켠 프로그램은 detect 해야 천장 검사의 「쓸 수 있나」가 맞다
     if (programsChanged && socket.connected)
       void detectPrograms()
-        .then((programs) => {
-          if (ready && serverPrograms && socket.connected) socket.emit("programs.update", { programs });
-        })
+        .then(announcePrograms)
         .catch(() => {});
+  }
+
+  /** hello 를 주고받는 중이면 붙은 뒤에 보낸다 */
+  function announcePrograms(): void {
+    owesPrograms = !ready;
+    if (ready && serverPrograms && socket.connected) socket.emit("programs.update", { programs: detected });
   }
 
   /**
@@ -385,6 +397,10 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   }
   // 마지막 hello 때 detect 한 프로그램 상태 — 천장 검사의 「프로그램을 쓸 수 있나」
   const available = new Map<RunnerProgram, boolean>();
+  let detected: RunnerProgramStatus[] = [];
+  /** 알아보기의 차례 — 늦게 온 앞 차례의 답은 버린다 */
+  let detection = 0;
+  let owesPrograms = false;
   const commandsListTimeoutMs = opts.commandsListTimeoutMs ?? COMMANDS_LIST_TIMEOUT_MS;
   let stopped = false;
   let attempt = 0;
@@ -554,33 +570,76 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     for (const key of lateSubagents.keys()) flushSubagents(key);
   };
 
-  /** 설정에 켠 프로그램마다 — 드라이버가 없으면 사유와 함께 못 씀. detect 는 연결마다 다시 한다(그 사이 로그인했을 수 있다) */
+  /**
+   * 설정에 켠 프로그램마다 — 드라이버가 없으면 사유와 함께 못 씀. detect 는 연결마다 다시 한다(그 사이 로그인했을 수 있다).
+   * DETECT_HOLD_MS 안에 답하지 않은 것은 못 씀으로 두고 먼저 돌려준다 — 답이 오면 programs.update 로 고친다. fresh 는 서버가 오래 기다리므로
+   * 끝까지 기다린다
+   */
   async function detectPrograms(fresh = false): Promise<RunnerProgramStatus[]> {
-    const entries = Object.entries(config.programs) as Array<[RunnerProgram, ProgramCeiling | undefined]>;
-    const statuses = await Promise.all(
-      entries.flatMap(([program, ceiling]) => (ceiling ? [statusOf(program, ceiling, fresh)] : [])),
+    const entries = (
+      Object.entries(config.programs) as Array<[RunnerProgram, ProgramCeiling | undefined]>
+    ).flatMap(([program, ceiling]) => (ceiling ? [{ program, ceiling }] : []));
+    const turn = ++detection;
+    let returned = false;
+    /** 답한 것 — 시간이 다 됐어도 나머지를 기다리는 사이 왔으면 그 답을 쓴다 */
+    const answered = new Map<number, RunnerProgramStatus>();
+    const held = await Promise.all(
+      entries.map(({ program, ceiling }, i) => {
+        const found = statusOf(program, ceiling, fresh);
+        if (fresh) return found;
+        void found.then((status) => {
+          answered.set(i, status);
+          if (!returned || turn !== detection) return;
+          detected = detected.map((old, at) => (at === i ? status : old));
+          available.set(program, status.available);
+          announcePrograms();
+        });
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<RunnerProgramStatus>((resolve) => {
+          timer = setTimeout(
+            () =>
+              resolve({
+                ...baseStatus(program, ceiling),
+                available: false,
+                auth: "unknown",
+                issue: "unusable",
+                reason: DETECTING_REASON,
+                capabilities: [],
+              }),
+            opts.detectHoldMs ?? DETECT_HOLD_MS,
+          );
+        });
+        return Promise.race([found, late]).finally(() => clearTimeout(timer));
+      }),
     );
-    available.clear();
-    for (const s of statuses) available.set(s.program, s.available);
+    const statuses = held.map((status, i) => answered.get(i) ?? status);
+    if (turn === detection) {
+      returned = true;
+      detected = statuses;
+      available.clear();
+      for (const status of statuses) available.set(status.program, status.available);
+    }
     return statuses;
   }
+
+  const baseStatus = (program: RunnerProgram, ceiling: ProgramCeiling) => ({
+    program,
+    ceiling: {
+      maxPermissionMode: ceiling.maxPermissionMode,
+      allowedToolsCeiling: ceiling.allowedToolsCeiling,
+      // 앱 MCP 천장(T3) — strict 가 아닌 이 자리에 싣는다(hello 최상위에 키를 두면 옛 서버가 거절한다)
+      appMcp: config.appMcp,
+      appMcpCommands: config.appMcpCommands ?? null,
+      allowOutsideWorkdir: ceiling.allowOutsideWorkdir === true,
+    },
+  });
 
   async function statusOf(
     program: RunnerProgram,
     ceiling: ProgramCeiling,
     fresh: boolean,
   ): Promise<RunnerProgramStatus> {
-    const base = {
-      program,
-      ceiling: {
-        maxPermissionMode: ceiling.maxPermissionMode,
-        allowedToolsCeiling: ceiling.allowedToolsCeiling,
-        // 앱 MCP 천장(T3) — strict 가 아닌 이 자리에 싣는다(hello 최상위에 키를 두면 옛 서버가 거절한다)
-        appMcp: config.appMcp,
-        appMcpCommands: config.appMcpCommands ?? null,
-        allowOutsideWorkdir: ceiling.allowOutsideWorkdir === true,
-      },
-    };
+    const base = baseStatus(program, ceiling);
     const driver = drivers.get(program);
     if (!driver)
       return { ...base, available: false, auth: "unknown", reason: NO_DRIVER_REASON, capabilities: [] };
@@ -742,6 +801,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
 
   socket.on("connect", () => {
     generation += 1;
+    owesPrograms = false;
     void (async () => {
       try {
         const hello = helloOf(await detectPrograms());
@@ -775,6 +835,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
             "dodok-runner: 앱 설정을 받지 못했습니다. 저장된 설정과 보안 제한이 없어 기본값으로 실행합니다. 서버를 업데이트하세요",
           );
         ready = true;
+        if (owesPrograms) announcePrograms();
         if (serverSubagents) flushAllSubagents();
         else lateSubagents.clear();
         // 끊긴 사이에도 CLI 와 작업은 살아 있다 — 붙은 뒤 세션마다 지금 목록을 한 번 보낸다(스펙 5.4)
