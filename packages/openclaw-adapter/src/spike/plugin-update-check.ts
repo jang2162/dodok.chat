@@ -383,8 +383,15 @@ async function main(): Promise<void> {
   await until("내리기 시작", () => existsSync(downMarker));
   await until("Gateway 가 내려감", async () => (await gatewayPid()) === undefined, 60_000);
   let killed = await script();
-  for (const row of [killed.pid, ...killed.children.map((child) => child.split(/\s+/)[0])])
-    if (row) process.kill(Number(row), "SIGKILL");
+  if (!killed.pid) throw new Error("업데이트 스크립트를 찾지 못했다");
+  process.kill(Number(killed.pid), "SIGKILL");
+  for (const child of killed.children) {
+    try {
+      process.kill(Number(child.split(/\s+/)[0]), "SIGKILL");
+    } catch {
+      // 목록을 읽은 뒤에 이미 끝난 명령
+    }
+  }
   let since = Date.now();
   await until("다시 붙음", () => fresh(previous), 120_000);
   check("지킴이가 켰다", (await gatewayPid()) !== undefined, `${Math.round((Date.now() - since) / 1000)}초`);
