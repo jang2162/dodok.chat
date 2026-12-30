@@ -1,0 +1,53 @@
+# 플러그인 업데이트 뒤 Gateway 가 돌아오지 않는 고장을, OpenClaw 를 까는 방식만 바꿔 가며 재현한다. 모델은 부르지 않고 비밀 값도 쓰지 않는다
+name: plugin-update-repro
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - packages/openclaw-adapter/src/spike/plugin-update-repro.ts
+      - .github/workflows/plugin-update-repro.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-update-repro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repro:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [release, release-newer, app, git]
+    name: ${{ matrix.scenario }}
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: npm install -g bun@1.5.0
+
+      - name: Watch the published plugin update itself
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          OPENCLAW_VERSION: 2026.12.21
+        run: pnpm -F @dodok/openclaw-adapter run repro:plugin-update
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.scenario == 'app'
+        with:
+          name: app-screen
+          path: ${{ runner.temp }}/app.png
+          if-no-files-found: ignore

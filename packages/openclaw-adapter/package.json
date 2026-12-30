@@ -13,6 +13,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "check:plugin-update": "tsx src/spike/plugin-update-check.ts",
+    "repro:plugin-update": "tsx src/spike/plugin-update-repro.ts",
     "spike:gateway": "tsx src/spike/gateway-spike.ts",
     "spike:bridge": "tsx src/spike/bridge-spike.ts",
     "spike:bridge-serve": "tsx src/spike/bridge-serve.ts",
