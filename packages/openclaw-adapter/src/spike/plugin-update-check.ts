@@ -95,7 +95,7 @@ function check(name: string, ok: boolean, detail: unknown = ""): void {
 
 // --- 꾸러미 -----------------------------------------------------------------------------------------------------------
 
-/** 이 커밋의 빌드를 풀어 판만 바꿔 다시 싼다. broken 이면 매니페스트를 빼 설치가 실패하게 한다 */
+/** 이 커밋의 빌드를 풀어 판만 바꿔 다시 싼다. broken 이면 매니페스트를 깨뜨려 설치가 실패하게 한다 */
 function stamp(source: string, version: string, broken = false): string {
   const dir = join(work, `pack-${version}${broken ? "-broken" : ""}`);
   mkdirSync(dir);
@@ -108,7 +108,7 @@ function stamp(source: string, version: string, broken = false): string {
   if (!pattern.test(bundle)) throw new Error("번들에서 PLUGIN_VERSION 을 찾지 못했다");
   writeFileSync(entry, bundle.replace(pattern, `$1${version}"`));
   writeFileSync(join(root, "package.json"), JSON.stringify({ ...pkg, version }, null, 2));
-  if (broken) rmSync(join(root, "openclaw.plugin.json"));
+  if (broken) writeFileSync(join(root, "openclaw.plugin.json"), "{ broken");
   const out = join(work, `plugin-${version}${broken ? "-broken" : ""}.tgz`);
   execFileSync("tar", ["czf", out, "-C", dir, "package"]);
   return out;

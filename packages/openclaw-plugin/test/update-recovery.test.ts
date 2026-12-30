@@ -13,8 +13,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { readLastUpdate, updatePaths } from "../src/self-update";
-import { renderGuardScript, renderUpdateScript, type UpdateLimits } from "../src/update-script";
+import { LOCK_STALE_MS, readLastUpdate, updatePaths } from "../src/self-update";
+import {
+  GUARD_MINUTES,
+  longestUpdateSeconds,
+  renderGuardScript,
+  renderUpdateScript,
+  type UpdateLimits,
+} from "../src/update-script";
 
 // 어떤 일이 있어도 Gateway 는 다시 켜진다 — 가짜 openclaw 와 launchctl 위에서 진짜 bash 로 돌리고, 명령의 순서가 아니라 끝에 Gateway 가
 // 떠 있는지를 본다. 진짜 launchd 는 .github/workflows/plugin-update-check.yml 이 본다
@@ -22,7 +28,18 @@ import { renderGuardScript, renderUpdateScript, type UpdateLimits } from "../src
 // 대부분은 상한을 기다리는 시간이라 함께 돌린다
 vi.setConfig({ testTimeout: 60_000, maxConcurrency: 6 });
 
+/** 멈춤을 보는 시험은 짧게 */
 const LIMITS: UpdateLimits = { check: 2, stop: 2, install: 2, native: 2, ready: 2, start: 2, margin: 1 };
+/** 상한 안에 끝나는 것을 보는 시험은 넉넉히 — 바쁜 컴퓨터에서도 넘지 않게 */
+const ROOMY: UpdateLimits = {
+  check: 20,
+  stop: 20,
+  install: 20,
+  native: 20,
+  ready: 20,
+  start: 20,
+  margin: 20,
+};
 type Step = "version" | "stop" | "install" | "start" | "bootstrap";
 type Mode = "hang" | "fail" | "slow";
 
@@ -39,7 +56,10 @@ afterAll(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(broken: Partial<Record<Step, Mode>> = {}, opts: { badTgz?: boolean; port?: number } = {}) {
+function setup(
+  broken: Partial<Record<Step, Mode>> = {},
+  opts: { badTgz?: boolean; port?: number; limits?: UpdateLimits; oldPid?: number; newBreaks?: boolean } = {},
+) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "dodok-update-recovery-")));
   dirs.push(base);
   const state = join(base, "state");
@@ -60,7 +80,13 @@ function setup(broken: Partial<Record<Step, Mode>> = {}, opts: { badTgz?: boolea
   const up = join(base, "gateway.up");
   const calls = join(base, "calls.log");
   const plist = join(base, "gateway.plist");
-  for (const file of [up, calls, plist]) writeFileSync(file, "");
+  for (const file of [calls, plist]) writeFileSync(file, "");
+  writeFileSync(up, String(opts.oldPid ?? 999_999));
+  const plugin = join(state, "extensions", "dodok");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(join(plugin, "openclaw.plugin.json"), "old");
+  // 켤 때마다 다른 pid. newBreaks 면 새 플러그인으로는 뜨지 못한다
+  const turnOn = `${opts.newBreaks ? `grep -q old '${plugin}/openclaw.plugin.json' && ` : ""}echo $$ > '${up}'`;
   // 멈춘 명령은 TERM 을 무시하고 손자까지 낳는다 — 묶음째 끝내야 풀린다
   const act = (step: Step, effect: string) =>
     ({
@@ -78,20 +104,21 @@ function setup(broken: Partial<Record<Step, Mode>> = {}, opts: { badTgz?: boolea
     `case "$1 $2" in
   "--version "*) ${act("version", "echo 1")} ;;
   "gateway stop") ${act("stop", `rm -f '${up}'`)} ;;
-  "plugins install") ${act("install", "true")} ;;
-  "gateway start") ${act("start", `touch '${up}'`)} ;;
+  "plugins install") ${act("install", `echo new > '${plugin}/openclaw.plugin.json'`)} ;;
+  "gateway start") ${act("start", turnOn)} ;;
 esac`,
   );
   write(
     "launchctl",
     `case "$1" in
-  print) [ -f '${up}' ] || exit 113; echo "	pid = 42" ;;
-  bootstrap) ${act("bootstrap", `touch '${up}'`)} ;;
+  print) [ -f '${up}' ] || exit 113; printf '\\tpid = %s\\n' "$(cat '${up}')" ;;
+  bootstrap) ${act("bootstrap", turnOn)} ;;
 esac`,
   );
   const common = {
     paths,
-    limits: LIMITS,
+    limits: opts.limits ?? LIMITS,
+    pluginRoot: plugin,
     service: {
       kind: "launchd" as const,
       launchctl: join(bin, "launchctl"),
@@ -120,6 +147,12 @@ esac`,
     env,
     guard: () => bash(paths.guard),
     isUp: () => existsSync(up),
+    pid: () => readFileSync(up, "utf8").trim(),
+    plugin: () =>
+      existsSync(join(plugin, "openclaw.plugin.json"))
+        ? readFileSync(join(plugin, "openclaw.plugin.json"), "utf8").trim()
+        : "없음",
+    losePlugin: () => rmSync(plugin, { recursive: true }),
     turnOff: () => rmSync(up, { force: true }),
     calls: () => readFileSync(calls, "utf8").trim().split("\n"),
     run: () => bash(paths.script),
@@ -139,9 +172,11 @@ esac`,
 
 describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 되어도 Gateway 는 떠 있다", () => {
   it("성공 — 내리고 설치하고 켠다. 켜기는 launchd 에 맡겨 OpenClaw 의 업데이트가 끼어들지 않는다", async () => {
-    const t = setup();
+    const t = setup({}, { limits: ROOMY });
     expect((await t.run()).status).toBe(0);
     expect(t.isUp()).toBe(true);
+    expect(t.plugin()).toBe("new");
+    expect(existsSync(t.paths.backup)).toBe(false);
     expect(t.calls().some((c) => c.startsWith("openclaw gateway start"))).toBe(false);
     expect(readLastUpdate(t.state)).toMatchObject({ ok: true });
     expect(existsSync(t.paths.down)).toBe(false);
@@ -154,7 +189,7 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
     ["version", "fail"],
   ] as const)("내리기 전 확인 — %s %s 이면 Gateway 를 건드리지 않는다", async (step, mode) => {
     const t = setup({ [step]: mode });
-    expect((await t.run()).status).toBe(1);
+    expect((await t.run()).status).toBe(0);
     expect(t.isUp()).toBe(true);
     expect(t.calls().some((c) => c.includes("gateway stop"))).toBe(false);
     expect(readLastUpdate(t.state)).toMatchObject({
@@ -165,12 +200,11 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
 
   it("내리기 전 확인 — 꾸러미가 깨졌거나 설치할 자리에 쓸 수 없으면 건드리지 않는다", async () => {
     const bad = setup({}, { badTgz: true });
-    expect((await bad.run()).status).toBe(1);
+    expect((await bad.run()).status).toBe(0);
     const locked = setup();
     const extensions = join(locked.state, "extensions");
-    mkdirSync(extensions);
     chmodSync(extensions, 0o500);
-    expect((await locked.run()).status).toBe(1);
+    expect((await locked.run()).status).toBe(0);
     chmodSync(extensions, 0o700);
     for (const t of [bad, locked]) {
       expect(t.isUp()).toBe(true);
@@ -192,7 +226,7 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
   });
 
   it.each(["stop", "install", "bootstrap"] as const)("%s 가 느려도 상한 안이면 성공이다", async (step) => {
-    const t = setup({ [step]: "slow" });
+    const t = setup({ [step]: "slow" }, { limits: ROOMY });
     expect((await t.run()).status).toBe(0);
     expect(t.isUp()).toBe(true);
   });
@@ -217,6 +251,45 @@ describe.concurrent("업데이트 스크립트 — 어느 단계가 어떻게 �
   });
 });
 
+describe.concurrent("업데이트 스크립트 — 되돌리기와 헷갈리기 쉬운 상태", () => {
+  it("내리기가 상한을 넘겼어도 옛 Gateway 가 나중에 내려가면 그것까지 보고 켠다", async () => {
+    const old = spawn("sleep", ["4"], { stdio: "ignore" });
+    const t = setup({ stop: "hang" }, { oldPid: old.pid!, limits: { ...LIMITS, stop: 6 } });
+    old.once("exit", () => t.turnOff());
+    const child = await t.startUntil("gateway stop");
+    process.kill(child.pid!, "SIGTERM"); // 내리는 도중의 신호
+    await new Promise((resolve) => child.once("exit", resolve));
+    expect(t.isUp()).toBe(true);
+    expect(t.pid()).not.toBe(String(old.pid));
+  });
+
+  it("Gateway 가 127.0.0.1 에 묶이지 않았으면 포트로 가르지 않는다", async () => {
+    const t = setup({}, { port: 9, limits: ROOMY });
+    expect((await t.run()).status).toBe(0);
+    expect(t.calls().filter((c) => c.includes("bootstrap"))).toHaveLength(1);
+  });
+
+  it("설치가 바꾸는 도중에 끊겨 폴더가 없으면 옛것을 되돌린다", async () => {
+    const t = setup({ install: "hang" }, { limits: ROOMY });
+    const child = await t.startUntil("plugins install");
+    t.losePlugin();
+    await new Promise((resolve) => child.once("exit", resolve));
+    expect(t.plugin()).toBe("old");
+    expect(t.isUp()).toBe(true);
+  });
+
+  it("새 플러그인으로 Gateway 가 뜨지 못하면 옛것으로 되돌려 켠다", async () => {
+    const t = setup({}, { newBreaks: true, limits: { ...LIMITS, native: 1, ready: 1, start: 1 } });
+    expect((await t.run()).status).toBe(1);
+    expect(t.isUp()).toBe(true);
+    expect(t.plugin()).toBe("old");
+    expect(readLastUpdate(t.state)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("이전 플러그인으로 되돌렸습니다"),
+    });
+  });
+});
+
 describe.concurrent("지킴이 — 스크립트가 강제로 죽어도 켠다", () => {
   it.each([
     ["gateway stop", { stop: "slow" }],
@@ -227,8 +300,10 @@ describe.concurrent("지킴이 — 스크립트가 강제로 죽어도 켠다", 
     const child = await t.startUntil(line);
     process.kill(-child.pid!, "SIGKILL");
     t.turnOff();
+    t.losePlugin();
     await t.guard();
     expect(t.isUp()).toBe(true);
+    expect(t.plugin()).toBe("old");
     expect(readLastUpdate(t.state)).toMatchObject({
       ok: false,
       message: expect.stringContaining("중단됐습니다"),
@@ -253,14 +328,33 @@ describe.concurrent("지킴이 — 스크립트가 강제로 죽어도 켠다", 
     expect(t.isUp()).toBe(false);
   });
 
-  it("오래된 표시(컴퓨터를 껐다 켠 뒤 등)로는 켜지 않는다", async () => {
-    const t = setup();
-    writeFileSync(t.paths.down, "999999 1\n");
-    const old = Date.now() / 1000 - 7_200;
-    utimesSync(t.paths.down, old, old);
+  it("반쯤 쓴 표시를 읽으면 아무것도 하지 않는다", async () => {
+    for (const text of ["", "123", "1 2 3 4 1"]) {
+      const t = setup();
+      writeFileSync(t.paths.down, text);
+      t.turnOff();
+      await t.guard();
+      expect(t.isUp()).toBe(false);
+      expect(existsSync(t.paths.lock)).toBe(true);
+    }
+  });
+
+  it("끝내 켜지지 않으면 정한 시간 뒤에 사라진다 — 그 뒤에는 켜지 않는다", async () => {
+    const t = setup({ bootstrap: "fail", start: "fail" });
+    writeFileSync(t.paths.down, "999999 1 1 0 1 0\n");
     t.turnOff();
     await t.guard();
-    expect(t.isUp()).toBe(false);
+    expect(existsSync(t.paths.down)).toBe(true);
+    const old = Date.now() / 1000 - (GUARD_MINUTES + 1) * 60;
+    utimesSync(t.paths.guard, old, old);
+    await t.guard();
     expect(existsSync(t.paths.down)).toBe(false);
+    expect(existsSync(t.paths.lock)).toBe(false);
+    expect(readLastUpdate(t.state)).toMatchObject({ ok: false });
+  });
+
+  it("지킴이의 수명과 잠금은 업데이트가 가장 오래 걸릴 때보다 길다", () => {
+    expect(GUARD_MINUTES * 60).toBeGreaterThan(longestUpdateSeconds() + 5 * 60);
+    expect(LOCK_STALE_MS).toBeGreaterThan(GUARD_MINUTES * 60_000);
   });
 });

@@ -3,7 +3,7 @@
  *
  * - 업데이트 스크립트: 내리기 전에 할 수 있는 확인을 모두 하고, 내리고, 설치하고, 켠다. 단계마다 상한이 있고 넘으면 그 명령의 프로세스만 끝낸다.
  * - 지킴이: 10초마다 따로 도는 짧은 스크립트. 업데이트 스크립트가 죽었거나 제 시간을 넘겼는데 Gateway 가 꺼져 있으면 켠다. 우리가 내렸다는
- *   표시(paths.down)가 있을 때만 켜므로 사람이 끈 Gateway 는 건드리지 않는다.
+ *   표시(paths.down)가 있을 때만 켜므로 사람이 끈 Gateway 는 건드리지 않는다. 정한 시간이 지나면 스스로 사라진다.
  *
  * bash 3.2(macOS 기본)에서도 돌게 `wait -n`·연관 배열·`timeout` 을 쓰지 않는다. `openclaw` 를 import 하지 않는다 — 단위 시험 대상
  */
@@ -22,7 +22,7 @@ export type UpdateLimits = {
   ready: number;
   /** `openclaw gateway start` — 스스로 45초까지 상태를 본다 */
   start: number;
-  /** 단계의 상한에 더해, 지킴이가 스크립트를 멈춘 것으로 보기까지 */
+  /** 스크립트가 이만큼 살아 있다는 표시를 남기지 않으면 지킴이가 멈춘 것으로 본다 */
   margin: number;
 };
 export const UPDATE_LIMITS: UpdateLimits = {
@@ -35,8 +35,17 @@ export const UPDATE_LIMITS: UpdateLimits = {
   margin: 30,
 };
 
-/** 이보다 오래된 표시는 이번 업데이트의 것이 아니다 — 그 뒤에 사람이 끈 것일 수 있어 켜지 않는다 */
-const DOWN_STALE_MINUTES = 60;
+/** 켜기를 되풀이하는 횟수 */
+const BRING_UP_ATTEMPTS = 2;
+
+/** 업데이트 스크립트가 가장 오래 걸릴 때(초) — 새 플러그인으로 켜지지 않아 옛것으로 되돌려 한 번 더 켜는 것까지 */
+export function longestUpdateSeconds(limits: UpdateLimits = UPDATE_LIMITS): number {
+  const bringUp = limits.native + limits.ready * 2 + limits.start;
+  return limits.check * 2 + limits.stop + limits.install + bringUp * (BRING_UP_ATTEMPTS + 1);
+}
+
+/** 지킴이의 수명(분) — 업데이트의 처음부터 잰다. 지나면 한 번만 더 켜 보고 사라진다. 끝없이 켜면 그사이 사람이 끈 것까지 켠다 */
+export const GUARD_MINUTES = 30;
 
 /** Gateway 의 서비스 — openclaw 를 거치지 않고 켜고 상태를 볼 때 쓴다 */
 export type GatewayService =
@@ -49,6 +58,8 @@ export type ScriptCommon = {
   service?: GatewayService;
   /** Gateway 의 포트 — 알면 켠 뒤 연결되는지까지 본다 */
   port?: number;
+  /** 지금 도는 플러그인의 폴더 — 설치가 바꾸는 도중에 끊기면 여기에 되돌린다 */
+  pluginRoot?: string;
   limits?: UpdateLimits;
 };
 
@@ -66,16 +77,16 @@ function seconds(name: string, value: number): number {
 function serviceFunctions(service: GatewayService | undefined, limit: number): string {
   if (!service)
     return `dodok_native=0
-dodok_running() { return 1; }
+dodok_pid() { :; }
 dodok_native_start() { return 1; }`;
   if (service.kind === "launchd")
     return `dodok_native=1
 dodok_launchctl=${quote("launchctl", service.launchctl)}
-dodok_running() { "$dodok_launchctl" print ${quote("target", service.target)} 2>/dev/null | grep -q 'pid = '; }
+dodok_pid() { "$dodok_launchctl" print ${quote("target", service.target)} 2>/dev/null | sed -n 's/.*[^a-z]pid = \\([0-9][0-9]*\\).*/\\1/p' | head -n 1; }
 dodok_native_start() { dodok_limit ${limit} "$dodok_launchctl" bootstrap ${quote("domain", service.domain)} ${quote("plist", service.plist)}; }`;
   return `dodok_native=1
 dodok_systemctl=${quote("systemctl", service.systemctl)}
-dodok_running() { "$dodok_systemctl" --user is-active --quiet ${quote("unit", service.unit)}; }
+dodok_pid() { "$dodok_systemctl" --user show --property=MainPID --value ${quote("unit", service.unit)} 2>/dev/null | grep -v '^0$'; }
 dodok_native_start() { dodok_limit ${limit} "$dodok_systemctl" --user start ${quote("unit", service.unit)}; }`;
 }
 
@@ -89,7 +100,14 @@ dodok_lock=${quote("lock", input.paths.lock)}
 dodok_down=${quote("down", input.paths.down)}
 dodok_script=${quote("script", input.paths.script)}
 dodok_port='${port}'
+dodok_plugin=${quote("pluginRoot", input.pluginRoot ?? "")}
+dodok_backup=${quote("backup", input.paths.backup)}
+dodok_state=$(dirname "$(dirname "$dodok_result")")
 dodok_steps=''
+dodok_child=''
+# 내리기 시작한 때와, 그때 돌던 Gateway 의 pid. 비어 있으면 내리기 전이다
+dodok_stopped_at=''
+dodok_old_pid=0
 
 dodok_say() { printf '%s dodok: %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -99,24 +117,34 @@ dodok_kill_tree() {
   for child in $(pgrep -P "$2" 2>/dev/null); do dodok_kill_tree "$1" "$child"; done
   kill "-$1" "$2" 2>/dev/null
 }
-# dodok_limit <초> <명령...> — 넘으면 그 명령과 자식만 끝내고 124. 뒤에서 돌리고 짧게 자며 보므로 신호가 바로 듣는다
+# dodok_limit <초> <명령...> — 넘으면 그 명령과 자식만 끝내고 124. 뒤에서 돌리고 짧게 자며 보므로 신호가 바로 듣는다.
+# 시계 대신 돈 횟수로 센다 — 컴퓨터가 잠들었다 깨도 상한이 한꺼번에 지나지 않는다
 dodok_limit() {
-  local limit="$1" pid end
+  local ticks=$(($1 * 5)) pid
   shift
   "$@" </dev/null &
   pid=$!
-  end=$((SECONDS + limit))
+  dodok_child=$pid
   while kill -0 "$pid" 2>/dev/null; do
-    if [ "$SECONDS" -ge "$end" ]; then
-      dodok_kill_tree TERM "$pid"
-      sleep 1
-      dodok_kill_tree KILL "$pid"
-      wait "$pid" 2>/dev/null
+    if [ "$ticks" -le 0 ]; then
+      dodok_end_child
       return 124
     fi
+    dodok_beat
     sleep 0.2
+    ticks=$((ticks - 1))
   done
+  dodok_child=''
   wait "$pid"
+}
+dodok_end_child() {
+  local pid="$dodok_child"
+  [ -n "$pid" ] || return 0
+  dodok_child=''
+  dodok_kill_tree TERM "$pid"
+  sleep 1
+  dodok_kill_tree KILL "$pid"
+  wait "$pid" 2>/dev/null
 }
 
 # openclaw — Gateway 를 돌리던 것을 먼저 쓴다. PATH 의 것은 판이 다를 수 있고, 새 판이면 gateway start 가 OpenClaw 의 업데이트부터 한다
@@ -148,22 +176,35 @@ fs.renameSync(env.DODOK_RESULT_FILE + ".tmp", env.DODOK_RESULT_FILE);
 
 ${serviceFunctions(input.service, seconds("native", limits.native))}
 
+dodok_running() { [ -n "$(dodok_pid)" ]; }
+dodok_port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$dodok_port") 2>/dev/null; }
 dodok_ready() {
   dodok_running || return 1
-  [ -z "$dodok_port" ] || (exec 3<>"/dev/tcp/127.0.0.1/$dodok_port") 2>/dev/null
+  [ -z "$dodok_port" ] || dodok_port_open
 }
 dodok_wait_ready() {
-  local end=$((SECONDS + $1))
+  local ticks=$(($1 * 2))
   until dodok_ready; do
-    [ "$SECONDS" -lt "$end" ] || return 1
+    [ "$ticks" -gt 0 ] || return 1
+    dodok_beat
+    sleep 0.5
+    ticks=$((ticks - 1))
+  done
+}
+# 내리기가 끊겼어도 옛 Gateway 는 하던 일을 끝내고 내려갈 수 있다 — 그것을 「켜졌다」로 보지 않게, 내려가거나 내리기의 상한이 지나기를 기다린다
+dodok_wait_old() {
+  [ "$dodok_old_pid" != 0 ] || return 0
+  while kill -0 "$dodok_old_pid" 2>/dev/null; do
+    [ "$(($(date +%s) - dodok_stopped_at))" -lt ${seconds("stop", limits.stop)} ] || return 0
+    dodok_beat
     sleep 0.5
   done
 }
-# 켠다 — 돌던 서비스 정의를 그대로 올리고, 안 되면 openclaw 로. 정말 떴는지까지 본다
+# dodok_bring_up <횟수> — 돌던 서비스 정의를 그대로 올리고, 안 되면 openclaw 로. 정말 떴는지까지 본다
 dodok_bring_up() {
-  local attempt
-  for attempt in 1 2 3; do
-    dodok_touch_down ${limits.native + limits.ready * 2 + limits.start}
+  local attempt=1
+  dodok_wait_old
+  while [ "$attempt" -le "$1" ]; do
     if [ "$dodok_native" = 1 ]; then
       dodok_say "Gateway 를 켭니다($attempt번째)."
       dodok_running || dodok_native_start
@@ -174,11 +215,34 @@ dodok_bring_up() {
       [ "$dodok_native" = 1 ] || return 0
       dodok_wait_ready ${limits.ready} && return 0
     fi
+    attempt=$((attempt + 1))
   done
   return 1
 }
-# 우리가 내렸다는 표시 — <스크립트의 pid> <이때까지 끝나지 않으면 멈춘 것>
-dodok_touch_down() { printf '%s %s\\n' "$$" "$(($(date +%s) + $1 + ${seconds("margin", limits.margin)}))" > "$dodok_down"; }
+
+# 플러그인 폴더 — OpenClaw 는 옛 폴더를 치운 뒤 새 폴더를 놓으므로 그 사이에 끊기면 폴더가 없다. 끊긴 설치의 잠금이 5분 남아
+# openclaw 로 다시 깔 수도 없다. 그래서 복사해 둔 것을 제자리에 놓는다
+dodok_put_back() {
+  [ -n "$dodok_plugin" ] && [ -f "$dodok_backup/openclaw.plugin.json" ] || return 1
+  rm -rf "$dodok_plugin.dodok-tmp"
+  mkdir -p "$(dirname "$dodok_plugin")" && cp -RP "$dodok_backup" "$dodok_plugin.dodok-tmp" || return 1
+  rm -rf "$dodok_plugin"
+  mv "$dodok_plugin.dodok-tmp" "$dodok_plugin" && dodok_say "이전 플러그인의 폴더를 되돌렸습니다."
+}
+dodok_mend() { [ -z "$dodok_plugin" ] || [ -f "$dodok_plugin/openclaw.plugin.json" ] || dodok_put_back; }
+
+# 우리가 내렸다는 표시 — <스크립트의 pid> <살아 있다는 때> <내리기 시작한 때> <옛 Gateway 의 pid> <native> <포트 또는 0>.
+# 지킴이가 반쯤 쓴 것을 읽지 않게 옮겨서 바꾼다
+dodok_mark() {
+  printf '%s %s %s %s %s %s\n' "$$" "$(date +%s)" "$dodok_stopped_at" "$dodok_old_pid" "$dodok_native" "\${dodok_port:-0}" > "$dodok_down.$$" &&
+    mv -f "$dodok_down.$$" "$dodok_down"
+}
+dodok_beats=0
+dodok_beat() {
+  [ -n "$dodok_stopped_at" ] || return 0
+  dodok_beats=$((dodok_beats + 1))
+  [ $((dodok_beats % 10)) != 0 ] || dodok_mark
+}
 `;
 }
 
@@ -214,27 +278,32 @@ dodok_step() {
 }
 dodok_cleanup() {
   rm -rf "$dodok_dir"
+  [ -f "$dodok_down" ] || rm -rf "$dodok_backup"
   rm -f "$dodok_lock"
   dodok_unregister
 }
 trap dodok_cleanup EXIT
-# 내리기 전의 실패 — Gateway 는 그대로다
+# 내리기 전의 실패 — Gateway 는 그대로다. 0 으로 끝낸다: 곧바로 0 이 아니게 끝나면 띄운 쪽이 「시작하지 못했다」로 읽어 까닭을 잃는다
 dodok_refuse() {
   dodok_say "하지 않습니다: $1"
   dodok_write_result 0 "$1. Gateway는 변경되지 않았습니다"
-  exit 1
+  exit 0
 }
-# 내린 뒤의 실패 — 옛 플러그인으로 다시 켠다
+# 내린 뒤의 실패 — 옛 플러그인으로 다시 켠다. 돌던 명령부터 끝낸다(내리기가 뒤에 남으면 켠 것을 다시 내린다)
 dodok_fail() {
   trap '' INT TERM HUP
+  dodok_end_child
   dodok_say "실패: $1"
   dodok_write_result 0 "$1. 이전 플러그인으로 Gateway를 다시 시작했습니다 ($dodok_steps)"
-  dodok_finish || dodok_write_result 0 "$1. Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요 ($dodok_steps)"
+  dodok_mend
+  if dodok_finish ${BRING_UP_ATTEMPTS}; then exit 1; fi
+  dodok_write_result 0 "$1. Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요 ($dodok_steps)"
   exit 1
 }
 dodok_finish() {
-  dodok_bring_up || { dodok_say "Gateway를 시작하지 못했습니다"; return 1; }
+  dodok_bring_up "$1" || { dodok_say "Gateway를 시작하지 못했습니다"; return 1; }
   dodok_step 켜기
+  dodok_stopped_at=''
   rm -f "$dodok_down"
 }
 dodok_why() { if [ "$1" = 124 ]; then echo "$2초 안에 끝나지 않았습니다"; else echo "실패했습니다"; fi; }
@@ -252,7 +321,6 @@ if [ "$dodok_code" != 0 ] && [ -n "\${DODOK_OPENCLAW_ENTRY:-}" ]; then
 fi
 [ "$dodok_code" = 0 ] || dodok_refuse "openclaw 명령이 $(dodok_why "$dodok_code" ${limits.check})"
 tar -tzf "$dodok_tgz" 2>/dev/null | grep -qx 'package/openclaw.plugin.json' || dodok_refuse "받은 플러그인 파일을 열지 못했습니다"
-dodok_state=$(dirname "$(dirname "$dodok_result")")
 for dodok_place in "$dodok_state" "$dodok_state/extensions"; do
   [ -d "$dodok_place" ] || continue
   dodok_probe=$(mktemp "$dodok_place/.dodok-XXXXXX" 2>/dev/null) || dodok_refuse "$dodok_place 폴더에 쓸 수 없습니다"
@@ -262,13 +330,24 @@ if [ "$dodok_native" = 1 ] && ! dodok_running; then
   dodok_say "서비스가 도는 것을 확인하지 못해 openclaw 로만 켭니다"
   dodok_native=0
 fi
+# 다른 주소에만 묶인 Gateway 는 여기서 연결되지 않는다 — 떠 있는 지금 안 되면 켠 뒤에도 보지 않는다
+if [ -n "$dodok_port" ] && ! dodok_port_open; then dodok_port=''; fi
+if [ -n "$dodok_plugin" ]; then
+  rm -rf "$dodok_backup"
+  cp -RP "$dodok_plugin" "$dodok_backup" || dodok_refuse "지금 플러그인을 복사해 두지 못했습니다"
+fi
+dodok_had_new=0
+[ ! -e "$dodok_state/extensions/dodok" ] || dodok_had_new=1
 sleep ${seconds("stopDelaySeconds", input.stopDelaySeconds)}
 dodok_step 확인
 
 # 2. 내리기 — 실패해도 반쯤 내려갔을 수 있어 내린 것으로 친다
+dodok_old_pid=$(dodok_pid)
+dodok_old_pid=\${dodok_old_pid:-0}
+dodok_stopped_at=$(date +%s)
 trap 'dodok_fail "업데이트가 중단됐습니다"' INT TERM HUP
+dodok_mark
 dodok_say "Gateway 를 내립니다(openclaw gateway stop)."
-dodok_touch_down ${seconds("stop", limits.stop)}
 dodok_openclaw ${limits.stop} gateway stop --force
 dodok_code=$?
 dodok_step 내리기
@@ -276,8 +355,7 @@ dodok_step 내리기
 
 # 3. 설치 — 설정·토큰은 그대로
 dodok_say "플러그인을 설치합니다(openclaw plugins install)."
-dodok_touch_down ${seconds("install", limits.install)}
-dodok_openclaw ${limits.install} plugins install "$dodok_tgz" --force --accept-capabilities
+dodok_openclaw ${seconds("install", limits.install)} plugins install "$dodok_tgz" --force --accept-capabilities
 dodok_code=$?
 dodok_step 설치
 [ "$dodok_code" = 0 ] || dodok_fail "플러그인 설치가 $(dodok_why "$dodok_code" ${limits.install})"
@@ -285,10 +363,16 @@ dodok_step 설치
 # 4. 켜기
 trap '' INT TERM HUP
 dodok_write_result 1 ""
-if ! dodok_finish; then
-  dodok_write_result 0 "설치는 끝났지만 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요 ($dodok_steps)"
+if ! dodok_finish ${BRING_UP_ATTEMPTS}; then
+  # 새 플러그인 때문일 수 있다 — 옛것으로 되돌려 한 번 더
+  dodok_say "새 플러그인으로 Gateway 가 뜨지 않아 이전 플러그인으로 되돌립니다."
+  [ "$dodok_had_new" = 1 ] || rm -rf "$dodok_state/extensions/dodok"
+  dodok_put_back
+  dodok_write_result 0 "새 플러그인으로 Gateway가 시작되지 않아 이전 플러그인으로 되돌렸습니다 ($dodok_steps)"
+  dodok_finish 1 || dodok_write_result 0 "설치는 끝났지만 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요 ($dodok_steps)"
   exit 1
 fi
+dodok_write_result 1 ""
 dodok_say "끝($dodok_steps)."
 }
 
@@ -298,34 +382,57 @@ dodok_plugin_update "$@"
 
 /** 지킴이 — 한 번 보고 끝난다. 할 일이 없어졌으면(표시도 잠금도 없음) 스스로 등록을 지운다 */
 export function renderGuardScript(input: ScriptCommon & { prologue?: string }): string {
+  const limits = input.limits ?? UPDATE_LIMITS;
   return `#!/bin/bash
 # dodok — 원격 업데이트의 지킴이. 업데이트가 죽어 Gateway 가 꺼진 채면 켠다 — 손으로 돌리지 않는다.
 dodok_guard() {
 ${input.prologue ?? "dodok_unregister() { :; }"}
 ${common(input)}
-find "$dodok_down" -mmin +${DOWN_STALE_MINUTES} -delete 2>/dev/null
 # 번호가 다시 쓰였을 수 있어 명령까지 본다
 dodok_alive() { ps -o command= -p "$1" 2>/dev/null | grep -qF "$dodok_script"; }
+dodok_leave() {
+  rm -rf "$dodok_backup" "$(dirname "$dodok_result")"/download-*
+  rm -f "$dodok_down" "$dodok_lock"
+  dodok_unregister
+  exit 0
+}
+# 이 파일은 업데이트를 시작할 때 한 번만 쓴다
+dodok_old=$(find "$0" -mmin +${GUARD_MINUTES})
 if [ ! -f "$dodok_down" ]; then
-  [ -f "$dodok_lock" ] || { dodok_unregister; exit 0; }
+  [ -f "$dodok_lock" ] || dodok_leave
   # 내리기 전에 죽은 스크립트 — 막 시작한 것일 수 있어 1분은 둔다
   if ! dodok_alive "$(cat "$dodok_lock")" && [ -n "$(find "$dodok_lock" -mmin +1)" ]; then
     dodok_write_result 0 "업데이트가 중단됐습니다. Gateway는 변경되지 않았습니다"
-    rm -f "$dodok_lock"
-    dodok_unregister
+    dodok_leave
   fi
   exit 0
 fi
-read -r dodok_pid dodok_until < "$dodok_down"
-if dodok_alive "$dodok_pid"; then
-  [ "$(date +%s)" -ge "$dodok_until" ] || exit 0
-  dodok_kill_tree KILL "$dodok_pid"
+dodok_read_mark() {
+  local line
+  line=$(cat "$dodok_down" 2>/dev/null)
+  [[ "$line" =~ ^[0-9]+\\ [0-9]+\\ [0-9]+\\ [0-9]+\\ [01]\\ [0-9]+$ ]] || return 1
+  read -r dodok_main dodok_beat_at dodok_mark_stopped dodok_old_pid dodok_mark_native dodok_mark_port <<< "$line"
+}
+# 꼴이 틀리면 이번에는 아무것도 하지 않는다
+dodok_read_mark || { [ -z "$dodok_old" ] || dodok_leave; exit 0; }
+if dodok_alive "$dodok_main"; then
+  [ "$(($(date +%s) - dodok_beat_at))" -ge ${seconds("margin", limits.margin)} ] || exit 0
+  # 컴퓨터가 막 깨어났을 수 있다 — 조금 뒤에 다시 본다
+  sleep 3
+  dodok_read_mark || exit 0
+  [ "$(($(date +%s) - dodok_beat_at))" -ge ${limits.margin} ] || exit 0
+  dodok_kill_tree KILL "$dodok_main"
 fi
+dodok_stopped_at=$dodok_mark_stopped
+[ "$dodok_mark_native" = 1 ] || dodok_native=0
+[ "$dodok_mark_port" != 0 ] || dodok_port=''
 dodok_say "업데이트가 끝나지 못했습니다. Gateway 를 켭니다."
-dodok_running || dodok_write_result 0 "업데이트가 중단됐습니다. Gateway를 다시 시작했습니다"
-dodok_bring_up || exit 1
-rm -f "$dodok_down" "$dodok_lock"
-dodok_unregister
+dodok_mend
+dodok_write_result 0 "업데이트가 중단됐습니다. Gateway를 다시 시작했습니다"
+if dodok_bring_up 1; then dodok_leave; fi
+dodok_write_result 0 "업데이트가 중단됐고 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 openclaw gateway start를 실행하세요"
+[ -z "$dodok_old" ] || dodok_leave
+exit 1
 }
 
 dodok_guard "$@"

@@ -34,7 +34,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { delimiter, join } from "node:path";
-import { type GatewayService, quote, renderGuardScript, renderUpdateScript } from "./update-script";
+import {
+  type GatewayService,
+  GUARD_MINUTES,
+  quote,
+  renderGuardScript,
+  renderUpdateScript,
+} from "./update-script";
 import {
   isRegistryTarball,
   NpmIntegrity,
@@ -53,7 +59,7 @@ export const LAUNCH_FAILED_MESSAGE = "업데이트 스크립트를 시작하지 
 export const NOT_SERVICE_MESSAGE =
   "이 Gateway 는 서비스(systemd·launchd)로 설치되어 있지 않아 원격 업데이트를 할 수 없습니다. 그 호스트에서 설치 명령을 실행하세요";
 /** 앞 업데이트의 잠금 파일이 이보다 오래됐으면 죽은 것으로 본다 — 서버 상한(5분)보다 길게 */
-export const LOCK_STALE_MS = 20 * 60_000;
+export const LOCK_STALE_MS = (GUARD_MINUTES + 10) * 60_000;
 /**
  * 받기·상태 확인의 상한 — 둘에 띄우기 지켜보기(LAUNCH_SETTLE_MS)까지 더해도(6+5+1=12초) 서버의 브리지 ack 상한(openclaw-adapter
  * bridge/server.ts 기본 15초)보다 짧게, 파일 쓰기 몫의 여유를 두고. 넘으면 서버는 답을 놓치고 상한(5분) 뒤 「응답이 없습니다」로만 보인다
@@ -83,6 +89,8 @@ export type UpdatePaths = {
   lock: string;
   /** 우리가 Gateway 를 내렸다는 표시 — 다시 켜면 지운다 */
   down: string;
+  /** 업데이트하기 전 플러그인 폴더의 사본 */
+  backup: string;
 };
 
 export function updatePaths(stateDir: string): UpdatePaths {
@@ -95,6 +103,7 @@ export function updatePaths(stateDir: string): UpdatePaths {
     result: join(dir, "last.json"),
     lock: join(dir, "running.lock"),
     down: join(dir, "gateway-down"),
+    backup: join(dir, "previous-plugin"),
   };
 }
 
@@ -495,6 +504,8 @@ export type StartPluginUpdateOptions = PluginUpdateSource & {
   /** Gateway 를 돌리는 node·진입 파일 — PATH 에 openclaw 가 없을 때 */
   openclawNode?: string;
   openclawEntry?: string;
+  /** 지금 도는 플러그인의 폴더 */
+  pluginRoot?: string;
   fetch?: Fetcher;
   run?: CommandRunner;
   launch?: Launcher;
@@ -672,6 +683,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
     const common = {
       paths,
       ...(service ? { service } : {}),
+      ...(opts.pluginRoot ? { pluginRoot: opts.pluginRoot } : {}),
       ...(Number.isInteger(port) && port > 0 && port < 65_536 ? { port } : {}),
     };
     const systemdRun =
