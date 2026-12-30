@@ -3,7 +3,7 @@ import { Id, IsoDateTime } from "../common";
 import { Channel } from "../domain";
 
 /** 비공개 채널을 만들고 비공개로 바꾸는 길 — 서버의 기본값과 만들기 창이 함께 본다. 이미 있는 비공개 채널의 판정과는 상관없다 */
-export const PRIVATE_CHANNELS_OPEN: boolean = false;
+export const PRIVATE_CHANNELS_OPEN: boolean = true;
 
 /** GET /channels/:id/visibility — 공개 범위를 바꾸기 전에 보일 것. 읽는 사람 누구나 본다 */
 export const ChannelVisibilityInfo = z.object({
