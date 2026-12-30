@@ -17,6 +17,9 @@ export const GATEWAY_STOP_COMMAND = "openclaw gateway stop --force";
 export const pluginNpmSpec = (version: string) => `npm:${PLUGIN_NPM_NAME}@${version}`;
 export const pluginInstallCommand = (spec: string) =>
   `openclaw plugins install ${spec} --force --accept-capabilities`;
-/** 플러그인을 직접 설치하는 한 줄 — 계정 설정·토큰은 그대로다. 설치가 실패해도 Gateway 는 켠다 */
+/**
+ * 플러그인을 직접 설치하는 한 줄 — 계정 설정·토큰은 그대로다. 앞이 실패해도 다음을 한다: stop 은 설정을 더 새 판이 썼으면 이미 꺼져 있어도
+ * 거부하는데, 그때 설치를 건너뛰면 아무것도 고쳐지지 않는다. 설치가 실패해도 Gateway 는 켠다
+ */
 export const manualPluginUpdateCommand = (spec: string) =>
-  `${GATEWAY_STOP_COMMAND} && ${pluginInstallCommand(spec)}; ${GATEWAY_START_COMMAND}`;
+  `${GATEWAY_STOP_COMMAND}; ${pluginInstallCommand(spec)}; ${GATEWAY_START_COMMAND}`;

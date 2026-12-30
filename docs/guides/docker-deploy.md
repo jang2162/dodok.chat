@@ -990,7 +990,7 @@ docker compose ps                               # app (healthy)
 - **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. Gateway 밖의 터미널에서 실행한다. 0.7.0 부터 화면의 「업데이트」 를 쓴다.
 
   ```sh
-  openclaw gateway stop --force && openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start
+  openclaw gateway stop --force; openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start
   ```
 
 **되돌리기** — 0.8.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.** 러너와 플러그인은 되돌리지 않아도 된다.
