@@ -22,11 +22,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { scenario: release, os: macos-15 }
-          - { scenario: release-newer, os: macos-15 }
+          - { scenario: release-broken, os: macos-15 }
+          - { scenario: release-newer-fixed, os: macos-15 }
+          - { scenario: release-broken-fixed, os: macos-15 }
           # OpenClaw.app 은 macOS 26.2 부터 돈다
           - { scenario: app, os: macos-26 }
-          - { scenario: git, os: macos-15 }
     name: ${{ matrix.scenario }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -42,9 +42,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - run: pnpm -F @dodok/openclaw-plugin run pack:plugin
+
       - run: npm install -g bun@1.5.0
 
-      - name: Watch the published plugin update itself
+      - name: Watch the plugin update itself
         env:
           SCENARIO: ${{ matrix.scenario }}
           OPENCLAW_VERSION: 2026.12.21

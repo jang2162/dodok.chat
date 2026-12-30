@@ -18,7 +18,6 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -187,7 +186,9 @@ const readLast = () =>
 const readLog = () => (existsSync(updateLog) ? readFileSync(updateLog, "utf8") : "");
 const leftovers = () =>
   existsSync(updateDir)
-    ? readdirSync(updateDir).filter((name) => !["last.json", "update.log", "update.sh"].includes(name))
+    ? readdirSync(updateDir).filter(
+        (name) => !["last.json", "update.log", "update.sh", "guard.sh"].includes(name),
+      )
     : [];
 
 /** 원격 업데이트를 보낸다. 느린 러너에서는 `gateway status` 상한(5초)에 걸릴 수 있어 그 답이면 다시 한다 */
@@ -213,6 +214,10 @@ const settled = async () => {
 const isClean = (left: { files: string[]; jobs: string[] }) => left.files.length + left.jobs.length === 0;
 
 // --- 확인 -------------------------------------------------------------------------------------------------------------
+
+/** 설치 단계에 들어선 횟수를 세려고 — update() 뒤에 한 번 늘어난다 */
+let installMark = 0;
+const installs = () => installMark;
 
 async function main(): Promise<void> {
   log(`준비 — openclaw ${VERSION}, runtime ${RUNTIME}, ${process.platform}`);
@@ -304,43 +309,78 @@ async function main(): Promise<void> {
   left = await settled();
   check("작업과 파일이 남지 않는다", isClean(left), left);
 
-  log("5. Gateway 를 내리지 못한 실패 — 지금의 연결로 곧바로");
-  rmSync(shim);
-  writeFileSync(
-    shim,
-    `#!/bin/sh\nif [ "$1 $2" = "gateway stop" ]; then echo "check: stop refused" >&2; exit 1; fi\nexec '${real}' "$@"\n`,
-  );
-  chmodSync(shim, 0o755);
+  log("5. 내리기 전에 걸리는 문제 — Gateway 를 건드리지 않고 지금의 연결로 곧바로 알린다");
+  const extensions = join(stateDir, "extensions");
   previous = plugin()?.lastUpdate?.at;
   const connectedAt = plugin()?.connectedAt;
+  chmodSync(extensions, 0o500);
   await update(NEW_A.tgz);
   const asked = Date.now();
-  await until("실패 결과", () => plugin()?.lastUpdate?.at !== previous, 90_000);
+  await until("실패 결과", () => plugin()?.lastUpdate?.at !== previous);
+  chmodSync(extensions, 0o755);
   check("실패를 알린다", plugin()?.lastUpdate?.ok === false, plugin()?.lastUpdate);
   check("연결을 끊지 않았다", plugin()?.connectedAt === connectedAt, `${Date.now() - asked}ms`);
   check("Gateway 는 그대로", (await gatewayPid()) === after);
-  rmSync(shim);
-  symlinkSync(real, shim);
   left = await settled();
   check("작업과 파일이 남지 않는다", isClean(left), left);
 
-  if (mac) {
-    log("6. 중간에 죽은 작업 — 되풀이되지 않고, 다음 업데이트가 치운다");
-    await update(NEW_A.tgz);
-    const line = await until("도는 작업", async () => (await jobs()).find((job) => /^\d+/.test(job)), 10_000);
-    process.kill(Number(line.split(/\s+/)[0]), "SIGKILL");
-    const before = readLog();
-    await sleep(15_000);
-    const stale = await jobs();
-    check("다시 돌지 않는다", readLog() === before && stale.every((job) => job.startsWith("-")), stale);
-    check("Gateway 는 그대로", (await gatewayPid()) === after);
-    const old = Date.now() / 1000 - 3_600;
-    utimesSync(join(updateDir, "running.lock"), old, old);
-    await update(NEW_A.tgz);
-    await until(`플러그인 ${NEW_A.version}`, () => plugin()?.version === NEW_A.version);
-    left = await settled();
-    check("다음 업데이트가 되고, 죽은 작업도 치웠다", isClean(left), left);
-  }
+  const downMarker = join(updateDir, "gateway-down");
+  const script = async () => {
+    const rows = (await run("ps", ["-axo", "pid=,ppid=,command="])).out.split("\n").map((row) => row.trim());
+    const parent = rows.find(
+      (row) => /bash \S*dodok-update\/update\.sh$/.test(row) && !row.includes("systemd-run"),
+    );
+    const pid = parent?.split(/\s+/)[0];
+    return { pid, children: rows.filter((row) => row.split(/\s+/)[1] === pid) };
+  };
+  const old = plugin()?.version;
+
+  log("6. 내린 직후 스크립트가 SIGKILL 로 죽는다 — 지킴이가 켠다");
+  previous = plugin()?.lastUpdate?.at;
+  await update(NEW_A.tgz);
+  await until("내리기 시작", () => existsSync(downMarker));
+  await until("Gateway 가 내려감", async () => (await gatewayPid()) === undefined, 60_000);
+  let killed = await script();
+  for (const row of [killed.pid, ...killed.children.map((child) => child.split(/\s+/)[0])])
+    if (row) process.kill(Number(row), "SIGKILL");
+  let since = Date.now();
+  await until("다시 붙음", () => plugin()?.lastUpdate?.at !== previous, 120_000);
+  check("지킴이가 켰다", (await gatewayPid()) !== undefined, `${Math.round((Date.now() - since) / 1000)}초`);
+  check("중단을 알린다", plugin()?.lastUpdate?.ok === false, plugin()?.lastUpdate);
+  left = await settled();
+  check("지킴이도 남지 않는다", isClean(left), left);
+
+  log("7. 설치가 멈춘다 — 상한 뒤에 옛 플러그인으로 켠다");
+  previous = plugin()?.lastUpdate?.at;
+  installMark = readLog().split("openclaw plugins install").length;
+  await update(NEW_A.tgz);
+  await until("설치 시작", () => readLog().split("openclaw plugins install").length > installs(), 90_000);
+  killed = await until("설치 명령", async () => {
+    const now = await script();
+    return now.children.some((row) => !row.includes("sleep")) ? now : null;
+  });
+  for (const row of killed.children)
+    if (!row.includes("sleep")) process.kill(Number(row.split(/\s+/)[0]), "SIGSTOP");
+  since = Date.now();
+  await until("다시 붙음", () => plugin()?.lastUpdate?.at !== previous, 240_000);
+  check("상한 뒤에 켰다", (await gatewayPid()) !== undefined, `${Math.round((Date.now() - since) / 1000)}초`);
+  check(
+    "까닭을 알린다",
+    /초 안에 끝나지 않았습니다/.test(plugin()?.lastUpdate?.message ?? ""),
+    plugin()?.lastUpdate,
+  );
+  check("옛 플러그인 그대로", plugin()?.version === old, plugin()?.version);
+  left = await settled();
+  check("작업과 파일이 남지 않는다", isClean(left), left);
+
+  log("8. 그 뒤에도 업데이트된다 — 그리고 사람이 끈 Gateway 는 켜지 않는다");
+  await update(NEW_A.tgz);
+  await until(`플러그인 ${NEW_A.version}`, () => plugin()?.version === NEW_A.version);
+  left = await settled();
+  check("작업과 파일이 남지 않는다", isClean(left), left);
+  await openclaw("gateway", "stop", "--force");
+  await sleep(25_000);
+  check("사람이 끈 것은 그대로", (await gatewayPid()) === undefined);
 }
 
 try {
