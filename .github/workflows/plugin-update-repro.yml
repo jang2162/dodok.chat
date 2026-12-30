@@ -1,4 +1,5 @@
-# 플러그인 업데이트 뒤 Gateway 가 돌아오지 않는 고장을, OpenClaw 를 까는 방식만 바꿔 가며 재현한다. 모델은 부르지 않고 비밀 값도 쓰지 않는다
+# 사람이 터미널에서 한 번 하는 순서가 진짜 서비스에서 끝까지 되는지 본다. 고장을 재현한 조합(stamped, release-broken 과 -fixed)은 스크립트에
+# 남아 있고, 다시 볼 때 matrix 에 더한다. 모델은 부르지 않고 비밀 값도 쓰지 않는다
 name: plugin-update-repro
 
 on:
@@ -24,11 +25,7 @@ jobs:
         include:
           - { scenario: owner-off, os: macos-15 }
           - { scenario: owner-on, os: macos-15 }
-          - { scenario: stamped, os: macos-15 }
-          - { scenario: stamped-fixed, os: macos-15 }
-          - { scenario: release-broken-fixed, os: macos-15 }
-          # OpenClaw.app 은 macOS 26.2 부터 돈다
-          - { scenario: app, os: macos-26 }
+          - { scenario: owner-interrupted, os: macos-15 }
     name: ${{ matrix.scenario }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
@@ -53,10 +50,3 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
           OPENCLAW_VERSION: 2026.12.21
         run: pnpm -F @dodok/openclaw-adapter run repro:plugin-update
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.scenario == 'app'
-        with:
-          name: app-screen
-          path: ${{ runner.temp }}/app.png
-          if-no-files-found: ignore

@@ -4,9 +4,9 @@
  *
  * npm 에 나간 플러그인(FROM_PLUGIN)이 하는 업데이트를 고치지 않고 그대로 지켜본다. OpenClaw 를 까는 방식(SCENARIO)만 바꾼다. 모델은 부르지 않는다.
  *
- * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·app, 그리고 -fixed), OPENCLAW_VERSION
+ * env: SCENARIO(release·release-newer·release-broken·stamped·owner-off·owner-on·owner-interrupted·app, 그리고 -fixed), OPENCLAW_VERSION
  */
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   appendFileSync,
@@ -24,12 +24,7 @@ import { type AddressInfo, connect } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  GATEWAY_START_COMMAND,
-  GATEWAY_STOP_COMMAND,
-  OPENCLAW_UPDATE_COMMAND,
-  pluginInstallCommand,
-} from "@dodok/shared";
+import { manualPluginUpdateCommand, OPENCLAW_UPDATE_COMMAND } from "@dodok/shared";
 import Fastify from "fastify";
 import { Server } from "socket.io";
 import { createOpenClawAdapter } from "../openclaw-adapter";
@@ -384,27 +379,39 @@ async function stamped(): Promise<string> {
 /**
  * 사람이 터미널에서 한 번 할 순서 — docs/guides/docker-deploy.md 와 화면이 보이는 것과 같아야 한다. 어느 상태에서 시작해도 새 플러그인으로 붙고,
  * 그다음 버튼 업데이트가 된다. `owner-off` 는 더 새 openclaw 가 설정을 써서 Gateway 가 시작을 거부하는 상태, `owner-on` 은 떠 있고 PATH 의
- * openclaw 만 더 새 상태에서 시작한다
+ * openclaw 만 더 새 상태에서, `owner-interrupted` 는 거기서 OpenClaw 의 업데이트를 도중에 끊은 뒤 시작한다
  */
 async function owner(): Promise<string> {
-  const step = async (line: string, extra: NodeJS.ProcessEnv = {}) => {
+  /** 터미널에서 치는 것처럼 — `limitMs` 가 지나면 Ctrl+C 처럼 묶음 전체에 SIGINT 를 보낸다 */
+  const step = async (line: string, limitMs = 15 * 60_000, extra: NodeJS.ProcessEnv = {}) => {
     const began = Date.now();
-    const { code, out } = await new Promise<{ code: number; out: string }>((resolve) => {
-      execFile(
-        "/bin/zsh",
-        ["-f", "-c", line],
-        { env: { ...env, ...extra }, timeout: 15 * 60_000, maxBuffer: 64 * 1024 * 1024 },
-        (error, stdout, stderr) =>
-          resolve({
-            code: error ? (typeof error.code === "number" ? error.code : 1) : 0,
-            out: `${stdout}${stderr}`,
-          }),
-      );
+    const child = spawn("/bin/zsh", ["-f", "-c", line], {
+      env: { ...env, ...extra },
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
     });
+    let out = "";
+    child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString()));
+    const kill = (signal: NodeJS.Signals) => {
+      try {
+        if (child.pid) process.kill(-child.pid, signal);
+      } catch {
+        // 이미 끝났다
+      }
+    };
+    const timers = [
+      setTimeout(() => kill("SIGINT"), limitMs),
+      setTimeout(() => kill("SIGKILL"), limitMs + 20_000),
+    ];
+    const code = await new Promise<number | string>((resolve) =>
+      child.on("exit", (exit, signal) => resolve(exit ?? signal ?? "?")),
+    );
+    for (const timer of timers) clearTimeout(timer);
+    await sleep(500);
     log(
       `$ ${line}\n→ ${code}, ${Math.round((Date.now() - began) / 1000)}초, 포트 ${await listening()}, 설정을 쓴 버전 ${configVersion()}\n${out.trim().slice(-2_500)}`,
     );
-    return code;
   };
   if (SCENARIO === "owner-off") {
     await openclaw("gateway", "stop", "--force");
@@ -413,15 +420,14 @@ async function owner(): Promise<string> {
     await must("/bin/launchctl", ["bootstrap", service.slice(0, service.lastIndexOf("/")), plist]);
     await sleep(20_000);
     log(`시작 상태 — 포트 ${await listening()}, 설정을 쓴 버전 ${configVersion()}`);
-  } else {
-    log("먼저, OpenClaw 의 업데이트가 실패하면 무엇이 보이는지(레지스트리에 닿지 않게)");
-    await step(OPENCLAW_UPDATE_COMMAND, { npm_config_registry: "http://127.0.0.1:9/" });
-    check("실패해도 Gateway 는 떠 있다", await listening());
+  } else if (SCENARIO === "owner-interrupted") {
+    log("먼저, 네트워크가 안 돼 끝나지 않는 업데이트를 사람이 Ctrl+C 로 끊는다");
+    await step(OPENCLAW_UPDATE_COMMAND, 100_000, { npm_config_registry: "http://127.0.0.1:9/" });
+    check("끊어도 Gateway 는 떠 있다", await listening());
   }
   const next = stamp("0.6.901");
   await step(OPENCLAW_UPDATE_COMMAND);
-  await step(`${GATEWAY_STOP_COMMAND}; ${pluginInstallCommand(`'${next}'`)}`);
-  await step(GATEWAY_START_COMMAND);
+  await step(manualPluginUpdateCommand(`'${next}'`));
   await until("새 플러그인이 붙음", () => plugin()?.version === "0.6.901", 5 * 60_000);
   log(`${(await run("openclaw", ["--version"])).out} / 붙은 Gateway ${plugin()?.gatewayVersion}`);
   served = stamp("0.6.902");
@@ -443,6 +449,7 @@ try {
     stamped: release,
     "owner-off": release,
     "owner-on": release,
+    "owner-interrupted": release,
     "stamped-fixed": release,
     "release-newer-fixed": release,
     "release-broken-fixed": release,
