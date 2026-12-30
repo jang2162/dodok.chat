@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { HELPER } from "../src/drivers/opencode/permissions";
-import { type ChatStep, SUB_MARK } from "./helpers/fake-chat";
+import { type ChatStep, SUB_MARK, summaryHeads } from "./helpers/fake-chat";
 import { runStart } from "./helpers/fixtures";
 import { createOpenCodeLab, describeOpenCode, type OpenCodeLab } from "./helpers/opencode-lab";
 
@@ -189,6 +189,82 @@ describeOpenCode("진짜 OpenCode — 활동 %s", { timeout: 60_000 }, (bin) => 
     expect(r.stop).not.toBe("end_turn");
     await new Promise((resolve) => setTimeout(resolve, 3_200));
     expect(existsSync(join(lab.work, "after"))).toBe(false);
+  });
+
+  it("모든 요청이 고른 모델로만 간다 — 새 세션, 이어 가기, 서브에이전트, 프로그램을 바꾼 직후, 긴 대화의 압축", async () => {
+    const like = { capabilities: { tools: true, input: ["text"], output: ["text"] } };
+    const lab = await open({
+      models: {
+        // OpenCode 가 스스로 고르는 작은 모델 — 이름이 아니라 계열로 찾는다
+        haiku: { name: "Haiku", family: "claude-haiku", ...like, limit: { context: 200_000, output: 4_000 } },
+        narrow: { name: "Narrow", ...like, limit: { context: 45_000, output: 2_000 } },
+      },
+    });
+    let from = 0;
+    /** 그동안 나간 요청 — 답이 끝난 뒤에 나가는 것까지 */
+    const sent = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const all = lab.api.requests.slice(from);
+      from = lab.api.requests.length;
+      return all;
+    };
+    const models = async () => (await sent()).map((r) => r.model);
+    const first = await lab.run({ mode: "default", steps: [END] });
+    expect(await models()).toEqual(["m1"]);
+    await lab.run({ mode: "default", steps: [END], session: first.session });
+    expect(await models()).toEqual(["m1"]);
+
+    const spawn = { agent: HELPER, prompt: `${SUB_MARK} go`, description: "d" };
+    await lab.run({
+      mode: "default",
+      steps: [
+        { tool: "subagent", args: spawn },
+        { text: "맡겼습니다" },
+        END,
+        { text: "셋입니다", sub: true },
+      ],
+    });
+    expect(await models()).toEqual(["m1", "m1", "m1", "m1"]);
+
+    const { providerSessionId: _, ...fresh } = runStart();
+    const { deliver } = fresh;
+    const said = { ...deliver.message, id: "0192f000-0000-7000-8000-0000000000c1", text: "넘긴 대화" };
+    const context = { ...deliver.context, handoff: { from: ["claude" as const] }, recentMessages: [said] };
+    await lab.run({
+      mode: "default",
+      steps: [END],
+      spec: { start: { ...fresh, deliver: { ...deliver, context } } },
+    });
+    const switched = await sent();
+    expect(switched.map((r) => r.model)).toEqual(["m1"]);
+    expect(JSON.stringify(switched)).toContain("넘긴 대화");
+
+    // 가짜 API 가 창이 거의 찼다고 알리면 다음 실행에서 압축한다. 미리 하는 요약이 답 뒤에 나갈 수도 있다
+    const before = `@coder ${"긴 글입니다. ".repeat(2_500)}`;
+    const turn = (text: string, session?: string) =>
+      lab.run({
+        mode: "default",
+        steps: [{ text: "끝", tokens: 43_000 }],
+        spec: {
+          model: "fake/narrow",
+          start: {
+            ...fresh,
+            ...(session === undefined ? {} : { providerSessionId: session }),
+            deliver: { ...deliver, message: { ...deliver.message, text } },
+          },
+        },
+      });
+    const { session } = await turn(before);
+    await turn(before, session);
+    const last = await turn("압축한 뒤의 물음", session);
+    expect([last.error, last.final]).toEqual(["", "끝"]);
+    const requests = await sent();
+    expect(requests.filter(summaryHeads).length).toBeGreaterThan(0);
+    expect(new Set(requests.map((r) => r.model))).toEqual(new Set(["narrow"]));
+    // 앞의 글이 요약으로 바뀐 채 물음이 닿았다
+    const asked = JSON.stringify(requests.filter((r) => !summaryHeads(r)).at(-1)!.messages);
+    expect(asked).toContain("압축한 뒤의 물음");
+    expect(asked).toContain("- 요약");
   });
 
   it("이미지를 보낸다", async () => {

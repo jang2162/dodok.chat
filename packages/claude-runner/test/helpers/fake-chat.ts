@@ -2,7 +2,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /** 모델이 할 일 하나. `sub` 는 서브에이전트의 차례 */
-export type ChatStep = { sub?: boolean } & (
+export type ChatStep = {
+  sub?: boolean;
+  /** 이 요청에 든 토큰이라고 알릴 수 — 대화를 압축할지 OpenCode 가 이것으로 정한다 */ tokens?: number;
+} & (
   | { text: string; reasoning?: string }
   | { status: number }
   | { tool: string; args: Record<string, unknown>; id?: string }
@@ -17,6 +20,13 @@ const listen = (server: Server) =>
   );
 /** 서브에이전트에게 준 글 — 그 요청을 가른다 */
 export const SUB_MARK = "SUBTASK";
+
+/** 대화를 압축하는 요청 — 준 틀의 제목 줄이 답에 있어야 받아들인다. 그 제목들을 돌려준다 */
+export function summaryHeads(request: ChatRequest): string[] | undefined {
+  const content = request.messages.at(-1)?.content;
+  const text = typeof content === "string" ? content : JSON.stringify(content);
+  return text.includes("structured summary") ? (text.match(/^## .+$/gm) ?? []) : undefined;
+}
 
 /** OpenAI 호환 chat completions 를 흉내 낸다. 바깥으로 나가려는 요청은 프록시 자리의 덫에 걸린다 */
 export async function startFakeChat() {
@@ -34,9 +44,12 @@ export async function startFakeChat() {
       (m) => m.role === "user" && JSON.stringify(m.content).includes(SUB_MARK),
     );
     // 제목을 짓는 요청에는 도구가 없다
-    const step: ChatStep & { used?: boolean } = !request.tools?.length
-      ? { text: "제목" }
-      : (steps.find((s) => !s.used && s.sub === (sub || undefined)) ?? { text: "끝" });
+    const heads = summaryHeads(request);
+    const step: ChatStep & { used?: boolean } = heads
+      ? { text: heads.map((head) => `${head}\n- 요약`).join("\n\n") }
+      : !request.tools?.length
+        ? { text: "제목" }
+        : (steps.find((s) => !s.used && s.sub === (sub || undefined)) ?? { text: "끝" });
     step.used = true;
     if ("status" in step)
       return void res
@@ -67,7 +80,7 @@ export async function startFakeChat() {
       send({}, "tool_calls");
     }
     res.end(
-      `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } })}\n\ndata: [DONE]\n\n`,
+      `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: step.tokens ?? 100, completion_tokens: 20, total_tokens: (step.tokens ?? 100) + 20 } })}\n\ndata: [DONE]\n\n`,
     );
   });
   const trap = createServer((req, res) => {

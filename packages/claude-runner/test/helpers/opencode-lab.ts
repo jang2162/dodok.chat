@@ -42,10 +42,13 @@ export async function createOpenCodeLab(
   bin: string,
   {
     place = "root",
+    models = {},
     ...o
   }: Partial<OpenCodeDriverOptions> & {
     /** 작업 폴더가 저장소의 맨 위인지, 저장소 안의 폴더인지(옆에 `other` 가 있다), git 워크트리인지 */
     place?: "root" | "sub" | "tree" | "treeSub";
+    /** 가짜 공급자에 더 둘 모델 */
+    models?: Record<string, unknown>;
   } = {},
 ) {
   const parent =
@@ -85,6 +88,7 @@ export async function createOpenCodeLab(
   put(join(home, ".ssh/id_test"), "SSHKEY\n");
   symlinkSync(out, join(work, "link"));
   const api = await startFakeChat();
+  Object.assign(api.config.providers.fake.models, models);
   // 사람이 터미널에서 쓰는 설정 — 우리는 읽지 않아야 한다
   put(join(home, ".config/opencode/opencode.json"), JSON.stringify(api.config));
   const env = {

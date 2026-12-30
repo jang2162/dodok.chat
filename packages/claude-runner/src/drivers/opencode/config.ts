@@ -18,7 +18,12 @@ const POLICIES = [
 /** 끄는 내장 기능 — 홈의 기억, 스스로 이어 가는 목표, 회사 주소에서 받아 오는 설정(권한과 플러그인을 더할 수 있다) */
 const PLUGINS = ["-opencode.home-memory", "-opencode.goal", "-opencode.wellknown"];
 
-type AgentConfig = { mode?: "primary" | "subagent"; description?: string; permissions: Rule[] };
+type AgentConfig = {
+  mode?: "primary" | "subagent";
+  description?: string;
+  disabled?: true;
+  permissions: Rule[];
+};
 export type OpenCodeConfig = Record<string, unknown> & { agents: Record<string, AgentConfig> };
 
 export function lockdownConfig(rules: Rule[], more: Record<string, unknown> = {}): OpenCodeConfig {
@@ -42,6 +47,8 @@ export function lockdownConfig(rules: Rule[], more: Record<string, unknown> = {}
         description: "General-purpose helper for a self-contained part of the task",
         permissions: rules,
       },
+      // 쓰지 않는 세션 제목 때문에 첫 글 전체가 사람이 고르지 않은 작은 모델로 나간다
+      title: { disabled: true, permissions: none },
       ...Object.fromEntries(BUILTIN_AGENTS.map((name) => [name, { permissions: none }])),
     },
   };

@@ -11,6 +11,7 @@ import {
   readable,
   type Reply,
 } from "../src/drivers/opencode/approvals";
+import { lockdownConfig } from "../src/drivers/opencode/config";
 import { lockdownEnv, openCodeEnv, shellEnv } from "../src/drivers/opencode/env";
 import {
   deniedActions,
@@ -457,6 +458,13 @@ describe("환경과 버전", () => {
     expect(openCodeEnv(from, "/own")).toMatchObject({ XDG_DATA_HOME: "/own", XDG_STATE_HOME: "/own/state" });
     expect(shellEnv(from)).toEqual({ HOME: "/h", PATH: "/p", HTTP_PROXY: "http://proxy", NO_PROXY: "corp" });
     expect(lockdownEnv("/f").OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
+  });
+
+  it("세션 제목을 짓지 않는다 — 첫 글이 고르지 않은 작은 모델로 나간다. 압축의 모델은 정하지 않아 고른 모델을 쓴다", () => {
+    const { agents } = lockdownConfig([]);
+    expect(agents.title).toMatchObject({ disabled: true });
+    expect(Object.values(agents).filter((a) => "model" in a)).toEqual([]);
+    expect(agents).not.toHaveProperty("compaction");
   });
 
   it("버전", () => {
