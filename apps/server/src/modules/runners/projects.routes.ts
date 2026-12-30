@@ -50,6 +50,7 @@ import type { LatestRunnerVersion } from "./latest";
 import {
   askRunner,
   ceilingMiss,
+  ceilingText,
   liveRunner,
   type RunnerLiveApi,
   runnerProgramsOf,
@@ -777,13 +778,13 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
                 },
                 { requireAvailable: true },
               );
-        return item ? [{ agentId: agent.id, item }] : [];
+        return item && agent.program ? [{ agentId: agent.id, item, program: agent.program }] : [];
       });
       const first = misses[0];
       if (first)
         throw apiError(
           "VALIDATION",
-          `이동할 러너의 설정이 이 프로젝트의 에이전트를 허용하지 않습니다(${first.item})`,
+          `이 프로젝트의 에이전트를 이동할 러너에서 실행할 수 없습니다. ${ceilingText(first.item, first.program, "이동할 러너")}`,
           {
             field: "runnerId",
             agentIds: misses.map((m) => m.agentId),

@@ -36,8 +36,19 @@ import type { WireClient } from "./helpers/wire";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 20_000 });
 
-const CEILING_CARD = (item: string) =>
-  `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}). 러너 상세의 실행 설정이나 러너의 보안 제한을 확인하세요`;
+const CEILING_TEXT = {
+  root: "프로젝트의 루트를 러너에서 사용할 수 없습니다. 실행 설정이나 보안 제한에서 빠졌습니다. 러너 상세에서 루트를 확인하세요",
+  bot: "봇의 폴더를 러너에서 사용할 수 없습니다. 러너 컴퓨터에서 봇 폴더의 위치에 파일이나 링크가 있는지 확인하세요",
+  program:
+    "러너에서 Claude Code를 사용할 수 없습니다. 꺼져 있거나 설치 또는 로그인이 필요합니다. 러너 상세에서 Claude Code의 상태를 확인하세요",
+  permissionMode:
+    "권한 모드가 러너의 실행 설정에 있는 ‘Claude Code 최대 권한’보다 높습니다. 권한 모드를 낮추거나 최대 권한을 높이세요. ‘보안 제한으로 조정됨’이 보이면 러너 컴퓨터의 설정 파일을 수정하세요",
+  allowedTools:
+    "에이전트가 쓰는 도구가 러너의 실행 설정에 있는 ‘Claude Code 허용 도구’에 없습니다. 실행 설정에서 그 도구를 추가하세요. ‘보안 제한으로 조정됨’이 보이면 러너 컴퓨터의 설정 파일을 수정하세요",
+  outsideWorkdir:
+    "이 에이전트는 작업 디렉터리 밖을 사용하는데, 러너의 실행 설정에서 ‘Claude Code 작업 디렉터리 밖 접근 허용’이 꺼져 있습니다. 실행 설정에서 켜세요. ‘보안 제한으로 조정됨’이 보이면 러너 컴퓨터의 설정 파일을 수정하세요",
+};
+const CEILING_CARD = (item: keyof typeof CEILING_TEXT) => `@coder 실행이 실패했습니다: ${CEILING_TEXT[item]}`;
 
 describe("러너 런타임 — run.start.agent·지시·천장 카드·run.session", () => {
   let live: LiveApp;
@@ -419,8 +430,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     expect(runner.runStarts).toEqual([]);
   });
 
-  it.each(["program", "permissionMode", "allowedTools"])(
-    "RUNNER_CEILING(%s) 도 같은 꼴의 카드",
+  it.each(["program", "permissionMode", "allowedTools", "bot", "outsideWorkdir"] as const)(
+    "RUNNER_CEILING(%s) 도 화면의 칸 이름과 할 일을 말한다 — 코드 이름은 보이지 않는다",
     async (item) => {
       const { coder, log, channel } = await start({ script: (run) => run.error("RUNNER_CEILING", item) });
       await sendMessage(log.socket, channel.id, "@coder 해 줘");
@@ -432,6 +443,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
         "카드",
       );
       expect(card.bodyMd).toBe(CEILING_CARD(item));
+      expect(card.bodyMd).not.toContain(item);
     },
   );
 

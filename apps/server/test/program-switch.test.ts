@@ -14,6 +14,7 @@ import {
   agentSessions,
   channels,
   conversationAgentSettings,
+  conversations,
   messages,
   opsEvents,
   runs,
@@ -631,6 +632,35 @@ describe("바꿀 수 있는 사람과 프로그램", () => {
         }),
     );
     expect(await refused({ program: "codex" })).toContain("MCP 서버를 쓰는 봇");
+  });
+
+  it("새 세션의 첫 글로 고른 프로그램도 같은 검사를 지난다 — 거절되면 세션도 글도 생기지 않고, 상한을 열면 그 글이 그대로 간다", async () => {
+    await query(async () => db().update(agents).set({ allowOutsideWorkdir: true }));
+    const counts = () =>
+      query(async () => [
+        (await db().select().from(conversations).where(eq(conversations.channelId, channelId))).length,
+        (await db().select().from(messages).where(eq(messages.channelId, channelId))).length,
+      ]);
+    const before = await counts();
+    const first = () =>
+      log.socket.emitWithAck("message.send", {
+        channelId,
+        clientMsgId: "first-1",
+        bodyMd: `<@a:${agentId}> 새 세션`,
+        newConversation: {},
+        agentSettings: [{ agentId, program: "codex" }],
+      });
+    expect(await first()).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION", details: { field: "outsideWorkdir" } },
+    });
+    expect(await counts()).toEqual(before);
+    runner.close();
+    await connect([CLAUDE, { ...CODEX, ceiling: { ...CODEX.ceiling, allowOutsideWorkdir: true } }]);
+    await vi.waitFor(async () => expect(await first()).toMatchObject({ ok: true }));
+    await vi.waitFor(() =>
+      expect(runner.runStarts.at(-1)?.agent).toMatchObject({ program: "codex", allowOutsideWorkdir: true }),
+    );
   });
 
   it("없거나 꺼진 프로그램은 까닭과 함께 거절하고, 러너가 끊겼으면 확인하지 못했다고 한다", async () => {
