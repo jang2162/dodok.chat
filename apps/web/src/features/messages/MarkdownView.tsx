@@ -25,7 +25,8 @@ import { markAutolinks, trimAutolinks } from "./autolinks";
 import { MENTION_HREF_PREFIX } from "./mentionMarkdown";
 import { MentionChip } from "./MentionChip";
 import { MermaidBlock } from "./MermaidBlock";
-import { remarkSoftBreaks } from "./softBreaks";
+import { MarkdownTable } from "./MarkdownTable";
+import { remarkCellBreaks, remarkSoftBreaks } from "./softBreaks";
 
 type Pluggable = (typeof cjk.remarkPluginsAfter)[number];
 /** 설정이 붙어 있으면(`[플러그인, 설정]`) 플러그인만 */
@@ -78,6 +79,7 @@ const REMARK = [
   [pluginOf(gfm!), TILDE] as Pluggable,
   ...Object.values(restRemarkPlugins),
   remarkSoftBreaks,
+  remarkCellBreaks,
   markAutolinks,
   remarkGuard,
 ];
@@ -227,6 +229,8 @@ const COMPONENTS: Components = {
   },
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };
+/** 버튼은 다 온 글의 표에만 단다 — 스트리밍 중에는 덜 온 표를 복사하게 된다 */
+const SETTLED: Components = { ...COMPONENTS, table: MarkdownTable };
 
 /**
  * A2UI 카드의 `Text` — 에이전트가 쓴 짧은 글이라 본문의 링크 가운데 `https://` 만 연다. 멘션, 해시 링크, 앱 안의 주소, 다이어그램은 없다:
@@ -245,6 +249,7 @@ const CARD_COMPONENTS: Components = {
   img: ({ src, alt }) => (
     <MarkdownImage src={typeof src === "string" && src.startsWith("https://") ? src : undefined} alt={alt} />
   ),
+  table: MarkdownTable,
 };
 
 /**
@@ -275,6 +280,7 @@ export const MarkdownView = memo(function MarkdownView({
         card ? "break-words" : "text-[15px] leading-normal break-words",
         // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 색과 깜빡임(모션 허용일 때만)은 styles.css 가 얹는다
         caret && "markdown-caret",
+        streaming && "markdown-streaming",
       )}
       mode={streaming ? "streaming" : "static"}
       parseIncompleteMarkdown={!risky}
@@ -283,7 +289,7 @@ export const MarkdownView = memo(function MarkdownView({
       remarkPlugins={REMARK}
       rehypePlugins={inFile || card ? REHYPE_FILE : REHYPE}
       plugins={plugins}
-      components={card ? CARD_COMPONENTS : COMPONENTS}
+      components={card ? CARD_COMPONENTS : streaming ? COMPONENTS : SETTLED}
       controls={CONTROLS}
       translations={TRANSLATIONS}
       linkSafety={{ enabled: false }}

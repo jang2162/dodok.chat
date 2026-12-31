@@ -155,6 +155,19 @@
   }
 }
 
+/* 표 아래 버튼 줄의 높이(MarkdownTable.tsx). 스트리밍 중의 표에는 버튼이 없어 같은 만큼을 비운다. 0.5rem 은 줄 위아래의 틈이다 */
+:root {
+  --table-tools: 2rem;
+}
+@media (hover: none) {
+  :root {
+    --table-tools: 2.75rem;
+  }
+}
+.markdown-streaming [data-streamdown="table-wrapper"] {
+  padding-bottom: calc(var(--table-tools) + 0.5rem);
+}
+
 /* 모션 줄이기(스펙 7.2): 커서 깜빡임·대기 점(motion-safe: 로만 움직인다) 밖의 여닫기 애니메이션·전환도 거의 없앤다 */
 @media (prefers-reduced-motion: reduce) {
   *,
