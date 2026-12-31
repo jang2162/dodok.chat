@@ -51,13 +51,13 @@
 
 못 했을 때는 「링크 복사」 와 같은 길(`copyWithToast`, `SelectedField`)을 쓴다. 클립보드는 누른 자리에서만 되므로 `AppMenuItem` 의 `onAction` 에 건다.
 
-## 먼저 풀려야 하는 것
+## 함께 풀린 것
 
-**지금은 맞는 세션 ID 를 넣어도 예약 작업의 글이 오지 않는다.** OpenClaw 의 예약 전달은 에이전트가 누구인지 주지 않아 플러그인이 `unknown` 으로 보내고(`channel.ts` `sendText`), 서버는 「이 대화에만 보낼 수 있습니다」 로 거절한다(`apps/server/test/integration/conversations.test.ts` 의 `send-text` 가 고정한다). `jang2162/proactive-send` 가 맡는 일로 보인다. 이 메뉴는 그것과 함께, 또는 그 뒤에 내야 쓸모가 있다.
+이 설계를 쓸 때는 맞는 세션 ID 를 넣어도 예약 작업의 글이 오지 않았다. 플러그인이 보낸 에이전트를 `unknown` 으로 적어 서버가 거절했다. 서버 0.17.0 과 플러그인 0.11.0 에서 풀렸다: 플러그인이 OpenClaw 가 주는 세션 키의 에이전트로 보내고, 받는 곳은 서버가 정한다(`apps/server/src/modules/runs/proactive.ts`, `docs/guides/agent-guide.md`).
 
 ## 만들 것
 
 1. `apps/web/src/features/messages/copyId.tsx` — `copyId(이름, id)`.
 2. `SessionRowMenu`, `MoveToSectionMenu` 에 한 줄씩. 뒤의 것은 채널 줄에서만.
 3. 시험 — 복사되는 값이 채널과 세션에서 저마다 맞는 것, DM 줄에 「채널 ID 복사」 가 없는 것, 못 했을 때의 칸.
-4. 문서 — `docs/guides/web-behavior.md`, 매뉴얼 「OpenClaw 연결하기」(한국어, 영어)에 `--to` 에는 세션 ID 를 쓴다고 한 문단.
+4. 문서 — `docs/guides/web-behavior.md`, 매뉴얼 「OpenClaw 연결하기」(한국어, 영어)의 자동화 절에 세션 ID 를 복사하는 법.

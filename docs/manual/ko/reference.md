@@ -1,4 +1,4 @@
-<!-- source: docs/manual/en/reference.md @ 2026-12-20 -->
+<!-- source: docs/manual/en/reference.md @ 2026-12-31 -->
 # 참조
 
 역할, 한도, 명령, 외부 접속을 찾아봅니다. dodok 을 쓰는 모든 사람을 위한 문서입니다.
