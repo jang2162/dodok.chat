@@ -906,7 +906,7 @@ src/
 │  │                       409 CHANNEL_ARCHIVED 는 「보관된 채널입니다」(토스트 id `channel-archived` 하나) + 채널 상세·사이드바 목록을 다시 받는다(보관을 놓친 탭이 읽기 전용으로).
 │  │                       me 는 토스트하지 않고, 값이 없는 me 의 401(첫 가드)은 가드에 맡기며, 값을 가진 me 의 401(사본으로 뜬 뒤 세션 만료)은 onUnauthorized
 │  ├─ session.ts           로그아웃·401 정리(resetClientState — 등록된 정리 훅: 오프라인 사본 지우기·dropLocalPush)와 Query 밖 REST 401 통지
-│  ├─ fileDrop.ts          앱 수준 파일 드롭 막기(브라우저가 파일을 열어 앱을 떠나지 않게) + 「파일은 입력 칸에 놓아 주세요」 한 문구·한 토스트 id. 작성기가 받은 드롭은 건드리지 않는다
+│  ├─ fileDrop.ts          파일 끌어 놓기를 창 한 곳에서 다룬다 — 끌고 있는 칸 정하기·끄기, 칸 밖에서는 브라우저가 파일을 열지 않게 막기, 폴더 거르기. 칸은 features/attachments/FileDropZone.tsx(표시와 문구), 받는 것은 작성기의 `useFileDropTarget`
 │  ├─ NotFound.tsx         없는 경로(defaultNotFoundComponent)
 │  ├─ RouteError.tsx       라우트 오류 화면(연결 문제 ↔ 코드 오류를 가른다)
 │  └─ layout/
@@ -1152,7 +1152,7 @@ src/
 │  │                       submitKeys(Enter 전송·IME) · brokenHangul·hangul(웹 프로세스가 늦어 풀린 첫 음절을 다시 모은다 — MessageEditor 도 쓴다) · slash.ts(`/stop`) · useSendMessage(channelId, conversationId, threadRootId? — conversationId 가 NEW_CONVERSATION("new")이면 newConversation 으로 보내고 ack 의 세션 주소로 바꿔 간다, 같은 틱의 둘째 글은 그 세션으로(「만드는 중」 표지 `composerCreating` — 결과 불명(TIMEOUT)인 첫 글은 그 항목이 `/s/new` 창에 있을 때만 같은 clientMsgId 로 다시 보낸다), ack·10s 타임아웃 → failed, ack RATE_LIMITED 면 사유 rate_limited, CHANNEL_ARCHIVED 면 사유 channel_archived(토스트 없이)·채널 다시 받기, CONVERSATION_CLOSED 면 사유 conversation_closed(「다시 보내기」 없음)·세션 다시 받기, FORBIDDEN 이면 「다시 보내기」 없음, 첨부 id 를 싣고 재시도도 같은 clientMsgId·id.
 │  │                       `threadRootId` 면 루트를 싣고 보내는 중·확정은 스레드 캐시에) · useTyping·TypingIndicator(스레드 작성기는 typing 을 보내지 않는다 — wire Typing 이 세션 단위) ·
 │  │                       PendingAttachments.tsx(「첨부할 파일」 칩 — 사진은 미리보기(서버가 file 로 판별하거나 못 그리면 파일 칩), 그 밖은 아이콘·크기, 칩에서 여는 창 둘은 `usePendingViews`, 진행 막대·사유·「<이름> 빼기」, 빼면 초점을 옆 칩·「파일 첨부」로). Composer 는 「파일 첨부」 버튼(accept 없음)·붙여넣기·
-│  │                       작성기 상자 전체의 끌어다 놓기로 칩을 넣고, 올리기가 끝나야 보낸다(사유: 끊김 → 「파일을 올리는 중입니다」 → 「올리지 못한 파일을 빼 주세요」). 놓은 폴더는 거르고 「폴더는 보낼 수 없습니다」. 글 없이 첨부만 보낼 수 있다
+│  │                       칸(FileDropZone) 전체의 끌어다 놓기로 칩을 넣고, 올리기가 끝나야 보낸다(사유: 끊김 → 「파일을 올리는 중입니다」 → 「올리지 못한 파일을 빼 주세요」). 놓은 폴더는 거르고 「폴더는 보낼 수 없습니다」. 글 없이 첨부만 보낼 수 있다
 │  ├─ agents/              에이전트 부품 — 「연결」 탭의 에이전트 상세(features/connections AgentDetail)가 쓴다. AgentRow(`as="div"` 로 상세 본문 — 사용 토글·기본 프롬프트 — member 에게는 값만 · 러너면 RunnerLine 「<프로그램> · 러너 <라벨>」(폐기됐으면 그 러너 상세 링크와 옮기라는 안내), 주인·admin 이상이면 RunnerSessionDefaults(새 세션 시작값 요약 + 「시작값 고치기」 → RunnerAgentForm.tsx SessionDefaultsForm — 모델·effort·권한 모드(상한까지), 프로그램·프로젝트는 읽기만)) · RunnerAgentForm(프로젝트 상세의 「에이전트 만들기」 — 러너·프로젝트 고정(runnerId·projectId) → 프로그램 → 핸들·이름·지시·DM 허용(모델·권한·도구는 묻지 않는다), 폼을 연 뒤 러너가 끊기거나 폐기되거나 프로젝트가 보관되면 잠김) · DiscoverDialog(Gateway 상세의 「에이전트 가져오기」 — 그 Gateway 하나로 고정(gatewayId), 같은 Gateway·같은 id 만 숨김,
 │  │                       핸들 겹침은 「이미 쓰이는 핸들입니다 — 다른 핸들을 입력하세요」) · MoveGatewayDialog(「Gateway 옮기기」 — owner, OpenClaw 줄마다) ·
 │  │                       gatewaySuffix(「 · <Gateway 이름>」 — 에이전트 줄·멘션 후보·채널 설정이 같이 쓴다) · AgentRow 의 연결이 빈 줄 안내(owner 「…다른 Gateway 로 옮기세요」,

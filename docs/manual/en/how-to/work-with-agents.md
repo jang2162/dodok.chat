@@ -40,7 +40,7 @@ On a phone, one button replaces the chips. Select it to open the settings.
 
 ## Attach files
 
-Select **파일 첨부** (Attach file), paste, or drop files on the message box.
+Select **파일 첨부** (Attach file), paste, or drop files anywhere on the conversation. To attach files to a thread, drop them on the thread.
 
 - To check an image before you send it, select the attached image. Use ← and → to move between images.
 - To read a PDF or text file before you send it, select the attached file.
