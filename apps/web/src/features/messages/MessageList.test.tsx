@@ -1121,7 +1121,7 @@ describe("MessageList 승인 카드", () => {
        * 끝에서 `up` 만큼 떨어진 채 버블에 카드가 붙는다. 20px 은 virtual-core 가 새 행을 어림한 높이로 붙였다가 재며 남기는 틈이다 — `hands` 면
        * 사람이 올린 것이고, `grownFirst` 면 누른 뒤 끝에서 scroll 이 한 번 온다
        */
-      async function cardInBubble(hands: boolean, { up = 20, grownFirst = false } = {}) {
+      async function cardInBubble(hands: boolean, { up = 20, grownFirst = false, finger = false } = {}) {
         stubTallRows();
         act(() =>
           useRunStore
@@ -1150,6 +1150,7 @@ describe("MessageList 승인 카드", () => {
           if (grownFirst) el.dispatchEvent(new Event("scroll"));
           el.scrollTop -= up;
           await new Promise((r) => setTimeout(r, 10));
+          if (finger) el.dispatchEvent(new Event("touchstart"));
         });
         const before = el.scrollTop;
         act(() => useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" })));
@@ -1168,6 +1169,16 @@ describe("MessageList 승인 카드", () => {
         expect(gap()).toBe(0);
       });
 
+      it("손가락이 닿아 있는 동안에는 자리를 고치지 않고, 떼고 멎은 뒤에 끝까지 내려간다 — iOS 의 관성이 끊기지 않게", async () => {
+        const { el, gap } = await cardInBubble(false, { finger: true });
+        expect(gap()).toBe(20);
+        await act(async () => {
+          el.dispatchEvent(new Event("touchend"));
+          await new Promise((r) => setTimeout(r, 500));
+        });
+        expect(gap()).toBe(0);
+      });
+
       it("스스로 20px 올린 사람은 카드가 붙거나 영역이 줄어도 그 자리", async () => {
         const { el, before, frames } = await cardInBubble(true);
         const at = el.scrollTop;
@@ -1179,6 +1190,14 @@ describe("MessageList 승인 카드", () => {
 
       it("누른 채 있는 동안 글이 늘어 끝에 다시 맞춰졌어도, 이어서 올리면 그 자리", async () => {
         const { el, before } = await cardInBubble(true, { up: 300, grownFirst: true });
+        expect(el.scrollTop).toBe(before);
+      });
+
+      it("손을 댄 이벤트 없이 멀리 올라간 사람도 카드가 붙거나 영역이 줄어도 그 자리 — 찾기, 초점이 밖일 때의 Page Up, 오래 잡은 스크롤 막대", async () => {
+        const { el, before, frames } = await cardInBubble(false, { up: 300 });
+        expect(el.scrollTop).toBe(before);
+        await act(async () => setViewportHeight(RECT.height - 41));
+        await frames();
         expect(el.scrollTop).toBe(before);
       });
 

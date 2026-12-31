@@ -68,6 +68,8 @@ const SETTLE_MAX_MS = 1_000;
 const HANDS_ON = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 /** 손을 댄 뒤 이만큼 안에 위로 움직였으면 사람이 올린 것이다 — 손을 뗀 뒤 관성으로 움직이는 시간을 넉넉히 덮는다 */
 const HANDS_MS = 3_000;
+/** 손가락을 뗀 뒤 관성이 멎었는지 이만큼마다 본다 — virtual-core 가 멎은 것으로 보는 시간(150ms)과 같다 */
+const GLIDE_CHECK_MS = 150;
 /** 안 읽은 채널을 열 때 「새 메시지」 구분선이 뷰포트 위에서 이만큼 아래에 선다 — 앞 메시지 한두 줄(머리가 있는 줄 약 60px × 2)이 위에 남아 어디서 이어지는지 보인다 */
 const UNREAD_CONTEXT_PX = 128;
 /** 이어 받기를 기다리며 읽음을 붙잡는 가장 긴 시간 — 응답이 끝내 안 오면 놓는다 */
@@ -1001,14 +1003,24 @@ function ChannelMessages({
     if (el.scrollTop < top) el.scrollTop = top;
   });
 
+  /**
+   * 손가락이 닿아 있거나 뗀 뒤 관성으로 움직이는 중인가 — 그때 scrollTop 을 쓰면 iOS 에서 관성이 끊긴다(virtual-core 도 그동안 미룬다).
+   * 끝 맞추기를 미뤘으면(`owesEnd`) 멎은 뒤에 한다
+   */
+  const finger = useRef(false);
+  const owesEnd = useRef(false);
+  const gliding = useCallback(() => finger.current, []);
+
   // 늘어난 길이가 문서에 붙은 바로 그때 끝에 다시 맞춘다 — 그 전에는 브라우저가 scrollTop 을 옛 끝에서 자른다
   const totalSize = virtualizer.getTotalSize();
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !pinned.current || aim !== undefined || hasNewer || awaitSeq !== undefined) return;
     const end = el.scrollHeight - el.clientHeight;
-    if (el.scrollTop < end) el.scrollTop = end;
-  }, [totalSize, aim, hasNewer, awaitSeq]);
+    if (el.scrollTop >= end) return;
+    if (gliding()) owesEnd.current = true;
+    else el.scrollTop = end;
+  }, [totalSize, aim, hasNewer, awaitSeq, gliding]);
 
   // 뷰포트가 줄면(연결 배너가 생기거나 창이 작아지면) 브라우저는 scrollTop 을 그대로 둬 끝에서 그만큼 떨어진다 —
   // 붙어 있는 동안에만 다시 겨눈다. 스스로 위로 올린 사람은 끌어내리지 않는다(스펙 5.5, 태스크 13 수정 라운드 규칙).
@@ -1021,12 +1033,41 @@ function ChannelMessages({
     const onHands = () => {
       handsAt.current = performance.now();
     };
-    const types = [...HANDS_ON, "touchmove"];
-    for (const type of types) el.addEventListener(type, onHands, { passive: true });
-    return () => {
-      for (const type of types) el.removeEventListener(type, onHands);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onDown = (e: Event) => {
+      clearTimeout(timer);
+      finger.current = true;
+      // 닿은 행이 그 사이 사라지면(버블이 글로 바뀐다) 떼는 이벤트가 목록까지 올라오지 않는다
+      for (const type of ["touchend", "touchcancel"])
+        e.target?.addEventListener(type, onUp, { once: true, passive: true });
     };
-  }, [mounted]);
+    const settle = () => {
+      if (virtualizer.isScrolling) {
+        timer = setTimeout(settle, GLIDE_CHECK_MS);
+        return;
+      }
+      finger.current = false;
+      if (owesEnd.current && pinned.current) el.scrollTop = el.scrollHeight - el.clientHeight;
+      owesEnd.current = false;
+    };
+    const onUp = (e: Event) => {
+      if ((e as TouchEvent).touches?.length > 0) return;
+      clearTimeout(timer);
+      timer = setTimeout(settle, GLIDE_CHECK_MS);
+    };
+    const listeners = [
+      ...[...HANDS_ON, "touchmove"].map((type) => [type, onHands] as const),
+      ["touchstart", onDown] as const,
+      ["touchend", onUp] as const,
+      ["touchcancel", onUp] as const,
+    ];
+    for (const [type, on] of listeners) el.addEventListener(type, on, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      finger.current = false;
+      for (const [type, on] of listeners) el.removeEventListener(type, on);
+    };
+  }, [mounted, virtualizer]);
   // 알림 줄이 뜨고 지는 것도 영역의 크기를 바꾼다. 끝에서 조금 올린 사람(`STICK_PX` 안)을 그 까닭으로 끝에 다시 붙이면 카드가 보여 줄이
   // 사라지고, 다시 올리면 또 뜬다 — 그때는 끝에 딱 붙어 있던 때만 다시 붙인다
   const barShown = barApprovals.length > 0;
@@ -1051,6 +1092,10 @@ function ChannelMessages({
       win.cancelAnimationFrame(raf);
       raf = win.requestAnimationFrame(() => {
         if (!pinned.current && !stuckRef.current) return;
+        if (!stuckRef.current && gliding()) {
+          owesEnd.current = true;
+          return;
+        }
         virtualizer.scrollToEnd();
         el.scrollTop = el.scrollHeight - el.clientHeight;
       });
@@ -1060,7 +1105,7 @@ function ChannelMessages({
       win.cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [mounted, virtualizer, measureApprovals]);
+  }, [mounted, virtualizer, measureApprovals, gliding]);
 
   // 떨어진 창의 아래 끝은 목록의 끝이 아니다 — 붙어 있지 않은 것으로 둬 새 행을 따라가지 않는다(아래로 이어 받기가 연달아 돌지 않게).
   // 이어 받기를 기다리는 동안의 끝도 아직 끝이 아니다 — 다 받으면 `finishAwait` 가 잰다
@@ -1074,12 +1119,13 @@ function ChannelMessages({
     const canStick = !hasNewer && awaitRef.current === undefined;
     noteStuck(fromBottom <= STICK_PX && canStick);
     const last = lastScroll.current;
-    if (fromBottom <= 1) pinned.current = canStick;
-    else if (el.scrollTop < last.top && performance.now() - handsAt.current < HANDS_MS)
-      pinned.current = false;
     lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
     const movedUp = el.scrollTop < last.top && el.scrollHeight === last.height;
     leftEnd.current = fromBottom > STICK_PX && (leftEnd.current || movedUp);
+    // 멀리 올라갔으면 손을 댔는지 보지 않는다 — 찾기, 초점이 밖일 때의 Page Up, 오래 잡은 스크롤 막대는 목록에 이벤트를 남기지 않는다
+    const byHand = el.scrollTop < last.top && performance.now() - handsAt.current < HANDS_MS;
+    if (fromBottom <= 1) pinned.current = canStick;
+    else if (byHand || (movedUp && fromBottom > STICK_PX)) pinned.current = false;
     older.onScrollTop(el.scrollTop);
     newer.onScrollBottom(fromBottom);
     if (arrival) {
