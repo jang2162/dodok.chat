@@ -19,6 +19,11 @@ pub enum Channel {
     Preview,
 }
 
+/// `0.3.0-preview.1`, not `0.3.0`.
+pub fn is_preview(version: &Version) -> bool {
+    !version.pre.is_empty()
+}
+
 /// Anything but `"preview"` is stable: nobody gets a preview without picking it, and an unknown
 /// value does not throw the other settings away.
 impl<'de> Deserialize<'de> for Channel {

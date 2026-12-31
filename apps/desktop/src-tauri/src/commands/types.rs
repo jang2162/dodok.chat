@@ -5,6 +5,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::channel::Channel;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DesktopOs {
@@ -34,6 +36,9 @@ pub struct MachineInfo {
     pub runner_supported: bool,
     /// This app has the `open_document` command. The web hides the menu when the field is absent.
     pub open_document: bool,
+    /// This app has the `open_app_settings` command. Without the field the web says where the
+    /// settings are.
+    pub open_settings: bool,
 }
 
 /// A newer version of the app. `ready`: downloaded and its signature checked, so `update_ask`
@@ -43,6 +48,56 @@ pub struct MachineInfo {
 pub struct UpdateState {
     pub version: String,
     pub ready: bool,
+}
+
+/// What the settings window shows about the app's update (src/update.rs). For the bundled screen
+/// only (`local/main.js`); the server's page gets `UpdateState`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub current: String,
+    /// The newest version on the channel. `None`: not asked yet, or no answer.
+    pub latest: Option<String>,
+    /// The last check with an answer, in milliseconds since 1970.
+    pub checked_at: Option<u64>,
+    pub channel: Channel,
+    pub by_itself: bool,
+    pub downloads_ahead: bool,
+    pub checking: bool,
+    pub phase: UpdatePhase,
+    /// The last check, download or install that failed.
+    pub failure: Option<UpdateFailure>,
+    /// This app is a preview, and its channel has only older stable versions.
+    pub preview_on_stable: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UpdatePhase {
+    /// No answer yet.
+    #[default]
+    Unknown,
+    /// Nothing newer on the channel.
+    Latest,
+    Found {
+        version: String,
+    },
+    Downloading {
+        version: String,
+        received: u64,
+        total: Option<u64>,
+    },
+    /// Downloaded and its signature checked.
+    Ready {
+        version: String,
+    },
+}
+
+/// Sentences for the person: what did not work, and what to do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateFailure {
+    pub what: String,
+    pub hint: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,9 +403,10 @@ mod tests {
                 app_version: "0.1.0".into(),
                 runner_supported: true,
                 open_document: true,
+                open_settings: true,
             })
             .unwrap(),
-            json!({ "hostname": "mac", "os": "macos", "appVersion": "0.1.0", "runnerSupported": true, "openDocument": true })
+            json!({ "hostname": "mac", "os": "macos", "appVersion": "0.1.0", "runnerSupported": true, "openDocument": true, "openSettings": true })
         );
         assert_eq!(
             serde_json::to_value(CommandError::origin_mismatch()).unwrap(),

@@ -44,7 +44,7 @@ describe("새 버전 줄", () => {
   it("받아 둔 버전이면 「업데이트」가 있고, 누르면 아무것도 넘기지 않고 묻게 한다", async () => {
     const app = stubTauri((cmd) => (cmd === "update_state" ? { version: "0.3.0", ready: true } : true));
     render(<DesktopUpdateRow />);
-    expect(await screen.findByText("새 버전 0.3.0")).toBeInTheDocument();
+    expect(await screen.findByText("0.3.0")).toBeInTheDocument();
     expect(app.of("update_ask")).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "업데이트 0.3.0" }));
     expect(app.of("update_ask")).toEqual([["update_ask", {}]]);
@@ -60,11 +60,47 @@ describe("새 버전 줄", () => {
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("트레이"), { id: "desktop-update" });
   });
 
+  it("앱 설정 창을 여는 앱이면 트레이 대신 그 창을 연다", async () => {
+    const app = stubTauri((cmd) =>
+      cmd === "update_state"
+        ? { version: "0.3.0", ready: true }
+        : cmd === "machine_info"
+          ? { os: "macos", openSettings: true }
+          : cmd === "open_app_settings",
+    );
+    const view = render(<DesktopUpdateRow />);
+    await waitFor(() => expect(app.of("machine_info")).toHaveLength(1));
+    await userEvent.click(await screen.findByRole("button", { name: "업데이트 0.3.0" }));
+    await waitFor(() => expect(app.of("open_app_settings")).toEqual([["open_app_settings", {}]]));
+    expect(toast.info).not.toHaveBeenCalled();
+    view.unmount();
+
+    const linux = stubTauri((cmd) =>
+      cmd === "update_state"
+        ? { version: "0.3.0", ready: false }
+        : cmd === "machine_info"
+          ? { os: "linux", openSettings: true }
+          : cmd === "open_app_settings",
+    );
+    render(<DesktopUpdateRow />);
+    await userEvent.click(await screen.findByRole("button", { name: "앱 설정 열기" }));
+    expect(linux.of("open_app_settings")).toHaveLength(1);
+    expect(linux.of("update_ask")).toEqual([]);
+  });
+
   it("받아 두지 않았으면 버튼 없이 트레이로 안내한다", async () => {
     stubTauri((cmd) => (cmd === "update_state" ? { version: "0.3.0", ready: false } : null));
     render(<DesktopUpdateRow />);
     expect(await screen.findByText("트레이에서 설치")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("macOS 의 옛 앱에는 메뉴 막대라고 말한다", async () => {
+    stubTauri((cmd) =>
+      cmd === "update_state" ? { version: "0.3.0", ready: false } : { os: "macos", openDocument: true },
+    );
+    render(<DesktopUpdateRow />);
+    expect(await screen.findByText("메뉴 막대에서 설치")).toBeInTheDocument();
   });
 
   it("켜 둔 동안 바뀌면 따라가고, 늦게 온 처음 답이 덮지 않는다", async () => {
@@ -73,7 +109,7 @@ describe("새 버전 줄", () => {
     render(<DesktopUpdateRow />);
     await waitFor(() => expect(app.listening()).toBe(true));
     app.emit({ version: "0.3.1", ready: true });
-    expect(screen.getByText("새 버전 0.3.1")).toBeInTheDocument();
+    expect(screen.getByText("0.3.1")).toBeInTheDocument();
     await act(async () => answer(null));
     expect(row()).not.toBeNull();
     app.emit(null);

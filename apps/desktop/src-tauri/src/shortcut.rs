@@ -5,12 +5,13 @@
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
-use crate::channel::Channel;
+use crate::channel::{self, Channel};
 use crate::window;
 
 /// The argument the login item starts the app with: no window, just the tray.
@@ -46,8 +47,23 @@ pub struct Settings {
     /// The tray's 「업데이트 확인…」 works either way.
     #[serde(default = "on")]
     pub update_check: bool,
-    #[serde(default)]
-    pub update_channel: Channel,
+    /// `None`: the person never picked one (`Settings::channel`). Apps up to 0.3.0-preview.2 wrote
+    /// `stable` here at their first start, so a saved `stable` may not be a choice; it stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_channel: Option<Channel>,
+}
+
+impl Settings {
+    /// The channel to look on. Who installed a preview by hand gets the next ones, until this app
+    /// is a stable version.
+    pub fn channel(&self, current: &Version) -> Channel {
+        self.update_channel
+            .unwrap_or(if channel::is_preview(current) {
+                Channel::Preview
+            } else {
+                Channel::Stable
+            })
+    }
 }
 
 impl Default for Settings {
@@ -56,7 +72,7 @@ impl Default for Settings {
             shortcut: default_shortcut(),
             autostart: None,
             update_check: true,
-            update_channel: Channel::Stable,
+            update_channel: None,
         }
     }
 }
@@ -68,8 +84,6 @@ pub struct SettingsView {
     pub shortcut: Option<String>,
     pub default_shortcut: String,
     pub autostart: bool,
-    pub update_check: bool,
-    pub update_channel: Channel,
 }
 
 /// The settings in `text` (the file's contents); defaults for a missing or broken file.
@@ -304,9 +318,24 @@ pub fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
         shortcut: settings.shortcut,
         default_shortcut: DEFAULT_SHORTCUT.to_string(),
         autostart: autostart_enabled(app),
-        update_check: settings.update_check,
-        update_channel: settings.update_channel,
     }
+}
+
+/// The two settings of the window's update part. They are saved as soon as they are picked.
+pub fn save_update_check<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
+    let mut settings = load(app);
+    settings.update_check = on;
+    save(app, &settings).map_err(not_saved)
+}
+
+pub fn save_channel<R: Runtime>(app: &AppHandle<R>, picked: Channel) -> Result<(), String> {
+    let mut settings = load(app);
+    settings.update_channel = Some(picked);
+    save(app, &settings).map_err(not_saved)
+}
+
+fn not_saved(err: std::io::Error) -> String {
+    format!("설정을 저장하지 못했습니다: {err}")
 }
 
 /// Saves what the bundled screen sent. The shortcut is checked and registered first, so a key
@@ -315,8 +344,6 @@ pub fn update<R: Runtime>(
     app: &AppHandle<R>,
     shortcut: Option<String>,
     autostart: bool,
-    update_check: bool,
-    update_channel: Channel,
 ) -> Result<SettingsView, String> {
     let shortcut = shortcut
         .map(|s| s.trim().to_string())
@@ -338,9 +365,7 @@ pub fn update<R: Runtime>(
     }
     settings.shortcut = shortcut;
     settings.autostart = Some(autostart);
-    settings.update_check = update_check;
-    settings.update_channel = update_channel;
-    save(app, &settings).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    save(app, &settings).map_err(not_saved)?;
     Ok(view(app))
 }
 
@@ -383,18 +408,45 @@ mod tests {
     }
 
     #[test]
-    fn the_channel_is_stable_unless_preview_is_saved() {
-        assert_eq!(Settings::default().update_channel, Channel::Stable);
-        // A file from before this setting.
-        let old = parse(Some(r#"{"shortcut":null,"updateCheck":false}"#));
-        assert_eq!(old.update_channel, Channel::Stable);
-        // An unknown value takes nothing else with it.
+    fn who_picked_no_channel_gets_that_of_the_version() {
+        let on = |text: &str, version: &str| {
+            parse(Some(text)).channel(&Version::parse(version).unwrap())
+        };
+        for never_picked in ["{}", r#"{"updateChannel":null}"#, r#"{"autostart":true}"#] {
+            assert_eq!(on(never_picked, "0.3.0-preview.3"), Channel::Preview);
+            // Moved on to the stable version.
+            assert_eq!(on(never_picked, "0.3.0"), Channel::Stable);
+        }
+        // A saved one stays, also the `stable` older apps wrote by themselves.
+        for version in ["0.3.0-preview.3", "0.3.0"] {
+            assert_eq!(
+                on(r#"{"updateChannel":"stable"}"#, version),
+                Channel::Stable
+            );
+            assert_eq!(
+                on(r#"{"updateChannel":"preview"}"#, version),
+                Channel::Preview
+            );
+            assert_eq!(
+                on(r#"{"updateChannel":"nightly"}"#, version),
+                Channel::Stable
+            );
+        }
         let odd = parse(Some(r#"{"shortcut":null,"updateChannel":"nightly"}"#));
-        assert_eq!((odd.update_channel, odd.shortcut), (Channel::Stable, None));
-        let preview = parse(Some(r#"{"updateChannel":"preview"}"#));
-        assert_eq!(preview.update_channel, Channel::Preview);
-        let round = serde_json::to_string(&preview).unwrap();
-        assert_eq!(parse(Some(&round)), preview);
+        assert_eq!(odd.shortcut, None);
+    }
+
+    /// The first start saves the file for autostart; that is no choice of a channel.
+    #[test]
+    fn a_channel_nobody_picked_is_not_written() {
+        let saved = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!saved.contains("updateChannel"), "{saved}");
+        let picked = Settings {
+            update_channel: Some(Channel::Stable),
+            ..Settings::default()
+        };
+        let saved = serde_json::to_string(&picked).unwrap();
+        assert!(saved.contains(r#""updateChannel":"stable""#), "{saved}");
     }
 
     #[test]

@@ -3,5 +3,19 @@
   "identifier": "local",
   "description": "The screen bundled in the app (tauri://): the server address and the connection failure in the main window, and the app settings in their own window. The server origin gets its own capability at run time (src/commands/mod.rs grant_remote), in the main window only.",
   "windows": ["main", "settings"],
-  "permissions": ["allow-set-server", "allow-get-server", "allow-get-settings", "allow-set-settings"]
+  "permissions": [
+    "allow-set-server",
+    "allow-get-server",
+    "allow-get-settings",
+    "allow-set-settings",
+    "allow-update-info",
+    "allow-update-check-now",
+    "allow-update-download",
+    "allow-update-install",
+    "allow-update-notes",
+    "allow-set-update-check",
+    "allow-set-update-channel",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
 }

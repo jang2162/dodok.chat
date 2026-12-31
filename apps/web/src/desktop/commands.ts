@@ -12,6 +12,8 @@ export type MachineInfo = {
   runnerSupported: boolean;
   /** `open_document` 를 아는 앱인가 — 옛 앱은 이 칸이 없다 */
   openDocument?: boolean;
+  /** `open_app_settings` 를 아는 앱인가 — 옛 앱은 이 칸이 없다 */
+  openSettings?: boolean;
 };
 
 /** 앱의 새 버전. ready 는 받아서 서명까지 확인했다 — 그때만 `update_ask` 가 물어본다 */
@@ -69,6 +71,8 @@ export type DesktopCommands = {
   update_state: { args: undefined; result: UpdateState | null };
   /** 앱의 확인 창을 열어 달라고 한다. 버전도 주소도 넘기지 않고, 설치는 그 창에서 사람이 정한다. 답은 창이 열려 있는가뿐이다 */
   update_ask: { args: undefined; result: boolean };
+  /** 앱 설정 창을 연다. 확인도 설치도 설정도 하지 않는다. 답은 열었는가다 — 창이 앞에 있지 않거나 방금 열고 닫았으면 열지 않는다 */
+  open_app_settings: { args: undefined; result: boolean };
   tray_update: { args: { unread: number; runner: ServiceState | null }; result: void };
 };
 

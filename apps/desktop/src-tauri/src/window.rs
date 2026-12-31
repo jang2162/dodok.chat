@@ -454,7 +454,7 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         WebviewUrl::External(local_url(&[("settings", "1")])),
     )
     .title("dodok 설정")
-    .inner_size(460.0, 560.0)
+    .inner_size(460.0, 720.0)
     .min_inner_size(360.0, 360.0)
     .focused(!background())
     .on_navigation(move |url| match settings_nav_decision(url) {
@@ -497,6 +497,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             api.prevent_close();
             let _ = window.hide();
         }
+    }
+    if matches!(event, WindowEvent::Destroyed) && window.label() == SETTINGS {
+        crate::page_update::settings_moved(window.app_handle(), std::time::Instant::now());
     }
 }
 

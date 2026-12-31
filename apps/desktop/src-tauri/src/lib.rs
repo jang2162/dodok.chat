@@ -10,6 +10,7 @@ pub mod schedule;
 pub mod server;
 pub mod shortcut;
 pub mod tray;
+pub mod update;
 pub mod window;
 
 use tauri::{AppHandle, Manager, RunEvent, Runtime, Url};
@@ -51,10 +52,12 @@ pub fn run() {
         .manage(ServerOrigin::default())
         .manage(notify::Targets::default())
         .manage(LoadWatch::default())
-        .manage(tray::UpdateBusy::default())
-        .manage(tray::Downloaded::default())
+        .manage(update::UpdateBusy::default())
+        .manage(update::Downloaded::default())
+        .manage(update::Shown::default())
         .manage(page_update::Shown::default())
         .manage(page_update::PutOff::default())
+        .manage(page_update::SettingsMoved::default())
         .manage(window::RestartShown::default())
         .on_window_event(window::on_window_event)
         .setup(move |app| {
@@ -67,7 +70,7 @@ pub fn run() {
             handle.manage(StartHidden(hidden_arg && origin.is_some()));
             window::open_main(handle, origin.as_deref())?;
             tray::build(handle)?;
-            tray::start_update_check(handle);
+            update::start_update_check(handle);
             notify::init(handle)?;
             shortcut::start(handle);
             let links = handle.clone();
@@ -94,6 +97,14 @@ pub fn run() {
             commands::open_document,
             commands::update_state,
             commands::update_ask,
+            commands::open_app_settings,
+            commands::update_info,
+            commands::update_check_now,
+            commands::update_download,
+            commands::update_install,
+            commands::update_notes,
+            commands::set_update_check,
+            commands::set_update_channel,
             commands::machine_info,
             commands::runner_check,
             commands::runner_connect,

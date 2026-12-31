@@ -1,5 +1,5 @@
 //! App commands and who may call them. The bundled screen (the main window before a server, the
-//! settings window) calls `set_server`, `get_server`, `get_settings` and `set_settings`
+//! settings window) calls the `LOCAL_COMMANDS`
 //! (capabilities/local.json); the saved server origin calls the
 //! contract commands (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
 //!
@@ -19,10 +19,10 @@ use tauri::{AppHandle, Manager, Runtime, Webview, WebviewWindow};
 use crate::channel::Channel;
 use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
-use crate::{notify as notifications, page_update, server, tray};
+use crate::{notify as notifications, page_update, server, tray, update};
 use types::{
     CommandError, ConnectResult, DesktopOs, MachineInfo, NotifyArgs, RunnerCheck,
-    RunnerServiceResult, ServiceAction, ServiceState, UpdateState,
+    RunnerServiceResult, ServiceAction, ServiceState, UpdateInfo, UpdateState,
 };
 
 /// The identifier of the run-time capability for the server origin.
@@ -153,26 +153,113 @@ pub fn get_settings<R: Runtime>(
     Ok(shortcut::view(&app))
 }
 
-/// Saves the global shortcut (`null`: none), autostart, the update check at launch and the update
-/// channel. A shortcut that cannot be read or that another app holds is refused with a sentence
-/// the screen shows. Another channel drops what was found on the old one and checks again.
+/// Saves the global shortcut (`null`: none) and autostart. A shortcut that cannot be read or that
+/// another app holds is refused with a sentence the screen shows.
 #[tauri::command]
 pub fn set_settings<R: Runtime>(
     app: AppHandle<R>,
     webview: Webview<R>,
     shortcut: Option<String>,
     autostart: bool,
-    update_check: bool,
-    update_channel: Channel,
 ) -> Result<SettingsView, CommandError> {
     ensure_local(&webview)?;
-    let before = shortcut::load(&app).update_channel;
-    let view = shortcut::update(&app, shortcut, autostart, update_check, update_channel)
-        .map_err(CommandError::invalid_input)?;
-    if view.update_channel != before {
-        tray::channel_changed(&app);
+    shortcut::update(&app, shortcut, autostart).map_err(CommandError::invalid_input)
+}
+
+/// What the settings window shows about the app's update.
+#[tauri::command]
+pub fn update_info<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<UpdateInfo, CommandError> {
+    ensure_local(&webview)?;
+    Ok(update::info(&app))
+}
+
+/// 「지금 확인」. How it goes comes as `update::INFO_EVENT`.
+#[tauri::command]
+pub fn update_check_now<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<(), CommandError> {
+    ensure_local(&webview)?;
+    update::check_now(&app, false);
+    Ok(())
+}
+
+/// 「다운로드」: looks again first, so what it gets is the newest.
+#[tauri::command]
+pub fn update_download<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<(), CommandError> {
+    ensure_local(&webview)?;
+    update::check_now(&app, true);
+    Ok(())
+}
+
+/// 「설치하고 다시 시작」.
+#[tauri::command]
+pub async fn update_install<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<(), CommandError> {
+    ensure_local(&webview)?;
+    update::install_now(&app);
+    Ok(())
+}
+
+/// The release page of the version the window is about. The address is the app's, not the page's.
+#[tauri::command]
+pub fn update_notes<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<(), CommandError> {
+    ensure_local(&webview)?;
+    if let Some(url) = update::notes_url(&app) {
+        window::open_external(&app, &url);
     }
-    Ok(view)
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_update_check<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    on: bool,
+) -> Result<UpdateInfo, CommandError> {
+    ensure_local(&webview)?;
+    shortcut::save_update_check(&app, on).map_err(CommandError::failed)?;
+    Ok(update::info(&app))
+}
+
+/// Another channel drops what was found on the old one and checks again.
+#[tauri::command]
+pub fn set_update_channel<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    channel: Channel,
+) -> Result<UpdateInfo, CommandError> {
+    ensure_local(&webview)?;
+    let current = app.package_info().version.clone();
+    let before = shortcut::load(&app).channel(&current);
+    shortcut::save_channel(&app, channel).map_err(CommandError::failed)?;
+    if channel != before {
+        update::channel_changed(&app);
+    }
+    Ok(update::info(&app))
+}
+
+/// Opens the settings window for the server's page, and nothing else: no check, no download, no
+/// setting. Returns whether it opened (`page_update::open_settings`).
+#[tauri::command]
+pub fn open_app_settings<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+) -> Result<bool, CommandError> {
+    ensure_main_page(&window)?;
+    let in_front = page_update::in_front(&window);
+    Ok(page_update::open_settings(&app, in_front, Instant::now()))
 }
 
 /// The unread count on the Dock badge: 0 clears it, more than 99 shows 99.
@@ -221,6 +308,7 @@ pub fn machine_info<R: Runtime>(app: AppHandle<R>) -> MachineInfo {
         app_version: app.package_info().version.to_string(),
         runner_supported: cfg!(unix),
         open_document: true,
+        open_settings: true,
     }
 }
 
@@ -602,6 +690,7 @@ mod tests {
         );
         let info = call("machine_info", serde_json::json!({})).unwrap();
         assert_eq!(info["openDocument"], serde_json::json!(true));
+        assert_eq!(info["openSettings"], serde_json::json!(true));
         assert_eq!(info["runnerSupported"], serde_json::json!(cfg!(unix)));
         assert!(info["hostname"].as_str().is_some_and(|h| !h.is_empty()));
     }
@@ -615,8 +704,9 @@ mod tests {
         origin.set(Some(server.to_string()));
         let app = mock_builder()
             .manage(origin)
-            .manage(tray::UpdateBusy::default())
-            .manage(tray::Downloaded::default())
+            .manage(update::UpdateBusy::default())
+            .manage(update::Downloaded::default())
+            .manage(update::Shown::default())
             .manage(page_update::Shown::default())
             .manage(page_update::PutOff::default())
             .invoke_handler(tauri::generate_handler![update_state, update_ask])
@@ -687,6 +777,47 @@ mod tests {
                 "https://evil.example.com/"
             )));
         }
+    }
+
+    /// The server's page may open the settings window: from the main window in front, not again
+    /// right after it opened or closed, and with nothing it sends along.
+    #[test]
+    fn the_page_opens_the_settings_window_and_nothing_more() {
+        let server = "https://dodok.example.com";
+        let origin = ServerOrigin::default();
+        origin.set(Some(server.to_string()));
+        let app = mock_builder()
+            .manage(origin)
+            .manage(page_update::SettingsMoved::default())
+            .invoke_handler(tauri::generate_handler![open_app_settings])
+            .build(crate::context())
+            .unwrap();
+        let main = WebviewWindowBuilder::new(&app, window::MAIN, WebviewUrl::default())
+            .build()
+            .unwrap();
+        grant_remote(app.handle(), server).unwrap();
+        main.navigate("https://evil.example.com/".parse().unwrap())
+            .unwrap();
+        assert!(ensure_main_page(&main).is_err());
+        main.navigate(server.parse().unwrap()).unwrap();
+        assert!(!not_allowed(&invoke(&main, "open_app_settings", server)));
+
+        let opened = || app.get_webview_window(window::SETTINGS).is_some();
+        let handle = app.handle();
+        let start = Instant::now() + page_update::QUIET_AFTER_SETTINGS;
+        if let Some(window) = app.get_webview_window(window::SETTINGS) {
+            window.destroy().unwrap();
+        }
+        assert!(!page_update::open_settings(handle, false, start), "behind");
+        assert!(page_update::open_settings(handle, true, start));
+        assert!(opened());
+        let soon = start + page_update::QUIET_AFTER_SETTINGS / 2;
+        assert!(!page_update::open_settings(handle, true, soon));
+        page_update::settings_moved(handle, soon);
+        let later = start + page_update::QUIET_AFTER_SETTINGS;
+        assert!(!page_update::open_settings(handle, true, later), "closed");
+        let later = soon + page_update::QUIET_AFTER_SETTINGS;
+        assert!(page_update::open_settings(handle, true, later));
     }
 
     #[test]
