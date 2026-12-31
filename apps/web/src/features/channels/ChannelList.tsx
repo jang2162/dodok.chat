@@ -51,7 +51,7 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
       <ul className="flex flex-col gap-0.5">
         {shown.map((channel) => (
           <li key={channel.id}>
-            <SidebarRow itemId={channel.id} label={channel.name} container={null}>
+            <SidebarRow itemId={channel.id} label={channel.name} kind="channel" container={null}>
               <ChannelLink channel={channel} onNavigate={onNavigate} />
             </SidebarRow>
           </li>

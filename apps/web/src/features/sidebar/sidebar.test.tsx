@@ -208,6 +208,23 @@ describe("사이드바 개인 섹션 — 메뉴", () => {
     expect(linkNames(await nav("다이렉트 메시지"))).toEqual([]);
   });
 
+  it("「채널 ID 복사」는 채널 줄에만 — 섹션 안에서도 같고, 줄마다 채널을 더 묻지 않는다", async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    stubServer({ dms: [DM], layout: { sections: [section(S1, "업무", [RANDOM.id, DM_ID])] } });
+    renderRoute(`/c/${LOBBY.id}`);
+    await choose(user, "general 메뉴", "채널 ID 복사");
+    expect(write).toHaveBeenLastCalledWith(GENERAL.id);
+    await choose(user, "random 메뉴", "채널 ID 복사");
+    expect(write).toHaveBeenLastCalledWith(RANDOM.id);
+    const dm = await openMenu(user, "Dev 봇 메뉴");
+    expect(within(dm).getByRole("menuitem", { name: "섹션에서 제거" })).toBeInTheDocument();
+    expect(within(dm).queryByRole("menuitem", { name: /ID/ })).toBeNull();
+    const asked = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
+    for (const other of [GENERAL.id, RANDOM.id, DM_ID])
+      expect(asked.filter((url) => url.endsWith(`/channels/${other}`))).toEqual([]);
+  });
+
   it("섹션 「⋯」 — 이름 바꾸기·아래로·위로·지우기(안의 것은 기본 절의 지금 순서 자리로)", async () => {
     const user = userEvent.setup();
     const server = stubServer({
