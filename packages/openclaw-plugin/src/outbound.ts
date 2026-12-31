@@ -171,6 +171,66 @@ export function buildOutboundMessage(input: BuildOutboundInput): OutboundResult 
   };
 }
 
+/** 코어가 먼저 보내는 글의 보낸 에이전트를 모를 때 — 코어는 cron 의 명령 작업과 실패 알림에 세션을 주지 않고, 2026.9.4 는 아예 주지 않는다 */
+export const SENDER_UNKNOWN_REASON =
+  "dodok: OpenClaw가 어느 에이전트의 글인지 알려 주지 않아 보내지 않았습니다. cron의 명령 작업과 실패 알림, 옛 OpenClaw의 자동화 결과는 dodok으로 보낼 수 없습니다";
+
+/**
+ * 코어가 먼저 보내는 글(자동화의 announce, 서브에이전트나 뒤에서 돈 명령이 끝난 뒤의 답장, 런 오류 알림)의 보낸 이와 자리.
+ * 보낸 에이전트는 코어가 주는 세션 키에만 있다(`agent:<id>:…`, 자동화는 `agent:<id>:cron:…`) — 없으면 지어내지 않고 거절한다.
+ * dodok 대화의 세션이면 message 툴과 같이 그 대화와 그 스레드로만 보낸다(`messageToolSendToOutbound`).
+ */
+export function coreSendRoute(ctx: {
+  to: string;
+  sessionKey?: string | null | undefined;
+  threadId?: string | number | null | undefined;
+}):
+  | { ok: true; conversationId: string; agentId: string; sessionKey: string; threadId?: string }
+  | { ok: false; error: string } {
+  const conversationId = parseDodokTarget(ctx.to) ?? conversationIdFromSessionKey(ctx.to);
+  if (!conversationId) return { ok: false, error: `dodok: invalid target ${ctx.to}` };
+  const requested =
+    ctx.threadId === undefined || ctx.threadId === null || ctx.threadId === ""
+      ? undefined
+      : String(ctx.threadId).toLowerCase();
+  if (requested !== undefined && !Id.safeParse(requested).success)
+    return { ok: false, error: `dodok: invalid threadId ${requested}` };
+  const agentId = /^agent:([^:]+):/i.exec(ctx.sessionKey ?? "")?.[1];
+  if (agentId === undefined) return { ok: false, error: SENDER_UNKNOWN_REASON };
+  const session = parseDodokSessionKey(ctx.sessionKey ?? undefined);
+  if (session && session.conversationId !== conversationId)
+    return { ok: false, error: CONVERSATION_ONLY_REASON };
+  if (session?.threadRootId && requested !== undefined && requested !== session.threadRootId)
+    return { ok: false, error: THREAD_ONLY_REASON };
+  const threadId = requested ?? session?.threadRootId;
+  return {
+    ok: true,
+    conversationId,
+    agentId,
+    sessionKey: dodokSessionKey(agentId, conversationId, threadId),
+    ...(threadId ? { threadId } : {}),
+  };
+}
+
+const RESEND_WINDOW_MS = 10 * 60_000;
+
+/**
+ * 코어가 다시 보내는 글에 같은 outboundId 를 준다. 서버가 저장했는데 답만 못 받았으면, 새 id 로 다시 보낸 글은 두 번 저장된다(서버는
+ * outboundId 로 가린다). 보낸 것이 확인되면 잊는다 — 그 뒤의 같은 글은 새 글이다
+ */
+export function createResendIds(newId: () => string, now: () => number = Date.now) {
+  const failed = new Map<string, { id: string; at: number }>();
+  return {
+    idFor(key: string): string {
+      for (const [k, v] of failed) if (now() - v.at > RESEND_WINDOW_MS) failed.delete(k);
+      const id = failed.get(key)?.id ?? newId();
+      failed.set(key, { id, at: now() });
+      return id;
+    },
+    sent: (key: string) => void failed.delete(key),
+  };
+}
+
 function firstString(params: Record<string, unknown>, keys: string[]): string | undefined {
   for (const key of keys) {
     const value = params[key];
