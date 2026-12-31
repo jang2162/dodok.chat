@@ -1135,7 +1135,7 @@ host = TextField("서버 주소", $/host)
 token = TextField("배포 토큰", $/token)
 go = Button(Text("배포"), variant="primary", action=Event("deploy", {host: $/host, token: $/token}))`;
 
-/** 「예약 폼」 의 갈래: 바뀜(5초 뒤 B룸이 없어지고 인원의 처음 값이 바뀐다)·다시(20초 뒤 새 버튼으로 다시 묻는다)·잠깐(20초 뒤 만료)·없앰(15초 뒤 카드를 없앤다)·토큰(비밀을 묻는 칸) */
+/** 「예약 폼」 의 갈래: 바뀜(5초 뒤 B룸이 없어지고 인원의 처음 값이 바뀐다)·값(8초 뒤 제목·시작·인원에 값을 넣는다)·다시(20초 뒤 새 버튼으로 다시 묻는다)·잠깐(20초 뒤 만료)·없앰(15초 뒤 카드를 없앤다)·토큰(비밀을 묻는 칸) */
 function formCard(text: string): NonNullable<ScenarioScript["card"]> {
   const card = { text: "회의실을 예약하겠습니다. 아래 내용을 채워 주세요.", ui: BOOKING_UI };
   if (text.includes(`${BOOKING} 바뀜`))
@@ -1145,6 +1145,16 @@ function formCard(text: string): NonNullable<ScenarioScript["card"]> {
         {
           afterMs: 5_000,
           ui: `room = ChoicePicker("회의실", [{label: "A룸 (4명)", value: "a"}, {label: "C룸 (12명)", value: "c"}], $/f/room, checks=[?required()])\n$/f/people = "4"`,
+        },
+      ],
+    };
+  if (text.includes(`${BOOKING} 값`))
+    return {
+      ...card,
+      updates: [
+        {
+          afterMs: 8_000,
+          ui: '$/f/title = "1월 기획 회의"\n$/f/when = "2027-01-04T10:00"\n$/f/people = "6"',
         },
       ],
     };

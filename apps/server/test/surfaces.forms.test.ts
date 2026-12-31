@@ -257,3 +257,56 @@ describe("보낸 내용 삭제", () => {
     expect(button?.values).toMatchObject({ context: { total: 8 } });
   });
 });
+
+describe("에이전트가 칸에 값을 넣은 때", () => {
+  const filledOf = async (t: SurfaceSetup, messageId: string) => (await t.shown(messageId)).surface?.filled;
+
+  it("칸의 경로를 바로 쓰면 값이 같아도 넣은 것이고, 번호와 때를 함께 싣는다. 만들 때와 상관없는 데이터는 아니다", async () => {
+    const t = await surfaceSetup();
+    const { messageId, surfaceId } = await t.card(BOOK);
+    expect(await filledOf(t, messageId)).toBeUndefined();
+    await t.update(surfaceId, "$/price = 50000");
+    expect(await filledOf(t, messageId)).toBeUndefined();
+    t.pass(1000);
+    await t.update(surfaceId, '$/f/people = ""\n$/f/room/0 = "b"');
+    const at = t.now().toISOString();
+    expect(await filledOf(t, messageId)).toEqual({
+      people: { revision: 3, at },
+      room: { revision: 3, at },
+    });
+    t.pass(1000);
+    await t.update(surfaceId, '$/f/memo = "창가"');
+    expect(await filledOf(t, messageId)).toMatchObject({ people: { revision: 3 }, memo: { revision: 4 } });
+  });
+
+  it("위를 통째로 쓰면 값이 달라진 칸만이다 — 부탁하지 않은 칸의 사람이 쓴 값을 지우지 않게", async () => {
+    const t = await surfaceSetup();
+    const { messageId, surfaceId } = await t.card(BOOK);
+    await t.update(surfaceId, '$/f = {when: "2027-01-05T10:00", room: [], people: "", memo: ""}');
+    expect(Object.keys((await filledOf(t, messageId)) ?? {})).toEqual(["when"]);
+  });
+
+  it("칸이 가리키는 경로가 바뀌면 처음 값이 달라졌을 때만이고, 없어진 칸과 없앤 카드의 기록은 남지 않는다", async () => {
+    const t = await surfaceSetup();
+    const { messageId, surfaceId } = await t.card(BOOK);
+    await t.update(
+      surfaceId,
+      `$/g = {memo: "", people: "3"}
+memo = TextField("메모", $/g/memo, variant="longText")
+people = TextField("인원", $/g/people, variant="number")
+send = Button(Text("예약"), action=Event("book_room", {form: $/f, more: $/g}))`,
+    );
+    expect(Object.keys((await filledOf(t, messageId)) ?? {})).toEqual(["people"]);
+    t.pass(1000);
+    await t.update(
+      surfaceId,
+      `surface("${surfaceId}", update=true)\nroot = Column([when, room, memo, send, cancel])`,
+    );
+    expect(await filledOf(t, messageId)).toBeUndefined();
+    t.pass(1000);
+    await t.update(surfaceId, '$/f/when = "2027-01-06T10:00"');
+    t.pass(1000);
+    await t.update(surfaceId, `deleteSurface("${surfaceId}")`);
+    expect((await t.db.select().from(messageSurfaces))[0]?.filled).toEqual({});
+  });
+});

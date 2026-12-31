@@ -61,7 +61,9 @@ export const ShowUiInput = z.object({
     .trim()
     .min(1)
     .max(4000)
-    .describe("Message shown above the card, also in notifications and where cards cannot be shown"),
+    .describe(
+      "Message shown above the card, also in notifications and where cards cannot be shown. It never changes, so leave out values the card may change.",
+    ),
   ui,
   ttlMs: ttlMs.describe("How long the buttons work. Default 30 minutes"),
   reusable: reusable.describe("true keeps the buttons usable after a press"),

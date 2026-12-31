@@ -1,8 +1,10 @@
 import {
   A2UI_VERSION,
+  inputsOf,
   type Message,
   MessageSurface,
   SURFACE_POLICY_KEY,
+  type SurfaceFills,
   SurfaceInteractionValues,
   type SurfacePolicy,
   type SurfaceState,
@@ -75,11 +77,30 @@ export const stateOf = (row: SurfaceRow): SurfaceState => ({
   dataModel: row.dataModel,
 });
 
+/** 이번에 넣은 칸을 적는다. 카드에 없는 칸의 것은 버린다 */
+function fillsAfter(
+  row: SurfaceRow,
+  { state, filled, now }: { state: SurfaceState | null; filled: readonly string[]; now: Date },
+  revision: number,
+): SurfaceFills {
+  const here = new Set(inputsOf(state?.components ?? []).map((c) => c.id));
+  return Object.fromEntries([
+    ...Object.entries(row.filled).filter(([id]) => here.has(id)),
+    ...filled.map((id) => [id, { revision, at: now.toISOString() }] as const),
+  ]);
+}
+
 /** 고친 결과를 저장한다. `state` 가 null 이면 카드를 없애고 내용을 비운다 */
 export async function saveUpdate(
   tx: DbOrTx,
   row: SurfaceRow,
-  change: { outboundId: string; state: SurfaceState | null; componentsChanged: boolean; now: Date },
+  change: {
+    outboundId: string;
+    state: SurfaceState | null;
+    componentsChanged: boolean;
+    filled: readonly string[];
+    now: Date;
+  },
 ): Promise<number> {
   const { state, now } = change;
   const revision = row.revision + 1;
@@ -88,6 +109,7 @@ export async function saveUpdate(
     .set({
       components: state?.components ?? [],
       dataModel: state?.dataModel ?? {},
+      filled: fillsAfter(row, change, revision),
       revision,
       ...(change.componentsChanged ? { componentsRevision: row.componentsRevision + 1 } : {}),
       ...(state === null ? { deletedAt: now } : {}),
@@ -170,6 +192,7 @@ function rowToSurface(row: SurfaceRow): MessageSurface {
       componentsRevision: row.componentsRevision,
       expiresAt: row.expiresAt.toISOString(),
       consumed: row.consumed,
+      ...(Object.keys(row.filled).length === 0 ? {} : { filled: row.filled }),
     },
     "surface",
   );

@@ -13,7 +13,7 @@ import { createLogger } from "../src/logger";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createAgentMessage } from "../src/modules/messages/service";
 import { LIMITS } from "../src/modules/ops/limits";
-import { newSurface } from "../src/modules/surfaces/service";
+import { newSurface, updateSurface } from "../src/modules/surfaces/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { expectOk, newAgent, pat } from "./helpers/control";
 import { bearer, makePrivate, type User } from "./helpers/private";
@@ -22,6 +22,8 @@ import { connectWire, recordEvents, type WireClient } from "./helpers/wire";
 
 const SENT = "표시가나다라";
 const REFUSED = "거절마바사아";
+/** 에이전트가 칸에 값을 넣은 때 — 카드와 함께만 간다 */
+const FILLED_AT = "2031-02-03T04:05:06.000Z";
 const EVENTS = [
   "message.updated",
   "run.state",
@@ -127,6 +129,18 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
       externalId: uuid(),
       surface: form(),
     });
+    const { surfaceId } = (JSON.parse(await get(mia, `/messages/${id}`)) as { message: Message }).message
+      .surface!.message.createSurface;
+    await updateSurface(
+      { db: app.db, bus: app.bus, now: () => new Date(FILLED_AT) },
+      {
+        surfaceId,
+        outboundId: uuid(),
+        agentId: asker.id,
+        conversationId,
+        messages: [{ version: "1.0", updateDataModel: { surfaceId, path: "/memo", value: "" } }],
+      },
+    );
     card = (JSON.parse(await get(mia, `/messages/${id}`)) as { message: Message }).message;
 
     // 먼저 거절된다 — 값이 로그나 이벤트에 남지 않는지 아래에서 함께 본다
@@ -156,6 +170,23 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
   it("읽지 못하는 사람에게는 이벤트로도 주소로도 가지 않는다 — 관리자여도", async () => {
     expect(JSON.stringify(events.jun)).not.toContain(SENT);
     expect(await get(jun, `/messages/${card.id}`)).not.toContain(SENT);
+  });
+
+  it("에이전트가 값을 넣은 때도 그 대화를 읽는 사람의 카드에만 있다. 누가 부탁했는지는 어디에도 없다", async () => {
+    expect(card.surface?.filled).toEqual({ memo: { revision: 2, at: FILLED_AT } });
+    await vi.waitFor(() => expect(JSON.stringify(events.owner)).toContain(FILLED_AT));
+    const read = expectOk(await app.control.call(pat(mia.id), "read_messages", { conversationId }));
+    const elsewhere = [
+      events.jun,
+      events.owner!.filter((e) => e.event !== "message.updated"),
+      adapter.calls.send,
+      read,
+      await get(jun, `/messages/${card.id}`),
+      await get(owner, "/channels"),
+      await get(owner, "/ops/events"),
+      logs,
+    ];
+    expect(JSON.stringify(elsewhere)).not.toContain(FILLED_AT);
   });
 
   it("다른 에이전트의 대화 블록, 다시 부른 같은 에이전트의 블록에 싣지 않는다", async () => {

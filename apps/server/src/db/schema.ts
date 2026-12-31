@@ -38,6 +38,7 @@ import {
   type SidebarLayout,
   type StatusMode,
   type StoredSurfaceComponent,
+  type SurfaceFills,
   type SurfacePolicy,
   type RunEvent,
   type RunUsage,
@@ -1421,6 +1422,8 @@ export const messageSurfaces = pgTable(
     expiresAt: ts("expires_at").notNull(),
     /** 1회용 카드에서 잠긴 버튼들 — 하나를 누를 때 카드에 있던 것 모두 */
     consumed: json<string[]>("consumed_json").notNull(),
+    /** 에이전트가 고치며 값을 넣은 칸들. 앞 버전의 서버가 넣은 행도 읽히게 기본값을 둔다 */
+    filled: json<SurfaceFills>("filled_json").notNull().default({}),
     revision: integer("revision").notNull(),
     componentsRevision: integer("components_revision").notNull(),
     deletedAt: ts("deleted_at"),

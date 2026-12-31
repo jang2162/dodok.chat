@@ -13,18 +13,31 @@ const Touched = z.record(
     value: z.union([z.string(), z.boolean(), z.array(z.string())]),
     /** 고른 값의 이름 — 에이전트가 선택지를 없앤 뒤에도 무엇이 없어졌는지 말한다 */
     labels: z.record(z.string(), z.string()).optional(),
+    /** 이 값을 쓴 때의 카드 번호 — 에이전트가 그 뒤에 넣었는지 가린다. 앞 버전이 적은 것에는 없다 */
+    revision: z.number().optional(),
+    /** `aside` 에이전트의 새 값을 보이고 이 값은 물러나 있다. `offered` 새 값이 온 것을 보고도 이어서 썼다 */
+    state: z.enum(["aside", "offered"]).optional(),
   }),
 );
 /** 손댄 칸들(칸 id → 값) */
-export type Touched = Record<string, { value: InputValue; labels?: Record<string, string> | undefined }>;
+export type Touched = Record<
+  string,
+  {
+    value: InputValue;
+    labels?: Record<string, string> | undefined;
+    revision?: number | undefined;
+    state?: "aside" | "offered" | undefined;
+  }
+>;
 const Draft = z.object({
   channelId: z.string(),
   messageId: z.string(),
   /** 카드의 만료(ms) — 지나면 화면에 없어도 지운다 */
   expiresAt: z.number(),
   touched: Touched,
-  /** 이 사람이 알고 있는 카드의 모양(`formShape`) — 달라졌으면 에이전트가 고친 것이다 */
+  /** 이 사람이 알고 있는 카드(`seenOf`) — 달라졌으면 에이전트가 고친 것이다. `values` 는 앞 버전이 적은 것에 없다 */
   shape: z.number(),
+  values: z.record(z.string(), z.number()).optional(),
   page: z.string(),
 });
 export type FormDraft = z.infer<typeof Draft>;
