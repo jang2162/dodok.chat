@@ -965,7 +965,7 @@ docker compose ps                               # app (healthy)
 curl -fsS https://<도메인>/api/v1/setup/plugin-install.sh | bash -s update
 ```
 
-Gateway 를 끄고, 서버가 고른 npm 버전을 설치하고, 다시 켠다. 몇 분 걸릴 수 있으니 끊지 말고 기다린다.
+Gateway 를 끄고, 서버가 고른 npm 버전을 설치하고, 다시 켠다(앱이 서비스 없이 직접 돌리는 Gateway 는 떠 있는 채 설치하고 끝에 한 번 끈다). 몇 분 걸릴 수 있으니 끊지 말고 기다린다.
 
 | Gateway 를 돌리는 것 | 화면의 「업데이트」 | 직접 할 때 화면에 보이는 명령 | OpenClaw 를 올리는 법 |
 | --- | --- | --- | --- |
