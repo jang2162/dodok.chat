@@ -711,7 +711,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     async send(input) {
       if (closed) throw adapterClosed();
       if (!config.enabled) throw unavailable("gateway is disabled");
-      // 플러그인은 런이 시작될 때(onAgentRunStart) ack 하므로 Gateway 이벤트가 ack 보다 먼저 올 수 있다 — 전송 전에 등록한다
+      // 플러그인은 런이 시작될 때 ack 하므로 Gateway 이벤트가 ack 보다 먼저 올 수 있다 — 전송 전에 등록한다
       knownRunIds.add(input.runId);
       runSessions.set(input.runId, input.sessionKey);
       // 접속 뒤 새로 생긴 세션은 재접속 복구 구독에 없다 — 전송 전에 구독해야 Gateway 델타·툴 이벤트가 온다(Phase 1 실연에서 발견).

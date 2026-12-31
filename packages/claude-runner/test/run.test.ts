@@ -16,7 +16,7 @@ import {
   CONTROL_TOOLS,
   RUNNER_CONTROL_TOOLS,
   type RunnerRunBot,
-  renderRunnerPrompt,
+  renderRunnerPrompt as renderPrompt,
   RUNNER_BOT_SOUL_HEADER,
   type ErrorCode,
   type RunEventBody,
@@ -50,11 +50,15 @@ import {
 import type { TrackedCliProcess } from "../src/drivers/claude/cli-processes";
 import { toContextBreakdown } from "../src/drivers/claude/context-usage";
 import { createRunSink } from "../src/sink";
+import { plainText } from "../src/drivers/claude/plain-text";
 import { alwaysAllowKey } from "../src/drivers/claude/approvals";
 import { toAgentCommands } from "../src/drivers/claude";
 import { createFakeBridge, type FakeBridge } from "./helpers/fake-bridge";
 import { createFakeSdk, FAKE_CONTEXT_USAGE, script, sdkMsg, type FakeSdk } from "./helpers/fake-query";
 import { AGENT, runSpec, runStart, SESSION_ID } from "./helpers/fixtures";
+
+/** CLI 가 받는 글 */
+const renderRunnerPrompt = (...args: Parameters<typeof renderPrompt>) => plainText(renderPrompt(...args));
 
 const BASE_ENV = {
   PATH: "/usr/bin:/bin",
@@ -251,6 +255,7 @@ describe("buildQueryOptions", () => {
       NODE_EXTRA_CA_CERTS: "/etc/ssl/corp-ca.pem",
       CLAUDE_CONFIG_DIR: "/home/u/.dodok-runner/claude",
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+      CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
     });
     const serialized = JSON.stringify(o.env);
     for (const secret of ["sk-ant-secret", "drn_secret", "aws-secret", "ANTHROPIC_API_KEY", "AWS_SECRET"]) {

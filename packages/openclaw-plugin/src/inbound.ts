@@ -157,7 +157,24 @@ export type CoreTurnAdmission = {
 };
 
 /**
- * 계획서 10장 #14 — 브리지 `inbound.deliver` ack. 런이 시작되면 `onAgentRunStart` 의 runId 를 실어 `dispatch`,
+ * 런이 시작됐다고 코어가 부르는 콜백. `onAgentRunStart` 는 2027년 1월 첫 정식판에서 없어지고, 새 이름 `onPreparedAgentRunStart` 는
+ * 플러그인이 지원하는 가장 낮은 판(2026.9.4)에 없다 — 판을 가리지 않고 둘 다 넘긴다. 둘 다 아는 판은 새 이름만 부른다(설치본
+ * `dist/agent-run-start-*.mjs`). 둘 다 불리면 먼저 온 이름만 듣는다. 코어는 돌려주는 값을 읽으므로 아무것도 돌려주지 않는다.
+ */
+export function runStartCallbacks(started: (runId: string) => void) {
+  let heard: "legacy" | "prepared" | undefined;
+  const hear = (name: "legacy" | "prepared", runId: string): void => {
+    heard ??= name;
+    if (heard === name) started(runId);
+  };
+  return {
+    onPreparedAgentRunStart: (start: { runId: string }) => hear("prepared", start.runId),
+    onAgentRunStart: (runId: string) => hear("legacy", runId),
+  };
+}
+
+/**
+ * 계획서 10장 #14 — 브리지 `inbound.deliver` ack. 런이 시작되면 `runStartCallbacks` 가 받은 runId 를 실어 `dispatch`,
  * 런 없이 디스패치가 끝나면 코어 admission 을 옮긴다. 코어의 `dispatch` 밖 kind 는 에이전트 런이 없으므로
  * 우리 계약에서는 전부 `drop` 이다. 봇 루프 보호 drop 은 코어가 `reason: "bot-loop-protection"` 을 준다(ADR 0002 7.2).
  */
