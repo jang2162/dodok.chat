@@ -68,6 +68,8 @@ openclaw config set attachments.ttlHours 168
 
 After a file is deleted, an agent can no longer open it. Attach the file again if the agent needs it.
 
+OpenClaw 2026.12.1 also keeps a copy in `media/inbound` inside the agent's workspace, and this setting does not delete it. Update OpenClaw to the latest version and delete the remaining copies yourself.
+
 Agents on the same Gateway share one folder for these files. An agent that can read files on that computer can also read files from other private channels and direct messages. Use separate Gateways if conversations must not see each other's files.
 
 When an agent reads a file from a direct message or private channel that you linked in your message, the Gateway does not save another copy. In this case the agent can read only text files up to 32 KiB. The same limit applies to files in earlier messages when the Gateway is set to keep agents from opening files outside their workspace. For larger files, attach the file to the message that calls the agent.
