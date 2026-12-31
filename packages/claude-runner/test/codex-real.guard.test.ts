@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CODEX_BIN, type CodexLab, createCodexLab } from "./helpers/codex-lab";
 import type { FakeResponses } from "./helpers/fake-responses";
 import { runStart } from "./helpers/fixtures";
+import { placeOfFile, receivedFiles } from "./helpers/received-files";
 
 // 진짜 Codex 0.180.0 과 가짜 모델 API — 표(codex-real.matrix) 밖의 안전 조건. 돌리는 법은 그 파일에 있다
 
@@ -412,6 +413,28 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 안전 조건", { timeout: 60_000 
         encoding: "utf8",
       });
       expect(left).toBe("");
+    });
+
+    it("받은 첨부는 어느 모드에서든 묻지 않고 읽는다. 고치지 못하고, 다른 대화의 것은 읽지 못한다", async () => {
+      const lab = await open({ code });
+      const { files, other, attach } = receivedFiles(lab.base);
+      const M = "0192f000-0000-7000-8000-00000000b0";
+      for (const [i, mode] of (["plan", "dontAsk", "default", "acceptEdits"] as const).entries()) {
+        const id = `${M}1${i}`;
+        const path = placeOfFile(files.dir, id, "1-개발_뉴스.md");
+        const r = await lab.run({
+          mode,
+          answer: "deny",
+          ...attach(id, "개발 뉴스.md".normalize("NFD"), "MINEBODY\n"),
+          steps: [{ shell: `cat ${path}` }, { shell: `cat ${other}` }, { shell: `echo x > ${path}` }, TEXT],
+        });
+        expect([r.final, r.asked.length], mode).toEqual(["끝", 0]);
+        expect(said(lab.api), mode).toContain(`<attached-file name=\\"개발 뉴스.md\\">`);
+        expect(r.outputs[0], mode).toContain("MINEBODY");
+        expect(r.outputs.join(), mode).not.toContain("OTHERBODY");
+        expect(readFileSync(path, "utf8"), mode).toBe("MINEBODY\n");
+        expect(JSON.stringify(r.events), mode).toContain("첨부 파일/1-개발_뉴스.md");
+      }
     });
   });
 });

@@ -9,6 +9,7 @@ import {
 import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
 import { imageFailureNote, loadImageBlocks } from "../../images";
+import { loadInboundFiles } from "../../inbound-files";
 import { createPathMasker, workdirRoots } from "../../mask";
 import { createRunMcpServer } from "../../run-tools";
 import { abortedFinal, type RunSink } from "../../sink";
@@ -80,7 +81,12 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
   const allowOutside = spec.allowOutsideWorkdir === true;
   const workdir = realpathSync.native(spec.workdir);
   const config = lockdownConfig(
-    openCodeRules({ mode, denied: denied.actions, allowOutside }),
+    openCodeRules({
+      mode,
+      denied: denied.actions,
+      allowOutside,
+      ...(spec.files ? { files: spec.files.dir } : {}),
+    }),
     ctx.harness?.config,
   );
   const files = writeConfig(config, ctx.baseEnv);
@@ -171,6 +177,7 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
       value: `${start.channelRulesAppend}\n\n${SHELL_NOTE}`,
     });
     const images = await loadImageBlocks(deliver, sink.http, signal);
+    const received = await loadInboundFiles(deliver, spec.files, sink.http, signal);
 
     const root = sessionId;
     let foreign!: () => void;
@@ -181,6 +188,7 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
       workdir,
       autoEdit: mode.autoEdit,
       allowOutside,
+      ...(spec.files ? { files: spec.files } : {}),
       mask: sink.mask,
       openMask: createPathMasker(workdirRoots(workdir), { showOutside: true }),
       emit: (r) => sink.requestApproval(r),
@@ -219,7 +227,9 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
       text: [
         `${start.turnFacts}\n\n${renderRunnerPrompt(deliver, { continuing: resumed !== undefined })}`,
         ...(images.failed > 0 ? [imageFailureNote(images.failed)] : []),
-      ].join("\n\n"),
+      ]
+        .join("\n\n")
+        .concat(received(resumed !== undefined)),
       ...(images.blocks.length === 0
         ? {}
         : {

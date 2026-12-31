@@ -23,7 +23,10 @@ export type AttachmentsHttp = {
     mime?: string;
     signal?: AbortSignal;
   }): Promise<Attachment>;
-  download(id: string, o?: { signal?: AbortSignal }): Promise<{ bytes: Buffer; mime: string }>;
+  download(
+    id: string,
+    o?: { signal?: AbortSignal; timeoutMs?: number },
+  ): Promise<{ bytes: Buffer; mime: string }>;
 };
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -44,8 +47,9 @@ export function createAttachmentsHttp(o: {
     init: RequestInit,
     what: string,
     runSignal: AbortSignal | undefined,
+    limitMs = timeoutMs,
   ): Promise<Response> {
-    const timeout = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(limitMs);
     let res: Response;
     try {
       res = await doFetch(url, {
@@ -95,6 +99,7 @@ export function createAttachmentsHttp(o: {
         { headers: { authorization: `Bearer ${o.token}` } },
         "다운로드",
         opts?.signal,
+        opts?.timeoutMs,
       );
       return {
         bytes: Buffer.from(await res.arrayBuffer()),

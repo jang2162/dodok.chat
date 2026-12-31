@@ -55,6 +55,7 @@ import {
 import { homedir } from "node:os";
 import { io, type Socket } from "socket.io-client";
 import { type AttachmentsHttp, createAttachmentsHttp } from "./attachments-http";
+import type { FileStore } from "./inbound-files";
 import { checkCeiling, resolveBot, resolveProject } from "./ceiling";
 import type { MachineFile, ProgramCeiling, ResolvedRunnerConfig, RunnerCeiling } from "./config";
 import {
@@ -183,6 +184,8 @@ export type RunnerConnectionOptions = {
   stopWaitMs?: number;
   /** 없으면 serverUrl·토큰으로 러너 첨부 HTTP 를 만든다 */
   attachmentsHttp?: AttachmentsHttp;
+  /** 이미지가 아닌 첨부를 둘 자리 — 없으면 이름만 전한다 */
+  files?: FileStore;
   postAckTimeoutMs?: number;
   /** 시험이 줄인다 — 기본 COMMANDS_LIST_TIMEOUT_MS */
   commandsListTimeoutMs?: number;
@@ -1043,9 +1046,14 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         allowedToolsCeiling: programCeiling.allowedToolsCeiling,
       },
     };
+    if (opts.files) {
+      spec.files = opts.files.of(start.deliver.sessionKey);
+      opts.files.touch(start.deliver.sessionKey);
+    }
     const sink = createRunSink({
       workdir: spec.workdir,
       allowOutsideWorkdir: spec.allowOutsideWorkdir,
+      ...(spec.files ? { files: spec.files } : {}),
       emit,
       bridge: bridgeFor(generation),
     });
@@ -1358,7 +1366,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         return { ok: false, reason: "unknown" };
       }
     },
-    openFollowup({ runId, workdir, allowOutsideWorkdir }) {
+    openFollowup({ runId, workdir, allowOutsideWorkdir, files }) {
       const controller = new AbortController();
       followups.set(runId, controller);
       if (!socket.connected) controller.abort();
@@ -1367,6 +1375,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       const sink = createRunSink({
         workdir,
         allowOutsideWorkdir,
+        ...(files ? { files } : {}),
         emit,
         bridge: bridgeFor(generation),
       });

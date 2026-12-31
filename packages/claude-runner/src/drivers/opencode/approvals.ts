@@ -4,6 +4,7 @@ import { createApprovalCards } from "../../approval-cards";
 import { ARGS_MAX, cutArgs, revealHidden } from "../../approval-text";
 import { isInside } from "../../ceiling";
 import { finalPath, placeOf } from "../../edit-places";
+import { filesPlace, patternBase, type SessionFiles } from "../../inbound-files";
 import type { PathMasker } from "../../mask";
 import type { ApprovalOutcome } from "../../sink";
 import { HELPER } from "./permissions";
@@ -34,6 +35,8 @@ export type OpenCodeApprovalsDeps = {
   workdir: string;
   autoEdit: boolean;
   allowOutside: boolean;
+  /** 이 세션의 첨부 — 묻지 않고 읽는다. 다른 세션의 것은 밖을 열었어도 막는다 */
+  files?: SessionFiles;
   mask: PathMasker;
   /** 셸 명령의 가림 — 작업 디렉터리 밖 경로를 보인다. 무엇을 허락하는지 알아야 한다 */
   openMask: PathMasker;
@@ -161,22 +164,40 @@ export function createOpenCodeApprovals(deps: OpenCodeApprovalsDeps): {
       (told === undefined || place(told) !== place(given))
     )
       return blocked("unreadable path");
-    const inside = (ok: boolean): Reply => {
-      if (ok || deps.allowOutside) return ONCE;
+    const received = (path: unknown, search = false) =>
+      deps.files === undefined || typeof path !== "string" || path.startsWith("~")
+        ? "elsewhere"
+        : filesPlace(path, deps.workdir, deps.files, search);
+    const inside = (ok: boolean, places: ReturnType<typeof received>[] = []): Reply => {
+      if (places.includes("other")) {
+        deps.onRefused?.(callId, "다른 대화의 첨부 파일을 읽으려고 해 거절했습니다");
+        return blocked("the path holds files from other conversations");
+      }
+      if (ok || deps.allowOutside || (places.length > 0 && places.every((p) => p === "own"))) return ONCE;
       deps.onRefused?.(callId, "작업 디렉터리 밖을 읽으려고 해 거절했습니다");
       return blocked("the path is outside the working directory");
     };
     switch (data.action) {
       case "read":
-        return inside(resources.every((path) => readable(path, deps.workdir)));
+        return inside(
+          resources.every((path) => readable(path, deps.workdir)),
+          resources.map((path) => received(path)),
+        );
       case "glob":
       case "grep": {
         const path = metadata.path ?? ".";
         const patterns = [...(data.action === "glob" ? resources : []), metadata.include ?? ""];
+        const stays = patterns.every((p) => typeof p === "string" && !escapes(p));
+        const searched = [
+          path,
+          ...(data.action === "glob" && typeof path === "string"
+            ? resources.map((p) => patternBase(p, path))
+            : []),
+        ].map((p) => received(p, true));
         return inside(
-          typeof path === "string" &&
-            readable(path, deps.workdir) &&
-            patterns.every((p) => typeof p === "string" && !escapes(p)),
+          typeof path === "string" && readable(path, deps.workdir) && stays,
+          // 무늬가 밖으로 나갈 수 있으면 시작한 자리만으로 허락하지 않는다
+          searched.map((p) => (p === "own" && !stays ? "elsewhere" : p)),
         );
       }
       // 이 물음 뒤에 그 도구의 물음이 따로 온다. 셸은 그 카드에 폴더와 명령이 모두 보인다

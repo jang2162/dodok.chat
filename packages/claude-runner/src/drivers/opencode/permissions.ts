@@ -88,6 +88,8 @@ export function openCodeRules(o: {
   mode: OpenCodeMode;
   denied: readonly string[];
   allowOutside: boolean;
+  /** 이 세션의 첨부 폴더 — 읽기는 approvals.ts 가 링크를 풀어 본다 */
+  files?: string;
 }): Rule[] {
   const { mode } = o;
   // 셸은 밖을 만지는 명령도 카드로 묻는다. 읽기만 하는 모드에서는 물을 것이 없다
@@ -97,6 +99,7 @@ export function openCodeRules(o: {
     rule("*", "deny"),
     ...["read", "glob", "grep"].map((action) => rule(action, mode.read)),
     rule("external_directory", outside),
+    ...(o.files === undefined ? [] : [rule("external_directory", "allow", `${o.files}/*`)]),
     rule("edit", mode.edit),
     rule("shell", mode.shell),
     rule("subagent", "allow", HELPER),

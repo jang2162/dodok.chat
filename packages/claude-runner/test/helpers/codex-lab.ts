@@ -158,6 +158,7 @@ export async function createCodexLab(
     const sink = createRunSink({
       workdir: work,
       allowOutsideWorkdir: p.spec?.allowOutsideWorkdir === true,
+      ...(p.spec?.files ? { files: p.spec.files } : {}),
       bridge: {
         ...bridge,
         ...(p.http ? { http: p.http } : {}),

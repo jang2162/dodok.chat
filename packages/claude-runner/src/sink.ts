@@ -15,6 +15,7 @@ import {
 } from "@dodok/shared";
 import type { AttachmentsHttp } from "./attachments-http";
 import type { ControlCallOutcome } from "./control-tools";
+import type { SessionFiles } from "./inbound-files";
 import { createPathMasker, type PathMasker, workdirRoots } from "./mask";
 
 // 런이 서버로 내보내는 한 자리(러너 일반화 스펙 4장 RunSink). 호스트 경로 가림은 여기서 정한다 — 가리는 뿌리(작업 디렉터리의
@@ -48,8 +49,15 @@ export function abortStopReason(reason: unknown): string {
 export type ApprovalOutcome = Pick<RunnerApprovalResolve, "decision" | "reason">;
 
 /** 작업 디렉터리 경로를 가리는 함수 — 이 런의 sink 와 드라이버의 요약(승인 카드)이 같은 뿌리를 쓴다 */
-export const workdirMasker = (workdir: string, allowOutsideWorkdir = false): PathMasker =>
-  createPathMasker(workdirRoots(workdir), { showOutside: allowOutsideWorkdir });
+export const workdirMasker = (
+  workdir: string,
+  allowOutsideWorkdir = false,
+  files?: SessionFiles,
+): PathMasker =>
+  createPathMasker(workdirRoots(workdir), {
+    showOutside: allowOutsideWorkdir,
+    ...(files === undefined ? {} : { files: files.dir }),
+  });
 
 /** run.* 프레임을 내보내는 길 — 연결이 연결 세대에 묶어 만든다 */
 export type RunEmitter = {
@@ -113,10 +121,11 @@ export function createRunSink(o: {
   workdir: string;
   /** 이 런의 에이전트가 「작업 디렉터리 밖 접근 허용」을 켰다 — 밖 경로를 가리지 않는다 */
   allowOutsideWorkdir?: boolean;
+  files?: SessionFiles;
   emit: RunEmitter;
   bridge: RunBridge;
 }): RunSink {
-  const mask = workdirMasker(o.workdir, o.allowOutsideWorkdir);
+  const mask = workdirMasker(o.workdir, o.allowOutsideWorkdir, o.files);
   const { emit, bridge } = o;
   return {
     mask,
