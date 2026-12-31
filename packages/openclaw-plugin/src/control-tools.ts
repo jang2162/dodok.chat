@@ -15,6 +15,7 @@ import {
   CONTROL_TOOLS,
   controlToolJsonSchema,
   controlToolsFor,
+  opensConfirmCard,
   parseDodokSessionKey,
   SurfaceFailures,
 } from "@dodok/shared";
@@ -54,6 +55,8 @@ export type ControlAgentTool = {
   label: string;
   description: string;
   parameters: Record<string, unknown>;
+  /** SDK AnyAgentTool.catalogMode — Code Mode 와 Tool Search 의 목록에 넣지 않고 모델에게 바로 보인다. 2026.9.4 에도 있다 */
+  catalogMode?: "direct-only";
   execute: (toolCallId: string, params: unknown, signal?: AbortSignal) => Promise<ToolResult>;
   /** SDK AnyAgentTool.prepareBeforeToolCallParams — 실행 직전 Gateway 가 부르고 hookContext.runId 에 그 호출의 OpenClaw 런 id 를 싣는다 */
   prepareBeforeToolCallParams: (
@@ -135,6 +138,8 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
       label: `dodok ${tool.name}`,
       description: tool.description,
       parameters: controlToolJsonSchema(tool),
+      // Code Mode 의 exec 는 약 10초 뒤 waiting 으로 돌아온다. 그때 모델이 실행을 끝내면 사람이 누르기 전에 카드가 닫힌다
+      ...(opensConfirmCard(tool) ? { catalogMode: "direct-only" as const } : {}),
       prepareBeforeToolCallParams: (params, { toolCallId, hookContext }) => {
         const hostRunId = (hookContext as { runId?: unknown } | undefined)?.runId;
         if (toolCallId && typeof hostRunId === "string") hostRunIds.set(toolCallId, hostRunId);

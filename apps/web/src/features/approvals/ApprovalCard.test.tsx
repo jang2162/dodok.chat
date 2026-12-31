@@ -258,7 +258,7 @@ describe("ApprovalCard", () => {
         .getState()
         .apply(approval({ status: "cancelled", reason: "run-aborted", expiresAt: iso(NOW + 3_000) })),
     );
-    expect(screen.getByText("취소됨 (실행 중지)")).toBeInTheDocument();
+    expect(screen.getByText("취소됨 (실행 종료)")).toBeInTheDocument();
     expect(screen.queryByText("만료됨")).not.toBeInTheDocument();
   });
 
@@ -721,7 +721,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
 
   it.each([
     ["expired", "timeout", "만료됨"],
-    ["cancelled", "run-aborted", "취소됨 (실행 중지)"],
+    ["cancelled", "run-aborted", "취소됨 (실행 종료)"],
   ] as const)("%s 는 「%s」 까닭과 함께 결과 한 줄 — 버튼·대기 문구 없음", (status, reason, text) => {
     renderControl(control({ status, reason }), controlClient("owner"));
     expect(screen.getByText(text)).toBeInTheDocument();

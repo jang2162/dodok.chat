@@ -39,6 +39,13 @@ export type ControlTool<I extends z.ZodObject = z.ZodObject> = {
 };
 
 /**
+ * 채널 안 에이전트가 부르면 확인 카드가 뜰 수 있는가 — `write` 는 늘, 그 밖은 `confirms` 를 단 도구만. 카드는 사람을 몇 분 기다리므로
+ * 플러그인이 이 도구들은 Code Mode 의 프로그램이 아니라 모델이 직접 부르게 한다
+ */
+export const opensConfirmCard = (tool: { name: string; access?: ControlAccess; confirms?: true }): boolean =>
+  tool.access === "write" || tool.confirms === true;
+
+/**
  * 읽은 글을 모델 문맥으로 가져오는 도구의 설명에 붙인다 — 채널 글 속 지시(프롬프트 주입)로 쓰기 도구가 불리지 않게.
  * 쓰기는 확인 카드가 한 번 더 막지만, 카드는 시킨 사람이 내용을 읽고 누를 때만 방어선이다
  */

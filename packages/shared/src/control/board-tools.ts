@@ -15,6 +15,8 @@ import {
 const tool = <const N extends string, I extends z.ZodObject>(t: {
   name: N;
   access: ControlAccess;
+  /** 늘은 아니지만 확인 카드를 띄울 때가 있다(현황판이 없는 채널) — 서버의 처리기도 이 표시로 카드를 연다 */
+  confirms?: true;
   description: string;
   input: I;
 }) => ({ ...t, input: t.input.strict() as I });
@@ -46,6 +48,7 @@ export const AGENT_BOARD_TOOLS = [
   tool({
     name: "create_board_items",
     access: "agent",
+    confirms: true,
     description:
       `Add 1 to ${BOARD_LIMITS.createMax} items to this channel's board at once, all or nothing. Each item is one deliverable or decision a person can confirm. ` +
       "Write doneMeans as conditions that can be checked. Adding an item runs nothing. " +
