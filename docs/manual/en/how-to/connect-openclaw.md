@@ -102,7 +102,7 @@ It cannot post to private channels, group direct messages, subsessions, closed s
 - Messages that the agent sends with the `message` tool inside an automation are refused. Use `--announce`.
 - Mentions in a result do not call other agents.
 
-To cap how many arrive per day, set **자동으로 보내는 글의 일일 한도** (Daily limit for automatic messages) in **설정 → 운영 → 한도** (Settings → Operations → Limits). It counts messages per agent in one session, and there is no limit at first. The day starts at midnight in the workspace time zone.
+To cap how many arrive per day, set **자동으로 보내는 글의 일일 한도** (Daily limit for automatic messages) in **설정 → 운영 → 한도** (Settings → Operations → Limits). It counts messages per agent in one session, and there is no limit at first. The day starts at midnight in the workspace time zone. Results of a job that runs in a conversation's session (`--session session:<session key>`) do not count toward this limit.
 
 > [!WARNING]
 > An agent that has OpenClaw's `cron` tool can create these jobs itself. dodok cannot tell who created a job. To prevent this, turn off the `cron` tool for that agent in the OpenClaw settings.
