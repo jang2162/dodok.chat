@@ -72,6 +72,8 @@ export const BRIDGE_SERVER_FEATURES = [
   "boardSelfAdd",
   "a2ui",
   "a2uiForms",
+  "a2uiMedia",
+  "a2uiCharts",
   "attachmentRead",
 ] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;

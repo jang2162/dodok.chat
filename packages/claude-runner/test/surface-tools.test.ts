@@ -1,10 +1,13 @@
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { controlToolJsonSchema, surfaceToolsFor } from "@dodok/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDodokMcpHttp, type DodokMcpHttp } from "../src/dodok-mcp-http";
 import { buildQueryOptions } from "../src/drivers/claude/run";
 import type { SdkMcpServer, SdkMcpTool, SdkPort } from "../src/drivers/claude/sdk";
-import { createDodokMcpServer } from "../src/post-tool";
+import { createDodokMcpServer, createFileUploader } from "../src/post-tool";
 import { createRunSink, type RunEmitter } from "../src/sink";
 import { createSurfaceTools, SURFACE_TOOL_FULL_NAMES } from "../src/surface-tools";
 import { createFakeBridge } from "./helpers/fake-bridge";
@@ -14,9 +17,13 @@ type ToolResult = { content: Array<{ text: string }>; isError?: boolean };
 const WORK = "/Users/me/proj";
 const SURFACE_ID = "srf_1";
 
-function harness(opts: Parameters<typeof createFakeBridge>[0] = {}, signal = new AbortController().signal) {
+function harness(
+  opts: Parameters<typeof createFakeBridge>[0] = {},
+  signal = new AbortController().signal,
+  workdir = WORK,
+) {
   const bridge = createFakeBridge({ a2ui: true, ...opts });
-  const sink = createRunSink({ workdir: WORK, emit: {} as RunEmitter, bridge });
+  const sink = createRunSink({ workdir, emit: {} as RunEmitter, bridge });
   const { deliver } = runSpec().start;
   const tools = createSurfaceTools({
     binding: async () => ({
@@ -24,9 +31,12 @@ function harness(opts: Parameters<typeof createFakeBridge>[0] = {}, signal = new
       signal,
       post: (m) => sink.post(m),
       updateSurface: (u) => sink.updateSurface(u),
+      upload: createFileUploader({ workdir, deliver, http: sink.http, mask: sink.mask, signal }),
     }),
     unbound: "실행 없음",
     forms: true,
+    media: true,
+    charts: true,
     newId: () => "id",
     now: () => 0,
     wait: async () => {},
@@ -106,6 +116,54 @@ describe("러너의 카드 도구", () => {
   });
 });
 
+describe("show_ui 의 files", () => {
+  let base: string | undefined;
+  afterEach(() => base && rmSync(base, { recursive: true, force: true }));
+  const make = () => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), "dodok-card-files-")));
+    const work = join(base, "work");
+    mkdirSync(join(work, "out"), { recursive: true });
+    writeFileSync(join(work, "out/cost report.csv"), "a,b");
+    writeFileSync(join(base, "secret.txt"), "비밀");
+    symlinkSync(join(base, "secret.txt"), join(work, "link.txt"));
+    const uploaded: string[] = [];
+    const h = harness(
+      {
+        upload: (name) => {
+          uploaded.push(name);
+          return { id: `att-${uploaded.length}` } as never;
+        },
+      },
+      undefined,
+      work,
+    );
+    return { ...h, work, uploaded };
+  };
+  const ui = 'root = File("artifact://cost report.csv")';
+
+  it("post 와 같은 길로 올려 카드의 첨부로 싣고, artifact:// 는 가리지 않는다", async () => {
+    const h = make();
+    expect((await h.run("show_ui", { text: "비용", ui, files: ["out/cost report.csv"] })).isError).toBe(
+      undefined,
+    );
+    expect(h.uploaded).toEqual(["cost report.csv"]);
+    expect(h.bridge.posts).toMatchObject([{ attachmentIds: ["att-1"], surface: { code: ui } }]);
+    expect(h.bridge.posts[0]!.surface).not.toHaveProperty("files");
+  });
+
+  it.each(["../secret.txt", "link.txt", "/etc/hosts", "없음.txt"])(
+    "작업 디렉터리 밖이나 없는 파일(%s)이 섞이면 아무것도 올리거나 보내지 않는다",
+    async (bad) => {
+      const h = make();
+      const out = await h.run("show_ui", { text: "비용", ui, files: ["out/cost report.csv", bad] });
+      expect(out.isError).toBe(true);
+      expect(out.content[0]!.text).toMatch(/^VALIDATION: /);
+      expect(out.content[0]!.text).not.toContain(base!);
+      expect([h.uploaded, h.bridge.posts]).toEqual([[], []]);
+    },
+  );
+});
+
 describe("127.0.0.1 의 MCP 서버", () => {
   let http: DodokMcpHttp | undefined;
   afterEach(() => http?.close());
@@ -131,7 +189,7 @@ describe("127.0.0.1 의 MCP 서버", () => {
       tools: Array<{ name: string; description: string; inputSchema: { properties: object } }>;
     };
     // 폼을 아는 서버의 정의가 두 길 모두로 나간다(Codex 와 OpenCode 는 이 길로 받는다)
-    for (const tool of surfaceToolsFor({ forms: true })) {
+    for (const tool of surfaceToolsFor({ forms: true, media: true, charts: true })) {
       const shown = tools.find((t) => t.name === tool.name);
       expect(shown?.description).toBe(tool.description);
       const { properties } = controlToolJsonSchema(tool as never) as { properties: object };

@@ -30,6 +30,7 @@ function harness(ack: () => ShowUiAck | UpdateUiAck) {
       failures,
       show: send,
       update: send,
+      upload: vi.fn(),
       wait,
       stopped: () => stopped,
     });
@@ -69,7 +70,40 @@ describe("callSurfaceTool", () => {
   it("성공하면 카드와 메시지의 id 를 돌려준다", async () => {
     const h = harness(() => ({ ok: true, messageId: "m", surfaceId: "srf_1" }));
     expect(await h.call()).toEqual({ text: '{"messageId":"m","surfaceId":"srf_1"}', isError: false });
-    expect(h.send).toHaveBeenCalledWith({ text: "a", ui: "b", ttlMs: 1_800_000, reusable: false });
+    expect(h.send).toHaveBeenCalledWith({ text: "a", ui: "b", ttlMs: 1_800_000, reusable: false }, []);
+  });
+
+  it("파일은 한 번만 올린다 — 너무 잦아 다시 보내도 같은 첨부로 간다", async () => {
+    let n = 0;
+    const show = vi.fn(async (_input: object, _ids: readonly string[]) =>
+      ++n < 3 ? refused("RATE_LIMITED") : ({ ok: true, messageId: "m" } as const),
+    );
+    const upload = vi.fn(async () => ({ ok: true as const, attachmentIds: ["a1"] }));
+    const call = (over: object = {}) =>
+      callSurfaceTool({
+        tool: "show_ui",
+        args: { text: "a", ui: "b", files: ["out/cost.png"] },
+        runId: "r1",
+        failures: new SurfaceFailures(),
+        show,
+        update: vi.fn(),
+        upload,
+        wait: async () => {},
+        stopped: () => false,
+        ...over,
+      });
+    expect((await call()).isError).toBe(false);
+    expect(upload.mock.calls).toEqual([[["out/cost.png"]]]);
+    expect(show.mock.calls.map(([input, ids]) => ["files" in input, ids])).toEqual(
+      Array(3).fill([false, ["a1"]]),
+    );
+    // 하나라도 못 올리면 카드를 보내지 않고, 멈춘 실행은 올리지도 않는다
+    show.mockClear();
+    const no = async () => refused("VALIDATION", "- cost.png: 파일을 찾을 수 없음");
+    expect((await call({ upload: no })).text).toBe("VALIDATION: - cost.png: 파일을 찾을 수 없음");
+    upload.mockClear();
+    expect((await call({ stopped: () => true })).code).toBe("EXPIRED");
+    expect([show.mock.calls, upload.mock.calls]).toEqual([[], []]);
   });
 
   it("틀리면 고칠 곳을 그대로 주고, 세 번째에는 보통 글로 답하게 하고, 그 뒤로는 보내지 않는다", async () => {

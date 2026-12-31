@@ -8,6 +8,7 @@ import {
   type RunnerOutboundPost,
   type RunnerSurfaceAck,
   SurfaceFailures,
+  type SurfaceUpload,
   surfaceToolsFor,
 } from "@dodok/shared";
 import { sdkShape } from "./control-tools";
@@ -28,6 +29,8 @@ export type SurfaceRunBinding = {
   signal: AbortSignal;
   post: (message: RunnerOutboundPost) => Promise<RunnerOutboundAck>;
   updateSurface: (update: OutboundSurface) => Promise<RunnerSurfaceAck>;
+  /** `files` 를 post 와 같은 검사로 올린다 */
+  upload: (files: string[]) => Promise<SurfaceUpload>;
 };
 
 export function createSurfaceTools(deps: {
@@ -36,6 +39,10 @@ export function createSurfaceTools(deps: {
   unbound: string;
   /** 서버가 입력 칸을 받는다(기능 a2uiForms) */
   forms: boolean;
+  /** 표, 이미지, 파일을 받는다(기능 a2uiMedia) */
+  media: boolean;
+  /** 차트를 받는다(기능 a2uiCharts) */
+  charts: boolean;
   newId?: () => string;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
@@ -52,14 +59,15 @@ export function createSurfaceTools(deps: {
         args,
         runId: b.deliver.runId,
         failures,
-        show: ({ text, ui, ...policy }) =>
+        show: ({ text, ui, ...policy }, attachmentIds) =>
           b.post({
             ...base,
             replyToInboundId: b.deliver.message.id,
             text,
             surface: { ...policy, format: "express", code: ui },
-            attachmentIds: [],
+            attachmentIds,
           }),
+        upload: b.upload,
         update: ({ surfaceId, ui }) => b.updateSurface({ ...base, surfaceId, format: "express", code: ui }),
         wait: deps.wait ?? ((ms) => sleep(ms)),
         stopped: () => b.signal.aborted,

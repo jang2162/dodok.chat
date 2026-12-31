@@ -31,7 +31,7 @@ import { imageFailureNote, loadImageBlocks, type SdkImageBlock } from "../../ima
 import { filesPlace, loadInboundFiles, patternBase, type SessionFiles } from "../../inbound-files";
 import { ATTACHMENT_TOOL_FULL_NAMES, createAttachmentTools } from "../../attachment-tool";
 import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../../document-tools";
-import { createDodokMcpServer, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
+import { createDodokMcpServer, createFileUploader, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
 import { createSurfaceTools, SURFACE_TOOL_FULL_NAMES } from "../../surface-tools";
 import { abortedFinal, abortStopReason, type RunSink } from "../../sink";
 import { type AlwaysAllowed, alwaysAllowKey, createCanUseTool } from "./approvals";
@@ -773,6 +773,13 @@ const sortedKey = (list: readonly string[] | undefined) => JSON.stringify([...(l
 /** 런 하나의 바인딩 — 도구·승인·훅이 붙든 프로세스에서도 지금 런을 보게 */
 function bindingFor(spec: ClaudeRunSpec, ctx: RunContext, alwaysAllowed: AlwaysAllowed): RunBinding {
   const { start } = spec;
+  const uploads = {
+    workdir: spec.workdir,
+    deliver: start.deliver,
+    http: ctx.sink.http,
+    mask: ctx.sink.mask,
+    signal: ctx.signal,
+  };
   return {
     runId: start.deliver.runId,
     deliver: start.deliver,
@@ -782,15 +789,8 @@ function bindingFor(spec: ClaudeRunSpec, ctx: RunContext, alwaysAllowed: AlwaysA
     permissionMode: spec.permissionMode,
     alwaysAllowed,
     sink: ctx.sink,
-    post: createPoster({
-      workdir: spec.workdir,
-      deliver: start.deliver,
-      http: ctx.sink.http,
-      send: (m) => ctx.sink.post(m),
-      mask: ctx.sink.mask,
-      signal: ctx.signal,
-      now: ctx.now ?? Date.now,
-    }),
+    post: createPoster({ ...uploads, send: (m) => ctx.sink.post(m), now: ctx.now ?? Date.now }),
+    upload: createFileUploader(uploads),
     canUseTool: runScopedAllowAlways(
       createCanUseTool({
         runId: start.deliver.runId,
@@ -973,11 +973,14 @@ async function attempt(
                   signal: b.signal,
                   post: (m) => b.sink.post(m),
                   updateSurface: (u) => b.sink.updateSurface(u),
+                  upload: b.upload,
                 }
               );
             },
             unbound: FOLLOWUP_UNBOUND_MESSAGE,
             forms: ctx.sink.a2uiForms,
+            media: ctx.sink.a2uiMedia,
+            charts: ctx.sink.a2uiCharts,
           })
         : []),
     ],

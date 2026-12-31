@@ -107,7 +107,15 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
     const hostRunIds = new Map<string, string>();
     // 도구 이름은 매니페스트에 늘 있지만, 문서(0.5.0)나 현황판(0.7.0)을 모르는 서버에 붙어 있으면 내지 않는다
     const knows = (
-      feature: "documents" | "board" | "boardSelfAdd" | "a2ui" | "a2uiForms" | "attachmentRead",
+      feature:
+        | "documents"
+        | "board"
+        | "boardSelfAdd"
+        | "a2ui"
+        | "a2uiForms"
+        | "a2uiMedia"
+        | "a2uiCharts"
+        | "attachmentRead",
     ) => bridgeOf(accountId)?.supports?.(feature) === true;
     // 앞 세대가 만든 연결은 기능을 알아도 고치기를 보낼 줄 모른다
     const cards = knows("a2ui") && bridgeOf(accountId)?.updateSurface !== undefined;
@@ -115,7 +123,13 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
       ...controlToolsFor({ board: knows("board"), selfAdd: knows("boardSelfAdd") }),
       ...(knows("documents") ? AGENT_DOCUMENT_TOOLS : []),
       ...(knows("attachmentRead") && bridgeOf(accountId)?.downloadGranted ? AGENT_ATTACHMENT_TOOLS : []),
-      ...(cards ? surfaceToolsFor({ forms: knows("a2uiForms") }) : []),
+      ...(cards
+        ? surfaceToolsFor({
+            forms: knows("a2uiForms"),
+            media: knows("a2uiMedia"),
+            charts: knows("a2uiCharts"),
+          })
+        : []),
     ].map((tool) => ({
       name: CONTROL_TOOL_PREFIX + tool.name,
       label: `dodok ${tool.name}`,
@@ -160,6 +174,8 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
             outboundId: `dodok-card-${call.callId}`,
             bridge,
             failures,
+            ...(deps.loadFile ? { load: deps.loadFile } : {}),
+            ...(ctx.workspaceDir ? { workspaceDir: ctx.workspaceDir } : {}),
             stopped: () => signal?.aborted === true,
           });
         const { downloadGranted } = bridge;

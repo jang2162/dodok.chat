@@ -1,6 +1,6 @@
 import type { InboundDeliver, RunnerFollowupRequest, RunnerFollowupResult } from "@dodok/shared";
 import type { BackgroundHooks } from "../../driver";
-import type { createPoster } from "../../post-tool";
+import type { createFileUploader, createPoster } from "../../post-tool";
 import type { RunSink } from "../../sink";
 import type { AlwaysAllowed } from "./approvals";
 import { plainMessage } from "./plain-text";
@@ -46,6 +46,7 @@ export type RunBinding = {
   alwaysAllowed: AlwaysAllowed;
   sink: RunSink;
   post: ReturnType<typeof createPoster>;
+  upload: ReturnType<typeof createFileUploader>;
   canUseTool: CanUseTool;
 };
 

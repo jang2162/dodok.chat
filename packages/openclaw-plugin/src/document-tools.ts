@@ -24,8 +24,15 @@ import { loadFailureReason, uploadFailureReason } from "./outbound-media";
 export const documentToolOf = (name: string) => AGENT_DOCUMENT_TOOLS.find((t) => t.name === name);
 
 /** 작업 폴더 `root` 안의 파일 하나를 읽는다. 밖이거나 없으면 던진다 */
-export type WorkspaceFileLoader = (path: string, root: string, maxBytes: number) => Promise<Buffer>;
-const FILE_MAX_BYTES = 20 * 1024 * 1024;
+export type WorkspaceFileLoader = (
+  path: string,
+  root: string,
+  maxBytes: number,
+) => Promise<{
+  buffer: Buffer;
+  contentType?: string | undefined;
+}>;
+export const FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 const CODEC: DocumentCodec = {
   encode: (text) => Buffer.from(text, "utf8"),
@@ -45,6 +52,9 @@ function rootsOf(dir: string): string[] {
 type Outcome = ControlResult | ControlUnknownResult;
 const refuse = (message: string): Outcome => ({ ok: false, error: { code: "VALIDATION", message } });
 
+/** 로더는 주소도 받는다 — 도구가 싣는 것은 작업 폴더의 파일뿐이다 */
+export const isAddress = (path: string) => /^(?:[a-z][a-z0-9+.-]+:|[\\/]{2})/i.test(path);
+
 async function read(
   load: WorkspaceFileLoader | undefined,
   root: string | undefined,
@@ -53,11 +63,9 @@ async function read(
   const name = path.split(/[\\/]/).at(-1) ?? "";
   if (!load || !root)
     return { ok: false, reason: "이 실행에는 작업 폴더가 없습니다. 파일 대신 content로 보내세요" };
-  // 로더는 주소도 받는다 — 문서의 원문과 그림은 작업 폴더의 파일뿐이다
-  if (/^(?:[a-z][a-z0-9+.-]+:|[\\/]{2})/i.test(path))
-    return { ok: false, reason: `- ${name}: 작업 폴더의 파일이 아닙니다` };
+  if (isAddress(path)) return { ok: false, reason: `- ${name}: 작업 폴더의 파일이 아닙니다` };
   try {
-    return { ok: true, bytes: await load(path, root, FILE_MAX_BYTES) };
+    return { ok: true, bytes: (await load(path, root, FILE_MAX_BYTES)).buffer };
   } catch (error) {
     return { ok: false, reason: `- ${name}: ${loadFailureReason(error, FILE_MAX_BYTES)}` };
   }

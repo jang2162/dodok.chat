@@ -22,8 +22,8 @@ export default defineChannelPluginEntry({
     api.registerTool(
       createControlToolFactory({
         // message 도구와 같은 로더 — 뿌리는 그 에이전트의 작업 폴더 하나뿐이다
-        loadFile: async (path, root, maxBytes) =>
-          (await loadWebMediaRaw(path, { maxBytes, localRoots: [root], workspaceDir: root })).buffer,
+        loadFile: (path, root, maxBytes) =>
+          loadWebMediaRaw(path, { maxBytes, localRoots: [root], workspaceDir: root }),
         saveMedia: async (bytes, mime, name) => {
           const save = getDodokRuntime().channel.media?.saveMediaBuffer;
           if (!save) throw new Error("saveMediaBuffer unavailable");

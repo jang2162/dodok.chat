@@ -349,6 +349,63 @@ describe("카드 도구 — show_ui, update_ui", () => {
     expect(toolOf(forms.tools, "show_ui").description).toContain("ChoicePicker(");
   });
 
+  const all = { supports: () => true };
+  it("표, 이미지, 파일과 차트의 설명은 서버가 저마다 알릴 때만 싣는다", () => {
+    const media = cards({ supports: (f: string) => f === "a2ui" || f === "a2uiMedia" });
+    expect(toolOf(media.tools, "show_ui").description).toBe(
+      surfaceToolsFor({ forms: false, media: true })[0]?.description,
+    );
+    const given = toolOf(cards(all).tools, "show_ui");
+    expect(given.description).toContain("Chart(");
+    expect(given.parameters["properties"]).toHaveProperty("files");
+    expect(toolOf(cards().tools, "show_ui").parameters["properties"]).not.toHaveProperty("files");
+  });
+
+  it("files 는 문서와 같은 작업 폴더 로더로 읽어 첨부로 싣고, 하나라도 못 읽으면 보내지 않는다", async () => {
+    setCorrelation(THREAD_KEY, { runId: RUN_1 });
+    const uploads: object[] = [];
+    const sentCards: unknown[] = [];
+    const bridge = {
+      ...all,
+      updateSurface: async () => undefined,
+      sendOutbound: async (m: unknown) => (sentCards.push(m), { messageId: "m", surfaceId: "srf_1" }),
+      uploadFile: async (f: { name: string; bytes: Uint8Array }) => {
+        uploads.push({ ...f, bytes: Buffer.from(f.bytes).toString() });
+        return { id: RUN_2 };
+      },
+    } as unknown as BridgeClient;
+    const loads: unknown[] = [];
+    const make = createControlToolFactory({
+      getBridge: () => bridge,
+      loadFile: async (path, root) => {
+        loads.push([path, root]);
+        if (path !== "out/cost.csv")
+          throw Object.assign(new Error(`${root}/x`), { code: "path-not-allowed" });
+        return { buffer: Buffer.from("a,b"), contentType: "text/csv" };
+      },
+    });
+    const call = (files: string[]) =>
+      toolOf(make({ sessionKey: THREAD_KEY, workspaceDir: "/ws" }), "show_ui").execute("t", {
+        text: "비용",
+        ui: 'root = File("artifact://cost.csv")',
+        files,
+      });
+    expect((await call(["out/cost.csv"])).details).toMatchObject({ ok: true });
+    expect(loads).toEqual([["out/cost.csv", "/ws"]]);
+    expect(uploads).toEqual([{ conversationId: CH, name: "cost.csv", mime: "text/csv", bytes: "a,b" }]);
+    expect(sentCards).toMatchObject([{ attachmentIds: [RUN_2] }]);
+    // 주소는 로더에 닿기 전에, 폴더 밖은 로더가 거절한다. 문구에 호스트 경로가 없다
+    for (const bad of ["../secret.txt", "https://x.example/a.png", "file:///etc/passwd"]) {
+      const out = await call([bad]);
+      expect(out.details).toMatchObject({ ok: false, code: "VALIDATION" });
+      expect(out.content[0]!.text).toContain("허용되지 않은 경로");
+      expect(out.content[0]!.text).not.toContain("/ws");
+      setCorrelation(THREAD_KEY, { runId: RUN_1 });
+    }
+    expect(loads).toHaveLength(2);
+    expect(sentCards).toHaveLength(1);
+  });
+
   it("그 세션의 스레드와 실행으로 보내고 고친다", async () => {
     setCorrelation(THREAD_KEY, { runId: RUN_1, replyToInboundId: RUN_2 });
     const { sentCards, tools } = cards();

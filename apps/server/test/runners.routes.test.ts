@@ -250,6 +250,8 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
         "boardSelfAdd",
         "a2ui",
         "a2uiForms",
+        "a2uiMedia",
+        "a2uiCharts",
       ],
     });
     const listed = (await call(owner, "GET", "/runner-tokens")).json() as { tokens: RunnerTokenRecord[] };

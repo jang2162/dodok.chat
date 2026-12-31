@@ -32,6 +32,8 @@ export function createFakeBridge(
     boardSelfAdd?: boolean;
     a2ui?: boolean;
     a2uiForms?: boolean;
+    a2uiMedia?: boolean;
+    a2uiCharts?: boolean;
     surfaceAck?: RunnerSurfaceAck;
     upload?: (name: string) => Attachment;
     control?: (call: RunnerControlCall) => ControlCallOutcome;
@@ -57,6 +59,8 @@ export function createFakeBridge(
     boardSelfAdd: opts.boardSelfAdd ?? false,
     a2ui: opts.a2ui ?? false,
     a2uiForms: opts.a2uiForms ?? false,
+    a2uiMedia: opts.a2uiMedia ?? false,
+    a2uiCharts: opts.a2uiCharts ?? false,
     http: {
       upload: async ({ name }) => {
         if (!opts.upload) throw new Error("fake: upload not scripted");

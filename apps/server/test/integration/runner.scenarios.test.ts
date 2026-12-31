@@ -304,6 +304,8 @@ describe("러너 통합 시나리오", () => {
         "boardSelfAdd",
         "a2ui",
         "a2uiForms",
+        "a2uiMedia",
+        "a2uiCharts",
       ],
     });
     const retried = await pressRetry(log.socket, notice);
@@ -371,6 +373,8 @@ describe("러너 통합 시나리오", () => {
         "boardSelfAdd",
         "a2ui",
         "a2uiForms",
+        "a2uiMedia",
+        "a2uiCharts",
       ],
     });
     expect((await setupStatus()).runners.list.map((r) => r.label)).toEqual(["macbook", "desktop"]);
@@ -744,6 +748,8 @@ describe("러너 통합 시나리오", () => {
           "boardSelfAdd",
           "a2ui",
           "a2uiForms",
+          "a2uiMedia",
+          "a2uiCharts",
         ],
       });
       expect(macbook.connected).toBe(true);

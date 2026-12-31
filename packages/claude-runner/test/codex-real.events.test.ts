@@ -118,6 +118,10 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 활동과 세션", { timeout: 60_0
       const surfaceId = "srf_1";
       const bridge = {
         a2ui: true,
+        a2uiForms: true,
+        a2uiMedia: true,
+        a2uiCharts: true,
+        upload: (name: string) => ({ id: `att-${name}` }) as never,
         ack: { ok: true as const, messageId: "0192f000-0000-7000-8000-0000000000aa", surfaceId },
       };
       const ui = '$/users/0/pay = "3만 원"\n$/file = "/etc/passwd"\nroot = Text($/users/0/pay)';
@@ -126,7 +130,7 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 활동과 세션", { timeout: 60_0
         mode: "default",
         bridge,
         steps: [
-          { tool: "show_ui", args: { text: "결제", ui } },
+          { tool: "show_ui", args: { text: "결제", ui, files: ["a.txt"] } },
           { tool: "update_ui", args: { surfaceId, ui: "$/users/0/pay = 4" } },
           TEXT,
         ],
@@ -138,11 +142,15 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 활동과 세션", { timeout: 60_0
       );
       for (const name of ["show_ui", "update_ui"])
         expect(listed).toContain(code ? `mcp__dodok__${name}` : `"name":"${name}"`);
+      // 5천 자 가까운 설명이 잘리지 않고 끝 문장까지 간다
+      expect(listed).toContain("All numbers in a chart share one unit; write it in label.");
       expect(calls(first.events)).toMatchObject([
         { name: "mcp__dodok__show_ui", args: { ui: masked }, ok: true },
         { name: "mcp__dodok__update_ui", args: { ui: "$/users/0/pay = 4" }, ok: true },
       ]);
-      expect(first.bridge.posts).toMatchObject([{ text: "결제", surface: { code: masked } }]);
+      expect(first.bridge.posts).toMatchObject([
+        { text: "결제", surface: { code: masked }, attachmentIds: ["att-a.txt"] },
+      ]);
       expect(first.bridge.updates).toMatchObject([{ surfaceId, code: "$/users/0/pay = 4" }]);
 
       const action = '[dodok a2ui action] user=@owner\n{"action":{"name":"pay"}}';

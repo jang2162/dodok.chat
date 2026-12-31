@@ -610,6 +610,9 @@ export const RUNNER_SERVER_FEATURES = [
   "a2ui",
   // 카드에 입력 칸을 받는다 — 0.11.0 부터의 서버는 a2ui 만 알린다. 알리지 않으면 폼의 설명을 싣지 않는다
   "a2uiForms",
+  // 표, 이미지, 파일과 show_ui 의 files / 차트
+  "a2uiMedia",
+  "a2uiCharts",
   "programsUpdate",
   // 실제로 쓴 모델(run.model)을 받는다
   "runModel",

@@ -518,6 +518,8 @@ describe("러너 백그라운드 작업 — 서버", () => {
         "boardSelfAdd",
         "a2ui",
         "a2uiForms",
+        "a2uiMedia",
+        "a2uiCharts",
       ],
     });
   });

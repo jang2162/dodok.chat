@@ -722,7 +722,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.documents ? (["documents"] as const) : []),
     ...(opts.attachmentRead ? (["attachmentRead"] as const) : []),
     ...(opts.board ? (["board", "boardSelfAdd"] as const) : []),
-    ...(opts.onSurface ? (["a2ui", "a2uiForms"] as const) : []),
+    ...(opts.onSurface ? (["a2ui", "a2uiForms", "a2uiMedia", "a2uiCharts"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,

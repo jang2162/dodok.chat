@@ -323,7 +323,12 @@ export function createBridgeClient(opts: BridgeClientOptions) {
       return features.includes(feature);
     },
     /** 소켓으로 보내기에 큰 글을 첨부 HTTP 로 올린다. 메시지에 붙이지 않으면 서버가 하루 뒤 지운다 */
-    uploadFile(file: { conversationId: string; bytes: Uint8Array; name: string }): Promise<Attachment> {
+    uploadFile(file: {
+      conversationId: string;
+      bytes: Uint8Array;
+      name: string;
+      mime?: string;
+    }): Promise<Attachment> {
       return uploadAttachment({
         origin: bridgeHttpOrigin(opts.url),
         token: opts.token,

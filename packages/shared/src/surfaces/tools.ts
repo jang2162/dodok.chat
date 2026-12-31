@@ -137,6 +137,8 @@ export type AgentSurfaceToolName = (typeof AGENT_SURFACE_TOOLS)[number]["name"];
 type Refusal = { ok: false; code: ErrorCode; message: string };
 /** 한 번 보낸 결과 — 러너와 브리지의 ack 를 이 모양으로 맞춘다 */
 export type ShowUiAck = { ok: true; messageId: string; surfaceId?: string | undefined } | Refusal;
+/** `files` 를 올린 결과 — 하나라도 못 올리면 거절이다 */
+export type SurfaceUpload = { ok: true; attachmentIds: string[] } | Refusal;
 export type UpdateUiAck = { ok: true; surfaceId: string; revision: number } | Refusal;
 
 const GIVE_UP_AFTER = 3;
@@ -160,6 +162,7 @@ export class SurfaceFailures {
 }
 
 const RATE_RETRIES = 3;
+const STOPPED = "실행이 중지되어 보내지 않았습니다";
 
 /**
  * 카드 도구 하나를 부른다. 던지지 않는다. 너무 잦다고 거절되면 잠깐 뒤 다시 보낸다 — 함께 부른 두 수정 가운데 뒤의 것이 사라지지 않게.
@@ -170,7 +173,9 @@ export async function callSurfaceTool(o: {
   args: unknown;
   runId: string;
   failures: SurfaceFailures;
-  show: (input: ShowUiInput) => Promise<ShowUiAck>;
+  show: (input: Omit<ShowUiInput, "files">, attachmentIds: string[]) => Promise<ShowUiAck>;
+  /** 보통의 첨부와 같은 검사와 상한으로 올린다. 다시 보낼 때는 부르지 않는다 */
+  upload: (files: string[]) => Promise<SurfaceUpload>;
   update: (input: UpdateUiInput) => Promise<UpdateUiAck>;
   wait: (ms: number) => Promise<void>;
   stopped: () => boolean;
@@ -191,14 +196,23 @@ export async function callSurfaceTool(o: {
   if (o.tool === "show_ui") {
     const input = ShowUiInput.safeParse(o.args);
     if (!input.success) return invalid(issuesOf(input.error));
-    send = () => o.show(input.data);
+    const { files = [], ...card } = input.data;
+    let attachmentIds: string[] = [];
+    if (files.length > 0) {
+      if (o.stopped()) return refused("EXPIRED", STOPPED);
+      const sent = await o.upload(files);
+      if (!sent.ok)
+        return sent.code === "VALIDATION" ? invalid(sent.message) : refused(sent.code, sent.message);
+      attachmentIds = sent.attachmentIds;
+    }
+    send = () => o.show(card, attachmentIds);
   } else {
     const input = UpdateUiInput.safeParse(o.args);
     if (!input.success) return invalid(issuesOf(input.error));
     send = () => o.update(input.data);
   }
   for (let left = RATE_RETRIES; ; left--) {
-    if (o.stopped()) return refused("EXPIRED", "실행이 중지되어 보내지 않았습니다");
+    if (o.stopped()) return refused("EXPIRED", STOPPED);
     const ack = await send();
     if (ack.ok) {
       failures.clear(runId);

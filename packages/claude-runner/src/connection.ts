@@ -266,6 +266,8 @@ export function createRunBridge(o: {
   boardSelfAdd?: boolean;
   a2ui?: boolean;
   a2uiForms?: boolean;
+  a2uiMedia?: boolean;
+  a2uiCharts?: boolean;
   /** 결정을 기다리는 승인(id 는 toolUseID) — 연결이 approval.resolve 를 여기로 넘긴다 */
   decisions: Map<string, (outcome: ApprovalOutcome) => void>;
   postAckTimeoutMs?: number;
@@ -297,6 +299,8 @@ export function createRunBridge(o: {
     boardSelfAdd: o.boardSelfAdd ?? false,
     a2ui: o.a2ui ?? false,
     a2uiForms: o.a2uiForms ?? false,
+    a2uiMedia: o.a2uiMedia ?? false,
+    a2uiCharts: o.a2uiCharts ?? false,
     post: (message) => send("outbound.post", message, RunnerOutboundAck),
     updateSurface: (update) => send("outbound.surface", update, RunnerSurfaceAck),
     async control(call) {
@@ -469,6 +473,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   let serverBoardSelfAdd = false;
   let serverA2ui = false;
   let serverA2uiForms = false;
+  let serverA2uiMedia = false;
+  let serverA2uiCharts = false;
   let serverPrograms = false;
   let serverRunModel = false;
   const projectReads = new Map<string, Promise<RunnerProjectStatusResult>>();
@@ -854,6 +860,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       boardSelfAdd: serverBoardSelfAdd,
       a2ui: serverA2ui,
       a2uiForms: serverA2uiForms,
+      a2uiMedia: serverA2uiMedia,
+      a2uiCharts: serverA2uiCharts,
       decisions,
       ...(opts.postAckTimeoutMs === undefined ? {} : { postAckTimeoutMs: opts.postAckTimeoutMs }),
     });
@@ -891,6 +899,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         serverBoardSelfAdd = result.features?.includes("boardSelfAdd") ?? false;
         serverA2ui = result.features?.includes("a2ui") ?? false;
         serverA2uiForms = result.features?.includes("a2uiForms") ?? false;
+        serverA2uiMedia = result.features?.includes("a2uiMedia") ?? false;
+        serverA2uiCharts = result.features?.includes("a2uiCharts") ?? false;
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(

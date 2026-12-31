@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { basename, extname } from "node:path";
 import {
   ComponentsV1,
+  type ErrorCode,
   type InboundDeliver,
   RUNNER_POST_ID_PREFIX,
   type RunnerOutboundAck,
   type RunnerOutboundPost,
+  type SurfaceUpload,
 } from "@dodok/shared";
 import { z } from "zod";
 import type { AttachmentsHttp } from "./attachments-http";
@@ -118,9 +120,68 @@ export function runOutbound(
   };
 }
 
+/** 작업 디렉터리의 파일을 모두 검사하고 올린다. 하나라도 거절이면 아무것도 올리지 않는다. post 와 show_ui 가 함께 쓴다 */
+export function createFileUploader(deps: Omit<PosterDeps, "send" | "now" | "newId">) {
+  const fs = deps.fs ?? nodeFilesFs;
+  const stopped = () => deps.signal?.aborted === true;
+  const refuse = (message: string, code: ErrorCode = "VALIDATION"): SurfaceUpload => ({
+    ok: false,
+    code,
+    message,
+  });
+  return async (files: readonly string[]): Promise<SurfaceUpload> => {
+    const attachmentIds: string[] = [];
+    if (files.length === 0) return { ok: true, attachmentIds };
+    if (!fs.supported) return refuse(POST_FILES_UNSUPPORTED);
+    const { checks, tooMany } = checkPostFiles(deps.workdir, files, fs);
+    if (tooMany || checks.some((c) => !c.ok)) return refuse(describePostFileRejections(checks, tooMany));
+    const passed = checks.flatMap((c) => (c.ok ? [c] : []));
+    // 올리기 전에 모두 연다 — 이 뒤로는 경로가 아니라 연 fd 에서 읽는다
+    const opened: Array<{ check: (typeof passed)[number]; fd: number }> = [];
+    try {
+      for (const check of passed) {
+        const o = openCheckedFile(check, fs);
+        if (!o.ok) return refuse(describePostFileRejections([o], false));
+        opened.push({ check, fd: o.fd });
+      }
+      for (const { check, fd } of opened) {
+        if (stopped()) return refuse(POST_STOPPED_MESSAGE, "EXPIRED");
+        const bytes = readCheckedFile(fd, check, fs);
+        if (bytes === undefined)
+          return refuse(
+            describePostFileRejections([{ ok: false, rel: check.rel, reason: "changed" }], false),
+          );
+        const name = basename(check.rel);
+        try {
+          const mime = MIME_HINTS[extname(name).toLowerCase()];
+          const att = await deps.http.upload({
+            conversationId: deps.deliver.conversationId,
+            bytes,
+            name,
+            ...(mime ? { mime } : {}),
+            ...(deps.signal ? { signal: deps.signal } : {}),
+          });
+          attachmentIds.push(att.id);
+        } catch (error) {
+          // 앞서 올린 파일은 메시지에 묶이지 않아 서버 정리(24시간)가 치운다
+          if (stopped()) return refuse(POST_STOPPED_MESSAGE, "EXPIRED");
+          const why = error instanceof Error ? deps.mask(error.message) : "알 수 없는 오류";
+          return refuse(
+            `파일을 업로드하지 못해 보내지 않았습니다(${check.rel}: ${why})`,
+            "ADAPTER_UNAVAILABLE",
+          );
+        }
+      }
+    } finally {
+      for (const { fd } of opened) fs.close(fd);
+    }
+    return { ok: true, attachmentIds };
+  };
+}
+
 /** post 도구의 실제 일 — 파일을 모두 검사하고, 하나라도 거절이면 아무것도 올리지 않는다 */
 export function createPoster(deps: PosterDeps): (input: PostInput) => Promise<PostResult> {
-  const fs = deps.fs ?? nodeFilesFs;
+  const upload = createFileUploader(deps);
   const stopped = () => deps.signal?.aborted === true;
   return async (input) => {
     // 답 글과 같은 규칙으로 가린다(최종 답 run.final.text 도 가린다). 카드 안 글도 가리고 스키마로 다시 본다 — 가린 표지가
@@ -131,51 +192,9 @@ export function createPoster(deps: PosterDeps): (input: PostInput) => Promise<Po
       if (!masked.success) return { error: POST_COMPONENTS_TOO_LONG };
       components = masked.data;
     }
-    const attachmentIds: string[] = [];
-    const files = input.files ?? [];
-    if (files.length > 0) {
-      if (!fs.supported) return { error: POST_FILES_UNSUPPORTED };
-      const { checks, tooMany } = checkPostFiles(deps.workdir, files, fs);
-      if (tooMany || checks.some((c) => !c.ok)) return { error: describePostFileRejections(checks, tooMany) };
-      const passed = checks.flatMap((c) => (c.ok ? [c] : []));
-      // 올리기 전에 모두 연다 — 이 뒤로는 경로가 아니라 연 fd 에서 읽는다
-      const opened: Array<{ check: (typeof passed)[number]; fd: number }> = [];
-      try {
-        for (const check of passed) {
-          const o = openCheckedFile(check, fs);
-          if (!o.ok) return { error: describePostFileRejections([o], false) };
-          opened.push({ check, fd: o.fd });
-        }
-        for (const { check, fd } of opened) {
-          if (stopped()) return { error: POST_STOPPED_MESSAGE };
-          const bytes = readCheckedFile(fd, check, fs);
-          if (bytes === undefined) {
-            return {
-              error: describePostFileRejections([{ ok: false, rel: check.rel, reason: "changed" }], false),
-            };
-          }
-          const name = basename(check.rel);
-          try {
-            const mime = MIME_HINTS[extname(name).toLowerCase()];
-            const att = await deps.http.upload({
-              conversationId: deps.deliver.conversationId,
-              bytes,
-              name,
-              ...(mime ? { mime } : {}),
-              ...(deps.signal ? { signal: deps.signal } : {}),
-            });
-            attachmentIds.push(att.id);
-          } catch (error) {
-            // 앞서 올린 파일은 메시지에 묶이지 않아 서버 정리(24시간)가 치운다
-            if (stopped()) return { error: POST_STOPPED_MESSAGE };
-            const why = error instanceof Error ? deps.mask(error.message) : "알 수 없는 오류";
-            return { error: `파일을 업로드하지 못해 보내지 않았습니다(${check.rel}: ${why})` };
-          }
-        }
-      } finally {
-        for (const { fd } of opened) fs.close(fd);
-      }
-    }
+    const uploaded = await upload(input.files ?? []);
+    if (!uploaded.ok) return { error: uploaded.message };
+    const { attachmentIds } = uploaded;
     if (stopped()) return { error: POST_STOPPED_MESSAGE };
     const ack = await deps.send({
       ...runOutbound(deps.deliver, deps),

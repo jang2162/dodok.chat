@@ -4,7 +4,7 @@ import { createControlTools } from "./control-tools";
 import { createDocumentTools } from "./document-tools";
 import type { SdkPort } from "./drivers/claude/sdk";
 import type { SessionFiles } from "./inbound-files";
-import { createDodokMcpServer, createPoster } from "./post-tool";
+import { createDodokMcpServer, createFileUploader, createPoster } from "./post-tool";
 import type { RunSink } from "./sink";
 import { createSurfaceTools } from "./surface-tools";
 
@@ -18,16 +18,10 @@ export function createRunMcpServer(o: {
   files?: SessionFiles;
 }) {
   const { deliver, sink, workdir, signal } = o;
+  const uploads = { workdir, deliver, http: sink.http, mask: sink.mask, signal };
   return createDodokMcpServer({
     sdk: o.sdk as SdkPort,
-    post: createPoster({
-      workdir,
-      deliver,
-      http: sink.http,
-      send: (m) => sink.post(m),
-      mask: sink.mask,
-      signal,
-    }),
+    post: createPoster({ ...uploads, send: (m) => sink.post(m) }),
     tools: [
       ...createControlTools({
         runId: deliver.runId,
@@ -66,9 +60,12 @@ export function createRunMcpServer(o: {
               signal,
               post: (m) => sink.post(m),
               updateSurface: (u) => sink.updateSurface(u),
+              upload: createFileUploader(uploads),
             }),
             unbound: "",
             forms: sink.a2uiForms,
+            media: sink.a2uiMedia,
+            charts: sink.a2uiCharts,
           })
         : []),
     ],

@@ -3853,7 +3853,7 @@ describe("A2UI 카드", () => {
       return res.ok ? (res.features ?? []) : undefined;
     };
     expect(await features({ onSurface: async () => ({ surfaceId: "srf_1", revision: 2 }) })).toEqual(
-      expect.arrayContaining(["a2ui", "a2uiForms"]),
+      expect.arrayContaining(["a2ui", "a2uiForms", "a2uiMedia", "a2uiCharts"]),
     );
     expect((await features({}))?.filter((f) => f.startsWith("a2ui"))).toEqual([]);
   });
