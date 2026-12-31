@@ -69,6 +69,8 @@ OpenClaw 도 업데이트해야 한다면 설치한 방법에 따라 하세요.
 openclaw config set attachments.ttlHours 168
 ```
 
+OpenClaw 앱이 실행하는 Gateway면 `openclaw` 대신 `~/.openclaw/bin/openclaw`를 쓰세요.
+
 지운 파일은 에이전트가 다시 열 수 없습니다. 필요하면 파일을 다시 붙이세요.
 
 OpenClaw 2026.12.1은 에이전트의 작업 폴더 안 `media/inbound`에도 사본을 두며, 이 설정으로 지워지지 않습니다. OpenClaw를 최신 버전으로 올리고 남은 사본은 직접 지우세요.

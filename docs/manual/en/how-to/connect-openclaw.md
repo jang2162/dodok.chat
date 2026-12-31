@@ -68,6 +68,8 @@ The plugin saves files and images that people attach on the Gateway's computer s
 openclaw config set attachments.ttlHours 168
 ```
 
+If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
+
 After a file is deleted, an agent can no longer open it. Attach the file again if the agent needs it.
 
 OpenClaw 2026.12.1 also keeps a copy in `media/inbound` inside the agent's workspace, and this setting does not delete it. Update OpenClaw to the latest version and delete the remaining copies yourself.
