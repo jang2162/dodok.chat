@@ -36,10 +36,22 @@ async function type(line: string): Promise<void> {
   const { code, out } = await docker(["exec", NAME, "sh", "-c", line]);
   log(`$ ${line}\n→ ${code}\n${out.slice(-2_000)}`);
 }
+/** 다 뜨기 전에는 상태 DB 를 정리하느라 다른 명령을 거절한다 */
+const ready = () =>
+  until(
+    "Gateway 가 뜸",
+    () =>
+      fetch(`http://127.0.0.1:${PORT}/readyz`).then(
+        (r) => r.ok,
+        () => false,
+      ),
+    3 * 60_000,
+  );
 async function attached(version: string): Promise<void> {
   await must(["restart", NAME]);
   const ok = await until(version, () => plugin()?.version === version, 3 * 60_000).catch(() => false);
   check(`${version} 이 붙는다`, ok !== false, plugin()?.version);
+  await ready();
   await until("Gateway WS", () => bed.detail()?.gateway.state === "connected", 90_000);
   const answer = await bed.ask();
   check(`${version} 이 답한다`, answer.ok, answer);
@@ -62,6 +74,7 @@ try {
     JSON.stringify(config),
   );
   await must(["run", "-d", "--name", NAME, "--network", "host", ...volume, IMAGE]);
+  await ready();
   const old = "npm:@dodok/openclaw-plugin@0.7.0";
   await type(`openclaw plugins install ${old} --force --accept-capabilities`);
   await must(
