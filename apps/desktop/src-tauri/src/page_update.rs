@@ -1,7 +1,8 @@
 //! What the server's page may do about the app's update: read that a version is there, and ask
 //! for the app's own question about installing it. Nothing else — it gets no updater permission,
 //! names no version, address or channel, starts no check and no download, and cannot answer the
-//! question. The worst a bad server can do is open that question, so this file limits when.
+//! question. It may also open the app's settings window (`open_settings`), where the person does all
+//! that. The worst a bad server can do is open these two, so this file limits when.
 //! The caller is checked in src/commands/mod.rs (`ensure_main_page`).
 
 use std::sync::Mutex;
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
 use crate::commands::types::UpdateState;
-use crate::{tray, window};
+use crate::{update, window};
 
 /// Sent to the main window when `UpdateState` changed. The payload is the new one, or `null`.
 pub const UPDATE_CHANGED_EVENT: &str = "desktop://update-changed";
@@ -30,7 +31,7 @@ pub fn state<R: Runtime>(app: &AppHandle<R>) -> Option<UpdateState> {
     app.state::<Shown>().0.lock().unwrap().clone()
 }
 
-/// src/tray.rs tells what it shows in the menu.
+/// src/update.rs tells what the menu shows too.
 pub fn announce<R: Runtime>(app: &AppHandle<R>, state: Option<UpdateState>) {
     let Some(shown) = app.try_state::<Shown>() else {
         return;
@@ -57,7 +58,34 @@ pub fn put_off<R: Runtime>(app: &AppHandle<R>, now: Instant) {
 pub fn ask<R: Runtime>(app: &AppHandle<R>, in_front: bool, now: Instant) -> bool {
     let put_off = *app.state::<PutOff>().0.lock().unwrap();
     let quiet = put_off.is_some_and(|at| now.saturating_duration_since(at) < QUIET_AFTER_LATER);
-    in_front && !quiet && tray::ask_about_downloaded(app)
+    in_front && !quiet && update::ask_about_downloaded(app)
+}
+
+/// When the settings window last opened for the page, or closed.
+#[derive(Default)]
+pub struct SettingsMoved(Mutex<Option<Instant>>);
+
+/// The page cannot open the settings window again for this long after it opened or closed: a page
+/// that keeps asking must not hold the person in it.
+pub const QUIET_AFTER_SETTINGS: Duration = Duration::from_secs(3);
+
+pub fn settings_moved<R: Runtime>(app: &AppHandle<R>, now: Instant) {
+    if let Some(at) = app.try_state::<SettingsMoved>() {
+        *at.0.lock().unwrap() = Some(now);
+    }
+}
+
+/// Opens the settings window for the page. The app cannot see whether the person clicked in the
+/// page, so it goes by what it does see: the page's window is in front, and the settings window
+/// did not just open or close.
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>, in_front: bool, now: Instant) -> bool {
+    let moved = *app.state::<SettingsMoved>().0.lock().unwrap();
+    let quiet = moved.is_some_and(|at| now.saturating_duration_since(at) < QUIET_AFTER_SETTINGS);
+    if !in_front || quiet || window::open_settings(app).is_err() {
+        return false;
+    }
+    settings_moved(app, now);
+    true
 }
 
 /// Whether the person sees the window. An error counts as not.

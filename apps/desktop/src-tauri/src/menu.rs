@@ -1,11 +1,14 @@
 //! The macOS menu bar in the language of the app's screens. Tauri's default menu is English
-//! whatever the system's language is; this is the same menu, item for item. The items macOS adds
+//! whatever the system's language is; this is the same menu with two items more: 「업데이트 확인…」 and 「앱 설정…」 do what the tray's do
+//! (src/tray.rs `Item::from_id`). The items macOS adds
 //! itself follow `CFBundleLocalizations` in `Info.plist`.
 
 use tauri::menu::{
-    AboutMetadata, Menu, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
+    AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
 };
 use tauri::{AppHandle, Runtime};
+
+use crate::tray::{APP_MENU_SETTINGS, APP_MENU_UPDATE};
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let package = app.package_info();
@@ -32,6 +35,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                         Some(&format!("{name}에 관하여")),
                         Some(about),
                     )?,
+                    &MenuItem::with_id(app, APP_MENU_UPDATE, "업데이트 확인…", true, None::<&str>)?,
+                    &separator()?,
+                    &MenuItem::with_id(app, APP_MENU_SETTINGS, "앱 설정…", true, Some("Cmd+,"))?,
                     &separator()?,
                     &PredefinedMenuItem::services(app, Some("서비스"))?,
                     &separator()?,
