@@ -1,4 +1,4 @@
-<!-- source: docs/manual/en/how-to/connect-openclaw.md @ 2026-12-25 -->
+<!-- source: docs/manual/en/how-to/connect-openclaw.md @ 2026-12-31 -->
 # OpenClaw Gateway 연결하기
 
 dodok 이 내 OpenClaw Gateway 의 에이전트와 이야기하게 합니다. Gateway 를 관리하는 사람을 위한 문서입니다.
@@ -47,6 +47,19 @@ Gateway 화면으로 돌아오면 **플러그인** 칸에 플러그인의 버전
 
 1. 새 토큰을 발급하고 그 설치 명령을 실행하세요.
 2. 옛 줄에 **플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.** 안내가 보이면 그 줄의 **폐기**를 누르세요.
+
+## OpenClaw 의 예약 작업에서 메시지 보내기
+
+OpenClaw 의 예약 작업(cron)이 결과를 dodok 의 세션에 올리게 할 수 있습니다. 세션 메뉴에 **세션 ID 복사**가 있는 dodok 버전부터 됩니다.
+
+1. 세션 목록에서 그 세션의 **⋯** 메뉴를 열고 **세션 ID 복사**를 누르세요.
+2. OpenClaw 명령의 `--to` 에 그 ID 를 넣으세요.
+
+   ```text
+   --channel dodok --to channel:<세션 ID>
+   ```
+
+앞에 `channel:` 이 붙지만 `--to` 에는 세션 ID 를 씁니다. 채널 메뉴의 **채널 ID 복사**는 다른 ID 를 복사합니다.
 
 ## 플러그인 업데이트하기
 

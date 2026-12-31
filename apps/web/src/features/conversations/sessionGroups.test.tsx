@@ -245,7 +245,11 @@ describe("세션 고정과 그룹 — 그리기", () => {
     await waitFor(() => expect(all()).toEqual([4]));
     for (const name of ["고정", "문서", "기타"]) expect(zone(name)).toBeNull();
     await openMenu(user, menuButton(4));
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["다시 열기", "목록에서 제거"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "다시 열기",
+      "목록에서 제거",
+      "세션 ID 복사",
+    ]);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("button", { name: "그룹 만들기" })).toBeNull();
   });
@@ -259,7 +263,7 @@ describe("세션 고정과 그룹 — 그리기", () => {
     expect(screen.getAllByRole("group", { name: /오늘|어제/ })).toHaveLength(1);
   });
 
-  it("배치를 받지 못하면 지금 목록 그대로 — 「그룹」이 없고 「⋯」에는 이름과 닫기만, 저장하지 않는다", async () => {
+  it("배치를 받지 못하면 지금 목록 그대로 — 「그룹」이 없고 「⋯」에는 이름과 ID 복사, 닫기만, 저장하지 않는다", async () => {
     const server = stubServer({
       conversations: convs(3),
       layout: layoutOf([3], [group(G1, "문서", [2])]),
@@ -271,7 +275,11 @@ describe("세션 고정과 그룹 — 그리기", () => {
     expect(screen.queryByRole("button", { name: "그룹 만들기" })).toBeNull();
     const user = userEvent.setup();
     await openMenu(user, menuButton(1));
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["이름 바꾸기…", "세션 닫기"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "이름 바꾸기…",
+      "세션 ID 복사",
+      "세션 닫기",
+    ]);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(zone("고정")).toBeNull();
@@ -346,6 +354,7 @@ describe("세션 고정과 그룹 — 메뉴", () => {
       "개편",
       "새 그룹…",
       "그룹에서 제거",
+      "세션 ID 복사",
       "세션 닫기",
     ]);
     expect(screen.getByText("그룹으로 이동")).toBeInTheDocument();
@@ -356,6 +365,31 @@ describe("세션 고정과 그룹 — 메뉴", () => {
     await openMenu(user, menuButton(4));
     expect(screen.queryByRole("menuitem", { name: "그룹에서 제거" })).toBeNull();
     await waitFor(() => expect(server.puts).toHaveLength(2));
+  });
+
+  it("「세션 ID 복사」·「서브세션 ID 복사」 — 줄마다 그 세션의 ID 이고 채널 ID 가 아니다", async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const child = conv(9, {
+      title: "자식",
+      subsession: {
+        parentConversationId: id(2),
+        originMessageId: uid(8_001),
+        depth: 1,
+        brief: "할 일",
+        state: "open",
+        agentIds: [],
+      },
+    });
+    stubServer({ conversations: [conv(1), conv(2, { subsessionCount: 1 }), child] });
+    open({ current: 9 });
+    const sub = await screen.findByRole("button", { name: "자식 메뉴" });
+    await pick(user, 2, "세션 ID 복사");
+    expect(write.mock.calls).toEqual([[id(2)]]);
+    await openMenu(user, sub);
+    expect(screen.queryByRole("menuitem", { name: "세션 ID 복사" })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "서브세션 ID 복사" }));
+    expect(write).toHaveBeenLastCalledWith(id(9));
   });
 
   it("「새 그룹…」 → 만들면서 넣기는 PUT 한 번", async () => {

@@ -62,6 +62,7 @@ export function DmSection({ onNavigate }: { onNavigate?: () => void }) {
                 <SidebarRow
                   itemId={dmEntryChannelId(e)}
                   label={e.kind === "dm" ? e.dm.agent.name : directTitle(e.direct)}
+                  kind="dm"
                   container={null}
                 >
                   {e.kind === "dm" ? (

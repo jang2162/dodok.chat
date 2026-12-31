@@ -47,6 +47,19 @@ Add the agent to a channel to start talking to it.
 1. Issue a new token and run its install command.
 2. When the old row says **플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.** (You can revoke it now), select **폐기** (Revoke) on that row.
 
+## Send scheduled messages from OpenClaw
+
+An OpenClaw cron job can post its result to a dodok session. This works from the dodok version whose session menu has **세션 ID 복사** (Copy session ID).
+
+1. Open the **⋯** menu of the session in the session list and select **세션 ID 복사**.
+2. Give the ID to `--to` in the OpenClaw command:
+
+   ```text
+   --channel dodok --to channel:<session ID>
+   ```
+
+`--to` takes a session ID, even though it says `channel:`. **채널 ID 복사** (Copy channel ID) in the channel's menu copies a different ID.
+
 ## Update the plugin
 
 When a new version is available, the **플러그인** (Plugin) box on the Gateway's page shows **업데이트** (Update). Select it, and the Gateway restarts after its current work finishes. This usually takes about a minute, and the Gateway is disconnected meanwhile.

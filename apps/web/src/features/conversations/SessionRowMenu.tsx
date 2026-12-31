@@ -6,6 +6,7 @@ import { memo, type MouseEvent, useCallback, useEffect, useRef, useState } from 
 import { GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { addGroup } from "@/features/grouping/groups";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
+import { copyId } from "@/features/messages/copyId";
 import { canPlace, groupOf, moveToGroup, pinSession, removeFromGroup, unpinSession } from "./sessionLayout";
 import { useSessionLayout, useUpdateSessionLayout } from "./sessionLayoutQueries";
 import type { SessionActions } from "./useSessionActions";
@@ -32,7 +33,7 @@ export function openRowMenu(e: MouseEvent<HTMLElement>) {
 /**
  * 세션 줄 오른쪽의 단추들 — 「세션 닫기」(닫힌 줄은 「다시 열기」)와 「⋯」. 마우스 화면에서는 줄에 올리거나 초점이 갈 때 날짜 자리를
  * 덮고(줄이 `relative` 와 `group/row` 를 갖는다), 터치 화면에서는 제목이 짧아지지 않게 「⋯」만 날짜 옆에 늘 보인다 — 닫기는 그 안에도 있다.
- * 메뉴(세션 그룹 스펙 5장 「화면」): 이름 바꾸기, 고정·고정 풀기, 그룹으로 옮기기(다른 그룹들·새 그룹…), 그룹에서 빼기, 닫기. 이름·닫기·다시
+ * 메뉴(세션 그룹 스펙 5장 「화면」): 이름 바꾸기, 고정·고정 풀기, 그룹으로 옮기기(다른 그룹들·새 그룹…), 그룹에서 빼기, ID 복사, 닫기. 이름·닫기·다시
  * 열기는 바꿀 권한이 있을 때만(`manage`), 고정과 그룹은 배치를 받은 열린 최상위 세션만(빈 배치로 서버의 배치를 덮지 않게). 담을 것이 없으면
  * 그리지 않는다.
  * `memo` — 세션이 수백이면 글 하나가 올 때마다 그 수만큼 다시 그려진다. ui 0.10 부터 닫힌 메뉴의 안쪽은 다시 그리지 않지만, 0.10.1 에서
@@ -90,6 +91,8 @@ export const SessionRowMenu = memo(function SessionRowMenu({
   };
   const current = layout && groupOf(layout, id);
   const locked = !layout || !canPlace(layout, id);
+  const idLabel = sub ? "서브세션 ID" : "세션 ID";
+  const copy = <AppMenuItem onAction={() => void copyId(idLabel, id)}>{idLabel} 복사</AppMenuItem>;
   return (
     <>
       <span
@@ -174,6 +177,8 @@ export const SessionRowMenu = memo(function SessionRowMenu({
               )}
             </>
           )}
+          {!closed && <MenuSeparator />}
+          {!closed && copy}
           {!closed && manage && (
             <>
               <MenuSeparator />
@@ -188,6 +193,8 @@ export const SessionRowMenu = memo(function SessionRowMenu({
               목록에서 제거
             </AppMenuItem>
           )}
+          {closed && <MenuSeparator />}
+          {closed && copy}
         </AppMenu>
       </span>
       <GroupNameDialog

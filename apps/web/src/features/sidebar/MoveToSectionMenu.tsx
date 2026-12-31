@@ -5,23 +5,29 @@ import { MoreHorizontalIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { useItemDnd } from "@/features/grouping/dnd";
+import { copyId } from "@/features/messages/copyId";
 import { addSection, moveItem, sectionOf } from "./layout";
 import { useSidebarLayout, useUpdateSidebar } from "./queries";
 import { SectionNameDialog } from "./SectionHeader";
+
+export type SidebarRowKind = "channel" | "dm";
 
 /** 새 섹션 id — 클라이언트가 만든다(사이드바 섹션 스펙 5장 「계약」) */
 export const newSectionId = () => crypto.randomUUID();
 
 /**
  * 사이드바 한 줄(채널·DM)의 「⋯」 — 「섹션으로 이동」: 다른 섹션들 / 새 섹션… / 섹션에서 빼기(B5). 옮기면 그 섹션의 맨 아래(B6).
+ * 「채널 ID 복사」는 채널에만 있다 — DM 에서 쓰는 것은 그 안의 세션 ID 다
  * 배치를 아직 못 받았으면 그리지 않는다(빈 배치로 서버의 배치를 덮지 않게)
  */
 export const MoveToSectionMenu = memo(function MoveToSectionMenu({
   itemId,
   label,
+  kind,
 }: {
   itemId: string;
   label: string;
+  kind: SidebarRowKind;
 }) {
   const layout = useSidebarLayout().data;
   const update = useUpdateSidebar();
@@ -61,6 +67,12 @@ export const MoveToSectionMenu = memo(function MoveToSectionMenu({
             <AppMenuItem onSelect={() => update((l) => moveItem(l, itemId, null))}>섹션에서 제거</AppMenuItem>
           </>
         )}
+        {kind === "channel" && (
+          <>
+            <MenuSeparator />
+            <AppMenuItem onAction={() => void copyId("채널 ID", itemId)}>채널 ID 복사</AppMenuItem>
+          </>
+        )}
       </AppMenu>
       <SectionNameDialog
         open={creating}
@@ -82,11 +94,13 @@ export const MoveToSectionMenu = memo(function MoveToSectionMenu({
 export function SidebarRow({
   itemId,
   label,
+  kind,
   container,
   children,
 }: {
   itemId: string;
   label: string;
+  kind: SidebarRowKind;
   container: string | null;
   children: ReactNode;
 }) {
@@ -98,7 +112,7 @@ export function SidebarRow({
       className="group/row relative flex touch-manipulation items-center gap-0.5 rounded-ui data-dragging:opacity-40 data-over:ring-1 data-over:ring-ui-focus"
     >
       <div className="min-w-0 flex-1">{children}</div>
-      <MoveToSectionMenu itemId={itemId} label={label} />
+      <MoveToSectionMenu itemId={itemId} label={label} kind={kind} />
     </div>
   );
 }
