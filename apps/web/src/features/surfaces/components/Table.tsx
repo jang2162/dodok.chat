@@ -13,8 +13,9 @@ import { cellText, tableClipboard } from "../tableCopy";
 
 /** 카드에 보이는 행 — 나머지는 「전체 보기」 가 연다 */
 const SHOWN = 10;
-/** 이보다 긴 글이 있는 열은 줄을 바꾼다 */
+/** 이보다 긴 글이 있는 열은 줄을 바꾼다. 고정한 첫 열은 폭을 묶어 두므로 더 일찍 바꾼다 */
 const LONG = 24;
+const LONG_FIRST = 12;
 const MAX_DECIMALS = 4;
 
 type Column = { name: string; numeric: boolean; long: boolean; format: (n: number) => string };
@@ -31,7 +32,7 @@ function columnsOf({ columns, rows, numeric }: TableView): Column[] {
       minimumFractionDigits: numeric[i] ? digits : 0,
       maximumFractionDigits: numeric[i] ? digits : MAX_DECIMALS,
     });
-    const long = cells.some((c) => c.kind === "text" && c.text.length > LONG);
+    const long = cells.some((c) => c.kind === "text" && c.text.length > (i === 0 ? LONG_FIRST : LONG));
     return { name, numeric: numeric[i]!, long, format };
   });
 }
@@ -99,6 +100,10 @@ const FOCUS = "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ou
 /** 고정한 첫 열 — 휴대폰에서 다른 열이 보일 자리를 남긴다 */
 const FIRST = "sticky start-0 max-w-40 sm:max-w-80";
 
+/** 화면 배율이 정수가 아니면 고정한 칸의 끝이 점과 어긋나 뒤의 행이 옅게 비친다 — 같은 색으로 1px 를 덮는다 */
+const SEAM_TOP = "shadow-[1px_-1px_0_var(--color-ui-sunken)]";
+const SEAM_BOTTOM = "shadow-[1px_1px_0_var(--color-ui-sunken)]";
+
 /**
  * 읽기만 하는 표라 `@develma/ui` 의 `Table`(칸을 옮겨 다니는 grid)이 아니라 보통 표로 그린다: 합계 줄(`tfoot`)과 고정한 첫 열이 그쪽에
  * 없다. 넘치면 이 상자 안에서만 움직인다
@@ -121,9 +126,8 @@ function Grid({
   const box = useRef<HTMLDivElement>(null);
   const overflows = useOverflow(box);
   const side = (c: Column) => (c.numeric ? "text-right" : "text-left");
-  const width = (c: Column) => (c.long ? "min-w-48 wrap-break-word" : "whitespace-nowrap");
-  // 첫 열은 폭을 묶어 두므로 긴 이름은 줄을 바꾼다
-  const first = (i: number) => i === 0 && cn(FIRST, "whitespace-normal wrap-break-word");
+  const width = (c: Column, i: number) =>
+    c.long ? cn(i === 0 ? "min-w-28" : "min-w-48", "wrap-break-word") : "whitespace-nowrap";
   return (
     <div
       ref={box}
@@ -144,6 +148,7 @@ function Grid({
                 className={cn(
                   "sticky top-0 z-10 border-b bg-ui-sunken px-3 py-2 text-xs font-medium whitespace-nowrap text-ui-muted",
                   side(c),
+                  SEAM_TOP,
                   i === 0 && cn(FIRST, "z-20"),
                 )}
               >
@@ -177,7 +182,7 @@ function Grid({
             </tr>
           )}
           {rows.map((row, r) => (
-            <tr key={r} className="group">
+            <tr key={r} className="group/row">
               {columns.map((c, i) => {
                 const Tag = i === 0 ? "th" : "td";
                 return (
@@ -185,10 +190,10 @@ function Grid({
                     key={i}
                     {...(i === 0 ? { scope: "row" } : {})}
                     className={cn(
-                      "border-b bg-ui-card px-3 py-2 align-top font-normal group-last:border-b-0",
+                      "border-b bg-ui-card px-3 py-2 align-top font-normal group-last/row:border-b-0",
                       side(c),
-                      width(c),
-                      first(i) && cn(first(i), "z-[1]"),
+                      width(c, i),
+                      i === 0 && cn(FIRST, "z-[1]"),
                     )}
                   >
                     <Cell cell={row[i]!} column={c} />
@@ -211,7 +216,8 @@ function Grid({
                     className={cn(
                       "sticky bottom-0 z-10 border-t bg-ui-sunken px-3 py-2 align-top font-semibold whitespace-nowrap",
                       side(c),
-                      first(i) && cn(first(i), "z-20"),
+                      SEAM_BOTTOM,
+                      i === 0 && cn(FIRST, "z-20"),
                     )}
                   >
                     {cell.kind === "blank" ? null : <Cell cell={cell} column={c} />}
