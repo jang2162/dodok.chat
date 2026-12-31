@@ -32,7 +32,7 @@ export function messageTitle(text: string): string {
   const plain = line
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^[\s>#*+-]+|^\s*\d+[.)]\s+/g, "")
-    .replace(/[*_`~]+/g, "")
+    .replace(/[*_`]+|~~/g, "")
     .trim();
   const chars = Array.from(plain);
   return chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : plain;

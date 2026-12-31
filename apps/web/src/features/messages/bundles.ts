@@ -382,7 +382,7 @@ export function previewOf(
           )
           .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
           .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)/, "")
-          .replace(/[*_`~]/g, "")
+          .replace(/[*_`]|~~/g, "")
           .trim(),
       )
       .join("\n")

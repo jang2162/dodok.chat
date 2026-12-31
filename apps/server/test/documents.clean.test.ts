@@ -1,5 +1,6 @@
 import { type DefaultTreeAdapterTypes as T, parse } from "parse5";
 import { describe, expect, it } from "vitest";
+import { messageTitle } from "../src/modules/documents/message-source";
 import { CLEAN_LIMITS, CleanError, cleanDocument, tooDeep } from "../src/modules/documents/clean";
 import { cleanCss } from "../src/modules/documents/css";
 import { badHtml } from "./helpers/bad-html";
@@ -217,4 +218,8 @@ it("마크다운 문서도 메시지처럼 물결표 하나는 글자로, 주소
   expect(body).toContain(">https://a.example/820</a>이야. ");
   expect(body).toContain(">https://a.example/3가</a>");
   expect(body).toContain(`href="${encodeURI("https://a.example/4가")}"`);
+});
+
+it("메시지로 만든 문서의 제목에도 물결표 하나가 남는다", () => {
+  expect(messageTitle("## **배포** 88~97초, 3.8~5.1% ~~지움~~")).toBe("배포 88~97초, 3.8~5.1% 지움");
 });
