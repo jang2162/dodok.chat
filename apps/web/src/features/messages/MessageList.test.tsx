@@ -1083,7 +1083,6 @@ describe("MessageList 승인 카드", () => {
           await frames();
           act(() => updateTimeline(qc, CH, CH, (t) => range(42, 45).reduce((acc, m) => upsert(acc, m), t)));
           await frames();
-          expect(el.scrollTop).toBeLessThan(before);
           await releaseScroll(el);
         }
         const pushed = gap();
@@ -1118,20 +1117,84 @@ describe("MessageList 승인 카드", () => {
         },
       );
 
+      /**
+       * 끝에서 `up` 만큼 떨어진 채 버블에 카드가 붙는다. 20px 은 virtual-core 가 새 행을 어림한 높이로 붙였다가 재며 남기는 틈이다 — `hands` 면
+       * 사람이 올린 것이고, `grownFirst` 면 누른 뒤 끝에서 scroll 이 한 번 온다
+       */
+      async function cardInBubble(hands: boolean, { up = 20, grownFirst = false } = {}) {
+        stubTallRows();
+        act(() =>
+          useRunStore
+            .getState()
+            .applyState(
+              runState({ status: "tool", rootMessageId: question.id, triggerMessageId: question.id }),
+            ),
+        );
+        const qc = authorsClient();
+        subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, ...range(2, 40)]));
+        const { container } = renderWithClient(<Live />, qc);
+        const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+        const frames = () =>
+          act(async () => {
+            for (let i = 0; i < 12; i++) {
+              remeasureRows();
+              void el.scrollTop;
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          });
+        await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+        await frames();
+        await pastVirtualizerReconcile();
+        await act(async () => {
+          if (hands) el.dispatchEvent(new Event("pointerdown"));
+          if (grownFirst) el.dispatchEvent(new Event("scroll"));
+          el.scrollTop -= up;
+          await new Promise((r) => setTimeout(r, 10));
+        });
+        const before = el.scrollTop;
+        act(() => useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" })));
+        await frames();
+        expect(bubble(container, RUN)).toContainElement(card("카드 A"));
+        const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+        return { el, gap, frames, before };
+      }
+
+      it("손대지 않았는데 20px 떨어져 있던 사람은 버블에 카드가 붙으면 끝까지 내려간다 — 단추가 가려지지 않게", async () => {
+        const { gap, frames } = await cardInBubble(false);
+        expect(gap()).toBe(0);
+        // 알림 줄이나 화면 자판이 영역을 줄여도
+        await act(async () => setViewportHeight(RECT.height - 41));
+        await frames();
+        expect(gap()).toBe(0);
+      });
+
+      it("스스로 20px 올린 사람은 카드가 붙거나 영역이 줄어도 그 자리", async () => {
+        const { el, before, frames } = await cardInBubble(true);
+        const at = el.scrollTop;
+        expect(at).toBe(before);
+        await act(async () => setViewportHeight(RECT.height - 41));
+        await frames();
+        expect(el.scrollTop).toBe(at);
+      });
+
+      it("누른 채 있는 동안 글이 늘어 끝에 다시 맞춰졌어도, 이어서 올리면 그 자리", async () => {
+        const { el, before } = await cardInBubble(true, { up: 300, grownFirst: true });
+        expect(el.scrollTop).toBe(before);
+      });
+
       it("끝에 붙은 사람은 끝에 남는다", async () => {
         expect((await settleAt(0)).gap).toBe(0);
       });
 
-      it("끝에 붙은 사람은 버블 앞에 글이 끼어 끝에서 밀려난 채 scroll 이 와도 끝에 남는다 — 스스로 떠난 것이 아니다", async () => {
+      it("끝에 붙은 사람은 버블 앞에 글이 끼어도 밀려나지 않고 끝에 남는다", async () => {
         const { pushed, gap } = await settleAt(0, "pushed");
-        // 「끝에 붙음」(80px)을 벗어났다
-        expect(pushed).toBeGreaterThan(80);
+        expect(pushed).toBe(0);
         expect(gap).toBe(0);
       });
 
       it("끝에 붙은 사람은 내용이 줄었다 늘며 scrollTop 이 잘려도 끝에 남는다 — 위로 올린 것이 아니다", async () => {
         const { pushed, gap } = await settleAt(0, "shrunk");
-        expect(pushed).toBeGreaterThan(80);
+        expect(pushed).toBe(0);
         expect(gap).toBe(0);
       });
     });
@@ -1309,12 +1372,12 @@ describe("MessageList 승인 알림 줄", () => {
     await waitFor(() => expect(bar()).toBeInTheDocument());
   });
 
-  it("끝에서 10px 올린 사람은 줄이 떠 영역이 줄어도 그 자리 — 끝으로 되붙이면 카드가 보여 줄이 켜졌다 꺼지기를 되풀이한다", async () => {
+  it("끝에서 50px 올린 사람은 줄이 떠 영역이 줄어도 그 자리 — 끝으로 되붙이면 카드가 보여 줄이 켜졌다 꺼지기를 되풀이한다", async () => {
     act(() => useApprovalStore.getState().apply(waiting()));
     const { scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 60)));
     await waitFor(() => expect(atEnd()).toBe(true));
     await pastVirtualizerReconcile();
-    await scrollTo(scroller().scrollTop - 10);
+    await scrollTo(scroller().scrollTop - 50);
     await waitFor(() => expect(bar()).toBeInTheDocument());
     const before = scroller().scrollTop;
     await act(async () => {

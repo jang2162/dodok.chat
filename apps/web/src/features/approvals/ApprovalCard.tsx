@@ -287,7 +287,7 @@ export function ApprovalCard({
 
           {answerable && !canDecide && <p className="text-xs text-ui-muted">{waitingText}</p>}
           {answerable && canDecide && (
-            <div className="flex flex-wrap gap-2">
+            <div data-slot="approval-decisions" className="flex flex-wrap gap-2">
               {(control ? CONTROL_DECISIONS : (DECISIONS as DecisionChoices))
                 .filter((d) => approval.allowedDecisions.includes(d.decision))
                 .map((d) => (

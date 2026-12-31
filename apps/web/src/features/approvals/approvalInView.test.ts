@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approvalInView, useOffscreenApprovals } from "./approvalInView";
+import { approvalInView, decisionInView, useOffscreenApprovals } from "./approvalInView";
 
 const view = { top: 100, bottom: 700 };
 
@@ -13,6 +13,29 @@ describe("approvalInView", () => {
     ["화면보다 긴 카드의 아래 끝이 보임", { top: -400, bottom: 650 }, true],
   ])("%s", (_, card, expected) => {
     expect(approvalInView(card, view)).toBe(expected);
+  });
+});
+
+describe("decisionInView", () => {
+  /** 단추(높이 30)의 위 끝이 `tops` 인 카드 — 카드의 아래 끝은 마지막 단추보다 11px 아래 */
+  const cardWith = (...tops: number[]) => {
+    const card = document.createElement("div");
+    const box = card.appendChild(document.createElement("div"));
+    box.dataset.slot = "approval-decisions";
+    for (const top of tops)
+      box.appendChild(document.createElement("button")).getBoundingClientRect = () =>
+        ({ top, bottom: top + 30 }) as DOMRect;
+    card.getBoundingClientRect = () => ({ top: 0, bottom: (tops.at(-1) ?? 0) + 41 }) as DOMRect;
+    return card;
+  };
+  it.each([
+    ["카드의 여백만 잘림", [665], true],
+    ["단추가 절반 못 되게 잘림", [684], true],
+    ["단추가 절반 넘게 잘림", [686], false],
+    ["아랫줄 단추가 화면 밖", [660, 698], false],
+    ["위로 지나감", [84], false],
+  ])("%s", (_, tops, expected) => {
+    expect(decisionInView(cardWith(...tops), view)).toBe(expected);
   });
 });
 
