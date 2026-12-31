@@ -68,7 +68,7 @@ const OUTCOME: Record<Exclude<ApprovalStatus, "pending">, string> = {
 const REASON_NOTE: Partial<Record<ApprovalReason, string>> = {
   "no-route": "연결 끊김",
   "gateway-restart": "Gateway 재시작",
-  "run-aborted": "실행 중지",
+  "run-aborted": "실행 종료",
   "malformed-verdict": "지원하지 않는 선택",
   "storage-corrupt": "Gateway 저장소 오류",
 };

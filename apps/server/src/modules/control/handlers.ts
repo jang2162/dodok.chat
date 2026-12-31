@@ -1017,7 +1017,7 @@ export function agentBoardHandlerFor(tool: AnyAgentBoardTool): AnyHandler {
     unattended: "board",
     access: runConversationReadable,
     authorize: async (role) => authorizeRead(role),
-    ...(tool.name === "create_board_items" ? NEW_BOARD_CARD : {}),
+    ...(tool.confirms ? NEW_BOARD_CARD : {}),
     run: async (ctx, input, p) =>
       AGENT_BOARD[tool.name](boardOf(ctx), await agentBoardCallerOf(ctx, p), input as never),
   };

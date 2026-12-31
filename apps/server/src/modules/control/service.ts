@@ -308,9 +308,15 @@ export function createControlService(deps: ControlDeps): ControlService {
         throw apiError("FORBIDDEN", `@${who} ${josa(who, "이", "가")} 거절했습니다`);
       }
       case "expired":
-        throw apiError("EXPIRED", "확인 카드가 만료되었습니다");
+        throw apiError(
+          "EXPIRED",
+          "확인 카드를 제때 누르지 않아 만료되었습니다. 바뀐 것은 없습니다. 요청한 사람에게 알리고, 다시 요청받았을 때만 다시 부르세요",
+        );
       default:
-        throw apiError("EXPIRED", "실행이 끝나 확인 카드가 닫혔습니다");
+        throw apiError(
+          "EXPIRED",
+          "실행이 끝나 확인 카드가 닫혔습니다. 바뀐 것은 없습니다. 다시 부를 때는 이 도구의 답을 받은 뒤에 실행을 끝내세요",
+        );
     }
   }
 

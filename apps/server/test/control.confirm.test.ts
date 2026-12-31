@@ -4,7 +4,15 @@
  */
 import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import { type Approval, CONTROL_CONFIRM_TTL_BRIDGE_MS, type ControlResult } from "@dodok/shared";
+import {
+  AGENT_BOARD_TOOLS,
+  AGENT_DOCUMENT_TOOLS,
+  type Approval,
+  CONTROL_CONFIRM_TTL_BRIDGE_MS,
+  CONTROL_TOOLS,
+  type ControlResult,
+  opensConfirmCard,
+} from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +21,7 @@ import { approvals, channels, memberships, messages, opsEvents } from "../src/db
 import { getApprovalConnectionId } from "../src/modules/approvals/store";
 import { addMember, getChannel } from "../src/modules/channels/service";
 import { userHandle } from "../src/modules/control/confirm";
+import { agentBoardHandlerFor, agentDocumentHandlerFor, handlerFor } from "../src/modules/control/handlers";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
 import { getRun, insertRun, listRunEvents, updateRun } from "../src/modules/runs/store";
 import { josa } from "../src/util/josa";
@@ -302,7 +311,7 @@ describe("확인 카드", () => {
     expect((await getRun(app.db, run.id))?.status).toBe("aborted");
     expect(errorOf(await call.result)).toEqual({
       code: "EXPIRED",
-      message: "실행이 끝나 확인 카드가 닫혔습니다",
+      message: expect.stringMatching(/^실행이 끝나 확인 카드가 닫혔습니다\. 바뀐 것은 없습니다/),
     });
     expect(await one(app.db.select().from(approvals).where(eq(approvals.id, card.id)))).toMatchObject({
       status: "cancelled",
@@ -610,7 +619,10 @@ describe("확인 카드 — 만료", () => {
       channelId: channel.id,
       name: "늦음",
     });
-    expect(errorOf(result)).toEqual({ code: "EXPIRED", message: "확인 카드가 만료되었습니다" });
+    expect(errorOf(result)).toEqual({
+      code: "EXPIRED",
+      message: expect.stringMatching(/^확인 카드를 제때 누르지 않아 만료되었습니다\. 바뀐 것은 없습니다/),
+    });
     const card = await one(app.db.select().from(approvals).where(eq(approvals.runId, run.id)));
     expect(card).toMatchObject({ kind: "dodok_control", status: "expired", reason: "timeout" });
     expect((await getRun(app.db, run.id))?.status).toBe("tool");
@@ -660,4 +672,16 @@ describe("확인 카드 — 재시작", () => {
       ),
     ).not.toContain(card.id);
   });
+});
+
+it("카드를 여는 처리기의 도구에는 shared 의 표시가 있다 — 플러그인이 그 표시로 직접 부를 도구를 고른다", () => {
+  const handlers = [
+    ...CONTROL_TOOLS.map((tool) => ({ tool, handler: handlerFor(tool) })),
+    ...AGENT_BOARD_TOOLS.map((tool) => ({ tool, handler: agentBoardHandlerFor(tool) })),
+    ...AGENT_DOCUMENT_TOOLS.map((tool) => ({ tool, handler: agentDocumentHandlerFor(tool.name) })),
+  ];
+  for (const { tool, handler } of handlers) {
+    const opens = ("access" in tool && tool.access === "write") || handler?.confirms !== undefined;
+    expect(opensConfirmCard(tool), tool.name).toBe(opens);
+  }
 });

@@ -9,6 +9,7 @@ import {
   type ControlResult,
   type ControlUnknownResult,
   controlToolJsonSchema,
+  opensConfirmCard,
 } from "@dodok/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BridgeClient, BridgeRequestError } from "../src/bridge-client";
@@ -103,6 +104,20 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
       expect(make(["board"]).find((t) => t.name === name)!.parameters).not.toHaveProperty(
         "properties.channelId",
       );
+  });
+
+  it("확인 카드를 띄우는 도구만 직접 부르게 한다 — Code Mode 안에서 부르면 카드가 떠 있는 채로 실행이 끝날 수 있다", () => {
+    bridge.supports = () => true;
+    bridge.updateSurface = async () => ({ surfaceId: "s", revision: 1 });
+    const tools = factory({ sessionKey: CHANNEL_KEY })!;
+    const direct = tools.filter((t) => t.catalogMode === "direct-only").map((t) => t.name);
+    expect(direct).toEqual(
+      [...CONTROL_TOOLS, ...AGENT_BOARD_TOOLS].filter(opensConfirmCard).map((t) => `dodok_${t.name}`),
+    );
+    expect(direct).toContain("dodok_add_channel_agent");
+    expect(direct).toContain("dodok_create_board_items");
+    for (const name of ["read_messages", "open_subsessions", "show_ui", "publish_document"])
+      expect(toolOf(tools, name)).not.toHaveProperty("catalogMode");
   });
 
   it("매니페스트 contracts.tools 가 도구 이름과 같다 — 선언하지 않은 이름은 Gateway 가 등록을 거절한다", () => {
