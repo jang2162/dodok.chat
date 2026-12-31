@@ -136,14 +136,21 @@ dodok_plugin_install() {
     [ -n "$dodok_npm_version" ] || dodok_fail "이 서버와 맞는 npm 버전을 알 수 없습니다. 잠시 뒤 다시 실행하세요."
     command -v "$dodok_openclaw" >/dev/null 2>&1 || dodok_fail "openclaw 명령을 찾지 못했습니다. Gateway 가 있는 컴퓨터에서 실행하세요."
     dodok_say "플러그인 $dodok_npm_version 을 설치하고 Gateway 를 다시 시작합니다. 몇 분 걸릴 수 있으니 끊지 말고 기다리세요($dodok_openclaw)."
-    # 앞이 실패해도 다음을 한다 — 까닭은 shared 의 manualPluginUpdateCommand
-    dodok_stopped=1
-    ${gatewayStopCommand(cli)} </dev/null
-    ${pluginInstallCommand(`"${pluginNpmSpec("$dodok_npm_version")}"`, cli)} </dev/null
-    dodok_code=$?
-    dodok_stopped=0
-    ${start} </dev/null
-    if [ "$dodok_app_hosted" = 1 ]; then dodok_say "OpenClaw 앱이 Gateway 를 다시 시작합니다. 위에 service not loaded 가 나와도 괜찮습니다."; fi
+    if [ "$dodok_app_hosted" = 1 ]; then
+      # 먼저 끄면 앱이 곧바로 다시 켜서 설치와 부딪힌다 — 까닭은 shared 의 appHostedUpdateCommand
+      ${pluginInstallCommand(`"${pluginNpmSpec("$dodok_npm_version")}"`, cli)} </dev/null
+      dodok_code=$?
+      dodok_say "OpenClaw 앱이 Gateway 를 다시 시작합니다."
+      ${gatewayStopCommand(cli)} </dev/null
+    else
+      # 앞이 실패해도 다음을 한다 — 까닭은 shared 의 manualPluginUpdateCommand
+      dodok_stopped=1
+      ${gatewayStopCommand(cli)} </dev/null
+      ${pluginInstallCommand(`"${pluginNpmSpec("$dodok_npm_version")}"`, cli)} </dev/null
+      dodok_code=$?
+      dodok_stopped=0
+      ${start} </dev/null
+    fi
     [ "$dodok_code" = 0 ] || dodok_fail "플러그인을 설치하지 못했습니다. Gateway 는 다시 시작했습니다."
     dodok_say "설치했습니다. 설정 → 연결의 그 Gateway 화면에서 연결됐는지 보세요."
     exit 0
@@ -289,11 +296,14 @@ if (gateway && cli) {
 }' </dev/null)" || dodok_newer=""
     [ -z "$dodok_newer" ] ||
       dodok_fail "openclaw 명령이 Gateway 보다 새 판이라($dodok_newer) 설치하지 않았습니다. 그대로 설치하면 Gateway 가 시작되지 않습니다. $dodok_update_hint. 그 뒤 이 명령을 다시 돌리세요."
-    dodok_say "Gateway 를 내립니다(openclaw gateway stop)."
-    # stop 이 실패해도 반쯤 내려갔을 수 있다 — 먼저 내린 것으로 쳐서, 실패하면 dodok_fail 이 start 를 한 번 시도한다
-    dodok_stopped=1
-    ${gatewayStopCommand(cli)} </dev/null ||
-      dodok_fail "Gateway 서비스를 내리지 못해 설치하지 않았습니다. $dodok_not_service"
+    # 앱이 직접 돌리면 끄지 않는다 — 앱이 곧바로 다시 켜서 설치·설정과 부딪힌다. 끝에 한 번 끈다
+    if [ "$dodok_app_hosted" = 0 ]; then
+      dodok_say "Gateway 를 내립니다(openclaw gateway stop)."
+      # stop 이 실패해도 반쯤 내려갔을 수 있다 — 먼저 내린 것으로 쳐서, 실패하면 dodok_fail 이 start 를 한 번 시도한다
+      dodok_stopped=1
+      ${gatewayStopCommand(cli)} </dev/null ||
+        dodok_fail "Gateway 서비스를 내리지 못해 설치하지 않았습니다. $dodok_not_service"
+    fi
   fi
 
   # 6. 설치
@@ -336,14 +346,11 @@ process.stdin.on("data", (d) => (s += d)).on("end", () => {
   if [ "$dodok_stopped" = 1 ]; then
     dodok_say "Gateway 를 올립니다(${startText})."
     dodok_stopped=0
-    if [ "$dodok_app_hosted" = 1 ]; then
-      # 설치하는 사이 앱이 다시 켰을 수 있다 — 새 설정으로 뜨게 한 번 더 끈다
-      dodok_say "OpenClaw 앱이 Gateway 를 다시 시작합니다."
-      ${gatewayStopCommand(cli)} </dev/null
-    else
-      ${start} </dev/null ||
+    ${start} </dev/null ||
       { dodok_err "설치는 끝났지만 Gateway 를 올리지 못했습니다 — ${startText} 를 직접 돌리세요."; exit 1; }
-    fi
+  elif [ "$dodok_app_hosted" = 1 ] && [ "\${DODOK_GATEWAY_SERVICE:-1}" != 0 ]; then
+    dodok_say "OpenClaw 앱이 Gateway 를 다시 시작합니다. 몇 분이 지나도 연결되지 않으면 앱을 종료했다가 다시 여세요."
+    ${gatewayStopCommand(cli)} </dev/null
   else
     dodok_say "설치가 끝났습니다. Gateway 를 직접 올리세요."
   fi

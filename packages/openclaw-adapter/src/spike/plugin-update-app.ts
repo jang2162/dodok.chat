@@ -21,6 +21,7 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import {
+  appHostedUpdateCommand,
   manualPluginUpdateCommand,
   type PluginUpdate,
   PLUGIN_INSTALL_SCRIPT_PATH,
@@ -514,24 +515,17 @@ async function nodeService(): Promise<void> {
 /** 앱이 직접 돌리는 Gateway(처음 설정 그대로) — LaunchAgent 가 없다 */
 async function appHosted(): Promise<void> {
   await prepare("0.5.1", "app");
-  if (!(await byLine("앱이 직접 돌림"))) {
-    bed.forgive();
-    await installOld(TARGET);
-    await quitApp();
-    await openApp();
-    const ok = await until("설치하고 앱을 다시 엶", () => plugin()?.version === TARGET, 4 * 60_000).catch(
-      () => false,
-    );
-    check("설치한 뒤 앱을 다시 열면 붙는다", ok !== false);
-  }
+  await sleep(75_000);
+  if (!(await byLine("앱이 직접 돌림"))) return;
   // 처음 설치하는 스크립트 — 새 토큰을 발급하면 보이는 줄. 서버가 품은 꾸러미로
   bed.serve(bed.stamp("0.9.901"));
-  await type(
+  const shown = await type(
     `(set -o pipefail; curl -fsS ${bed.origin}${PLUGIN_INSTALL_SCRIPT_PATH} | DODOK_PLUGIN_SOURCE=server DODOK_BRIDGE_TOKEN='${bed.bridgeToken}' bash)`,
   );
   const ok = await until("설치 스크립트", () => plugin()?.version === "0.9.901", 4 * 60_000).catch(
     () => false,
   );
+  check("설치 스크립트가 끝까지 간다", /dodok: 끝 —/.test(shown));
   check("앱이 직접 돌려도 설치 스크립트로 붙는다", ok !== false, plugin()?.version);
   if (ok === false) return;
   await answers("설치 스크립트 뒤");
@@ -540,6 +534,12 @@ async function appHosted(): Promise<void> {
   // 앱은 1분을 못 채우고 다섯 번 꺼진 Gateway 를 더 켜지 않는다(apps/macos GatewayChildSupervisor.swift) — 사람은 한 번 치므로 사이를 둔다
   await sleep(75_000);
   if (!(await byLine("앱이 직접 돌림, 화면의 명령"))) return;
+  // 앱이 다시 켜는 때와 부딪히는지는 때에 따라 달라 한 번 더 본다
+  const hosted = appHostedUpdateCommand(pluginNpmSpec(TARGET));
+  await sleep(75_000);
+  await installOld("0.7.0");
+  await byLine("앱이 직접 돌림, 화면의 명령을 다시", { command: hosted });
+  await sleep(75_000);
   for (let i = 0; i < 6 && (await until("다시 켜짐", listening, 40_000).catch(() => false)); i += 1)
     await type(`${APP_CLI} gateway stop --force`);
   await state("앱이 다시 켜기를 멈춤");

@@ -419,6 +419,8 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       "openclaw plugins",
       "~/.openclaw/bin/openclaw plugins",
     );
+    const HOSTED =
+      "~/.openclaw/bin/openclaw plugins install npm:@dodok/openclaw-plugin@0.6.0 --force --accept-capabilities; ~/.openclaw/bin/openclaw gateway stop --force";
     const SCRIPT = "curl -fsS https://chat.example.com/api/v1/setup/plugin-install.sh | bash -s update";
     it.each<[string, GatewaySetup["bridge"]["install"] | null, boolean, string, RegExp | null]>([
       ["앱의 LaunchAgent", { owner: "macos-app" }, true, APP, null],
@@ -426,8 +428,8 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
         "앱이 직접",
         { owner: "macos-app", appHosted: true },
         false,
-        APP,
-        /앱이 백그라운드 서비스 없이.*not loaded.*괜찮/,
+        HOSTED,
+        /앱이 백그라운드 서비스 없이.*앱이 Gateway를 다시 시작합니다/,
       ],
       ["npm, Linux", { owner: null }, true, COMMAND, null],
       [
