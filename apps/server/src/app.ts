@@ -440,6 +440,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         now: limitClock,
         serverVersion,
         documents: true,
+        attachmentRead: true,
         board: true,
         logger: logger.child({ mod: "runner-adapter" }),
         channelName: (channelId) =>
@@ -755,6 +756,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       store: blobStore,
       verifyBridgeToken,
       acceptBridgeGateway: org.acceptBridgeGateway,
+      redeemGrant: org.control.redeemAttachment,
       runner: {
         verifyToken: verifyRunnerToken,
         mayRead: (tokenId, attachmentId) => runnerAdapter?.mayReadAttachment(tokenId, attachmentId) ?? false,

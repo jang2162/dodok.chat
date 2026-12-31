@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
+import { GatewayCommands } from "./openclaw-commands";
 
 // 러너·플러그인 원격 업데이트(원격 업데이트 스펙 U1~U9) — 서버 → 러너 `runner.update`·서버 → 플러그인 `plugin.update` 의
 // 응답과, 웹이 러너·Gateway 상세에서 보는 업데이트 상태. 기본 허용이고 그 머신의 로컬 설정 `remoteUpdate: false` 로 끈다(U1)
@@ -130,9 +131,11 @@ export const ConnectionUpdate = UpdateRef.extend({
   /** 올릴 버전 — null 이면 서버에 포함된 플러그인 빌드이거나 모른다 */
   latest: z.string().nullable(),
   state: z.enum(["ready", "manual", "offline", "current"]),
-  /** off — 그 컴퓨터가 껐다, unsupported — 원격 업데이트를 못 하는 옛 버전, blocked — reasonText */
-  reason: z.enum(["off", "unsupported", "blocked"]).optional(),
+  /** off — 그 컴퓨터가 껐다, unsupported — 원격 업데이트를 못 하는 옛 버전, blocked — reasonText, app·container — UpdateBlock */
+  reason: z.enum(["off", "unsupported", "blocked", "app", "container"]).optional(),
   reasonText: z.string().optional(),
+  /** 플러그인만 — 그 컴퓨터의 터미널에서 칠 명령 */
+  commands: GatewayCommands.optional(),
   /** 보낸, 끝나지 않은 실행 */
   activeRuns: z.int().min(0),
   /** 업데이트하면 꺼지는 백그라운드 작업 */

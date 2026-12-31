@@ -310,7 +310,7 @@ const AUTHOR_KIND = { user: "사람", agent: "에이전트", system: "시스템"
 /**
  * 러너가 사용자 메시지로 보낼 본문 — 플러그인의 `packages/openclaw-plugin/src/context.ts` 가 만드는 dodok 헤더·최근 대화 꼴과
  * 같은 뜻이다. 참여자·릴레이 규칙은 여기가 아니라 `buildTurnFacts`·`buildChannelRulesAppend` 에 있다.
- * 첨부는 이름만 적는다 — 이미지 바이트는 러너가 이미지 블록으로 넣고, URL·경로는 어떤 글에도 싣지 않는다.
+ * 첨부는 이름만 적는다 — 이미지 바이트는 러너가 이미지 블록으로 넣고, 파일의 경로와 본문은 러너가 이 글 뒤에 붙인다(inbound-files.ts).
  * `continuing` — 러너가 이 턴을 앞 턴의 Claude 세션에 이어 넣을 때(resume·붙든 프로세스)만 true — 대화 블록이 지난 턴 뒤 새 글만 싣는다
  */
 export function renderRunnerPrompt(deliver: InboundDeliver, opts: { continuing?: boolean } = {}): string {

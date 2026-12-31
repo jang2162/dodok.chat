@@ -257,6 +257,7 @@ describe("원격 업데이트 — 판 비교·상세 응답(원격 업데이트 
           lastUpdate: { ok: true, at },
         },
       },
+      commands: { start: "openclaw gateway start", update: null },
       pluginMatches: false,
       update: { state: "updating", targetVersion: null, startedAt: at, deadline: at },
     };

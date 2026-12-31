@@ -79,6 +79,8 @@ beforeEach(() => {
     '  "gateway start") exit 0;;',
     '  "plugins install")',
     '    [ -n "$STUB_INSTALL_FAIL" ] && exit 1',
+    // `bash -s update` 는 받은 파일 대신 npm 의 이름으로 깐다
+    '    case "$3" in npm:*) exit 0;; esac',
     '    [ -f "$3" ] || exit 2',
     '    d="${STUB_ROOTDIR:-${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/extensions/dodok}/dist"',
     '    mkdir -p "$d" && cp "$STUB_BUNDLE" "$d/index.js"; exit 0;;',
@@ -204,6 +206,119 @@ describe("plugin-install.sh — npm 갈래(기본)", () => {
         expect(openclawCalls().some((c) => /install|patch|start/.test(c))).toBe(false);
       }
     }
+  });
+
+  describe("어느 openclaw 로 하나 — LaunchAgent 가 실제로 돌리는 것을 본다", () => {
+    const appCli = () => join(home, ".openclaw", "bin", "openclaw");
+    /** args 가 null 이면 LaunchAgent 가 없다 */
+    function mac(args: string[] | null, over: { app?: boolean; os?: string } = {}) {
+      rmSync(home, { recursive: true, force: true });
+      rmSync(log, { force: true });
+      mkdirSync(join(home, ".openclaw", "bin"), { recursive: true });
+      stub(join(bin, "uname"), [`echo ${over.os ?? "Darwin"}`]);
+      stub(join(bin, "plutil"), ['for f in "$@"; do :; done', 'cat "$f"']);
+      if (over.app !== false) {
+        writeFileSync(
+          appCli(),
+          readFileSync(join(bin, "openclaw"), "utf8").replace("${0##*/}", "app-openclaw"),
+          {
+            mode: 0o755,
+          },
+        );
+      }
+      if (args) {
+        const dir = join(home, "Library", "LaunchAgents");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "ai.openclaw.gateway.plist"), args.join("\n"));
+      }
+    }
+    const update = (env: Record<string, string> = {}) => {
+      const file = join(root, "update.sh");
+      writeFileSync(file, npmScript());
+      const res = spawnSync("/bin/bash", ["-c", 'bash -s update < "$SCRIPT"'], {
+        encoding: "utf8",
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          HOME: home,
+          TMPDIR: tmp,
+          LOG: log,
+          STUB_DIR: root,
+          SCRIPT: file,
+          ...env,
+        },
+      });
+      return { ...res, used: logText().match(/^(app-)?openclaw .*/gm) ?? [] };
+    };
+    const wrapper = "/Users/me/.openclaw/service-env/ai.openclaw.gateway-env-wrapper.sh";
+    const APP_ARGS = [
+      wrapper,
+      "/Users/me/.openclaw/runtime/service/bun",
+      "/Users/me/.openclaw/runtime/x/index.js",
+    ];
+    const NPM_ARGS = [
+      wrapper,
+      "/opt/homebrew/bin/node",
+      "/opt/homebrew/lib/node_modules/openclaw/dist/index.js",
+    ];
+
+    it.each<[string, string[] | null, { app?: boolean; os?: string }, string]>([
+      ["앱의 LaunchAgent", APP_ARGS, {}, "app-openclaw"],
+      [
+        "공식 설치기의 옛 Node 서비스",
+        [wrapper, "/Users/me/.openclaw/tools/node-v24/bin/node"],
+        {},
+        "app-openclaw",
+      ],
+      ["앱이 직접 돌림(LaunchAgent 없음)", null, {}, "app-openclaw"],
+      ["앱도 깔려 있지만 Gateway 는 npm", NPM_ARGS, {}, "openclaw"],
+      [
+        "npm, openclaw update 를 거친 것",
+        [wrapper, "/opt/bun", "/Users/me/.openclaw/git-install/openclaw-launcher.mjs"],
+        {},
+        "openclaw",
+      ],
+      ["앱이 없는 Mac", NPM_ARGS, { app: false }, "openclaw"],
+      ["Linux", null, { os: "Linux" }, "openclaw"],
+    ])("%s", (_name, args, over, expected) => {
+      mac(args, over);
+      const res = update();
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.used).toEqual([
+        `${expected} gateway stop --force`,
+        `${expected} plugins install npm:@dodok/openclaw-plugin@0.2.0 --force --accept-capabilities`,
+        `${expected} gateway start`,
+      ]);
+    });
+
+    it("설치가 실패해도 Gateway 를 켜고 실패로 끝난다. 프로필을 정한 사람은 PATH 의 것", () => {
+      mac(APP_ARGS);
+      const failed = update({ STUB_INSTALL_FAIL: "1" });
+      expect(failed.status).toBe(1);
+      expect(failed.used.at(-1)).toBe("app-openclaw gateway start");
+      mac(APP_ARGS);
+      expect(update({ OPENCLAW_PROFILE: "work" }).used[0]).toBe("openclaw gateway stop --force");
+    });
+
+    it("처음 설치도 같은 것으로 — 앱의 bin 만 부른다. 앱이 직접 돌리면 서비스가 없어도 하고, 끝에 한 번 더 꺼서 새 설정으로 뜨게 한다", () => {
+      mac(APP_ARGS);
+      expect(run(npmScript(), npmEnv()).status).toBe(0);
+      expect(logText()).not.toMatch(/^openclaw /m);
+      mac(null);
+      const res = run(npmScript(), npmEnv({ STUB_LOADED: "false" }));
+      expect(res.status, res.stderr).toBe(0);
+      expect(logText().trim().split("\n").at(-1)).toBe("app-openclaw gateway stop --force");
+    });
+
+    it("앱의 openclaw 가 Gateway 보다 새 판이면 앱을 업데이트하라고 한다", () => {
+      mac(APP_ARGS);
+      const res = run(
+        npmScript(),
+        npmEnv({ STUB_OC_VERSION: "2026.12.23", STUB_SERVICE_VERSION: "2026.12.21" }),
+      );
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("OpenClaw 앱에서 업데이트하세요");
+      expect(res.stderr).not.toContain("openclaw update --yes");
+    });
   });
 
   it("무결성이 다르면(잘린·바뀐 파일) Gateway 를 건드리지 않고 멈춘다", () => {

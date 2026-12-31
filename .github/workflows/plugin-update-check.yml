@@ -8,6 +8,7 @@ on:
     paths:
       - packages/openclaw-plugin/src/self-update.ts
       - packages/openclaw-plugin/src/update-script.ts
+      - packages/openclaw-plugin/src/gateway-install.ts
       - packages/openclaw-adapter/src/spike/plugin-update-check.ts
       - .github/workflows/plugin-update-check.yml
   workflow_dispatch:

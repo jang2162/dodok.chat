@@ -797,6 +797,7 @@ src/
 │                         delivery-mirror 가 새다), 채널 세션은 threadId 인자를 쓰지 않는다(outboundRouteThreadId). handleAction 은 세션 키에서 스레드를 풀어 OutboundMessage.threadId —
 │                         세션 키의 대화가 아닌 `to`(같은 채널의 다른 세션·채널 id·다른 채널)나 dodok 모양이 아닌 세션 키면 shared CONVERSATION_ONLY_REASON, 스레드 세션에서 그 스레드가 아닌 threadId 면 THREAD_ONLY_REASON(outbound.ts)으로 ToolInputError. 세션 키가 없으면 `to` 의 대화로 키를 만든다(서버의 세션 행 규칙이 받는다). 결과 글 `sent to dodok channel <id>`·`details.channelId` 의 값은 대화 id 다. sendText 는 ctx.threadId 로 스레드에, 최종 답(deliver)도 threadId 를 싣는다.
 │                         hello capabilities = DODOK_BRIDGE_CAPABILITIES(`run_id_in_outbound`·`config.set`·`threads`). SDK 를 그대로 불러 `test/channel.test.ts` 가 시험한다
+├─ gateway-install.ts     readGatewayInstall — Gateway 를 돌리는 OpenClaw 를 누가 깔았나(앱·npm·컨테이너). hello 의 install
 ├─ bundle-hash.ts         Phase 3 ②. computeBundleSha256(import.meta.url) — 자기 번들 파일의 sha256(읽기 실패·file: 아님이면 undefined → hello 에서 필드를 뺀다).
 │                         channel.ts 가 모듈 스코프에서 한 번 재서 hello 의 bundleSha256 에 싣는다. 세대마다 다른 임시 경로에서 평가돼도 내용이 같아 값이 같다(ADR 0004).
 │                         `scripts/build.mjs` 가 산출물 글자로 두 자리(`computeBundleSha256(import.meta.url)`·`bundleSha256: BUNDLE_SHA256`)를 확인하고 없으면 빌드를 멈춘다
@@ -805,8 +806,9 @@ src/
 ├─ components-schema.ts   message 툴에 끼울 components 스키마 조각 (shared/components를 그대로 노출). url 설명에 `artifact://<파일 이름>` 관례
 ├─ config.ts              계정 설정 스키마 — bridgeUrl·token, 첨부 상한 mediaMaxMb(선택, 1~20 → min(값 MiB, 20 MiB))
 ├─ media-http.ts          Phase 2 ③. 브리지 URL → HTTP 오리진(wss→https, 경로 제거), 첨부 받기·올리기(fetch 주입, 30s, 네트워크 오류만 1회 재시도). 상태 없음
-├─ inbound-media.ts       Phase 2 ③(순수). 인바운드 이미지 첨부를 병렬로 받아 saveMediaBuffer(maxBytes 20 MiB) → media fact(url 없음).
-│                         이미지가 아닌 첨부는 본문 끝 `[첨부 파일: 이름]`, 실패는 `[이미지를 불러오지 못했습니다: 이름]` — 런은 막지 않는다
+├─ inbound-media.ts       Phase 2 ③(순수). 인바운드 첨부를 받아(이미지는 한꺼번에, 파일은 둘씩 40초 안에) saveMediaBuffer(maxBytes 20 MiB) → media fact(url 없음).
+│                         파일을 다루는 법과 받지 못한 까닭은 본문 끝 줄 — 런은 막지 않는다
+├─ delivery-once.ts       같은 deliveryId 가 다시 오면 진행 중이거나 끝난 답을 함께 준다
 ├─ outbound-media.ts      Phase 2 ③(순수). 원천 모으기(툴 media/mediaUrls·deliver mediaUrls)·이름 정리·겹치면 ` (2)`·loadWebMediaRaw 옵션·올리기,
 │                         실패 사유는 오류 코드별 고정 문구(원문은 가려서 로그에만 — 스펙 11장 Ruling 3), 미디어만 있는 final 도 보낸다(shouldDeliverFinal)
 ├─ control-tools.ts       제어 도구 팩토리(createControlToolFactory — index.ts 의 registerFull 에서 api.registerTool). dodok 세션 키가 아니면 null, 이름 `dodok_<tool>`(Gateway 는 플러그인·코어
@@ -850,7 +852,7 @@ SDK import 경로: `openclaw/plugin-sdk/plugin-entry`, `openclaw/plugin-sdk/chan
 - `src/edit-places.ts`(파일 변경이 닿는 자리) · `src/approval-cards.ts`(카드를 띄우고 기다리기) · `src/run-tools.ts`(실행 하나의 dodok 도구) — Codex 와 OpenCode 가 함께 쓴다. `src/text-stream.ts`(글 조각을 활동으로)와 `src/effort-levels.ts` 도 같다.
 - `src/env.ts`(자식에게 넘기는 환경 변수) · `src/approval-text.ts`(카드에 실을 글 다듬기) — 드라이버가 함께 쓴다.
 - `src/dodok-mcp-http.ts` — 같은 dodok MCP 서버를 127.0.0.1 의 HTTP 로 연다. SDK 안의 서버를 쓸 수 없는 프로그램(Codex·OpenCode 드라이버)의 것이고 Claude Code 는 쓰지 않는다. 실행마다 토큰이 다르고 실행이 끝나면 거절한다. 토큰을 로그·명령 인수·자식의 환경에 싣지 않는다.
-- `src/post-tool.ts`·`src/files.ts` — `mcp__dodok__post`(카드·파일, 작업 디렉터리 경계, macOS `O_NOFOLLOW_ANY`·Linux `/proc/self/fd`). `src/images.ts`·`src/attachments-http.ts` — 트리거 이미지 받기·파일 올리기(헤더 `x-dodok-conversation-id`). 나가는 글 `RunnerOutboundPost` 는 `conversationId` 를 싣는다.
+- `src/post-tool.ts`·`src/files.ts` — `mcp__dodok__post`(카드·파일, 작업 디렉터리 경계, macOS `O_NOFOLLOW_ANY`·Linux `/proc/self/fd`). `src/inbound-files.ts` — 이미지가 아닌 첨부를 `<설정 폴더>/files/<세션>/<메시지>/` 에 받고 30일 뒤 지운다, 드라이버가 그 폴더만 읽기로 연다. `src/images.ts`·`src/attachments-http.ts` — 트리거 이미지 받기·파일 올리기(헤더 `x-dodok-conversation-id`). 나가는 글 `RunnerOutboundPost` 는 `conversationId` 를 싣는다.
 - `src/surface-tools.ts` — 카드 도구 `mcp__dodok__show_ui`·`mcp__dodok__update_ui`. 정의와 처리는 shared `surfaces/tools.ts` 이고 여기는 지금 실행의 이름으로 보내는 길만 준다. 서버가 기능 `a2ui` 를 알린 연결에서만 싣는다. 폼의 설명은 `a2uiForms` 까지 알릴 때만 붙는다(`surfaceToolsFor`).
 - `src/control-tools.ts` — 제어 도구 24개를 `mcp__dodok__<tool>` 로(런마다 그 런의 runId 에 묶는다, `allowedTools` 에 늘 — 러너 도구 승인과 확인 카드로 두 번 묻지 않게). 실행은 `connection.ts` 의 `RunBridge.control` — 그 런을 시작한 연결 세대가 끊겼으면 `ADAPTER_UNAVAILABLE`, 아니면 `emitWithAck("control.call")` 을 `CONTROL_CALL_TIMEOUT_MS` 까지(끊김·초과는 「결과를 모른다」).
 - `scripts/build.mjs` — esbuild 단일 번들 `dist/main.js`(SDK external, 정확 핀 확인). `scripts/fake-messages-api.ts` — 런 0회 하네스의 로컬 가짜 Messages API(`docs/guides/live-smoke.md` 「Claude 러너 런 0회 하네스」 절).
@@ -906,7 +908,7 @@ src/
 │  │                       409 CHANNEL_ARCHIVED 는 「보관된 채널입니다」(토스트 id `channel-archived` 하나) + 채널 상세·사이드바 목록을 다시 받는다(보관을 놓친 탭이 읽기 전용으로).
 │  │                       me 는 토스트하지 않고, 값이 없는 me 의 401(첫 가드)은 가드에 맡기며, 값을 가진 me 의 401(사본으로 뜬 뒤 세션 만료)은 onUnauthorized
 │  ├─ session.ts           로그아웃·401 정리(resetClientState — 등록된 정리 훅: 오프라인 사본 지우기·dropLocalPush)와 Query 밖 REST 401 통지
-│  ├─ fileDrop.ts          앱 수준 파일 드롭 막기(브라우저가 파일을 열어 앱을 떠나지 않게) + 「파일은 입력 칸에 놓아 주세요」 한 문구·한 토스트 id. 작성기가 받은 드롭은 건드리지 않는다
+│  ├─ fileDrop.ts          파일 끌어 놓기를 창 한 곳에서 다룬다 — 끌고 있는 칸 정하기·끄기, 칸 밖에서는 브라우저가 파일을 열지 않게 막기, 폴더 거르기. 칸은 features/attachments/FileDropZone.tsx(표시와 문구), 받는 것은 작성기의 `useFileDropTarget`
 │  ├─ NotFound.tsx         없는 경로(defaultNotFoundComponent)
 │  ├─ RouteError.tsx       라우트 오류 화면(연결 문제 ↔ 코드 오류를 가른다)
 │  └─ layout/
@@ -1153,7 +1155,7 @@ src/
 │  │                       submitKeys(Enter 전송·IME) · brokenHangul·hangul(웹 프로세스가 늦어 풀린 첫 음절을 다시 모은다 — MessageEditor 도 쓴다) · slash.ts(`/stop`) · useSendMessage(channelId, conversationId, threadRootId? — conversationId 가 NEW_CONVERSATION("new")이면 newConversation 으로 보내고 ack 의 세션 주소로 바꿔 간다, 같은 틱의 둘째 글은 그 세션으로(「만드는 중」 표지 `composerCreating` — 결과 불명(TIMEOUT)인 첫 글은 그 항목이 `/s/new` 창에 있을 때만 같은 clientMsgId 로 다시 보낸다), ack·10s 타임아웃 → failed, ack RATE_LIMITED 면 사유 rate_limited, CHANNEL_ARCHIVED 면 사유 channel_archived(토스트 없이)·채널 다시 받기, CONVERSATION_CLOSED 면 사유 conversation_closed(「다시 보내기」 없음)·세션 다시 받기, FORBIDDEN 이면 「다시 보내기」 없음, 첨부 id 를 싣고 재시도도 같은 clientMsgId·id.
 │  │                       `threadRootId` 면 루트를 싣고 보내는 중·확정은 스레드 캐시에) · useTyping·TypingIndicator(스레드 작성기는 typing 을 보내지 않는다 — wire Typing 이 세션 단위) ·
 │  │                       PendingAttachments.tsx(「첨부할 파일」 칩 — 사진은 미리보기(서버가 file 로 판별하거나 못 그리면 파일 칩), 그 밖은 아이콘·크기, 칩에서 여는 창 둘은 `usePendingViews`, 진행 막대·사유·「<이름> 빼기」, 빼면 초점을 옆 칩·「파일 첨부」로). Composer 는 「파일 첨부」 버튼(accept 없음)·붙여넣기·
-│  │                       작성기 상자 전체의 끌어다 놓기로 칩을 넣고, 올리기가 끝나야 보낸다(사유: 끊김 → 「파일을 올리는 중입니다」 → 「올리지 못한 파일을 빼 주세요」). 놓은 폴더는 거르고 「폴더는 보낼 수 없습니다」. 글 없이 첨부만 보낼 수 있다
+│  │                       칸(FileDropZone) 전체의 끌어다 놓기로 칩을 넣고, 올리기가 끝나야 보낸다(사유: 끊김 → 「파일을 올리는 중입니다」 → 「올리지 못한 파일을 빼 주세요」). 놓은 폴더는 거르고 「폴더는 보낼 수 없습니다」. 글 없이 첨부만 보낼 수 있다
 │  ├─ agents/              에이전트 부품 — 「연결」 탭의 에이전트 상세(features/connections AgentDetail)가 쓴다. AgentRow(`as="div"` 로 상세 본문 — 사용 토글·기본 프롬프트 — member 에게는 값만 · 러너면 RunnerLine 「<프로그램> · 러너 <라벨>」(폐기됐으면 그 러너 상세 링크와 옮기라는 안내), 주인·admin 이상이면 RunnerSessionDefaults(새 세션 시작값 요약 + 「시작값 고치기」 → RunnerAgentForm.tsx SessionDefaultsForm — 모델·effort·권한 모드(상한까지), 프로그램·프로젝트는 읽기만)) · RunnerAgentForm(프로젝트 상세의 「에이전트 만들기」 — 러너·프로젝트 고정(runnerId·projectId) → 프로그램 → 핸들·이름·지시·DM 허용(모델·권한·도구는 묻지 않는다), 폼을 연 뒤 러너가 끊기거나 폐기되거나 프로젝트가 보관되면 잠김) · DiscoverDialog(Gateway 상세의 「에이전트 가져오기」 — 그 Gateway 하나로 고정(gatewayId), 같은 Gateway·같은 id 만 숨김,
 │  │                       핸들 겹침은 「이미 쓰이는 핸들입니다 — 다른 핸들을 입력하세요」) · MoveGatewayDialog(「Gateway 옮기기」 — owner, OpenClaw 줄마다) ·
 │  │                       gatewaySuffix(「 · <Gateway 이름>」 — 에이전트 줄·멘션 후보·채널 설정이 같이 쓴다) · AgentRow 의 연결이 빈 줄 안내(owner 「…다른 Gateway 로 옮기세요」,

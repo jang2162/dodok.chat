@@ -7,22 +7,22 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  AGENT_ATTACHMENT_TOOLS,
   AGENT_BOARD_TOOLS,
   AGENT_DOCUMENT_TOOLS,
   AGENT_SURFACE_TOOLS,
   surfaceToolsFor,
   CONTROL_TOOLS,
-  type ControlResult,
-  type ControlUnknownResult,
-  controlResultText,
   controlToolJsonSchema,
   controlToolsFor,
   parseDodokSessionKey,
   SurfaceFailures,
 } from "@dodok/shared";
+import { attachmentToolOf, callAttachmentTool, type MediaSaver } from "./attachment-tools";
 import type { BridgeClient } from "./bridge-client";
 import { getBridge, getCorrelation } from "./bridge-registry";
 import { DEFAULT_ACCOUNT_ID } from "./config";
+import { controlToolResult, type ToolResult } from "./tool-result";
 import { callPluginSurfaceTool, surfaceToolOf } from "./surface-tools";
 import { callDocumentTool, documentToolOf, type WorkspaceFileLoader } from "./document-tools";
 
@@ -38,21 +38,23 @@ export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = [
   ...AGENT_DOCUMENT_TOOLS,
   ...AGENT_BOARD_TOOLS,
   ...AGENT_SURFACE_TOOLS,
+  ...AGENT_ATTACHMENT_TOOLS,
 ].map((t) => CONTROL_TOOL_PREFIX + t.name);
 
-export type ControlToolContext = { sessionKey?: string; agentAccountId?: string; workspaceDir?: string };
+export type ControlToolContext = {
+  sessionKey?: string;
+  agentAccountId?: string;
+  workspaceDir?: string;
+  fsPolicy?: { workspaceOnly: boolean };
+  sandboxed?: boolean;
+};
 
-type ControlToolDetails = { ok: boolean; code?: string };
 export type ControlAgentTool = {
   name: string;
   label: string;
   description: string;
   parameters: Record<string, unknown>;
-  execute: (
-    toolCallId: string,
-    params: unknown,
-    signal?: AbortSignal,
-  ) => Promise<{ content: Array<{ type: "text"; text: string }>; details: ControlToolDetails }>;
+  execute: (toolCallId: string, params: unknown, signal?: AbortSignal) => Promise<ToolResult>;
   /** SDK AnyAgentTool.prepareBeforeToolCallParams — 실행 직전 Gateway 가 부르고 hookContext.runId 에 그 호출의 OpenClaw 런 id 를 싣는다 */
   prepareBeforeToolCallParams: (
     params: unknown,
@@ -63,7 +65,7 @@ export type ControlAgentTool = {
 /** 브리지가 하는 일 중 도구가 쓰는 것 — 테스트가 갈아 끼운다 */
 export type ControlBridge = Pick<BridgeClient, "sendControl" | "uploadFile"> &
   // 핫 리로드 때는 앞 세대가 만든 연결일 수 있다 — 그때는 없다
-  Partial<Pick<BridgeClient, "supports" | "sendOutbound" | "updateSurface">>;
+  Partial<Pick<BridgeClient, "supports" | "sendOutbound" | "updateSurface" | "downloadGranted">>;
 
 export type ControlToolDeps = {
   getBridge?: (accountId: string) => ControlBridge | undefined;
@@ -74,18 +76,12 @@ export type ControlToolDeps = {
   newId?: () => string;
   /** 작업 폴더의 파일을 여는 SDK 로더 */
   loadFile?: WorkspaceFileLoader;
+  /** 받은 첨부를 Gateway 미디어 저장소에 둔다 */
+  saveMedia?: MediaSaver;
 };
 
-// details.ok 가 false 면 Gateway 가 도구 결과를 오류로 본다(isError — tool-result-error 의 isToolResultError). 던지지 않는다 — 던지면
-// 오류 문구가 Gateway 의 일반 꼴로 바뀌어 code·「결과를 모른다」가 흐려진다
-function toolResult(outcome: ControlResult | ControlUnknownResult) {
-  const { text, isError } = controlResultText(outcome);
-  const code = "unknown" in outcome || outcome.ok ? undefined : outcome.error.code;
-  return { content: [{ type: "text" as const, text }], details: { ok: !isError, ...(code ? { code } : {}) } };
-}
-
 const refused = (code: "NOT_FOUND" | "ADAPTER_UNAVAILABLE" | "EXPIRED", message: string) =>
-  toolResult({ ok: false, error: { code, message } });
+  controlToolResult({ ok: false, error: { code, message } });
 
 /**
  * registerTool 팩토리. dodok 세션이 아니면 도구를 내지 않는다(다른 채널의 세션에서 보이지 않게). runId 는 실행할 때의 상관관계 —
@@ -110,13 +106,15 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
     // toolCallId → 그 호출의 OpenClaw 런 id. 도구 객체에 묶는다(모듈 상태 아님 — ADR 0004), 도구가 캐시에서 빠지면 같이 사라진다
     const hostRunIds = new Map<string, string>();
     // 도구 이름은 매니페스트에 늘 있지만, 문서(0.5.0)나 현황판(0.7.0)을 모르는 서버에 붙어 있으면 내지 않는다
-    const knows = (feature: "documents" | "board" | "boardSelfAdd" | "a2ui" | "a2uiForms") =>
-      bridgeOf(accountId)?.supports?.(feature) === true;
+    const knows = (
+      feature: "documents" | "board" | "boardSelfAdd" | "a2ui" | "a2uiForms" | "attachmentRead",
+    ) => bridgeOf(accountId)?.supports?.(feature) === true;
     // 앞 세대가 만든 연결은 기능을 알아도 고치기를 보낼 줄 모른다
     const cards = knows("a2ui") && bridgeOf(accountId)?.updateSurface !== undefined;
     return [
       ...controlToolsFor({ board: knows("board"), selfAdd: knows("boardSelfAdd") }),
       ...(knows("documents") ? AGENT_DOCUMENT_TOOLS : []),
+      ...(knows("attachmentRead") && bridgeOf(accountId)?.downloadGranted ? AGENT_ATTACHMENT_TOOLS : []),
       ...(cards ? surfaceToolsFor({ forms: knows("a2uiForms") }) : []),
     ].map((tool) => ({
       name: CONTROL_TOOL_PREFIX + tool.name,
@@ -164,9 +162,18 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
             failures,
             stopped: () => signal?.aborted === true,
           });
+        const { downloadGranted } = bridge;
+        if (attachmentToolOf(tool.name) && downloadGranted)
+          return callAttachmentTool({
+            call: { ...call, tool: tool.name, args },
+            bridge: { sendControl: bridge.sendControl, downloadGranted },
+            confined: ctx.fsPolicy?.workspaceOnly === true || ctx.sandboxed === true,
+            ...(deps.saveMedia ? { save: deps.saveMedia } : {}),
+            ...(signal ? { signal } : {}),
+          });
         const document = documentToolOf(tool.name);
         if (document)
-          return toolResult(
+          return controlToolResult(
             await callDocumentTool({
               tool: document.name,
               args,
@@ -177,7 +184,7 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
               ...(signal ? { signal } : {}),
             }),
           );
-        return toolResult(await bridge.sendControl({ ...call, tool: tool.name, args }));
+        return controlToolResult(await bridge.sendControl({ ...call, tool: tool.name, args }));
       },
     }));
   };

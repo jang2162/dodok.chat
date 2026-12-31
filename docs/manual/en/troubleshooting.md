@@ -10,7 +10,7 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | --- | --- | --- |
 | Nothing happens after a mention | The agent is turned off or not in the channel. Or no agent was mentioned and the channel has no auto-reply agent | Pick the agent from the `@` list. If it is not there, invite it to the channel or ask an admin to turn it on |
 | **OpenClaw Gateway ‘…’에 연결되지 않아 …** (Not connected to the Gateway) | The server lost the Gateway or its plugin | Open the Gateway under **설정** → **연결** (Settings → Connections) and check both boxes. Then select **다시 실행** (Run again) on the failed card |
-| The Gateway does not come back after a plugin update | The Gateway was left stopped, or an interrupted OpenClaw update is still running | On the Gateway's computer, run `openclaw gateway start` and wait a few minutes. If it still does not connect, restart the computer and run it once more |
+| The Gateway does not come back after a plugin update | The Gateway was left stopped, or an interrupted OpenClaw update is still running | If you use the OpenClaw app, quit it and open it again. Otherwise, run `openclaw gateway start` on the Gateway's computer and wait a few minutes. If it still does not connect, restart the computer and run it once more |
 | A failed run with `ADAPTER_UNAVAILABLE` | The Gateway or runner was not connected | Reconnect it, then select **다시 실행** (Run again) |
 | A failed run with `TIMEOUT` | The answer did not finish in the allowed time | Run it again. If it keeps happening, ask for smaller steps |
 | **러너의 Claude Code 로그인을 확인하세요** (Check the runner's Claude Code sign-in) | Claude Code on the runner's computer is signed out | On that computer, run `claude`, use `/login`, then run again |

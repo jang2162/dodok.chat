@@ -36,6 +36,7 @@ export * from "./sidebar";
 export * from "./runner";
 export * from "./messages/links";
 export * from "./messages/changes";
+export * from "./messages/inbound-files";
 export * from "./documents";
 export * from "./documents/agent-tools";
 export * from "./board";

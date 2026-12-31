@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
+import { DROP_BLOCKED, FileDropZone } from "@/features/attachments/FileDropZone";
 import { ArchivedNotice } from "@/features/channels/ArchivedNotice";
 import { useChannelArchived } from "@/features/channels/archived";
 import { ClosedNotice } from "@/features/conversations/ClosedNotice";
@@ -88,7 +89,12 @@ function ThreadView({ channelId, conversationId, rootId, loading }: ThreadProps 
   );
   return (
     <PendingActionsContext.Provider value={pendingActions}>
-      <div data-testid="thread-panel" className="flex min-h-0 flex-1 flex-col">
+      <FileDropZone
+        data-testid="thread-panel"
+        className="flex min-h-0 flex-1 flex-col"
+        label="스레드에 첨부"
+        blocked={archived ? DROP_BLOCKED.archived : closed && conversation ? DROP_BLOCKED.closed : undefined}
+      >
         {loading ? (
           <p role="status" className="min-h-0 flex-1 p-4 text-sm text-ui-muted">
             불러오는 중…
@@ -122,7 +128,7 @@ function ThreadView({ channelId, conversationId, rootId, loading }: ThreadProps 
             />
           )}
         </div>
-      </div>
+      </FileDropZone>
     </PendingActionsContext.Provider>
   );
 }

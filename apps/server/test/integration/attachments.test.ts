@@ -501,15 +501,17 @@ describe("통합 시나리오 11 — 첨부", () => {
       attachments: [pdf.id],
     });
 
-    // 에이전트 쪽 — deliver 에 그 첨부, 플러그인은 받기 없이 이름 한 줄로 알린다
+    // 에이전트 쪽 — deliver 에 그 첨부, 플러그인이 받아 저장하고 이름을 알린다
     const delivered = await inbound(l, (d) => d.message.id === sent.id);
     expect(delivered.message.attachments).toEqual([pdf]);
-    const download = vi.fn(async () => ({ bytes: Buffer.alloc(0), mime: "application/pdf" }));
-    const save = vi.fn(async () => ({ path: "/nowhere" }));
+    const download = vi.fn(async () => ({ bytes: PDF_BYTES, mime: "application/pdf" }));
+    const save = vi.fn(async () => ({ path: "/media/보고서.pdf" }));
     const media = await prepareInboundMedia(delivered.message.attachments, { download, save });
-    expect(media.notes).toEqual(["[첨부 파일: 보고서.pdf]"]);
-    expect(media.facts).toEqual([]);
-    expect(download).not.toHaveBeenCalled();
+    expect(media.notes).toEqual([expect.stringContaining("[첨부 파일 1개: 보고서.pdf.")]);
+    expect(media.facts).toMatchObject([
+      { path: "/media/보고서.pdf", fileName: "보고서.pdf", kind: "document" },
+    ]);
+    expect(download).toHaveBeenCalledTimes(1);
 
     // owner 의 채널 파일함 — 그 항목, 내려받기 바이트가 같다
     const listed = await filesAs(l, l.auth.headers, `?channelId=${setup.channel.id}`);

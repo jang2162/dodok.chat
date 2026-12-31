@@ -48,6 +48,7 @@ const GATEWAY = {
       connectedAt: NOW,
     },
   },
+  commands: { start: "openclaw gateway start", update: null },
   pluginMatches: null,
 };
 const STATUS = {

@@ -156,10 +156,11 @@ docker compose logs app | grep -E 'gateway connected|pairing required'
 - **`set -o pipefail`(괄호 안 서브셸)** 은 스크립트를 받지 못했을 때(404·429·연결 실패) 끝 코드를 curl 의 실패 코드로 만든다 — 없으면 빈 입력을 받은 bash 가 0 으로 끝나 성공처럼 보인다. bash·zsh 에서 통한다.
 - **npm 갈래(기본)가 다른 점** — 위 한 줄 그대로다. 스크립트는 ① `openclaw --version` 을 그 판의 `openclaw.install.minHostVersion`·`openclaw.compat.pluginApi` 와 대조하고(낮으면 「이 Gateway 버전(<판>)에는 설치할 수 없습니다. Gateway를 업데이트하세요.」로 아무것도 받지 않고 멈춘다) ② `https://registry.npmjs.org/@dodok%2fopenclaw-plugin/<판>` 메타의 `dist.tarball` 을 — `https://registry.npmjs.org/` 아래가 아니면 받기 전에 멈춘다 — 토큰 없이(`--proto =https`, 리다이렉트를 따르지 않는다) 받고 ③ 받은 파일의 sha512 를 서버가 박은 무결성과 대조한 뒤(어긋나면 Gateway 를 건드리지 않고 멈춘다) 아래 4번부터 같다. 6번의 번들 sha256 대조는 하지 않는다(npm 판은 서버 빌드와 다른 것이 정상이다). 레지스트리 주소는 스크립트 코드의 상수이고 호스트의 npm 설정·미러를 따르지 않는다. 받지 못하면 「npm 레지스트리에 연결하지 못했습니다. 서버와 같은 빌드로 설치하세요」로 멈추고 서버 tgz 로 저절로 떨어지지 않는다 — **미러만 닿는 Gateway** 는 처음부터 `… | DODOK_PLUGIN_SOURCE=server DODOK_BRIDGE_TOKEN='…' bash`(접힌 「서버와 같은 빌드로 설치」)로 깐다.
 - **스크립트가 하는 일**(서버 빌드 갈래 — `GET /api/v1/setup/plugin-install.sh` 는 로그인 없이 받는다. 본문에는 `llms.txt` 에 이미 공개된 공개 오리진·`bridgeUrl`·두 sha256, 서버가 고른 npm 판·무결성만 있고 토큰은 없다. 돌리기 전에 읽어 보려면 `curl -fsS https://<도메인>/api/v1/setup/plugin-install.sh | less`):
+  0. 어느 `openclaw` 로 할지 고른다 — OpenClaw 앱이 돌리는 Gateway 면 앱의 `~/.openclaw/bin/openclaw`, 아니면 PATH 의 것(아래 「플러그인을 터미널에서 올리기」). 앱만 쓰는 Mac 에 `node` 가 없으면 앱의 bun 으로 대신한다.
   1. 토큰 꼴(`dbt_…`)과 `openclaw`·`curl`·`node`·`mktemp`·sha256 도구(`sha256sum`, 없으면 `shasum -a 256`)를 확인한다.
   2. 그 토큰으로 서버가 품은 플러그인 tgz 를 `mktemp -d` 자리에 받는다(끝나면 지운다). 401 이면 「토큰이 틀렸거나 폐기됐습니다」, 404 면 서버에 파일이 없음, 409 면 서버를 재시작하라고 말하고 멈춘다.
   3. 받은 파일의 sha256 을 서버가 알린 값과 대조한다 — 어긋나면 Gateway 를 건드리지 않고 멈춘다.
-  4. Gateway 가 서비스로 깔렸는지 보고(`openclaw gateway status --json --no-probe` 의 `service.loaded`), `openclaw` 명령이 Gateway 보다 새 판이면 멈추고(그대로 설치하면 설정에 새 판이 적혀 옛 Gateway 가 시작을 거부한다. `openclaw update --yes` 로 맞춘다), 내린다(`openclaw gateway stop --force` — 2026.9.5 는 떠 있는 Gateway 에 라이브 리로드를 시도하다 실패하면서 파일도 안 바꾼다, `docs/guides/live-smoke.md` 「절차」 절 (b)).
+  4. Gateway 가 서비스로 깔렸는지 보고(`openclaw gateway status --json --no-probe` 의 `service.loaded`), `openclaw` 명령이 Gateway 보다 새 판이면 멈추고(그대로 설치하면 설정에 새 판이 적혀 옛 Gateway 가 시작을 거부한다. `openclaw update --yes` 로 맞춘다. 앱이 돌리는 Gateway 면 앱을 업데이트한다), 내린다(`openclaw gateway stop --force` — 2026.9.5 는 떠 있는 Gateway 에 라이브 리로드를 시도하다 실패하면서 파일도 안 바꾼다, `docs/guides/live-smoke.md` 「절차」 절 (b)).
   5. 설치한다(`openclaw plugins install <tgz> --force --accept-capabilities`).
   6. 로드(`openclaw plugins inspect dodok --json` 의 status `loaded`, channelIds 에 `dodok`)와 **번들 sha256**(설치된 `dist/index.js` — inspect 가 알려 준 자리, 없으면 `${OPENCLAW_STATE_DIR:-~/.openclaw}/extensions/dodok/dist/index.js`)을 대조한다.
   7. 계정 설정(`channels.dodok.accounts.default` 의 `bridgeUrl`·`token`)을 `openclaw config patch --stdin` 으로 넣는다.
@@ -958,26 +959,58 @@ docker compose ps                               # app (healthy)
 
 ### 플러그인을 터미널에서 올리기
 
-Gateway 가 있는 컴퓨터의 터미널에서 두 줄을 차례로 실행한다. Gateway 가 꺼져 있어도, 설정에 더 새 판이 적혀 시작을 거부하고 있어도 같은 순서다. 한 줄에 몇 분씩 걸릴 수 있으니 끊지 말고 기다린다.
+화면의 「업데이트」 를 쓸 수 없거나 실패했을 때 Gateway 가 있는 컴퓨터의 터미널에서 한다. **「설정 → 연결」 의 그 Gateway 에 보이는 명령을 복사해 실행한다** — 서버가 그 Gateway 에 맞는 명령과 버전을 정해 보인다. 화면을 볼 수 없으면 아래 한 줄이 같은 일을 한다. 토큰이 필요 없고 설정은 그대로다.
 
 ```sh
-openclaw update --yes
-openclaw gateway stop --force; openclaw plugins install npm:@dodok/openclaw-plugin@0.7.0 --force --accept-capabilities; openclaw gateway start
+curl -fsS https://<도메인>/api/v1/setup/plugin-install.sh | bash -s update
 ```
 
-- **첫 줄이 「couldn't finish updating」 으로 끝나면 둘째 줄을 치지 않는다.** Gateway 는 그대로 떠 있다. 네트워크를 확인하고 첫 줄을 다시 친다. 「already running」 이면 끊긴 업데이트가 뒤에 남아 있는 것이니 컴퓨터를 다시 시작한 뒤 첫 줄부터 한다.
-- **첫 줄이 「restart could not be confirmed」 로 끝나는 것은 괜찮다** — 꺼져 있던 Gateway 에서 그렇다. 둘째 줄로 간다.
-- **둘째 줄 뒤에 Gateway 가 꺼진 채면** 「설정 → 연결」 에서 몇 분 지켜보고, 그래도 끊겨 있으면 컴퓨터를 다시 시작한 뒤 `openclaw gateway start` 를 친다. 오류로 끝나도 Gateway 는 떠 있을 수 있으니 화면에서 연결됐는지 먼저 본다.
+Gateway 를 끄고, 서버가 고른 npm 버전을 설치하고, 다시 켠다. 몇 분 걸릴 수 있으니 끊지 말고 기다린다.
 
-왜 첫 줄이 있나 — PATH 의 `openclaw` 가 Gateway 보다 새 판이면 그것으로 플러그인을 설치할 때 설정에 새 판이 적히고, 옛 판의 Gateway 는 그 설정으로 시작하기를 거부한다. 둘째 줄만 쳐도 `gateway start` 가 OpenClaw 를 먼저 올려 끝까지 되지만, 그 업데이트가 실패하면 Gateway 가 이미 꺼진 뒤다.
+| Gateway 를 돌리는 것 | 화면의 「업데이트」 | 직접 할 때 화면에 보이는 명령 | OpenClaw 를 올리는 법 |
+| --- | --- | --- | --- |
+| OpenClaw 앱(백그라운드 서비스, LaunchAgent) | 됨 | 앱의 `~/.openclaw/bin/openclaw` 로 끄고, 설치하고, 켠다 | 앱에서(Settings → Updates → This Mac → Check for Updates) |
+| OpenClaw 앱이 직접(서비스 없음) | 안 됨. 버튼 대신 명령을 보인다 | 위와 같다. 끝에 「Gateway service not loaded」 가 나와도 앱이 다시 켠다(1분을 못 채우고 다섯 번 꺼지면 앱이 멈춘다. 그때는 앱을 종료했다 다시 연다) | 앱에서 |
+| npm 으로 깐 것(macOS, Linux 의 서비스) | 됨 | `openclaw` 로 끄고, 설치하고, 켠다 | `openclaw update --yes` |
+| 공식 컨테이너 이미지 | 안 됨. 버튼 대신 명령을 보인다 | 컨테이너 안에서 설치하고 컨테이너를 다시 시작한다 | 새 이미지로 컨테이너를 다시 만든다 |
+| 모름(0.8.1 까지의 플러그인) | macOS 의 0.6.0 까지만 안 됨 | 위의 `… \| bash -s update`. 그 컴퓨터에서 앱인지 npm 인지 보고 고른다 | |
 
-확인한 것과 못 한 것 — GitHub 의 macOS 에서 OpenClaw 2026.12.21(bun, `openclaw update` 로 깐 것)과 PATH 의 2026.12.23 으로 네 시작 상태를 끝까지 봤다(`.github/workflows/plugin-update-repro.yml`): 시작을 거부함, 떠 있음, 업데이트를 도중에 끊음, 둘째 줄만 침. 컴퓨터를 다시 시작하는 것은 남은 업데이트 프로세스를 없애는 것으로 대신했다. **OpenClaw 앱(OpenClaw.app)이 띄운 Gateway 는 확인하지 못했다** — 앱이 업데이트하는 동안 Gateway 를 다시 켜거나 다투는지 모른다.
+- **OpenClaw 앱을 쓰면 `openclaw update` 를 치지 않는다** — 「Managed by OpenClaw.app」 으로 거절된다. Gateway 가 끊겨 있으면 앱을 종료했다 다시 연다.
+- **npm 으로 깔았고 `openclaw --version` 이 Gateway 보다 새 버전이면** 먼저 `openclaw update --yes` 를 친다. 「couldn't finish updating」 으로 끝나면 거기서 멈춘다 — Gateway 는 그대로 떠 있다. 「already running」 이면 끊긴 업데이트가 뒤에 남아 있는 것이니 컴퓨터를 다시 시작한 뒤 다시 한다. 「restart could not be confirmed」 는 꺼져 있던 Gateway 에서 나오며 괜찮다.
+- **설치가 도중에 끊긴 뒤라면** OpenClaw 의 잠금이 풀리기를 기다리느라 6분까지 걸린다.
+- **끝난 뒤에도 Gateway 가 꺼져 있으면** 「설정 → 연결」 에서 몇 분 지켜보고, 그래도 끊겨 있으면 앱은 종료했다 다시 열고 npm 은 컴퓨터를 다시 시작한 뒤 `openclaw gateway start` 를 친다. 오류로 끝나도 Gateway 는 떠 있을 수 있으니 화면에서 연결됐는지 먼저 본다.
+
+Gateway 가 꺼진 채 남던 까닭 — 둘 다 옛 플러그인(0.6.0 까지)의 원격 업데이트에서 났다.
+
+- **OpenClaw 앱이 돌리는 Gateway** — 앱은 그 Gateway 에게 임시 폴더에 만든 `openclaw` 를 준다. Gateway 가 꺼지면 그 파일도 사라져서, 옛 플러그인은 끈 뒤에 설치도 켜기도 하지 못했다. 0.7.0 부터는 Gateway 를 돌리던 파일로 설치하고 launchd 로 켠다.
+- **PATH 의 `openclaw` 가 Gateway 보다 새 버전일 때** — 그것으로 설치하면 설정에 새 버전이 적히고, 옛 버전의 Gateway 는 그 설정으로 시작하기를 거부한다. 앱을 쓰면서 npm 으로도 깔아 둔 컴퓨터에서도 그렇다. 그래서 앱의 Gateway 에는 앱의 것을 경로로 부른다.
+
+어느 것으로 할지는 앱이 깔려 있는지로 정하지 않는다 — 앱은 창으로만 쓰고 Gateway 는 npm 으로 돌리는 구성(OpenClaw 문서 「Switch an app-managed Gateway to npm」)에도 앱의 `~/.openclaw/bin/openclaw` 가 남아 있다. LaunchAgent 가 실제로 돌리는 것을 본다. `OPENCLAW_PROFILE` 을 쓰는 이름 있는 프로필은 고르지 않고 PATH 의 `openclaw` 를 쓴다.
+
+확인한 것과 못 한 것 — GitHub 의 일회용 컴퓨터에서 화면이 보이는 명령을 글자 그대로 쳐서, 새 플러그인이 붙어 가짜 모델로 답하는 것까지 봤다(2026-12-31).
+
+- **진짜 OpenClaw 앱 2026.12.23, macOS 26**(`.github/workflows/plugin-update-app.yml`): 떠 있음, 앱을 새 버전으로 바꾼 뒤, 앱이 직접 실행, npm 의 새 `openclaw` 가 PATH 에 따로 있음, 앱은 두고 Gateway 는 npm(`openclaw update` 를 거친 뒤까지), 공식 설치기의 옛 Node 서비스와 앱이 그것을 넘겨받은 뒤.
+- **공식 컨테이너 이미지 2026.12.23**(같은 파일).
+- **npm 으로 깐 것**: macOS 와 Ubuntu 의 서비스(`plugin-update-check.yml`), 시작을 거부하는 Gateway 와 도중에 끊긴 OpenClaw 업데이트(`plugin-update-repro.yml`).
+- **못 본 것**: 컴퓨터를 실제로 다시 시작하는 것, macOS 27, 이름 있는 프로필, OpenClaw 의 Windows·Linux 데스크톱 앱.
+
+### 0.15.0 으로 올리기
+
+에이전트가 사람이 붙인 파일의 내용을 읽고, 파일을 대화 어디에나 끌어다 놓는 판이다. DB 에 열이 하나 늘고(0014) 설정은 바뀌지 않는다. 위 「업데이트」 대로 올린다.
+
+- **순서** — 서버를 먼저 올리고 「설정 → 연결 → 업데이트」 에서 러너(0.28.0)와 플러그인(0.9.0)을 함께 올린다. 옛 판이면 에이전트가 파일의 이름만 받는다. 나머지는 그대로 된다. 플러그인이 0.6.0 이하면 위 「플러그인을 터미널에서 올리기」 대로 한다.
+- **붙인 파일이 남는 곳이 늘어난다** — 서버의 첨부 저장소 말고도 에이전트를 실행하는 컴퓨터에 사본이 생긴다. 서버에서 메시지를 지워도 사본은 아래 기간까지 남는다.
+  - 러너: `~/.dodok-runner/files`(설정 폴더를 바꿨으면 그 아래). 그 대화의 마지막 실행 뒤 30일이 지나면 지우고, 모두 2 GiB 를 넘으면 오래 쓰지 않은 대화부터 지운다.
+  - OpenClaw: Gateway 의 미디어 폴더에 두 벌. **스스로 지우지 않는다.** 그 컴퓨터에서 `openclaw config set attachments.ttlHours 168` 을 실행하면 7일(받는 가장 큰 값) 뒤에 지운다. OpenClaw 앱이 돌리는 Gateway 면 `openclaw` 대신 `~/.openclaw/bin/openclaw` 로 친다 — PATH 의 것이 더 새 버전이면 설정에 새 버전이 적혀 Gateway 가 시작을 거부한다. **OpenClaw 2026.12.1 은 에이전트의 작업 공간(`media/inbound/openclaw-staged-*`)에도 사본을 두고, 이것은 그 설정으로도 지워지지 않는다**(정리가 미디어 폴더만 본다). 2026.12.24 는 미디어 폴더 안에만 두었다. 폴더가 하나라, 파일을 읽을 수 있는 에이전트는 같은 Gateway 의 다른 비공개 채널과 DM 의 파일도 읽을 수 있다.
+- **데스크톱 앱** — 파일을 끌어다 놓는 것은 앱을 0.3.0-preview.2 이상으로 올려야 된다. 브라우저는 서버만 올리면 된다.
+
+**되돌리기** — 0.14.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.** 늘어난 열은 0.14.0 이 쓰지 않는다. 러너와 플러그인은 그대로 둔다. 새 러너와 플러그인은 되돌린 서버에서도 부른 글의 파일을 받는다. 앞선 메시지의 첨부를 읽는 도구만 없어진다. 되돌린 동안에는 에이전트가 폼의 값을 바꿔도 사람이 고친 칸은 그대로 남고, 그때 바꾼 값은 다시 올려도 나중 것으로 치지 않는다. 러너까지 0.27.1 이하로 되돌리면 받아 둔 파일을 지우는 일이 멈춘다. 지우려면 `~/.dodok-runner/files` 를 직접 지운다.
 
 ### 0.14.0 으로 올리기
 
 에이전트가 카드에 입력 폼을 보내고, 사람이 채워 한 번에 보내는 판이다. DB 와 설정은 바뀌지 않는다. 위 「업데이트」 대로 올린다.
 
-- **순서** — 서버를 먼저 올리고 러너(0.27.0)와 플러그인(0.8.1)을 업데이트한다. 러너와 플러그인이 옛 판이면 폼의 사용법을 싣지 않아 에이전트가 폼을 만들지 않을 뿐, 나머지는 그대로 된다. 플러그인이 0.6.0 이하면 위 「플러그인을 터미널에서 올리기」 의 둘째 줄에 `@0.8.1` 을 적는다.
+- **순서** — 서버를 먼저 올리고 러너(0.27.0)와 플러그인(0.8.1)을 업데이트한다. 러너와 플러그인이 옛 판이면 폼의 사용법을 싣지 않아 에이전트가 폼을 만들지 않을 뿐, 나머지는 그대로 된다. macOS 에서 플러그인이 0.6.0 이하면 위 「플러그인을 터미널에서 올리기」 대로 한다.
 - **보낸 값이 남는 곳** — DB 와 백업, 그리고 그 에이전트를 실행하는 컴퓨터의 대화 기록이다. 「내용 삭제」 는 DB 와 화면에서만 지운다.
 
 **되돌리기** — 0.13.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.** 러너와 플러그인은 그대로 둔다. 되돌린 동안 폼의 칸과 보낸 값은 「표시할 수 없는 항목입니다」 로 보이고 보낼 수 없다. **보낸 내용을 삭제할 수도 없다** — 지울 것은 되돌리기 전에 지운다. 화면에는 보이지 않지만 보낸 값이 그 대화를 읽는 사람의 기기 사본에 담기고, 다시 올려 앱을 열면 지워진다. 다시 올리면 보낸 폼과 기다리던 폼이 돌아온다. 만료 시각은 그동안에도 지나간다.
@@ -1027,11 +1060,7 @@ DB 에 열이 하나 늘고(0013) 설정은 바뀌지 않는다. 위 「업데�
 
 - **순서** — 서버를 먼저 올리고 러너(0.22.1)와 플러그인(0.5.1)을 업데이트한다. 셋 중 옛것이 있어도 실행은 그대로 돈다. 옛 러너는 폴더를 못 쓰는 이유를 알리지 않고, 워크트리 보관은 러너를 올려야 고쳐진다.
 - **올리면 바로 달라지는 것** — 채널에서 맨 앞에 `/new` 처럼 dodok 명령의 이름을 직접 치면 에이전트에게 가지 않고 dodok 이 처리한다. 에이전트에게 보내려면 `@에이전트 /이름` 으로 쓴다.
-- **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. Gateway 밖의 터미널에서 실행한다. 0.7.0 부터 화면의 「업데이트」 를 쓴다.
-
-  ```sh
-  openclaw gateway stop --force; openclaw plugins install npm:@dodok/openclaw-plugin@0.5.1 --force --accept-capabilities; openclaw gateway start
-  ```
+- **macOS 의 Gateway** — 0.6.0 까지의 플러그인은 스스로 업데이트하지 못하거나, 업데이트하다 Gateway 를 꺼진 채 남길 수 있다. 위 「플러그인을 터미널에서 올리기」 대로 한다. 0.7.0 부터 화면의 「업데이트」 를 쓴다.
 
 **되돌리기** — 0.8.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.** 러너와 플러그인은 되돌리지 않아도 된다.
 
@@ -1179,7 +1208,7 @@ docker compose run --rm --no-deps app dodok-server config check   # 비밀은 �
 
 부팅에 실패하면(`app` 이 unhealthy·재시작 반복 — `docker compose logs app`):
 
-**0.3.0 에서 0.2.x 로** 되돌리는 것은 위 「0.3.0 으로 올리기」의 「되돌리기」다. **0.14.0 에서 0.13.0 으로**, **0.13.0 에서 0.12.0 으로**, **0.12.0 에서 0.11.0 으로**, **0.11.0 에서 0.10.0 으로**, **0.10.0 에서 0.9.0 으로**, **0.9.0 에서 0.8.0 으로**, **0.8.0 에서 0.7.0 으로**, **0.7.0 에서 0.6.0 으로**, **0.6.0 에서 0.5.0 으로**, **0.5.0 에서 0.4.0 으로**, **0.4.0 에서 0.3.0 으로** 는 「0.14.0 으로 올리기」, 「비공개 채널이 있는 버전으로 올리기」, 「0.12.0 으로 올리기」, 「0.11.0 으로 올리기」, 「0.10.0 으로 올리기」, 「0.9.0 으로 올리기」, 「0.8.0 으로 올리기」, 「0.7.0 으로 올리기」, 「0.6.0 으로 올리기」, 「0.5.0 으로 올리기」, 「0.4.0 으로 올리기」의 「되돌리기」다(복원하지 않는다). 아래는 그 밖의 순서다.
+**0.3.0 에서 0.2.x 로** 되돌리는 것은 위 「0.3.0 으로 올리기」의 「되돌리기」다. **0.15.0 에서 0.14.0 으로**, **0.14.0 에서 0.13.0 으로**, **0.13.0 에서 0.12.0 으로**, **0.12.0 에서 0.11.0 으로**, **0.11.0 에서 0.10.0 으로**, **0.10.0 에서 0.9.0 으로**, **0.9.0 에서 0.8.0 으로**, **0.8.0 에서 0.7.0 으로**, **0.7.0 에서 0.6.0 으로**, **0.6.0 에서 0.5.0 으로**, **0.5.0 에서 0.4.0 으로**, **0.4.0 에서 0.3.0 으로** 는 「0.15.0 으로 올리기」, 「0.14.0 으로 올리기」, 「비공개 채널이 있는 버전으로 올리기」, 「0.12.0 으로 올리기」, 「0.11.0 으로 올리기」, 「0.10.0 으로 올리기」, 「0.9.0 으로 올리기」, 「0.8.0 으로 올리기」, 「0.7.0 으로 올리기」, 「0.6.0 으로 올리기」, 「0.5.0 으로 올리기」, 「0.4.0 으로 올리기」의 「되돌리기」다(복원하지 않는다). 아래는 그 밖의 순서다.
 
 순서가 중요하다 — **서버를 멈춘 채 옛 커밋으로 가서 DB 를 되돌리고, 그 뒤에 띄운다.** 새 커밋인 채로 `up` 을 하면 새 코드가 되돌린 DB 에 마이그레이션을 다시 올려 되돌리기가 조용히 무효가 된다.
 

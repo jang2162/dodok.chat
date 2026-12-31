@@ -23,6 +23,7 @@
  * | HX-CARD | `mcp__dodok__show_ui` 로 카드를 보내고, 받은 카드 id 로 `mcp__dodok__update_ui` → `HX-CARD-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-FORM | `mcp__dodok__show_ui` 로 입력 칸이 있는 카드를 보낸다 → `HX-FORM-DONE`. 도구의 설명에 폼이 있었는지를 `forms=true|false` 로 답에 싣는다 |
  * | HX-DOC | `mcp__dodok__publish_document` 로 작업 디렉터리의 `hx-doc.md` → `HX-DOC-DONE`(도구가 없는 러너면 `is_error=true`) |
+ * | HX-READ-ATT | 뒤에 적은 `<메시지 id> <첨부 id>` 로 `mcp__dodok__read_attachment` → `HX-READ-ATT-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-BG-BASH | 백그라운드 Bash(`sleep 3; echo hx-bg-done`, `run_in_background`) → 결과를 받으면 `HX-BG-BASH-DONE` |
  * | HX-BG-FOREVER | 끝나지 않는 백그라운드 Bash(`sleep 100000 # hx-bg-forever`) → `HX-BG-FOREVER-DONE` — 끄기·interrupt 재기용 |
  * | HX-BG-AGENT | 백그라운드 서브에이전트(`Agent`, 프롬프트 `HX-SUB-SLOW 하위 작업`) → `HX-BG-AGENT-DONE` |
@@ -165,6 +166,12 @@ const SCRIPTS: Script[] = [
     intervalMs: 20,
   },
   {
+    key: "HX-READ-ATT",
+    // 입력은 글에 적힌 id 로 채운다(plan)
+    tool: { name: "mcp__dodok__read_attachment", input: {} },
+    intervalMs: 20,
+  },
+  {
     key: "HX-THINK",
     thinking: ["하네스 추론 ", "첫 조각, ", "끝 조각."],
     text: ["생각한 ", "답입니다."],
@@ -256,7 +263,9 @@ function plan(body: Json): Plan {
   if (results.length > 0) {
     const first = results[0] as Block;
     const key = toolScripts.get(first.tool_use_id ?? "") ?? "unknown-tool";
-    const summary = resultText(first.content).replace(/\s+/g, " ").slice(0, 300);
+    const summary = resultText(first.content)
+      .replace(/\s+/g, " ")
+      .slice(0, key === "HX-READ-ATT" ? 2000 : 300);
     const surfaceId = key === "HX-CARD" ? /"surfaceId":"(srf_[^"]+)"/.exec(summary)?.[1] : undefined;
     if (surfaceId !== undefined && !summary.includes('"revision"'))
       return {
@@ -299,10 +308,14 @@ function plan(body: Json): Plan {
   }
   const script = prompt === undefined ? undefined : SCRIPTS.find((s) => prompt.includes(s.key));
   if (!script) return { scenario: prompt === undefined ? "aux" : "plain", text: ["ok"], intervalMs: 0 };
+  const ids = script.key === "HX-READ-ATT" ? /HX-READ-ATT (\S+) (\S+)/.exec(prompt!) : null;
   return {
     scenario: script.key,
     text: script.text,
-    tool: script.tool,
+    tool:
+      ids && script.tool
+        ? { ...script.tool, input: { messageId: ids[1], attachmentId: ids[2] } }
+        : script.tool,
     thinking: script.thinking,
     intervalMs: script.intervalMs,
   };

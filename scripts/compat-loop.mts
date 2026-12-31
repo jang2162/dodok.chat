@@ -1,10 +1,11 @@
 /**
  * compat-loop — 이미 공개한 러너·플러그인·데스크톱 앱이 떠 있는 서버에 그대로 붙는지 끝까지 돌려 본다.
  *
- *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms]
+ *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-files]
  *
  * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다. `--no-cards` 는 카드 도구(a2ui)를, `--no-forms` 는 카드의 입력 칸(a2uiForms)을
- * 모르는 서버에 붙일 때 준다.
+ * 모르는 서버에, `--no-files` 는 앞선 메시지의 첨부를 읽는 도구(attachmentRead)를 모르는 서버에 붙일 때 준다.
+ * 서버가 컨테이너면 `--gateway-host` 로 컨테이너에서 이 컴퓨터를 부르는 이름을 준다(Lima 는 host.lima.internal).
  *
  * - 러너: npm 의 `@dodok/runner` 를 설치해 붙이고 글·파일·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude 이고 모델 자리는
  *   packages/claude-runner/scripts/fake-messages-api.ts 다.
@@ -45,6 +46,8 @@ const { values: opts, positionals } = parseArgs({
     only: { type: "string" },
     "no-cards": { type: "boolean", default: false },
     "no-forms": { type: "boolean", default: false },
+    "no-files": { type: "boolean", default: false },
+    "gateway-host": { type: "string", default: "127.0.0.1" },
   },
 });
 /** npm 의 판이나 묶음 파일의 경로 */
@@ -216,7 +219,7 @@ async function emit(event: string, payload: unknown): Promise<any> {
   return res.data;
 }
 
-type Talk = { run: Json; answers: Json[]; events: string[] };
+type Talk = { run: Json; answers: Json[]; events: string[]; messageId: string };
 /** 새 세션에서 에이전트를 부르고 그 런이 끝날 때까지 본다 */
 async function talk(channelId: string, agentId: string, text: string, more: Json = {}): Promise<Talk> {
   const messages: Json[] = [];
@@ -234,13 +237,22 @@ async function talk(channelId: string, agentId: string, text: string, more: Json
   wire.on("approval.requested", onApproval);
   try {
     await emit("channel.subscribe", { channelId });
-    const sent = await emit("message.send", {
-      channelId,
-      clientMsgId: randomUUID(),
-      bodyMd: `<@a:${agentId}> ${text}`,
-      newConversation: {},
-      ...more,
-    });
+    const clientMsgId = randomUUID();
+    // 부분이 늘어 한 사람의 글 속도 제한에 닿는다. 앱처럼 기다렸다 같은 글을 다시 보낸다
+    const sent = await until("글 보내기", 70_000, () =>
+      emit("message.send", {
+        channelId,
+        clientMsgId,
+        bodyMd: `<@a:${agentId}> ${text}`,
+        newConversation: {},
+        ...more,
+      }).catch(async (e: Error) => {
+        if (!e.message.includes("RATE_LIMITED")) return { failed: e };
+        await new Promise((next) => setTimeout(next, 3_000));
+        return undefined;
+      }),
+    );
+    if (sent.failed) throw sent.failed;
     const conversationId = sent.message.conversationId as string;
     const done = await until(`「${text}」 런의 끝`, 90_000, async () => {
       const { runs } = await api("GET", `/channels/${channelId}/runs`);
@@ -256,6 +268,7 @@ async function talk(channelId: string, agentId: string, text: string, more: Json
       run: done,
       answers: messages.filter((m) => m.conversationId === conversationId && m.authorType === "agent"),
       events,
+      messageId: sent.message.id,
     };
   } finally {
     wire.off("message.created", onMessage);
@@ -271,10 +284,17 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
-async function upload(channelId: string): Promise<Json> {
-  const res = await http("POST", `/api/v1/attachments?channelId=${channelId}`, {
+async function upload(
+  channelId: string,
+  file: { name: string; type: string; body: Uint8Array } = {
+    name: "점 하나.png",
+    type: "image/png",
     body: PNG,
-    headers: { "content-type": "image/png", "x-dodok-file-name": encodeURIComponent("점 하나.png") },
+  },
+): Promise<Json> {
+  const res = await http("POST", `/api/v1/attachments?channelId=${channelId}`, {
+    body: file.body,
+    headers: { "content-type": file.type, "x-dodok-file-name": encodeURIComponent(file.name) },
   });
   if (res.status >= 300) throw new Error(`첨부 올리기 → ${res.status} ${res.bytes.toString()}`);
   return res.body.attachment ?? res.body;
@@ -437,12 +457,48 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
   await documentPart("HX-DOC", channel.id, agent.id, (line.capabilities as string[]).includes("documents"));
   await cardPart("HX-CARD", channel.id, agent.id, (line.capabilities as string[]).includes("a2ui"));
   const bundle = join(prefix, "node_modules/@dodok/runner/dist");
-  await formPart(
-    channel.id,
-    agent.id,
-    readdirSync(bundle).some(
-      (f) => f.endsWith(".js") && readFileSync(join(bundle, f), "utf8").includes(FORMS_MARK),
+  await formPart(channel.id, agent.id, bundleHas(bundle, FORMS_MARK));
+  await filePart(channel.id, agent.id, bundleHas(bundle, FILES_MARK), (mark) =>
+    readdirSync(join(work, "api")).some(
+      (f) => f.endsWith(".json") && readFileSync(join(work, "api", f), "utf8").includes(mark),
     ),
+  );
+}
+
+const bundleHas = (dir: string, mark: string): boolean =>
+  readdirSync(dir).some((f) => f.endsWith(".js") && readFileSync(join(dir, f), "utf8").includes(mark));
+
+/** 붙인 파일의 내용을 전하는 러너와 플러그인에만 있는 글(shared `control/attachment-tool.ts`). 번들은 한글을 이스케이프하므로 영문으로 찾는다 */
+const FILES_MARK = "Read a file attached to an earlier message";
+/**
+ * 사람이 붙인 파일. 부른 글의 파일은 러너(플러그인)만 새것이면 내용이 간다. 앞선 메시지의 파일을 읽는 도구는 서버까지 알아야 있다.
+ * `saw` 는 모델 자리가 그 글을 받았는가
+ */
+async function filePart(
+  channelId: string,
+  agentId: string,
+  knows: boolean,
+  saw: (mark: string, said: Talk) => boolean,
+): Promise<void> {
+  const mark = `COMPATMARK-${randomBytes(6).toString("hex")}`;
+  const file = await upload(channelId, {
+    name: "인수인계 메모.md",
+    type: "text/markdown",
+    body: Buffer.from(`# 메모\n\n${mark}\n`),
+  });
+  const given = await talk(channelId, agentId, "HX-TEXT 파일", { attachments: [file.id] });
+  check(
+    knows ? "부른 글에 붙인 파일의 내용이 모델에 간다" : "옛것이면 파일의 내용은 가지 않고 실행은 끝난다",
+    given.run.status === "done" && saw(mark, given) === knows,
+    talked(given),
+  );
+  const read = await talk(channelId, agentId, `HX-READ-ATT ${given.messageId} ${file.id}`);
+  const able = knows && !opts["no-files"];
+  check(
+    able ? "앞선 메시지의 파일을 도구로 읽는다" : "한쪽이 옛것이면 앞선 메시지의 파일을 읽는 도구가 없다",
+    read.run.status === "done" &&
+      (able ? read.answers.some((m) => m.bodyMd.includes(mark)) : /is_error=true|NO_TOOL/.test(talked(read))),
+    talked(read),
   );
 }
 
@@ -658,7 +714,7 @@ async function pluginPart(): Promise<void> {
 
   const gateway = await api("POST", "/gateways", {
     name: `compat-${tag}`,
-    url: `ws://127.0.0.1:${port}`,
+    url: `ws://${opts["gateway-host"]}:${port}`,
     token: gatewayToken,
   });
   const gatewayId = (gateway.gateway ?? gateway).id as string;
@@ -723,12 +779,9 @@ async function pluginPart(): Promise<void> {
     !opts["no-cards"] && pluginManifest.includes("dodok_show_ui"),
   );
   const pluginDist = join(work, "openclaw/.openclaw/extensions/dodok/dist");
-  await formPart(
-    channel.id,
-    agent.id,
-    readdirSync(pluginDist).some(
-      (f) => f.endsWith(".js") && readFileSync(join(pluginDist, f), "utf8").includes(FORMS_MARK),
-    ),
+  await formPart(channel.id, agent.id, bundleHas(pluginDist, FORMS_MARK));
+  await filePart(channel.id, agent.id, bundleHas(pluginDist, FILES_MARK), (mark, said) =>
+    said.answers.some((m) => m.bodyMd.includes(`seen=${mark}`)),
   );
 
   const uploaded = await http("POST", "/bridge/attachments", {
@@ -811,8 +864,10 @@ async function useTool(name, args, then) {
   let called = await rpc("tools/call", { name, arguments: args });
   if (then) called = await rpc("tools/call", then(called.result.content[0].text));
   const forms = JSON.stringify(args).includes("TextField") ? "forms=" + JSON.stringify(listed).includes("Forms: use one when") + " " : "";
-  return forms + JSON.stringify(called.result || called.error).slice(0, 400);
+  const all = JSON.stringify(called.result || called.error);
+  return forms + seen(all) + all.slice(0, 400);
 }
+const seen = (text) => { const m = /COMPATMARK-[0-9a-f]+/.exec(text); return m ? "seen=" + m[0] + " " : ""; };
 function turn(asked) {
   const usage = { input_tokens: 0, output_tokens: 0 };
   out({ type: "system", subtype: "init", session_id, model: "fake", tools: [] });
@@ -821,8 +876,9 @@ function turn(asked) {
       : asked.includes("HX-CARD") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 카드를 보냅니다.", ui: ${JSON.stringify(CARD_UI)} },
           (sent) => ({ name: "dodok_update_ui", arguments: { surfaceId: JSON.parse(sent).surfaceId, ui: "$/done = 8" } }))
       : asked.includes("HX-FORM") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 폼을 보냅니다.", ui: ${JSON.stringify(FORM_UI)} })
+      : asked.includes("HX-READ-ATT") ? useTool("dodok_read_attachment", ((m) => ({ messageId: m[1], attachmentId: m[2] }))(/HX-READ-ATT ([0-9a-f-]+) ([0-9a-f-]+)/.exec(asked)))
       : undefined;
-    const text = "FAKE_CLI_DONE" + (used ? " " + (await used.catch((e) => "MCP 실패 " + e.message)) : "");
+    const text = "FAKE_CLI_DONE " + seen(asked) + (used ? " " + (await used.catch((e) => "MCP 실패 " + e.message)) : "");
     out({ type: "assistant", session_id, message: { id: "msg_fake", type: "message", role: "assistant", model: "fake", content: [{ type: "text", text }], stop_reason: "end_turn", usage } });
     out({ type: "result", subtype: "success", is_error: false, result: text, session_id, total_cost_usd: 0, usage });
     turns -= 1;

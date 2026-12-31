@@ -166,3 +166,8 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* 파일을 끄는 동안(app/fileDrop) iframe 이 끌기를 가져가면 앱은 어디에 있는지 모르고 표시가 멈춘다 */
+[data-file-drag] iframe {
+  pointer-events: none;
+}

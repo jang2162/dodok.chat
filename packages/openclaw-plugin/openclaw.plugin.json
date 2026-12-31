@@ -43,7 +43,8 @@
       "dodok_update_board_item",
       "dodok_ask_board_questions",
       "dodok_show_ui",
-      "dodok_update_ui"
+      "dodok_update_ui",
+      "dodok_read_attachment"
     ]
   },
   "channelConfigs": {

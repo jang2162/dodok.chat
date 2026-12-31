@@ -815,7 +815,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
         data: {
           serverVersion: `${packageJson.version} (dev)`,
           protocol: BRIDGE_PROTOCOL,
-          features: ["documents", "board", "boardSelfAdd", "a2ui", "a2uiForms"],
+          features: ["documents", "board", "boardSelfAdd", "a2ui", "a2uiForms", "attachmentRead"],
         },
       });
       await vi.waitFor(() => expect(soleGateway(openclawOf(app)).bridge).toBe("connected"));

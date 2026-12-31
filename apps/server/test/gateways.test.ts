@@ -8,7 +8,9 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   PLUGIN_UPDATE_DEADLINE_MS,
   DeleteGatewayResult,
+  type GatewayInstall,
   GatewaySummary,
+  UpdatesResponse,
   IssueBridgeTokenResult,
   type BridgeTokenRecord,
   SetupStatus,
@@ -732,7 +734,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
       },
     );
     const owner = (await login(app)).headers;
-    const plugin = (over: Record<string, unknown> = {}) =>
+    const plugin = (over: Record<string, unknown> = {}, install?: GatewayInstall) =>
       adapter.setSetupDetail(
         {
           provider: "openclaw",
@@ -750,6 +752,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
               lastUpdate: null,
               ...over,
             },
+            ...(install ? { install } : {}),
           },
         },
         FAKE_GATEWAY_ID,
@@ -765,10 +768,19 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
       const res = await app.fastify.inject({ method: "GET", url: "/api/v1/setup/status", headers: owner });
       return SetupStatus.parse(res.json()).gateways.find((g) => g.id === FAKE_GATEWAY_ID)!;
     };
+    const updates = async () => {
+      const res = await app.fastify.inject({
+        method: "GET",
+        url: "/api/v1/orgs/default/updates",
+        headers: owner,
+      });
+      return UpdatesResponse.parse(res.json()).items;
+    };
     return {
       app,
       adapter,
       owner,
+      updates,
       plugin,
       update,
       status,
@@ -941,6 +953,24 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
         // npm 판은 서버 번들과 sha 가 다르다 — 판으로 끝을 가른다
         t.plugin({ ...npm, version: "0.2.0", connectedAt: new Date(Date.now() + 1000).toISOString() });
         expect(await t.status()).toMatchObject({ update: null, pluginMatches: false });
+      } finally {
+        await t.close();
+      }
+    });
+
+    it.each([
+      [{ owner: "macos-app" as const, appHosted: true }, "app", /앱이 백그라운드 서비스 없이/],
+      [{ owner: "container-image" as const }, "container", /컨테이너로 실행하는/],
+    ])("%o 는 보내지 않는다 — 누르기 전에 까닭과 명령이 보인다", async (install, reason, message) => {
+      const t = await setup(RELEASE);
+      try {
+        t.plugin({ ...npm, remoteUpdate: "unsupported" }, install);
+        const res = await t.update();
+        expect(res.statusCode).toBe(409);
+        expect(res.body).toMatch(message);
+        expect(t.adapter.calls.updatePlugin).toEqual([]);
+        const list = await t.updates();
+        expect(list).toMatchObject([{ state: "manual", reason, commands: (await t.status()).commands }]);
       } finally {
         await t.close();
       }

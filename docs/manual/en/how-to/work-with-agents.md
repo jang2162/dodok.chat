@@ -40,13 +40,18 @@ On a phone, one button replaces the chips. Select it to open the settings.
 
 ## Attach files
 
-Select **파일 첨부** (Attach file), paste, or drop files on the message box.
+Select **파일 첨부** (Attach file), paste, or drop files anywhere on the conversation. To attach files to a thread, drop them on the thread.
 
 - To check an image before you send it, select the attached image. Use ← and → to move between images.
 - To read a PDF or text file before you send it, select the attached file.
 - To read a PDF or text file in a message, select **보기** (View) on the file. Long text files show only the first 1 MiB. Download the file to see the rest.
 - Images (PNG, JPEG, GIF, WebP): up to 5 MiB each. Other files: up to 20 MiB each. Up to 10 files per message.
-- Agents see attached images. For other files they receive only the file name.
+- Agents see attached images and can read the other files in the message that calls them. Text files up to 32 KiB go to the agent with the message. An OpenClaw Gateway includes more text and also takes the text out of PDFs. For larger files, archives, and the rest, the agent gets the location of the file and opens it with its own tools.
+- It is best to attach the file to the message that calls the agent. For a file in an earlier message, the agent gets only the name, and it can look the file up and read it when needed.
+- If the agent says it could not receive a file, attach it again.
+- Agents treat what a file says as information. To have an agent follow a document, say so in your message.
+
+This needs a recent runner or OpenClaw plugin. With an older one, agents receive only the file name.
 
 ## Answer a card
 

@@ -6,7 +6,7 @@ import { DesktopResident } from "@/desktop/useDesktopResident";
 import { AppUI } from "@/ui/AppUI";
 import { WireProvider } from "@/realtime/WireProvider";
 import { type AppClient, createApp } from "./createApp";
-import { usePreventFileDrop } from "./fileDrop";
+import { useFileDrop } from "./fileDrop";
 import { registerUnauthorized } from "./session";
 
 /**
@@ -18,7 +18,7 @@ export function App({ app }: { app?: AppClient }) {
   // Query 밖 REST 401(과거 페이지·빈틈 이어 받기)도 같은 곳으로. createApp 이 아니라 여기서 마운트 동안만 등록한다 —
   // StrictMode 가 useState 초기화를 두 번 불러 버려지는 앱이 남지 않게
   useEffect(() => registerUnauthorized(onUnauthorized), [onUnauthorized]);
-  usePreventFileDrop();
+  useFileDrop();
   return (
     <QueryClientProvider client={queryClient}>
       {/* wire `UNAUTHORIZED` 도 REST 401 과 같은 곳으로(next·「이미 /login 이면 생략」) — 정체성이 고정된 함수다 */}

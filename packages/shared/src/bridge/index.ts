@@ -9,7 +9,13 @@ import { INBOUND_MESSAGE_CHANGES_MAX, InboundMessageChange } from "../messages/c
 import { parseDodokSessionKey } from "../session-key";
 import { NpmIntegrity } from "../plugin-npm";
 import { OutboundMessageSurface, type OutboundSurface, type OutboundSurfaceResult } from "../surfaces";
-import { RemoteUpdateAck, RemoteUpdateOutcome, RemoteUpdateVersion, Sha256Hex } from "../setup";
+import {
+  GatewayInstall,
+  RemoteUpdateAck,
+  RemoteUpdateOutcome,
+  RemoteUpdateVersion,
+  Sha256Hex,
+} from "../setup";
 
 export const BridgeCapability = z.enum([
   "agents.list",
@@ -50,6 +56,8 @@ export const BridgeHello = z.object({
   remoteUpdate: z.boolean().optional(),
   /** 지난 원격 업데이트의 결과(U5). 꼴이 틀리면 hello 를 거절하지 않고 버린다 */
   lastUpdate: RemoteUpdateOutcome.optional().catch(undefined),
+  /** 이 Gateway 의 OpenClaw 를 누가 깔았나 — 모르는 owner 면 버린다(모르는 것으로 본다) */
+  install: GatewayInstall.optional().catch(undefined),
 });
 export type BridgeHello = z.infer<typeof BridgeHello>;
 export const BridgeHelloResult = z.object({
@@ -58,7 +66,14 @@ export const BridgeHelloResult = z.object({
   /** 서버가 아는 플러그인 기능(BRIDGE_SERVER_FEATURES) — 옛 플러그인은 지나치고, 옛 서버는 싣지 않는다 */
   features: z.array(z.string()).max(32).optional(),
 });
-export const BRIDGE_SERVER_FEATURES = ["documents", "board", "boardSelfAdd", "a2ui", "a2uiForms"] as const;
+export const BRIDGE_SERVER_FEATURES = [
+  "documents",
+  "board",
+  "boardSelfAdd",
+  "a2ui",
+  "a2uiForms",
+  "attachmentRead",
+] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;
 
 export const InboundAuthor = z.object({

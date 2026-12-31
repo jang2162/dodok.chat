@@ -8,7 +8,8 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { draggingFiles, useFileDropTarget } from "@/app/fileDrop";
 import { EDITOR_BOX } from "@/ui/leaveEditor";
 import { toast } from "@/ui/toast";
 import { useAgents } from "@/api/queries";
@@ -97,32 +98,6 @@ const BLOCKED = {
   uploading: "파일을 업로드하는 중입니다",
   failed: "업로드하지 못한 파일을 제거하세요",
 } as const;
-
-const draggingFiles = (e: { dataTransfer: DataTransfer | null }) =>
-  e.dataTransfer?.types.includes("Files") ?? false;
-
-export const DROP_FOLDER = "폴더는 보낼 수 없습니다";
-const DROP_FOLDER_TOAST_ID = "drop-folder";
-
-/**
- * 놓은 것 가운데 파일만 — 폴더도 `files` 에 `type` 빈 항목으로 들어와 올리면 오류 칩이 된다. 폴더인지는 `items` 의
- * `webkitGetAsEntry()` 만 안다(drop 처리 안에서만 읽힌다). `items` 가 없는 환경이면 `files` 그대로
- */
-function droppedFiles(dt: DataTransfer | null): { files: File[]; folders: number } {
-  if (!dt) return { files: [], folders: 0 };
-  const items = Array.from(dt.items ?? []).filter((item) => item.kind === "file");
-  if (items.length === 0) return { files: Array.from(dt.files), folders: 0 };
-  let folders = 0;
-  const files: File[] = [];
-  for (const item of items) {
-    if (item.webkitGetAsEntry?.()?.isDirectory) folders++;
-    else {
-      const file = item.getAsFile();
-      if (file) files.push(file);
-    }
-  }
-  return { files, folders };
-}
 
 /** 손가락 화면에서는 16px — iOS Safari 는 그보다 작은 입력 칸에 초점이 가면 화면을 확대한다. ProseMirror 요소 — 입력 영역 높이 제한, 자리표시(Placeholder 의 data-placeholder), 목록·코드·인용·멘션 모양 */
 const EDITOR_CLASS = [
@@ -378,7 +353,7 @@ export function Composer({
           return !data?.getData("text/plain");
         },
         handleDOMEvents: {
-          // 파일 끌기는 ProseMirror 가 손대지 않게 넘기고 작성기 상자(onDragOver·onDrop)가 받는다
+          // 파일 끌기는 ProseMirror 가 손대지 않게 넘기고 창(app/fileDrop)이 받는다
           dragover: (_view, event) => draggingFiles(event),
           drop: (_view, event) => draggingFiles(event),
         },
@@ -677,19 +652,11 @@ export function Composer({
     editor.commands.clearContent();
   };
 
-  // 작성기 상자 어디에 놓아도 받는다 — 창 전역 차단(fileDrop)보다 먼저 막아 그쪽이 건드리지 않게 한다
-  const onDragOver = (e: DragEvent) => {
-    if (!draggingFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  };
-  const onDrop = (e: DragEvent) => {
-    const { files, folders } = droppedFiles(e.dataTransfer);
-    if (files.length === 0 && folders === 0) return;
-    e.preventDefault();
-    if (folders > 0) toast.info(DROP_FOLDER, { id: DROP_FOLDER_TOAST_ID });
-    live.current.addFiles(files);
-  };
+  // 칸 어디에 놓아도 이 작성기가 받는다. 이어서 글을 쓰게 초점을 입력으로 옮긴다
+  useFileDropTarget((files) => {
+    attachments.add(files);
+    if (!editor.isDestroyed) editor.commands.focus();
+  });
 
   // 입력 상자 안 두 줄(작성기 도구 줄 스펙 T1·5.1) — 첨부 미리보기 → 입력(전체 폭) → 도구 줄 [첨부][@ 부르기(UI 시안 02)][에이전트 칸][보내기].
   // 접히면 도구 줄 상자를 없는 셈 치고(contents) 단추를 입력과 한 줄에 놓는다 — 첨부만 입력 앞으로
@@ -704,8 +671,6 @@ export function Composer({
           "rounded-ui-lg border border-ui-control bg-ui-card px-3 py-1.5 shadow-xs focus-within:border-ui-focus focus-within:ring-2 focus-within:ring-ui-focus/30",
           folded && "flex items-center gap-1 px-1 py-0.5",
         )}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
       >
         <PendingAttachments
           items={attachments.items}

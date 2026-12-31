@@ -27,6 +27,7 @@ export function createFakeBridge(
     ack?: RunnerOutboundAck;
     images?: Record<string, Buffer>;
     documents?: boolean;
+    attachmentRead?: boolean;
     board?: boolean;
     boardSelfAdd?: boolean;
     a2ui?: boolean;
@@ -51,6 +52,7 @@ export function createFakeBridge(
     withdrawn,
     downloads,
     documents: opts.documents ?? false,
+    attachmentRead: opts.attachmentRead ?? false,
     board: opts.board ?? false,
     boardSelfAdd: opts.boardSelfAdd ?? false,
     a2ui: opts.a2ui ?? false,

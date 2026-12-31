@@ -9,6 +9,7 @@ export * from "./runner-bodies";
 export * from "./runner-tools";
 export * from "./tools";
 export * from "./board-tools";
+export * from "./attachment-tool";
 
 /** tool 은 문자열로 받는다 — 모르는 이름은 서버가 findControlTool 로 가려 오류로 돌려준다(옛 서버·새 러너 조합에서 연결을 끊지 않게) */
 export const ControlCall = z.object({

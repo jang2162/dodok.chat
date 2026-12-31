@@ -231,7 +231,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ### `compat-loop`
 
-`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
+`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-files] [--gateway-host 이름]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 붙인 파일은 내용이 모델에 닿는지와 앞선 메시지의 것을 `read_attachment` 로 읽는지를 본다 — 그 도구를 모르는 서버(0.14.0 이하)에는 `--no-files` 를 준다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
 
 | 부분 | 하는 일 |
 | --- | --- |
@@ -241,6 +241,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 - 버릴 `DODOK_DATA_DIR` 로 띄운 서버에만 쓴다 — 채널·에이전트·연결이 남는다. 서버는 「절차」 절 (d) 끝 줄처럼 띄운다.
 - 사람의 `~/.openclaw`·`~/.claude`·`~/.dodok-runner` 를 읽지 않는다(HOME 과 환경을 새로 만든다). 만든 것은 mktemp 폴더 하나이고 끝나면 지운다.
+- 서버가 컨테이너면 플러그인 부분에 `--gateway-host <컨테이너에서 이 컴퓨터를 부르는 사설 IP>` 를 준다(Lima 는 `192.168.5.2`). 그 서버에는 `OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1` 이 있어야 한다 — 없으면 OpenClaw 클라이언트가 암호화되지 않은 주소라며 붙지 않는다. 시험에만 쓴다.
 - 데스크톱 앱은 띄우지 않는다 — 앱이 부르는 주소와 답만 본다. 실패하면 자식 프로세스의 출력 끝을 찍는다(`COMPAT_TAIL=<글자 수>` 로 늘린다).
 
 ## 5. 원격 Gateway 에서 같은 절차를 돌릴 때 다른 점
@@ -254,7 +255,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
   원격이 `2026.9.5` 이상이면 **ADR 0004 이전 번들은 배포에서도 에이전트가 카드를 못 보낸다**(결함 1) — 호스트의 플러그인을 새 번들로 바꾸고, 그 버전에서 「런 0회 하네스 — 모델 없이 모델 런의 툴 경로를 두드리기」 절을 한 번 돌린다. `pluginBuiltWithSdk` 는 Gateway 버전이 아니다(「전제」 절).
 - dev 프로필 전용 주의(내장 cron·`~/.openclaw-dev` 잔여물)는 원격 호스트의 설정·예정 작업으로 바뀐다 — 호스트에서 `openclaw cron list` 로 본다.
 - **[사람] 첨부(Phase 2 ③) — 호스트 설정 둘을 정한다**(스펙 `docs/superpowers/specs/2026-09-23-attachments-design.md` 5.3, 스파이크 보고서 Q1·2-3).
-  ① **`attachments.ttlHours`** — 설정하지 않으면 플러그인이 저장한 사람 이미지 원본(`media/inbound/`)이 호스트에 **영구히** 남는다. Gateway 의 시간당 미디어 정비는 이 값이 있을 때만 지운다. 너무 짧으면 이력 재생에서 이미지가 빠진다(전사가 그 경로를 기억한다). 이미지는 호스트에 최소 세 부가 생긴다 — 원본, claude CLI 복사본(`<ws>/.openclaw-cli-images/`, 7일 스윕), 스테이징(`<ws>/media/inbound/openclaw-staged-*`, 정리 코드를 못 찾음).
+  ① **`attachments.ttlHours`** — 설정하지 않으면 플러그인이 저장한 첨부(이미지와 파일)의 원본(`media/inbound/`)이 호스트에 **영구히** 남는다. 파일은 턴마다의 사본(`media/turn-input-*`)까지 두 벌이다. 168(7일, OpenClaw 가 받는 가장 큰 값)을 권한다. Gateway 의 시간당 미디어 정비는 이 값이 있을 때만 지운다. 너무 짧으면 이력 재생에서 이미지가 빠진다(전사가 그 경로를 기억한다). 이미지는 호스트에 최소 세 부가 생긴다 — 원본, claude CLI 복사본(`<ws>/.openclaw-cli-images/`, 7일 스윕), 스테이징(`<ws>/media/inbound/openclaw-staged-*`, 정리 코드를 못 찾음).
   ② **`tools.fs.workspaceOnly`** — `false`(기본)면 모델이 **호스트에서 읽을 수 있는 아무 파일이나** `message` 툴 `media` 로 채널에 보낼 수 있다(플러그인은 `loadWebMediaRaw` 에 Gateway 의 `mediaAccess` 를 그대로 넘긴다). `true` 면 워크스페이스·미디어 캐시·임시 루트로 좁혀진다. 원격 호스트에서 어느 쪽인지 확인하고 적는다.
   계정 설정 `mediaMaxMb`(선택, 1~20, 기본 20)는 에이전트가 보내는 파일 한 개의 상한이다 — 서버 상한 20 MiB 를 넘을 수 없다.
 - 첨부 바이트는 브리지 WS 가 아니라 **같은 오리진의 HTTP** 로 오간다 — 플러그인이 `bridgeUrl` 의 `wss:`→`https:`(`ws:`→`http:`)로 바꿔 `GET`·`POST /bridge/attachments` 를 부른다(브리지 토큰). 터널·리버스 프록시가 `/bridge` WS 만 통과시키면 첨부만 실패한다. 요청 본문 상한은 20 MiB 보다 크게 둔다. 서버 쪽 블롭은 `DODOK_ATTACHMENTS_DIR`(기본 `<DODOK_DATA_DIR>/attachments`)에 쌓인다.
@@ -431,7 +432,7 @@ DOM 사실은 이미 확인돼 있다: 확정·만료 안내는 **텍스트를 �
 | 2 | **오피스·문서에서 이미지와 글을 함께 붙여넣기** | Word·한글·구글 문서에서 이미지와 글이 섞인 구간을 복사 → 붙여넣기 | 이미지가 파일로 실리는 앱이면 칩이 생긴다. 글은 **서식 없이** 들어온다 — 굵게·표·깨진 HTML 이 본문에 보이지 않는다. 이미지를 파일로 싣지 않는 앱이면 글만 들어오는 것이 정상이다. 앱마다 어땠는지 적는다 |
 | 3 | **PNG 끌어다 놓기** | Finder 에서 PNG 를 작성기(칩 줄·버튼 위 포함) 위로 끌어 놓는다 | 커서가 「복사」 모양이고 칩이 생긴다 |
 | 4 | **PDF·SVG·폴더 끌어다 놓기** | PDF(또는 SVG)를 작성기 위로, 그다음 Finder 의 폴더를 작성기 위로 | 파일은 아이콘·크기가 든 파일 칩이 생기고 올라간다(SVG 도 사진이 아니라 파일 칩). 폴더는 칩 없이 토스트 「폴더는 보낼 수 없습니다」, 서버 요청 0건 |
-| 5 | **작성기 밖에 놓기** | 파일을 메시지 목록 위로 끌어 놓는다 | 커서가 「놓을 수 없음」, 토스트 「파일은 입력칸에 놓으세요」. 브라우저가 파일을 열어 앱을 떠나지 않는다 |
+| 5 | **작성기 밖에 놓기** | 파일을 메시지 목록 위로, 스레드를 연 채 답글 위로, 그다음 사이드바 위로 끌어 놓는다 | 목록과 답글에서는 그 칸이 덮이고 「…에 첨부」, 놓으면 그 칸의 작성기에 칩. 사이드바에서는 아무것도 뜨지 않고 받지 않는다. 어디서도 브라우저가 파일을 열어 앱을 떠나지 않는다 |
 | 6 | **OS 파일 선택창** | 「파일 첨부」 → 파일 창 | 모든 형식을 고를 수 있다(`accept` 없음)·여러 개를 한 번에 고를 수 있다 |
 | 7 | **Safari 에서 크게 보기를 닫은 뒤 초점** | Safari 에서 이미지를 **마우스로** 눌러 크게 보기 → Esc → Tab | 초점이 그 이미지 버튼 자리에서 이어진다(`body` 로 떨어져 문서 처음부터 다시 돌지 않는다). Chromium·jsdom 은 클릭한 버튼에 초점을 줘 이 차이를 못 잰다 |
 
@@ -1312,14 +1313,14 @@ cd packages/claude-runner
 DODOK_CODEX_BIN=/tmp/codex-lab/node_modules/.bin/codex pnpm exec vitest run test/codex-real --maxWorkers=3
 ```
 
-- 66개가 돈다. `codex-real.events` 는 활동, 이어 가기, 중지를, `codex-real.worktree` 는 워크트리와 git 을 본다. 0개나 「skipped」 뿐이면 `DODOK_CODEX_BIN` 이 빠진 것이다.
+- 68개가 돈다. `codex-real.events` 는 활동, 이어 가기, 중지를, `codex-real.worktree` 는 워크트리와 git 을 본다. 0개나 「skipped」 뿐이면 `DODOK_CODEX_BIN` 이 빠진 것이다.
 - `DODOK_CODEX_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 11.1 도 고친다.
 - 시험 폴더는 macOS 는 `/Users/Shared`, Linux 는 홈 아래다. 임시 폴더는 Codex 가 따로 다루어 쓸 수 없다. `DODOK_CODEX_LAB` 으로 바꾼다.
 - Linux 는 컨테이너에서 `--network none --privileged --user root` 로 돌린다. Docker 기본 설정에서는 샌드박스가 뜨지 않아 「쓸 수 없음」 이 나오는 것이 맞다.
 
 ## OpenCode 러너의 시험 — 진짜 OpenCode + 가짜 chat completions API
 
-OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 37개로 보인다).
+OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 38개로 보인다).
 
 ```bash
 mkdir -p /tmp/opencode-lab && (cd /tmp/opencode-lab && npm init -y && npm i @opencode/cli@2.7.0)
@@ -1327,7 +1328,7 @@ cd packages/claude-runner
 DODOK_OPENCODE_BIN=/tmp/opencode-lab/node_modules/@opencode/cli/bin/opencode.exe pnpm exec vitest run test/opencode-real --maxWorkers=3
 ```
 
-- 버전 하나에 37개가 돈다. 여러 버전은 경로를 쉼표로 잇는다. 0개나 「skipped」 뿐이면 `DODOK_OPENCODE_BIN` 이 빠진 것이다.
+- 버전 하나에 38개가 돈다. 여러 버전은 경로를 쉼표로 잇는다. 0개나 「skipped」 뿐이면 `DODOK_OPENCODE_BIN` 이 빠진 것이다.
 - **새 버전은 모두 통과한 뒤에만** `drivers/opencode/version.ts` 의 `OPENCODE_TESTED_VERSIONS` 에 더한다. 상수에 없으면 드라이버가 거절해 시험이 떨어지므로, 더한 채로 돌려 보고 하나라도 떨어지면 뺀다.
 - `DODOK_OPENCODE_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 15.1 도 고친다.
 - `opencode-real.process` 는 `lsof` 와 `ps` 를 쓴다. 시험이 띄운 `sleep` 은 PID 로 끈다.

@@ -1,7 +1,9 @@
 import type { InboundDeliver } from "@dodok/shared";
+import { createAttachmentTools } from "./attachment-tool";
 import { createControlTools } from "./control-tools";
 import { createDocumentTools } from "./document-tools";
 import type { SdkPort } from "./drivers/claude/sdk";
+import type { SessionFiles } from "./inbound-files";
 import { createDodokMcpServer, createPoster } from "./post-tool";
 import type { RunSink } from "./sink";
 import { createSurfaceTools } from "./surface-tools";
@@ -13,6 +15,7 @@ export function createRunMcpServer(o: {
   sink: RunSink;
   workdir: string;
   signal: AbortSignal;
+  files?: SessionFiles;
 }) {
   const { deliver, sink, workdir, signal } = o;
   return createDodokMcpServer({
@@ -41,6 +44,17 @@ export function createRunMcpServer(o: {
               signal,
               http: sink.http,
               mask: sink.mask,
+              control: (call) => sink.control(call),
+            }),
+          })
+        : []),
+      ...(sink.attachmentRead && o.files
+        ? createAttachmentTools({
+            files: o.files,
+            binding: async () => ({
+              runId: deliver.runId,
+              signal,
+              http: sink.http,
               control: (call) => sink.control(call),
             }),
           })

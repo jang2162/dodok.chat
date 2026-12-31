@@ -13,6 +13,8 @@ import {
   type OpsStatus,
   documentPath,
   type PublishDocumentCall,
+  type ReadAttachmentGrant,
+  type ReadAttachmentInput,
   type ReadDocumentInput,
   READ_MESSAGES_LINKED_NOTICE,
   type ReadMessagesScopeFields,
@@ -111,7 +113,7 @@ import { createBoardItems, getBoardItem, listBoardItems, updateBoardItem } from 
 import { listConversations } from "../conversations/service";
 import { getConversation, getReadableConversation } from "../conversations/store";
 import { listPeople } from "../members/people";
-import { getThreadRoot, listMessages, withThreadSummaries } from "../messages/service";
+import { getMessage, getThreadRoot, listMessages, withThreadSummaries } from "../messages/service";
 import { assertNotDm } from "../dms/service";
 import { DELETED_MESSAGE_TEXT } from "../runs/context";
 import { getRun, getRunConnectionId, getRunInWorkspace } from "../runs/store";
@@ -124,6 +126,8 @@ import {
   readDocumentSource,
 } from "../documents/tools";
 import type { SubsessionService } from "../subsessions/service";
+import { attachmentOfMessage } from "../attachments/service";
+import type { AttachmentGrants } from "./attachment-grants";
 import { type HandleOf, readableMentions } from "../search/readable";
 import { mentionHandleOf, searchMessages } from "../search/service";
 import type { Principal } from "./principal";
@@ -147,6 +151,8 @@ export type HandlerContext = {
   documents?: DocumentToolDeps;
   /** 현황판 도구. 없으면 ADAPTER_UNAVAILABLE */
   board?: BoardStartDeps;
+  /** 앞서 온 첨부를 받는 허락 */
+  grants: AttachmentGrants;
 };
 
 type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { name: N }>["input"]>;
@@ -249,6 +255,43 @@ async function conversationReaderOf(ctx: HandlerContext, p: Principal): Promise<
       ? await linkedConversationIds(ctx.db, p.runId, ctx.appOrigin)
       : [];
   return readableConversationSqlFor(p, linked);
+}
+
+/** 메시지를 읽는 도구들의 접근 판정 — 그 대화를 못 읽으면 던진다 */
+async function assertMessagesReadable(
+  ctx: HandlerContext,
+  conversationId: string,
+  p: Principal,
+  what: "conversation" | "message",
+): Promise<void> {
+  if (
+    await getReadableConversation(ctx.db, conversationId, ctx.workspaceId, await conversationReaderOf(ctx, p))
+  )
+    return;
+  throw await unreadableError(
+    ctx.db,
+    p,
+    ctx.workspaceId,
+    (await getConversation(ctx.db, conversationId, ctx.workspaceId))?.channelId,
+    apiError("NOT_FOUND", `${what} not found`),
+  );
+}
+
+/** 접근 판정은 링크로 넓힌 범위로 통과했다 — 넓히지 않은 범위로 못 읽으면 그 링크 덕이라 결과에 DM 이라고 적는다 */
+async function linkedScope(
+  ctx: HandlerContext,
+  conversationId: string,
+  p: Principal,
+): Promise<ReadMessagesScopeFields> {
+  return p.via === "agent" &&
+    !(await getReadableConversation(
+      ctx.db,
+      conversationId,
+      ctx.workspaceId,
+      readableConversationSqlFor(p, []),
+    ))
+    ? { scope: "linked", notice: READ_MESSAGES_LINKED_NOTICE }
+    : {};
 }
 
 /**
@@ -356,7 +399,9 @@ function readable(handleOf: HandleOf, message: Message) {
     authorType: message.authorType,
     // 지운 글은 흔적 한 줄(메시지 수정·삭제 스펙 3 반목표 — 본문은 이미 비어 있다)
     text: message.deletedAt === undefined ? readableMentions(message.bodyMd, handleOf) : DELETED_MESSAGE_TEXT,
-    ...(message.attachments.length === 0 ? {} : { attachments: message.attachments.map((a) => a.name) }),
+    ...(message.attachments.length === 0
+      ? {}
+      : { attachments: message.attachments.map(({ id, name, kind, size }) => ({ id, name, kind, size })) }),
     ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
     ...(message.threadSummary === undefined ? {} : { replyCount: message.threadSummary.count }),
     createdAt: message.createdAt,
@@ -442,23 +487,8 @@ export const HANDLERS: Handlers = {
       }),
   },
   read_messages: {
-    access: async (ctx, input, principal) => {
-      if (
-        !(await getReadableConversation(
-          ctx.db,
-          input.conversationId,
-          ctx.workspaceId,
-          await conversationReaderOf(ctx, principal),
-        ))
-      )
-        throw await unreadableError(
-          ctx.db,
-          principal,
-          ctx.workspaceId,
-          (await getConversation(ctx.db, input.conversationId, ctx.workspaceId))?.channelId,
-          apiError("NOT_FOUND", "conversation not found"),
-        );
-    },
+    access: (ctx, input, principal) =>
+      assertMessagesReadable(ctx, input.conversationId, principal, "conversation"),
     authorize: async (role) => authorizeRead(role),
     // 한 세션 안만 읽는다 — 채널 경로로 읽으면 세션이 섞인다(웹 REST /conversations/:id/messages 와 같은 규칙).
     // 읽기 범위는 채널 단위 그대로다: 채널 안 에이전트도 같은 채널의 다른 세션을 읽을 수 있다(채널 세션 스펙 「wire·REST」 장 —
@@ -466,13 +496,7 @@ export const HANDLERS: Handlers = {
     run: async (ctx, input, principal) => {
       const conversation = await getConversation(ctx.db, input.conversationId, ctx.workspaceId);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      // access 는 링크로 넓힌 범위로 통과했다 — 넓히지 않은 범위로 못 읽으면 그 링크 덕이라 결과에 DM 이라고 적는다
-      const linked =
-        principal.via === "agent" &&
-        !(await getReadableConversation(ctx.db, conversation.id, ctx.workspaceId, readerOf(principal)));
-      const scopeFields: ReadMessagesScopeFields = linked
-        ? { scope: "linked", notice: READ_MESSAGES_LINKED_NOTICE }
-        : {};
+      const scopeFields = await linkedScope(ctx, conversation.id, principal);
       if (input.threadRootId !== undefined) {
         const root = await getThreadRoot(ctx.db, conversation.channelId, input.threadRootId);
         if (!root || root.conversationId !== conversation.id) throw apiError("NOT_FOUND", "thread not found");
@@ -1056,6 +1080,51 @@ const AGENT_DOCUMENTS: Record<AgentDocumentToolName, AnyHandler> = {
 };
 export const agentDocumentHandlerFor = (name: string): AnyHandler | undefined =>
   Object.hasOwn(AGENT_DOCUMENTS, name) ? AGENT_DOCUMENTS[name as AgentDocumentToolName] : undefined;
+
+/** 메시지의 첨부 하나. 못 읽는 메시지와 그 메시지의 것이 아닌 첨부는 없는 것과 같다 — 첨부 id 만으로 닿는 길이 없다 */
+export async function readableAttachment(ctx: HandlerContext, input: ReadAttachmentInput, p: Principal) {
+  const message = await getMessage(ctx.db, input.messageId);
+  if (!message) throw apiError("NOT_FOUND", "message not found");
+  await assertMessagesReadable(ctx, message.conversationId, p, "message");
+  const found = await attachmentOfMessage(ctx.db, message.id, input.attachmentId);
+  if (!found) throw apiError("NOT_FOUND", "attachment not found");
+  const inOrder = [
+    ...message.attachments.filter((a) => a.kind === "file"),
+    ...message.attachments.filter((a) => a.kind !== "file"),
+  ];
+  return {
+    ...found,
+    conversationId: message.conversationId,
+    order: inOrder.findIndex((a) => a.id === found.attachment.id) + 1,
+  };
+}
+
+/** 채널 안 에이전트가 앞서 온 첨부를 읽는 도구(shared AGENT_ATTACHMENT_TOOLS) */
+export const READ_ATTACHMENT: AnyHandler = {
+  access: async (ctx, raw, principal) => {
+    await readableAttachment(ctx, raw as ReadAttachmentInput, principal);
+  },
+  authorize: async (role) => authorizeRead(role),
+  run: async (ctx, raw, principal): Promise<ReadAttachmentGrant> => {
+    const input = raw as ReadAttachmentInput;
+    const { attachment, conversationId, order } = await readableAttachment(ctx, input, principal);
+    const run = await runOf(ctx, principal);
+    const connectionId = await getRunConnectionId(ctx.db, run.id);
+    if (!connectionId) throw apiError("NOT_FOUND", "run not found");
+    const { id, name, mime, kind, size } = attachment;
+    return {
+      id,
+      messageId: input.messageId,
+      name,
+      mime,
+      kind,
+      size,
+      order,
+      grant: ctx.grants.issue({ runId: run.id, connectionId, ...input }, size),
+      ...(await linkedScope(ctx, conversationId, principal)),
+    };
+  },
+};
 export const externalHandlerFor = (tool: AnyExternalControlTool): AnyHandler => EXTERNAL[tool.name];
 
 function subsessionsOf(ctx: HandlerContext): NonNullable<HandlerContext["subsessions"]> {

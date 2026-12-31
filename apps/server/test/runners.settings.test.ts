@@ -566,6 +566,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
         "runnerSettings",
         "subagentEvents",
         "documents",
+        "attachmentRead",
         "board",
         "boardSelfAdd",
         "a2ui",

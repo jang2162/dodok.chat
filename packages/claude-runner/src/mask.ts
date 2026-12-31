@@ -12,6 +12,8 @@ import { EXPRESS_LITERALS, SURFACE_LIMITS } from "@dodok/shared";
 // 이 컴퓨터의 최상위 폴더로 시작하지 않는 것(`/api/v1/users`·`/없는폴더/x` — 웹 주소의 경로이거나 여기에 있는 경로가 아니다)
 
 export const OUTSIDE_WORKDIR = "<작업 디렉터리 밖>";
+/** 이 대화에서 받은 첨부의 자리 — 활동에서 어느 파일을 읽었는지 보인다 */
+export const FILES_LABEL = "첨부 파일";
 
 /** 작업 디렉터리의 설정 경로와 realpath(다를 수 있다 — macOS /tmp → /private/tmp) */
 export function workdirRoots(workdir: string): string[] {
@@ -204,14 +206,15 @@ export const NO_MASK: PathMasker = Object.assign((text: string) => text, {
 /**
  * topLevel 은 경로로 볼 최상위 폴더 이름(기본은 이 컴퓨터의 것, null 이면 모두 가린다) — 흔한 이름과 roots·홈의 것은 늘 더한다.
  * roots 는 작업 디렉터리의 절대 경로들(설정의 경로와 realpath 가 다를 수 있다 — macOS /private/tmp 등).
- * showOutside 면 밖 경로를 그대로 둔다
+ * showOutside 면 밖 경로를 그대로 둔다. files 는 첨부 폴더 — 가릴 때 메시지 id 는 빼고 `첨부 파일/<이름>` 으로 보인다
  */
 export function createPathMasker(
   roots: readonly string[],
   {
     showOutside = false,
     topLevel = readTopLevel(),
-  }: { showOutside?: boolean; topLevel?: readonly string[] | null } = {},
+    files,
+  }: { showOutside?: boolean; topLevel?: readonly string[] | null; files?: string } = {},
 ): PathMasker {
   const sorted = [...new Set(roots.map((r) => r.replace(/\/+$/, "")).filter((r) => r.length > 1))].sort(
     (a, b) => b.length - a.length,
@@ -227,12 +230,19 @@ export function createPathMasker(
     [...r.matchAll(/\s/g)].map((m) => r.slice(0, (m.index ?? 0) + 1)),
   );
 
-  const mask = (text: string): string => {
+  const received =
+    files === undefined || showOutside
+      ? undefined
+      : new RegExp(`${PATH_START}${escapeRegExp(files)}(?![\\w.-])(?:/[0-9a-f-]{36}(?![\\w.-]))?`, "g");
+
+  const mask = (given: string): string => {
+    const text = received ? given.replace(received, FILES_LABEL) : given;
     const relative = inside ? text.replace(inside, (m) => (m.endsWith("/") ? "" : ".")) : text;
     return showOutside ? relative : hideOutside(relative);
   };
 
   const maskWholePath = (s: string): string => {
+    if (received && files !== undefined && (s === files || s.startsWith(`${files}/`))) return mask(s);
     for (const root of sorted) {
       if (s === root) return ".";
       // 나머지도 본다 — 인자에는 모델이 무엇이든 쓸 수 있다(`<작업 디렉터리>/a\n/밖/경로`)

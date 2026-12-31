@@ -21,7 +21,9 @@ import type {
   OutboundMessage,
   OutboundSurface,
   OutboundSurfaceResult,
+  GatewayInstall,
 } from "@dodok/shared";
+import { updateBlockOf } from "@dodok/shared";
 import type { EventFrame } from "@openclaw/gateway-protocol";
 import { z } from "zod";
 import {
@@ -93,7 +95,8 @@ export const DEVICE_TOKENS_FILE = "device-tokens.json";
 
 // 계약 스펙 8.3 — ack 타임아웃 10s, 없으면 1·4·16s 뒤 재전송(3회). 플러그인 미접속은 120s 기다린다(queued 상한).
 const DELIVER_ACK_TIMEOUT_MS = 10_000;
-// 플러그인은 트리거 이미지를 받은 뒤에야 런을 시작해 ack 한다(장당 받기 상한 30s) — 그 전에 재전송하면 이중 디스패치다(Ruling 1)
+// 플러그인은 트리거 이미지를 받은 뒤에야 런을 시작해 ack 한다(장당 받기 상한 30s) — 그 전에 다시 보내면 같은 것을 또 받는다.
+// 런이 두 번 돌지는 않는다: OpenClaw 가 같은 메시지 id 의 턴을 거르고(skipped:duplicate), 첨부 파일을 받는 플러그인은 받는 중인 일을 나눠 쓴다
 const DELIVER_ACK_PER_IMAGE_MS = 30_000;
 const DELIVER_RETRY_DELAYS_MS = [1_000, 4_000, 16_000];
 const PLUGIN_READY_WAIT_MS = 120_000;
@@ -600,6 +603,9 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
   // 프로토콜이 달라 거절한 마지막 hello — 맞는 hello 가 붙으면 지운다(플러그인 npm 배포 D6)
   let rejectedHello: { version: string; protocol: number; at: string } | null = null;
 
+  // 끊긴 뒤에도 그 컴퓨터에서 칠 명령을 맞게 보이려고 남긴다
+  let lastInstall: GatewayInstall | undefined;
+
   function setupEntry(): GatewaySetupEntry {
     const detail = ws.detail();
     const session = view.current();
@@ -630,6 +636,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
                 // macOS 의 0.6.0 까지는 Gateway 가 꺼진 채 남을 수 있다(0.5.0 까지는 늘 실패한다)
                 remoteUpdate:
                   !hello.capabilities.includes("remoteUpdate") ||
+                  updateBlockOf(hello.install) !== null ||
                   (detail.macos && !hello.capabilities.includes("updateGuard"))
                     ? "unsupported"
                     : hello.remoteUpdate === false
@@ -639,6 +646,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
                 ...(hello.capabilities.includes("npmUpdate") ? { npmUpdate: true } : {}),
               }
             : null,
+        ...(lastInstall ? { install: lastInstall } : {}),
         ...(rejectedHello ? { rejected: rejectedHello } : {}),
       },
     };
@@ -817,6 +825,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
         "bridge plugin hello",
       );
       rejectedHello = null;
+      lastInstall = hello.install;
       setBridgeState("connected");
       deps.onDetailChange();
     },

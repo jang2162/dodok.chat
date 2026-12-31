@@ -12,6 +12,7 @@ import type {
   RunnerTokenRecord,
   SetupStatus,
 } from "@dodok/shared";
+import { gatewayCommands } from "@dodok/shared";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -65,6 +66,8 @@ type StatusOver = {
   first?: Partial<Pick<GatewaySetup, "name" | "url" | "enabled" | "approved" | "update" | "pluginNpm">>;
   /** 서버가 고른 npm 판(플러그인 npm 배포 D6) — 없으면 칸이 없다(옛 서버) */
   pluginRelease?: SetupStatus["pluginRelease"];
+  /** 첫 Gateway 의 OpenClaw 를 누가 깔았나 — 없으면 모른다(옛 플러그인) */
+  install?: GatewaySetup["bridge"]["install"];
   /** 첫 Gateway 의 프로토콜 거절 기록 */
   rejected?: GatewaySetup["bridge"]["rejected"];
   /** 첫 Gateway 뒤에 이어 붙일 Gateway(`gatewayOf`) */
@@ -120,8 +123,14 @@ export function statusOf(over: StatusOver = {}): SetupStatus {
     bridge: {
       state: plugin ? "connected" : "down",
       plugin,
+      ...(over.install ? { install: over.install } : {}),
       ...(over.rejected ? { rejected: over.rejected } : {}),
     },
+    commands: gatewayCommands({
+      install: over.install,
+      version: over.pluginRelease?.state === "available" ? over.pluginRelease.version : null,
+      origin: "https://chat.example.com",
+    }),
     pluginMatches: over.pluginMatches === undefined ? true : over.pluginMatches,
   };
   return {
@@ -150,6 +159,7 @@ export function gatewayOf(
     enabled: true,
     approved: true,
     bridge: { state: "down", plugin: null },
+    commands: gatewayCommands({ install: undefined, version: null, origin: "https://chat.example.com" }),
     pluginMatches: null,
     ...over,
     gateway: {

@@ -276,7 +276,7 @@ export function createGatewayEventMapper(opts: { isOurRun: (runId: string) => bo
     if (phase === "result") {
       // 모르는 toolCallId 면 Set 에 없으니 카운터가 내려가지 않는다(음수 없음).
       open.delete(toolCallId);
-      const content = resultText(tool.data.result).slice(0, TOOL_RESULT_MAX);
+      const content = resultText(shownResult(tool.data)).slice(0, TOOL_RESULT_MAX);
       return [
         { runId, event: { type: "TOOL_CALL_RESULT", runId, toolCallId, content, ok: !tool.data.isError } },
         { runId, event: { type: "TOOL_CALL_END", runId, toolCallId } },
@@ -362,6 +362,13 @@ function messageText(message: unknown): string {
     if (type === "text" && typeof partText === "string") text += partText;
   }
   return text;
+}
+
+/** 우리 플러그인의 도구는 같은 내용을 `content` 와 `details` 에 싣는다(플러그인 tool-result.ts) — 활동에는 하나만 남긴다 */
+function shownResult({ name, result }: z.infer<typeof ToolData>): unknown {
+  if (!name?.startsWith("dodok_") || typeof result !== "object" || result === null) return result;
+  const { details: _, ...shown } = result as { details?: unknown };
+  return shown;
 }
 
 function resultText(result: unknown): string {

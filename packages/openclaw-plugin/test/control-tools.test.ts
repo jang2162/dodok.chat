@@ -79,6 +79,7 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
       ...AGENT_BOARD_TOOLS.map((t) => `dodok_${t.name}`),
       "dodok_show_ui",
       "dodok_update_ui",
+      "dodok_read_attachment",
     ]);
     // 세션 대화 id 를 얻는 길 — read_messages 가 conversationId 를 요구한다
     expect(CONTROL_PLUGIN_TOOL_NAMES).toContain("dodok_list_conversations");
@@ -148,7 +149,7 @@ describe("제어 도구 실행 — control.call", () => {
     ]);
     expect(out).toEqual({
       content: [{ type: "text", text: JSON.stringify({ channels: [] }) }],
-      details: { ok: true },
+      details: { ok: true, channels: [] },
     });
   });
 
@@ -188,7 +189,7 @@ describe("제어 도구 실행 — control.call", () => {
     setCorrelation(CHANNEL_KEY, { runId: RUN_2, providerRunId: "host-2" });
     const out = await callWith(tool, "host-1");
     expect(sent).toEqual([]);
-    expect(out.details).toEqual({ ok: false, code: "EXPIRED" });
+    expect(out.details).toMatchObject({ ok: false, code: "EXPIRED" });
     expect(JSON.parse(out.content[0]!.text)).toMatchObject({
       message: "이 실행은 dodok에서 이미 끝났습니다",
     });
@@ -215,7 +216,7 @@ describe("제어 도구 실행 — control.call", () => {
     const key = `agent:ctl-none:dodok:channel:${CH}`;
     const out = await toolOf(factory({ sessionKey: key }), "list_channels").execute("tc1", {});
     expect(sent).toEqual([]);
-    expect(out.details).toEqual({ ok: false, code: "NOT_FOUND" });
+    expect(out.details).toMatchObject({ ok: false, code: "NOT_FOUND" });
     expect(JSON.parse(out.content[0]!.text)).toMatchObject({ code: "NOT_FOUND" });
   });
 
@@ -223,7 +224,7 @@ describe("제어 도구 실행 — control.call", () => {
     setCorrelation(CHANNEL_KEY, { runId: RUN_1 });
     releaseBridge("default", bridge);
     const out = await toolOf(factory({ sessionKey: CHANNEL_KEY }), "list_channels").execute("tc1", {});
-    expect(out.details).toEqual({ ok: false, code: "ADAPTER_UNAVAILABLE" });
+    expect(out.details).toMatchObject({ ok: false, code: "ADAPTER_UNAVAILABLE" });
   });
 
   it("계정은 도구 문맥의 agentAccountId — 그 계정의 브리지로 보낸다", async () => {
@@ -259,7 +260,7 @@ describe("제어 도구 실행 — control.call", () => {
       content: [
         { type: "text", text: JSON.stringify({ code: "FORBIDDEN", message: "@mia 가 거절했습니다" }) },
       ],
-      details: { ok: false, code: "FORBIDDEN" },
+      details: { ok: false, code: "FORBIDDEN", message: "@mia 가 거절했습니다" },
     });
   });
 
@@ -272,7 +273,7 @@ describe("제어 도구 실행 — control.call", () => {
     });
     expect(out).toEqual({
       content: [{ type: "text", text: CONTROL_RESULT_UNKNOWN_MESSAGE }],
-      details: { ok: false },
+      details: { ok: false, unknown: true, message: CONTROL_RESULT_UNKNOWN_MESSAGE },
     });
   });
 
@@ -286,7 +287,36 @@ describe("제어 도구 실행 — control.call", () => {
       controller.signal,
     );
     expect(sent).toEqual([]);
-    expect(out.details).toEqual({ ok: false, code: "EXPIRED" });
+    expect(out.details).toMatchObject({ ok: false, code: "EXPIRED" });
+  });
+});
+
+describe("Code Mode — 프로그램은 content 가 아니라 details 를 받는다", () => {
+  const resultOf = async (data: unknown) => {
+    setCorrelation(CHANNEL_KEY, { runId: RUN_1 });
+    reply = async () => ({ ok: true, data });
+    const out = await toolOf(factory({ sessionKey: CHANNEL_KEY }), "list_channels").execute("tc1", {});
+    return { shown: JSON.parse(out.content[0]!.text) as unknown, details: out.details };
+  };
+
+  it("모델이 보는 글과 같은 칸 이름으로 읽힌다 — 현황판 항목의 status 도 그대로", async () => {
+    const item = { id: "b1", title: "할 일", status: "blocked" };
+    expect(await resultOf(item)).toEqual({ shown: item, details: { ok: true, ...item } });
+  });
+
+  // OpenClaw 는 details 의 이 이름들을 도구의 실패나 보낼 파일로 읽는다(설치본 dist/tool-result-error-*.mjs)
+  it.each(["ok", "success", "error", "exitCode", "timedOut", "media", "messageDelivery"])(
+    "결과에 %s 칸이 있으면 data 로 싸고, 모델이 보는 글도 같은 모양이다",
+    async (key) => {
+      const data = { id: "r1", [key]: false };
+      const wrapped = { ok: true, data };
+      expect(await resultOf(data)).toEqual({ shown: wrapped, details: wrapped });
+    },
+  );
+
+  it("객체가 아닌 결과도 읽힌다", async () => {
+    expect(await resultOf([1])).toEqual({ shown: { ok: true, data: [1] }, details: { ok: true, data: [1] } });
+    expect(await resultOf(null)).toEqual({ shown: null, details: { ok: true } });
   });
 });
 
@@ -325,7 +355,7 @@ describe("카드 도구 — show_ui, update_ui", () => {
     const shown = await toolOf(tools, "show_ui").execute("t1", { text: "배포", ui: 'root = Text("a")' });
     expect(shown).toEqual({
       content: [{ type: "text", text: '{"messageId":"m","surfaceId":"srf_1"}' }],
-      details: { ok: true },
+      details: { ok: true, messageId: "m", surfaceId: "srf_1" },
     });
     await toolOf(tools, "update_ui").execute("t2", { surfaceId: "srf_1", ui: "$/a = 1" });
     const at = { conversationId: CH, agentId: "ctl", sessionKey: THREAD_KEY, threadId: ROOT, runId: RUN_1 };
@@ -356,7 +386,7 @@ describe("카드 도구 — show_ui, update_ui", () => {
       toolOf(make({ sessionKey: THREAD_KEY }), "show_ui").execute("t", { text: "a", ui: "root = Colum([])" });
     expect(await call()).toEqual({
       content: [{ type: "text", text: "VALIDATION: `Colum` 은 없는 부품입니다" }],
-      details: { ok: false, code: "VALIDATION" },
+      details: { ok: false, code: "VALIDATION", message: "VALIDATION: `Colum` 은 없는 부품입니다" },
     });
     for (let i = 0; i < 3; i++) await call();
     expect((await call()).content[0]!.text).toContain("보통 글로 답하세요");

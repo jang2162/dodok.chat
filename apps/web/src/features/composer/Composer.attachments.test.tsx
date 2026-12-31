@@ -18,7 +18,7 @@ import {
   setDoc,
   t,
 } from "../../../test/composerHarness";
-import { DROP_FOLDER } from "./Composer";
+import { DROP_FOLDER } from "@/app/fileDrop";
 import { focusAfterRemove } from "./PendingAttachments";
 
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
@@ -189,6 +189,19 @@ it("끊겼을 때는 끊김 사유가 먼저 — 올리는 중이어도 「연�
   expect(sendButton()).toBeDisabled();
   expect(sendButton()).toHaveAccessibleDescription("연결되면 보낼 수 있습니다");
   expect(screen.queryByText("파일을 업로드하는 중입니다")).toBeNull();
+});
+
+it("넣은 개수를 낭독기에 알린다 — 버튼, 붙여넣기, 끌어 놓기가 같은 말이다", async () => {
+  const { box } = renderComposer();
+  const said = () => document.querySelector("[data-live-announcer]")?.textContent;
+  await pick(pngFile("a.png"), pngFile("b.png"));
+  expect(said()).toBe("파일 2개 첨부");
+  fireEvent.paste(box, { clipboardData: { files: [pngFile()], types: ["Files"], getData: () => "" } });
+  expect(said()).toBe("파일 1개 첨부");
+  fireEvent.drop(box, {
+    dataTransfer: { files: [pngFile("c.png"), pdfFile("d.pdf"), new File([], "빈.txt")], types: ["Files"] },
+  });
+  expect(said()).toBe("파일 2개 첨부, 파일 1개 첨부 실패");
 });
 
 describe("붙여넣기·끌어 놓기", () => {

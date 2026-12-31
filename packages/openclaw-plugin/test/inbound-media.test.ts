@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMITS, type Attachment } from "@dodok/shared";
+import { ATTACHMENT_LIMITS, type Attachment, INBOUND_FILES_NOTICE } from "@dodok/shared";
 import { describe, expect, it, vi } from "vitest";
 import { appendNotes, inboundSaveArgs, prepareInboundMedia } from "../src/inbound-media";
 import { MediaHttpError } from "../src/media-http";
@@ -13,28 +13,73 @@ const img = (name: string, mime = "image/png") => att("image", name, mime);
 const file = (name: string) => att("file", name, "application/pdf");
 
 describe("prepareInboundMedia", () => {
-  it("이미지만 받아 저장하고 facts 에 path·contentType·fileName, url 은 없다", async () => {
+  it("받아 저장하고 facts 에 path·contentType·fileName, url 은 없다", async () => {
     const save = vi.fn(async () => ({ path: "/m/inbound/a---1.png", contentType: "image/png" }));
     const a = img("a.png");
     const download = vi.fn(async () => ({ bytes: Buffer.from([1]), mime: "image/png" }));
-    const r = await prepareInboundMedia([a, file("b.pdf")], { download, save });
+    const r = await prepareInboundMedia([a], { download, save });
     expect(r.facts).toEqual([
       { path: "/m/inbound/a---1.png", contentType: "image/png", fileName: "a.png", kind: "image" },
     ]);
     expect(r.facts[0]).not.toHaveProperty("url");
-    expect(r.notes).toEqual(["[첨부 파일: b.pdf]"]);
+    expect(r.notes).toEqual([]);
     expect(download).toHaveBeenCalledTimes(1);
     expect(download).toHaveBeenCalledWith(a.id);
     expect(save).toHaveBeenCalledWith(Buffer.from([1]), "image/png", "a.png");
   });
 
-  it("사람이 올린 PDF(파일함 스펙 4.2) — 받지 않고 이름 한 줄만, facts 없음", async () => {
-    const download = vi.fn();
-    const save = vi.fn();
-    const r = await prepareInboundMedia([file("사람 보고서.pdf")], { download, save });
-    expect(r).toEqual({ facts: [], notes: ["[첨부 파일: 사람 보고서.pdf]"], reasons: [] });
-    expect(download).not.toHaveBeenCalled();
-    expect(save).not.toHaveBeenCalled();
+  it("이미지가 아닌 파일도 받아 document 로 넘기고, 이름과 다루는 법을 한 줄로 알린다", async () => {
+    const name = "개발뉴스-인수인계.md";
+    const save = vi.fn(async (_b: Buffer, _m: string, n: string) => ({
+      path: `/m/${n}`,
+      contentType: "text/markdown",
+    }));
+    const r = await prepareInboundMedia([file(name.normalize("NFD")), file("b\nc.pdf")], {
+      download: async () => ({ bytes: Buffer.from("x"), mime: "x" }),
+      save,
+    });
+    expect(r.facts).toEqual([
+      { path: `/m/${name}`, contentType: "text/markdown", fileName: name, kind: "document" },
+      { path: "/m/b\nc.pdf", contentType: "text/markdown", fileName: "b\nc.pdf", kind: "document" },
+    ]);
+    expect(r.notes).toEqual([`[첨부 파일 2개: ${name}, b c.pdf. ${INBOUND_FILES_NOTICE}]`]);
+  });
+
+  it("파일은 한 번에 둘씩, 정한 시간 안에 받은 것만 — 남은 것은 까닭과 함께 알리고 런은 이어진다", async () => {
+    let now = 0;
+    let most = 0;
+    const download = vi.fn(async (id: string, signal?: AbortSignal) => {
+      most = Math.max(most, ++now);
+      try {
+        if (id === slow.id)
+          await new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)));
+        else await new Promise((r) => setTimeout(r, 1));
+        if (id === gone.id) throw new MediaHttpError("첨부 받기 실패 404", 404);
+        return { bytes: Buffer.from("x"), mime: "x" };
+      } finally {
+        now--;
+      }
+    });
+    const [a, slow, b, never, gone] = ["a", "slow", "b", "never", "gone"].map((n) => file(n)) as [
+      Attachment,
+      Attachment,
+      Attachment,
+      Attachment,
+      Attachment,
+    ];
+    const r = await prepareInboundMedia([a, slow, b, never, gone], {
+      download,
+      save: async (_b, _m, n) => ({ path: `/m/${n}` }),
+      filesBudgetMs: 80,
+    });
+    expect(most).toBe(2);
+    expect(r.facts.map((f) => f.fileName)).toEqual(["a", "b"]);
+    expect(r.notes.slice(1)).toEqual([
+      expect.stringMatching(/^\[첨부 파일 slow: 받지 못했습니다\(시간 초과\)/),
+      expect.stringMatching(/^\[첨부 파일 never: 받지 못했습니다\(시간 초과\)/),
+      expect.stringMatching(/^\[첨부 파일 gone: 받지 못했습니다\(서버에서 찾을 수 없음\)/),
+    ]);
+    expect(r.reasons).toEqual(["download:TimeoutError", "download:TimeoutError", "download:http-404"]);
   });
 
   it("MIME 은 서버 기록(a.mime)이 정본 — 받은 content-type 이 달라도 기록을 저장에 넘기고, 저장이 contentType 을 안 주면 기록을 fact 에", async () => {
@@ -84,8 +129,8 @@ describe("prepareInboundMedia", () => {
       download: async () => ({ bytes: Buffer.from([1]), mime: "image/png" }),
       save: async (_b, _m, name) => ({ path: `/m/${name}` }),
     });
-    expect(r.notes).toEqual(["[첨부 파일: 1.pdf]", "[첨부 파일: 3.zip]"]);
-    expect(r.facts.map((f) => f.fileName)).toEqual(["2.png"]);
+    expect(r.notes).toEqual([`[첨부 파일 2개: 1.pdf, 3.zip. ${INBOUND_FILES_NOTICE}]`]);
+    expect(r.facts.map((f) => f.fileName)).toEqual(["1.pdf", "2.png", "3.zip"]);
     await expect(prepareInboundMedia([], { download: vi.fn(), save: vi.fn() })).resolves.toEqual({
       facts: [],
       notes: [],
@@ -109,14 +154,15 @@ describe("prepareInboundMedia — 병렬 받기·사유", () => {
       download,
       save: async (_b, _m, name) => ({ path: `/m/${name}`, contentType: "image/png" }),
     });
-    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(4));
     // 뒤 장부터 끝낸다
     pending.get(c.id)!({ bytes: Buffer.from([1]), mime: "image/png" });
     await Promise.resolve();
+    pending.get(b.id)!({ bytes: Buffer.from([1]), mime: "x" });
     pending.get(a.id)!({ bytes: Buffer.from([1]), mime: "image/png" });
     const r = await run;
-    expect(r.facts.map((f) => f.fileName)).toEqual(["a.png", "c.png"]);
-    expect(r.notes).toEqual(["[첨부 파일: b.pdf]", "[이미지를 불러오지 못했습니다: d.png]"]);
+    expect(r.facts.map((f) => f.fileName)).toEqual(["a.png", "b.pdf", "c.png"]);
+    expect(r.notes[1]).toBe("[이미지를 불러오지 못했습니다: d.png]");
   });
 
   it("실패 사유(reasons)는 단계와 경로 없는 종류 — HTTP 상태·오류 코드·오류 이름", async () => {

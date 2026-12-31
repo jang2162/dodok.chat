@@ -3,6 +3,7 @@ import type { BackgroundHooks } from "../../driver";
 import type { createPoster } from "../../post-tool";
 import type { RunSink } from "../../sink";
 import type { AlwaysAllowed } from "./approvals";
+import { plainMessage } from "./plain-text";
 import type { CanUseTool, SdkMessage, SdkQuery, SdkUserMessage } from "./sdk";
 import { createSubagentMapper } from "./subagents";
 import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
@@ -158,8 +159,9 @@ export function createSessionProcess(o: {
       wakeInput = undefined;
     }
   }
+  // CLI 로 가는 글은 모두 여기를 지난다
   const send = (m: SdkUserMessage) => {
-    pendingInput.push(m);
+    pendingInput.push(plainMessage(m));
     wakeInput?.();
   };
   const endInput = () => {

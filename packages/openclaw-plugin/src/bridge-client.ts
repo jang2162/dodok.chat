@@ -35,8 +35,13 @@ import {
   type Result,
 } from "@dodok/shared";
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
-import { bridgeHttpOrigin, uploadAttachment } from "./media-http";
+import { bridgeHttpOrigin, downloadAttachment, uploadAttachment } from "./media-http";
+
 import { DEFAULT_BACKOFF, OutboundQueue, backoffDelayMs, type BackoffOptions } from "./bridge-queue";
+import { readGatewayInstall } from "./gateway-install";
+
+/** 20 MiB 를 느린 회선으로도 받을 시간 */
+const GRANTED_DOWNLOAD_TIMEOUT_MS = 60_000;
 
 export type BridgeLogger = {
   info: (message: string) => void;
@@ -166,12 +171,11 @@ export function createBridgeClient(opts: BridgeClientOptions) {
   socket.on("connect", () => {
     void (async () => {
       try {
-        const res = (await socket
-          .timeout(ackTimeoutMs)
-          .emitWithAck(
-            "hello",
-            typeof opts.hello === "function" ? opts.hello() : opts.hello,
-          )) as Result<BridgeHelloResult>;
+        const install = readGatewayInstall(process.argv[1], process.env);
+        const res = (await socket.timeout(ackTimeoutMs).emitWithAck("hello", {
+          ...(typeof opts.hello === "function" ? opts.hello() : opts.hello),
+          ...(install ? { install } : {}),
+        } satisfies BridgeHello)) as Result<BridgeHelloResult>;
         if (!res.ok) throw new BridgeRequestError(res.error);
         const result = BridgeHelloResult.parse(res.data);
         if (result.protocol !== BRIDGE_PROTOCOL) throw new Error(`protocol mismatch ${result.protocol}`);
@@ -325,6 +329,21 @@ export function createBridgeClient(opts: BridgeClientOptions) {
         token: opts.token,
         mime: "text/plain",
         ...file,
+      });
+    },
+    /** 도구 read_attachment 가 허락받은 첨부 하나 */
+    downloadGranted(o: {
+      id: string;
+      grant: string;
+      signal?: AbortSignal;
+    }): Promise<{ bytes: Buffer; mime: string }> {
+      const timeout = AbortSignal.timeout(GRANTED_DOWNLOAD_TIMEOUT_MS);
+      return downloadAttachment({
+        origin: bridgeHttpOrigin(opts.url),
+        token: opts.token,
+        id: o.id,
+        grant: o.grant,
+        signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout,
       });
     },
     sendTyping(channelId: string, agentId: string): void {

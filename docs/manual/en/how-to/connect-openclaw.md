@@ -8,7 +8,7 @@ Two connections are needed. The server connects to the Gateway, and a plugin ins
 
 - The WebSocket address of the Gateway (`ws://…` or `wss://…`) and its shared token.
 - Shell access to the Gateway host.
-- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later.
+- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later. We recommend 2026.12.15 or later.
 
 ## 1. Add the Gateway
 
@@ -51,12 +51,32 @@ Add the agent to a channel to start talking to it.
 
 When a new version is available, the **플러그인** (Plugin) box on the Gateway's page shows **업데이트** (Update). Select it, and the Gateway restarts after its current work finishes. This usually takes about a minute, and the Gateway is disconnected meanwhile.
 
-If you see a command instead of the button, update from a terminal on the Gateway's computer. This is the case for plugin 0.6.0 and earlier on macOS.
+If you see a command instead of the button, copy it and run it in a terminal on the Gateway's computer. This is the case for plugin 0.6.0 and earlier on macOS, when the OpenClaw app runs the Gateway without a background service, and when the Gateway runs in a container.
 
-1. Run `openclaw update --yes`. If it reports that it couldn't finish updating, stop here, check the network, and run it again.
-2. Copy the command shown on the page and run it.
+It can take a few minutes. Wait for it, and do not interrupt it.
 
-Each step can take a few minutes. Wait for it, and do not interrupt it. If you did interrupt it, restart the computer and begin again from step 1.
+If OpenClaw itself needs an update, do it the way you installed it.
+
+- **OpenClaw app**: In the app, select **Settings → Updates → This Mac → Check for Updates**. `openclaw update` does not work for a Gateway that the app runs.
+- **npm**: Run `openclaw update --yes`. If it reports that it couldn't finish updating, stop here, check the network, and run it again. If you interrupted it, restart the computer and try again.
+
+## Limit how long attached files stay on the Gateway
+
+The plugin saves files and images that people attach on the Gateway's computer so that agents can read them. The Gateway keeps two copies of each and does not delete them on its own. To delete them after 7 days, the longest time the Gateway accepts, run this on that computer:
+
+```bash
+openclaw config set attachments.ttlHours 168
+```
+
+If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
+
+After a file is deleted, an agent can no longer open it. Attach the file again if the agent needs it.
+
+OpenClaw 2026.12.1 also keeps a copy in `media/inbound` inside the agent's workspace, and this setting does not delete it. Update OpenClaw to the latest version and delete the remaining copies yourself.
+
+Agents on the same Gateway share one folder for these files. An agent that can read files on that computer can also read files from other private channels and direct messages. Use separate Gateways if conversations must not see each other's files.
+
+When an agent reads a file from a direct message or private channel that you linked in your message, the Gateway does not save another copy. In this case the agent can read only text files up to 32 KiB. The same limit applies to files in earlier messages when the Gateway is set to keep agents from opening files outside their workspace. For larger files, attach the file to the message that calls the agent.
 
 ## Turn off or delete a Gateway
 
