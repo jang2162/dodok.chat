@@ -718,6 +718,8 @@ export const messages = pgTable(
     threadRootId: uuid("thread_root_id"), // 스레드 답글이면 같은 대화의 루트(thread_root_id 가 null 인 메시지) id
     // 1 = 채널(세션) 타임라인에도 보이는 사람 스레드 답글(스레드 글 채널에도 보이기 설계). 사람 답글에만 1 이 된다
     alsoInChannel: integer("also_in_channel").notNull().default(0),
+    /** 에이전트가 먼저 보낸 글(자동화의 announce) — 하루 한도를 세는 데만 쓰고 API 에는 내지 않는다 */
+    proactive: boolean("proactive").notNull().default(false),
     createdAt: ts("created_at").notNull(),
     editedAt: ts("edited_at"),
     // 지운 글(메시지 수정·삭제 스펙 5.1) — 행은 남기고(스레드 답글·흔적 줄이 기댄다) 본문·첨부·반응을 비운다. deleted_by 는 지운 사람(user id) —
@@ -736,6 +738,9 @@ export const messages = pgTable(
     index("messages_conversation_channel_seq")
       .on(t.workspaceId, t.conversationId, t.seq)
       .where(sql`thread_root_id IS NULL OR also_in_channel = 1`),
+    index("messages_proactive")
+      .on(t.workspaceId, t.conversationId, t.authorId, t.createdAt)
+      .where(sql`proactive`),
     unique("messages_org_id_id").on(t.workspaceId, t.id),
     foreignKey({
       columns: [t.workspaceId, t.channelId],

@@ -64,6 +64,7 @@ export const OPS_STATUS_OK: OpsStatus = {
   ],
   runsToday: 0,
   dailyRunLimit: 300,
+  dailyProactiveLimit: null,
   timeZone: "Asia/Seoul",
   publicDocuments: false,
   blockedToday: 0,

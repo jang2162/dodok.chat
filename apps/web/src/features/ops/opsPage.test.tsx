@@ -553,7 +553,7 @@ describe("한도", () => {
     const field = await input();
     await userEvent.clear(field);
     await userEvent.type(field, "50");
-    await userEvent.click(within(await region("한도")).getByRole("button", { name: "저장" }));
+    await userEvent.click(within(await region("한도")).getAllByRole("button", { name: "저장" })[0]!);
     await waitFor(() =>
       expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([
         { method: "PATCH", url: "/api/v1/orgs/default/ops/settings", body: { dailyRunLimit: 50 } },
@@ -566,7 +566,7 @@ describe("한도", () => {
     const server = stubOpsServer();
     renderOps();
     await userEvent.clear(await input());
-    await userEvent.click(within(await region("한도")).getByRole("button", { name: "저장" }));
+    await userEvent.click(within(await region("한도")).getAllByRole("button", { name: "저장" })[0]!);
     await waitFor(() =>
       expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({ dailyRunLimit: null }),
     );
@@ -581,7 +581,7 @@ describe("한도", () => {
     const field = await input();
     await userEvent.clear(field);
     await userEvent.type(field, value);
-    await userEvent.click(within(await region("한도")).getByRole("button", { name: "저장" }));
+    await userEvent.click(within(await region("한도")).getAllByRole("button", { name: "저장" })[0]!);
     expect(await within(await region("한도")).findByText(/1~10000 사이의 정수/)).toBeInTheDocument();
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
@@ -595,7 +595,7 @@ describe("한도", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "50");
     const limit = await region("한도");
-    await userEvent.click(within(limit).getByRole("button", { name: "저장" }));
+    await userEvent.click(within(limit).getAllByRole("button", { name: "저장" })[0]!);
     const pending = await within(limit).findByRole("button", { name: "저장 중…" });
     expect(pending).toBeDisabled();
     await userEvent.click(pending);
@@ -613,7 +613,7 @@ describe("한도", () => {
     const field = await input();
     await userEvent.clear(field);
     await userEvent.type(field, "20");
-    await userEvent.click(within(await region("한도")).getByRole("button", { name: "저장" }));
+    await userEvent.click(within(await region("한도")).getAllByRole("button", { name: "저장" })[0]!);
     expect(await within(await region("한도")).findByText(/저장하지 못했습니다/)).toBeInTheDocument();
   });
 
@@ -623,6 +623,27 @@ describe("한도", () => {
     const limit = await region("한도");
     expect(await within(limit).findByText(/차단된 실행 4회/)).toBeInTheDocument();
     expect(limit).not.toHaveTextContent("채널별 한도는 각 채널 설정");
+  });
+
+  it("자동으로 보내는 글의 한도 — 처음에는 비어 있고, 저장하면 그 키만 보낸다", async () => {
+    const server = stubOpsServer();
+    renderOps();
+    const limit = await region("한도");
+    const field = await within(limit).findByLabelText("자동으로 보내는 글의 일일 한도");
+    expect(field).toHaveValue("");
+    const saveIt = within(limit).getAllByRole("button", { name: "저장" })[1]!;
+    await userEvent.type(field, "0");
+    await userEvent.click(saveIt);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(await input()).not.toHaveAttribute("aria-invalid", "true");
+    await userEvent.clear(field);
+    await userEvent.type(field, "20");
+    await userEvent.click(saveIt);
+    expect(await within(limit).findByText("저장했습니다")).toBeInTheDocument();
+    expect(field).toHaveValue("20");
+    expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { dailyProactiveLimit: 20 },
+    ]);
   });
 });
 

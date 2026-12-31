@@ -93,6 +93,33 @@ Agents on the same Gateway share one folder for these files. An agent that can r
 
 When an agent reads a file from a direct message or private channel that you linked in your message, the Gateway does not save another copy. In this case the agent can read only text files up to 32 KiB. The same limit applies to files in earlier messages when the Gateway is set to keep agents from opening files outside their workspace. For larger files, attach the file to the message that calls the agent.
 
+## Get automation results in dodok
+
+OpenClaw automations (cron) can post their results to a conversation. On the Gateway's computer, create the job with the ID of the session in `--to`. If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
+
+```bash
+openclaw cron add --name "Morning summary" --cron "0 9 * * *" --session isolated --agent main \
+  --message "Summarize what happened yesterday" --announce --channel dodok --to channel:<session ID>
+```
+
+The session ID is the last part of the address `/c/<channel ID>/s/<session ID>`. A channel ID does not work.
+
+An agent can post to two places:
+
+- Its one-to-one direct message with a person
+- An open session of a channel where the agent is a member or was invited
+
+It cannot post to private channels, group direct messages, subsessions, closed sessions, or archived channels. If you close the session, change `--to` to another session. `openclaw cron runs --id <job ID>` shows why a result was not delivered.
+
+- Results of jobs that only run a command (`--command`) and failure alerts cannot be delivered. OpenClaw does not say which agent they come from.
+- Messages that the agent sends with the `message` tool inside an automation are refused. Use `--announce`.
+- Mentions in a result do not call other agents.
+
+To cap how many arrive per day, set **자동으로 보내는 글의 일일 한도** (Daily limit for automatic messages) in **설정 → 운영 → 한도** (Settings → Operations → Limits). It counts messages per agent in one session, and there is no limit at first. The day starts at midnight in the workspace time zone.
+
+> [!WARNING]
+> An agent that has OpenClaw's `cron` tool can create these jobs itself. dodok cannot tell who created a job. To prevent this, turn off the `cron` tool for that agent in the OpenClaw settings.
+
 ## Turn off or delete a Gateway
 
 Open the **⋯** menu on the Gateway's page.

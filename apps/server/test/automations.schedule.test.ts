@@ -5,7 +5,7 @@
 import type { AutomationSchedule } from "@dodok/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HttpError } from "../src/http/errors";
-import { assertTimeZone, nextRunAt } from "../src/modules/automations/schedule";
+import { assertTimeZone, nextRunAt, startOfDay } from "../src/modules/automations/schedule";
 
 const SEOUL = "Asia/Seoul";
 const NEW_YORK = "America/New_York";
@@ -200,5 +200,17 @@ describe("assertTimeZone", () => {
       expect(caught, tz).toBeInstanceOf(HttpError);
       expect((caught as HttpError).body.code, tz).toBe("VALIDATION");
     }
+  });
+});
+
+describe("startOfDay", () => {
+  it.each([
+    ["그 시간대의 날짜로 센다", "Asia/Seoul", "2026-12-31T14:59:59.000Z", "2026-12-30T15:00:00.000Z"],
+    ["자정이면 그 순간이다", "Asia/Seoul", "2026-12-31T15:00:00.000Z", "2026-12-31T15:00:00.000Z"],
+    ["서머타임이 시작한 날", "America/New_York", "2026-03-08T20:00:00.000Z", "2026-03-08T05:00:00.000Z"],
+    ["자정이 두 번이면 첫 번째", "America/Havana", "2026-11-01T05:30:00.000Z", "2026-11-01T04:00:00.000Z"],
+    ["자정이 없는 날은 첫 순간", "America/Havana", "2026-03-08T12:00:00.000Z", "2026-03-08T05:00:00.000Z"],
+  ])("%s", (_label, zone, at, start) => {
+    expect(startOfDay(zone, new Date(at)).toISOString()).toBe(start);
   });
 });

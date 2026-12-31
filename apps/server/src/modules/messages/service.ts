@@ -254,6 +254,8 @@ export type CreateAgentMessageInput = {
   uploadedBy?: UploadedBy;
   replyTo?: string;
   threadRootId?: string;
+  /** 에이전트가 먼저 보낸 글 — 하루 한도에 센다(runs/proactive.ts) */
+  proactive?: boolean;
 };
 
 export type CreateAutomationMessageInput = {
@@ -1070,6 +1072,7 @@ export async function createAgentMessage(
         replyTo: input.replyTo ?? null,
         runId: input.runId ?? null,
         externalId: input.externalId,
+        proactive: input.proactive === true,
         createdAt: now,
       };
     });

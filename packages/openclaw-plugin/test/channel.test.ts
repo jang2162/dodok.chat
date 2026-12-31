@@ -45,7 +45,10 @@ type Plugin = {
     ) => { sessionKey: string; chatType: string; peer: { kind: string; id: string } } | null;
   };
   actions: { handleAction: (ctx: Record<string, unknown>) => Promise<unknown> };
-  outbound: { sendText: (ctx: Record<string, unknown>) => Promise<{ messageId: string }> };
+  outbound: Record<
+    "sendText" | "sendMedia",
+    (ctx: Record<string, unknown>) => Promise<{ messageId: string }>
+  >;
 };
 const plugin = dodokChannelPlugin as unknown as Plugin;
 
@@ -255,42 +258,105 @@ describe("handleAction — 스레드 세션", () => {
   it("채널 세션 전송에는 threadId 가 없다", async () => {
     await act({ message: "x" }, { sessionKey: CHANNEL_KEY });
     expect(sent[0]).not.toHaveProperty("threadId");
+    expect(sent[0]).not.toHaveProperty("unprompted");
   });
 });
 
-describe("sendText — 코어 일반 전송", () => {
-  it("ctx.threadId 를 OutboundMessage.threadId 로 — 스레드 런의 오류 알림이 채널 최상위로 가지 않는다", async () => {
-    await plugin.outbound.sendText({
+describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 결과, 늦은 답장)", () => {
+  const CRON_KEY = "agent:main:cron:0192f000-0000-7000-8000-00000000c001:run:r1";
+  const send = (over: Record<string, unknown> = {}) =>
+    plugin.outbound.sendText({
       cfg: {},
       to: `channel:${CH}`,
-      text: "오류",
+      text: "결과",
       accountId: "default",
-      threadId: ROOT,
+      sessionKey: CRON_KEY,
+      ...over,
     });
+
+  it("자동화의 실행 — 세션 키의 에이전트가 그 대화의 자기 세션으로 보낸다", async () => {
+    await send();
     expect(sent[0]).toMatchObject({
       conversationId: CH,
-      threadId: ROOT,
-      sessionKey: `agent:unknown:dodok:channel:${CH}:thread:${ROOT}`,
+      agentId: "main",
+      sessionKey: CHANNEL_KEY,
+      unprompted: "proactive",
     });
-  });
-
-  it("threadId 가 없으면 채널로", async () => {
-    await plugin.outbound.sendText({ cfg: {}, to: `channel:${CH}`, text: "x", accountId: "default" });
     expect(sent[0]).not.toHaveProperty("threadId");
-    expect(sent[0]?.sessionKey).toBe(`agent:unknown:dodok:channel:${CH}`);
+    expect(sent[0]).not.toHaveProperty("runId");
   });
 
-  it("threadId 가 우리 id 가 아니면 보내지 않는다", async () => {
-    await expect(
-      plugin.outbound.sendText({
-        cfg: {},
-        to: `channel:${CH}`,
-        text: "x",
-        accountId: "default",
-        threadId: 17,
-      }),
-    ).rejects.toThrow();
-    expect(sent).toHaveLength(0);
+  it("그 대화 세션의 늦은 답장 — 스레드 세션이면 코어가 스레드를 안 줘도 그 스레드로", async () => {
+    await send({ sessionKey: CHANNEL_KEY });
+    await send({ sessionKey: THREAD_KEY });
+    expect(sent.map((m) => [m.sessionKey, m.threadId, m.unprompted])).toEqual([
+      [CHANNEL_KEY, undefined, "late"],
+      [THREAD_KEY, ROOT, "late"],
+    ]);
+  });
+
+  it.each(["agent:main:main", "agent:main:telegram:direct:1", "agent:main:subagent:x"])(
+    "자동화도 dodok 대화도 아닌 세션(%s)은 거절한다 — 다른 메신저의 사람이 글을 넣는 길이 된다",
+    async (sessionKey) => {
+      await expect(send({ sessionKey })).rejects.toThrow("cron");
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("ctx.threadId 를 OutboundMessage.threadId 로 — 스레드 런의 오류 알림이 채널 최상위로 가지 않는다", async () => {
+    await send({ threadId: ROOT });
+    expect(sent[0]).toMatchObject({ threadId: ROOT, sessionKey: THREAD_KEY });
+    await expect(send({ threadId: 17 })).rejects.toThrow("threadId");
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([undefined, null, "", "main", "global"])(
+    "세션 키가 %s 이면 누가 보내는지 모른다 — 지어내지 않고 까닭을 말한다",
+    async (sessionKey) => {
+      await expect(send({ sessionKey })).rejects.toThrow("어느 에이전트의 글인지");
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("dodok 대화에서 돈 실행은 그 대화에만 보낸다", async () => {
+    await expect(send({ sessionKey: CHANNEL_KEY, to: `channel:${OTHER_CH}` })).rejects.toThrow(
+      CONVERSATION_ONLY_REASON,
+    );
+    await expect(send({ sessionKey: THREAD_KEY, threadId: OTHER_CH })).rejects.toThrow(THREAD_ONLY_REASON);
+    expect(sent).toEqual([]);
+  });
+
+  it("실패해서 코어가 다시 보내면 같은 outboundId — 서버가 이미 저장했으면 두 번 저장하지 않는다", async () => {
+    const ids: string[] = [];
+    let fail = true;
+    bridge.sendOutbound = async (message: OutboundMessage) => {
+      ids.push(message.outboundId);
+      if (fail) throw new Error("timeout");
+      return { messageId: "m" };
+    };
+    await expect(send({ text: "다시" })).rejects.toThrow("timeout");
+    await expect(send({ text: "다른 글" })).rejects.toThrow("timeout");
+    fail = false;
+    await send({ text: "다시" });
+    // 보낸 뒤의 같은 글은 새 글이다
+    await send({ text: "다시" });
+    expect(ids[2]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("첨부를 못 올려도 글은 보내고, 빠진 까닭을 글에 적는다", async () => {
+    await plugin.outbound.sendMedia({
+      cfg: {
+        channels: { dodok: { accounts: { default: { bridgeUrl: "ws://127.0.0.1:1/bridge", token: "t" } } } },
+      },
+      to: `channel:${CH}`,
+      text: "그림",
+      accountId: "default",
+      sessionKey: CRON_KEY,
+      mediaUrl: "/no/such/pic.png",
+    });
+    expect(sent[0]).toMatchObject({ agentId: "main", sessionKey: CHANNEL_KEY, attachmentIds: [] });
+    expect(sent[0]?.text).toMatch(/^그림\n[\s\S]*pic\.png/);
   });
 });
 

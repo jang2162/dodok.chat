@@ -88,6 +88,12 @@ function wallToInstant(fmt: Intl.DateTimeFormat, wall: number): number {
   return hi * MINUTE_MS;
 }
 
+/** 그 시간대에서 at 이 든 날의 첫 순간 */
+export function startOfDay(timeZone: string, at: Date): Date {
+  const fmt = formatterFor(timeZone);
+  return new Date(wallToInstant(fmt, Math.floor(wallOf(fmt, at.getTime()) / DAY_MS) * DAY_MS));
+}
+
 /** 벽시계 날짜(UTC 로 읽은 자정 ms)의 요일 — 0 = 일요일. 벽시계 글자로 세므로 시간대와 무관하다 */
 const weekdayOf = (wallDay: number): number => new Date(wallDay).getUTCDay();
 

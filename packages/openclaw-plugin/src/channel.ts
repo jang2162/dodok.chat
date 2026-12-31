@@ -15,9 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   BRIDGE_PROTOCOL,
   checkCommand,
-  dodokSessionKey,
   formatCommandText,
-  Id,
   type BridgeCapability,
   type BridgeHello,
   type InboundDeliver,
@@ -70,7 +68,8 @@ import { createDeliveryOnce } from "./delivery-once";
 import { bridgeHttpOrigin, downloadAttachment, uploadAttachment } from "./media-http";
 import {
   buildOutboundMessage,
-  conversationIdFromSessionKey,
+  coreSendRoute,
+  createResendIds,
   formatDodokTarget,
   messageToolSendToOutbound,
   outboundRouteThreadId,
@@ -83,6 +82,8 @@ import {
   collectToolMediaSources,
   deliverFailureLine,
   loaderOptions,
+  type MediaAccess,
+  type MediaSource,
   shouldDeliverFinal,
   toolFailureMessage,
   uploadOutboundMedia,
@@ -469,27 +470,8 @@ export async function dispatchInbound(params: {
           const outcome =
             sources.length === 0
               ? { ids: [], failures: [] }
-              : await uploadOutboundMedia(sources, {
-                  // deliver 에는 mediaAccess 가 없다 — 스테이징 경로는 기본 루트 안이다(스파이크 2-9). fs.readFile 직접 금지
-                  load: async (src) => {
-                    const r = await loadWebMediaRaw(src, loaderOptions(undefined, account.mediaMaxBytes));
-                    return {
-                      bytes: r.buffer,
-                      ...(r.contentType ? { contentType: r.contentType } : {}),
-                      ...(r.fileName ? { fileName: r.fileName } : {}),
-                    };
-                  },
-                  upload: (bytes, name, mime) =>
-                    uploadAttachment({
-                      origin,
-                      token,
-                      conversationId: facts.conversationId,
-                      bytes,
-                      name,
-                      ...(mime ? { mime } : {}),
-                    }),
-                  maxBytes: account.mediaMaxBytes,
-                });
+              : // deliver 에는 mediaAccess 가 없다 — 스테이징 경로는 기본 루트 안이다(스파이크 2-9)
+                await uploadSources({ account, conversationId: facts.conversationId, sources });
           if (sources.length > 0) {
             logger.info(
               logLine("deliver-media", {
@@ -640,6 +622,93 @@ const dodokConfigSchema = buildChannelConfigSchema(DodokChannelSection as never,
   },
 });
 
+/** Gateway 호스트의 파일을 읽어 서버에 올린다 — 읽기는 호스트 정책(`access`)대로, fs.readFile 직접 금지 */
+async function uploadSources(o: {
+  account: ResolvedDodokAccount;
+  conversationId: string;
+  sources: readonly MediaSource[];
+  access?: MediaAccess | undefined;
+}) {
+  const { account, conversationId } = o;
+  if (!account.bridgeUrl || !account.token)
+    throw new Error(`dodok: account "${account.accountId}" is not configured`);
+  const at = { origin: bridgeHttpOrigin(account.bridgeUrl), token: account.token, conversationId };
+  const maxBytes = account.mediaMaxBytes;
+  return await uploadOutboundMedia(o.sources, {
+    load: async (src) => {
+      const r = await loadWebMediaRaw(src, loaderOptions(o.access, maxBytes));
+      return {
+        bytes: r.buffer,
+        ...(r.contentType ? { contentType: r.contentType } : {}),
+        ...(r.fileName ? { fileName: r.fileName } : {}),
+      };
+    },
+    upload: (bytes, name, mime) => uploadAttachment({ ...at, bytes, name, ...(mime ? { mime } : {}) }),
+    maxBytes,
+  });
+}
+
+const resendIds = createResendIds(() => `dodok-out-${randomUUID()}`);
+
+/** 코어가 먼저 보내는 글(`coreSendRoute`) — 그 글을 받을 수 있는지는 서버가 정한다 */
+async function sendFromCore(ctx: {
+  cfg: OpenClawConfig;
+  to: string;
+  text: string;
+  accountId?: string | null;
+  sessionKey?: string;
+  threadId?: string | number | null;
+  mediaUrl?: string;
+  mediaAccess?: MediaAccess;
+}): Promise<{ to: string; messageId: string }> {
+  const route = coreSendRoute(ctx);
+  if (!route.ok) {
+    console.warn(logLine("outbound-refused", { to: ctx.to, error: route.error }));
+    throw new Error(route.error);
+  }
+  const accountId = ctx.accountId ?? DEFAULT_ACCOUNT_ID;
+  const bridge = getBridge(accountId);
+  if (!bridge) throw new Error("dodok: bridge is not running");
+  const { ok: _, ...at } = route;
+  const media = ctx.mediaUrl
+    ? await uploadSources({
+        // 세대 2 에서 돌 수 있다(ADR 0004) — 계정은 문맥의 cfg 로 푼다
+        account: resolveDodokAccount(sectionOf(ctx.cfg), accountId),
+        conversationId: at.conversationId,
+        sources: [{ src: ctx.mediaUrl }],
+        access: ctx.mediaAccess,
+      })
+    : { ids: [], failures: [] };
+  const key = JSON.stringify([
+    accountId,
+    ctx.sessionKey,
+    at.conversationId,
+    at.threadId,
+    ctx.text,
+    ctx.mediaUrl,
+  ]);
+  const built = buildOutboundMessage({
+    ...at,
+    outboundId: resendIds.idFor(key),
+    text: media.failures.length > 0 ? appendNotes(ctx.text, [deliverFailureLine(media.failures)]) : ctx.text,
+    attachmentIds: media.ids,
+    now: new Date(),
+  });
+  if (!built.ok) throw new Error(built.error);
+  console.info(
+    logLine("outbound-send", {
+      conversationId: at.conversationId,
+      agentId: at.agentId,
+      textLength: ctx.text.length,
+      media: media.ids.length,
+      details: media.failures.map((f) => f.detail),
+    }),
+  );
+  const ack = await bridge.sendOutbound(built.message);
+  resendIds.sent(key);
+  return { to: ctx.to, messageId: ack.messageId };
+}
+
 export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>({
   base: {
     id: DODOK_CHANNEL_ID,
@@ -763,28 +832,12 @@ export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>(
         }
         if (!bridge) throw new Error(`dodok: account "${accountId}" bridge is not running`);
         if (sources.length > 0) {
-          // handleAction 은 세대 2 에서 돌 수 있다(ADR 0004) — 계정은 액션 문맥의 cfg 로 푼다
-          const account = resolveDodokAccount(sectionOf(actionCtx.cfg), accountId);
-          if (!account.bridgeUrl || !account.token)
-            throw new Error(`dodok: account "${accountId}" is not configured`);
-          const origin = bridgeHttpOrigin(account.bridgeUrl);
-          const token = account.token;
-          const maxBytes = account.mediaMaxBytes;
-          const access = actionCtx.mediaAccess;
-          const conversationId = built.message.conversationId;
-          const outcome = await uploadOutboundMedia(sources, {
-            // 호스트 정책(localRoots·readFile·workspaceDir)을 그대로 넘긴다 — fs.readFile 직접 금지
-            load: async (src) => {
-              const r = await loadWebMediaRaw(src, loaderOptions(access, maxBytes));
-              return {
-                bytes: r.buffer,
-                ...(r.contentType ? { contentType: r.contentType } : {}),
-                ...(r.fileName ? { fileName: r.fileName } : {}),
-              };
-            },
-            upload: (bytes, name, mime) =>
-              uploadAttachment({ origin, token, conversationId, bytes, name, ...(mime ? { mime } : {}) }),
-            maxBytes,
+          const outcome = await uploadSources({
+            // handleAction 은 세대 2 에서 돌 수 있다(ADR 0004) — 계정은 액션 문맥의 cfg 로 푼다
+            account: resolveDodokAccount(sectionOf(actionCtx.cfg), accountId),
+            conversationId: built.message.conversationId,
+            sources,
+            access: actionCtx.mediaAccess,
           });
           console.info(
             logLine("tool-send-media", {
@@ -817,34 +870,8 @@ export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>(
     base: { deliveryMode: "direct" },
     attachedResults: {
       channel: DODOK_CHANNEL_ID,
-      sendText: async ({ to, text, accountId, threadId: rawThreadId }) => {
-        const conversationId = parseDodokTarget(to) ?? conversationIdFromSessionKey(to);
-        if (!conversationId) throw new Error(`dodok: invalid target ${to}`);
-        // 스레드 런이 실패하면 코어가 오류 알림을 threadId 와 함께 여기로 보낸다(ADR 0006) — 버리면 채널 최상위에 뜬다
-        const threadId =
-          rawThreadId === undefined || rawThreadId === null || rawThreadId === ""
-            ? undefined
-            : String(rawThreadId);
-        if (threadId !== undefined && !Id.safeParse(threadId).success) {
-          throw new Error(`dodok: invalid threadId ${threadId}`);
-        }
-        const bridge = getBridge(accountId ?? DEFAULT_ACCOUNT_ID);
-        if (!bridge) throw new Error("dodok: bridge is not running");
-        // 코어의 일반 전송(크론·하트비트 전달·런 오류 알림 등) 경로 — 에이전트 컨텍스트가 없다
-        const built = buildOutboundMessage({
-          outboundId: `dodok-out-${randomUUID()}`,
-          conversationId,
-          agentId: "unknown",
-          sessionKey: dodokSessionKey("unknown", conversationId, threadId),
-          ...(threadId ? { threadId } : {}),
-          text,
-          now: new Date(),
-        });
-        if (!built.ok) throw new Error(built.error);
-        console.info(logLine("outbound-sendText", { conversationId, textLength: text.length }));
-        const ack = await bridge.sendOutbound(built.message);
-        return { to, messageId: ack.messageId };
-      },
+      sendText: async (ctx) => await sendFromCore(ctx),
+      sendMedia: async (ctx) => await sendFromCore(ctx),
     },
   },
 });

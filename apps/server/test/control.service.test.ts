@@ -561,6 +561,13 @@ describe("제어 서비스", () => {
       );
     });
 
+    it("discover_agents 에 gatewayId 가 없으면 무엇이 필요하고 어디서 보는지 말한다", async () => {
+      const { code, message } = errorOf(await call(pat(owner), "discover_agents", {}));
+      expect(code).toBe("VALIDATION");
+      expect(message).toContain("gatewayId");
+      expect(message).toContain("list_agents");
+    });
+
     it("register_agent·discover_agents 는 OpenClaw 만 — provider runner 는 VALIDATION", async () => {
       const { projectId } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
