@@ -47,6 +47,7 @@ import type {
 } from "./sdk";
 import type { CliSpawner } from "./cli-processes";
 import type { BackgroundHooks } from "../../driver";
+import { joinerFree, plainText, withoutJoiner } from "./plain-text";
 import {
   createSessionProcess,
   FOLLOWUP_UNBOUND_MESSAGE,
@@ -100,6 +101,8 @@ export function cliEnv(baseEnv: NodeJS.ProcessEnv, configDirOverride?: string): 
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   // 켜 두면 메모리 자리가 cwd 로 정해져 작업 디렉터리가 같은 채널·스레드가 한 메모리를 나눠 쓴다(ADR 0007 5.10)
   env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
+  // 글의 `@` 낱말을 CLI 가 풀지 않는다(plain-text.ts). 2.1.299 부터 안다 — 명령과 스킬 파일의 글에도 통한다
+  env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   return env;
 }
 
@@ -350,6 +353,24 @@ export function buildQueryOptions(
                 tool_input?: unknown;
                 permission_mode?: string;
               };
+              // 스킬의 인자는 사람의 글처럼 스킬의 본문에 든다. 그 밖의 도구에는 이음표를 넘기지 않는다
+              const changed = withoutJoiner(toolInput);
+              const given = changed ?? toolInput;
+              const skillArgs = toolName === "Skill" && (given as { args?: unknown } | undefined)?.args;
+              const updatedInput =
+                typeof skillArgs === "string"
+                  ? { ...(given as object), args: plainText(skillArgs) }
+                  : changed;
+              const answer = (more: Record<string, unknown>) =>
+                updatedInput === undefined && Object.keys(more).length === 0
+                  ? {}
+                  : {
+                      hookSpecificOutput: {
+                        hookEventName: "PreToolUse" as const,
+                        ...(updatedInput === undefined ? {} : { updatedInput }),
+                        ...more,
+                      },
+                    };
               const live = deps.live?.();
               const decision =
                 toolName === undefined
@@ -359,26 +380,20 @@ export function buildQueryOptions(
                       mode ?? live?.permissionMode ?? spec.permissionMode,
                       botMcp.allowedTools,
                     );
-              if (decision === null) return {};
+              if (decision === null) return answer({});
               // 사람이 이 런에서 「항상 허용」한 것은 묻게 만들지 않는다 — `ask` 는 CLI 세션 규칙을 덮어 카드가 다시 뜬다
               const allowed = live?.alwaysAllowed ?? deps.alwaysAllowed;
-              if (
-                decision === "ask" &&
-                allowed?.has(alwaysAllowKey(toolName as string, toolInput, spec.workdir))
-              )
-                return {};
-              return {
-                hookSpecificOutput: {
-                  hookEventName: "PreToolUse",
-                  permissionDecision: decision,
-                  ...(decision === "deny"
-                    ? {
-                        permissionDecisionReason:
-                          "이 권한 모드에서는 묻지 않고 거절합니다(명령·스킬의 allowed-tools 는 쓰지 않습니다)",
-                      }
-                    : {}),
-                },
-              };
+              if (decision === "ask" && allowed?.has(alwaysAllowKey(toolName as string, given, spec.workdir)))
+                return answer({});
+              return answer({
+                permissionDecision: decision,
+                ...(decision === "deny"
+                  ? {
+                      permissionDecisionReason:
+                        "이 권한 모드에서는 묻지 않고 거절합니다(명령·스킬의 allowed-tools 는 쓰지 않습니다)",
+                    }
+                  : {}),
+              });
             },
           ],
         },
@@ -1150,7 +1165,7 @@ async function runTurn(
   const opened = openedOf.get(sp);
   const mapper = createStreamMapper(now, {
     runId: binding.runId,
-    mask: sink.mask,
+    mask: joinerFree(sink.mask),
     command: start.deliver.command !== undefined,
     legacySubagents: ctx.background?.hooks.subagentEventsEnabled() !== true,
   });
