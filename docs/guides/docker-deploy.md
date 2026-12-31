@@ -169,7 +169,7 @@ docker compose logs app | grep -E 'gateway connected|pairing required'
 - **Gateway 가 서비스(systemd·launchd)가 아니면** 4번에서 「이 호스트의 Gateway 가 서비스로 깔려 있지 않아 설치하지 않았습니다」로 멈춘다(아무것도 바꾸지 않았다). 서비스인데 내리다 실패하면 「Gateway 서비스를 내리지 못해 설치하지 않았습니다」로 멈추고, 반쯤 내려갔을 수 있어 `openclaw gateway start` 를 한 번 시도한다. 서비스가 없을 때의 `openclaw gateway stop` 은 실패하지 않고 떠 있는 Gateway 를 내리는데 `gateway start` 로는 다시 올릴 수 없어서, 스크립트가 먼저 잰다. Gateway 를 직접 내린 뒤 같은 줄의 bash 앞에 `DODOK_GATEWAY_SERVICE=0` 을 붙여(`… | DODOK_GATEWAY_SERVICE=0 DODOK_BRIDGE_TOKEN='…' bash`) 다시 돌리고, 끝나면 Gateway 를 직접 올린다.
 - 상태 디렉터리를 바꿔 쓰는 호스트(`OPENCLAW_STATE_DIR`)면 같은 셸에 그 값이 있어야 번들 대조가 맞는 파일을 본다.
 - `--accept-capabilities` 가 없으면 설치되지 않는다(스크립트가 붙인다). 호스트에 `security.installPolicy` 가 있으면 archive 설치(`provenance-invalid`)가 막힐 수 있다 — ADR 0002 「원격 배포 절차」.
-- 첨부를 쓰기 전에 [B] 의 `attachments.ttlHours`·`tools.fs.workspaceOnly` 를 정한다 — `docs/guides/live-smoke.md` 「원격 Gateway 에서 같은 절차를」 절의 첨부 항목.
+- 첨부를 쓰기 전에 [B] 의 `attachments.ttlHours`(다른 메신저의 파일도 함께 지운다)·`tools.fs.workspaceOnly` 를 정한다 — `docs/guides/live-smoke.md` 「원격 Gateway 에서 같은 절차를」 절의 첨부 항목.
 - 끝 문구대로 「설정 → 연결」의 그 Gateway 상세를 본다(아래 5). 상세에 기기 페어링 대기가 보이면 [B] 에서 `openclaw devices approve <요청 id>`.
 
 **AI 에게 맡기는 길** — [B] 에서 셸을 쓰는 AI 에이전트(Claude Code 등)가 돌면 위 설치를 그 AI 에게 맡길 수 있다. 브리지 토큰 발급 대화상자의 원문 바로 아래 「AI에게 설치 요청」에서 「복사」로 한 줄을 복사해 [B] 의 AI 에게 건넨다 — `<공개 오리진>/llms.txt 문서를 읽고 ‘OpenClaw Gateway 호스트’ 절에 따라 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: <원문>`. 이 줄에는 원문이 들어 있어 원문과 같은 규칙이다(이 대화상자에서 한 번만 보인다). AI 의 대화 기록에도 원문이 남는다 — 믿는 AI 에게만 건넨다.
@@ -1001,7 +1001,7 @@ Gateway 가 꺼진 채 남던 까닭 — 둘 다 옛 플러그인(0.6.0 까지)�
 - **순서** — 서버를 먼저 올리고 「설정 → 연결 → 업데이트」 에서 러너(0.28.0)와 플러그인(0.9.0)을 함께 올린다. 옛 판이면 에이전트가 파일의 이름만 받는다. 나머지는 그대로 된다. 플러그인이 0.6.0 이하면 위 「플러그인을 터미널에서 올리기」 대로 한다.
 - **붙인 파일이 남는 곳이 늘어난다** — 서버의 첨부 저장소 말고도 에이전트를 실행하는 컴퓨터에 사본이 생긴다. 서버에서 메시지를 지워도 사본은 아래 기간까지 남는다.
   - 러너: `~/.dodok-runner/files`(설정 폴더를 바꿨으면 그 아래). 그 대화의 마지막 실행 뒤 30일이 지나면 지우고, 모두 2 GiB 를 넘으면 오래 쓰지 않은 대화부터 지운다.
-  - OpenClaw: Gateway 의 미디어 폴더에 두 벌. **스스로 지우지 않는다.** 그 컴퓨터에서 `openclaw config set attachments.ttlHours 168` 을 실행하면 7일(받는 가장 큰 값) 뒤에 지운다. OpenClaw 앱이 돌리는 Gateway 면 `openclaw` 대신 `~/.openclaw/bin/openclaw` 로 친다 — PATH 의 것이 더 새 버전이면 설정에 새 버전이 적혀 Gateway 가 시작을 거부한다. **OpenClaw 2026.12.1 은 에이전트의 작업 공간(`media/inbound/openclaw-staged-*`)에도 사본을 두고, 이것은 그 설정으로도 지워지지 않는다**(정리가 미디어 폴더만 본다). 2026.12.24 는 미디어 폴더 안에만 두었다. 폴더가 하나라, 파일을 읽을 수 있는 에이전트는 같은 Gateway 의 다른 비공개 채널과 DM 의 파일도 읽을 수 있다.
+  - OpenClaw: Gateway 의 미디어 폴더에 두 벌. **스스로 지우지 않는다.** 그 컴퓨터에서 `openclaw config set attachments.ttlHours 168` 을 실행하면 7일(받는 가장 큰 값) 뒤에 지운다. **dodok 의 첨부만이 아니라 그 Gateway 의 미디어 폴더 전체다. 다른 메신저의 파일도 함께 지워진다. 괜찮을 때만 켠다.** OpenClaw 앱이 돌리는 Gateway 면 `openclaw` 대신 `~/.openclaw/bin/openclaw` 로 친다 — PATH 의 것이 더 새 버전이면 설정에 새 버전이 적혀 Gateway 가 시작을 거부한다. **OpenClaw 2026.12.1 은 에이전트의 작업 공간(`media/inbound/openclaw-staged-*`)에도 사본을 두고, 이것은 그 설정으로도 지워지지 않는다**(정리가 미디어 폴더만 본다). 2026.12.24 는 미디어 폴더 안에만 두었다. 폴더가 하나라, 파일을 읽을 수 있는 에이전트는 같은 Gateway 의 다른 비공개 채널과 DM 의 파일도 읽을 수 있다.
 - **데스크톱 앱** — 파일을 끌어다 놓는 것은 앱을 0.3.0-preview.2 이상으로 올려야 된다. 브라우저는 서버만 올리면 된다.
 
 **되돌리기** — 0.14.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.** 늘어난 열은 0.14.0 이 쓰지 않는다. 러너와 플러그인은 그대로 둔다. 새 러너와 플러그인은 되돌린 서버에서도 부른 글의 파일을 받는다. 앞선 메시지의 첨부를 읽는 도구만 없어진다. 되돌린 동안에는 에이전트가 폼의 값을 바꿔도 사람이 고친 칸은 그대로 남고, 그때 바꾼 값은 다시 올려도 나중 것으로 치지 않는다. 러너까지 0.27.1 이하로 되돌리면 받아 둔 파일을 지우는 일이 멈춘다. 지우려면 `~/.dodok-runner/files` 를 직접 지운다.

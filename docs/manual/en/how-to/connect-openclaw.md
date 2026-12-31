@@ -62,7 +62,9 @@ If OpenClaw itself needs an update, do it the way you installed it.
 
 ## Limit how long attached files stay on the Gateway
 
-The plugin saves files and images that people attach on the Gateway's computer so that agents can read them. The Gateway keeps two copies of each and does not delete them on its own. To delete them after 7 days, the longest time the Gateway accepts, run this on that computer:
+The plugin saves files and images that people attach on the Gateway's computer so that agents can read them. The Gateway keeps two copies of each and does not delete them on its own. You can have it delete them after 7 days, the longest time the Gateway accepts.
+
+**This setting does not apply only to files from dodok. It also deletes files that the same Gateway received from other messengers once they are 7 days old.** Run this on that computer only if that is OK:
 
 ```bash
 openclaw config set attachments.ttlHours 168
