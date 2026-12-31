@@ -157,7 +157,12 @@ describe("워크스페이스 시간대", () => {
 
   it("OpsSettings 는 한도, 시간대, 문서 공개의 허용을 함께 싣는다", () => {
     expect(
-      OpsSettings.safeParse({ dailyRunLimit: null, timeZone: "Asia/Seoul", publicDocuments: false }).success,
+      OpsSettings.safeParse({
+        dailyRunLimit: null,
+        dailyProactiveLimit: null,
+        timeZone: "Asia/Seoul",
+        publicDocuments: false,
+      }).success,
     ).toBe(true);
     expect(OpsSettings.safeParse({ dailyRunLimit: 300 }).success).toBe(false);
   });
