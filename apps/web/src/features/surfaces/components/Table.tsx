@@ -182,7 +182,7 @@ function Grid({
             </tr>
           )}
           {rows.map((row, r) => (
-            <tr key={r} className="group/row">
+            <tr key={r}>
               {columns.map((c, i) => {
                 const Tag = i === 0 ? "th" : "td";
                 return (
@@ -190,7 +190,9 @@ function Grid({
                     key={i}
                     {...(i === 0 ? { scope: "row" } : {})}
                     className={cn(
-                      "border-b bg-ui-card px-3 py-2 align-top font-normal group-last/row:border-b-0",
+                      "bg-ui-card px-3 py-2 align-top font-normal",
+                      // `:last-child` 는 쓰지 않는다(styles.css)
+                      r < rows.length - 1 && "border-b",
                       side(c),
                       width(c, i),
                       i === 0 && cn(FIRST, "z-[1]"),
