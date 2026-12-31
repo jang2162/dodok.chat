@@ -537,7 +537,17 @@ async function appHosted(): Promise<void> {
   await answers("설치 스크립트 뒤");
   installed({ owner: "macos-app", appHosted: true });
   check("버튼 대신 명령을 보인다", plugin()?.remoteUpdate === "unsupported");
-  await byLine("앱이 직접 돌림, 화면의 명령");
+  // 앱은 1분을 못 채우고 다섯 번 꺼진 Gateway 를 더 켜지 않는다(apps/macos GatewayChildSupervisor.swift) — 사람은 한 번 치므로 사이를 둔다
+  await sleep(75_000);
+  if (!(await byLine("앱이 직접 돌림, 화면의 명령"))) return;
+  for (let i = 0; i < 6 && (await until("다시 켜짐", listening, 40_000).catch(() => false)); i += 1)
+    await type(`${APP_CLI} gateway stop --force`);
+  await state("앱이 다시 켜기를 멈춤");
+  check("되풀이해 끄면 앱이 멈춘다", !(await listening()));
+  await quitApp();
+  await openApp();
+  const back = await until("앱을 다시 엶", () => plugin(), 3 * 60_000).catch(() => false);
+  check("앱을 종료했다가 다시 열면 돌아온다", back !== false, plugin()?.version);
 }
 
 const plistArguments = async () =>

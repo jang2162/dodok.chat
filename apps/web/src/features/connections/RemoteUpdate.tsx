@@ -46,7 +46,7 @@ export const BLOCKED_TEXT: Record<UpdateBlock, { before: string; after: string }
   app: {
     before: `${UPDATE_BLOCK_TEXT.app} Gateway가 있는 컴퓨터의 터미널에서 실행하세요:`,
     after:
-      "마지막에 ‘Gateway service not loaded’가 나와도 괜찮습니다. OpenClaw 앱이 Gateway를 다시 시작합니다.",
+      "마지막에 ‘Gateway service not loaded’가 나와도 괜찮습니다. OpenClaw 앱이 Gateway를 다시 시작합니다. 몇 분이 지나도 연결되지 않으면 앱을 종료했다가 다시 여세요.",
   },
   container: {
     before: `${UPDATE_BLOCK_TEXT.container} 컨테이너 안에서 실행하세요:`,
