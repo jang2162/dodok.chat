@@ -20,16 +20,19 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export const THREAD_ONLY_REASON = "dodok: 이 대화는 스레드라 이 스레드에만 보낼 수 있습니다";
 
-/** message 툴의 `to` 로 쓰는 dodok 대상 문법: `channel:<uuid>` (앞에 `dodok:` 가 붙어도 된다) */
+/** 코어에 주는 dodok 대상 — 코어의 세션 키와 대화 문맥이 이 꼴로 쌓여 있어 바꾸지 않는다 */
 export function formatDodokTarget(conversationId: string): string {
   return `channel:${conversationId}`;
 }
 
+/**
+ * 받는 대상: 앱에서 복사한 `session:<세션 ID>` 와 옛 꼴 `channel:<세션 ID>`, 맨 ID(앞에 `dodok:` 가 붙어도 된다). 세션 ID 인지는 서버가 본다
+ */
 export function parseDodokTarget(raw: string): string | null {
   const value = raw
     .trim()
     .replace(/^dodok:/i, "")
-    .replace(/^channel:/i, "");
+    .replace(/^(?:session|channel):/i, "");
   return UUID_RE.test(value) ? value.toLowerCase() : null;
 }
 
@@ -278,7 +281,7 @@ export function messageToolSendToOutbound(input: MessageToolSendInput): Outbound
   const session = parseDodokSessionKey(input.sessionKey ?? undefined);
   const rawTarget = firstString(input.params, ["to", "target", "channelId"]);
   const conversationId = rawTarget ? parseDodokTarget(rawTarget) : (session?.conversationId ?? null);
-  if (!conversationId) return { ok: false, error: "to: dodok 채널 id(channel:<uuid>)를 해석할 수 없습니다" };
+  if (!conversationId) return { ok: false, error: "to: dodok 세션 id(session:<uuid>)를 해석할 수 없습니다" };
   if (input.sessionKey && conversationId !== session?.conversationId) {
     return { ok: false, error: CONVERSATION_ONLY_REASON };
   }

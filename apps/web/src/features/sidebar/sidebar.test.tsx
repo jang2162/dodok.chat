@@ -214,9 +214,9 @@ describe("사이드바 개인 섹션 — 메뉴", () => {
     stubServer({ dms: [DM], layout: { sections: [section(S1, "업무", [RANDOM.id, DM_ID])] } });
     renderRoute(`/c/${LOBBY.id}`);
     await choose(user, "general 메뉴", "채널 ID 복사");
-    expect(write).toHaveBeenLastCalledWith(GENERAL.id);
+    expect(write).toHaveBeenLastCalledWith(`channel:${GENERAL.id}`);
     await choose(user, "random 메뉴", "채널 ID 복사");
-    expect(write).toHaveBeenLastCalledWith(RANDOM.id);
+    expect(write).toHaveBeenLastCalledWith(`channel:${RANDOM.id}`);
     const dm = await openMenu(user, "Dev 봇 메뉴");
     expect(within(dm).getByRole("menuitem", { name: "섹션에서 제거" })).toBeInTheDocument();
     expect(within(dm).queryByRole("menuitem", { name: /ID/ })).toBeNull();

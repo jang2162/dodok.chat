@@ -83,14 +83,16 @@ OpenClaw 2026.12.1은 에이전트의 작업 폴더 안 `media/inbound`에도 �
 
 ## 자동화의 결과를 dodok으로 받기
 
-OpenClaw의 자동화(cron)가 낸 결과를 대화로 보낼 수 있습니다. Gateway가 있는 컴퓨터에서 받을 세션의 ID를 `--to`에 넣어 만드세요. OpenClaw 앱이 실행하는 Gateway면 `openclaw` 대신 `~/.openclaw/bin/openclaw`를 쓰세요.
+OpenClaw의 자동화(cron)가 낸 결과를 대화로 보낼 수 있습니다. Gateway가 있는 컴퓨터에서 `--to`에 `session:<세션 ID>`를 넣어 만드세요. OpenClaw 앱이 실행하는 Gateway면 `openclaw` 대신 `~/.openclaw/bin/openclaw`를 쓰세요.
 
 ```bash
 openclaw cron add --name "아침 요약" --cron "0 9 * * *" --session isolated --agent main \
-  --message "어제 있었던 일을 요약해 줘" --announce --channel dodok --to channel:<세션 ID>
+  --message "어제 있었던 일을 요약해 줘" --announce --channel dodok --to session:<세션 ID>
 ```
 
-세션 ID는 세션 목록에서 그 세션의 **⋯** 메뉴를 열고 **세션 ID 복사**를 눌러 복사하세요. 앞에 `channel:`이 붙지만 채널 ID를 넣으면 보내지 못합니다.
+이 값은 세션 목록에서 그 세션의 **⋯** 메뉴를 열고 **세션 ID 복사**를 눌러 복사하세요. 복사한 글에 `session:`이 붙어 있습니다. **채널 ID 복사**로 복사한 `channel:` 값을 넣으면 보내지 못합니다.
+
+전에 `--to channel:<세션 ID>`로 만든 작업은 그대로 됩니다. `session:`을 넣은 작업이 `invalid target` 오류로 실패하면 플러그인을 업데이트하세요.
 
 보낼 수 있는 곳은 두 가지입니다.
 

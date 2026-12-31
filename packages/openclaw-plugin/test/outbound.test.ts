@@ -20,7 +20,10 @@ const OTHER_CH = "01a09fc9-d204-7551-89d6-38544d07a1cc";
 const THREAD_SESSION = `${SESSION}:thread:${ROOT}`;
 
 describe("target 문법", () => {
-  it("channel:<id>, dodok:channel:<id>, 맨 id 를 받는다", () => {
+  it("session:<id>, channel:<id>, 앞에 dodok: 이 붙은 것, 맨 id 를 받는다", () => {
+    expect(parseDodokTarget(`session:${CH}`)).toBe(CH);
+    expect(parseDodokTarget(` dodok:SESSION:${CH.toUpperCase()} `)).toBe(CH);
+    expect(parseDodokTarget(`session:channel:${CH}`)).toBeNull();
     expect(parseDodokTarget(`channel:${CH}`)).toBe(CH);
     expect(parseDodokTarget(`dodok:channel:${CH}`)).toBe(CH);
     expect(parseDodokTarget(` ${CH} `)).toBe(CH);
@@ -292,7 +295,7 @@ describe("messageToolSendToOutbound", () => {
       outboundId: "o9",
       now: NOW,
     });
-    expect(res).toEqual({ ok: false, error: "to: dodok 채널 id(channel:<uuid>)를 해석할 수 없습니다" });
+    expect(res).toEqual({ ok: false, error: "to: dodok 세션 id(session:<uuid>)를 해석할 수 없습니다" });
   });
 
   it("본문도 components 도 없으면 거부한다", () => {

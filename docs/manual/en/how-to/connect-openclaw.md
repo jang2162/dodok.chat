@@ -82,14 +82,16 @@ When an agent reads a file from a direct message or private channel that you lin
 
 ## Get automation results in dodok
 
-OpenClaw automations (cron) can post their results to a conversation. On the Gateway's computer, create the job with the ID of the session in `--to`. If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
+OpenClaw automations (cron) can post their results to a conversation. On the Gateway's computer, create the job with `session:<session ID>` in `--to`. If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
 
 ```bash
 openclaw cron add --name "Morning summary" --cron "0 9 * * *" --session isolated --agent main \
-  --message "Summarize what happened yesterday" --announce --channel dodok --to channel:<session ID>
+  --message "Summarize what happened yesterday" --announce --channel dodok --to session:<session ID>
 ```
 
-To copy the session ID, open the **⋯** menu of the session in the session list and select **세션 ID 복사** (Copy session ID). A channel ID does not work, even though the value starts with `channel:`.
+To copy this value, open the **⋯** menu of the session in the session list and select **세션 ID 복사** (Copy session ID). The copied text already starts with `session:`. A value that starts with `channel:` and came from **채널 ID 복사** (Copy channel ID) does not work.
+
+Jobs that you created earlier with `--to channel:<session ID>` keep working. If a job with `session:` fails with `invalid target`, update the plugin.
 
 An agent can post to two places:
 

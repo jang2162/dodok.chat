@@ -40,6 +40,7 @@ const THREAD_KEY = `${CHANNEL_KEY}:thread:${ROOT}`;
 
 type Plugin = {
   messaging: {
+    normalizeTarget: (raw: string) => string | undefined;
     resolveOutboundSessionRoute: (
       params: Record<string, unknown>,
     ) => { sessionKey: string; chatType: string; peer: { kind: string; id: string } } | null;
@@ -84,6 +85,11 @@ describe("resolveOutboundSessionRoute — 스레드 인식(ADR 0006 「아웃바
 
   it("스레드 세션의 같은 채널 전송은 스레드 세션 키로 — mirror 가 채널 전사에 새지 않는다", () => {
     expect(route({ currentSessionKey: THREAD_KEY })?.sessionKey).toBe(THREAD_KEY);
+  });
+
+  it("session:<ID> 도 같은 경로다 — 코어에 돌려주는 대상은 옛 꼴이다", () => {
+    expect(route({ target: `session:${CH}` })).toEqual(route({}));
+    expect(plugin.messaging.normalizeTarget(`session:${CH}`)).toBe(`channel:${CH}`);
   });
 
   it("threadId 가 먼저다 — 세션 문맥이 없는 코어 전송도 스레드로", () => {
@@ -284,6 +290,13 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
     });
     expect(sent[0]).not.toHaveProperty("threadId");
     expect(sent[0]).not.toHaveProperty("runId");
+  });
+
+  it("받는 곳은 session:<세션 ID> — 전에 만든 작업의 channel:<세션 ID> 와 맨 ID 도 같은 곳으로 간다", async () => {
+    for (const to of [`session:${CH}`, `channel:${CH}`, CH]) await send({ to });
+    expect(sent).toHaveLength(3);
+    for (const m of sent)
+      expect(m).toMatchObject({ conversationId: CH, sessionKey: CHANNEL_KEY, unprompted: "proactive" });
   });
 
   it("그 대화 세션의 늦은 답장 — 스레드 세션이면 코어가 스레드를 안 줘도 그 스레드로", async () => {

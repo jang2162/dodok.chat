@@ -385,11 +385,11 @@ describe("세션 고정과 그룹 — 메뉴", () => {
     open({ current: 9 });
     const sub = await screen.findByRole("button", { name: "자식 메뉴" });
     await pick(user, 2, "세션 ID 복사");
-    expect(write.mock.calls).toEqual([[id(2)]]);
+    expect(write.mock.calls).toEqual([[`session:${id(2)}`]]);
     await openMenu(user, sub);
     expect(screen.queryByRole("menuitem", { name: "세션 ID 복사" })).toBeNull();
     await user.click(screen.getByRole("menuitem", { name: "서브세션 ID 복사" }));
-    expect(write).toHaveBeenLastCalledWith(id(9));
+    expect(write).toHaveBeenLastCalledWith(`session:${id(9)}`);
   });
 
   it("「새 그룹…」 → 만들면서 넣기는 PUT 한 번", async () => {

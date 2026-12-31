@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
+import { pastedId } from "../pasted-id";
 import { Agent, RelayPolicy } from "../domain";
 import { OpenSubsessionsBody, SUBSESSION_RESULT_MAX } from "../domain/subsessions";
 import { DOCUMENT_LIMITS, DocumentFormat } from "../documents";
@@ -68,12 +69,24 @@ const ChannelAgentRef = z.object({ channelId: Id, agentId: Id });
 /** 도구 하나에 한 페이지 — REST 히스토리 상한(200)보다 작게 둬 모델 문맥을 덜 채운다 */
 export const CONTROL_READ_MESSAGES_MAX = 50;
 
+/** 세션이나 채널의 ID 를 받는 칸 — 이 이름의 칸은 앱에서 복사한 접두어 붙은 ID 도 받는다. 도구마다 적지 않게 tool() 이 바꾼다 */
+const PASTED_IDS = { channelId: "channel", conversationId: "session", parentId: "session" } as const;
+
+function withPastedIds<I extends z.ZodObject>(input: I): I {
+  const fields = Object.entries(PASTED_IDS).flatMap(([key, kind]) => {
+    const field = input.shape[key];
+    if (field === undefined) return [];
+    return [[key, field instanceof z.ZodOptional ? pastedId(kind).optional() : pastedId(kind)]];
+  });
+  return fields.length === 0 ? input : (input.safeExtend(Object.fromEntries(fields)) as unknown as I);
+}
+
 // 이름을 리터럴로 남겨 ControlToolName 이 유니온이 되게 한다
 function tool<const N extends string, I extends z.ZodObject>(
   t: { name: N; input: I } & Omit<ControlTool<I>, "name" | "input">,
 ): Omit<ControlTool<I>, "name"> & { name: N } {
   // 모델은 두 도구로 나눈 설계를 모르고 키를 섞어 보낸다 — 모르는 키를 버리면 처리기가 ok 를 돌려주고 모델이 「바꿨다」고 믿는다
-  return { ...t, input: t.input.strict() as I };
+  return { ...t, input: withPastedIds(t.input).strict() as I };
 }
 
 export const CONTROL_TOOLS = [

@@ -124,6 +124,16 @@ describe("제어 도구 — dodok MCP 서버에 CONTROL_TOOLS 전부", () => {
     const args = { name: "급여", visibility: "private" };
     await ask(5, "tools/call", { name: "create_channel", arguments: args });
     expect(bridge.controls.at(-1)).toMatchObject({ tool: "create_channel", args });
+    // 앱에서 복사한 ID 를 그대로 넣은 것. 어긋난 접두어의 까닭은 모델에게 닿는다
+    await ask(6, "tools/call", { name: "get_channel", arguments: { channelId: `channel:${id}` } });
+    expect(bridge.controls.at(-1)).toMatchObject({ tool: "get_channel", args: { channelId: id } });
+    const sent = bridge.controls.length;
+    const wrong = await ask(7, "tools/call", {
+      name: "get_channel",
+      arguments: { channelId: `session:${id}` },
+    });
+    expect(JSON.stringify(wrong)).toContain("채널 ID(channel:<ID>)가 필요합니다");
+    expect(bridge.controls).toHaveLength(sent);
   });
 
   it("호출하면 control.call {callId, runId, tool, args} — 성공은 data 의 JSON", async () => {
