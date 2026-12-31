@@ -51,14 +51,14 @@ export function useSavePublicDocuments() {
   });
 }
 
-/** 워크스페이스 일일 런 상한 — null 은 무제한. 오류 문구는 폼이 그린다(`silent`) */
-export function useSaveRunLimit() {
+/** 워크스페이스의 하루 한도 한 칸 — null 은 무제한. 그 키만 보낸다. 오류 문구는 폼이 그린다(`silent`) */
+export function useSaveLimit(key: "dailyRunLimit" | "dailyProactiveLimit") {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (dailyRunLimit: number | null) =>
-      api<OpsSettings>("PATCH", "/ops/settings", { dailyRunLimit } satisfies OpsSettingsPatch),
-    onSuccess: ({ dailyRunLimit }) =>
-      qc.setQueryData<OpsStatus>(qk.opsStatus, (prev) => prev && { ...prev, dailyRunLimit }),
+    mutationFn: (limit: number | null) =>
+      api<OpsSettings>("PATCH", "/ops/settings", { [key]: limit } satisfies OpsSettingsPatch),
+    onSuccess: (settings) =>
+      qc.setQueryData<OpsStatus>(qk.opsStatus, (prev) => prev && { ...prev, [key]: settings[key] }),
     meta: { silent: true },
   });
 }
