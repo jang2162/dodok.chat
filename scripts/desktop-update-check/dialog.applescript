@@ -43,7 +43,9 @@ on run argv
 					return ""
 				end if
 				set out to ""
-				repeat with e in (entire contents of w)
+				set found to entire contents of w
+				repeat with i from 1 to count of found
+					set e to item i of found
 					set r to role of e
 					if r is "AXStaticText" then
 						if verb is "screen" then set out to out & (value of e as text) & linefeed
