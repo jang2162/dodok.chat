@@ -167,6 +167,45 @@ describe("표", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "전체 보기" })).toHaveFocus());
   });
 
+  it("부호 하나와 통화가 든 수는 그대로 복사하고, 뒤에 식이 이어지면 막는다", () => {
+    const paste = (text: string) =>
+      tableClipboard({ columns: ["값"], rows: [[{ kind: "text", text }]] }).text.split("\n")[1];
+    for (const same of [
+      "-",
+      "+",
+      "=",
+      "@",
+      "－",
+      "-5",
+      "+1,234.5",
+      "-3.1%",
+      "-$5",
+      "-₩12,000",
+      "+€3.50",
+      "$5",
+    ])
+      expect(paste(same)).toBe(same);
+    for (const risky of [
+      "-1+cmd|' /C calc'!A0",
+      "-$5+HYPERLINK(1)",
+      "-$5+A1",
+      "-1+2",
+      "+$1*2",
+      "-$",
+      "-$$5",
+      "--",
+      "- 1",
+      "=1",
+      "=$5",
+      "@1",
+      "－1+2",
+      "-A1",
+    ])
+      expect(paste(risky)).toBe(`'${risky}`);
+    // 앞의 탭과 줄바꿈은 스프레드시트가 버린다. 다듬은 뒤의 첫 글자를 본다
+    for (const ws of ["\t", "\n", "\r\n ", "\u00a0"]) expect(paste(`${ws}=A1`)).toBe("'=A1");
+  });
+
   it("복사는 보이지 않는 줄까지 두 벌로 넣고, 수식으로 실행될 글과 HTML 을 막는다", () => {
     const c = {
       id: "t",
