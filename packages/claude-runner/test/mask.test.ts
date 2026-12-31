@@ -435,17 +435,19 @@ describe("createPathMasker — 최상위 폴더로 시작하지 않으면 웹 �
 describe("createPathMasker — 걸리는 시간은 글 길이에 비례한다", () => {
   // 도구 결과는 자르기 전에 가린다. 저장소의 파일 하나로 러너의 모든 실행이 멈추지 않게 한다
   const SIZE = 480_000;
+  const TIMES = 16;
   const known = createPathMasker([ROOT, "/Users/me/My Project"], { topLevel: ["Users"] });
   const blind = createPathMasker([ROOT], { topLevel: null });
-  /** 벽시계는 바쁜 컴퓨터에서 다른 프로세스에 밀린 시간까지 센다. 이 프로세스가 쓴 CPU 시간만 잰다 */
+  /**
+   * 이 스레드가 쓴 CPU 시간 — 벽시계는 다른 프로세스에 밀린 시간을, cpuUsage 는 쓰레기 수거 스레드의 시간까지 센다. Linux 에서는 1 ms
+   * 단위로만 움직여 짧은 일 하나를 재면 0 도 나온다
+   */
   const ms = (run: () => unknown) => {
-    const began = process.cpuUsage();
+    const began = process.threadCpuUsage();
     run();
-    const { user, system } = process.cpuUsage(began);
+    const { user, system } = process.threadCpuUsage(began);
     return (user + system) / 1000;
   };
-  /** 쓰레기 수거처럼 어쩌다 끼는 일을 빼려고 가장 짧은 것을 본다 */
-  const best = (run: () => unknown) => Math.min(ms(run), ms(run), ms(run));
   const WAYS: [string, (text: string) => unknown][] = [
     ["mask", known],
     ["최상위 폴더를 모를 때", blind],
@@ -476,12 +478,22 @@ describe("createPathMasker — 걸리는 시간은 글 길이에 비례한다", 
     "/dev/fd/1",
     "/Users/me/My ",
   ])("%s 를 되풀이한 글", (unit) => {
-    const [half, full] = [SIZE / 2, SIZE].map((n) => unit.repeat(n / unit.length)) as [string, string];
+    const [short, long] = [SIZE / TIMES, SIZE].map((n) => unit.repeat(n / unit.length)) as [string, string];
     for (const [name, run] of WAYS) {
-      const [a, b] = [best(() => run(half)), best(() => run(full))];
-      expect(b, name).toBeLessThan(300);
-      // 제곱이면 네 배다. 짧은 시간은 재는 오차가 커서 배수를 보지 않는다
-      if (b > 40) expect(b / a, name).toBeLessThan(3);
+      // 같은 양의 글을 나눠서와 한 번에 — 비례하면 같고, 제곱이면 한 번에가 열여섯 배다. 둘 다 길게, 잇달아 재므로 시계의 눈금과 컴퓨터가
+      // 느려진 때가 양쪽에 같이 걸린다
+      const measure = () => {
+        const parts = ms(() => {
+          for (let i = 0; i < TIMES; i++) run(short);
+        });
+        const whole = ms(() => run(long));
+        // 짧은 시간은 재는 오차가 커서 배수를 보지 않는다
+        return { parts, whole, slow: whole >= 300 || (whole > 40 && whole >= parts * 3) };
+      };
+      let last = measure();
+      for (let again = 0; last.slow && again < 4; again++) last = measure();
+      const { parts, whole, slow } = last;
+      expect(slow, `${name}: 나눠서 ${parts.toFixed(1)} ms, 한 번에 ${whole.toFixed(1)} ms`).toBe(false);
     }
   });
 
