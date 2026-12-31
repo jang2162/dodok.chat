@@ -164,6 +164,10 @@ git push origin desktop-v<판>
 
 `apps/desktop` 의 업데이트 코드를 고쳤으면 Actions → **desktop-update-check** → **Run workflow** 로 돌린다(약 14분). `apps/desktop` 이 바뀐 PR 에서는 저절로 돈다. 일회용 키로 시험 버전 둘을 빌드해, 채널의 처음 값, 조용히 받기, 확인 창과 「나중에」, 앱 설정 창의 상태마다 보이는 글과 버튼, 그 창으로 가는 길, 설치하고 다시 시작, 한 바이트를 바꾼 묶음과 판을 속인 묶음의 거절을 진짜 앱으로 본다. 창의 그림은 두 테마로 Artifacts 의 `update-check` 에 남는다. 비밀을 쓰지 않아 Developer ID 서명, 공증, 권한이 이어지는지는 보지 못한다 — 시험 버전으로 본다. 스크립트는 `scripts/desktop-update-check/` 이고 `/Applications` 를 고치므로 GitHub 밖에서는 돌지 않는다.
 
+### 공개된 앞 버전에서 새 버전이 보이는지 보기
+
+새 버전을 공개한 뒤 Actions → **desktop-published-check** → **Run workflow** 에 앞 버전(예: `0.3.0-preview.2`)을 적어 돌린다(약 10분). 공개된 앞 버전을 「시험」 채널로 깔고, 이 저장소의 서버와 웹, 진짜 GitHub 릴리스 목록으로 사이드바에 새 버전이 저절로 보이는지, 눌러 설치되는지, 설치된 앱을 macOS 가 받아들이는지 본다. `desktop-update-check` 가 보지 못하는 채널의 진짜 주소, 공개된 서명, 웹의 줄을 본다. 사이드바의 줄이 없던 0.2.0 이하에서는 돌리지 않는다. GitHub 가 목록을 주지 않으면(로그인 없는 요청의 한도) 조금 뒤 다시 돌린다.
+
 ### 로컬에서 업데이트 돌려 보기
 
 쓰는 앱의 자료와 섞이지 않게 **다른 식별자, 임시 HOME, 일회용 키**로 한다(`docs/guideline/github-release/macos/tauri/02-app-update.md` 「첫 공개 전에 로컬 서버로 업데이트를 끝까지 돌린다」). 「시험」 채널이 보는 릴리스 목록은 빌드할 때 `DODOK_DESKTOP_RELEASES_API=http://127.0.0.1:<포트>/releases` 로 바꾼다. 실행 중에는 바꿀 수 없다.

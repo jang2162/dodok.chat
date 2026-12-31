@@ -1,0 +1,71 @@
+# 공개된 데스크톱 앱이 그다음 공개된 버전을 저절로 보이고 설치하는지 본다 — 새 버전을 공개한 뒤 앞 버전의 이름을 적어 손으로 돌린다.
+# 진짜 서버의 화면과 진짜 GitHub 릴리스 목록을 쓴다. 비밀 값은 없다
+name: desktop-published-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 깔아 둘 앞 버전(예 0.3.0-preview.2)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -F @dodok/web exec vite build
+
+      - name: Start PostgreSQL and the server
+        env:
+          ADMIN_DB: postgres://postgres@127.0.0.1:55499/check
+          APP_DB: postgres://dodok_app:check@127.0.0.1:55499/check
+        run: |
+          brew list postgresql@17 > /dev/null 2>&1 || brew install -q postgresql@17
+          bin=$(brew --prefix postgresql@17)/bin
+          "$bin/initdb" -U postgres -A trust -D "$RUNNER_TEMP/pg" > /dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 55499 -k /tmp" -l "$RUNNER_TEMP/pg.log" -w start
+          "$bin/createdb" -h 127.0.0.1 -p 55499 -U postgres check
+          "$bin/psql" -h 127.0.0.1 -p 55499 -U postgres -c "create role dodok_app login password 'check'"
+          DATA="$RUNNER_TEMP/data" nohup bash scripts/desktop-published-check/serve.sh > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf http://127.0.0.1:3000/healthz && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"
+          exit 1
+
+      - name: Get the published app
+        env:
+          FROM: ${{ inputs.from }}
+        run: |
+          [[ "$FROM" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]]
+          curl -fsSL -o "$RUNNER_TEMP/app.dmg" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-v$FROM/dodok_${FROM}_universal.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/app.dmg" > /dev/null
+          ditto "$RUNNER_TEMP/dmg/dodok.app" "$RUNNER_TEMP/app/dodok.app"
+
+      - name: See and install the next version
+        run: APP_SRC="$RUNNER_TEMP/app/dodok.app" OUT_DIR="$RUNNER_TEMP/result" node scripts/desktop-published-check/check.mjs
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: published-check
+          path: ${{ runner.temp }}/result
+          if-no-files-found: ignore
+          retention-days: 7
