@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useRole } from "@/api/queries";
+import { AppSettingsRow } from "@/desktop/AppSettings";
 import { cn } from "@/lib/utils";
 import { useMarkSettingsFocus } from "./focus";
 import { OpsBadge } from "./OpsBadge";
@@ -30,6 +31,7 @@ export function SettingsNav({ large = false }: { large?: boolean }) {
             </Link>
           </li>
         ))}
+        <AppSettingsRow large={large} />
       </ul>
     </nav>
   );

@@ -3,6 +3,7 @@ import type { ConnectionUpdate, UpdateRef } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpCircleIcon, CheckIcon, LaptopIcon, ServerIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { AppSettingsCard } from "@/desktop/AppSettings";
 import { CopyBlock } from "@/features/setup/sections";
 import { cn } from "@/lib/utils";
 import { NAV_ROW } from "@/ui/selected";
@@ -117,7 +118,10 @@ export function UpdatesPage() {
     return updates.isError || updates.isFetching ? (
       <DetailPending failed={updates.isError} retry={() => void updates.refetch()} />
     ) : (
-      <p className="text-sm text-ui-muted">관리하는 연결이 없습니다</p>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-ui-muted">관리하는 연결이 없습니다</p>
+        <AppSettingsCard />
+      </div>
     );
   const { latest } = updates.data;
   const nothing = progress.length + done.length + ready.length + manual.length === 0;
@@ -266,6 +270,8 @@ export function UpdatesPage() {
           연결이 끊겨 버전을 확인할 수 없는 연결: {offline.map((i) => i.name).join(", ")}
         </p>
       )}
+
+      <AppSettingsCard />
     </article>
   );
 }
