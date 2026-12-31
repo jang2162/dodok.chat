@@ -33,6 +33,13 @@ import { callDocumentTool, documentToolOf, type WorkspaceFileLoader } from "./do
  */
 export const CONTROL_TOOL_PREFIX = "dodok_";
 /** openclaw.plugin.json contracts.tools 와 같아야 한다 — 선언하지 않은 이름은 Gateway 가 등록을 거절한다(manifest 테스트) */
+/** 자동화를 만드는 에이전트가 받는 곳을 적는 법 — 대화 도구에만 실린다(자동화 실행에는 dodok 도구가 없다) */
+export const AUTOMATION_TARGETS =
+  "To announce an OpenClaw cron job here (channel dodok), set its delivery `to`: session:<session id> posts to that session, " +
+  "channel:<channel id> opens a new session each run, channel:<channel id>/daily keeps one session per day. " +
+  "For channel targets the job's prompt may ask for [[dodok session: TITLE]] as the reply's first line to use or open the session with that title. " +
+  "One run posts to one session, so make separate jobs for separate sessions.";
+
 export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = [
   ...CONTROL_TOOLS,
   ...AGENT_DOCUMENT_TOOLS,
@@ -115,7 +122,8 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
         | "a2uiForms"
         | "a2uiMedia"
         | "a2uiCharts"
-        | "attachmentRead",
+        | "attachmentRead"
+        | "channelPost",
     ) => bridgeOf(accountId)?.supports?.(feature) === true;
     // 앞 세대가 만든 연결은 기능을 알아도 고치기를 보낼 줄 모른다
     const cards = knows("a2ui") && bridgeOf(accountId)?.updateSurface !== undefined;
@@ -133,7 +141,10 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
     ].map((tool) => ({
       name: CONTROL_TOOL_PREFIX + tool.name,
       label: `dodok ${tool.name}`,
-      description: tool.description,
+      description:
+        tool.name === "list_conversations" && knows("channelPost")
+          ? `${tool.description} ${AUTOMATION_TARGETS}`
+          : tool.description,
       parameters: controlToolJsonSchema(tool),
       prepareBeforeToolCallParams: (params, { toolCallId, hookContext }) => {
         const hostRunId = (hookContext as { runId?: unknown } | undefined)?.runId;

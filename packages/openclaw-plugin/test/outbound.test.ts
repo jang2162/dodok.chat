@@ -5,7 +5,9 @@ import {
   conversationIdFromSessionKey,
   formatDodokTarget,
   messageToolSendToOutbound,
+  normalizeDodokTarget,
   parseDodokTarget,
+  takeSessionLine,
   THREAD_ONLY_REASON,
   toolInputError,
 } from "../src/outbound";
@@ -20,15 +22,63 @@ const OTHER_CH = "01a09fc9-d204-7551-89d6-38544d07a1cc";
 const THREAD_SESSION = `${SESSION}:thread:${ROOT}`;
 
 describe("target 문법", () => {
-  it("session:<id>, channel:<id>, 앞에 dodok: 이 붙은 것, 맨 id 를 받는다", () => {
-    expect(parseDodokTarget(`session:${CH}`)).toBe(CH);
-    expect(parseDodokTarget(` dodok:SESSION:${CH.toUpperCase()} `)).toBe(CH);
-    expect(parseDodokTarget(`session:channel:${CH}`)).toBeNull();
-    expect(parseDodokTarget(`channel:${CH}`)).toBe(CH);
-    expect(parseDodokTarget(`dodok:channel:${CH}`)).toBe(CH);
-    expect(parseDodokTarget(` ${CH} `)).toBe(CH);
-    expect(parseDodokTarget("channel:general")).toBeNull();
-    expect(formatDodokTarget(CH)).toBe(`channel:${CH}`);
+  it("session:<id>, channel:<id>, channel:<id>/daily, 앞에 dodok: 이 붙은 것, 맨 id 를 받는다", () => {
+    const session = { kind: "session", id: CH, daily: false };
+    const channel = { kind: "channel", id: CH, daily: false };
+    expect(parseDodokTarget(`session:${CH}`)).toEqual(session);
+    expect(parseDodokTarget(` dodok:SESSION:${CH.toUpperCase()} `)).toEqual(session);
+    expect(parseDodokTarget(` ${CH} `)).toEqual(session);
+    expect(parseDodokTarget(`dodok:channel:${CH}`)).toEqual(channel);
+    expect(parseDodokTarget(`channel:${CH}/DAILY`)).toEqual({ ...channel, daily: true });
+    for (const bad of [
+      `session:channel:${CH}`,
+      "channel:general",
+      `channel:${CH}/weekly`,
+      `channel:${CH}/daily/daily`,
+      `channel:${CH}/`,
+      `session:${CH}/daily`,
+      `${CH}/daily`,
+    ])
+      expect(parseDodokTarget(bad), bad).toBeNull();
+    expect(formatDodokTarget(CH)).toBe(`session:${CH}`);
+  });
+
+  it("코어가 저장하는 꼴은 접두어를 지키고, 다시 넣어도 같다", () => {
+    for (const [raw, out] of [
+      [CH.toUpperCase(), `session:${CH}`],
+      [`session:${CH}`, `session:${CH}`],
+      [`dodok:channel:${CH}`, `channel:${CH}`],
+      [`channel:${CH}/daily`, `channel:${CH}/daily`],
+    ] as const) {
+      expect(normalizeDodokTarget(raw)).toBe(out);
+      expect(normalizeDodokTarget(out)).toBe(out);
+    }
+    expect(normalizeDodokTarget("channel:general")).toBeUndefined();
+  });
+
+  it("맨 첫 줄의 지시만 뗀다", () => {
+    expect(takeSessionLine("[[dodok session: AI 뉴스]]\n\n본문\n둘째")).toEqual({
+      text: "본문\n둘째",
+      session: "AI 뉴스",
+    });
+    expect(takeSessionLine("[[Dodok Session:x]]  \r\n    들여 쓴 줄")).toEqual({
+      text: "    들여 쓴 줄",
+      session: "x",
+    });
+    expect(takeSessionLine("[[dodok session: ]]\n본문")).toEqual({ text: "본문", session: "" });
+    expect(takeSessionLine("[[dodok session: 만]]")).toEqual({ text: "", session: "만" });
+    expect(takeSessionLine(`[[dodok session: ${"가".repeat(900)}]]\n본문`).session).toHaveLength(500);
+    for (const text of [
+      "본문\n[[dodok session: x]]\n끝",
+      "\n[[dodok session: x]]\n본문",
+      "```\n[[dodok session: x]]\n```",
+      "> [[dodok session: x]]\n본문",
+      "`[[dodok session: x]]`\n본문",
+      "[[dodok session: x]] 같은 줄의 글\n본문",
+      "[[dodok session: 줄이\n바뀐 것]]\n본문",
+      "[[reply_to: 1]]\n본문",
+    ])
+      expect(takeSessionLine(text)).toEqual({ text });
   });
 
   it("세션 키에서 대화 id 를 뽑는다", () => {

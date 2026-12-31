@@ -418,7 +418,7 @@ export const conversations = pgTable(
     channelId: uuid("channel_id").notNull(),
     title: str("title").notNull(),
     titleSource: str("title_source").notNull(), // "user" | "auto"
-    createdByType: str("created_by_type").notNull(), // "user" | "automation" | "agent"(서브세션을 연 에이전트)
+    createdByType: str("created_by_type").notNull(), // "user" | "automation" | "agent"(서브세션을 열었거나 자동화의 글로 새 세션을 연 에이전트)
     createdById: uuid("created_by_id").notNull(), // 사용자 id 또는 자동화 id — FK 가 아니다(자동화를 지워도 대화는 남는다)
     createdAt: ts("created_at").notNull(),
     lastMessageAt: ts("last_message_at"), // 목록 정렬(최근 활동순). 메시지가 없으면 null
@@ -1465,6 +1465,37 @@ export const surfaceUpdates = pgTable(
     foreignKey({
       columns: [t.workspaceId, t.surfaceId],
       foreignColumns: [messageSurfaces.workspaceId, messageSurfaces.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * 자동화의 글을 채널로 보냈을 때 어느 세션에 올렸나(runs/proactive-sessions.ts). key 는 실행 하나(`run:…`)나 날 하나(`day:…`)다. 기본 키라 거의
+ * 동시에 와도 세션이 둘 생기지 않는다. 지난 줄은 새 줄을 쓸 때 지운다
+ */
+export const proactiveSessions = pgTable(
+  "proactive_sessions",
+  {
+    workspaceId: orgId(),
+    channelId: uuid("channel_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    key: str("key").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.channelId, t.agentId, t.key] }),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }).onDelete("cascade"),
   ],
 );

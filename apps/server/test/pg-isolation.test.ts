@@ -108,7 +108,7 @@ describe("스키마의 규칙", () => {
   afterAll(() => db.drop());
 
   it("조직의 테이블은 모두 org_id(NOT NULL, 기본값 없음)와 강제된 정책을 갖는다", async () => {
-    expect(tenantTables).toHaveLength(47);
+    expect(tenantTables).toHaveLength(48);
     const { rows } = await db.pg.pool.query(`
       SELECT c.relname AS name, c.relrowsecurity AND c.relforcerowsecurity AS forced,
         (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
@@ -121,6 +121,22 @@ describe("스키마의 규칙", () => {
           ? { name: r.name, forced: false, policies: 0, org: null }
           : { name: r.name, forced: true, policies: 1, org: true },
       );
+  });
+
+  it("조직의 테이블은 권한과 정책의 내용도 모두 같다", async () => {
+    const { rows } = await db.pg.pool.query(
+      `
+      SELECT c.relname AS name, c.relacl::text AS acl,
+        (SELECT string_agg(concat_ws(' ', p.polcmd, p.polpermissive, p.polroles::text,
+          replace(pg_get_expr(p.polqual, p.polrelid), c.relname, 't'),
+          replace(pg_get_expr(p.polwithcheck, p.polrelid), c.relname, 't')), ';')
+         FROM pg_policy p WHERE p.polrelid = c.oid) AS policy
+      FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname <> ALL ($1)`,
+      [NOT_TENANT],
+    );
+    const [first] = rows;
+    expect(first!.acl).toContain("app_user=");
+    for (const r of rows) expect({ ...r, name: "" }, r.name).toEqual({ ...first, name: "" });
   });
 
   it("조직의 테이블을 가리키는 외래 키는 모두 org_id 를 함께 건다", () => {

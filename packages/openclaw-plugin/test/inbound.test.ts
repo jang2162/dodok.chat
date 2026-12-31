@@ -48,7 +48,7 @@ describe("toInboundFacts", () => {
         conversationId: CH,
         agentId: "main",
         sessionKey: `agent:main:dodok:channel:${CH}`,
-        target: `channel:${CH}`,
+        target: `session:${CH}`,
         messageId: d.message.id,
         timestamp: Date.parse("2026-09-15T00:14:00Z"),
         sender: { id: "user:jang", name: "장병현", isBot: false },
@@ -62,7 +62,7 @@ describe("toInboundFacts", () => {
           routeSessionKey: `agent:main:dodok:channel:${CH}`,
           dispatchSessionKey: `agent:main:dodok:channel:${CH}`,
         },
-        reply: { to: `channel:${CH}`, originatingTo: `channel:${CH}` },
+        reply: { to: `session:${CH}`, originatingTo: `session:${CH}` },
       },
     });
   });
@@ -85,8 +85,8 @@ describe("toInboundFacts", () => {
       threadId: ROOT,
     });
     expect(res.facts.reply).toEqual({
-      to: `channel:${CH}`,
-      originatingTo: `channel:${CH}`,
+      to: `session:${CH}`,
+      originatingTo: `session:${CH}`,
       messageThreadId: ROOT,
     });
     expect(res.facts.route).toEqual({
@@ -96,7 +96,7 @@ describe("toInboundFacts", () => {
       dispatchSessionKey: THREAD_KEY,
     });
     expect(res.facts.route).not.toHaveProperty("parentSessionKey");
-    expect(res.facts.target).toBe(`channel:${CH}`);
+    expect(res.facts.target).toBe(`session:${CH}`);
     expect(res.facts.botLoopProtection?.conversationId).toBe(CH);
   });
 

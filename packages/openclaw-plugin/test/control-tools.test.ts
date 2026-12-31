@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BridgeClient, BridgeRequestError } from "../src/bridge-client";
 import { registerBridge, releaseBridge, setCorrelation } from "../src/bridge-registry";
 import {
+  AUTOMATION_TARGETS,
   CONTROL_PLUGIN_TOOL_NAMES,
   CONTROL_TOOL_PREFIX,
   type ControlAgentTool,
@@ -83,6 +84,18 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
     ]);
     // 세션 대화 id 를 얻는 길 — read_messages 가 conversationId 를 요구한다
     expect(CONTROL_PLUGIN_TOOL_NAMES).toContain("dodok_list_conversations");
+  });
+
+  it("자동화의 받는 곳을 적는 법은 그 서버에서만, 세션 목록의 설명에만 붙는다", () => {
+    const make = (features: string[]) =>
+      createControlToolFactory({
+        getBridge: () => ({ supports: (f: string) => features.includes(f) }) as never,
+      })({ sessionKey: CHANNEL_KEY })!;
+    const [old, now] = [make([]), make(["channelPost"])];
+    const changed = now.filter((t, i) => t.description !== old[i]!.description);
+    expect(changed.map((t) => t.name)).toEqual(["dodok_list_conversations"]);
+    expect(changed[0]!.description).toContain("One run posts to one session");
+    expect(AUTOMATION_TARGETS.length).toBeLessThan(460);
   });
 
   it("현황판을 아는 서버에서만 현황판 도구와 open_subsessions 의 항목 칸이 보인다", () => {

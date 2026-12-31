@@ -238,7 +238,8 @@ export async function markMultiCallInChannel(
 }
 
 export type CreateAgentMessageInput = {
-  conversationId: string;
+  /** 함수면 같은 트랜잭션에서 세션을 고르거나 만든다 — 자동화의 글을 채널로 보낸 것(runs/proactive-sessions.ts) */
+  conversationId: string | PickConversation;
   agentId: string;
   runId?: string;
   /** 브리지 outboundId — 중복 제거 키 */
@@ -1037,7 +1038,11 @@ export async function createAgentMessage(
   const result = await db.tx(async (tx) => {
     const existing = await one(tx.select().from(messages).where(eq(messages.externalId, input.externalId)));
     if (existing) return { message: rowToMessage(existing), created: false, dropped: [], root: undefined };
-    const conversation = await requireConversation(tx, input.conversationId);
+    const picked =
+      typeof input.conversationId === "string"
+        ? { conversationId: input.conversationId }
+        : await input.conversationId(tx);
+    const conversation = await requireConversation(tx, picked.conversationId);
     const { channelId } = conversation;
     const { accepted, dropped } = await claimBridgeAttachments(tx, {
       ids: input.attachmentIds ?? [],
@@ -1090,8 +1095,12 @@ export async function createAgentMessage(
         input.surface,
       );
     }
-    return { message, created: true, dropped, root: await updatedRoot(tx, message) };
+    // 새 대화는 첫 메시지를 담은 뒤의 행으로 알린다(sendUserMessage 와 같다)
+    const opened =
+      "created" in picked && picked.created ? await getConversation(tx, picked.created.id) : undefined;
+    return { message, created: true, dropped, root: await updatedRoot(tx, message), opened };
   });
+  if (result.opened) await bus.emit("conversation.created", { conversation: result.opened });
   // 트랜잭션 밖에서 — 호출자의 로그가 커밋을 붙잡지 않게
   if (result.dropped.length > 0) opts.onDroppedAttachments?.(result.dropped);
   if (result.created) await emitCreated(bus, result.message, result.root, opts.silent === true);

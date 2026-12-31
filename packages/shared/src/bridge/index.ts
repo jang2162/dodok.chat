@@ -75,6 +75,7 @@ export const BRIDGE_SERVER_FEATURES = [
   "a2uiMedia",
   "a2uiCharts",
   "attachmentRead",
+  "channelPost",
 ] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;
 
@@ -304,6 +305,22 @@ export type ConfigSet = z.infer<typeof ConfigSet>;
 export const ConfigSetResult = z.object({ applied: z.enum(["live", "restart_required"]) });
 export type ConfigSetResult = z.infer<typeof ConfigSetResult>;
 
+/**
+ * 먼저 보내는 글을 채널로 보냈다(`--to channel:<채널 ID>`) — 어느 세션에 올릴지는 서버가 정한다. 이때 `conversationId` 는 채널 id 다. 작업의
+ * id 와 이름은 플러그인이 적는 값이라 글을 모으고 제목을 짓는 데만 쓴다
+ */
+export const ChannelPost = z.object({
+  /** 하루의 글을 세션 하나에(`/daily`) — 아니면 실행마다 새 세션 */
+  daily: z.boolean(),
+  jobId: z.string().min(1).max(128),
+  /** 실행 하나의 글이 여러 번에 나눠 와도(첨부 둘 등) 한 세션에 모은다 */
+  runId: z.string().min(1).max(128).optional(),
+  jobName: z.string().max(200).optional(),
+  /** 에이전트가 글의 첫 줄에 적은 세션(`[[dodok session: …]]`) — 제목이나 `session:<세션 ID>`. 그 줄은 text 에서 이미 뗐다 */
+  session: z.string().max(500).optional(),
+});
+export type ChannelPost = z.infer<typeof ChannelPost>;
+
 const OutboundMessageBase = z.object({
   outboundId: z.string().min(1).max(128), // 중복 제거 키 (messages.external_id)
   conversationId: Id, // 채널은 서버가 대화에서 찾는다
@@ -323,6 +340,8 @@ const OutboundMessageBase = z.object({
    * 서버는 그때 돌고 있는 실행에 붙이지 않는다. 플러그인이 적는 값이라 권한으로 쓰지 않는다 — 받는 곳은 서버가 정한다
    */
   unprompted: z.enum(["late", "proactive"]).optional(),
+  /** `unprompted: "proactive"` 일 때만 본다. 옛 서버는 버리고 conversationId 를 세션으로 읽어 거절한다 */
+  channelPost: ChannelPost.optional(),
   ts: IsoDateTime,
 });
 /** 카드 하나에 형식 하나, 카드에는 본문 글이 있어야 한다 — 옛 웹·푸시·검색은 글만 본다(A2UI 스펙 A8) */
