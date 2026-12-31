@@ -63,9 +63,9 @@ function Standing({ view }: { view: ChartView }) {
   const picked = at !== undefined && at < points.length ? at : undefined;
   const line = type === "line";
   const row = points[picked ?? (line ? points.length - 1 : -1)];
-  const formats = names.map((_, i) => formatterFor(points.map((p) => p.values[i]!)));
   const values = names.map((_, i) => (row ? row.values[i]! : totalOf(points.map((p) => p.values[i]!))));
-  const all = formatterFor(points.flatMap((p) => p.values));
+  // 합계도 같은 자릿수로 적는다
+  const format = formatterFor(points.flatMap((p) => p.values));
   const when = row ? (picked === undefined ? `마지막(${row.name})` : row.name) : "합계";
   const single = names.length === 1;
   return (
@@ -75,9 +75,7 @@ function Standing({ view }: { view: ChartView }) {
         <p className="flex min-h-5 flex-wrap items-center gap-x-2">
           <span className="text-ui-muted">{when}</span>
           {(single || !line) && (
-            <b className="font-semibold tabular-nums">
-              {single ? formats[0]!(values[0]!) : all(totalOf(values))}
-            </b>
+            <b className="font-semibold tabular-nums">{format(single ? values[0]! : totalOf(values))}</b>
           )}
           {target && (
             <span className="ml-auto flex items-center gap-1.5">
@@ -89,7 +87,7 @@ function Standing({ view }: { view: ChartView }) {
             </span>
           )}
         </p>
-        {!single && <Legend names={names} values={values.map((v, i) => formats[i]!(v))} line={line} />}
+        {!single && <Legend names={names} values={values.map(format)} line={line} />}
       </div>
       <Plot view={view} picked={picked} onPick={setAt} />
       {target && (
@@ -129,13 +127,15 @@ function Lying({ view }: { view: ChartView }) {
                 {format(p.values.every((v) => v === null) ? null : totalOf(p.values))}
               </b>
             </span>
-            <span aria-hidden className="relative h-3">
+            <span aria-hidden className="relative isolate h-3">
               {stacks[i]!.map(({ series, from, to, end }) => (
                 <span
                   key={series}
                   className={cn("absolute inset-y-0", end && (to > from ? "rounded-r-sm" : "rounded-l-sm"))}
                   style={{
                     background: seriesColor(series),
+                    // 아주 작은 조각끼리는 겹친다 — 안쪽 것이 보이게
+                    zIndex: names.length - series,
                     left: `${((Math.min(from, to) - low) / span) * 100}%`,
                     width: `max(2px, ${(Math.abs(to - from) / span) * 100}% - ${end ? 0 : 2}px)`,
                   }}

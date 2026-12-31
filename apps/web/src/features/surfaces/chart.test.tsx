@@ -53,12 +53,12 @@ afterEach(() => vi.restoreAllMocks());
 describe("세운 막대", () => {
   it("고르기 전에는 합계, 화살표 키로 고르면 그 날의 값이다. Esc 로 푼다", async () => {
     renderWithClient(el({ target: { label: "예산", value: 5 } }, DAYS));
-    expect(figure()).toHaveTextContent("합계18.75예산5가15.25나3.5");
+    expect(figure()).toHaveTextContent("합계18.75예산5가15.25나3.50");
     const slider = screen.getByRole("slider", { name: "비용($) 값 보기" });
     await userEvent.tab();
     expect(slider).toHaveFocus();
     await userEvent.keyboard("{ArrowLeft}");
-    expect(figure()).toHaveTextContent("12월 31일8.25예산5가6.25나2.0");
+    expect(figure()).toHaveTextContent("12월 31일8.25예산5가6.25나2.00");
     await userEvent.keyboard("{ArrowLeft}");
     expect(slider).toHaveAttribute("aria-valuetext", "12월 30일, 가 5, 나 -");
     expect(figure()).toHaveTextContent("12월 30일5.00예산5가5.00나-");
@@ -102,7 +102,7 @@ it("선은 마지막 값을 보이고, 값이 없는 자리에서 끊는다. 계
       [...DAYS, ["2027-01-01", 7, 3]].map((r, i) => (i === 1 ? [r[0], r[1], ""] : r)),
     ),
   );
-  expect(figure()).toHaveTextContent("마지막(2027년 1월 1일)가7.00나3.0");
+  expect(figure()).toHaveTextContent("마지막(2027년 1월 1일)가7.00나3.00");
   const lines = [...container.querySelectorAll('path[stroke-width="2"][fill="none"]')];
   expect(lines.map((p) => (p.getAttribute("d")?.match(/M/g) ?? []).length)).toEqual([1, 2]);
   expect(container.querySelectorAll("svg circle").length).toBeGreaterThan(0);
