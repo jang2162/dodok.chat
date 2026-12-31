@@ -275,7 +275,6 @@ describe("buildQueryOptions", () => {
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
       CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "8192",
       CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR: "1",
-      CLAUDE_CODE_FORK_SUBAGENT: "0",
     });
     const serialized = JSON.stringify(o.env);
     for (const secret of ["sk-ant-secret", "drn_secret", "aws-secret", "ANTHROPIC_API_KEY", "AWS_SECRET"]) {
@@ -1609,7 +1608,7 @@ describe("에이전트 명령(에이전트 명령 스펙 5.3·C14·C15·C17)", (
     expect(buildQueryOptions(runSpec(), deps(false)).plugins).toEqual([]);
   });
 
-  const preToolUse = async (permissionMode: string, toolName: string) => {
+  const preToolUse = async (permissionMode: string, toolName: string, reported = permissionMode) => {
     const o = buildQueryOptions(runSpec({ permissionMode: permissionMode as never }), deps(false));
     const hook = o.hooks?.PreToolUse?.[0]?.hooks[0];
     if (!hook) throw new Error("no PreToolUse hook");
@@ -1618,7 +1617,7 @@ describe("에이전트 명령(에이전트 명령 스펙 5.3·C14·C15·C17)", (
         hook_event_name: "PreToolUse",
         tool_name: toolName,
         tool_input: {},
-        permission_mode: permissionMode,
+        permission_mode: reported,
       } as never,
       "toolu_1",
       { signal: new AbortController().signal },
@@ -1646,6 +1645,13 @@ describe("에이전트 명령(에이전트 명령 스펙 5.3·C14·C15·C17)", (
     expect(await preToolUse("default", "Bash")).toEqual(ASK);
     expect(await preToolUse("dontAsk", "Bash")).toEqual(DENY);
     expect(await preToolUse("plan", "Bash")).toEqual({});
+  });
+
+  it("PreToolUse — fork 안의 도구(모드가 bubble 로 온다)는 그 실행의 모드로 판정한다", async () => {
+    expect(await preToolUse("default", "Bash", "bubble")).toEqual(ASK);
+    expect(await preToolUse("dontAsk", "Bash", "bubble")).toEqual(DENY);
+    expect(await preToolUse("default", "Read", "bubble")).toEqual({});
+    expect(await preToolUse("bypassPermissions", "Bash", "bubble")).toEqual({});
   });
 
   it("PreToolUse does not ask for Edit in acceptEdits or for mcp__dodok__post", async () => {

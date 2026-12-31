@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { compareVersions } from "@dodok/shared";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { type ClaudeLab, claudeBins, claudeLab, type LabRun, type Step } from "./helpers/claude-lab";
 
@@ -197,11 +198,6 @@ it.each(bins)("서브에이전트 — 앞에서와 백그라운드에서 %#", TI
   expect(cli.late.map((e) => e.type)).toEqual(
     expect.arrayContaining(["SUBAGENT_STARTED", "SUBAGENT_FINISHED"]),
   );
-  // 대화를 통째로 물려받는 서브에이전트는 없다(run.ts cliEnv)
-  const fork = { description: "d", prompt: "SUB-TASK", subagent_type: "fork" };
-  expect(last(await cli.run({ ...mode, does: [{ tool: "Agent", input: fork }] }))).toContain(
-    "Agent type 'fork' not found",
-  );
   const back = await cli.run({ ...mode, does: does(true) });
   expect(back.final?.text).toBe("WAITS");
   await vi.waitFor(() => expect(cli.followups.at(-1)?.final?.text).toBe("KNOWS"), { timeout: 20_000 });
@@ -314,3 +310,67 @@ it.each(bins)("그 사이에 중지하면 이어서 답하지 않는다 %#", TIM
   await vi.waitFor(() => expect(cli.held()).toBe(false), { timeout: 20_000 });
   expect(cli.followups).toEqual([]);
 });
+
+it.for(bins)(
+  "fork — 활동과 승인이 보이고, 이어서 답하고, 비용이 잡히고, 중지하면 함께 멈춘다 %#",
+  TIMEOUT,
+  async (bin, { skip }) => {
+    const cli = await lab.open(bin);
+    // SDK 에서는 이 판부터 켜져 있다
+    if (compareVersions(cli.found.version ?? "0", "2.1.302") < 0) return skip();
+    const does =
+      (command: string, slow?: number) =>
+      (said: string): Step => {
+        if (said.includes("<fork-boilerplate>"))
+          return said.includes("FORK-SAID") ? { text: "FORK-ANSWER" } : bash(command);
+        if (said.includes("<task-notification>")) return { text: "KNOWS" };
+        return said.includes("tool_result")
+          ? { text: "MAIN-REPLY", slow }
+          : {
+              tool: "Agent",
+              input: {
+                description: "d",
+                prompt: "DIRECTIVE",
+                subagent_type: "fork",
+                run_in_background: true,
+              },
+            };
+      };
+    // 본 답보다 늦게 끝나는 것과 먼저 끝나는 것
+    for (const [command, slow] of [
+      ["sleep 2; echo FORK-SAID", 0],
+      ["echo FORK-SAID", 2500],
+    ] as const) {
+      cli.followups.length = 0;
+      cli.late.length = 0;
+      const r = await cli.run({ permissionMode: "default", does: does(command, slow) });
+      expect(r.final?.text).toBe("MAIN-REPLY");
+      await vi.waitFor(() => expect(cli.held()).toBe(false), { timeout: 20_000 });
+      expect(cli.followups.map((f) => [f.final?.text, f.error])).toEqual([["KNOWS", undefined]]);
+      // 묻지 않던 명령(echo)도 다른 서브에이전트처럼 묻는다
+      const asked = [r, ...cli.followups].flatMap((f) => f.asked.map((a) => a.split(" ")[0]));
+      expect(asked).toEqual(["Agent", "Bash"]);
+      expect(cli.late.map((e) => e.type)).toEqual(
+        expect.arrayContaining(["SUBAGENT_STARTED", "TOOL_CALL_RESULT", "SUBAGENT_FINISHED"]),
+      );
+      // 요청 다섯(본 답 둘, fork 둘, 이어지는 답 하나)의 비용이 빠짐없이 한 번씩
+      const cost = [r, ...cli.followups].reduce((sum, f) => sum + (f.final?.costUsd ?? 0), 0);
+      expect(cost).toBeCloseTo(5 * 0.0021, 6);
+    }
+    cli.followups.length = 0;
+    cli.late.length = 0;
+    const stop = new AbortController();
+    const running = setInterval(() => {
+      if (cli.late.some((e) => e.type === "TOOL_CALL_END")) stop.abort();
+    }, 20);
+    const r = await cli.run({
+      permissionMode: "bypassPermissions",
+      does: does("sleep 30", 20_000),
+      signal: stop.signal,
+    });
+    clearInterval(running);
+    expect(r.final?.stopReason).toBe("aborted");
+    await vi.waitFor(() => expect(cli.late.at(-1)?.type).toBe("SUBAGENT_ERROR"), { timeout: 10_000 });
+    expect([cli.held(), cli.tasks.at(-1), cli.followups]).toEqual([false, [], []]);
+  },
+);

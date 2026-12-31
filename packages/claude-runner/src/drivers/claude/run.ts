@@ -112,8 +112,6 @@ export function cliEnv(baseEnv: NodeJS.ProcessEnv, configDirOverride?: string): 
   // 자동 검사가 답하지 못한 도구가 하나라도 있으면 2.1.337 부터 턴 전체를 오류로 끝낸다. 도구는 거절된 채로 모델이 답을 마쳤으므로 그
   // 답을 그대로 보인다(plan 도 이 검사를 쓴다)
   env.CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR = "1";
-  // 대화 전체를 물려받아 도는 서브에이전트(`fork`) — 2.1.302 부터 SDK 에서도 켜져 있다. 문맥을 통째로 한 번 더 쓰므로 켜지 않는다
-  env.CLAUDE_CODE_FORK_SUBAGENT = "0";
   return env;
 }
 
@@ -434,7 +432,8 @@ export function buildQueryOptions(
                   ? null
                   : preToolDecision(
                       toolName,
-                      mode ?? live?.permissionMode ?? spec.permissionMode,
+                      // default 에서 띄운 fork 안의 도구는 `bubble` 로 온다 — 그 실행의 모드로 본다
+                      (mode === "bubble" ? undefined : mode) ?? live?.permissionMode ?? spec.permissionMode,
                       botMcp.allowedTools,
                     );
               if (decision === null) return answer({});
