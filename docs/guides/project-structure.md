@@ -805,8 +805,9 @@ src/
 ├─ components-schema.ts   message 툴에 끼울 components 스키마 조각 (shared/components를 그대로 노출). url 설명에 `artifact://<파일 이름>` 관례
 ├─ config.ts              계정 설정 스키마 — bridgeUrl·token, 첨부 상한 mediaMaxMb(선택, 1~20 → min(값 MiB, 20 MiB))
 ├─ media-http.ts          Phase 2 ③. 브리지 URL → HTTP 오리진(wss→https, 경로 제거), 첨부 받기·올리기(fetch 주입, 30s, 네트워크 오류만 1회 재시도). 상태 없음
-├─ inbound-media.ts       Phase 2 ③(순수). 인바운드 이미지 첨부를 병렬로 받아 saveMediaBuffer(maxBytes 20 MiB) → media fact(url 없음).
-│                         이미지가 아닌 첨부는 본문 끝 `[첨부 파일: 이름]`, 실패는 `[이미지를 불러오지 못했습니다: 이름]` — 런은 막지 않는다
+├─ inbound-media.ts       Phase 2 ③(순수). 인바운드 첨부를 받아(이미지는 한꺼번에, 파일은 둘씩 40초 안에) saveMediaBuffer(maxBytes 20 MiB) → media fact(url 없음).
+│                         파일을 다루는 법과 받지 못한 까닭은 본문 끝 줄 — 런은 막지 않는다
+├─ delivery-once.ts       같은 deliveryId 가 다시 오면 진행 중이거나 끝난 답을 함께 준다
 ├─ outbound-media.ts      Phase 2 ③(순수). 원천 모으기(툴 media/mediaUrls·deliver mediaUrls)·이름 정리·겹치면 ` (2)`·loadWebMediaRaw 옵션·올리기,
 │                         실패 사유는 오류 코드별 고정 문구(원문은 가려서 로그에만 — 스펙 11장 Ruling 3), 미디어만 있는 final 도 보낸다(shouldDeliverFinal)
 ├─ control-tools.ts       제어 도구 팩토리(createControlToolFactory — index.ts 의 registerFull 에서 api.registerTool). dodok 세션 키가 아니면 null, 이름 `dodok_<tool>`(Gateway 는 플러그인·코어
@@ -850,7 +851,7 @@ SDK import 경로: `openclaw/plugin-sdk/plugin-entry`, `openclaw/plugin-sdk/chan
 - `src/edit-places.ts`(파일 변경이 닿는 자리) · `src/approval-cards.ts`(카드를 띄우고 기다리기) · `src/run-tools.ts`(실행 하나의 dodok 도구) — Codex 와 OpenCode 가 함께 쓴다. `src/text-stream.ts`(글 조각을 활동으로)와 `src/effort-levels.ts` 도 같다.
 - `src/env.ts`(자식에게 넘기는 환경 변수) · `src/approval-text.ts`(카드에 실을 글 다듬기) — 드라이버가 함께 쓴다.
 - `src/dodok-mcp-http.ts` — 같은 dodok MCP 서버를 127.0.0.1 의 HTTP 로 연다. SDK 안의 서버를 쓸 수 없는 프로그램(Codex·OpenCode 드라이버)의 것이고 Claude Code 는 쓰지 않는다. 실행마다 토큰이 다르고 실행이 끝나면 거절한다. 토큰을 로그·명령 인수·자식의 환경에 싣지 않는다.
-- `src/post-tool.ts`·`src/files.ts` — `mcp__dodok__post`(카드·파일, 작업 디렉터리 경계, macOS `O_NOFOLLOW_ANY`·Linux `/proc/self/fd`). `src/images.ts`·`src/attachments-http.ts` — 트리거 이미지 받기·파일 올리기(헤더 `x-dodok-conversation-id`). 나가는 글 `RunnerOutboundPost` 는 `conversationId` 를 싣는다.
+- `src/post-tool.ts`·`src/files.ts` — `mcp__dodok__post`(카드·파일, 작업 디렉터리 경계, macOS `O_NOFOLLOW_ANY`·Linux `/proc/self/fd`). `src/inbound-files.ts` — 이미지가 아닌 첨부를 `<설정 폴더>/files/<세션>/<메시지>/` 에 받고 30일 뒤 지운다, 드라이버가 그 폴더만 읽기로 연다. `src/images.ts`·`src/attachments-http.ts` — 트리거 이미지 받기·파일 올리기(헤더 `x-dodok-conversation-id`). 나가는 글 `RunnerOutboundPost` 는 `conversationId` 를 싣는다.
 - `src/surface-tools.ts` — 카드 도구 `mcp__dodok__show_ui`·`mcp__dodok__update_ui`. 정의와 처리는 shared `surfaces/tools.ts` 이고 여기는 지금 실행의 이름으로 보내는 길만 준다. 서버가 기능 `a2ui` 를 알린 연결에서만 싣는다. 폼의 설명은 `a2uiForms` 까지 알릴 때만 붙는다(`surfaceToolsFor`).
 - `src/control-tools.ts` — 제어 도구 24개를 `mcp__dodok__<tool>` 로(런마다 그 런의 runId 에 묶는다, `allowedTools` 에 늘 — 러너 도구 승인과 확인 카드로 두 번 묻지 않게). 실행은 `connection.ts` 의 `RunBridge.control` — 그 런을 시작한 연결 세대가 끊겼으면 `ADAPTER_UNAVAILABLE`, 아니면 `emitWithAck("control.call")` 을 `CONTROL_CALL_TIMEOUT_MS` 까지(끊김·초과는 「결과를 모른다」).
 - `scripts/build.mjs` — esbuild 단일 번들 `dist/main.js`(SDK external, 정확 핀 확인). `scripts/fake-messages-api.ts` — 런 0회 하네스의 로컬 가짜 Messages API(`docs/guides/live-smoke.md` 「Claude 러너 런 0회 하네스」 절).

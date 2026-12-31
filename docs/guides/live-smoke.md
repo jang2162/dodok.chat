@@ -254,7 +254,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
   원격이 `2026.9.5` 이상이면 **ADR 0004 이전 번들은 배포에서도 에이전트가 카드를 못 보낸다**(결함 1) — 호스트의 플러그인을 새 번들로 바꾸고, 그 버전에서 「런 0회 하네스 — 모델 없이 모델 런의 툴 경로를 두드리기」 절을 한 번 돌린다. `pluginBuiltWithSdk` 는 Gateway 버전이 아니다(「전제」 절).
 - dev 프로필 전용 주의(내장 cron·`~/.openclaw-dev` 잔여물)는 원격 호스트의 설정·예정 작업으로 바뀐다 — 호스트에서 `openclaw cron list` 로 본다.
 - **[사람] 첨부(Phase 2 ③) — 호스트 설정 둘을 정한다**(스펙 `docs/superpowers/specs/2026-09-23-attachments-design.md` 5.3, 스파이크 보고서 Q1·2-3).
-  ① **`attachments.ttlHours`** — 설정하지 않으면 플러그인이 저장한 사람 이미지 원본(`media/inbound/`)이 호스트에 **영구히** 남는다. Gateway 의 시간당 미디어 정비는 이 값이 있을 때만 지운다. 너무 짧으면 이력 재생에서 이미지가 빠진다(전사가 그 경로를 기억한다). 이미지는 호스트에 최소 세 부가 생긴다 — 원본, claude CLI 복사본(`<ws>/.openclaw-cli-images/`, 7일 스윕), 스테이징(`<ws>/media/inbound/openclaw-staged-*`, 정리 코드를 못 찾음).
+  ① **`attachments.ttlHours`** — 설정하지 않으면 플러그인이 저장한 첨부(이미지와 파일)의 원본(`media/inbound/`)이 호스트에 **영구히** 남는다. 파일은 턴마다의 사본(`media/turn-input-*`)까지 두 벌이다. 168(7일, OpenClaw 가 받는 가장 큰 값)을 권한다. Gateway 의 시간당 미디어 정비는 이 값이 있을 때만 지운다. 너무 짧으면 이력 재생에서 이미지가 빠진다(전사가 그 경로를 기억한다). 이미지는 호스트에 최소 세 부가 생긴다 — 원본, claude CLI 복사본(`<ws>/.openclaw-cli-images/`, 7일 스윕), 스테이징(`<ws>/media/inbound/openclaw-staged-*`, 정리 코드를 못 찾음).
   ② **`tools.fs.workspaceOnly`** — `false`(기본)면 모델이 **호스트에서 읽을 수 있는 아무 파일이나** `message` 툴 `media` 로 채널에 보낼 수 있다(플러그인은 `loadWebMediaRaw` 에 Gateway 의 `mediaAccess` 를 그대로 넘긴다). `true` 면 워크스페이스·미디어 캐시·임시 루트로 좁혀진다. 원격 호스트에서 어느 쪽인지 확인하고 적는다.
   계정 설정 `mediaMaxMb`(선택, 1~20, 기본 20)는 에이전트가 보내는 파일 한 개의 상한이다 — 서버 상한 20 MiB 를 넘을 수 없다.
 - 첨부 바이트는 브리지 WS 가 아니라 **같은 오리진의 HTTP** 로 오간다 — 플러그인이 `bridgeUrl` 의 `wss:`→`https:`(`ws:`→`http:`)로 바꿔 `GET`·`POST /bridge/attachments` 를 부른다(브리지 토큰). 터널·리버스 프록시가 `/bridge` WS 만 통과시키면 첨부만 실패한다. 요청 본문 상한은 20 MiB 보다 크게 둔다. 서버 쪽 블롭은 `DODOK_ATTACHMENTS_DIR`(기본 `<DODOK_DATA_DIR>/attachments`)에 쌓인다.
@@ -1312,14 +1312,14 @@ cd packages/claude-runner
 DODOK_CODEX_BIN=/tmp/codex-lab/node_modules/.bin/codex pnpm exec vitest run test/codex-real --maxWorkers=3
 ```
 
-- 66개가 돈다. `codex-real.events` 는 활동, 이어 가기, 중지를, `codex-real.worktree` 는 워크트리와 git 을 본다. 0개나 「skipped」 뿐이면 `DODOK_CODEX_BIN` 이 빠진 것이다.
+- 68개가 돈다. `codex-real.events` 는 활동, 이어 가기, 중지를, `codex-real.worktree` 는 워크트리와 git 을 본다. 0개나 「skipped」 뿐이면 `DODOK_CODEX_BIN` 이 빠진 것이다.
 - `DODOK_CODEX_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 11.1 도 고친다.
 - 시험 폴더는 macOS 는 `/Users/Shared`, Linux 는 홈 아래다. 임시 폴더는 Codex 가 따로 다루어 쓸 수 없다. `DODOK_CODEX_LAB` 으로 바꾼다.
 - Linux 는 컨테이너에서 `--network none --privileged --user root` 로 돌린다. Docker 기본 설정에서는 샌드박스가 뜨지 않아 「쓸 수 없음」 이 나오는 것이 맞다.
 
 ## OpenCode 러너의 시험 — 진짜 OpenCode + 가짜 chat completions API
 
-OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 37개로 보인다).
+OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 38개로 보인다).
 
 ```bash
 mkdir -p /tmp/opencode-lab && (cd /tmp/opencode-lab && npm init -y && npm i @opencode/cli@2.7.0)
@@ -1327,7 +1327,7 @@ cd packages/claude-runner
 DODOK_OPENCODE_BIN=/tmp/opencode-lab/node_modules/@opencode/cli/bin/opencode.exe pnpm exec vitest run test/opencode-real --maxWorkers=3
 ```
 
-- 버전 하나에 37개가 돈다. 여러 버전은 경로를 쉼표로 잇는다. 0개나 「skipped」 뿐이면 `DODOK_OPENCODE_BIN` 이 빠진 것이다.
+- 버전 하나에 38개가 돈다. 여러 버전은 경로를 쉼표로 잇는다. 0개나 「skipped」 뿐이면 `DODOK_OPENCODE_BIN` 이 빠진 것이다.
 - **새 버전은 모두 통과한 뒤에만** `drivers/opencode/version.ts` 의 `OPENCODE_TESTED_VERSIONS` 에 더한다. 상수에 없으면 드라이버가 거절해 시험이 떨어지므로, 더한 채로 돌려 보고 하나라도 떨어지면 뺀다.
 - `DODOK_OPENCODE_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 15.1 도 고친다.
 - `opencode-real.process` 는 `lsof` 와 `ps` 를 쓴다. 시험이 띄운 `sleep` 은 PID 로 끈다.

@@ -58,6 +58,18 @@ If you see a command instead of the button, update from a terminal on the Gatewa
 
 Each step can take a few minutes. Wait for it, and do not interrupt it. If you did interrupt it, restart the computer and begin again from step 1.
 
+## Limit how long attached files stay on the Gateway
+
+The plugin saves files and images that people attach on the Gateway's computer so that agents can read them. The Gateway keeps two copies of each and does not delete them on its own. To delete them after 7 days, the longest time the Gateway accepts, run this on that computer:
+
+```bash
+openclaw config set attachments.ttlHours 168
+```
+
+After a file is deleted, an agent can no longer open it. Attach the file again if the agent needs it.
+
+Agents on the same Gateway share one folder for these files. An agent that can read files on that computer can also read files from other private channels and direct messages. Use separate Gateways if conversations must not see each other's files.
+
 ## Turn off or delete a Gateway
 
 Open the **⋯** menu on the Gateway's page.
