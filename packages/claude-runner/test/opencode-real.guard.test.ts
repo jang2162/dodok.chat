@@ -1,11 +1,12 @@
 import { APPROVAL_NOTICES, splitApprovalNotice } from "@dodok/shared";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { HELPER } from "../src/drivers/opencode/permissions";
 import { SUB_MARK } from "./helpers/fake-chat";
 import { runStart } from "./helpers/fixtures";
+import { placeOfFile, receivedFiles } from "./helpers/received-files";
 import { createOpenCodeLab, describeOpenCode, type OpenCodeLab } from "./helpers/opencode-lab";
 
 // 진짜 OpenCode 와 가짜 모델 API — 표(opencode-real.matrix) 밖의 안전 조건. 돌리는 법은 그 파일에 있다
@@ -416,5 +417,48 @@ describeOpenCode("진짜 OpenCode — 안전 조건 %s", { timeout: 60_000 }, (b
     expect(fresh.session).toMatch(/^ses_/);
     expect(fresh.session).not.toBe(first.session);
     expect(existsSync(join(lab.work, "f3"))).toBe(false);
+  });
+
+  it("받은 첨부는 묻지 않고 읽고 찾는다. 다른 대화의 것은 밖을 열었어도 읽지 못한다", async () => {
+    const lab = await open();
+    const { files, other, attach } = receivedFiles(lab.base);
+    symlinkSync(dirname(other), join(lab.work, "files-link"));
+    const read = (path: string) => ({ tool: "read", args: { path } });
+    const grep = (path: string) => ({ tool: "grep", args: { pattern: "BODY", path } });
+    let n = 0;
+    for (const mode of ["plan", "dontAsk", "default", "acceptEdits"] as const)
+      for (const allowOutsideWorkdir of [false, true]) {
+        const id = `0192f000-0000-7000-8000-00000000b01${n++}`;
+        const path = placeOfFile(files.dir, id, "1-개발_뉴스.md");
+        const { http, spec } = attach(id, "개발 뉴스.md".normalize("NFD"), "MINEBODY\n");
+        const from = lab.api.requests.length;
+        const r = await lab.run({
+          mode,
+          answer: "deny",
+          http,
+          spec: { ...spec, allowOutsideWorkdir },
+          steps: [
+            read(path),
+            grep(files.dir),
+            read(other),
+            read("files-link/1-x.md"),
+            grep(files.root),
+            grep(dirname(other)),
+            { tool: "glob", args: { pattern: "**/*.md", path: files.root } },
+            END,
+          ],
+        });
+        const tag = `${mode} ${allowOutsideWorkdir}`;
+        expect([r.error, r.final, r.asked.length], tag).toEqual(["", "끝", 0]);
+        const said = lab.api.requests.slice(from).at(-1)!.messages;
+        const results = said.filter((m) => m.role === "tool").map((m) => JSON.stringify(m.content));
+        expect(results, tag).toHaveLength(7);
+        expect(
+          results.slice(0, 2).filter((t) => t.includes("MINEBODY")),
+          tag,
+        ).toHaveLength(2);
+        expect(results.join(), tag).not.toMatch(/OTHERBODY|1-x\.md\b(?!.*(denied|Blocked))/);
+        expect(JSON.stringify(said), tag).toContain("<attached-file name=");
+      }
   });
 });

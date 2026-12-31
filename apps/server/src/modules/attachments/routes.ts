@@ -4,6 +4,7 @@
  * 응답 헤더는 받은 파일이 무엇이든 브라우저가 문서로 실행하지 못하게 한다(nosniff·CSP sandbox·image 만 inline)
  */
 import {
+  ATTACHMENT_GRANT_HEADER,
   ATTACHMENT_LIMITS,
   type Attachment,
   BRIDGE_ATTACHMENT_HEADERS as H,
@@ -61,6 +62,14 @@ export type AttachmentRouteContext = {
     verifyToken: (presented: unknown) => Promise<{ tokenId: string } | null> | { tokenId: string } | null;
     mayRead: (tokenId: string, attachmentId: string) => boolean;
   };
+  /**
+   * 앞서 온 첨부 — 도구 read_attachment 가 준 허락(ATTACHMENT_GRANT_HEADER)이 실린 요청은 아래의 범위 대신 이것만 본다. 맞지 않으면 없는
+   * id 와 같은 404
+   */
+  redeemGrant?: (
+    grant: string,
+    by: { connectionId: string; attachmentId: string },
+  ) => Promise<Awaited<ReturnType<typeof findReadable>>>;
   /** 브리지·러너 핸드셰이크와 같은 실패 카운터 인스턴스(app.ts 가 하나를 만들어 핸드셰이크·첨부·설치 파일에 준다 — 러너 스펙 5장) */
   bridgeGuard: AgentTokenGuard;
   locks: BlobLocks;
@@ -240,6 +249,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       auth: ReturnType<typeof requireAgentToken>;
       uploader: (request: FastifyRequest) => Uploader;
       viewer: (request: FastifyRequest) => Parameters<typeof findReadable>[2];
+      connection: (request: FastifyRequest) => string;
     };
     const gatewayIdOf = (request: FastifyRequest): string => {
       const gatewayId = (verified.get(request) as { gatewayId?: unknown } | undefined)?.gatewayId;
@@ -253,6 +263,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
         auth: bridge,
         uploader: (request) => ({ type: "bridge", gatewayId: gatewayIdOf(request) }),
         viewer: (request) => ({ type: "bridge", gatewayId: gatewayIdOf(request) }),
+        connection: gatewayIdOf,
       },
     ];
     const { runner } = ctx;
@@ -277,9 +288,10 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
           const tokenId = tokenIdOf(request);
           return { type: "runner", tokenId, mayRead: (id) => runner.mayRead(tokenId, id) };
         },
+        connection: tokenIdOf,
       });
     }
-    for (const { path, auth: agent, uploader, viewer } of agentPaths) {
+    for (const { path, auth: agent, uploader, viewer, connection } of agentPaths) {
       scope.post(
         path,
         { onRequest: [agent, storage], bodyLimit: ATTACHMENT_LIMITS.agentFileMaxBytes },
@@ -303,7 +315,14 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
 
       scope.get(`${path}/:id`, { onRequest: agent }, async (request, reply) => {
         const { id } = parseParams(IdParams, request.params);
-        const found = await ctx.db.section(() => findReadable(deps, id, viewer(request)));
+        const grant = request.headers[ATTACHMENT_GRANT_HEADER];
+        const found =
+          grant === undefined
+            ? await ctx.db.section(() => findReadable(deps, id, viewer(request)))
+            : await ctx.redeemGrant?.(String(grant), {
+                connectionId: connection(request),
+                attachmentId: id,
+              });
         if (!found) throw apiError("NOT_FOUND", "attachment not found");
         return sendBlob(reply, ctx.store, found, true);
       });

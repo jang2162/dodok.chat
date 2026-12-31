@@ -6,7 +6,7 @@
  *   서버 --inbound.deliver--> bridge-client --> dispatchInbound --> runtime.channel.inbound.dispatch --> 에이전트 런
  *   에이전트 최종 응답 --delivery.deliver--> outbound.message
  *   에이전트 message 툴(send) --actions.handleAction--> outbound.message (components 포함)
- *   첨부 바이트는 브리지 오리진 HTTP 로 — 인바운드 이미지는 GET 해 Gateway 미디어 저장소에, 아웃바운드 미디어는 POST 해 attachmentIds 로
+ *   첨부 바이트는 브리지 오리진 HTTP 로 — 인바운드 첨부는 GET 해 Gateway 미디어 저장소에, 아웃바운드 미디어는 POST 해 attachmentIds 로
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -66,6 +66,7 @@ import {
   toInboundFacts,
 } from "./inbound";
 import { appendNotes, inboundSaveArgs, prepareInboundMedia } from "./inbound-media";
+import { createDeliveryOnce } from "./delivery-once";
 import { bridgeHttpOrigin, downloadAttachment, uploadAttachment } from "./media-http";
 import {
   buildOutboundMessage,
@@ -357,7 +358,7 @@ export async function dispatchInbound(params: {
   const token = account.token!;
   const save = channelRuntime.media?.saveMediaBuffer ?? getDodokRuntime().channel.media?.saveMediaBuffer;
   const inboundMedia = await prepareInboundMedia(delivery.message.attachments, {
-    download: (id) => downloadAttachment({ origin, token, id }),
+    download: (id, signal) => downloadAttachment({ origin, token, id, ...(signal ? { signal } : {}) }),
     save: async (bytes, mime, name) => {
       if (!save) throw new Error("saveMediaBuffer unavailable");
       return await save(...inboundSaveArgs(bytes, mime, name));
@@ -377,7 +378,8 @@ export async function dispatchInbound(params: {
     logger.info(
       logLine("inbound-media", {
         deliveryId: facts.correlation.deliveryId,
-        images: inboundMedia.facts.length,
+        images: inboundMedia.facts.filter((f) => f.kind === "image").length,
+        files: inboundMedia.facts.filter((f) => f.kind === "document").length,
         notes: inboundMedia.notes.length,
         reasons: inboundMedia.reasons,
       }),
@@ -569,6 +571,7 @@ async function startDodokAccount(ctx: {
   const remoteUpdateEnabled = () =>
     resolveRemoteUpdate(sectionOf(runtime.config.current() as OpenClawConfig));
 
+  const once = createDeliveryOnce<InboundDeliverResult>();
   const bridge: BridgeClient = createBridgeClient({
     url: account.bridgeUrl,
     token: account.token,
@@ -582,7 +585,10 @@ async function startDodokAccount(ctx: {
     },
     logger,
     handlers: {
-      onInbound: (delivery) => dispatchInbound({ delivery, account, channelRuntime, bridge, logger }),
+      onInbound: (delivery) =>
+        once(delivery.deliveryId, () =>
+          dispatchInbound({ delivery, account, channelRuntime, bridge, logger }),
+        ),
       onConfigSet: (payload) => writeChannelConfig(runtime, payload, logger),
       onReady: () => setStatus({ accountId: account.accountId, running: true, connected: true }),
       onPluginUpdate: async (payload) => {

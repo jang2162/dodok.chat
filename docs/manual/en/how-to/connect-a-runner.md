@@ -115,6 +115,17 @@ To keep the sign-in separate, name a folder in `~/.dodok-runner/config.json` and
 XDG_DATA_HOME=~/.dodok-runner/opencode opencode auth login --standalone
 ```
 
+## Files that people attach
+
+The runner saves attached files in `~/.dodok-runner/files` on its computer, not in the project folder. They are deleted 30 days after the agent last ran in that conversation. If they take more than 2 GiB, the conversations unused the longest are deleted first. Deleting a message in dodok does not delete the runner's copy earlier. If an agent read a file from a direct message or private channel that you linked in your message, the runner deletes that file when the run ends.
+
+An agent can read the files of its own conversation without asking. The file tools cannot open files from other conversations. These can still reach them, as they can reach other files on the computer:
+
+- A shell command that you approve, or that the program allows on its own
+- An agent whose permission mode is `bypassPermissions`
+- A shell command of an agent that may work outside its working directory. For Codex, this applies to everything it reads
+- An agent whose project folder contains `~/.dodok-runner`, such as your home folder. It can find these files when it searches the whole project folder, but it still cannot open another conversation's folder directly. For Codex, this applies to everything it reads
+
 ## Set a security ceiling
 
 Run settings are changed in the app. To set limits that the app cannot exceed, add a `ceiling` to `~/.dodok-runner/config.json` on the computer.

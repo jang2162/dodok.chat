@@ -18,7 +18,7 @@ import {
 } from "@dodok/shared";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, parse } from "node:path";
+import { join, parse, resolve } from "node:path";
 import {
   BOARD_TOOL_FULL_NAMES,
   CONTROL_TOOL_FULL_NAMES,
@@ -28,6 +28,8 @@ import {
 import type { RunSpec } from "../../driver";
 import { ENV_ALLOWLIST } from "../../env";
 import { imageFailureNote, loadImageBlocks, type SdkImageBlock } from "../../images";
+import { filesPlace, loadInboundFiles, patternBase, type SessionFiles } from "../../inbound-files";
+import { ATTACHMENT_TOOL_FULL_NAMES, createAttachmentTools } from "../../attachment-tool";
 import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../../document-tools";
 import { createDodokMcpServer, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
 import { createSurfaceTools, SURFACE_TOOL_FULL_NAMES } from "../../surface-tools";
@@ -241,6 +243,33 @@ export function preToolDecision(
   }
 }
 
+const FILE_READ_TOOLS: ReadonlySet<string> = new Set(["Read", "NotebookRead", "Glob", "Grep", "LS"]);
+
+/**
+ * 첨부 폴더를 만지는 파일 도구의 판정 — 이 세션의 것은 묻지 않고 읽고, 다른 세션의 것은 어느 모드에서든 막는다. plan 은 원래 이 컴퓨터의 어느
+ * 파일이든 묻지 않고 읽는다. 허용 규칙(`Read(//…)`)이 아니라 훅으로 여는 것은 링크와 한글의 꼴을 우리가 풀어 보기 때문이다. null 이면 상관없는
+ * 부름이다. 셸은 보지 않는다 — 명령의 글로는 어디를 읽는지 알 수 없다
+ */
+export function filesToolDecision(
+  toolName: string,
+  input: unknown,
+  workdir: string,
+  files: SessionFiles | undefined,
+): "allow" | "deny" | null {
+  if (files === undefined || !(FILE_READ_TOOLS.has(toolName) || EDIT_TOOLS.has(toolName))) return null;
+  const args = (input ?? {}) as Record<string, unknown>;
+  const text = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : undefined);
+  const search = toolName === "Glob" || toolName === "Grep";
+  const path = text("file_path") ?? text("notebook_path") ?? text("path") ?? ".";
+  const pattern = toolName === "Glob" ? text("pattern") : undefined;
+  const places = [path, ...(pattern === undefined ? [] : [patternBase(pattern, resolve(workdir, path))])].map(
+    (p) => filesPlace(p, workdir, files, search),
+  );
+  if (places.includes("other")) return "deny";
+  const leaves = pattern !== undefined && /(^|\/)\.\.(\/|$)/.test(pattern);
+  return FILE_READ_TOOLS.has(toolName) && !leaves && places.every((p) => p === "own") ? "allow" : null;
+}
+
 /**
  * 감싸개 원본의 Claude 설정 자리 — 전용 로그인이면 그 디렉터리, 평소면 셸의 CLAUDE_CONFIG_DIR, 없으면 HOME/.claude(CLI 가 읽는 자리와
  * 같게 — cliEnv)
@@ -278,6 +307,8 @@ export function buildQueryOptions(
     thinkingDisplay?: boolean;
     /** 서버가 문서 도구를 받는다 — 프로세스를 연 뒤 바뀌면 다음 프로세스부터다 */
     documents?: boolean;
+    /** 서버가 앞서 온 첨부를 읽는 도구를 받는다 — 위와 같다 */
+    attachmentRead?: boolean;
     /** 서버가 현황판 도구를 받는다 — 위와 같다 */
     board?: boolean;
     /** 서버가 카드 도구를 받는다 — 위와 같다 */
@@ -318,6 +349,7 @@ export function buildQueryOptions(
         POST_TOOL_FULL_NAME,
         ...CONTROL_TOOL_FULL_NAMES,
         ...(deps.documents ? DOCUMENT_TOOL_FULL_NAMES : []),
+        ...(deps.attachmentRead ? ATTACHMENT_TOOL_FULL_NAMES : []),
         ...(deps.board ? BOARD_TOOL_FULL_NAMES : []),
         ...(deps.a2ui ? SURFACE_TOOL_FULL_NAMES : []),
         ...(runnerControl ? RUNNER_CONTROL_TOOL_FULL_NAMES : []),
@@ -371,6 +403,17 @@ export function buildQueryOptions(
                         ...more,
                       },
                     };
+              const received = filesToolDecision(toolName ?? "", given, spec.workdir, spec.files);
+              if (received !== null)
+                return answer({
+                  permissionDecision: received,
+                  ...(received === "deny"
+                    ? {
+                        permissionDecisionReason:
+                          "다른 대화의 첨부 파일이 있는 자리입니다. 더 좁은 폴더를 지정하세요",
+                      }
+                    : {}),
+                });
               const live = deps.live?.();
               const decision =
                 toolName === undefined
@@ -602,10 +645,13 @@ async function runOnceReserved(
   }
   if (ctx.signal.aborted) return void ctx.sink.final(abortedFinal(undefined, ctx.signal.reason));
   // 받기 실패는 그 이미지만 뺀다 — loadImageBlocks 는 던지지 않는다. 명령 런은 글 그대로라 이미지를 싣지 않는다
-  const images =
+  const images: TurnMedia =
     command === undefined
-      ? await loadImageBlocks(start.deliver, ctx.sink.http, ctx.signal)
-      : { blocks: [], failed: 0 };
+      ? {
+          ...(await loadImageBlocks(start.deliver, ctx.sink.http, ctx.signal)),
+          files: await loadInboundFiles(start.deliver, spec.files, ctx.sink.http, ctx.signal),
+        }
+      : NO_IMAGES;
   if (ctx.signal.aborted) return void ctx.sink.final(abortedFinal(undefined, ctx.signal.reason));
   const alwaysAllowed: AlwaysAllowed = new Set();
   const botMcp = assembleBotMcp(spec, ctx.log);
@@ -697,7 +743,7 @@ async function heldProcessFor(
   return undefined;
 }
 
-const NO_IMAGES = { blocks: [], failed: 0 };
+const NO_IMAGES: TurnMedia = { blocks: [], failed: 0 };
 
 /** 프로세스를 연 설정 — 붙든 프로세스에 이어 넣는 런과 견준다(D6) */
 type OpenedSettings = {
@@ -806,10 +852,17 @@ export function isSkillAlias(name: string, list: readonly SdkSlashCommand[]): bo
   return list.some((c) => c.builtin !== true && lower(c.aliases).includes(key));
 }
 
+/** 한 턴에 싣는 첨부 — files 는 글 끝에 붙일 파일의 경로와 본문 */
+type TurnMedia = {
+  blocks: SdkImageBlock[];
+  failed: number;
+  files?: (continuing: boolean) => string;
+};
+
 /** 이미지가 있으면 이미지 블록 뒤에 글(이미지를 글보다 앞에 두기를 Messages API 문서가 권한다), 못 불러온 수는 글 끝 한 줄 */
 function promptContent(
   start: ClaudeRunSpec["start"],
-  images: { blocks: SdkImageBlock[]; failed: number },
+  images: TurnMedia,
   stopped: readonly string[] | undefined,
   continuing: boolean,
 ): SdkUserMessage["message"]["content"] {
@@ -819,7 +872,8 @@ function promptContent(
     // 앞 턴의 Claude 세션에 이어 넣는 턴만 지난 턴 뒤 새 글을 싣는다 — 앞 턴의 프롬프트·자기 답이 그 전사에 있다
     renderRunnerPrompt(start.deliver, { continuing }) +
     (images.failed > 0 ? `\n${imageFailureNote(images.failed)}` : "") +
-    (stopped !== undefined ? `\n${stoppedByPersonNote(stopped)}` : "");
+    (stopped !== undefined ? `\n${stoppedByPersonNote(stopped)}` : "") +
+    (images.files?.(continuing) ?? "");
   return images.blocks.length > 0 ? [...images.blocks, { type: "text", text }] : text;
 }
 
@@ -828,7 +882,7 @@ async function attempt(
   spec: ClaudeRunSpec,
   ctx: RunContext,
   resume: boolean,
-  images: { blocks: SdkImageBlock[]; failed: number },
+  images: TurnMedia,
   plugins: CommandWrapperPlugin[],
   alwaysAllowed: AlwaysAllowed,
   botMcp: BotMcp,
@@ -893,6 +947,22 @@ async function attempt(
             },
           })
         : []),
+      ...(ctx.sink.attachmentRead && spec.files
+        ? createAttachmentTools({
+            files: spec.files,
+            binding: async () => {
+              const b = await sp.liveBinding();
+              return (
+                b && {
+                  runId: b.runId,
+                  signal: b.signal,
+                  http: b.sink.http,
+                  control: (call) => b.sink.control(call),
+                }
+              );
+            },
+          })
+        : []),
       ...(ctx.sink.a2ui
         ? createSurfaceTools({
             binding: async () => {
@@ -919,6 +989,7 @@ async function attempt(
     forwardSubagentText: bg?.hooks.subagentEventsEnabled() === true,
     mcpServer: dodokServer,
     documents: ctx.sink.documents,
+    attachmentRead: ctx.sink.attachmentRead && spec.files !== undefined,
     board: ctx.sink.board,
     a2ui: ctx.sink.a2ui,
     canUseTool: async (toolName, input, opts) => {
@@ -992,7 +1063,7 @@ async function runHeldTurn(
   spec: ClaudeRunSpec,
   ctx: RunContext,
   sp: SessionProcess,
-  images: { blocks: SdkImageBlock[]; failed: number },
+  images: TurnMedia,
   alwaysAllowed: AlwaysAllowed,
   botMcp: BotMcp,
 ): Promise<"done" | "aborted" | "retry"> {
@@ -1036,6 +1107,7 @@ async function runFollowupTurn(
     deliver: run.deliver,
     workdir: lastSpec.workdir,
     allowOutsideWorkdir: lastSpec.allowOutsideWorkdir,
+    ...(lastSpec.files ? { files: lastSpec.files } : {}),
   });
   try {
     const spec: ClaudeRunSpec = {
@@ -1105,6 +1177,7 @@ async function applyRunSettings(
     baseEnv: ctx.baseEnv,
     mcpServer: opened.dodokServer,
     documents: ctx.sink.documents,
+    attachmentRead: ctx.sink.attachmentRead && spec.files !== undefined,
     board: ctx.sink.board,
     a2ui: ctx.sink.a2ui,
     resume: true,
@@ -1142,7 +1215,7 @@ async function runTurn(
   ctx: RunContext,
   sp: SessionProcess,
   binding: RunBinding,
-  images: { blocks: SdkImageBlock[]; failed: number },
+  images: TurnMedia,
   o: {
     /** 비용을 세션 누적값의 차이로 — resume 한 프로세스·붙든 프로세스의 턴 */
     costDiff: boolean;

@@ -1,4 +1,9 @@
-import { Attachment, BRIDGE_ATTACHMENT_HEADERS as H, RUNNER_ATTACHMENTS_PATH } from "@dodok/shared";
+import {
+  Attachment,
+  ATTACHMENT_GRANT_HEADER,
+  BRIDGE_ATTACHMENT_HEADERS as H,
+  RUNNER_ATTACHMENTS_PATH,
+} from "@dodok/shared";
 
 // 러너 첨부 HTTP(러너 스펙 3·4.4) — 서버의 브리지 첨부 HTTP(apps/server modules/attachments/routes.ts)와 같은 모양·같은
 // 제한이고 경로와 토큰만 러너 것이다. 오류 문구는 도구 결과·로그로 가므로 토큰·서버 주소를 싣지 않는다
@@ -23,7 +28,10 @@ export type AttachmentsHttp = {
     mime?: string;
     signal?: AbortSignal;
   }): Promise<Attachment>;
-  download(id: string, o?: { signal?: AbortSignal }): Promise<{ bytes: Buffer; mime: string }>;
+  download(
+    id: string,
+    o?: { signal?: AbortSignal; timeoutMs?: number; /** 도구 read_attachment 가 받은 허락 */ grant?: string },
+  ): Promise<{ bytes: Buffer; mime: string }>;
 };
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -44,8 +52,9 @@ export function createAttachmentsHttp(o: {
     init: RequestInit,
     what: string,
     runSignal: AbortSignal | undefined,
+    limitMs = timeoutMs,
   ): Promise<Response> {
-    const timeout = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(limitMs);
     let res: Response;
     try {
       res = await doFetch(url, {
@@ -92,9 +101,15 @@ export function createAttachmentsHttp(o: {
     async download(id, opts) {
       const res = await request(
         `${base}/${encodeURIComponent(id)}`,
-        { headers: { authorization: `Bearer ${o.token}` } },
+        {
+          headers: {
+            authorization: `Bearer ${o.token}`,
+            ...(opts?.grant === undefined ? {} : { [ATTACHMENT_GRANT_HEADER]: opts.grant }),
+          },
+        },
         "다운로드",
         opts?.signal,
+        opts?.timeoutMs,
       );
       return {
         bytes: Buffer.from(await res.arrayBuffer()),

@@ -28,7 +28,7 @@ export type Principal = {
  * 연결의 열린 런 하나에서 주체를 만든다 — 런이 없거나 끝났거나 다른 연결의 것이면 undefined(부르는 쪽이 NOT_FOUND). 끝난 런의 이름으로
  * 부를 수 없다(Review Focus 4)
  */
-async function principalForOpenRun(
+export async function principalForOpenRun(
   db: DbOrTx,
   connectionId: string,
   runId: string,

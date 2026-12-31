@@ -12,6 +12,7 @@ import type { DodokMcpHttp } from "../../dodok-mcp-http";
 import type { RunSpec } from "../../driver";
 import { ENV_ALLOWLIST, withDirectLoopback } from "../../env";
 import { imageFailureNote, loadImageBlocks } from "../../images";
+import { loadInboundFiles, openFilesDir } from "../../inbound-files";
 import { createPathMasker, workdirRoots } from "../../mask";
 import { createRunMcpServer } from "../../run-tools";
 import { abortedFinal, type RunSink } from "../../sink";
@@ -122,6 +123,7 @@ export async function runCodex(
     ctx.log?.(
       "dodok-runner: git 설정에 비밀로 보이는 값이 있어 Codex의 샌드박스에서 읽지 못하게 했습니다. git 명령은 승인을 받아야 실행됩니다",
     );
+  const received = openFilesDir(spec.files, deliver, sink.attachmentRead);
   // 이름이 겹치면 사용자의 프로필과 섞인다
   const profile =
     mode.sandbox === null
@@ -131,7 +133,11 @@ export async function runCodex(
           rules: readProfile(workdir, {
             allowOutside: outside,
             confine,
-            reads: [...toolReads(ctx.executable), ...git.paths],
+            reads: [
+              ...toolReads(ctx.executable),
+              ...git.paths,
+              ...(received === undefined ? [] : [received]),
+            ],
           }),
         };
   const locked = lockdownConfig(profile, git.config);
@@ -172,7 +178,17 @@ export async function runCodex(
     (request) => approvals.onRequest(request),
   );
   const endpoint = await ctx.mcp
-    .open(deliver.runId, createRunMcpServer({ sdk: ctx.sdk, deliver, sink, workdir, signal }))
+    .open(
+      deliver.runId,
+      createRunMcpServer({
+        sdk: ctx.sdk,
+        deliver,
+        sink,
+        workdir,
+        signal,
+        ...(spec.files ? { files: spec.files } : {}),
+      }),
+    )
     .catch(() => undefined);
 
   let again = false;
@@ -339,10 +355,13 @@ async function turn(
     if (method === "turn/completed" && p.threadId === threadId) done(record(p.turn));
   });
   const images = await loadImageBlocks(start.deliver, sink.http, signal);
+  const files = await loadInboundFiles(start.deliver, spec.files, sink.http, signal);
   const text = [
     `${start.turnFacts}\n\n${renderRunnerPrompt(start.deliver, { continuing: thread.continuing })}`,
     ...(images.failed > 0 ? [imageFailureNote(images.failed)] : []),
-  ].join("\n\n");
+  ]
+    .join("\n\n")
+    .concat(files(thread.continuing));
   const interrupt = async () => {
     if (turnId !== undefined)
       await rpc.request("turn/interrupt", { threadId, turnId }, INTERRUPT_GRACE_MS).catch(() => undefined);

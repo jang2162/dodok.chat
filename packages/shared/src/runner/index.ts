@@ -613,6 +613,8 @@ export const RUNNER_SERVER_FEATURES = [
   "programsUpdate",
   // 실제로 쓴 모델(run.model)을 받는다
   "runModel",
+  // 앞서 온 첨부를 읽는 도구(read_attachment)의 호출을 받는다
+  "attachmentRead",
 ] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 

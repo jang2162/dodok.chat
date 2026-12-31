@@ -5,8 +5,10 @@ import {
   AGENT_DOCUMENT_CALLS,
   type AgentDocumentToolName,
   type Approval,
+  type Attachment,
   type ControlAccess,
   type ControlResult,
+  findAgentAttachmentTool,
   findAgentBoardTool,
   findControlTool,
   findExternalControlTool,
@@ -15,6 +17,7 @@ import {
   type OpsStatus,
   type TeamRole,
 } from "@dodok/shared";
+import { authorizeRead } from "../../auth/policies";
 import { roleOf } from "../../auth/roles";
 import type { Db } from "../../db/client";
 import { apiError, HttpError } from "../../http/errors";
@@ -46,10 +49,13 @@ import {
   hasRunnerControl,
   NO_OWNERSHIP,
   ownershipOf,
+  READ_ATTACHMENT,
+  readableAttachment,
   runnerHandlerFor,
 } from "./handlers";
 import type { RunnerOpsContext } from "../runners/projects.routes";
-import type { Principal } from "./principal";
+import { createAttachmentGrants } from "./attachment-grants";
+import { type Principal, principalForOpenRun } from "./principal";
 
 // 제어 서비스(제어 MCP 스펙 「실행 흐름」 장) — 바깥 MCP 클라이언트(/mcp)와 채널 안 에이전트(러너·플러그인)가 같은 입구로 부른다.
 // 레이트(사람마다 — 개인 토큰과 그 사람이 시킨 에이전트가 한 버킷) → 도구 찾기 → 입력 Zod → 역할(그때 읽은 시킨 사람의 역할, REST 와 같은 정책 함수) → (채널 안 에이전트의 쓰기면) 확인 카드
@@ -88,6 +94,11 @@ export type ControlDeps = {
 export type ControlService = {
   /** 도구 하나를 부른다. 절대 던지지 않는다 — 오류는 { ok: false, error: { code, message } }(ErrorCode 그대로) */
   call(principal: Principal, tool: string, args: unknown, callId?: string): Promise<ControlResult>;
+  /** 도구 read_attachment 가 준 허락으로 첨부를 연다. 그 사이 못 읽게 됐거나 실행이 끝났으면 undefined */
+  redeemAttachment(
+    grant: string,
+    by: { connectionId: string; attachmentId: string },
+  ): Promise<{ attachment: Attachment; sha: string } | undefined>;
   /** 런이 끝나면 오케스트레이터가 부른다 — 그 런의 대기 카드를 cancelled 로, 기다리던 호출은 EXPIRED */
   onRunEnded(runId: string): Promise<void>;
   /** 승인 서비스가 확인 카드를 닫은 뒤 부른다 — 기다리던 호출을 이어 가거나 끝낸다 */
@@ -124,7 +135,9 @@ export function createControlService(deps: ControlDeps): ControlService {
     ...(deps.confirmTtlMs === undefined ? {} : { ttlMs: deps.confirmTtlMs }),
     ...(deps.bridgeConfirmTtlMs === undefined ? {} : { bridgeTtlMs: deps.bridgeConfirmTtlMs }),
   });
+  const grants = createAttachmentGrants(now);
   const ctx: HandlerContext = {
+    grants,
     db,
     workspaceId,
     channels: deps.channels,
@@ -160,6 +173,8 @@ export function createControlService(deps: ControlDeps): ControlService {
     if (external) return { tool: external, handler: externalHandlerFor(external) };
     const document = p.via === "agent" && p.runId !== undefined ? agentDocumentHandlerFor(name) : undefined;
     const board = p.via === "agent" && p.runId !== undefined ? findAgentBoardTool(name) : undefined;
+    const attachment = p.via === "agent" && p.runId !== undefined ? findAgentAttachmentTool(name) : undefined;
+    if (attachment) return { tool: { ...attachment, access: "read" }, handler: READ_ATTACHMENT };
     if (board) return { tool: board, handler: agentBoardHandlerFor(board) };
     if (document)
       return {
@@ -385,7 +400,8 @@ export function createControlService(deps: ControlDeps): ControlService {
             findControlTool(tool) ||
             findRunnerControlTool(tool) ||
             findExternalControlTool(tool) ||
-            findAgentBoardTool(tool)
+            findAgentBoardTool(tool) ||
+            findAgentAttachmentTool(tool)
               ? tool
               : "unknown",
           via: principal.via,
@@ -399,7 +415,24 @@ export function createControlService(deps: ControlDeps): ControlService {
       );
       return result;
     },
+    redeemAttachment: async (key, by) => {
+      const grant = grants.take(key, by);
+      if (!grant) return undefined;
+      return db.section(async () => {
+        try {
+          const principal = await principalForOpenRun(db, grant.connectionId, grant.runId);
+          if (!principal) return undefined;
+          authorizeRead(await roleFor(principal, false));
+          const { attachment, sha } = await readableAttachment(ctx, grant, principal);
+          return { attachment, sha };
+        } catch (err) {
+          if (err instanceof HttpError) return undefined;
+          throw err;
+        }
+      });
+    },
     onRunEnded: async (runId) => {
+      grants.endRun(runId);
       await confirmations.onRunEnded(runId);
       // 업데이트의 줄 — 그 연결에 남은 런이 없으면 종료 쓰기 뒤에 보낸다
       deps.runner?.updateQueue.onRunEnded();

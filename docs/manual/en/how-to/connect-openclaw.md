@@ -8,7 +8,7 @@ Two connections are needed. The server connects to the Gateway, and a plugin ins
 
 - The WebSocket address of the Gateway (`ws://…` or `wss://…`) and its shared token.
 - Shell access to the Gateway host.
-- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later.
+- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later. We recommend 2026.12.15 or later.
 
 ## 1. Add the Gateway
 
@@ -57,6 +57,20 @@ If you see a command instead of the button, update from a terminal on the Gatewa
 2. Copy the command shown on the page and run it.
 
 Each step can take a few minutes. Wait for it, and do not interrupt it. If you did interrupt it, restart the computer and begin again from step 1.
+
+## Limit how long attached files stay on the Gateway
+
+The plugin saves files and images that people attach on the Gateway's computer so that agents can read them. The Gateway keeps two copies of each and does not delete them on its own. To delete them after 7 days, the longest time the Gateway accepts, run this on that computer:
+
+```bash
+openclaw config set attachments.ttlHours 168
+```
+
+After a file is deleted, an agent can no longer open it. Attach the file again if the agent needs it.
+
+Agents on the same Gateway share one folder for these files. An agent that can read files on that computer can also read files from other private channels and direct messages. Use separate Gateways if conversations must not see each other's files.
+
+When an agent reads a file from a direct message or private channel that you linked in your message, the Gateway does not save another copy. In this case the agent can read only text files up to 32 KiB. The same limit applies to files in earlier messages when the Gateway is set to keep agents from opening files outside their workspace. For larger files, attach the file to the message that calls the agent.
 
 ## Turn off or delete a Gateway
 

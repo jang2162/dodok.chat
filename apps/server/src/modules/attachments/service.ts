@@ -212,6 +212,21 @@ export async function findReadable(
   return ok ? { attachment: toAttachment(row), sha: row.sha256 } : undefined;
 }
 
+/** 그 메시지에 묶인 첨부 — 읽어도 되는지는 부르는 쪽이 먼저 본다 */
+export async function attachmentOfMessage(
+  db: DbOrTx,
+  messageId: string,
+  id: string,
+): Promise<{ attachment: Attachment; sha: string } | undefined> {
+  const row = await one(
+    db
+      .select()
+      .from(attachments)
+      .where(and(eq(attachments.id, id), eq(attachments.messageId, messageId))),
+  );
+  return row && { attachment: toAttachment(row), sha: row.sha256 };
+}
+
 /** 묶인 첨부는 그 메시지의 채널을 읽을 수 있는 사람만 — 남의 DM 의 첨부는 없는 id 와 같은 404(auth/channel-access.ts) */
 async function readableBy(
   db: DbOrTx,

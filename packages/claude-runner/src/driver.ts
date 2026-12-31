@@ -13,6 +13,7 @@ import type {
   RunEventBody,
 } from "@dodok/shared";
 import type { ProgramCeiling } from "./config";
+import type { SessionFiles } from "./inbound-files";
 import type { RunSink } from "./sink";
 
 /** 추가 응답 런 하나 — 연결이 그 런 id 로 sink 와 중지 signal(run.abort)을 만든다. 턴이 끝나면 close */
@@ -34,6 +35,7 @@ export type BackgroundHooks = {
     deliver: InboundDeliver;
     workdir: string;
     allowOutsideWorkdir?: boolean;
+    files?: SessionFiles;
   }): FollowupRun;
   /** 그 세션의 작업 전체가 바뀌었다(바꿔 끼우는 값) — 연결이 세션마다 묶어 tasks.update 로 낸다 */
   tasksChanged(sessionKey: string, tasks: BackgroundTask[]): void;
@@ -75,6 +77,8 @@ export type RunSpec = {
   disallowedTools: string[];
   /** 작업 디렉터리 밖 경로를 안처럼 다룬다 — 천장 검사가 상한이 열려 있음을 확인했다. 없으면 꺼짐 */
   allowOutsideWorkdir?: boolean;
+  /** 이 세션의 첨부 파일 자리 — 드라이버가 이 폴더만 읽기로 연다. 없으면 파일은 이름만 전한다 */
+  files?: SessionFiles;
   /** 앱 MCP 천장(러너 로컬 appMcp·appMcpCommands·allowedToolsCeiling — 러너 봇 2부 스펙 T2). 없으면 앱 MCP 를 모두 막는다 */
   appMcp?: AppMcpCeiling;
 };

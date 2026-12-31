@@ -189,6 +189,8 @@ export type RunnerAdapterOptions = {
   serverVersion: string;
   /** 서버가 문서 도구(publish_document·read_document)의 호출을 받는다 — hello 결과에 기능 documents 를 알린다 */
   documents?: boolean;
+  /** 서버가 도구 read_attachment 의 호출을 받는다 — 위와 같다 */
+  attachmentRead?: boolean;
   /** 현황판 도구의 호출을 받는다 — 기능 board 를 알린다 */
   board?: boolean;
   logger: AdapterLogger;
@@ -718,6 +720,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
     ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
     ...(opts.documents ? (["documents"] as const) : []),
+    ...(opts.attachmentRead ? (["attachmentRead"] as const) : []),
     ...(opts.board ? (["board", "boardSelfAdd"] as const) : []),
     ...(opts.onSurface ? (["a2ui", "a2uiForms"] as const) : []),
   ];
