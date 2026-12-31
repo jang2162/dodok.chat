@@ -1,0 +1,85 @@
+# OpenClaw.app 이 관리하는 Gateway 에서 플러그인을 올리는 길을 진짜 앱으로 본다. 모델은 가짜이고 비밀 값도 쓰지 않는다.
+# macOS 컴퓨터를 오래 쓰므로 PR 에서는 업데이트 코드가 바뀌었을 때 두 조합만 돌고, 나머지는 손으로 돌린다(Run workflow)
+name: plugin-update-app
+
+on:
+  pull_request:
+    paths:
+      - packages/openclaw-plugin/src/self-update.ts
+      - packages/openclaw-plugin/src/update-script.ts
+      - packages/openclaw-plugin/src/gateway-install.ts
+      - packages/shared/src/setup/openclaw-commands.ts
+      - apps/server/src/modules/setup/plugin-install-script.ts
+      - packages/openclaw-adapter/src/spike/check-bed.ts
+      - packages/openclaw-adapter/src/spike/plugin-update-app.ts
+      - packages/openclaw-adapter/src/spike/plugin-update-container.ts
+      - .github/workflows/plugin-update-app.yml
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: 돌릴 조합(JSON 배열)
+        default: '["line","app-update","both","app-hosted","npm-path","off","half","node-service"]'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-update-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        # line — 앱이 켜진 채 떠 있음, app-update — 앱을 새 판으로 바꾼 뒤
+        scenario: ${{ fromJSON(inputs.scenarios || '["line","app-update"]') }}
+    name: ${{ matrix.scenario }}
+    # OpenClaw.app 은 macOS 26.2 부터 돈다
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -F @dodok/openclaw-plugin run pack:plugin
+
+      - name: Update the plugin under OpenClaw.app
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: pnpm -F @dodok/openclaw-adapter exec tsx src/spike/plugin-update-app.ts
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: screen-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/app.png
+          if-no-files-found: ignore
+
+  container:
+    name: container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -F @dodok/openclaw-plugin run pack:plugin
+
+      - run: pnpm -F @dodok/openclaw-adapter exec tsx src/spike/plugin-update-container.ts
