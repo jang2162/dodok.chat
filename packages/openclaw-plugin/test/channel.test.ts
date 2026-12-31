@@ -258,6 +258,7 @@ describe("handleAction — 스레드 세션", () => {
   it("채널 세션 전송에는 threadId 가 없다", async () => {
     await act({ message: "x" }, { sessionKey: CHANNEL_KEY });
     expect(sent[0]).not.toHaveProperty("threadId");
+    expect(sent[0]).not.toHaveProperty("unprompted");
   });
 });
 
@@ -275,7 +276,12 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
 
   it("자동화의 실행 — 세션 키의 에이전트가 그 대화의 자기 세션으로 보낸다", async () => {
     await send();
-    expect(sent[0]).toMatchObject({ conversationId: CH, agentId: "main", sessionKey: CHANNEL_KEY });
+    expect(sent[0]).toMatchObject({
+      conversationId: CH,
+      agentId: "main",
+      sessionKey: CHANNEL_KEY,
+      unprompted: "proactive",
+    });
     expect(sent[0]).not.toHaveProperty("threadId");
     expect(sent[0]).not.toHaveProperty("runId");
   });
@@ -283,11 +289,19 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
   it("그 대화 세션의 늦은 답장 — 스레드 세션이면 코어가 스레드를 안 줘도 그 스레드로", async () => {
     await send({ sessionKey: CHANNEL_KEY });
     await send({ sessionKey: THREAD_KEY });
-    expect(sent.map((m) => [m.sessionKey, m.threadId])).toEqual([
-      [CHANNEL_KEY, undefined],
-      [THREAD_KEY, ROOT],
+    expect(sent.map((m) => [m.sessionKey, m.threadId, m.unprompted])).toEqual([
+      [CHANNEL_KEY, undefined, "late"],
+      [THREAD_KEY, ROOT, "late"],
     ]);
   });
+
+  it.each(["agent:main:main", "agent:main:telegram:direct:1", "agent:main:subagent:x"])(
+    "자동화도 dodok 대화도 아닌 세션(%s)은 거절한다 — 다른 메신저의 사람이 글을 넣는 길이 된다",
+    async (sessionKey) => {
+      await expect(send({ sessionKey })).rejects.toThrow("cron");
+      expect(sent).toEqual([]);
+    },
+  );
 
   it("ctx.threadId 를 OutboundMessage.threadId 로 — 스레드 런의 오류 알림이 채널 최상위로 가지 않는다", async () => {
     await send({ threadId: ROOT });

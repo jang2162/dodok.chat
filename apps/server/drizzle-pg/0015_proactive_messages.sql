@@ -1,0 +1,2 @@
+ALTER TABLE "messages" ADD COLUMN "proactive" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE INDEX "messages_proactive" ON "messages" USING btree ("org_id","conversation_id","author_id","created_at") WHERE proactive;

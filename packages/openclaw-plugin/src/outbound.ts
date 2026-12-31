@@ -122,6 +122,7 @@ export type BuildOutboundInput = {
   /** 브리지 HTTP 로 먼저 올린 첨부 id(순서대로). 메타데이터는 서버 기록에서 채운다 */
   attachmentIds?: string[];
   correlation?: OutboundCorrelation;
+  unprompted?: OutboundMessage["unprompted"];
   now: Date;
 };
 
@@ -166,6 +167,7 @@ export function buildOutboundMessage(input: BuildOutboundInput): OutboundResult 
       text: message.text,
       ...(message.components ? { components: message.components } : {}),
       attachmentIds: message.attachmentIds,
+      ...(input.unprompted ? { unprompted: input.unprompted } : {}),
       ts: message.ts,
     },
   };
@@ -174,6 +176,10 @@ export function buildOutboundMessage(input: BuildOutboundInput): OutboundResult 
 /** 코어가 먼저 보내는 글의 보낸 에이전트를 모를 때 — 코어는 cron 의 명령 작업과 실패 알림에 세션을 주지 않고, 2026.9.4 는 아예 주지 않는다 */
 export const SENDER_UNKNOWN_REASON =
   "dodok: OpenClaw가 어느 에이전트의 글인지 알려 주지 않아 보내지 않았습니다. cron의 명령 작업과 실패 알림, 옛 OpenClaw의 자동화 결과는 dodok으로 보낼 수 없습니다";
+
+/** 다른 메신저의 대화 등에서 온 글 — 받으면 그쪽 사람이 dodok 에 글을 넣는 길이 된다 */
+export const SENDER_SESSION_REASON =
+  "dodok: cron의 실행이나 dodok 대화에서 시작한 일의 글만 dodok으로 보낼 수 있습니다";
 
 /**
  * 코어가 먼저 보내는 글(자동화의 announce, 서브에이전트나 뒤에서 돈 명령이 끝난 뒤의 답장, 런 오류 알림)의 보낸 이와 자리.
@@ -185,7 +191,14 @@ export function coreSendRoute(ctx: {
   sessionKey?: string | null | undefined;
   threadId?: string | number | null | undefined;
 }):
-  | { ok: true; conversationId: string; agentId: string; sessionKey: string; threadId?: string }
+  | {
+      ok: true;
+      conversationId: string;
+      agentId: string;
+      sessionKey: string;
+      threadId?: string;
+      unprompted: "late" | "proactive";
+    }
   | { ok: false; error: string } {
   const conversationId = parseDodokTarget(ctx.to) ?? conversationIdFromSessionKey(ctx.to);
   if (!conversationId) return { ok: false, error: `dodok: invalid target ${ctx.to}` };
@@ -198,6 +211,8 @@ export function coreSendRoute(ctx: {
   const agentId = /^agent:([^:]+):/i.exec(ctx.sessionKey ?? "")?.[1];
   if (agentId === undefined) return { ok: false, error: SENDER_UNKNOWN_REASON };
   const session = parseDodokSessionKey(ctx.sessionKey ?? undefined);
+  if (!session && !/^agent:[^:]+:cron:/i.test(ctx.sessionKey ?? ""))
+    return { ok: false, error: SENDER_SESSION_REASON };
   if (session && session.conversationId !== conversationId)
     return { ok: false, error: CONVERSATION_ONLY_REASON };
   if (session?.threadRootId && requested !== undefined && requested !== session.threadRootId)
@@ -209,6 +224,7 @@ export function coreSendRoute(ctx: {
     agentId,
     sessionKey: dodokSessionKey(agentId, conversationId, threadId),
     ...(threadId ? { threadId } : {}),
+    unprompted: session ? "late" : "proactive",
   };
 }
 

@@ -15,6 +15,7 @@ import { assertTimeZone } from "../automations/schedule";
 /** workspaces.ops_json 의 모양 — 키가 없으면 기본값(한도 300·시간대 Asia/Seoul). 모르는 키는 patch 가 그대로 남긴다 */
 const StoredOps = z.looseObject({
   dailyRunLimit: OpsSettingsPatch.shape.dailyRunLimit.optional(),
+  dailyProactiveLimit: OpsSettingsPatch.shape.dailyProactiveLimit,
   timeZone: OpsSettingsPatch.shape.timeZone,
   publicDocuments: OpsSettingsPatch.shape.publicDocuments,
 });
@@ -97,6 +98,7 @@ async function readStored(
 function toSettings(stored: StoredOps): OpsSettings {
   return {
     dailyRunLimit: stored.dailyRunLimit === undefined ? OPS_DEFAULT_DAILY_RUN_LIMIT : stored.dailyRunLimit,
+    dailyProactiveLimit: stored.dailyProactiveLimit ?? null,
     timeZone: stored.timeZone ?? OPS_DEFAULT_TIME_ZONE,
     publicDocuments: stored.publicDocuments ?? false,
   };

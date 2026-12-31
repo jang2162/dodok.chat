@@ -111,6 +111,7 @@ import {
   type MediaLineFilter,
   stripMediaLines,
 } from "./media-lines";
+import { assertProactiveTarget } from "./proactive";
 import { type RunPatch, TERMINAL_STATUSES, transition } from "./machine";
 import * as store from "./store";
 import { createRunTimers } from "./timers";
@@ -1740,6 +1741,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         attachmentIds: msg.attachmentIds,
         uploadedBy,
         replyTo: msg.replyToInboundId,
+        proactive: "gatewayId" in uploadedBy && msg.unprompted === "proactive",
       },
       {
         onDroppedAttachments: (ids) =>
@@ -2142,10 +2144,35 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           throw err;
         }
 
-        const run = await correlate(msg, provider, connectionId);
+        // 실행의 답이 아닌 글을 세션 키로 짝지으면 그때 도는 실행이 그 글로 끝난다
+        const unprompted = provider === "openclaw" ? msg.unprompted : undefined;
+        const run = unprompted ? undefined : await correlate(msg, provider, connectionId);
         const threadRootId = canonicalThread(msg, run);
         const uploadedBy: UploadedBy =
           provider === "openclaw" ? { gatewayId: connectionId } : { runnerTokenId: connectionId };
+        if (unprompted === "proactive") {
+          const sender = { providerAgentId: msg.agentId, connectionId };
+          const { outboundId, conversationId } = msg;
+          try {
+            const agentId = await assertProactiveTarget(db, { ...sender, conversationId, now: now() });
+            const message = await storeAgentMessage(
+              msg,
+              uploadedBy,
+              agentId,
+              undefined,
+              threadRootId,
+              surface,
+            );
+            logger.info(
+              { ...sender, outboundId, conversationId, messageId: message.id },
+              "proactive message",
+            );
+            return { messageId: message.id, ...shown };
+          } catch (err) {
+            logger.warn({ ...sender, outboundId, conversationId, err }, "proactive message refused");
+            throw err;
+          }
+        }
         if (!run) {
           const agentId = await agentIdFor(msg, provider, connectionId);
           const where = {

@@ -423,6 +423,7 @@ describe("운영 설정(ops_json)", () => {
     expect(OPS_DEFAULT_TIME_ZONE).toBe("Asia/Seoul");
     expect(await getOpsSettings(db, ws)).toEqual({
       dailyRunLimit: 300,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
@@ -432,12 +433,14 @@ describe("운영 설정(ops_json)", () => {
     await setRaw(JSON.stringify({ dailyRunLimit: null, future: "x" }));
     expect(await getOpsSettings(db, ws)).toEqual({
       dailyRunLimit: null,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
     await setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "America/New_York" }));
     expect(await getOpsSettings(db, ws)).toEqual({
       dailyRunLimit: 20,
+      dailyProactiveLimit: null,
       timeZone: "America/New_York",
       publicDocuments: false,
     });
@@ -454,6 +457,7 @@ describe("운영 설정(ops_json)", () => {
       await setRaw(raw);
       expect(await getOpsSettings(db, ws, logger)).toEqual({
         dailyRunLimit: 300,
+        dailyProactiveLimit: null,
         timeZone: SEOUL,
         publicDocuments: false,
       });
@@ -465,6 +469,7 @@ describe("운영 설정(ops_json)", () => {
     await setRaw(JSON.stringify({ future: 1 }));
     expect(await patchOpsSettings(db, ws, { dailyRunLimit: null })).toEqual({
       dailyRunLimit: null,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
@@ -472,6 +477,7 @@ describe("운영 설정(ops_json)", () => {
     expect(await storedRaw()).toEqual({ dailyRunLimit: 50, future: 1 });
     expect(await patchOpsSettings(db, ws, { timeZone: "America/New_York" })).toEqual({
       dailyRunLimit: 50,
+      dailyProactiveLimit: null,
       timeZone: "America/New_York",
       publicDocuments: false,
     });
@@ -487,6 +493,7 @@ describe("운영 설정(ops_json)", () => {
     );
     expect(await getOpsSettings(db, ws)).toEqual({
       dailyRunLimit: 300,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
@@ -500,6 +507,7 @@ describe("운영 설정(ops_json)", () => {
     );
     expect(await getOpsSettings(db, ws)).toEqual({
       dailyRunLimit: 300,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
@@ -510,6 +518,7 @@ describe("운영 설정(ops_json)", () => {
     await setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "Mars/Base" }));
     expect(await getOpsSettings(db, ws, logger)).toEqual({
       dailyRunLimit: 20,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
@@ -525,6 +534,7 @@ describe("운영 설정(ops_json)", () => {
     await setRaw(JSON.stringify({ dailyRunLimit: 20, timeZone: "Mars/Base" }));
     expect(await patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({
       dailyRunLimit: 7,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });
@@ -542,6 +552,7 @@ describe("운영 설정(ops_json)", () => {
     await setRaw("{nope");
     expect(await patchOpsSettings(db, ws, { dailyRunLimit: 7 })).toEqual({
       dailyRunLimit: 7,
+      dailyProactiveLimit: null,
       timeZone: SEOUL,
       publicDocuments: false,
     });

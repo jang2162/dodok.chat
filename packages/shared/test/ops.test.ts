@@ -99,6 +99,8 @@ describe("OpsSettingsPatch", () => {
 
   it("0·10001·소수·빈 본문을 거절한다 — 키는 하나 이상", () => {
     expect(OpsSettingsPatch.safeParse({ dailyRunLimit: 0 }).success).toBe(false);
+    expect(OpsSettingsPatch.safeParse({ dailyProactiveLimit: null }).success).toBe(true);
+    expect(OpsSettingsPatch.safeParse({ dailyProactiveLimit: 0 }).success).toBe(false);
     expect(OpsSettingsPatch.safeParse({ dailyRunLimit: 10_001 }).success).toBe(false);
     expect(OpsSettingsPatch.safeParse({ dailyRunLimit: 2.5 }).success).toBe(false);
     expect(OpsSettingsPatch.safeParse({}).success).toBe(false);
@@ -158,6 +160,7 @@ const STATUS = {
   ],
   runsToday: 3,
   dailyRunLimit: 300,
+  dailyProactiveLimit: null,
   timeZone: "Asia/Seoul",
   publicDocuments: false,
   blockedToday: 0,

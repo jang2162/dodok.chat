@@ -318,6 +318,11 @@ const OutboundMessageBase = z.object({
   surface: OutboundMessageSurface.optional(),
   /** 브리지 HTTP 로 먼저 올린 첨부 id(스펙 3장 2). 이름·크기·MIME 은 서버 기록이 정본이다 */
   attachmentIds: z.array(Id).max(ATTACHMENT_LIMITS.perMessage).default([]),
+  /**
+   * 실행의 답이 아닌 글. `late` 는 그 대화에서 시작한 일이 뒤늦게 낸 글, `proactive` 는 사람이 부르지 않은 글(OpenClaw 자동화의 announce)이다.
+   * 서버는 그때 돌고 있는 실행에 붙이지 않는다. 플러그인이 적는 값이라 권한으로 쓰지 않는다 — 받는 곳은 서버가 정한다
+   */
+  unprompted: z.enum(["late", "proactive"]).optional(),
   ts: IsoDateTime,
 });
 /** 카드 하나에 형식 하나, 카드에는 본문 글이 있어야 한다 — 옛 웹·푸시·검색은 글만 본다(A2UI 스펙 A8) */
