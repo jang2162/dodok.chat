@@ -4,8 +4,6 @@ import { toast } from "@/ui/toast";
 export const DROP_FOLDER = "폴더는 보낼 수 없습니다";
 const DROP_FOLDER_TOAST_ID = "drop-folder";
 
-/** WebKit 은 요소 사이를 옮길 때도 `dragleave` 의 `relatedTarget` 이 null 이다. 이만큼 `dragover` 가 없을 때만 창을 나간 것으로 본다 */
-const LEAVE_MS = 100;
 /** 끝 신호를 주지 않고 끝난 끌기를 치운다. `dragover` 는 멈춰 있어도 가장 뜸한 Firefox 가 350ms 마다 준다 */
 const STALE_MS = 1000;
 
@@ -92,20 +90,20 @@ function droppedFiles(dt: DataTransfer | null): { files: File[]; folders: number
 /**
  * 앱의 파일 끌어 놓기를 창 한 곳에서 다룬다. 칸(`useDropZone`) 위면 그 칸의 작성기가 받고, 나머지 자리는 브라우저가 파일을 열어
  * 앱을 떠나지 않게 막기만 한다. 글 끌기는 건드리지 않는다.
- * 켜진 칸은 `dragover` 의 대상으로만 정한다 — `dragenter`·`dragleave` 를 세면 브라우저마다 짝이 달라 깜빡이거나 남는다.
+ * 켜진 칸은 `dragover` 의 대상으로만 정한다 — `dragenter`·`dragleave` 의 짝을 세면 요소가 사라질 때 어긋나 표시가 남는다.
  * 칸은 DOM 으로 찾는다. 칸 안에서 연 대화상자는 포털이라 React 이벤트로는 칸에 놓은 것처럼 올라온다
  */
 export function useFileDrop(): void {
   useEffect(() => {
-    let leaving: ReturnType<typeof setTimeout> | undefined;
     let stale: ReturnType<typeof setTimeout> | undefined;
     // 앱 안의 사진을 끌어도 `Files` 가 든다. 메시지를 읽다 잘못 끈 사진이 첨부되지 않게 작성기 위에서만 받는다
     let fromPage = false;
+    let entered: EventTarget | null = null;
     const root = document.documentElement;
 
     const end = () => {
-      clearTimeout(leaving);
       clearTimeout(stale);
+      entered = null;
       delete root.dataset.fileDrag;
       setCurrent(null);
     };
@@ -127,7 +125,6 @@ export function useFileDrop(): void {
     const onDragOver = (e: DragEvent) => {
       if (!draggingFiles(e)) return;
       e.preventDefault();
-      clearTimeout(leaving);
       clearTimeout(stale);
       stale = setTimeout(end, STALE_MS);
       root.dataset.fileDrag = "";
@@ -145,10 +142,13 @@ export function useFileDrop(): void {
       if (folders > 0) toast.info(DROP_FOLDER, { id: DROP_FOLDER_TOAST_ID });
       if (files.length > 0) hit[1].receive?.(files);
     };
+    const onDragEnter = (e: DragEvent) => {
+      entered = e.target;
+    };
+    // 창을 나간 것만 가린다. WebKit 은 안에서 옮길 때도 `relatedTarget` 이 null 이라, 새 요소의 `dragenter` 가 옛 요소의 `dragleave`
+    // 보다 먼저 오는 것으로 가른다
     const onDragLeave = (e: DragEvent) => {
-      if (e.relatedTarget) return;
-      clearTimeout(leaving);
-      leaving = setTimeout(end, LEAVE_MS);
+      if (!e.relatedTarget && (entered === null || e.target === entered)) end();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") end();
@@ -160,6 +160,7 @@ export function useFileDrop(): void {
 
     window.addEventListener("dragstart", onDragStart);
     window.addEventListener("dragend", onDragEnd);
+    window.addEventListener("dragenter", onDragEnter);
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop);
     window.addEventListener("dragleave", onDragLeave);
@@ -168,6 +169,7 @@ export function useFileDrop(): void {
     return () => {
       window.removeEventListener("dragstart", onDragStart);
       window.removeEventListener("dragend", onDragEnd);
+      window.removeEventListener("dragenter", onDragEnter);
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
       window.removeEventListener("dragleave", onDragLeave);

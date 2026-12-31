@@ -5,7 +5,6 @@ import { toast } from "@/ui/toast";
 import { FileDropZone } from "@/features/attachments/FileDropZone";
 import { DROP_FOLDER, useFileDrop, useFileDropTarget } from "./fileDrop";
 
-const LEAVE_MS = 100;
 const STALE_MS = 1000;
 
 beforeEach(() => void vi.useFakeTimers());
@@ -163,23 +162,34 @@ describe("받지 않는 자리", () => {
 });
 
 describe("깜빡임과 남는 표시", () => {
-  it("칸 안에서 옮기는 동안은 꺼지지 않는다. WebKit 은 그때도 relatedTarget 이 null 이다", () => {
+  // 브라우저가 주는 순서 — 새 요소의 dragenter, 옛 요소의 dragleave, 그다음에야 dragover. WebKit 은 relatedTarget 이 늘 null 이다
+  const enter = (id: string) => fireEvent.dragEnter(screen.getByTestId(id), files());
+  const leave = (id: string) =>
+    fireEvent.dragLeave(screen.getByTestId(id), { ...files(), relatedTarget: null });
+
+  it("칸 안에서 옮기는 동안은 다음 dragover 가 늦어도 꺼지지 않는다", () => {
     render(<Page />);
+    enter("list");
     over("list");
-    fireEvent.dragLeave(screen.getByTestId("list"), { ...files(), relatedTarget: null });
+    enter("list2");
+    leave("list");
     expect(mainLabel()).toBeInTheDocument();
-    wait(LEAVE_MS - 1);
+    wait(STALE_MS - 1);
+    expect(mainLabel()).toBeInTheDocument();
     over("list2");
-    wait(LEAVE_MS * 2);
     expect(mainLabel()).toBeInTheDocument();
   });
 
-  it("창 밖으로 나가면 꺼진다", () => {
+  it("창 밖으로 나가면 바로 꺼진다", () => {
     render(<Page />);
+    enter("list");
     over("list");
-    fireEvent.dragLeave(screen.getByTestId("list"), { ...files(), relatedTarget: null });
-    wait(LEAVE_MS);
+    enter("list2");
+    leave("list");
+    over("list2");
+    leave("list2");
     expect(mainLabel()).toBeNull();
+    expect(document.documentElement).not.toHaveAttribute("data-file-drag");
   });
 
   it("Esc 를 누르면 꺼진다", () => {
