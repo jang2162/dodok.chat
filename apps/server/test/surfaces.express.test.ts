@@ -3,6 +3,7 @@ import {
   SURFACE_COMPONENT_NAMES,
   SURFACE_CREATE_EXAMPLE,
   SURFACE_FORM_EXAMPLE,
+  SURFACE_CHART_EXAMPLE,
   SURFACE_MEDIA_EXAMPLE,
   inputsSentBy,
   SURFACE_LIMITS,
@@ -63,7 +64,7 @@ describe("설계의 예시 — 변환기를 올려 문법이 바뀌면 여기서
 it("카탈로그의 부품을 모두 변환한다", () => {
   const { components } = compileCreate(
     `
-    root = Column([head, card, line, bar, list, pairs, hosts, chart, report, name, ok, pick, when, send])
+    root = Column([head, card, line, bar, list, pairs, hosts, chart, report, trend, name, ok, pick, when, send])
     name = TextField("이름", $/name, placeholder="홍길동", variant="longText", checks=[?required(), ?length(1, 50)])
     ok = CheckBox("동의", $/ok, checks=[?required()])
     pick = ChoicePicker("선택", ["A", "B"], $/pick, variant="multipleSelection")
@@ -79,6 +80,7 @@ it("카탈로그의 부품을 모두 변환한다", () => {
     hosts = Table("배포", ["서버", "시간"], [["서울", 1.5], ["도쿄", ""]], total=["합계", {sum: true}])
     chart = Image("artifact://a.png", "그림")
     report = File("artifact://a.pdf")
+    trend = Chart("비용", "line", ["날짜", "비용"], [["2026-12-31", 1.5]], target={label: "예산", value: 2})
     $/version = "1.2"`,
     ID,
   );
@@ -364,6 +366,11 @@ describe("표와 첨부", () => {
       { 1: { state: "done" } },
       { 0: "도쿄 2" },
     ]);
+  });
+
+  it("도구 설명의 차트 예시를 그대로 쓰면 카드가 된다", () => {
+    const { components } = compileCreate(SURFACE_CHART_EXAMPLE, ID);
+    expect(components).toMatchObject([{ component: "Chart", type: "bar", target: { value: 15 } }]);
   });
 
   it("한글이 든 100행 8열이 Express 글과 카드의 상한 안이다", () => {

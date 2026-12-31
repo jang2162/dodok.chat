@@ -131,7 +131,7 @@ describe("부품", () => {
         { id: "pairs", component: "KeyValue", items: [{ label: "버전", value: 3 }] },
       ]),
     );
-    // 입력 칸은 form.test.tsx, 표와 첨부는 media.test.tsx 가 본다
+    // 입력 칸은 form.test.tsx, 표와 첨부는 media.test.tsx, 차트는 chart.test.tsx 가 본다
     const elsewhere = [...INPUT_COMPONENT_NAMES, ...MEDIA_COMPONENT_NAMES].length;
     expect(SURFACE_COMPONENT_NAMES).toHaveLength(9 + elsewhere);
     expect(screen.getByText("굵은")).toHaveAttribute("data-streamdown", "strong");

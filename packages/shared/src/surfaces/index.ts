@@ -6,6 +6,7 @@ import { SurfaceId, SurfacePolicy } from "./policy";
 
 export * from "./apply";
 export * from "./catalog";
+export * from "./chart";
 export * from "./eval";
 export * from "./express-text";
 export * from "./forms";

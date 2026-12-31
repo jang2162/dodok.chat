@@ -41,9 +41,9 @@ describe("카드 도구의 정의", () => {
     const sizeOf = (tools: ReturnType<typeof surfaceToolsFor>) =>
       tools.map((t) => t.description + JSON.stringify(controlToolJsonSchema(t as never))).join("").length;
     const [plain, forms] = [surfaceToolsFor({ forms: false }), surfaceToolsFor({ forms: true })];
-    const all = surfaceToolsFor({ forms: true, media: true });
+    const all = surfaceToolsFor({ forms: true, media: true, charts: true });
     for (const name of SURFACE_COMPONENT_NAMES) expect(all[0]?.description).toContain(`${name}(`);
-    expect(sizeOf(all)).toBeLessThan(6700);
+    expect(sizeOf(all)).toBeLessThan(7100);
     expect(sizeOf(plain)).toBeLessThan(3600);
     expect(sizeOf(forms)).toBeLessThan(5200);
   });
@@ -60,7 +60,7 @@ describe("카드 도구의 정의", () => {
     const without = shape({ forms: true });
     for (const word of [...MEDIA_COMPONENT_NAMES.map((n) => `${n}(`), "files"]) {
       expect(without).not.toContain(word);
-      expect(shape({ forms: false, media: true })).toContain(word);
+      expect(shape({ forms: false, media: true, charts: true })).toContain(word);
     }
   });
 });

@@ -35,7 +35,7 @@ import { buttonLabel, summarizeAction } from "./interactions";
 import { SurfaceMedia } from "./media";
 import { type ButtonView, renderNode } from "./registry";
 import { type SentForm, sentFormOf } from "./sent";
-import { buttonsIn, hasTable, hasUnsupported, surfaceTree } from "./tree";
+import { buttonsIn, has, hasUnsupported, surfaceTree } from "./tree";
 import { type SurfaceForm, useForm } from "./useForm";
 import { useSurfaceAction } from "./useSurfaceAction";
 
@@ -208,7 +208,9 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
       className={cn(
         "mt-2 flex flex-col gap-2",
         // 표가 있으면 내용만큼 넓어진다. 64rem 은 본문의 마크다운 표와 같은 상한이다
-        hasTable(root) ? "w-fit max-w-[min(100%,64rem)] min-w-[min(100%,32rem)]" : "w-full max-w-lg",
+        has(root, "Table")
+          ? "w-fit max-w-[min(100%,64rem)] min-w-[min(100%,32rem)]"
+          : cn("w-full", has(root, "Chart") ? "max-w-2xl" : "max-w-lg"),
       )}
       data-slot="surface"
     >

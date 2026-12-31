@@ -1268,7 +1268,29 @@ root = Column([hosts, stop])
 hosts = Table("배포 결과", ["서버", "상태", "시간(초)", "기록"], $/rows, total=["합계", "", {sum: true}, ""])
 stop = Button(Text("중지"), variant="danger", action=Event("stop_deploy"))`;
 
-/** 「비용 정리」 의 갈래: 표(100행 8열)·배포(1.2초마다 한 줄씩 늘어 12행이 된다)·바깥(다른 사이트의 이미지). 없으면 이미지와 파일 */
+const day = (i: number) => new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10);
+/** 차트의 세 종류와 눕힌 막대, 음수, 빈 값 */
+const CHARTS_UI = (() => {
+  const wave = (i: number, k: number) => 1 + ((i * (k + 3)) % 7) / 5;
+  const daily = Array.from({ length: 31 }, (_, i) =>
+    [4, 2.2, 1.1, 0.5].map((base, k) => Math.round(base * wave(i, k) * (i > 21 ? 2 : 1) * 100) / 100),
+  ).map((values, i) => [day(i), ...values]);
+  const deploys = [0, 1, 4, 5, 7, 11, 12, 14, 18, 19, 21, 25, 29].map((d) => [
+    day(d),
+    38 + ((d * 3) % 9),
+    d === 14 ? "" : (d > 10 ? 88 : 46) + ((d * 5) % 13),
+  ]);
+  return `$/daily = ${JSON.stringify(daily)}
+$/deploys = ${JSON.stringify(deploys)}
+root = Column([cost, deploy, tokens, diff, disk])
+cost = Chart("날짜별 비용($)", "bar", ["날짜", "맥북매니저", "배포봇", "리뷰어", "문서봇"], $/daily, target={label: "하루 예산", value: 15})
+deploy = Chart("배포 시간(초)", "line", ["날짜", "서울", "도쿄"], $/deploys)
+tokens = Chart("에이전트별 토큰", "bar", ["에이전트", "입력", "출력"], [["맥북매니저", 31204412, 2210331], ["배포봇", 12830112, 804120], ["고객 문의를 요약해 매일 아침 알려 주는 봇", 2204120, 120331], ["문서봇", 41200, 3100]])
+diff = Chart("지난달과의 차이($)", "bar", ["에이전트", "차이"], [["맥북매니저", 42.5], ["배포봇", -18.2], ["문서봇", 0]])
+disk = Chart("저장 공간(GB)", "share", ["종류", "크기"], [["첨부 파일", 21.4], ["데이터베이스", 9.8], ["백업", 5.2], ["로그", 1.9], ["검색 색인", 0.7], ["임시 파일", 0.3]])`;
+})();
+
+/** 「비용 정리」 의 갈래: 표(100행 8열)·배포(1.2초마다 한 줄씩 늘어 12행이 된다)·차트(다섯 개)·부하(점이 하나씩 느는 선)·바깥(다른 사이트의 이미지). 없으면 이미지와 파일 */
 function reportCard(text: string): NonNullable<ScenarioScript["card"]> {
   if (text.includes(`${REPORT_CARD} 표`))
     return { text: "맥북매니저가 가장 많이 썼습니다. 날짜별 내역은 표에 있습니다.", ui: USAGE_UI };
@@ -1284,6 +1306,16 @@ function reportCard(text: string): NonNullable<ScenarioScript["card"]> {
             : []),
           `$/rows/${i} = ${hostRow(name, i, "running")}`,
         ].join("\n"),
+      })),
+    };
+  if (text.includes(`${REPORT_CARD} 차트`)) return { text: "12월 비용과 배포 시간입니다.", ui: CHARTS_UI };
+  if (text.includes(`${REPORT_CARD} 부하`))
+    return {
+      text: "부하 시험을 시작했습니다. 결과가 나오는 대로 차트에 더합니다.",
+      ui: `$/rows = []\nroot = Chart("초당 처리 수", "line", ["시각", "처리"], $/rows)`,
+      updates: Array.from({ length: 14 }, (_, i) => ({
+        afterMs: 1_100,
+        ui: `$/rows/${i} = ["10:${String(i).padStart(2, "0")}", ${800 + i * 140 - (i % 4) * 90}]`,
       })),
     };
   if (text.includes(`${REPORT_CARD} 바깥`))

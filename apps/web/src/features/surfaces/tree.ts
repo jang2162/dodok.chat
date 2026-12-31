@@ -4,6 +4,7 @@ import {
   type MessageSurface,
   readComponent,
   type SurfaceComponent,
+  type SurfaceComponentName,
 } from "@dodok/shared";
 
 /** 카드의 부품 하나. `c` 가 없으면 이 웹이 그릴 줄 모르는 부품이다 */
@@ -38,5 +39,5 @@ export function buttonsIn(
   return node.children.flatMap(buttonsIn);
 }
 
-export const hasTable = (node: SurfaceNode): boolean =>
-  node.c?.component === "Table" || node.children.some(hasTable);
+export const has = (node: SurfaceNode, name: SurfaceComponentName): boolean =>
+  node.c?.component === name || node.children.some((child) => has(child, name));

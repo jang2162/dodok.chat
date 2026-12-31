@@ -15,6 +15,7 @@ import {
   type SurfaceComponent,
   type SurfaceComponentOf,
 } from "./catalog";
+import { checkChart } from "./chart";
 import { fail } from "./error";
 import {
   type DataModel,
@@ -155,6 +156,7 @@ function checkValues(id: string, byId: ReadonlyMap<string, StoredSurfaceComponen
   )
     fail(`\`${id}\` 가 보내는 값이 너무 큽니다(최대 ${SURFACE_LIMITS.actionBytes / 1024}KB)`);
   if (c?.component === "Table") return checkTable(c, data);
+  if (c?.component === "Chart") return checkChart(c, data);
   if (c?.component === "Image" || c?.component === "File") {
     const url = resolveValue(c.url, data);
     // 첨부의 이름에는 빈칸이 있을 수 있어 주소의 규칙으로 보지 않는다. 있는 이름인지는 서버가 본다
@@ -204,7 +206,7 @@ export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
       fail(`\`${id}\` 의 children 은 배열이어야 합니다. 목록 템플릿은 쓸 수 없습니다`);
     if ((name === "Checklist" || name === "KeyValue") && c.items === undefined)
       fail(`\`${id}\` 에 items 가 없습니다`);
-    if (name === "Table" && c.rows === undefined) fail(`\`${id}\` 에 rows 가 없습니다`);
+    if ((name === "Table" || name === "Chart") && c.rows === undefined) fail(`\`${id}\` 에 rows 가 없습니다`);
     const parsed = parseComponent({ ...c, component: name });
     if (!parsed.success) {
       const [issue] = parsed.error.issues;

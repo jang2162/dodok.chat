@@ -61,12 +61,21 @@ report = File("artifact://report.pdf")`;
 const MEDIA_DESCRIPTION = `
 Tables and files: use a Table to compare options or list results; up to ${SURFACE_LIMITS.tableColumns} columns and ${SURFACE_LIMITS.tableRows} rows. For more, attach a CSV with File. Example:
 ${SURFACE_MEDIA_EXAMPLE}
-- ${surfaceSignatures("media")}.
 - Every row has one cell per column, in order; "" is blank. A cell is text, a number, {text, url: "https://..."} or {state, text?} with the Checklist states.
 - Send numbers as numbers: the app aligns them and adds separators. Put the unit in the column name. Write years and ids as text.
 - {sum: true} in total adds up that column. Do not add it up yourself.
 - To add a row, assign the next index ($/rows/2). Put the conclusion in text; people without the card see only that.
 - Image and File show files from this call's files as artifact://<file name>. Image also takes https://, but people must tap to load it. update_ui cannot add files.`;
+
+export const SURFACE_CHART_EXAMPLE = `$/cost = [["2026-12-30", 12.4, 3.1], ["2026-12-31", 14.9, 2.2]]
+root = Chart("날짜별 비용($)", "bar", ["날짜", "맥북매니저", "배포봇"], $/cost, target={label: "하루 예산", value: 15})`;
+
+/** 서버가 차트를 받는다고 알릴 때만 붙인다 */
+const CHART_DESCRIPTION = `
+Chart(label, type: bar|line|share, columns, rows, target?): rows are like Table: the first cell is a name or a date (YYYY-MM-DD), then 1 to ${SURFACE_LIMITS.chartSeries} numbers. Example:
+${SURFACE_CHART_EXAMPLE}
+- bar stacks amounts and shows their total. line is for change over time, averages and rates. share splits one whole (one number per row).
+- "" is a missing value, not 0. All numbers in a chart share one unit; write it in label.`;
 
 const UPDATE_UI_DESCRIPTION = `Change a card sent with show_ui, in place. ui holds only what changed:
 ${SURFACE_UPDATE_EXAMPLE}
@@ -105,13 +114,20 @@ export const AGENT_SURFACE_TOOLS = [
 ] as const;
 type SurfaceToolDef = { name: AgentSurfaceToolName; description: string; input: z.ZodObject };
 /** 그 서버에 맞는 도구들. 모르는 부품의 설명을 실으면 모델이 보낸 카드가 모두 거절된다 */
-export const surfaceToolsFor = (server: { forms: boolean; media?: boolean }): readonly SurfaceToolDef[] =>
+export const surfaceToolsFor = (server: {
+  forms: boolean;
+  media?: boolean;
+  charts?: boolean;
+}): readonly SurfaceToolDef[] =>
   AGENT_SURFACE_TOOLS.map((t) =>
     t.name === "show_ui"
       ? {
           ...t,
           description:
-            t.description + (server.forms ? FORM_DESCRIPTION : "") + (server.media ? MEDIA_DESCRIPTION : ""),
+            t.description +
+            (server.forms ? FORM_DESCRIPTION : "") +
+            (server.media ? MEDIA_DESCRIPTION : "") +
+            (server.charts ? CHART_DESCRIPTION : ""),
           input: server.media ? ShowUiInput : t.input,
         }
       : t,

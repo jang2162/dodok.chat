@@ -43,6 +43,27 @@
   }
 }
 
+/*
+ * 카드의 차트(`surfaces/components/Chart.tsx`). 강조색에서 색상을 200, 140, 300도 돌리고 밝기를 달리한 것이다. 두 테마 모두 네 색의 모든 짝이
+ * 적녹 색각 이상에서 OKLab ΔE(×100) 15.5 이상이고 바탕과의 대비가 3:1 이상이다. 강조색이나 이 값을 바꾸면 다시 잰다
+ */
+:root {
+  --chart-1: #a86400;
+  --chart-2: #4060af;
+  --chart-3: #079aa7;
+  --chart-4: #8c2d4a;
+  --chart-rest: #8b8a86;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart-1: #d08a0a;
+    --chart-2: #5c6dcb;
+    --chart-3: #0cb1ca;
+    --chart-4: #bc4c5e;
+    --chart-rest: #85837d;
+  }
+}
+
 @layer base {
   * {
     @apply border-ui-border outline-ui-focus;

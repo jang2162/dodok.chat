@@ -9,6 +9,7 @@ import {
 } from "@dodok/shared";
 import { type ComponentType, Fragment, type ReactNode } from "react";
 import { SurfaceButton } from "./components/Button";
+import { SurfaceChart } from "./components/Chart";
 import { SurfaceChecklist } from "./components/Checklist";
 import { SurfaceKeyValue } from "./components/KeyValue";
 import { SurfaceCard, SurfaceColumn, SurfaceDivider, SurfaceRow } from "./components/Layout";
@@ -54,6 +55,7 @@ const REGISTRY: { [K in DisplayName]: ComponentType<ViewProps<SurfaceComponentOf
   Table: SurfaceTable,
   Image: SurfaceImage,
   File: SurfaceFile,
+  Chart: SurfaceChart,
 };
 
 export const UNSUPPORTED_TEXT = "표시할 수 없는 항목입니다";
