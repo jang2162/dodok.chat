@@ -9,9 +9,13 @@ import { desktopInvoke, isDesktop } from "./bridge";
 
 // 앱 설정 창으로 가는 길 — 버전, 업데이트, 채널은 앱의 창에만 있다. 화면은 창을 열어 달라고만 한다
 
-/** 앱이 창을 열지 못할 때 사람이 직접 여는 곳. macOS 의 트레이는 메뉴 막대다 */
+/** 트레이를 그 운영체제에서 부르는 말 */
+export const trayName = (info: MachineInfo | undefined): string =>
+  info?.os === "macos" ? "메뉴 막대" : "트레이";
+
+/** 앱이 창을 열지 못할 때 사람이 직접 여는 곳 */
 export const whereAppSettings = (info: MachineInfo | undefined): string =>
-  `${info?.os === "macos" ? "메뉴 막대" : "트레이"}의 dodok 아이콘에서 앱 설정을 여세요`;
+  `${trayName(info)}의 dodok 아이콘에서 앱 설정을 여세요`;
 
 /** 앱 설정 창을 연다. 옛 앱이거나 앱이 지금은 열지 않으면(방금 닫았다) 여는 곳을 알린다 */
 export function openAppSettings(info: MachineInfo | undefined): void {

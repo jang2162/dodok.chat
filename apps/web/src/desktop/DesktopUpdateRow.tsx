@@ -3,12 +3,12 @@ import { ArrowUpCircleIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useMachineInfo } from "@/features/desktop-runner/firstRun";
 import { toast } from "@/ui/toast";
-import { openAppSettings } from "./AppSettings";
+import { openAppSettings, trayName } from "./AppSettings";
 import { desktopInvoke, isDesktop, onDesktopEvent } from "./bridge";
 import { DESKTOP_EVENT, type UpdateState } from "./commands";
 
 /** 앱이 지금은 묻지 않는다 — 방금 「나중에」를 골랐거나, 다시 확인하는 중이다. 앱 설정 창을 열 수 없는 옛 앱에서만 보인다 */
-const NOT_NOW = "지금은 여기서 업데이트할 수 없습니다. 트레이에서 설치하세요.";
+const notNowText = (where: string) => `지금은 여기서 업데이트할 수 없습니다. ${where}에서 설치하세요.`;
 
 /** 앱이 보낸 값 — 모르는 모양이면 없는 것으로 본다 */
 function stateOf(value: unknown): UpdateState | null {
@@ -52,7 +52,7 @@ export function DesktopUpdateRow() {
   if (!update) return null;
   const notNow = () => {
     if (info?.openSettings) openAppSettings(info);
-    else toast.info(NOT_NOW, { id: "desktop-update" });
+    else toast.info(notNowText(trayName(info)), { id: "desktop-update" });
   };
   return (
     <div
@@ -83,7 +83,7 @@ export function DesktopUpdateRow() {
           앱 설정 열기
         </Button>
       ) : (
-        <span className="shrink-0 text-xs text-ui-muted">트레이에서 설치</span>
+        <span className="shrink-0 text-xs text-ui-muted">{trayName(info)}에서 설치</span>
       )}
     </div>
   );

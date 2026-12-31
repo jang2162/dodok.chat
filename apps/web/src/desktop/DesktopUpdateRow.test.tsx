@@ -95,6 +95,14 @@ describe("새 버전 줄", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("macOS 의 옛 앱에는 메뉴 막대라고 말한다", async () => {
+    stubTauri((cmd) =>
+      cmd === "update_state" ? { version: "0.3.0", ready: false } : { os: "macos", openDocument: true },
+    );
+    render(<DesktopUpdateRow />);
+    expect(await screen.findByText("메뉴 막대에서 설치")).toBeInTheDocument();
+  });
+
   it("켜 둔 동안 바뀌면 따라가고, 늦게 온 처음 답이 덮지 않는다", async () => {
     let answer: (v: unknown) => void = () => undefined;
     const app = stubTauri((cmd) => (cmd === "update_state" ? new Promise((r) => (answer = r)) : null));
