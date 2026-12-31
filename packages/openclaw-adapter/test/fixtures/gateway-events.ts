@@ -101,13 +101,13 @@ export function toolStart(
 
 export function toolResult(
   toolCallId = TOOL_CALL_ID,
-  o: FrameOpts & { result?: unknown; isError?: boolean } = {},
+  o: FrameOpts & { result?: unknown; isError?: boolean; name?: string | undefined } = {},
 ): EventFrame {
   return agentEvent(
     "tool",
     {
       phase: "result",
-      name: "Bash",
+      name: o.name ?? "Bash",
       toolCallId,
       isError: o.isError ?? false,
       result: "result" in o ? o.result : "fixture\n",
