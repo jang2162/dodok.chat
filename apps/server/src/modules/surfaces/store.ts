@@ -1,9 +1,11 @@
 import {
   A2UI_VERSION,
+  type Attachment,
   inputsOf,
   type Message,
   MessageSurface,
   SURFACE_POLICY_KEY,
+  surfaceAttachments,
   type SurfaceFills,
   SurfaceInteractionValues,
   type SurfacePolicy,
@@ -11,6 +13,7 @@ import {
 } from "@dodok/shared";
 import { and, eq, inArray, isNull, lte, type SQL } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
+import { AdapterError } from "../../adapters/types";
 import { type DbOrTx, one } from "../../db/client";
 import { componentInteractions, messageSurfaces, surfaceUpdates } from "../../db/schema";
 import { parseStored } from "../../http/validate";
@@ -45,6 +48,20 @@ export async function insertSurface(
     createdAt: at.now,
     updatedAt: at.now,
   });
+}
+
+/** 카드가 가리킨 첨부가 그 메시지에 있는가. 남의 첨부 id 도 없는 것과 같다 */
+export function assertAttachments(
+  card: Pick<SurfaceState, "components" | "dataModel">,
+  attachments: readonly Attachment[],
+): void {
+  const { missing } = surfaceAttachments(card, attachments);
+  if (missing.length === 0) return;
+  const names = attachments.map((a) => a.name).join(", ");
+  throw new AdapterError(
+    "VALIDATION",
+    `${missing.join(", ")} 가 이 메시지의 첨부에 없습니다. ${names ? `쓸 수 있는 파일: ${names}` : "show_ui 의 files 로 함께 보낸 파일만 쓸 수 있습니다"}`,
+  );
 }
 
 /** 없앤 카드도 돌려준다(`deletedAt`) */

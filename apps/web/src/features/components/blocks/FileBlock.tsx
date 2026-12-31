@@ -1,9 +1,8 @@
 import { Button } from "@develma/ui";
-import { type Attachment, type Block, displayAttachmentName } from "@dodok/shared";
+import { type Attachment, type Block, displayAttachmentName, resolveRef } from "@dodok/shared";
 import { FileIcon } from "lucide-react";
 import { FileCard } from "@/features/attachments/FileCard";
 import { formatSize } from "@/features/attachments/format";
-import { resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
 import { attachmentSource } from "@/features/attachments/viewer/source";
 import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";

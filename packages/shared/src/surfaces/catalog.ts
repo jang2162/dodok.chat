@@ -15,6 +15,10 @@ export const SURFACE_LIMITS = {
   actionBytes: 8 * 1024,
   /** `Checklist`·`KeyValue` 의 항목 */
   items: 50,
+  /** `Table` */
+  tableColumns: 8,
+  tableRows: 100,
+  cellText: 500,
   /** 도구가 받는 Express 글의 UTF-8 바이트. 변환 전에 잰다 */
   expressBytes: 16 * 1024,
   /** 한 번에 보내는 수정 메시지 */
@@ -121,6 +125,16 @@ const PROPS = {
   Progress: { label: DynamicString, value: DynamicNumber, max: DynamicNumber },
   Checklist: { items: DynamicValue },
   KeyValue: { items: DynamicValue },
+  // 줄은 배열이다 — 한글 100행 8열을 객체로 쓰면 19.0KB 라 Express 글의 상한에 걸린다(배열은 14.5KB)
+  Table: {
+    label: DynamicString,
+    columns: z.array(DynamicString).min(1).max(SURFACE_LIMITS.tableColumns),
+    rows: DynamicValue,
+    total: DynamicValue.optional(),
+  },
+  Image: { url: DynamicString, description: DynamicString },
+  // 이름과 크기는 첨부의 것을 쓴다 — 에이전트가 적으면 실제와 다른 이름을 보일 수 있다
+  File: { url: DynamicString },
   TextField: {
     label: DynamicString,
     value: BoundString,
@@ -152,6 +166,10 @@ export const INPUT_COMPONENT_NAMES = ["TextField", "CheckBox", "ChoicePicker", "
 export type InputComponentName = (typeof INPUT_COMPONENT_NAMES)[number];
 export const isInputName = (name: string): name is InputComponentName =>
   INPUT_COMPONENT_NAMES.some((n) => n === name);
+
+/** 표와 첨부 — 받는다고 알린 서버에만 보낸다 */
+export const MEDIA_COMPONENT_NAMES = ["Table", "Image", "File"] as const;
+const isMediaName = (name: string) => MEDIA_COMPONENT_NAMES.some((n) => n === name);
 
 export type SurfaceComponentName = keyof typeof PROPS;
 export const SURFACE_COMPONENT_NAMES = Object.keys(PROPS) as SurfaceComponentName[];
@@ -255,8 +273,9 @@ const propsOf = (name: SurfaceComponentName) =>
   (Object.entries(PROPS[name]) as [string, z.core.$ZodType][]).filter(([key]) => key !== "@checks");
 
 /** 모델에게 주는 부품 목록 — `Text(text, variant?: caption|body)`. 카탈로그에서 만들어 설명과 변환기가 어긋나지 않게 한다 */
-export function surfaceSignatures(kind: "display" | "input" = "display"): string {
-  return SURFACE_COMPONENT_NAMES.filter((name) => isInputName(name) === (kind === "input"))
+export function surfaceSignatures(kind: "display" | "input" | "media" = "display"): string {
+  const kindOf = (name: string) => (isInputName(name) ? "input" : isMediaName(name) ? "media" : "display");
+  return SURFACE_COMPONENT_NAMES.filter((name) => kindOf(name) === kind)
     .map((name) => {
       const args = propsOf(name).map(([key, schema]) => {
         if (!(schema instanceof z.ZodOptional)) return key;

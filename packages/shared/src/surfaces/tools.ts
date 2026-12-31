@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ErrorCode } from "../common";
+import { ATTACHMENT_LIMITS } from "../domain/attachments";
 import { SURFACE_LIMITS, surfaceSignatures } from "./catalog";
 import { SurfaceId, SurfacePolicy } from "./policy";
 
@@ -49,6 +50,24 @@ ${SURFACE_FORM_EXAMPLE}
 - No check blocks a single value, such as one date. Do not say it cannot be picked; if it is sent, ask again.
 - To ask again after a send, explain in a Text and add a Button under a new name; what they typed stays.`;
 
+/** 표와 첨부의 예시 — 칸의 네 모양과 앱이 더하는 합계까지 보여 준다 */
+export const SURFACE_MEDIA_EXAMPLE = `$/rows = [["서울 1", {state: "done"}, 42.5, {text: "#812", url: "https://ci.example.com/812"}], ["도쿄 1", {state: "running"}, "", ""]]
+root = Column([hosts, chart, report])
+hosts = Table("배포 결과", ["서버", "상태", "시간(초)", "기록"], $/rows, total=["합계", "", {sum: true}, ""])
+chart = Image("artifact://cost.png", "날짜별 비용")
+report = File("artifact://report.pdf")`;
+
+/** 서버가 표와 첨부를 받는다고 알릴 때만 `show_ui` 의 설명 뒤에 붙인다 */
+const MEDIA_DESCRIPTION = `
+Tables and files: use a Table to compare options or list results; up to ${SURFACE_LIMITS.tableColumns} columns and ${SURFACE_LIMITS.tableRows} rows. For more, attach a CSV with File. Example:
+${SURFACE_MEDIA_EXAMPLE}
+- ${surfaceSignatures("media")}.
+- Every row has one cell per column, in order; "" is blank. A cell is text, a number, {text, url: "https://..."} or {state, text?} with the Checklist states.
+- Send numbers as numbers: the app aligns them and adds separators. Put the unit in the column name. Write years and ids as text.
+- {sum: true} in total adds up that column. Do not add it up yourself.
+- To add a row, assign the next index ($/rows/2). Put the conclusion in text; people without the card see only that.
+- Image and File show files from this call's files as artifact://<file name>. Image also takes https://, but people must tap to load it. update_ui cannot add files.`;
+
 const UPDATE_UI_DESCRIPTION = `Change a card sent with show_ui, in place. ui holds only what changed:
 ${SURFACE_UPDATE_EXAMPLE}
 null removes a value. To change a component, assign its variable again with all its arguments. To change root (e.g. to drop buttons), start with surface("<surfaceId>", update=true). After a press the old buttons stay locked: to ask again, add a Button under a new variable name. deleteSurface("<surfaceId>") removes the card. Send only meaningful changes, at most one per second. Nobody is notified: when the work ends, say so in your reply.`;
@@ -68,20 +87,34 @@ export const ShowUiInput = z.object({
   ttlMs: ttlMs.describe("How long the buttons work. Default 30 minutes"),
   reusable: reusable.describe("true keeps the buttons usable after a press"),
   allowedUsers: allowedUsers.describe("User ids who may press. Default everyone here"),
+  files: z
+    .array(z.string().min(1))
+    .max(ATTACHMENT_LIMITS.perMessage)
+    .optional()
+    .describe(
+      `Files in your working directory to attach, at most ${ATTACHMENT_LIMITS.perMessage}. Show them with Image or File`,
+    ),
 });
 export type ShowUiInput = z.infer<typeof ShowUiInput>;
 export const UpdateUiInput = z.object({ surfaceId: SurfaceId, ui });
 export type UpdateUiInput = z.infer<typeof UpdateUiInput>;
 
 export const AGENT_SURFACE_TOOLS = [
-  { name: "show_ui", description: SHOW_UI_DESCRIPTION, input: ShowUiInput },
+  { name: "show_ui", description: SHOW_UI_DESCRIPTION, input: ShowUiInput.omit({ files: true }) },
   { name: "update_ui", description: UPDATE_UI_DESCRIPTION, input: UpdateUiInput },
 ] as const;
 type SurfaceToolDef = { name: AgentSurfaceToolName; description: string; input: z.ZodObject };
-/** 그 서버에 맞는 도구들. 폼을 모르는 서버에 폼의 설명을 실으면 모델이 보낸 폼이 모두 거절된다 */
-export const surfaceToolsFor = (server: { forms: boolean }): readonly SurfaceToolDef[] =>
+/** 그 서버에 맞는 도구들. 모르는 부품의 설명을 실으면 모델이 보낸 카드가 모두 거절된다 */
+export const surfaceToolsFor = (server: { forms: boolean; media?: boolean }): readonly SurfaceToolDef[] =>
   AGENT_SURFACE_TOOLS.map((t) =>
-    server.forms && t.name === "show_ui" ? { ...t, description: t.description + FORM_DESCRIPTION } : t,
+    t.name === "show_ui"
+      ? {
+          ...t,
+          description:
+            t.description + (server.forms ? FORM_DESCRIPTION : "") + (server.media ? MEDIA_DESCRIPTION : ""),
+          input: server.media ? ShowUiInput : t.input,
+        }
+      : t,
   );
 export type AgentSurfaceToolName = (typeof AGENT_SURFACE_TOOLS)[number]["name"];
 

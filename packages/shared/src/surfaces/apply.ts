@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { Attachment } from "../domain";
+import { resolveRef } from "../domain/attachments";
 import {
   A2UI_VERSION,
   childrenOf,
@@ -28,6 +30,7 @@ import {
   setPointer,
 } from "./eval";
 import { filledInputs, validateForm } from "./forms";
+import { checkTable } from "./table";
 
 export { SurfaceError } from "./error";
 
@@ -151,6 +154,19 @@ function checkValues(id: string, byId: ReadonlyMap<string, StoredSurfaceComponen
       buttonTextOf(byId, data, id).length > SURFACE_LIMITS.actionBytes)
   )
     fail(`\`${id}\` 가 보내는 값이 너무 큽니다(최대 ${SURFACE_LIMITS.actionBytes / 1024}KB)`);
+  if (c?.component === "Table") return checkTable(c, data);
+  if (c?.component === "Image" || c?.component === "File") {
+    const url = resolveValue(c.url, data);
+    // 첨부의 이름에는 빈칸이 있을 수 있어 주소의 규칙으로 보지 않는다. 있는 이름인지는 서버가 본다
+    const own = typeof url === "string" && url.startsWith("artifact://");
+    if (url !== undefined && !own)
+      if (c.component === "File")
+        fail(`\`${id}\` 의 주소는 artifact:// 로 시작해야 합니다. 바깥 주소는 openUrl 버튼으로 거세요`);
+      else if (!isSafeUrl(url)) fail(`\`${id}\` 의 주소는 https:// 나 artifact:// 로 시작해야 합니다`);
+    if (c.component === "Image" && resolveValue(c.description, data) !== undefined)
+      if (resolveText(c.description, data).trim() === "") fail(`\`${id}\` 의 description 이 비었습니다`);
+    return;
+  }
   if (c?.component !== "Checklist" && c?.component !== "KeyValue") return;
   const items = resolveValue(c.items, data) ?? [];
   if (!Array.isArray(items)) return fail(`\`${id}\` 의 items 는 배열이어야 합니다`);
@@ -188,6 +204,7 @@ export function validateSurface(s: Omit<SurfaceState, "surfaceId">): void {
       fail(`\`${id}\` 의 children 은 배열이어야 합니다. 목록 템플릿은 쓸 수 없습니다`);
     if ((name === "Checklist" || name === "KeyValue") && c.items === undefined)
       fail(`\`${id}\` 에 items 가 없습니다`);
+    if (name === "Table" && c.rows === undefined) fail(`\`${id}\` 에 rows 가 없습니다`);
     const parsed = parseComponent({ ...c, component: name });
     if (!parsed.success) {
       const [issue] = parsed.error.issues;
@@ -282,4 +299,23 @@ export function applySurfaceMessages(
   const componentsChanged =
     components.length !== current.components.length || components.some((c) => !sameJson(c, before.get(c.id)));
   return { surface, componentsChanged, filled: filledInputs(current, surface, paths) };
+}
+
+/** 카드가 `Image`·`File` 로 보이는 첨부의 id 와, 첨부에 없는 주소. 아직 값이 없는 것은 어느 쪽도 아니다 */
+export function surfaceAttachments(
+  s: Pick<SurfaceState, "components" | "dataModel">,
+  attachments: readonly Attachment[],
+): { used: Set<string>; missing: string[] } {
+  const used = new Set<string>();
+  const missing: string[] = [];
+  const shown = reachableFrom(new Map(s.components.map((c) => [c.id, c])));
+  for (const raw of s.components) {
+    const c = shown.has(raw.id) ? readComponent(raw) : undefined;
+    if (c?.component !== "Image" && c?.component !== "File") continue;
+    const url = resolveValue(c.url, s.dataModel);
+    const at = typeof url === "string" ? resolveRef(url, attachments) : undefined;
+    if (at?.kind === "attachment") used.add(at.attachment.id);
+    else if (at?.kind === "missing") missing.push(url as string);
+  }
+  return { used, missing };
 }

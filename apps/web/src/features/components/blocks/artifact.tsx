@@ -1,5 +1,4 @@
-import type { Attachment } from "@dodok/shared";
-import { resolveRef } from "@/features/attachments/resolve";
+import { type Attachment, resolveRef } from "@dodok/shared";
 import { attachmentHref } from "@/features/attachments/url";
 import { cn } from "@/lib/utils";
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_SURFACE_TOOLS,
   INPUT_COMPONENT_NAMES,
+  MEDIA_COMPONENT_NAMES,
   surfaceToolsFor,
   callSurfaceTool,
   controlToolJsonSchema,
@@ -40,7 +41,9 @@ describe("카드 도구의 정의", () => {
     const sizeOf = (tools: ReturnType<typeof surfaceToolsFor>) =>
       tools.map((t) => t.description + JSON.stringify(controlToolJsonSchema(t as never))).join("").length;
     const [plain, forms] = [surfaceToolsFor({ forms: false }), surfaceToolsFor({ forms: true })];
-    for (const name of SURFACE_COMPONENT_NAMES) expect(forms[0]?.description).toContain(`${name}(`);
+    const all = surfaceToolsFor({ forms: true, media: true });
+    for (const name of SURFACE_COMPONENT_NAMES) expect(all[0]?.description).toContain(`${name}(`);
+    expect(sizeOf(all)).toBeLessThan(6700);
     expect(sizeOf(plain)).toBeLessThan(3600);
     expect(sizeOf(forms)).toBeLessThan(5200);
   });
@@ -49,6 +52,16 @@ describe("카드 도구의 정의", () => {
     const plain = surfaceToolsFor({ forms: false });
     expect(plain).toEqual(AGENT_SURFACE_TOOLS);
     for (const name of INPUT_COMPONENT_NAMES) expect(JSON.stringify(plain)).not.toContain(name);
+  });
+
+  it("표와 첨부는 서버가 알릴 때만 싣는다 — 파일 인자도 함께", () => {
+    const shape = (o: Parameters<typeof surfaceToolsFor>[0]) =>
+      JSON.stringify(surfaceToolsFor(o).map((t) => [t.description, controlToolJsonSchema(t as never)]));
+    const without = shape({ forms: true });
+    for (const word of [...MEDIA_COMPONENT_NAMES.map((n) => `${n}(`), "files"]) {
+      expect(without).not.toContain(word);
+      expect(shape({ forms: false, media: true })).toContain(word);
+    }
   });
 });
 

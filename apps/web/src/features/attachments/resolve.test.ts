@@ -1,5 +1,6 @@
+import { resolveRef } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
-import { referencedAttachmentIds, resolveRef } from "./resolve";
+import { referencedAttachmentIds } from "./resolve";
 
 const ID1 = "01a0cc16-22ee-7018-826c-e4783d25fa14";
 const ID2 = "01a0cc16-22ee-7018-826c-e4783d25fa15";

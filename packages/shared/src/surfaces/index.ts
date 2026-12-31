@@ -10,6 +10,7 @@ export * from "./eval";
 export * from "./express-text";
 export * from "./forms";
 export * from "./policy";
+export * from "./table";
 export * from "./tools";
 
 // 카드(A2UI surface) 계약 — docs/superpowers/specs/2026-12-29-a2ui-design.md. 저장과 화면은 A2UI 1.0 JSON, 에이전트가 쓰는 글은 Express 다

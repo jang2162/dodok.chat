@@ -37,3 +37,6 @@ export function buttonsIn(
   if (c?.component === "Button") return [{ ...node, c }];
   return node.children.flatMap(buttonsIn);
 }
+
+export const hasTable = (node: SurfaceNode): boolean =>
+  node.c?.component === "Table" || node.children.some(hasTable);

@@ -21,7 +21,15 @@ import { assertConversationWritable } from "../conversations/store";
 import { assertDmWritable } from "../dms/service";
 import { getMessage } from "../messages/service";
 import { compileCreate } from "./express";
-import { appliedRevision, getSurface, newSurfaceId, type NewSurface, saveUpdate, stateOf } from "./store";
+import {
+  appliedRevision,
+  assertAttachments,
+  getSurface,
+  newSurfaceId,
+  type NewSurface,
+  saveUpdate,
+  stateOf,
+} from "./store";
 
 /** 에이전트가 고칠 수 있는 거절 — 어댑터가 문구를 그대로 도구의 결과로 돌려준다(A2UI 스펙 5.9) */
 export function asValidation<T>(work: () => T): T {
@@ -104,6 +112,7 @@ export function updateSurface(
       if (applied.surface) assertPolicy(applied.surface, row.policy);
       return applied;
     });
+    if (state) assertAttachments(state, message.attachments);
     const revision = await db.tx((tx) => saveUpdate(tx, row, { outboundId, state, ...change, now }));
     await bus.emit("message.updated", { message });
     return { surfaceId, revision };

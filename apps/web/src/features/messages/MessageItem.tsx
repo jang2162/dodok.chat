@@ -673,7 +673,7 @@ export function MessageItem({
             {message.boardItemIds && <OwnItems ids={message.boardItemIds} message={message} />}
             <MessageAttachments
               attachments={message.attachments}
-              exclude={referencedAttachmentIds(message.components, message.attachments)}
+              exclude={referencedAttachmentIds(message.components, message.attachments, message.surface)}
             />
             <Components message={message} />
             {message.surface && <Surface message={message} surface={message.surface} />}

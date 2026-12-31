@@ -1,9 +1,8 @@
-import type { Attachment, Block } from "@dodok/shared";
+import { type Attachment, type Block, type Resolved, resolveRef } from "@dodok/shared";
 import { useState } from "react";
 import { AttachmentImage } from "@/features/attachments/AttachmentGrid";
 import { FileCard } from "@/features/attachments/FileCard";
 import { useImageViewer, type ViewerImage } from "@/features/attachments/ImageViewer";
-import { type Resolved, resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
 import { attachmentSource } from "@/features/attachments/viewer/source";
 import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";

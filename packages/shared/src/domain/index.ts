@@ -6,6 +6,10 @@ import { HANDLE_CHAR_CLASS, MentionSet } from "../mention"; // MentionSet은 men
 import { AvatarUrl } from "../profile";
 import { McpAutoAllowMap, McpServers, RunnerBotBuiltinTools } from "../runner/mcp";
 
+import { ATTACHMENT_LIMITS } from "./attachments";
+
+export * from "./attachments";
+
 /** @멘션 이름 — 영문 소문자·숫자·_·- 와 한글 완성형 음절로 2~32글자. NFC 로 맞춘 뒤 잰다(macOS 의 NFD 입력도 같은 핸들) */
 export const Handle = z
   .string()
@@ -377,53 +381,6 @@ export const Attachment = z.object({
   thumbUrl: AttachmentUrl.optional(),
 });
 export type Attachment = z.infer<typeof Attachment>;
-
-/** 첨부 상한(스펙 3장 4). 웹·서버·플러그인이 같은 값을 읽는다 */
-export const ATTACHMENT_LIMITS = {
-  userImageMaxBytes: 5 * 1024 * 1024,
-  /** 사람이 올리는 이미지가 아닌 파일 — 이미지는 모델에게 내용으로 가므로 userImageMaxBytes 로 따로 묶는다(파일함 스펙 4.2) */
-  userFileMaxBytes: 20 * 1024 * 1024,
-  agentFileMaxBytes: 20 * 1024 * 1024,
-  perMessage: 10,
-  imageMimes: ["image/png", "image/jpeg", "image/gif", "image/webp"],
-} as const;
-
-/** 그려도 되는 이미지 MIME 인가 — SVG 는 스크립트 면이라 아니다(스펙 결정 8). 대소문자를 맞춰 주지 않는다 */
-export function isImageMime(mime: string): boolean {
-  return (ATTACHMENT_LIMITS.imageMimes as readonly string[]).includes(mime);
-}
-
-/**
- * 양방향 제어(U+202A–202E 내장·덮어쓰기, U+2066–2069 격리, U+200E·200F·061C 방향 표시) — \p{Cc} 가 아니라 따로 적는다. 남기면
- * `invoice<U+202E>fdp.exe` 가 화면에 `invoiceexe.pdf` 로 보여 확장자를 속인다. ZWJ(U+200D) 같은 이음 문자는 이모지 열이 깨지므로 넣지 않는다
- */
-const BIDI_CONTROLS_RE = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/gu;
-
-/**
- * 화면에 그릴 첨부 이름 — 양방향 제어 문자만 뺀다. 서버가 저장 때 다듬기 전에 들어온 옛 이름도 위장 없이 보이게 한다.
- * 비면 "file"(`sanitizeAttachmentName` 과 같은 값)
- */
-export function displayAttachmentName(name: string): string {
-  return name.replace(BIDI_CONTROLS_RE, "") || "file";
-}
-
-/**
- * 표시·`artifact://` 해석용 이름. 경로 구분자·제어 문자·양방향 제어 문자(`BIDI_CONTROLS_RE`)를 빼고 앞뒤 공백과 앞쪽 점을 걷는다.
- * 비면 "file", 최대 255자
- */
-export function sanitizeAttachmentName(raw: string): string {
-  const cleaned = Array.from(
-    raw
-      .replace(BIDI_CONTROLS_RE, "")
-      .replace(/[\p{Cc}/\\]/gu, "")
-      .trim()
-      .replace(/^\.+/, "")
-      .trim(),
-  )
-    .slice(0, 255)
-    .join("");
-  return cleaned || "file";
-}
 
 const ARTIFACT_ID_RE = /^artifact:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 export const artifactUrl = (id: string): string => `artifact://${id}`;

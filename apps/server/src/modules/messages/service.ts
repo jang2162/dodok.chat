@@ -42,7 +42,13 @@ import {
   messages,
   runs,
 } from "../../db/schema";
-import { hasSurface, insertSurface, type NewSurface, withSurfaces } from "../surfaces/store";
+import {
+  assertAttachments,
+  hasSurface,
+  insertSurface,
+  type NewSurface,
+  withSurfaces,
+} from "../surfaces/store";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
@@ -1072,12 +1078,15 @@ export async function createAgentMessage(
       accepted.map((a) => a.id),
       message.id,
     );
-    if (input.surface)
+    if (input.surface) {
+      // 던지면 메시지와 첨부의 묶음도 함께 물린다
+      assertAttachments(input.surface.card, accepted);
       await insertSurface(
         tx,
         { messageId: message.id, agentId: input.agentId, now: new Date(message.createdAt) },
         input.surface,
       );
+    }
     return { message, created: true, dropped, root: await updatedRoot(tx, message) };
   });
   // 트랜잭션 밖에서 — 호출자의 로그가 커밋을 붙잡지 않게

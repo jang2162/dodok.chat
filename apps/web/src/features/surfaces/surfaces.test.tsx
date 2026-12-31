@@ -1,7 +1,8 @@
 import {
   applySurfaceMessages,
   CATALOG_ID,
-  isInputName,
+  INPUT_COMPONENT_NAMES,
+  MEDIA_COMPONENT_NAMES,
   type Message,
   type MessageInteraction,
   MessageSurface,
@@ -130,8 +131,9 @@ describe("부품", () => {
         { id: "pairs", component: "KeyValue", items: [{ label: "버전", value: 3 }] },
       ]),
     );
-    // 입력 칸은 form.test.tsx 가 본다
-    expect(SURFACE_COMPONENT_NAMES.filter((n) => !isInputName(n))).toHaveLength(9);
+    // 입력 칸은 form.test.tsx, 표와 첨부는 media.test.tsx 가 본다
+    const elsewhere = [...INPUT_COMPONENT_NAMES, ...MEDIA_COMPONENT_NAMES].length;
+    expect(SURFACE_COMPONENT_NAMES).toHaveLength(9 + elsewhere);
     expect(screen.getByText("굵은")).toHaveAttribute("data-streamdown", "strong");
     expect(screen.getByText("안쪽")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "열기" })).toBeEnabled();

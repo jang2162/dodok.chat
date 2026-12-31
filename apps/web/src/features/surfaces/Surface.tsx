@@ -29,11 +29,13 @@ import { copyWithToast, SelectedField } from "@/features/messages/copyText";
 import { UNKNOWN_NAME, useAuthors } from "@/features/messages/useAuthors";
 import { applyMessageResult, canEraseSent } from "@/features/messages/useMessageMutations";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
+import { cn } from "@/lib/utils";
 import { focusField, SurfaceInput } from "./components/Input";
 import { buttonLabel, summarizeAction } from "./interactions";
+import { SurfaceMedia } from "./media";
 import { type ButtonView, renderNode } from "./registry";
 import { type SentForm, sentFormOf } from "./sent";
-import { buttonsIn, hasUnsupported, surfaceTree } from "./tree";
+import { buttonsIn, hasTable, hasUnsupported, surfaceTree } from "./tree";
 import { type SurfaceForm, useForm } from "./useForm";
 import { useSurfaceAction } from "./useSurfaceAction";
 
@@ -202,7 +204,14 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
   const sendable = isForm && !inputsOff;
 
   return (
-    <div className="mt-2 flex w-full max-w-lg flex-col gap-2" data-slot="surface">
+    <div
+      className={cn(
+        "mt-2 flex flex-col gap-2",
+        // 표가 있으면 내용만큼 넓어진다. 64rem 은 본문의 마크다운 표와 같은 상한이다
+        hasTable(root) ? "w-fit max-w-[min(100%,64rem)] min-w-[min(100%,32rem)]" : "w-full max-w-lg",
+      )}
+      data-slot="surface"
+    >
       <div
         role="group"
         aria-label="카드"
@@ -214,7 +223,9 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
           {...{ isForm, unsent, expired }}
           by={noticeName(latest, meId, people)}
         />
-        {renderNode(root, data, buttons, renderInput)}
+        <SurfaceMedia root={root} data={dataModel} attachments={message.attachments}>
+          {renderNode(root, data, buttons, renderInput)}
+        </SurfaceMedia>
         {hints.length > 0 && <div className="flex flex-wrap gap-x-3">{hints}</div>}
         {blocked.length > 0 && (
           <Waiting

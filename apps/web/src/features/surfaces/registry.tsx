@@ -13,6 +13,8 @@ import { SurfaceChecklist } from "./components/Checklist";
 import { SurfaceKeyValue } from "./components/KeyValue";
 import { SurfaceCard, SurfaceColumn, SurfaceDivider, SurfaceRow } from "./components/Layout";
 import { SurfaceProgress } from "./components/Progress";
+import { SurfaceFile, SurfaceImage } from "./components/Media";
+import { SurfaceTable } from "./components/Table";
 import { SurfaceText } from "./components/Text";
 import type { SurfaceNode } from "./tree";
 
@@ -49,6 +51,9 @@ const REGISTRY: { [K in DisplayName]: ComponentType<ViewProps<SurfaceComponentOf
   Progress: SurfaceProgress,
   Checklist: SurfaceChecklist,
   KeyValue: SurfaceKeyValue,
+  Table: SurfaceTable,
+  Image: SurfaceImage,
+  File: SurfaceFile,
 };
 
 export const UNSUPPORTED_TEXT = "표시할 수 없는 항목입니다";

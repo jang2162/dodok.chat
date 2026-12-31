@@ -3,6 +3,7 @@ import {
   SURFACE_COMPONENT_NAMES,
   SURFACE_CREATE_EXAMPLE,
   SURFACE_FORM_EXAMPLE,
+  SURFACE_MEDIA_EXAMPLE,
   inputsSentBy,
   SURFACE_LIMITS,
   SURFACE_UPDATE_EXAMPLE,
@@ -62,7 +63,7 @@ describe("설계의 예시 — 변환기를 올려 문법이 바뀌면 여기서
 it("카탈로그의 부품을 모두 변환한다", () => {
   const { components } = compileCreate(
     `
-    root = Column([head, card, line, bar, list, pairs, name, ok, pick, when, send])
+    root = Column([head, card, line, bar, list, pairs, hosts, chart, report, name, ok, pick, when, send])
     name = TextField("이름", $/name, placeholder="홍길동", variant="longText", checks=[?required(), ?length(1, 50)])
     ok = CheckBox("동의", $/ok, checks=[?required()])
     pick = ChoicePicker("선택", ["A", "B"], $/pick, variant="multipleSelection")
@@ -75,6 +76,9 @@ it("카탈로그의 부품을 모두 변환한다", () => {
     bar = Progress(label="배포", value=1, max=2)
     list = Checklist([{label: "빌드", state: "done"}])
     pairs = KeyValue([{label: "버전", value: $/version}, {label: "횟수", value: 3}])
+    hosts = Table("배포", ["서버", "시간"], [["서울", 1.5], ["도쿄", ""]], total=["합계", {sum: true}])
+    chart = Image("artifact://a.png", "그림")
+    report = File("artifact://a.pdf")
     $/version = "1.2"`,
     ID,
   );
@@ -342,5 +346,39 @@ go = Button(Text("예약"), action=Event("book", {form: $/f}))`,
   it("도구 설명의 폼 예시를 그대로 쓰면 카드가 된다", () => {
     const { components } = compileCreate(SURFACE_FORM_EXAMPLE, ID);
     expect(inputsSentBy(components, "send").map((c) => c.id)).toEqual(["when", "room", "people", "memo"]);
+  });
+});
+
+describe("표와 첨부", () => {
+  it("도구 설명의 예시를 그대로 쓰면 카드가 되고, 다음 번호로 줄이 늘어난다", () => {
+    const card = compileCreate(SURFACE_MEDIA_EXAMPLE, "srf_x");
+    const { surface } = applySurfaceMessages(
+      { surfaceId: "srf_x", components: card.components, dataModel: card.dataModel },
+      compileUpdate(
+        `$/rows/1/1 = {state: "done"}\n$/rows/2 = ["도쿄 2", {state: "pending"}, "", ""]`,
+        "srf_x",
+      ),
+    );
+    expect(surface?.dataModel.rows).toMatchObject([
+      { 0: "서울 1" },
+      { 1: { state: "done" } },
+      { 0: "도쿄 2" },
+    ]);
+  });
+
+  it("한글이 든 100행 8열이 Express 글과 카드의 상한 안이다", () => {
+    const row = [
+      "배포 서버 이미지 만들기",
+      "완료",
+      "2027-01-04 10:12",
+      "맥북매니저",
+      "3분 12초",
+      "1.4.2",
+      "main",
+      "확인할 것 없음",
+    ];
+    const rows = Array(100).fill(JSON.stringify(row)).join(",\n");
+    const code = `$/r = [${rows}]\nroot = Table("기록", ${JSON.stringify(row)}, $/r)`;
+    expect(compileCreate(code, ID).dataModel.r).toHaveLength(100);
   });
 });
