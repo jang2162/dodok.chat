@@ -13,10 +13,14 @@ const later = approval({ id: APPROVAL2, agentId: FIN, expiresAt: iso(NOW + 600_0
 beforeEach(() => void vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true }));
 afterEach(() => void vi.useRealTimers());
 
-const draw = (approvals: Parameters<typeof ApprovalBar>[0]["approvals"], onGo = vi.fn()) => ({
+const draw = (
+  approvals: Parameters<typeof ApprovalBar>[0]["approvals"],
+  onGo = vi.fn(),
+  inThread?: Parameters<typeof ApprovalBar>[0]["inThread"],
+) => ({
   onGo,
   ...renderWithClient(
-    <ApprovalBar approvals={approvals} onGo={onGo} />,
+    <ApprovalBar approvals={approvals} onGo={onGo} inThread={inThread} />,
     authorsClient([DEV, { ...DEV, id: FIN, handle: "fin", name: "Fin", providerAgentId: "fin" }]),
   ),
 });
@@ -46,6 +50,14 @@ describe("ApprovalBar", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/^@fin 승인 대기$/);
     act(() => void vi.advanceTimersByTime(400_000));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("먼저 만료되는 것이 스레드의 카드면 「스레드에서」 로 시작한다 — 여럿이어도 줄은 하나다", () => {
+    const { container } = draw([later, soon], vi.fn(), (a) => a.id === soon.id);
+    expect(screen.getByRole("status")).toHaveTextContent(/^스레드에서 @dev 승인 대기 외 1$/);
+    expect(container.querySelectorAll('[data-slot="approval-bar"]')).toHaveLength(1);
+    act(() => void vi.advanceTimersByTime(253_000));
+    expect(screen.getByRole("status")).toHaveTextContent(/^@fin 승인 대기$/);
   });
 
   it("빈 배열이면 아무것도 없다", () => {

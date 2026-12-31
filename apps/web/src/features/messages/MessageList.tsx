@@ -25,6 +25,7 @@ import { useMe } from "@/api/queries";
 import { ApprovalBar } from "@/features/approvals/ApprovalBar";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useChannelArchived } from "@/features/channels/archived";
+import { useApprovalGoal } from "@/features/approvals/approvalGoal";
 import { approvalInView, findApprovalCard, useOffscreenApprovals } from "@/features/approvals/approvalInView";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
 import { useCanDecide } from "@/features/approvals/useDecision";
@@ -65,6 +66,10 @@ const SETTLE_FRAMES = 3;
 const SETTLE_MAX_MS = 1_000;
 /** 이 중 하나라도 오면 사용자가 스크롤을 잡은 것이다 — 첫 붙임을 그만둔다 */
 const HANDS_ON = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+/** 손을 댄 뒤 이만큼 안에 위로 움직였으면 사람이 올린 것이다 — 손을 뗀 뒤 관성으로 움직이는 시간을 넉넉히 덮는다 */
+const HANDS_MS = 3_000;
+/** 손가락을 뗀 뒤 관성이 멎었는지 이만큼마다 본다 — virtual-core 가 멎은 것으로 보는 시간(150ms)과 같다 */
+const GLIDE_CHECK_MS = 150;
 /** 안 읽은 채널을 열 때 「새 메시지」 구분선이 뷰포트 위에서 이만큼 아래에 선다 — 앞 메시지 한두 줄(머리가 있는 줄 약 60px × 2)이 위에 남아 어디서 이어지는지 보인다 */
 const UNREAD_CONTEXT_PX = 128;
 /** 이어 받기를 기다리며 읽음을 붙잡는 가장 긴 시간 — 응답이 끝내 안 오면 놓는다 */
@@ -94,6 +99,8 @@ export type MessageListProps = {
   /** 태스크 8: 보일 스트리밍 버블의 runId(순서대로) 와 그 버블. `slots` 는 목록이 버블 안에 넣는 것(부른 글 줄·승인 카드) */
   bubbleRunIds?: readonly string[];
   bubbles?: (runId: string, slots?: BubbleSlots) => ReactNode;
+  /** 세션 화면이 넘긴다 — 닫아 둔 스레드의 카드를 알림 줄로 알리고, 「보기」 가 그 스레드를 연다. `openId` 는 옆에 열린 스레드 */
+  threads?: { openId?: string; open: (rootId: string) => void };
   /** 처음 재기 전의 스크롤 영역 크기(jsdom 테스트용) */
   initialRect?: { width: number; height: number };
   /** 메시지가 없을 때의 문구 — 없으면 채널의 것(멘션을 권한다). DM 은 멘션이 없어 따로 준다(첫 안내 등) */
@@ -158,6 +165,7 @@ function ChannelMessages({
   entryReadSeq,
   bubbleRunIds = NO_RUNS,
   bubbles,
+  threads,
   initialRect,
   emptyText,
 }: MessageListProps) {
@@ -391,9 +399,20 @@ function ChannelMessages({
   );
   const decidableIds = useMemo(() => decidable.map((a) => a.id), [decidable]);
   const { offscreen, measure: measureApprovals } = useOffscreenApprovals(scrollRef, decidableIds);
+  /** 승인 → 그 카드가 있는 닫아 둔 스레드 */
+  const closedThreads = useMemo(() => {
+    const found = new Map<Approval, string>();
+    if (!threads) return found;
+    for (const { approval: a } of approvals) {
+      const root = a.runId === undefined ? undefined : runThreads[a.runId];
+      if (a.conversationId !== conversationId || root === undefined || root === threads.openId) continue;
+      if (a.status === "pending" && canDecide(a)) found.set(a, root);
+    }
+    return found;
+  }, [threads, approvals, runThreads, conversationId, canDecide]);
   const barApprovals = useMemo(
-    () => decidable.filter((a) => offscreen.includes(a.id)),
-    [decidable, offscreen],
+    () => [...decidable.filter((a) => offscreen.includes(a.id)), ...closedThreads.keys()],
+    [decidable, offscreen, closedThreads],
   );
   // 결과로 가기로 받은 떨어진 창(timeline.ts `Timeline` 의 `hasNewer`)
   const hasNewer = timeline?.hasNewer === true;
@@ -423,10 +442,27 @@ function ChannelMessages({
   const [stuck, setStuckState] = useState(true);
   // 끝에 붙어 있는지 — ResizeObserver 콜백은 다시 그려지길 기다리지 않으므로 지금 값을 ref 로도 들고 있는다
   const stuckRef = useRef(true);
-  const setStuck = useCallback((next: boolean) => {
+  /**
+   * 끝에 둔 사람 — 스스로 위로 올리거나 다른 글로 가기 전까지다. `stuckRef` 는 끝에서 80px 안이면 참이라, 조금 올려 읽는 사람과 목록이
+   * 덜 내려간 것을 가르지 못한다. virtual-core 는 새 행을 어림한 높이로 붙였다가 재면서 그 차이만큼 끝에 못 미치고, 그 틈을 계속 지킨다
+   */
+  const pinned = useRef(true);
+  /**
+   * 사람이 목록에 마지막으로 손을 댄 때 — 스스로 올린 것과 내용이 바뀌어 올라간 것을 가른다. 끝에 닿았다고 지우지 않는다: 스크롤 막대를
+   * 잡고 있는 동안 글이 늘어 끝에 다시 맞춰지면 그 뒤에 올린 것을 놓친다(막대를 끄는 동안과 놓을 때는 이벤트가 오지 않는다)
+   */
+  const handsAt = useRef(Number.NEGATIVE_INFINITY);
+  const noteStuck = useCallback((next: boolean) => {
     stuckRef.current = next;
     setStuckState(next);
   }, []);
+  const setStuck = useCallback(
+    (next: boolean) => {
+      pinned.current = next;
+      noteStuck(next);
+    },
+    [noteStuck],
+  );
   // 사람이 스스로 끝을 떠났는가. `stuckRef` 는 내용이 늘거나 줄며 온 scroll 이벤트에도 잠깐 false 가 된다(iOS 에서는 virtual-core 가 끝
   // 맞추기를 스크롤이 멎을 때까지 미룬다) — 내용은 그대로인데 위로 움직였거나, 어느 행으로 갔거나, 안 읽은 자리로
   // 열어 끝이 아닌 곳에 섰을 때만 떠난 것이다
@@ -454,7 +490,9 @@ function ChannelMessages({
     // 숨은 목록(`scrollHeight` 0)도 — virtual-core 는 늘 끝이라고 읽는다. 끝에 있던 사람은 다시 보일 때 아래 ResizeObserver 가 끝에 붙인다
     followOnAppend: !hasNewer && awaitSeq === undefined && scrollRef.current?.scrollHeight !== 0,
     // 어느 글을 붙드는 동안에도 끝으로 치지 않는다 — 끝 가까운 글로 간 뒤 아래 글이 늦게 커지면 끝을 따라 그 글이 밀려 나간다
-    scrollEndThreshold: landing.length > 0 || aim !== undefined ? -1 : STICK_PX,
+    // 스스로 올려 둔 사람도 내가 답할 카드가 있는 동안에는 — 카드만큼 끌고 가면 읽던 글을 놓치고 단추는 여전히 화면 밖이다. 알림 줄이 알린다
+    scrollEndThreshold:
+      landing.length > 0 || aim !== undefined || (decidable.length > 0 && !pinned.current) ? -1 : STICK_PX,
     // 잰 크기를 ResizeObserver 콜백 안에서 바로 반영하면 같은 프레임에 또 배치가 바뀌어
     // 「ResizeObserver loop completed with undelivered notifications」 가 난다(브라우저 검증 결함 4 — 개발 모드에서
     // Vite 오버레이를 띄워 진짜 오류를 가린다). 한 프레임 미루면 사라진다. 끝에 붙어 있는 동안에는
@@ -566,6 +604,19 @@ function ChannelMessages({
     },
     [leaveEnd, virtualizer, places],
   );
+  const goToApproval = (approvalId: string) => {
+    const root = [...closedThreads].find(([a]) => a.id === approvalId)?.[1];
+    if (root === undefined) return toApproval(approvalId);
+    useApprovalGoal.setState({ id: approvalId });
+    threads?.open(root);
+  };
+  const goal = useApprovalGoal((s) => s.id);
+  const goalHere = timeline !== undefined && decidable.some((a) => a.id === goal) ? goal : undefined;
+  useEffect(() => {
+    if (goalHere === undefined) return;
+    useApprovalGoal.setState({ id: undefined });
+    toApproval(goalHere);
+  }, [goalHere, toApproval]);
   useEffect(() => {
     const el = scrollRef.current;
     const win = el?.ownerDocument.defaultView;
@@ -851,6 +902,7 @@ function ChannelMessages({
       positioned.current = true;
       if (jumpPending) {
         settleUntil.current = 0;
+        pinned.current = false;
         setEntryHold(false);
         return;
       }
@@ -951,11 +1003,71 @@ function ChannelMessages({
     if (el.scrollTop < top) el.scrollTop = top;
   });
 
+  /**
+   * 손가락이 닿아 있거나 뗀 뒤 관성으로 움직이는 중인가 — 그때 scrollTop 을 쓰면 iOS 에서 관성이 끊긴다(virtual-core 도 그동안 미룬다).
+   * 끝 맞추기를 미뤘으면(`owesEnd`) 멎은 뒤에 한다
+   */
+  const finger = useRef(false);
+  const owesEnd = useRef(false);
+  const gliding = useCallback(() => finger.current, []);
+
+  // 늘어난 길이가 문서에 붙은 바로 그때 끝에 다시 맞춘다 — 그 전에는 브라우저가 scrollTop 을 옛 끝에서 자른다
+  const totalSize = virtualizer.getTotalSize();
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !pinned.current || aim !== undefined || hasNewer || awaitSeq !== undefined) return;
+    const end = el.scrollHeight - el.clientHeight;
+    if (el.scrollTop >= end) return;
+    if (gliding()) owesEnd.current = true;
+    else el.scrollTop = end;
+  }, [totalSize, aim, hasNewer, awaitSeq, gliding]);
+
   // 뷰포트가 줄면(연결 배너가 생기거나 창이 작아지면) 브라우저는 scrollTop 을 그대로 둬 끝에서 그만큼 떨어진다 —
   // 붙어 있는 동안에만 다시 겨눈다. 스스로 위로 올린 사람은 끌어내리지 않는다(스펙 5.5, 태스크 13 수정 라운드 규칙).
   // 반영은 한 프레임 미룬다 — ResizeObserver 콜백 안에서 배치를 또 바꾸면 「loop completed with undelivered notifications」 가 난다
   // 타임라인을 받기 전(과 처음 안 읽은 곳을 묻는 동안)에는 스크롤 영역 대신 자리표시를 그린다 — 붙을 때 다시 건다
   const mounted = timeline !== undefined && !probing;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!mounted || !el) return;
+    const onHands = () => {
+      handsAt.current = performance.now();
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onDown = (e: Event) => {
+      clearTimeout(timer);
+      finger.current = true;
+      // 닿은 행이 그 사이 사라지면(버블이 글로 바뀐다) 떼는 이벤트가 목록까지 올라오지 않는다
+      for (const type of ["touchend", "touchcancel"])
+        e.target?.addEventListener(type, onUp, { once: true, passive: true });
+    };
+    const settle = () => {
+      if (virtualizer.isScrolling) {
+        timer = setTimeout(settle, GLIDE_CHECK_MS);
+        return;
+      }
+      finger.current = false;
+      if (owesEnd.current && pinned.current) el.scrollTop = el.scrollHeight - el.clientHeight;
+      owesEnd.current = false;
+    };
+    const onUp = (e: Event) => {
+      if ((e as TouchEvent).touches?.length > 0) return;
+      clearTimeout(timer);
+      timer = setTimeout(settle, GLIDE_CHECK_MS);
+    };
+    const listeners = [
+      ...[...HANDS_ON, "touchmove"].map((type) => [type, onHands] as const),
+      ["touchstart", onDown] as const,
+      ["touchend", onUp] as const,
+      ["touchcancel", onUp] as const,
+    ];
+    for (const [type, on] of listeners) el.addEventListener(type, on, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      finger.current = false;
+      for (const [type, on] of listeners) el.removeEventListener(type, on);
+    };
+  }, [mounted, virtualizer]);
   // 알림 줄이 뜨고 지는 것도 영역의 크기를 바꾼다. 끝에서 조금 올린 사람(`STICK_PX` 안)을 그 까닭으로 끝에 다시 붙이면 카드가 보여 줄이
   // 사라지고, 다시 올리면 또 뜬다 — 그때는 끝에 딱 붙어 있던 때만 다시 붙인다
   const barShown = barApprovals.length > 0;
@@ -976,10 +1088,14 @@ function ChannelMessages({
       measureApprovals();
       const byBar = barToggled.current;
       barToggled.current = false;
-      if (!stuckRef.current || (byBar && lastGap.current > 1)) return;
+      if (!pinned.current && (!stuckRef.current || (byBar && lastGap.current > 1))) return;
       win.cancelAnimationFrame(raf);
       raf = win.requestAnimationFrame(() => {
-        if (!stuckRef.current) return;
+        if (!pinned.current && !stuckRef.current) return;
+        if (!stuckRef.current && gliding()) {
+          owesEnd.current = true;
+          return;
+        }
         virtualizer.scrollToEnd();
         el.scrollTop = el.scrollHeight - el.clientHeight;
       });
@@ -989,7 +1105,7 @@ function ChannelMessages({
       win.cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [mounted, virtualizer, measureApprovals]);
+  }, [mounted, virtualizer, measureApprovals, gliding]);
 
   // 떨어진 창의 아래 끝은 목록의 끝이 아니다 — 붙어 있지 않은 것으로 둬 새 행을 따라가지 않는다(아래로 이어 받기가 연달아 돌지 않게).
   // 이어 받기를 기다리는 동안의 끝도 아직 끝이 아니다 — 다 받으면 `finishAwait` 가 잰다
@@ -1000,11 +1116,16 @@ function ChannelMessages({
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     lastGap.current = fromBottom;
     measureApprovals();
-    setStuck(fromBottom <= STICK_PX && !hasNewer && awaitRef.current === undefined);
+    const canStick = !hasNewer && awaitRef.current === undefined;
+    noteStuck(fromBottom <= STICK_PX && canStick);
     const last = lastScroll.current;
     lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
     const movedUp = el.scrollTop < last.top && el.scrollHeight === last.height;
     leftEnd.current = fromBottom > STICK_PX && (leftEnd.current || movedUp);
+    // 멀리 올라갔으면 손을 댔는지 보지 않는다 — 찾기, 초점이 밖일 때의 Page Up, 오래 잡은 스크롤 막대는 목록에 이벤트를 남기지 않는다
+    const byHand = el.scrollTop < last.top && performance.now() - handsAt.current < HANDS_MS;
+    if (fromBottom <= 1) pinned.current = canStick;
+    else if (byHand || (movedUp && fromBottom > STICK_PX)) pinned.current = false;
     older.onScrollTop(el.scrollTop);
     newer.onScrollBottom(fromBottom);
     if (arrival) {
@@ -1206,7 +1327,11 @@ function ChannelMessages({
             )}
           </div>
         </div>
-        <ApprovalBar approvals={barApprovals} onGo={toApproval} />
+        <ApprovalBar
+          approvals={barApprovals}
+          onGo={goToApproval}
+          inThread={(approval) => closedThreads.has(approval)}
+        />
       </div>
     </ScrollQuietContext>
   );

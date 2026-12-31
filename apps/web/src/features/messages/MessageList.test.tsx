@@ -1083,7 +1083,6 @@ describe("MessageList 승인 카드", () => {
           await frames();
           act(() => updateTimeline(qc, CH, CH, (t) => range(42, 45).reduce((acc, m) => upsert(acc, m), t)));
           await frames();
-          expect(el.scrollTop).toBeLessThan(before);
           await releaseScroll(el);
         }
         const pushed = gap();
@@ -1118,20 +1117,103 @@ describe("MessageList 승인 카드", () => {
         },
       );
 
+      /**
+       * 끝에서 `up` 만큼 떨어진 채 버블에 카드가 붙는다. 20px 은 virtual-core 가 새 행을 어림한 높이로 붙였다가 재며 남기는 틈이다 — `hands` 면
+       * 사람이 올린 것이고, `grownFirst` 면 누른 뒤 끝에서 scroll 이 한 번 온다
+       */
+      async function cardInBubble(hands: boolean, { up = 20, grownFirst = false, finger = false } = {}) {
+        stubTallRows();
+        act(() =>
+          useRunStore
+            .getState()
+            .applyState(
+              runState({ status: "tool", rootMessageId: question.id, triggerMessageId: question.id }),
+            ),
+        );
+        const qc = authorsClient();
+        subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, ...range(2, 40)]));
+        const { container } = renderWithClient(<Live />, qc);
+        const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+        const frames = () =>
+          act(async () => {
+            for (let i = 0; i < 12; i++) {
+              remeasureRows();
+              void el.scrollTop;
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          });
+        await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+        await frames();
+        await pastVirtualizerReconcile();
+        await act(async () => {
+          if (hands) el.dispatchEvent(new Event("pointerdown"));
+          if (grownFirst) el.dispatchEvent(new Event("scroll"));
+          el.scrollTop -= up;
+          await new Promise((r) => setTimeout(r, 10));
+          if (finger) el.dispatchEvent(new Event("touchstart"));
+        });
+        const before = el.scrollTop;
+        act(() => useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" })));
+        await frames();
+        expect(bubble(container, RUN)).toContainElement(card("카드 A"));
+        const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+        return { el, gap, frames, before };
+      }
+
+      it("손대지 않았는데 20px 떨어져 있던 사람은 버블에 카드가 붙으면 끝까지 내려간다 — 단추가 가려지지 않게", async () => {
+        const { gap, frames } = await cardInBubble(false);
+        expect(gap()).toBe(0);
+        // 알림 줄이나 화면 자판이 영역을 줄여도
+        await act(async () => setViewportHeight(RECT.height - 41));
+        await frames();
+        expect(gap()).toBe(0);
+      });
+
+      it("손가락이 닿아 있는 동안에는 자리를 고치지 않고, 떼고 멎은 뒤에 끝까지 내려간다 — iOS 의 관성이 끊기지 않게", async () => {
+        const { el, gap } = await cardInBubble(false, { finger: true });
+        expect(gap()).toBe(20);
+        await act(async () => {
+          el.dispatchEvent(new Event("touchend"));
+          await new Promise((r) => setTimeout(r, 500));
+        });
+        expect(gap()).toBe(0);
+      });
+
+      it("스스로 20px 올린 사람은 카드가 붙거나 영역이 줄어도 그 자리", async () => {
+        const { el, before, frames } = await cardInBubble(true);
+        const at = el.scrollTop;
+        expect(at).toBe(before);
+        await act(async () => setViewportHeight(RECT.height - 41));
+        await frames();
+        expect(el.scrollTop).toBe(at);
+      });
+
+      it("누른 채 있는 동안 글이 늘어 끝에 다시 맞춰졌어도, 이어서 올리면 그 자리", async () => {
+        const { el, before } = await cardInBubble(true, { up: 300, grownFirst: true });
+        expect(el.scrollTop).toBe(before);
+      });
+
+      it("손을 댄 이벤트 없이 멀리 올라간 사람도 카드가 붙거나 영역이 줄어도 그 자리 — 찾기, 초점이 밖일 때의 Page Up, 오래 잡은 스크롤 막대", async () => {
+        const { el, before, frames } = await cardInBubble(false, { up: 300 });
+        expect(el.scrollTop).toBe(before);
+        await act(async () => setViewportHeight(RECT.height - 41));
+        await frames();
+        expect(el.scrollTop).toBe(before);
+      });
+
       it("끝에 붙은 사람은 끝에 남는다", async () => {
         expect((await settleAt(0)).gap).toBe(0);
       });
 
-      it("끝에 붙은 사람은 버블 앞에 글이 끼어 끝에서 밀려난 채 scroll 이 와도 끝에 남는다 — 스스로 떠난 것이 아니다", async () => {
+      it("끝에 붙은 사람은 버블 앞에 글이 끼어도 밀려나지 않고 끝에 남는다", async () => {
         const { pushed, gap } = await settleAt(0, "pushed");
-        // 「끝에 붙음」(80px)을 벗어났다
-        expect(pushed).toBeGreaterThan(80);
+        expect(pushed).toBe(0);
         expect(gap).toBe(0);
       });
 
       it("끝에 붙은 사람은 내용이 줄었다 늘며 scrollTop 이 잘려도 끝에 남는다 — 위로 올린 것이 아니다", async () => {
         const { pushed, gap } = await settleAt(0, "shrunk");
-        expect(pushed).toBeGreaterThan(80);
+        expect(pushed).toBe(0);
         expect(gap).toBe(0);
       });
     });
@@ -1309,12 +1391,12 @@ describe("MessageList 승인 알림 줄", () => {
     await waitFor(() => expect(bar()).toBeInTheDocument());
   });
 
-  it("끝에서 10px 올린 사람은 줄이 떠 영역이 줄어도 그 자리 — 끝으로 되붙이면 카드가 보여 줄이 켜졌다 꺼지기를 되풀이한다", async () => {
+  it("끝에서 50px 올린 사람은 줄이 떠 영역이 줄어도 그 자리 — 끝으로 되붙이면 카드가 보여 줄이 켜졌다 꺼지기를 되풀이한다", async () => {
     act(() => useApprovalStore.getState().apply(waiting()));
     const { scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 60)));
     await waitFor(() => expect(atEnd()).toBe(true));
     await pastVirtualizerReconcile();
-    await scrollTo(scroller().scrollTop - 10);
+    await scrollTo(scroller().scrollTop - 50);
     await waitFor(() => expect(bar()).toBeInTheDocument());
     const before = scroller().scrollTop;
     await act(async () => {
@@ -1386,6 +1468,87 @@ describe("MessageList 승인 알림 줄", () => {
     const main = renderWithClient(<MessageList channelId={CH} conversationId={CH} initialRect={RECT} />, qc);
     await toTop(main.container);
     expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
+  });
+
+  describe("닫아 둔 스레드의 카드", () => {
+    const ROOT = msg(1, { bodyMd: "루트" });
+    const OTHER = uid(77);
+    const control = (over: Parameters<typeof approval>[0] = {}) =>
+      waiting({ runId: RB, kind: "dodok_control", requestedBy: ME_USER.user.id, ...over });
+    const draw = ({
+      channel,
+      openId,
+      over,
+    }: { channel?: Partial<Channel>; openId?: string; over?: Parameters<typeof approval>[0] } = {}) => {
+      act(() => {
+        useRunStore
+          .getState()
+          .applyState(runState({ id: RB, status: "awaiting_approval", threadRootId: ROOT.id }));
+        useApprovalStore.getState().apply(control(over));
+      });
+      const qc = authorsClient();
+      qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+      subscribedWith(qc, qk.timeline(CH, CH), timelineOf([ROOT, ...range(2, 5)]));
+      const open = vi.fn();
+      const list = (
+        <MessageList channelId={CH} conversationId={CH} initialRect={RECT} threads={{ openId, open }} />
+      );
+      renderWithClient(
+        channel ? (
+          <DmViewContext
+            value={{ kind: "direct", channel: { id: CH, ...channel } as Channel, readOnly: null }}
+          >
+            {list}
+          </DmViewContext>
+        ) : (
+          list
+        ),
+        qc,
+      );
+      return open;
+    };
+    /** 줄은 화면 밖이 된 지 200ms 뒤에 뜬다(`SHOW_DELAY_MS`) */
+    const settled = () => act(async () => void (await new Promise((r) => setTimeout(r, 400))));
+
+    it("세션 화면에 줄이 뜨고, 「보기」 는 그 스레드를 연다", async () => {
+      const open = draw();
+      expect(await screen.findByText("스레드에서 @dev 승인 대기")).toBeInTheDocument();
+      await userEvent.click(bar() as HTMLElement);
+      expect(open).toHaveBeenCalledWith(ROOT.id);
+    });
+
+    it.each(["allowed", "denied", "expired", "cancelled"] as const)(
+      "%s 가 되면 곧바로 사라진다",
+      async (status) => {
+        draw();
+        await waitFor(() => expect(bar()).toBeInTheDocument());
+        act(() => useApprovalStore.getState().apply(control({ status })));
+        expect(bar()).toBeNull();
+      },
+    );
+
+    it("그 스레드를 열어 두었으면 없다", async () => {
+      draw({ openId: ROOT.id });
+      await settled();
+      expect(bar()).toBeNull();
+    });
+
+    it.each([
+      ["공개 채널", undefined],
+      ["비공개 채널", { kind: "channel", visibility: "private" }],
+      ["그룹 DM", { kind: "direct" }],
+      ["남이 주인인 에이전트 DM", { kind: "dm", dmOwnerId: uid(77) }],
+    ] as const)("%s — 남이 시킨 확인 카드로는 뜨지 않는다", async (_, channel) => {
+      draw({ channel, over: { requestedBy: OTHER } });
+      await settled();
+      expect(bar()).toBeNull();
+    });
+
+    it("도구 승인도 결정할 수 없는 사람에게는 뜨지 않는다", async () => {
+      draw({ over: { kind: "exec", requestedBy: undefined } });
+      await settled();
+      expect(bar()).toBeNull();
+    });
   });
 });
 

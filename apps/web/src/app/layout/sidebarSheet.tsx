@@ -3,6 +3,7 @@ import { MenuIcon } from "lucide-react";
 import { type RefObject, createContext, useCallback, useContext } from "react";
 import { useCanManage } from "@/api/queries";
 import { useOpsStatus } from "@/features/ops/queries";
+import { useReplyElsewhere } from "@/features/work/replyElsewhere";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 
@@ -35,13 +36,16 @@ export const useSidebarSheetOpen = (): boolean => useContext(SidebarSheetOpenCon
 
 /**
  * 페이지 헤더 왼쪽의 「채널 목록 열기」 — 사이드바가 보이는 넓은 화면에서는 아무것도 그리지 않는다(접혔으면 그린다). 사이드바 「설정」의
- * 운영 배지가 서랍·접힌 칸 안에 숨으므로, admin 이상에게 확인 안 한 warn·error 가 있으면 버튼에 점을 찍고 이름에 그 수를 싣는다(브라우저 검증 O3)
+ * 운영 배지가 서랍·접힌 칸 안에 숨으므로, admin 이상에게 확인 안 한 warn·error 가 있으면 버튼에 점을 찍고 이름에 그 수를 싣는다(브라우저 검증 O3).
+ * 다른 채널이나 세션에 내가 답할 것이 있어도 점을 찍는다 — 점은 하나고, 시간이 정해진 이쪽이 먼저다
  */
 export function OpenSidebarButton() {
   const openSidebar = useOpenSidebar();
   const manager = useCanManage();
   const unacked = useOpsStatus({ enabled: manager && openSidebar !== undefined }).data?.unacked;
   const n = manager && unacked ? unacked.warn + unacked.error : 0;
+  const reply = useReplyElsewhere();
+  const notes = [reply && "답 필요", n > 0 && `확인 안 한 운영 이벤트 ${n}`].filter(Boolean).join(", ");
   const trigger = useContext(SidebarTriggerContext);
   const narrow = useIsNarrow();
   const ref = useCallback(
@@ -58,16 +62,19 @@ export function OpenSidebarButton() {
   if (!openSidebar) return null;
   return (
     <IconButton
-      label={n > 0 ? `채널 목록 열기 (확인 안 한 운영 이벤트 ${n})` : "채널 목록 열기"}
+      label={notes ? `채널 목록 열기 (${notes})` : "채널 목록 열기"}
       size="sm"
       icon={
         <span className="relative flex">
           <MenuIcon />
-          {n > 0 && (
+          {(reply || n > 0) && (
             <span
-              data-ops-dot
+              {...(reply ? { "data-reply-dot": true } : { "data-ops-dot": true })}
               aria-hidden
-              className="absolute -top-1 -right-1 size-2 rounded-full bg-ui-danger-text ring-2 ring-ui-bg"
+              className={cn(
+                "absolute -top-1 -right-1 size-2 rounded-full ring-2 ring-ui-bg",
+                reply ? "bg-ui-warn-text" : "bg-ui-danger-text",
+              )}
             />
           )}
         </span>

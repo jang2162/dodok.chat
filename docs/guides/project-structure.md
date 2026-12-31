@@ -984,7 +984,7 @@ src/
 │  │                       확정 뒤에 온 `pending` 은 늦은 프레임이라 무시) · ApprovalCard.tsx(제목·severity 색·툴 인자·카운트다운·`allowedDecisions` 버튼만,
 │  │                       누르면 잠그고 ack 대기, 확정되면 결과 한 줄로 남는다. member 에게는 버튼 대신 「관리자가 결정합니다」, ack FORBIDDEN 이면 me 를 다시 받는다. 결정 뒤 초점은 그 결과 줄로 — 「이 카드에서 누른 승인 id」일 때만 옮긴다) · countdown.ts(남은 시간 문구 — 공용 틱 `useNowTick` 을 본다) ·
 │  │                       placeApprovals.ts(순수: 승인마다 자리 하나 — 묶음 줄 → 버블 → 확정된 것은 그 런의 첫 글 → 목록. groupRows·ReplyBundle·버블은 이 결과만 읽는다) ·
-│  │                       ApprovalBar.tsx·approvalInView.ts(작성기 위 알림 줄 — 내가 결정할 수 있고 화면 밖인 대기 승인. MessageList 가 그린다) ·
+│  │                       ApprovalBar.tsx·approvalInView.ts(작성기 위 알림 줄 — 내가 결정할 수 있고 버튼이 화면 밖이거나 닫아 둔 스레드에 있는 대기 승인. MessageList 가 그린다)·approvalGoal.ts(「보기」로 연 스레드에서 찾아갈 카드) ·
 │  │                       notify.ts(브라우저 알림 — 권한·지원 여부를 한 자리에서 가르고, 중복은 모듈 `Set` 으로 막는다(확정되면 `forgetApproval` 로 지운다 — 한 탭 안에서만 산다).
 │  │                       이 기기에 푸시가 켜져 있으면(`pushOnThisDevice`) 쉰다 — 푸시가 대신 울린다(PWA 스펙 결정 8).
 │  │                       이미 답한 승인은 `handlers.ts` 가 `apply` **뒤** 들어온 페이로드의 `status` 로 거른다. `tag` 는 `approval:<id>`)
@@ -1052,7 +1052,7 @@ src/
 │  │                       다음 요청이 다시 보낸다 — `docs/guides/docker-deploy.md` 「운영 화면」 레이트리밋 표의 conversation.read 줄이 같은 규칙을 가르친다 · useReadAtEnd — 끝이 보이고 탭이 보이고 연결돼
 │  │                       있으면 타임라인 lastSeq 를 요청, 끝 보임을 activity 처리에 알린다) · entryRead.ts(captureEntryRead — 세션에 들어갈 때의 읽음 위치, 현황이 `ready` 가 아니거나 그 세션 항목이
 │  │                       없으면 undefined(구분선 없음))
-│  ├─ work/                목록의 작업 중 표시 — store.ts(useWork — 0.5초보다 짧은 일은 안 보인다, 끊기면 지운다) · RowMarks.tsx(줄의 오른쪽 끝: 「답 필요」 → 도는 원 → 멘션 수)
+│  ├─ work/                목록의 작업 중 표시 — store.ts(useWork — 0.5초보다 짧은 일은 안 보인다, 끊기면 지운다) · RowMarks.tsx(줄의 오른쪽 끝: 「답 필요」 → 도는 원 → 멘션 수) · replyElsewhere.ts(지금 화면 말고 내가 답할 것이 있는가 — 메뉴 버튼의 점)
 │  ├─ grouping/            이름 붙인 묶음의 공용 코드 — 사이드바 개인 섹션(sidebar/)과 세션 고정·그룹(conversations/)이 함께 쓴다. groups.ts(순수 — moveItem·addGroup·patchGroup·removeGroup·moveGroup·dropIndex) ·
 │  │                       layoutSync.ts(createLayoutSync — 배치 하나의 저장. 지금 배치에 바꿈을 적용해 낙관적으로 그리고 PUT, 한 배치의 저장은 하나씩 나간다, 실패면 서버가 아는 마지막 배치로 되돌리고 토스트,
 │  │                       저장·끌기 중 온 다른 탭의 배치는 끝난 뒤 그린다, 세션이 끝나면 상태를 비운다. 같은 배치를 만지는 자리는 한 sync 를 함께 쓴다) · dnd.tsx(@dnd-kit — GroupDndProvider, 마우스 6px·터치 300ms·

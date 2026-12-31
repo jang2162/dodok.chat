@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
+import { useWorkStore } from "@/features/work/store";
 import { useWireStatus } from "@/realtime/wire";
 import { ME, renderRoute } from "../../../test/shellApi";
 import { eventOf, opsStatusOf, stubOpsServer } from "../../../test/opsServer";
@@ -11,6 +12,7 @@ import { OPS_STATUS_POLL_MS } from "./queries";
 afterEach(() => {
   vi.useRealTimers();
   useWireStatus.getState().setStatus("idle");
+  useWorkStore.getState().reset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -158,6 +160,35 @@ describe("좁은 화면 — 서랍이 닫혀 있으면 메뉴 버튼이 알린�
     await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBeGreaterThan(0));
     expect(button).toHaveAccessibleName("채널 목록 열기");
     expect(button.querySelector("[data-ops-dot]")).toBeNull();
+  });
+
+  it("다른 채널에 내가 답할 것이 있으면 점을 찍는다 — 작업 중뿐이면 없고, 끝나면 사라진다", async () => {
+    narrow();
+    stubOpsServer({ me: MEMBER });
+    renderRoute("/settings/account");
+    const button = await menu();
+    const work = (needsReply: boolean) =>
+      act(() => useWorkStore.getState().applySnapshot([{ channelId: "c1", agentIds: ["a1"], needsReply }]));
+    work(false);
+    expect(button.querySelector("[data-reply-dot]")).toBeNull();
+    work(true);
+    expect(button.querySelector("[data-reply-dot]")).not.toBeNull();
+    expect(button).toHaveAccessibleName("채널 목록 열기 (답 필요)");
+    act(() => useWorkStore.getState().apply({ channelId: "c1", agentIds: [], needsReply: false }));
+    expect(button.querySelector("[data-reply-dot]")).toBeNull();
+    expect(button).toHaveAccessibleName("채널 목록 열기");
+  });
+
+  it("답할 것과 운영 이벤트가 함께 있으면 점은 하나고 이름에 둘 다 싣는다", async () => {
+    narrow();
+    stubOpsServer({ status: opsStatusOf({ unacked: { warn: 2, error: 0 } }) });
+    renderRoute("/settings/account");
+    const button = await menu();
+    act(() => useWorkStore.getState().applySnapshot([{ channelId: "c1", agentIds: [], needsReply: true }]));
+    await waitFor(() =>
+      expect(button).toHaveAccessibleName("채널 목록 열기 (답 필요, 확인 안 한 운영 이벤트 2)"),
+    );
+    expect(button.querySelectorAll("[data-reply-dot], [data-ops-dot]")).toHaveLength(1);
   });
 
   it("메뉴 버튼의 점도 상태를 주기로 다시 받지 않는다", async () => {

@@ -1,11 +1,23 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-/** 결정 단추가 카드 아래쪽에 있으므로 아래 끝이 보이는지로 판정한다. 1px 는 소수 자리 배치의 어긋남 */
+/** 「보기」로 간 카드가 다 들어왔는가 — 결정 단추가 카드 아래쪽에 있으므로 아래 끝으로 본다. 1px 는 소수 자리 배치의 어긋남 */
 export function approvalInView(
   card: { top: number; bottom: number },
   view: { top: number; bottom: number },
 ): boolean {
   return card.bottom > view.top + 1 && card.bottom <= view.bottom + 1;
+}
+
+/**
+ * 결정 단추가 절반 넘게 보이는가(단추가 두 줄로 접히면 아랫줄). 카드의 아래 끝으로 보면 여백만 잘려도 알림 줄이 떠, 그 줄이 줄인
+ * 화면만큼 보이던 단추가 가려진다
+ */
+export function decisionInView(card: HTMLElement, view: { top: number; bottom: number }): boolean {
+  const last = [...card.querySelectorAll('[data-slot="approval-decisions"] button')].at(-1);
+  if (!last) return approvalInView(card.getBoundingClientRect(), view);
+  const { top, bottom } = last.getBoundingClientRect();
+  const middle = (top + bottom) / 2;
+  return middle > view.top && middle < view.bottom;
 }
 
 /**
@@ -43,7 +55,7 @@ export function useOffscreenApprovals(
       const view = el.getBoundingClientRect();
       return latest.current.ids.filter((id) => {
         const card = findApprovalCard(el, id);
-        return !card || !approvalInView(card.getBoundingClientRect(), view);
+        return !card || !decisionInView(card, view);
       });
     };
     const commit = (next: readonly string[]) =>
