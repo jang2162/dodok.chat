@@ -71,6 +71,7 @@ import { registerSearchRoutes } from "./modules/search/routes";
 import { registerSessionLayoutRoutes } from "./modules/session-layout/routes";
 import { registerSidebarRoutes } from "./modules/sidebar/routes";
 import { readPluginFile } from "./modules/setup/plugin-file";
+import { runnerServerUrl } from "./modules/runners/routes";
 import { buildSetupStatus } from "./modules/setup/status";
 import { ServerBus } from "./realtime/bus";
 import { registerAvatarRoutes } from "./modules/profile/avatar-routes";
@@ -299,6 +300,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       runnerFile,
       serverVersion,
       publicUrl,
+      serverUrl: runnerServerUrl(publicUrl),
       remoteUpdates,
       pluginRelease: pluginReleaseNow(),
     });

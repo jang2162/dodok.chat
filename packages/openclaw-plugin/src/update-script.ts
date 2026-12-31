@@ -8,7 +8,7 @@
  * bash 3.2(macOS 기본)에서도 돌게 `wait -n`·연관 배열·`timeout` 을 쓰지 않는다. 한글 앞의 변수는 `${이름}` 으로 쓴다 — 한국어 로케일의 3.2 는
  * `$이름번째` 의 한글까지 변수 이름으로 읽어 스크립트가 거기서 끝난다. `openclaw` 를 import 하지 않는다 — 단위 시험 대상
  */
-import { GATEWAY_START_COMMAND, OPENCLAW_UPDATE_COMMAND } from "@dodok/shared";
+import { gatewayStartCommand, openclawUpdateHint } from "@dodok/shared";
 import type { UpdatePaths } from "./self-update";
 
 /** 단계의 상한(초) */
@@ -66,6 +66,10 @@ export type ScriptCommon = {
   /** 지금 도는 플러그인의 폴더 — 설치가 바꾸는 도중에 끊기면 여기에 되돌린다 */
   pluginRoot?: string;
   limits?: UpdateLimits;
+  /** 사람에게 보이는 글에서 openclaw 를 부르는 이름 — 앱이 관리하면 앱의 것 */
+  cli?: string;
+  /** 사람에게 보이는 글에서 OpenClaw 를 올리는 법 */
+  updateHint?: string;
 };
 
 /** 셸 작은따옴표 값 — 따옴표·줄바꿈이 있으면 스크립트를 깨뜨리므로 쓰지 않는다 */
@@ -332,7 +336,7 @@ dodok_fail() {
   dodok_write_result 0 "$1. 이전 플러그인으로 Gateway를 다시 시작했습니다 ($dodok_steps)"
   dodok_mend
   if dodok_finish ${BRING_UP_ATTEMPTS}; then exit 1; fi
-  dodok_write_result 0 "$1. Gateway를 시작하지 못했습니다. 그 컴퓨터에서 ${GATEWAY_START_COMMAND}를 실행하세요 ($dodok_steps)"
+  dodok_write_result 0 "$1. Gateway를 시작하지 못했습니다. 그 컴퓨터에서 ${gatewayStartCommand(input.cli)}를 실행하세요 ($dodok_steps)"
   exit 1
 }
 dodok_finish() {
@@ -364,7 +368,7 @@ fi
 # 새 판의 openclaw 로 설치하면 설정에 그 판이 적혀, 옛 Gateway 가 시작을 거부한다
 if [ "$dodok_use" = path ] && [ -n "\${DODOK_OPENCLAW_VERSION:-}" ]; then
   dodok_openclaw ${limits.check} --version 2>/dev/null | grep -qwF "$DODOK_OPENCLAW_VERSION" ||
-    dodok_refuse "PATH의 openclaw가 Gateway($DODOK_OPENCLAW_VERSION)와 다른 버전입니다. 터미널에서 ${OPENCLAW_UPDATE_COMMAND}를 실행해 버전을 맞추세요"
+    dodok_refuse "PATH의 openclaw가 Gateway($DODOK_OPENCLAW_VERSION)와 다른 버전입니다. 버전을 맞추려면 ${input.updateHint ?? openclawUpdateHint(undefined)}"
 fi
 tar -tzf "$dodok_tgz" 2>/dev/null | grep -qx 'package/openclaw.plugin.json' || dodok_refuse "받은 플러그인 파일을 열지 못했습니다"
 for dodok_place in "$dodok_state" "$dodok_state/extensions"; do
@@ -416,12 +420,12 @@ trap '' INT TERM HUP
 dodok_write_result 1 ""
 if ! dodok_finish ${BRING_UP_ATTEMPTS}; then
   # 새 플러그인 때문일 수 있다 — 사본이 있으면 옛것으로 되돌려 한 번 더. npm 이나 링크로 설치한 것은 사본을 두지 않는다
-  dodok_failed="설치는 끝났지만 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 ${GATEWAY_START_COMMAND}를 실행하세요"
+  dodok_failed="설치는 끝났지만 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 ${gatewayStartCommand(input.cli)}를 실행하세요"
   if dodok_put_back; then
     dodok_say "새 플러그인으로 Gateway 가 뜨지 않아 이전 플러그인으로 되돌립니다."
     dodok_write_result 0 "새 플러그인으로 Gateway가 시작되지 않아 이전 플러그인으로 되돌렸습니다 ($dodok_steps)"
     if dodok_finish 1; then exit 1; fi
-    dodok_failed="Gateway를 시작하지 못했습니다. 이전 플러그인으로 되돌렸습니다. 그 컴퓨터에서 ${GATEWAY_START_COMMAND}를 실행하세요"
+    dodok_failed="Gateway를 시작하지 못했습니다. 이전 플러그인으로 되돌렸습니다. 그 컴퓨터에서 ${gatewayStartCommand(input.cli)}를 실행하세요"
   fi
   dodok_write_result 0 "$dodok_failed ($dodok_steps)"
   exit 1
@@ -492,7 +496,7 @@ dodok_say "업데이트가 끝나지 못했습니다. Gateway 를 켭니다."
 dodok_mend
 dodok_write_result 0 "업데이트가 중단됐습니다. Gateway를 다시 시작했습니다"
 if dodok_bring_up 1; then dodok_leave; fi
-dodok_write_result 0 "업데이트가 중단됐고 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 ${GATEWAY_START_COMMAND}를 실행하세요"
+dodok_write_result 0 "업데이트가 중단됐고 Gateway를 시작하지 못했습니다. 그 컴퓨터에서 ${gatewayStartCommand(input.cli)}를 실행하세요"
 [ -z "$dodok_old" ] || dodok_leave
 exit 1
 }

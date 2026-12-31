@@ -8,6 +8,7 @@ import {
   Id,
   type RemoteUpdateSupport,
   type SetupStatus,
+  updateBlockOf,
   UpdateKind,
   type UpdateRef,
   UpdatesBody,
@@ -136,13 +137,16 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
             ? plugin !== null && compareVersions(plugin, p.version) > 0
             : status.pluginFile.available && gateway.pluginMatches !== true);
         const blocked = npm && gateway.pluginNpm?.installable === false ? gateway.pluginNpm.reason : null;
+        const block = updateBlockOf(gateway.bridge.install);
         const reason: Reason = !p
           ? { state: "offline" }
           : !behind
             ? { state: "current" }
-            : blocked !== null
-              ? { state: "manual", reason: "blocked", reasonText: blocked }
-              : bySupport(p.remoteUpdate);
+            : block !== null
+              ? { state: "manual", reason: block }
+              : blocked !== null
+                ? { state: "manual", reason: "blocked", reasonText: blocked }
+                : bySupport(p.remoteUpdate);
         await add({
           kind: "gateway",
           id: gateway.id,
@@ -152,6 +156,7 @@ export function registerUpdateRoutes(fastify: FastifyInstance, ctx: UpdateRouteC
           // npm 으로 올리지 못하는 옛 플러그인은 서버에 포함된 빌드로 올라간다. 직접 할 때의 명령은 npm 버전을 쓴다
           latest: p && !npm && reason.state === "ready" ? null : plugin,
           ...reason,
+          commands: gateway.commands,
           update: gateway.update ?? null,
         });
       }

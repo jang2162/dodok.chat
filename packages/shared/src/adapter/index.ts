@@ -17,7 +17,7 @@ import type {
   RunnerProgram,
 } from "../domain";
 import type { RunEvent, RunSignal } from "../events";
-import type { RunnerConnection, RemoteUpdateOutcome, RemoteUpdateSupport } from "../setup";
+import type { GatewayInstall, RunnerConnection, RemoteUpdateOutcome, RemoteUpdateSupport } from "../setup";
 import type { AdapterStatus, GatewayLinkState, OpenClawGatewayStatus } from "../wire";
 
 // 어댑터 계약(서버 코어 스펙 6.1, 러너 스펙 2장). 두 어댑터 패키지와 서버가 여기서 가져간다 — 순수 타입과 AdapterError 만
@@ -108,6 +108,8 @@ export type AdapterSetupDetail =
           /** 능력 npmUpdate — plugin.update 의 npm 갈래를 안다(플러그인 npm 배포 D3). 없으면 옛 플러그인 */
           npmUpdate?: boolean;
         } | null;
+        /** 마지막 hello 의 install — 끊겨도 남는다 */
+        install?: GatewayInstall;
         /** 프로토콜이 달라 거절한 마지막 hello(플러그인 npm 배포 D6) — 맞는 hello 가 붙으면 사라진다 */
         rejected?: { version: string; protocol: number; at: string };
       };

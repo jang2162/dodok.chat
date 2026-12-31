@@ -1,5 +1,6 @@
 /** 설정 마법사의 연결 상태 조립(스펙 3장 SetupStatus) — Gateway 행·어댑터 상세·플러그인 파일·서버 버전을 모은다. 입출력 없음 */
 import {
+  gatewayCommands,
   gatewayTooOldMessage,
   PLUGIN_NPM_NONE_MESSAGE,
   PLUGIN_NPM_UNKNOWN_MESSAGE,
@@ -40,6 +41,8 @@ export function buildSetupStatus(input: {
   runnerFile: PluginFile | null;
   serverVersion: string;
   publicUrl: string;
+  /** 서버의 공개 오리진 — 설치 스크립트를 받는 주소 */
+  serverUrl: string;
   /** 원격 업데이트 진행(원격 업데이트 스펙 U9) — 없으면 Gateway 마다 null */
   remoteUpdates?: RemoteUpdates;
   /**
@@ -91,8 +94,14 @@ export function buildSetupStatus(input: {
           state: plugin ? "connected" : "down",
           // 실패의 기록(detail)은 update 로만 나간다
           plugin: plugin ? { ...plugin, ...lastUpdateOf(plugin) } : null,
+          ...(live && detail?.bridge.install ? { install: detail.bridge.install } : {}),
           ...(live && detail?.bridge.rejected ? { rejected: detail.bridge.rejected } : {}),
         },
+        commands: gatewayCommands({
+          install: live ? detail?.bridge.install : undefined,
+          version: release?.value?.version ?? null,
+          origin: input.serverUrl,
+        }),
         // 같은 빌드인가는 tgz 안의 번들 sha256 끼리 — 한쪽이라도 모르면 null(옛 플러그인은 bundleSha256 을 보내지 않는다)
         pluginMatches:
           pluginFile && plugin?.bundleSha256 ? plugin.bundleSha256 === pluginFile.bundleSha256 : null,

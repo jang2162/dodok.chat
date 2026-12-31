@@ -37,6 +37,7 @@ import {
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
 import { bridgeHttpOrigin, uploadAttachment } from "./media-http";
 import { DEFAULT_BACKOFF, OutboundQueue, backoffDelayMs, type BackoffOptions } from "./bridge-queue";
+import { readGatewayInstall } from "./gateway-install";
 
 export type BridgeLogger = {
   info: (message: string) => void;
@@ -166,12 +167,11 @@ export function createBridgeClient(opts: BridgeClientOptions) {
   socket.on("connect", () => {
     void (async () => {
       try {
-        const res = (await socket
-          .timeout(ackTimeoutMs)
-          .emitWithAck(
-            "hello",
-            typeof opts.hello === "function" ? opts.hello() : opts.hello,
-          )) as Result<BridgeHelloResult>;
+        const install = readGatewayInstall(process.argv[1], process.env);
+        const res = (await socket.timeout(ackTimeoutMs).emitWithAck("hello", {
+          ...(typeof opts.hello === "function" ? opts.hello() : opts.hello),
+          ...(install ? { install } : {}),
+        } satisfies BridgeHello)) as Result<BridgeHelloResult>;
         if (!res.ok) throw new BridgeRequestError(res.error);
         const result = BridgeHelloResult.parse(res.data);
         if (result.protocol !== BRIDGE_PROTOCOL) throw new Error(`protocol mismatch ${result.protocol}`);

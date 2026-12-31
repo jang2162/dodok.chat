@@ -1,17 +1,12 @@
 import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
+import { GatewayCommands, GatewayInstall } from "./openclaw-commands";
 import { RemoteUpdateOutcome, RemoteUpdateProgress, RemoteUpdateSupport } from "./remote-update";
 
 export * from "./openclaw-commands";
 export * from "./remote-update";
 
 // 설정 마법사 계약(스펙 2026-09-24-setup-wizard-design.md 2.6·3장). 브리지 토큰 원문은 IssueBridgeTokenResult.token 에만 있다
-
-/**
- * OpenClaw 플러그인 설치 스크립트(로그인 없음) — 서버 라우트·발급 대화상자의 한 줄 명령·`llms.txt` 가 이 경로 하나를 쓴다
- * (설치 한 줄 명령 스펙 1절)
- */
-export const PLUGIN_INSTALL_SCRIPT_PATH = "/api/v1/setup/plugin-install.sh";
 
 /** sha256 hex(소문자 64자) — 플러그인 번들·tgz 가 같은 빌드인지 가르는 값(스펙 결정 5) */
 export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
@@ -137,9 +132,13 @@ export const GatewaySetup = z.object({
         npmUpdate: z.boolean().optional(),
       })
       .nullable(),
+    /** 마지막으로 붙은 플러그인이 알린 것 — 끊겨도 남는다. 모르면 없다 */
+    install: GatewayInstall.optional(),
     /** 프로토콜이 달라 거절한 마지막 hello(D6) — 「이 플러그인 버전(<판>)은 서버와 프로토콜이 다릅니다」 */
     rejected: z.object({ version: z.string(), protocol: z.int(), at: IsoDateTime }).optional(),
   }),
+  /** 그 컴퓨터의 터미널에서 칠 명령 */
+  commands: GatewayCommands,
   pluginMatches: z.boolean().nullable(), // 접속 플러그인과 서버가 품은 파일이 같은 빌드인가, 모르면 null
   /** 서버가 쥔 이 Gateway 플러그인 업데이트 진행(U9). 없으면 null */
   update: RemoteUpdateProgress.nullable().optional(),

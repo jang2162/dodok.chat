@@ -21,7 +21,9 @@ import type {
   OutboundMessage,
   OutboundSurface,
   OutboundSurfaceResult,
+  GatewayInstall,
 } from "@dodok/shared";
+import { updateBlockOf } from "@dodok/shared";
 import type { EventFrame } from "@openclaw/gateway-protocol";
 import { z } from "zod";
 import {
@@ -600,6 +602,9 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
   // 프로토콜이 달라 거절한 마지막 hello — 맞는 hello 가 붙으면 지운다(플러그인 npm 배포 D6)
   let rejectedHello: { version: string; protocol: number; at: string } | null = null;
 
+  // 끊긴 뒤에도 그 컴퓨터에서 칠 명령을 맞게 보이려고 남긴다
+  let lastInstall: GatewayInstall | undefined;
+
   function setupEntry(): GatewaySetupEntry {
     const detail = ws.detail();
     const session = view.current();
@@ -630,6 +635,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
                 // macOS 의 0.6.0 까지는 Gateway 가 꺼진 채 남을 수 있다(0.5.0 까지는 늘 실패한다)
                 remoteUpdate:
                   !hello.capabilities.includes("remoteUpdate") ||
+                  updateBlockOf(hello.install) !== null ||
                   (detail.macos && !hello.capabilities.includes("updateGuard"))
                     ? "unsupported"
                     : hello.remoteUpdate === false
@@ -639,6 +645,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
                 ...(hello.capabilities.includes("npmUpdate") ? { npmUpdate: true } : {}),
               }
             : null,
+        ...(lastInstall ? { install: lastInstall } : {}),
         ...(rejectedHello ? { rejected: rejectedHello } : {}),
       },
     };
@@ -817,6 +824,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
         "bridge plugin hello",
       );
       rejectedHello = null;
+      lastInstall = hello.install;
       setBridgeState("connected");
       deps.onDetailChange();
     },

@@ -13,11 +13,11 @@ import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import {
   backgroundTasksOffText,
+  BLOCKED_TEXT,
   GatewayCommandWait,
   GatewayNoResponse,
   gatewayUpdatingText,
   NO_RESPONSE_TEXT,
-  pluginUpdateCommand,
   UpdateLog,
   RUNNER_UPDATE_COMMAND,
 } from "./RemoteUpdate";
@@ -271,17 +271,16 @@ export function UpdatesPage() {
 }
 
 const commandOf = (item: ConnectionUpdate): string | null =>
-  item.kind === "runner"
-    ? RUNNER_UPDATE_COMMAND
-    : item.latest === null
-      ? null
-      : pluginUpdateCommand(item.latest);
+  item.kind === "runner" ? RUNNER_UPDATE_COMMAND : (item.commands?.update ?? null);
 
 function Command({ item }: { item: ConnectionUpdate }) {
   const command = commandOf(item);
   return command === null ? null : (
     <>
       <CopyBlock text={command} label={`${item.name} 업데이트 명령 복사`} wrap />
+      {(item.reason === "app" || item.reason === "container") && (
+        <Note>{BLOCKED_TEXT[item.reason].after}</Note>
+      )}
       {item.kind === "gateway" && <GatewayCommandWait />}
     </>
   );
@@ -289,6 +288,7 @@ function Command({ item }: { item: ConnectionUpdate }) {
 
 function manualReason(item: ConnectionUpdate): string {
   if (item.reason === "blocked") return item.reasonText ?? "";
+  if (item.reason === "app" || item.reason === "container") return BLOCKED_TEXT[item.reason].before;
   const why =
     item.reason === "off" ? "원격 업데이트가 꺼져 있습니다." : "이 버전은 앱에서 업데이트할 수 없습니다.";
   if (commandOf(item) === null) return `${why} Gateway 화면의 ‘새 토큰 발급’에 있는 설치 명령을 실행하세요.`;
@@ -403,7 +403,7 @@ function ProgressRow({
       {failed && item.state !== "current" && commandOf(item) !== null && <Note>직접 설치하려면:</Note>}
       {state === "timeout" && item.kind === "gateway" && (
         <>
-          <GatewayNoResponse name={item.name} />
+          {item.commands && <GatewayNoResponse name={item.name} command={item.commands.start} />}
           {item.state !== "current" && <Note>그래도 안 되면 플러그인을 직접 설치하세요:</Note>}
         </>
       )}
