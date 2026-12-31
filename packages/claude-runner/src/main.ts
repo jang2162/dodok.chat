@@ -275,6 +275,7 @@ async function main(): Promise<void> {
     });
   // 이미지가 아닌 첨부 — 설정 파일 옆. 뜰 때와 하루에 한 번 오래된 것을 지운다
   const files = createFileStore(join(dirname(configPath), "files"));
+  files.clearLinked();
   files.sweep();
   setInterval(() => files.sweep(), 24 * 60 * 60 * 1000).unref();
   // 백그라운드 작업(백그라운드 작업 스펙 5.2) — 드라이버가 먼저 자리를 받고 연결이 잇는다

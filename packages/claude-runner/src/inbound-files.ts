@@ -3,6 +3,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -20,7 +21,9 @@ import {
   type InboundFile,
   type InboundFileFailure,
   INBOUND_TEXT_MAX_BYTES,
+  isInlineText,
   parseArtifactUrl,
+  type ReadAttachmentGrant,
   storedFileName,
 } from "@dodok/shared";
 import { type AttachmentsHttp, AttachmentsHttpError } from "./attachments-http";
@@ -48,8 +51,17 @@ export type FileStore = {
   /** 그 세션을 지금 쓴다 — 정리의 기준 시각 */
   touch(sessionKey: string): void;
   sweep(now?: number): void;
+  /** 그 실행 동안만 읽게 받은 파일을 지운다 */
+  endRun(sessionKey: string, runId: string): void;
+  /** 앞서 죽은 러너가 남긴 그런 파일을 모두 지운다 — 뜰 때 실행을 받기 전에 */
+  clearLinked(): void;
 };
 
+/**
+ * 사람이 링크한 다른 대화의 파일 — 그 실행 동안만 연다. 드라이버가 여는 것이 세션의 폴더라 그 안에 두되, 이름 하나 아래에 모아 러너가
+ * 도중에 죽었어도 다음에 뜰 때 찾아 지운다
+ */
+const LINKED_DIR = "linked";
 const SESSION_DIR = /^[0-9a-f]{32}$/;
 
 function sizeOf(dir: string): number {
@@ -71,8 +83,25 @@ export function createFileStore(place: string, keepBytes = FILES_KEEP_BYTES): Fi
     root,
     dir: join(root, createHash("sha256").update(sessionKey).digest("hex").slice(0, 32)),
   });
+  const remove = (path: string) => {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch {
+      // 다음에 뜰 때 다시 지운다
+    }
+  };
   return {
     of,
+    endRun: (sessionKey, runId) => remove(join(of(sessionKey).dir, LINKED_DIR, basename(runId))),
+    clearLinked() {
+      let names: string[];
+      try {
+        names = readdirSync(root).filter((name) => SESSION_DIR.test(name));
+      } catch {
+        return;
+      }
+      for (const name of names) remove(join(root, name, LINKED_DIR));
+    },
     touch(sessionKey) {
       try {
         const now = new Date();
@@ -119,9 +148,7 @@ export function inlineFileText(bytes: Uint8Array): string | undefined {
   if (bytes.length > INBOUND_TEXT_MAX_BYTES) return undefined;
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    // 탭, 줄바꿈, 새 쪽, ESC 밖의 제어 문자가 있으면 글이 아니다
-    // oxlint-disable-next-line no-control-regex
-    return /(?![\t\n\f\r\u001B])\p{Cc}/u.test(text) ? undefined : text;
+    return isInlineText(text) ? text : undefined;
   } catch {
     return undefined;
   }
@@ -133,13 +160,13 @@ function failureOf(error: unknown, timedOut: boolean): InboundFileFailure {
 }
 
 async function receiveOne(
-  a: Attachment,
+  a: Pick<Attachment, "name" | "size"> & { id: string | null | undefined },
   dir: string,
   order: number,
-  o: { http: AttachmentsHttp; signal: AbortSignal; timeoutMs: number },
+  o: { http: AttachmentsHttp; signal: AbortSignal; timeoutMs: number; grant?: string },
 ): Promise<InboundFile> {
   const shown = { name: a.name.normalize("NFC"), size: a.size };
-  const id = parseArtifactUrl(a.url);
+  const { id } = a;
   if (!id) return { ...shown, failed: "not_found" };
   const timeout = AbortSignal.timeout(o.timeoutMs);
   let bytes: Buffer;
@@ -147,6 +174,7 @@ async function receiveOne(
     ({ bytes } = await o.http.download(id, {
       signal: AbortSignal.any([o.signal, timeout]),
       timeoutMs: o.timeoutMs,
+      ...(o.grant === undefined ? {} : { grant: o.grant }),
     }));
   } catch (error) {
     return { ...shown, failed: failureOf(error, timeout.aborted) };
@@ -184,7 +212,7 @@ export async function receiveFiles(o: {
   let next = 0;
   const lane = async () => {
     for (let i = next++; i < wanted.length; i = next++)
-      out[i] = await receiveOne(wanted[i]!, dir, i + 1, {
+      out[i] = await receiveOne({ ...wanted[i]!, id: parseArtifactUrl(wanted[i]!.url) }, dir, i + 1, {
         ...o,
         timeoutMs: o.timeoutMs ?? DOWNLOAD_TIMEOUT_MS,
       });
@@ -193,11 +221,48 @@ export async function receiveFiles(o: {
   return out;
 }
 
+/**
+ * 도구 read_attachment 가 허락받은 첨부 하나. 이 세션에서 이미 받은 것이면 다시 받지 않는다. 링크로 연 대화의 것은 그 실행의 폴더에 따로 둔다.
+ * 던지지 않는다
+ */
+export async function receiveEarlier(
+  grant: ReadAttachmentGrant,
+  o: { runId: string; files: SessionFiles; http: AttachmentsHttp; signal: AbortSignal; timeoutMs?: number },
+): Promise<InboundFile> {
+  const linked = grant.scope === "linked";
+  const dir = linked
+    ? join(o.files.dir, LINKED_DIR, basename(o.runId), basename(grant.messageId))
+    : join(o.files.dir, basename(grant.messageId));
+  if (!linked) {
+    const path = join(dir, storedFileName(grant.name, grant.order));
+    try {
+      const st = lstatSync(path);
+      if (st.isFile() && st.size === grant.size) {
+        const text = grant.size > INBOUND_TEXT_MAX_BYTES ? undefined : inlineFileText(readFileSync(path));
+        return {
+          name: grant.name.normalize("NFC"),
+          size: grant.size,
+          path,
+          ...(text === undefined ? {} : { text }),
+        };
+      }
+    } catch {
+      // 아직 받지 않았다
+    }
+  }
+  return receiveOne(grant, dir, grant.order, {
+    http: o.http,
+    signal: o.signal,
+    timeoutMs: o.timeoutMs ?? DOWNLOAD_TIMEOUT_MS,
+    grant: grant.grant,
+  });
+}
+
 /** 앞서 이 세션에서 받은 파일 — 새것부터 */
 function earlierFiles(files: SessionFiles, messageId: string): string[] {
   try {
     return readdirSync(files.dir, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && d.name !== messageId)
+      .filter((d) => d.isDirectory() && d.name !== messageId && d.name !== LINKED_DIR)
       .map((d) => join(files.dir, d.name))
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
       .flatMap((dir) =>
@@ -241,10 +306,15 @@ export async function loadInboundFiles(
 }
 
 /** 샌드박스 규칙에 적을 자리 — 없는 폴더를 적으면 뜨지 않는 샌드박스가 있어, 받을 파일이 있으면 미리 만든다 */
-export function openFilesDir(files: SessionFiles | undefined, deliver: InboundDeliver): string | undefined {
+export function openFilesDir(
+  files: SessionFiles | undefined,
+  deliver: InboundDeliver,
+  /** 실행 도중에도 받는다(도구 read_attachment) */
+  later = false,
+): string | undefined {
   if (files === undefined) return undefined;
   try {
-    if (deliver.message.attachments.some((a) => a.kind === "file"))
+    if (later || deliver.message.attachments.some((a) => a.kind === "file"))
       mkdirSync(files.dir, { recursive: true, mode: 0o700 });
     return realpathSync.native(files.dir);
   } catch {

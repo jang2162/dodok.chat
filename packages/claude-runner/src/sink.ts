@@ -77,6 +77,8 @@ export type RunBridge = {
   http: AttachmentsHttp;
   /** 서버가 문서 도구를 받는다(hello 결과의 기능 documents) */
   documents: boolean;
+  /** 서버가 앞서 온 첨부를 읽는 도구를 받는다(기능 attachmentRead) */
+  attachmentRead: boolean;
   /** 서버가 현황판 도구를 받는다(기능 board) */
   board: boolean;
   boardSelfAdd: boolean;
@@ -131,6 +133,7 @@ export function createRunSink(o: {
     mask,
     http: bridge.http,
     documents: bridge.documents,
+    attachmentRead: bridge.attachmentRead,
     board: bridge.board,
     boardSelfAdd: bridge.boardSelfAdd,
     a2ui: bridge.a2ui,

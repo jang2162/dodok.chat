@@ -123,7 +123,7 @@ export async function runCodex(
     ctx.log?.(
       "dodok-runner: git 설정에 비밀로 보이는 값이 있어 Codex의 샌드박스에서 읽지 못하게 했습니다. git 명령은 승인을 받아야 실행됩니다",
     );
-  const received = openFilesDir(spec.files, deliver);
+  const received = openFilesDir(spec.files, deliver, sink.attachmentRead);
   // 이름이 겹치면 사용자의 프로필과 섞인다
   const profile =
     mode.sandbox === null
@@ -178,7 +178,17 @@ export async function runCodex(
     (request) => approvals.onRequest(request),
   );
   const endpoint = await ctx.mcp
-    .open(deliver.runId, createRunMcpServer({ sdk: ctx.sdk, deliver, sink, workdir, signal }))
+    .open(
+      deliver.runId,
+      createRunMcpServer({
+        sdk: ctx.sdk,
+        deliver,
+        sink,
+        workdir,
+        signal,
+        ...(spec.files ? { files: spec.files } : {}),
+      }),
+    )
     .catch(() => undefined);
 
   let again = false;

@@ -111,7 +111,14 @@ export async function runOpenCode(spec: RunSpec, ctx: OpenCodeRunContext): Promi
   try {
     endpoint = await ctx.mcp.open(
       deliver.runId,
-      createRunMcpServer({ sdk: ctx.sdk, deliver, sink, workdir, signal }),
+      createRunMcpServer({
+        sdk: ctx.sdk,
+        deliver,
+        sink,
+        workdir,
+        signal,
+        ...(spec.files ? { files: spec.files } : {}),
+      }),
     );
     server = await openOpenCodeServer(ctx.spawnCli, {
       command: ctx.executable,

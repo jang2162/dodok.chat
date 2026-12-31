@@ -261,6 +261,7 @@ export function createRunBridge(o: {
   live: () => boolean;
   http: AttachmentsHttp;
   documents?: boolean;
+  attachmentRead?: boolean;
   board?: boolean;
   boardSelfAdd?: boolean;
   a2ui?: boolean;
@@ -291,6 +292,7 @@ export function createRunBridge(o: {
   return {
     http: o.http,
     documents: o.documents ?? false,
+    attachmentRead: o.attachmentRead ?? false,
     board: o.board ?? false,
     boardSelfAdd: o.boardSelfAdd ?? false,
     a2ui: o.a2ui ?? false,
@@ -462,6 +464,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   // 마지막 hello 결과에 서버가 subagentEvents 를 알렸나 — serverHolds 와 같은 규칙
   let serverSubagents = false;
   let serverDocuments = false;
+  let serverAttachmentRead = false;
   let serverBoard = false;
   let serverBoardSelfAdd = false;
   let serverA2ui = false;
@@ -846,6 +849,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       live: () => socket.connected && gen === generation,
       http,
       documents: serverDocuments,
+      attachmentRead: serverAttachmentRead,
       board: serverBoard,
       boardSelfAdd: serverBoardSelfAdd,
       a2ui: serverA2ui,
@@ -880,6 +884,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         serverHolds = result.features?.includes("backgroundTasks") ?? false;
         serverSubagents = result.features?.includes("subagentEvents") ?? false;
         serverDocuments = result.features?.includes("documents") ?? false;
+        serverAttachmentRead = result.features?.includes("attachmentRead") ?? false;
         serverBoard = result.features?.includes("board") ?? false;
         serverPrograms = result.features?.includes("programsUpdate") ?? false;
         serverRunModel = result.features?.includes("runModel") ?? false;
@@ -1072,6 +1077,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         await driver.startRun(spec, sink, signal).finally(() => {
           runPlaces.delete(runId);
           closeRun(runId, emit);
+          opts.files?.endRun(start.deliver.sessionKey, runId);
         });
         logger.info(`dodok-runner: 실행 종료 ${runId}(${start.deliver.agentId})`);
       },
@@ -1366,7 +1372,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         return { ok: false, reason: "unknown" };
       }
     },
-    openFollowup({ runId, workdir, allowOutsideWorkdir, files }) {
+    openFollowup({ runId, deliver, workdir, allowOutsideWorkdir, files }) {
       const controller = new AbortController();
       followups.set(runId, controller);
       if (!socket.connected) controller.abort();
@@ -1386,6 +1392,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         close: () => {
           followups.delete(runId);
           closeRun(runId, emit);
+          opts.files?.endRun(deliver.sessionKey, runId);
           logger.info(`dodok-runner: 추가 응답 실행 종료 ${runId}`);
         },
       };

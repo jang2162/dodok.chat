@@ -29,6 +29,7 @@ import type { RunSpec } from "../../driver";
 import { ENV_ALLOWLIST } from "../../env";
 import { imageFailureNote, loadImageBlocks, type SdkImageBlock } from "../../images";
 import { filesPlace, loadInboundFiles, patternBase, type SessionFiles } from "../../inbound-files";
+import { ATTACHMENT_TOOL_FULL_NAMES, createAttachmentTools } from "../../attachment-tool";
 import { createDocumentTools, DOCUMENT_TOOL_FULL_NAMES } from "../../document-tools";
 import { createDodokMcpServer, createPoster, POST_TOOL_FULL_NAME } from "../../post-tool";
 import { createSurfaceTools, SURFACE_TOOL_FULL_NAMES } from "../../surface-tools";
@@ -306,6 +307,8 @@ export function buildQueryOptions(
     thinkingDisplay?: boolean;
     /** 서버가 문서 도구를 받는다 — 프로세스를 연 뒤 바뀌면 다음 프로세스부터다 */
     documents?: boolean;
+    /** 서버가 앞서 온 첨부를 읽는 도구를 받는다 — 위와 같다 */
+    attachmentRead?: boolean;
     /** 서버가 현황판 도구를 받는다 — 위와 같다 */
     board?: boolean;
     /** 서버가 카드 도구를 받는다 — 위와 같다 */
@@ -346,6 +349,7 @@ export function buildQueryOptions(
         POST_TOOL_FULL_NAME,
         ...CONTROL_TOOL_FULL_NAMES,
         ...(deps.documents ? DOCUMENT_TOOL_FULL_NAMES : []),
+        ...(deps.attachmentRead ? ATTACHMENT_TOOL_FULL_NAMES : []),
         ...(deps.board ? BOARD_TOOL_FULL_NAMES : []),
         ...(deps.a2ui ? SURFACE_TOOL_FULL_NAMES : []),
         ...(runnerControl ? RUNNER_CONTROL_TOOL_FULL_NAMES : []),
@@ -943,6 +947,22 @@ async function attempt(
             },
           })
         : []),
+      ...(ctx.sink.attachmentRead && spec.files
+        ? createAttachmentTools({
+            files: spec.files,
+            binding: async () => {
+              const b = await sp.liveBinding();
+              return (
+                b && {
+                  runId: b.runId,
+                  signal: b.signal,
+                  http: b.sink.http,
+                  control: (call) => b.sink.control(call),
+                }
+              );
+            },
+          })
+        : []),
       ...(ctx.sink.a2ui
         ? createSurfaceTools({
             binding: async () => {
@@ -969,6 +989,7 @@ async function attempt(
     forwardSubagentText: bg?.hooks.subagentEventsEnabled() === true,
     mcpServer: dodokServer,
     documents: ctx.sink.documents,
+    attachmentRead: ctx.sink.attachmentRead && spec.files !== undefined,
     board: ctx.sink.board,
     a2ui: ctx.sink.a2ui,
     canUseTool: async (toolName, input, opts) => {
@@ -1156,6 +1177,7 @@ async function applyRunSettings(
     baseEnv: ctx.baseEnv,
     mcpServer: opened.dodokServer,
     documents: ctx.sink.documents,
+    attachmentRead: ctx.sink.attachmentRead && spec.files !== undefined,
     board: ctx.sink.board,
     a2ui: ctx.sink.a2ui,
     resume: true,
