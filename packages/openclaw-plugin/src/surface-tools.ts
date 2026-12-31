@@ -11,6 +11,7 @@ import {
 } from "@dodok/shared";
 import { type BridgeClient, BridgeRequestError } from "./bridge-client";
 import { buildOutboundMessage, type OutboundCorrelation } from "./outbound";
+import { toolFailure, toolSuccess } from "./tool-result";
 
 export const surfaceToolOf = (name: string) => AGENT_SURFACE_TOOLS.find((t) => t.name === name);
 
@@ -80,8 +81,8 @@ export async function callPluginSurfaceTool(o: {
     wait: o.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     stopped: o.stopped,
   });
-  return {
-    content: [{ type: "text" as const, text }],
-    details: { ok: !isError, ...(code ? { code } : {}) },
-  };
+  // 성공의 글은 callSurfaceTool 이 만든 JSON 이다
+  return isError
+    ? toolFailure(text, { ...(code ? { code } : {}), message: text })
+    : toolSuccess(JSON.parse(text));
 }
