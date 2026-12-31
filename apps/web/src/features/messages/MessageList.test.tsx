@@ -1450,6 +1450,87 @@ describe("MessageList 승인 알림 줄", () => {
     await toTop(main.container);
     expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
   });
+
+  describe("닫아 둔 스레드의 카드", () => {
+    const ROOT = msg(1, { bodyMd: "루트" });
+    const OTHER = uid(77);
+    const control = (over: Parameters<typeof approval>[0] = {}) =>
+      waiting({ runId: RB, kind: "dodok_control", requestedBy: ME_USER.user.id, ...over });
+    const draw = ({
+      channel,
+      openId,
+      over,
+    }: { channel?: Partial<Channel>; openId?: string; over?: Parameters<typeof approval>[0] } = {}) => {
+      act(() => {
+        useRunStore
+          .getState()
+          .applyState(runState({ id: RB, status: "awaiting_approval", threadRootId: ROOT.id }));
+        useApprovalStore.getState().apply(control(over));
+      });
+      const qc = authorsClient();
+      qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+      subscribedWith(qc, qk.timeline(CH, CH), timelineOf([ROOT, ...range(2, 5)]));
+      const open = vi.fn();
+      const list = (
+        <MessageList channelId={CH} conversationId={CH} initialRect={RECT} threads={{ openId, open }} />
+      );
+      renderWithClient(
+        channel ? (
+          <DmViewContext
+            value={{ kind: "direct", channel: { id: CH, ...channel } as Channel, readOnly: null }}
+          >
+            {list}
+          </DmViewContext>
+        ) : (
+          list
+        ),
+        qc,
+      );
+      return open;
+    };
+    /** 줄은 화면 밖이 된 지 200ms 뒤에 뜬다(`SHOW_DELAY_MS`) */
+    const settled = () => act(async () => void (await new Promise((r) => setTimeout(r, 400))));
+
+    it("세션 화면에 줄이 뜨고, 「보기」 는 그 스레드를 연다", async () => {
+      const open = draw();
+      expect(await screen.findByText("스레드에서 @dev 승인 대기")).toBeInTheDocument();
+      await userEvent.click(bar() as HTMLElement);
+      expect(open).toHaveBeenCalledWith(ROOT.id);
+    });
+
+    it.each(["allowed", "denied", "expired", "cancelled"] as const)(
+      "%s 가 되면 곧바로 사라진다",
+      async (status) => {
+        draw();
+        await waitFor(() => expect(bar()).toBeInTheDocument());
+        act(() => useApprovalStore.getState().apply(control({ status })));
+        expect(bar()).toBeNull();
+      },
+    );
+
+    it("그 스레드를 열어 두었으면 없다", async () => {
+      draw({ openId: ROOT.id });
+      await settled();
+      expect(bar()).toBeNull();
+    });
+
+    it.each([
+      ["공개 채널", undefined],
+      ["비공개 채널", { kind: "channel", visibility: "private" }],
+      ["그룹 DM", { kind: "direct" }],
+      ["남이 주인인 에이전트 DM", { kind: "dm", dmOwnerId: uid(77) }],
+    ] as const)("%s — 남이 시킨 확인 카드로는 뜨지 않는다", async (_, channel) => {
+      draw({ channel, over: { requestedBy: OTHER } });
+      await settled();
+      expect(bar()).toBeNull();
+    });
+
+    it("도구 승인도 결정할 수 없는 사람에게는 뜨지 않는다", async () => {
+      draw({ over: { kind: "exec", requestedBy: undefined } });
+      await settled();
+      expect(bar()).toBeNull();
+    });
+  });
 });
 
 describe("MessageList 시스템 카드", () => {

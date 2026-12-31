@@ -25,6 +25,7 @@ import { useMe } from "@/api/queries";
 import { ApprovalBar } from "@/features/approvals/ApprovalBar";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useChannelArchived } from "@/features/channels/archived";
+import { useApprovalGoal } from "@/features/approvals/approvalGoal";
 import { approvalInView, findApprovalCard, useOffscreenApprovals } from "@/features/approvals/approvalInView";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
 import { useCanDecide } from "@/features/approvals/useDecision";
@@ -96,6 +97,8 @@ export type MessageListProps = {
   /** 태스크 8: 보일 스트리밍 버블의 runId(순서대로) 와 그 버블. `slots` 는 목록이 버블 안에 넣는 것(부른 글 줄·승인 카드) */
   bubbleRunIds?: readonly string[];
   bubbles?: (runId: string, slots?: BubbleSlots) => ReactNode;
+  /** 세션 화면이 넘긴다 — 닫아 둔 스레드의 카드를 알림 줄로 알리고, 「보기」 가 그 스레드를 연다. `openId` 는 옆에 열린 스레드 */
+  threads?: { openId?: string; open: (rootId: string) => void };
   /** 처음 재기 전의 스크롤 영역 크기(jsdom 테스트용) */
   initialRect?: { width: number; height: number };
   /** 메시지가 없을 때의 문구 — 없으면 채널의 것(멘션을 권한다). DM 은 멘션이 없어 따로 준다(첫 안내 등) */
@@ -160,6 +163,7 @@ function ChannelMessages({
   entryReadSeq,
   bubbleRunIds = NO_RUNS,
   bubbles,
+  threads,
   initialRect,
   emptyText,
 }: MessageListProps) {
@@ -393,9 +397,20 @@ function ChannelMessages({
   );
   const decidableIds = useMemo(() => decidable.map((a) => a.id), [decidable]);
   const { offscreen, measure: measureApprovals } = useOffscreenApprovals(scrollRef, decidableIds);
+  /** 승인 → 그 카드가 있는 닫아 둔 스레드 */
+  const closedThreads = useMemo(() => {
+    const found = new Map<Approval, string>();
+    if (!threads) return found;
+    for (const { approval: a } of approvals) {
+      const root = a.runId === undefined ? undefined : runThreads[a.runId];
+      if (a.conversationId !== conversationId || root === undefined || root === threads.openId) continue;
+      if (a.status === "pending" && canDecide(a)) found.set(a, root);
+    }
+    return found;
+  }, [threads, approvals, runThreads, conversationId, canDecide]);
   const barApprovals = useMemo(
-    () => decidable.filter((a) => offscreen.includes(a.id)),
-    [decidable, offscreen],
+    () => [...decidable.filter((a) => offscreen.includes(a.id)), ...closedThreads.keys()],
+    [decidable, offscreen, closedThreads],
   );
   // 결과로 가기로 받은 떨어진 창(timeline.ts `Timeline` 의 `hasNewer`)
   const hasNewer = timeline?.hasNewer === true;
@@ -587,6 +602,19 @@ function ChannelMessages({
     },
     [leaveEnd, virtualizer, places],
   );
+  const goToApproval = (approvalId: string) => {
+    const root = [...closedThreads].find(([a]) => a.id === approvalId)?.[1];
+    if (root === undefined) return toApproval(approvalId);
+    useApprovalGoal.setState({ id: approvalId });
+    threads?.open(root);
+  };
+  const goal = useApprovalGoal((s) => s.id);
+  const goalHere = timeline !== undefined && decidable.some((a) => a.id === goal) ? goal : undefined;
+  useEffect(() => {
+    if (goalHere === undefined) return;
+    useApprovalGoal.setState({ id: undefined });
+    toApproval(goalHere);
+  }, [goalHere, toApproval]);
   useEffect(() => {
     const el = scrollRef.current;
     const win = el?.ownerDocument.defaultView;
@@ -872,6 +900,7 @@ function ChannelMessages({
       positioned.current = true;
       if (jumpPending) {
         settleUntil.current = 0;
+        pinned.current = false;
         setEntryHold(false);
         return;
       }
@@ -1252,7 +1281,11 @@ function ChannelMessages({
             )}
           </div>
         </div>
-        <ApprovalBar approvals={barApprovals} onGo={toApproval} />
+        <ApprovalBar
+          approvals={barApprovals}
+          onGo={goToApproval}
+          inThread={(approval) => closedThreads.has(approval)}
+        />
       </div>
     </ScrollQuietContext>
   );

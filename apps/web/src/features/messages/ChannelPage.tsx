@@ -37,7 +37,7 @@ import { isDmChannel, useDm } from "@/features/dms/queries";
 import { captureEntryRead } from "@/features/reads/entryRead";
 import { StreamingBubble } from "@/features/runs/StreamingBubble";
 import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
-import { type ThreadOpener, ThreadOpenerContext } from "@/features/threads/threadOpener";
+import { type ThreadOpener, ThreadOpenerContext, useThreadOpenSearch } from "@/features/threads/threadOpener";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { touchRecentChannel, touchRecentConversation } from "@/pwa/persist";
 import { useChannelSubscription } from "@/realtime/WireProvider";
@@ -251,6 +251,20 @@ export function ChannelPage() {
   );
 
   const toSession = useNavigate();
+  const { view: threadView } = useThreadOpenSearch();
+  const openThreadId = tab === "thread" ? rootId : undefined;
+  const threads = useMemo(
+    () => ({
+      openId: openThreadId,
+      open: (id: string) =>
+        void navigate({
+          to: "/c/$channelId/s/$conversationId/t/$rootId",
+          params: { channelId, conversationId, rootId: id },
+          search: { view: threadView },
+        }),
+    }),
+    [openThreadId, navigate, channelId, conversationId, threadView],
+  );
   const threadMainHead = useMemo<ThreadMain | undefined>(() => {
     if (!channel.data || dmChannel) return undefined;
     return {
@@ -412,6 +426,7 @@ export function ChannelPage() {
                                   conversationId={conversationId}
                                   covered={covered || (narrow && listSheet)}
                                   entryReadSeq={entryReadSeq}
+                                  threads={threads}
                                   bubbleRunIds={bubbleRunIds}
                                   bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
                                 />
