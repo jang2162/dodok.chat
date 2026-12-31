@@ -124,6 +124,19 @@ describe("createGatewayEventMapper — 매핑 표", () => {
     });
   });
 
+  it("우리 도구의 결과는 content 만 남긴다 — details 는 같은 내용이라 활동에 두 번 남는다", () => {
+    const content = [{ type: "text", text: '{"messages":[]}' }];
+    const contentOf = (name: string) => {
+      const m = started();
+      run(m, f.toolStart(f.TOOL_CALL_ID, { name: "dodok_read_messages" }));
+      const result = { content, details: { ok: true, messages: [] } };
+      const out = run(m, f.toolResult(f.TOOL_CALL_ID, { result, name }));
+      return (events(out)[0] as { content: string }).content;
+    };
+    expect(contentOf("dodok_read_messages")).toBe(JSON.stringify({ content }));
+    expect(contentOf("exec")).toBe(JSON.stringify({ content, details: { ok: true, messages: [] } }));
+  });
+
   it("agent tool result → TOOL_CALL_RESULT(2,000자 자름) + TOOL_CALL_END + tool_end{openTools}", () => {
     const m = started();
     run(m, f.toolStart());
