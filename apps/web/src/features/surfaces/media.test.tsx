@@ -99,6 +99,18 @@ describe("표", () => {
     expect(screen.queryByRole("button", { name: "전체 보기" })).toBeNull();
   });
 
+  it("열이 넷 이하여도 넘치면 「크게 보기」 를 보이고, 넘치지 않으면 두지 않는다", async () => {
+    const card = table([["서울", 1, ""]]);
+    const { unmount } = renderWithClient(el(card));
+    expect(screen.queryByRole("button", { name: "크게 보기" })).toBeNull();
+    unmount();
+    const wide = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(500);
+    renderWithClient(el(card));
+    await userEvent.click(screen.getByRole("button", { name: "크게 보기" }));
+    expect(await screen.findByRole("dialog", { name: "배포 결과" })).toBeInTheDocument();
+    wide.mockRestore();
+  });
+
   it("비었으면 열 이름과 안내만 보인다", () => {
     renderWithClient(el(table([], { total: ["합계", { sum: true }, ""] })));
     expect(rowsOf(screen.getByRole("table"))).toEqual([

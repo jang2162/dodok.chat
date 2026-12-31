@@ -114,6 +114,7 @@ function Grid({
   rows,
   sort,
   onSort,
+  onOverflow,
   className,
 }: {
   view: TableView;
@@ -121,10 +122,13 @@ function Grid({
   rows: TableView["rows"];
   sort?: Sort | undefined;
   onSort?: (column: number) => void;
+  /** 넘치는지가 바뀌면 알린다 */
+  onOverflow?: (over: boolean) => void;
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const overflows = useOverflow(box);
+  useLayoutEffect(() => onOverflow?.(overflows), [onOverflow, overflows]);
   const side = (c: Column) => (c.numeric ? "text-right" : "text-left");
   const width = (c: Column, i: number) =>
     c.long ? cn(i === 0 ? "min-w-28" : "min-w-48", "wrap-break-word") : "whitespace-nowrap";
@@ -256,6 +260,7 @@ export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>
   const view = useMemo(() => tableView(c, data), [c, data]);
   const columns = useMemo(() => columnsOf(view), [view]);
   const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
   const [sort, setSort] = useState<Sort | undefined>();
   const trigger = useRef<HTMLButtonElement>(null);
   const { label, rows } = view;
@@ -277,14 +282,14 @@ export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>
   return (
     <div className="flex min-w-0 flex-col gap-1" data-slot="surface-table">
       <p className="mb-1 text-sm font-semibold wrap-break-word">{label}</p>
-      <Grid view={view} columns={columns} rows={rows.slice(0, SHOWN)} />
+      <Grid view={view} columns={columns} rows={rows.slice(0, SHOWN)} onOverflow={setOver} />
       {rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-1">
           <span className="mr-auto text-xs text-ui-muted tabular-nums">
             {many && `${rows.length}행 중 ${SHOWN}행`}
           </span>
           {copy}
-          {(many || columns.length > 4) && (
+          {(many || columns.length > 4 || over || open) && (
             <Button
               ref={trigger}
               size="sm"
