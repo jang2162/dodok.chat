@@ -898,7 +898,7 @@ async function useTool(name, args, then) {
   let called = await rpc("tools/call", { name, arguments: args });
   if (then) called = await rpc("tools/call", then(called.result.content[0].text));
   const forms = JSON.stringify(args).includes("TextField") ? "forms=" + JSON.stringify(listed).includes("Forms: use one when") + " " : "";
-  const media = JSON.stringify(args).includes("Chart(") ? "media=" + JSON.stringify(listed).includes("share one unit; write it in label.") + " " : "";
+  const media = JSON.stringify(args).includes("Chart(") ? "media=" + (JSON.stringify(listed).includes("share one unit; write it in label.") && Number(process.env.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH) > listed.find((t) => t.name === name).description.length) + " " : "";
   const all = JSON.stringify(called.result || called.error);
   return forms + media + seen(all) + all.slice(0, 400);
 }
