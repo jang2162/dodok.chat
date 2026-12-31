@@ -24,7 +24,13 @@ describe("Gateway 를 누가 돌리나에 따른 명령", () => {
     `${cli} gateway stop --force; ${cli} plugins install npm:@dodok/openclaw-plugin@0.9.0 --force --accept-capabilities; ${cli} gateway start`;
   it.each<[string, GatewayInstall | undefined, string, string, string | null]>([
     ["앱의 LaunchAgent", { owner: "macos-app" }, `${APP} gateway start`, line(APP), null],
-    ["앱이 직접", { owner: "macos-app", appHosted: true }, `${APP} gateway start`, line(APP), "app"],
+    [
+      "앱이 직접",
+      { owner: "macos-app", appHosted: true },
+      `${APP} gateway start`,
+      `${APP} plugins install npm:@dodok/openclaw-plugin@0.9.0 --force --accept-capabilities; ${APP} gateway stop --force`,
+      "app",
+    ],
     ["npm, Linux", { owner: null }, "openclaw gateway start", line("openclaw"), null],
     [
       "컨테이너",

@@ -57,6 +57,12 @@ export const pluginInstallCommand = (spec: string, cli = "openclaw") =>
 export const manualPluginUpdateCommand = (spec: string, cli = "openclaw") =>
   `${gatewayStopCommand(cli)}; ${pluginInstallCommand(spec, cli)}; ${gatewayStartCommand(cli)}`;
 /**
+ * 앱이 직접 돌리는 Gateway 의 한 줄 — 먼저 끄지 않는다. 끄자마자 앱이 다시 켜서 설치와 부딪힌다(「Another local OpenClaw command is using
+ * your data」). 떠 있는 채로 설치하고 끝에 한 번 끄면 앱이 새 플러그인으로 켠다
+ */
+export const appHostedUpdateCommand = (spec: string, cli = APP_OPENCLAW) =>
+  `${pluginInstallCommand(spec, cli)}; ${gatewayStopCommand(cli)}`;
+/**
  * 누가 깔았는지 모르는 Gateway 의 한 줄 — 위와 같은 세 명령을 하되, 어느 openclaw 로 할지를 서버의 설치 스크립트가 그 컴퓨터에서 보고 고른다.
  * 한 줄에 풀어 쓰면 300자가 넘어 사람이 읽을 수 없다
  */
@@ -81,6 +87,7 @@ export function gatewayCommands(input: {
   if (!install) return { start, update: pluginUpdateScriptCommand(input.origin) };
   // 컨테이너에서 stop 은 컨테이너를 끝낸다 — 설치만 하고, 다시 시작하는 것은 글로 알린다
   if (install.owner === "container-image") return { start, update: pluginInstallCommand(spec) };
+  if (install.appHosted) return { start, update: appHostedUpdateCommand(spec, cli) };
   return { start, update: manualPluginUpdateCommand(spec, cli) };
 }
 

@@ -212,7 +212,9 @@ describe("업데이트 화면", () => {
       item(7, { ...plugin, name: "상자", reason: "container" }),
     ];
     open();
-    expect(await rowOf("앱")).toHaveTextContent(/앱이 백그라운드 서비스 없이.*plugins install.*not loaded/);
+    expect(await rowOf("앱")).toHaveTextContent(
+      /앱이 백그라운드 서비스 없이.*plugins install.*앱이 Gateway를 다시 시작합니다/,
+    );
     expect(await rowOf("상자")).toHaveTextContent(/컨테이너 안에서.*컨테이너를 다시 시작하세요/);
     expect(await rowOf("러너1")).toHaveTextContent("원격 업데이트가 꺼져 있습니다");
     expect(await rowOf("러너1")).toHaveTextContent("npm i -g @dodok/runner@latest");

@@ -269,7 +269,6 @@ describe("plugin-install.sh — npm 갈래(기본)", () => {
         {},
         "app-openclaw",
       ],
-      ["앱이 직접 돌림(LaunchAgent 없음)", null, {}, "app-openclaw"],
       ["앱도 깔려 있지만 Gateway 는 npm", NPM_ARGS, {}, "openclaw"],
       [
         "npm, openclaw update 를 거친 것",
@@ -290,6 +289,16 @@ describe("plugin-install.sh — npm 갈래(기본)", () => {
       ]);
     });
 
+    it("앱이 직접 돌리면(LaunchAgent 없음) 먼저 끄지 않는다 — 앱이 다시 켜서 설치와 부딪힌다. 끝에 한 번 끈다", () => {
+      mac(null);
+      const res = update();
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.used).toEqual([
+        "app-openclaw plugins install npm:@dodok/openclaw-plugin@0.2.0 --force --accept-capabilities",
+        "app-openclaw gateway stop --force",
+      ]);
+    });
+
     it("설치가 실패해도 Gateway 를 켜고 실패로 끝난다. 프로필을 정한 사람은 PATH 의 것", () => {
       mac(APP_ARGS);
       const failed = update({ STUB_INSTALL_FAIL: "1" });
@@ -299,14 +308,21 @@ describe("plugin-install.sh — npm 갈래(기본)", () => {
       expect(update({ OPENCLAW_PROFILE: "work" }).used[0]).toBe("openclaw gateway stop --force");
     });
 
-    it("처음 설치도 같은 것으로 — 앱의 bin 만 부른다. 앱이 직접 돌리면 서비스가 없어도 하고, 끝에 한 번 더 꺼서 새 설정으로 뜨게 한다", () => {
+    it("처음 설치도 같은 것으로 — 앱의 bin 만 부른다. 앱이 직접 돌리면 서비스가 없어도 하고, 끝에만 한 번 꺼서 새 설정으로 뜨게 한다", () => {
       mac(APP_ARGS);
       expect(run(npmScript(), npmEnv()).status).toBe(0);
       expect(logText()).not.toMatch(/^openclaw /m);
       mac(null);
       const res = run(npmScript(), npmEnv({ STUB_LOADED: "false" }));
       expect(res.status, res.stderr).toBe(0);
-      expect(logText().trim().split("\n").at(-1)).toBe("app-openclaw gateway stop --force");
+      const calls = logText().match(/^app-openclaw (gateway|plugins|config) \S+/gm);
+      expect(calls).toEqual([
+        "app-openclaw gateway status",
+        "app-openclaw plugins install",
+        "app-openclaw plugins inspect",
+        "app-openclaw config patch",
+        "app-openclaw gateway stop",
+      ]);
     });
 
     it("앱의 openclaw 가 Gateway 보다 새 판이면 앱을 업데이트하라고 한다", () => {
