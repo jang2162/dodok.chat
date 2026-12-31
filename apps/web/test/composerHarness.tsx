@@ -4,6 +4,8 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { qk } from "@/api/queries";
+import { useFileDrop } from "@/app/fileDrop";
+import { FileDropZone } from "@/features/attachments/FileDropZone";
 import { Composer } from "@/features/composer/Composer";
 import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
 import { AGENT, CH, CH2, USER, msg, uid } from "./fixtures";
@@ -57,6 +59,12 @@ export const mention = (id: string, label: string): JSONContent => ({
 });
 export const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
 
+/** 끌어 놓기는 창에서 듣고 칸이 받는다(app/fileDrop) — 앱처럼 둘을 함께 둔다 */
+function DropPage({ children }: { children: ReactNode }) {
+  useFileDrop();
+  return <FileDropZone label="첨부">{children}</FileDropZone>;
+}
+
 /** 캐시를 채운 채 띄운다(조회 없음). 편집기는 ProseMirror 요소에 붙은 Tiptap 인스턴스 */
 export function renderComposer(
   channelId = CH,
@@ -75,7 +83,7 @@ export function renderComposer(
   qc.setQueryData(invitedAgentKeys.of(CH2), []);
   const view = render(
     <QueryClientProvider client={qc}>
-      {wrap(<Composer channelId={channelId} conversationId={channelId} />)}
+      <DropPage>{wrap(<Composer channelId={channelId} conversationId={channelId} />)}</DropPage>
     </QueryClientProvider>,
   );
   const box = screen.getByRole("textbox", { name: "메시지 입력" });
@@ -83,7 +91,7 @@ export function renderComposer(
   const rerender = (ch: string) =>
     view.rerender(
       <QueryClientProvider client={qc}>
-        {wrap(<Composer channelId={ch} conversationId={ch} />)}
+        <DropPage>{wrap(<Composer channelId={ch} conversationId={ch} />)}</DropPage>
       </QueryClientProvider>,
     );
   return { box, editor, rerender, qc };
