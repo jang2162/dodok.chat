@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tool } from "@anthropic-ai/claude-agent-sdk";
+import { BUILTIN_TOOL_NAMES, tool } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AppMcpCeiling,
   CONTROL_TOOLS,
@@ -144,6 +144,8 @@ describe("buildQueryOptions", () => {
   });
 
   it("사람 대화형·예약 도구는 기본으로 막는다 — 설정의 disallowedTools 와 합치고 겹치면 한 번 [최종 리뷰 P2]", () => {
+    // 이름이 바뀌면 막히지 않고 조용히 열린다
+    expect(BUILTIN_TOOL_NAMES).toEqual(expect.arrayContaining([...RUNNER_DISALLOWED_TOOLS]));
     expect(RUNNER_DISALLOWED_TOOLS).toEqual([
       "AskUserQuestion",
       "PushNotification",
@@ -152,6 +154,7 @@ describe("buildQueryOptions", () => {
       "CronDelete",
       "CronList",
       "RemoteTrigger",
+      "OfferChromeSetup",
     ]);
     const o = buildQueryOptions(runSpec({ disallowedTools: ["AskUserQuestion", "WebFetch"] }), deps(false));
     expect(o.disallowedTools).toEqual([...RUNNER_DISALLOWED_TOOLS, "WebFetch"]);
@@ -241,6 +244,20 @@ describe("buildQueryOptions", () => {
     expect(registered.post?._meta).toEqual({ "anthropic/alwaysLoad": true });
   });
 
+  it("봇의 MCP 서버 설정은 stdin 으로 준다 — 그렇게 읽지 못하는 판이거나 판을 모르면 명령줄로", () => {
+    const delivery = (cliVersion?: string) =>
+      buildQueryOptions(runSpec(), { ...deps(false), ...(cliVersion === undefined ? {} : { cliVersion }) })
+        .mcpServersDelivery;
+    expect(["2.1.358", "2.1.326", "2.1.325", "2.1.283", undefined].map(delivery)).toEqual([
+      "initialize",
+      "initialize",
+      "argv",
+      "argv",
+      "argv",
+    ]);
+    expect(buildQueryOptions(runSpec(), deps(false)).settingsDelivery).toBe("argv");
+  });
+
   it("env 는 허용 목록 + CLAUDE_CONFIG_DIR + 자동 메모리 끔 — 러너 env 의 비밀은 CLI 로 가지 않는다", () => {
     const o = buildQueryOptions(runSpec(), deps(false));
     expect(o.env).toEqual({
@@ -257,6 +274,8 @@ describe("buildQueryOptions", () => {
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
       CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "8192",
+      CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR: "1",
+      CLAUDE_CODE_FORK_SUBAGENT: "0",
     });
     const serialized = JSON.stringify(o.env);
     for (const secret of ["sk-ant-secret", "drn_secret", "aws-secret", "ANTHROPIC_API_KEY", "AWS_SECRET"]) {

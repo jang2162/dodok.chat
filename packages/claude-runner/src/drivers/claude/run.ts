@@ -71,9 +71,10 @@ export const ABORT_CLOSE_MS = 5000;
 const API_KEY_SOURCES = new Set(["ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key"]);
 
 /**
- * 러너 에이전트에 늘 막는 도구 — 설정의 disallowedTools 와 합친다(최종 리뷰 P2). 이름은 번들 CLI 바이너리에서 `grep -a "\"<이름>\""` 로 확인한다(SDK 를 올리면 다시 본다).
+ * 러너 에이전트에 늘 막는 도구 — 설정의 disallowedTools 와 합친다(최종 리뷰 P2). 이름이 지금 CLI 의 것인지는 시험이 SDK 의
+ * `BUILTIN_TOOL_NAMES` 로 본다.
  * AskUserQuestion 은 채널이 아니라 CLI 의 대화 상자에 묻고(승인 카드로 뜨고 허용해도 답이 없다 — ADR 0007 「확인 못 한 것」 6),
- * PushNotification 은 채널 밖 러너 머신 주인에게 알린다. 예약·원격 실행 도구는 턴이 끝난 뒤 세션을 다시 깨우거나 러너 밖에서 도는데,
+ * PushNotification 과 OfferChromeSetup 은 채널 밖 러너 머신 주인에게 말한다. 예약·원격 실행 도구는 턴이 끝난 뒤 세션을 다시 깨우거나 러너 밖에서 도는데,
  * 러너는 턴마다 CLI 를 닫으므로 그 결과가 채널에 닿지 않는다. 계획 모드 도구는 permissionMode "plan" 이 쓰므로 두고,
  * Monitor 는 한 턴 안에서도 쓸모가 있어 둔다
  */
@@ -85,6 +86,7 @@ export const RUNNER_DISALLOWED_TOOLS: readonly string[] = [
   "CronDelete",
   "CronList",
   "RemoteTrigger",
+  "OfferChromeSetup",
 ];
 
 /**
@@ -107,6 +109,11 @@ export function cliEnv(baseEnv: NodeJS.ProcessEnv, configDirOverride?: string): 
   env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   // MCP 도구의 설명을 2,048자(2.1.296 부터 4,096자)에서 자른다. 카드 도구의 설명이 그보다 길다. 이 변수는 2.1.280 부터 안다
   env.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH = "8192";
+  // 자동 검사가 답하지 못한 도구가 하나라도 있으면 2.1.337 부터 턴 전체를 오류로 끝낸다. 도구는 거절된 채로 모델이 답을 마쳤으므로 그
+  // 답을 그대로 보인다(plan 도 이 검사를 쓴다)
+  env.CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR = "1";
+  // 대화 전체를 물려받아 도는 서브에이전트(`fork`) — 2.1.302 부터 SDK 에서도 켜져 있다. 문맥을 통째로 한 번 더 쓰므로 켜지 않는다
+  env.CLAUDE_CODE_FORK_SUBAGENT = "0";
   return env;
 }
 
@@ -307,6 +314,8 @@ export function buildQueryOptions(
     botMcp?: BotMcp;
     /** CLI 가 --thinking-display 를 아는 판이면 true(supportsThinkingDisplay) — 추론 글(요약)을 받는다 */
     thinkingDisplay?: boolean;
+    /** 띄울 CLI 의 판 — 모르면 옛 판으로 본다 */
+    cliVersion?: string;
     /** 서버가 문서 도구를 받는다 — 프로세스를 연 뒤 바뀌면 다음 프로세스부터다 */
     documents?: boolean;
     /** 서버가 앞서 온 첨부를 읽는 도구를 받는다 — 위와 같다 */
@@ -373,6 +382,9 @@ export function buildQueryOptions(
     },
     plugins: deps.plugins ?? [],
     settings: { ...COMMAND_SAFETY_SETTINGS },
+    // 뜬 뒤가 아니라 뜰 때부터 적용되게 명령줄로 준다. 비밀은 없다
+    settingsDelivery: "argv",
+    mcpServersDelivery: mcpDelivery(deps.cliVersion),
     hooks: {
       PreToolUse: [
         {
@@ -477,6 +489,15 @@ export function buildQueryOptions(
 
 const THINKING_DISPLAY_FLAG = "thinking-display";
 const THINKING_DISPLAY = "summarized";
+/** 봇의 MCP 서버 설정을 stdin 으로 읽는 가장 낮은 판 — 옛 판에 그렇게 주면 SDK 가 실행을 거절한다 */
+export const MCP_OVER_STDIN_MIN_CLI = "2.1.326";
+
+/** stdin 이면 서버의 env 와 헤더(토큰)가 같은 컴퓨터의 다른 사람이 보는 명령줄에 남지 않는다 */
+const mcpDelivery = (cliVersion: string | undefined): "initialize" | "argv" =>
+  cliVersion !== undefined && compareVersions(cliVersion, MCP_OVER_STDIN_MIN_CLI) >= 0
+    ? "initialize"
+    : "argv";
+
 /**
  * --thinking-display 를 아는 것으로 확인한 가장 낮은 CLI 판 — SDK 0.3.283 의 번들 CLI(2.1.283)가 안다. 모르는 플래그를 받은 CLI 는
  * 「error: unknown option」으로 런 전체가 실패하므로, 판을 모르거나 이보다 낮으면 넘기지 않는다(추론 글 없이 START/END 만)
@@ -988,6 +1009,7 @@ async function attempt(
     baseEnv: ctx.baseEnv,
     ...(ctx.executable === undefined ? {} : { executable: ctx.executable }),
     thinkingDisplay: supportsThinkingDisplay(ctx.cliVersion),
+    ...(ctx.cliVersion === undefined ? {} : { cliVersion: ctx.cliVersion }),
     forwardSubagentText: bg?.hooks.subagentEventsEnabled() === true,
     mcpServer: dodokServer,
     documents: ctx.sink.documents,
