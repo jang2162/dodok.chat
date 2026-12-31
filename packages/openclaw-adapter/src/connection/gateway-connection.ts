@@ -93,7 +93,8 @@ export const DEVICE_TOKENS_FILE = "device-tokens.json";
 
 // 계약 스펙 8.3 — ack 타임아웃 10s, 없으면 1·4·16s 뒤 재전송(3회). 플러그인 미접속은 120s 기다린다(queued 상한).
 const DELIVER_ACK_TIMEOUT_MS = 10_000;
-// 플러그인은 트리거 이미지를 받은 뒤에야 런을 시작해 ack 한다(장당 받기 상한 30s) — 그 전에 재전송하면 이중 디스패치다(Ruling 1)
+// 플러그인은 트리거 이미지를 받은 뒤에야 런을 시작해 ack 한다(장당 받기 상한 30s) — 그 전에 다시 보내면 같은 것을 또 받는다.
+// 런이 두 번 돌지는 않는다: OpenClaw 가 같은 메시지 id 의 턴을 거르고(skipped:duplicate), 첨부 파일을 받는 플러그인은 받는 중인 일을 나눠 쓴다
 const DELIVER_ACK_PER_IMAGE_MS = 30_000;
 const DELIVER_RETRY_DELAYS_MS = [1_000, 4_000, 16_000];
 const PLUGIN_READY_WAIT_MS = 120_000;

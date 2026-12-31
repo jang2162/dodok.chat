@@ -25,11 +25,12 @@ type Common = { origin: string; token: string; fetch?: typeof fetch; timeoutMs?:
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export async function downloadAttachment(
-  o: Common & { id: string },
+  /** signal 을 주면 그것이 제한 시간이다 */
+  o: Common & { id: string; signal?: AbortSignal },
 ): Promise<{ bytes: Buffer; mime: string }> {
   const res = await (o.fetch ?? fetch)(`${o.origin}${BRIDGE_ATTACHMENTS_PATH}/${o.id}`, {
     headers: { authorization: `Bearer ${o.token}` },
-    signal: AbortSignal.timeout(o.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    signal: o.signal ?? AbortSignal.timeout(o.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   });
   if (!res.ok) throw new MediaHttpError(`첨부 받기 실패 ${res.status}`, res.status);
   return {
