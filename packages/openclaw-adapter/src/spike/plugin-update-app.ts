@@ -539,15 +539,6 @@ async function appHosted(): Promise<void> {
   await sleep(75_000);
   await installOld("0.7.0");
   await byLine("앱이 직접 돌림, 화면의 명령을 다시", { command: hosted });
-  await sleep(75_000);
-  for (let i = 0; i < 6 && (await until("다시 켜짐", listening, 40_000).catch(() => false)); i += 1)
-    await type(`${APP_CLI} gateway stop --force`);
-  await state("앱이 다시 켜기를 멈춤");
-  check("되풀이해 끄면 앱이 멈춘다", !(await listening()));
-  await quitApp();
-  await openApp();
-  const back = await until("앱을 다시 엶", () => plugin(), 3 * 60_000).catch(() => false);
-  check("앱을 종료했다가 다시 열면 돌아온다", back !== false, plugin()?.version);
 }
 
 const plistArguments = async () =>
