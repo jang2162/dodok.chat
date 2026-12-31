@@ -10,6 +10,7 @@ import { ChannelHeader } from "@/app/layout/ChannelHeader";
 import { PanelTabs, type ThreadMain, usePanelTab } from "@/app/layout/PanelTabs";
 import { useSidebarSheetOpen } from "@/app/layout/sidebarSheet";
 import { selectPendingCount, useApprovalStore } from "@/features/approvals/approvalStore";
+import { DROP_BLOCKED, FileDropZone } from "@/features/attachments/FileDropZone";
 import { ArchivedNotice } from "@/features/channels/ArchivedNotice";
 import { ChannelArchivedContext, isChannelArchived } from "@/features/channels/archived";
 import { SubagentPill } from "@/features/activity/SubagentPill";
@@ -323,6 +324,21 @@ export function ChannelPage() {
   ) : cannotCreate ? (
     <CannotCreateNotice />
   ) : undefined;
+  const dropLabel =
+    conversationId === NEW_CONVERSATION
+      ? "새 세션에 첨부"
+      : dmView || !conversation.data?.title
+        ? "이 대화에 첨부"
+        : `‘${conversation.data.title}’에 첨부`;
+  const dropBlocked = archived
+    ? DROP_BLOCKED.archived
+    : readOnly !== null
+      ? DROP_BLOCKED.other
+      : closed
+        ? DROP_BLOCKED.closed
+        : cannotCreate
+          ? DROP_BLOCKED.other
+          : undefined;
   return (
     <div
       data-testid="page-channel"
@@ -377,7 +393,11 @@ export function ChannelPage() {
                               {list()}
                             </div>
                           )}
-                          <div className="flex min-w-0 flex-1 flex-col">
+                          <FileDropZone
+                            className="flex min-w-0 flex-1 flex-col"
+                            label={dropLabel}
+                            blocked={dropBlocked}
+                          >
                             {sessionError ? (
                               <ConversationUnavailable
                                 channelId={channelId}
@@ -406,7 +426,7 @@ export function ChannelPage() {
                                 </div>
                               </>
                             )}
-                          </div>
+                          </FileDropZone>
                         </div>
                       </section>
                     </ThreadOpenerContext.Provider>

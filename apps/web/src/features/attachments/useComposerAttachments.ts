@@ -1,6 +1,7 @@
 import { ATTACHMENT_LIMITS, type Attachment, isImageMime } from "@dodok/shared";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef } from "react";
+import { announce } from "@/ui/announce";
 import { toast } from "@/ui/toast";
 import { invalidateDms } from "@/features/dms/queries";
 import { checkAttachmentFile, DM_READ_ONLY_ERROR, uploadAttachment } from "./upload";
@@ -34,6 +35,10 @@ export type ComposerAttachments = {
 };
 
 export const TOO_MANY = `첨부는 한 번에 ${ATTACHMENT_LIMITS.perMessage}개까지 보낼 수 있습니다`;
+
+/** 넣은 결과를 낭독기에 — 칩은 라이브 영역이 아니다. 버튼·붙여넣기·끌어 놓기가 같은 말을 쓴다 */
+export const attachedText = (ok: number, failed: number): string =>
+  [ok > 0 && `파일 ${ok}개 첨부`, failed > 0 && `파일 ${failed}개 첨부 실패`].filter(Boolean).join(", ");
 
 type Action =
   | { type: "add"; items: ComposerAttachment[] }
@@ -138,7 +143,10 @@ export function useComposerAttachments(channelId: string, place: string): Compos
         );
         return { ...base, status: "uploading" };
       });
-      if (added.length > 0) dispatch({ type: "add", items: added });
+      if (added.length === 0) return;
+      dispatch({ type: "add", items: added });
+      const failed = added.filter((i) => i.status === "error").length;
+      announce(attachedText(added.length - failed, failed));
     },
     [channelId, held, qc],
   );
