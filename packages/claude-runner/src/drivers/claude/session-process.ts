@@ -17,6 +17,8 @@ import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
 //   result 뒤로 기다린다(whenIdle)
 // - 쉬는 동안 온 system/init 은 CLI 가 작업 알림 뒤 스스로 연 턴이다(ADR 5.11 — init 은 사람 턴마다도 오지만 그때는 턴이 열려 있다).
 //   그 사이 온 알림의 작업으로 서버에 추가 응답 런을 청하고, 답이 오기 전 메시지는 쥐었다가 그 런의 턴으로 넘긴다. 거절이면 interrupt
+// - 턴이 도는 동안 온 알림은 둘 중 하나가 된다. 그 뒤에 도구 결과가 오면 CLI 가 다음 요청에 붙여 그 턴의 답이 읽는다. 마지막 답을 쓰는
+//   사이에 왔으면 result 바로 뒤에 스스로 턴을 연다 — 남은 작업이 없어도 그 턴까지 붙든다
 // - hooks 가 없거나 서버가 지원을 알리지 않았으면(canHold 거짓 — 옛 서버) 붙들지 않는다 — 첫 result 에서 닫는 지금 동작 그대로
 
 /** 알림 뒤 CLI 가 턴을 열기를 기다리는 시간 — 실측은 약 10ms(ADR 5.11 시나리오 1). 넘으면 턴이 없는 것으로 보고 닫기를 다시 본다 */
@@ -76,9 +78,10 @@ export type SessionProcess = {
   endInput(): void;
   /**
    * 턴을 마친다(그 턴의 final·error 를 낸 뒤). 작업이 남았으면 붙들고 true — 턴을 떼어 낸다. 아니면 입력을 닫고 유예 뒤 닫는다
-   * (false — 턴은 프로세스가 끝날 때까지 붙어 있어 run.ts 가 끝까지 읽는다)
+   * (false — 턴은 프로세스가 끝날 때까지 붙어 있어 run.ts 가 끝까지 읽는다). 답이 읽지 못한 끝 알림이 남아도 붙든다. stopped(사람이
+   * 중지한 턴)면 그 알림에는 이어서 답하지 않는다
    */
-  finishTurn(): boolean;
+  finishTurn(stopped?: boolean): boolean;
   holding(): boolean;
   /** 이 프로세스에 런을 더 넣을 수 있나 — 붙들려 있고 끝나지 않았다 */
   reusable(): boolean;
@@ -106,6 +109,18 @@ export type SessionProcess = {
 const isType = (m: SdkMessage, type: string, subtype?: string) => {
   const x = m as { type?: string; subtype?: string };
   return x.type === type && (subtype === undefined || x.subtype === subtype);
+};
+
+/** 본 답의 도구 결과 — 이 뒤의 요청에 CLI 가 그때까지의 알림을 붙인다 */
+const isMainToolResult = (m: SdkMessage): boolean => {
+  const x = m as { type?: string; parent_tool_use_id?: string | null; message?: { content?: unknown } };
+  const content = x.message?.content;
+  return (
+    x.type === "user" &&
+    !x.parent_tool_use_id &&
+    Array.isArray(content) &&
+    content.some((b: { type?: string }) => b.type === "tool_result")
+  );
 };
 
 /** 그 알림 뒤에 CLI 가 턴을 여는가 — 끈 셸만 열지 않는다(ADR 5.11 질문 3: 그 알림은 다음 사람 입력에 붙는다) */
@@ -171,14 +186,16 @@ export function createSessionProcess(o: {
   };
 
   // ── 스스로 연 턴
-  // 쉬는 동안 받은 알림 중 턴을 여는 것 — 다음 init 이 그 턴이다
+  // 턴을 여는 알림 가운데 아직 어느 답도 읽지 않은 것 — 다음에 스스로 여는 init 이 그 턴이다
   let pendingNotices: TaskNotice[] = [];
-  // 읽을 때 본 알림 — 턴에 쌓였다가 쉬는 길로 넘어온 알림 메시지를 이것으로 읽는다(그때는 tracker 가 이미 잊었다)
-  const notices = new Map<string, TaskNotice>();
+  // 스스로 연 턴마다 그것을 연 알림 — 메시지를 읽을 때 가른다. 여러 턴이 한꺼번에 쌓여도 알림이 섞이지 않는다
+  const openings: TaskNotice[][] = [];
+  // 마지막으로 읽은 것이 답의 result 다 — 사람의 글을 넣지 않았는데 오는 init 은 CLI 가 스스로 연 턴이다
+  let resultRead = false;
   // 추가 응답을 청한 뒤 답을 기다리는 동안 쥔 메시지. 있으면 그 턴이 도는 중이다
   let selfBuffer: SdkMessage[] | undefined;
   // 서버가 받아 준 추가 응답 턴을 run.ts 가 돌리는 중
-  let selfRunning = false;
+  let selfRunning = 0;
   // 거절된 스스로 연 턴 — interrupt 뒤 그 result 까지 버린다
   let dropping = false;
   let selfWaitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -206,7 +223,14 @@ export function createSessionProcess(o: {
   let current: TurnState | undefined;
 
   const idleNow = () =>
-    !current && selfBuffer === undefined && !selfRunning && !dropping && !dead && !released;
+    !current &&
+    selfBuffer === undefined &&
+    selfRunning === 0 &&
+    !dropping &&
+    // 곧 CLI 가 스스로 턴을 연다 — 그 앞에 사람의 글을 넣으면 두 답이 뒤바뀐다
+    pendingNotices.length === 0 &&
+    !dead &&
+    !released;
 
   // 자리가 비면 기다리는 사람 런 하나를 깨운다. 프로세스가 끝나 가면 모두 깨운다 — 그들은 reusable 을 보고 새로 연다
   function settle() {
@@ -227,8 +251,8 @@ export function createSessionProcess(o: {
     settleBinding(binding);
     turnOpen = true;
     reserved = false;
-    // 사람 턴이 알림보다 먼저 열리면 CLI 가 그 알림을 이 턴에 붙인다 — 따로 추가 응답을 만들지 않는다(스펙 5.3)
-    pendingNotices = [];
+    // 스스로 연 턴이면 그 뒤의 메시지까지 이미 읽었을 수 있다
+    if (selfBuffer === undefined) resultRead = false;
     const buf: SdkMessage[] = selfBuffer ?? [];
     selfBuffer = undefined;
     let wake: (() => void) | undefined;
@@ -316,18 +340,31 @@ export function createSessionProcess(o: {
     closeLater();
     settle();
   }
-  // 셸 알림 순서에 기댄다 — CLI 는 task_notification 을 먼저, 빈 background_tasks_changed 를 그 뒤에 보낸다(ADR 0007 5.11 실측).
-  // 그래서 목록이 비는 때에는 그 알림이 이미 pendingNotices 에 있어 닫지 않고 스스로 열 턴을 기다린다. 빈 목록이 먼저 오면
-  // 알림 전에 닫아 추가 응답을 잃는다 — CLI 판을 올릴 때 이 순서를 다시 본다
+  // 목록이 비어도 끝 알림을 본 뒤에 닫는다 — 2.1.292 부터는 알림이 먼저, 그 전에는 빈 목록이 먼저 온다. 알림이 있으면 idleNow 가 거짓이라
+  // 스스로 열 턴을 기다린다
   function maybeCloseIdle() {
-    if (held && idleNow() && !reserved && tracker.size() === 0 && pendingNotices.length === 0) closeIdle();
+    if (!held || !idleNow() || reserved || tracker.size() > 0) return;
+    if (tracker.unsettled() && !gaveUp) awaitSelfTurn();
+    else closeIdle();
+  }
+
+  // 알림 뒤의 턴(또는 목록보다 늦게 오는 알림)을 기다린다. 오지 않으면 기다림을 거두고, 기다리던 사람 런이 없으면 닫는다
+  let gaveUp = false;
+  function awaitSelfTurn() {
+    gaveUp = false;
+    if (selfWaitTimer) clearTimeout(selfWaitTimer);
+    selfWaitTimer = setTimeout(() => {
+      pendingNotices = [];
+      gaveUp = true;
+      settle();
+      maybeCloseIdle();
+    }, o.selfTurnWaitMs ?? SELF_TURN_WAIT_MS);
   }
 
   function startSelfTurn(first: SdkMessage) {
-    const opening = pendingNotices;
-    pendingNotices = [];
+    const opening = openings.shift() ?? pendingNotices.splice(0);
     if (selfWaitTimer) clearTimeout(selfWaitTimer);
-    selfBuffer = [first];
+    const mine = (selfBuffer = [first]);
     bindingWaiters ??= [];
     const origin = opening[0];
     if (!o.hooks || !selfTurnHandler || origin === undefined) {
@@ -352,18 +389,18 @@ export function createSessionProcess(o: {
             run.sink.final({ text: "", stopReason: "aborted", costKind: "subscription_estimate" });
             run.close();
           }
-          if (selfBuffer !== undefined) rejectSelfTurn();
+          if (selfBuffer === mine) rejectSelfTurn();
           return;
         }
-        selfRunning = true;
+        selfRunning++;
         try {
           await handler({ runId: r.runId, deliver: r.deliver });
         } catch (error) {
           o.log?.(`dodok-runner: 추가 응답 턴 실패: ${String(error)}`);
         } finally {
-          selfRunning = false;
-          // 턴이 열리지도 못했으면 쥔 것을 버린다
-          if (selfBuffer !== undefined) rejectSelfTurn();
+          selfRunning--;
+          // 턴이 열리지도 못했으면 쥔 것을 버린다. 이 턴이 끝나며 다음 턴이 열렸으면 그것은 다음 것의 몫이다
+          if (selfBuffer === mine) rejectSelfTurn();
           settle();
           maybeCloseIdle();
         }
@@ -398,18 +435,7 @@ export function createSessionProcess(o: {
       selfBuffer.push(m);
       return;
     }
-    if (isType(m, "system", "task_notification")) {
-      const n = notices.get((m as { task_id?: string }).task_id ?? "");
-      if (n && opensTurn(n) && held) {
-        pendingNotices.push(n);
-        if (selfWaitTimer) clearTimeout(selfWaitTimer);
-        selfWaitTimer = setTimeout(() => {
-          // 턴이 열리지 않았다 — 기다림을 거두고 닫기를 다시 본다
-          pendingNotices = [];
-          maybeCloseIdle();
-        }, o.selfTurnWaitMs ?? SELF_TURN_WAIT_MS);
-      }
-    }
+    if (isType(m, "system", "task_notification") && pendingNotices.length > 0) awaitSelfTurn();
     if (isType(m, "system", "init") && held && !dead && !released) {
       startSelfTurn(m);
       return;
@@ -418,9 +444,18 @@ export function createSessionProcess(o: {
   }
 
   function onMessage(m: SdkMessage) {
+    // 턴이 없는 빈 result 는 답이 아니다 — 여러 알림을 한 턴에 모을 때와 resume 직후에 온다
+    if (isType(m, "result") && (m as { num_turns?: number }).num_turns !== 0) resultRead = true;
+    if (isType(m, "system", "init") && resultRead) {
+      resultRead = false;
+      openings.push(pendingNotices.splice(0));
+      // 앞 런이 아직 마무리 중이어도 이 턴의 도구와 승인은 다음 런의 것이다
+      bindingWaiters ??= [];
+    }
     if (o.hooks) {
       const r = tracker.apply(m);
-      for (const n of r.notifications) notices.set(n.taskId, n);
+      pendingNotices.push(...r.notifications.filter(opensTurn));
+      if (isMainToolResult(m)) pendingNotices = [];
       // 작업 목록이 subagentRunId 를 싣도록 목록을 내기 전에
       if (o.hooks.subagentEventsEnabled())
         for (const out of subagents.map(m, currentRunId())) o.hooks.subagentEvents(o.sessionKey, out);
@@ -486,16 +521,24 @@ export function createSessionProcess(o: {
     turn: openTurn,
     send,
     endInput,
-    finishTurn() {
-      if (o.hooks?.canHold() && !dead && !released && tracker.size() > 0) {
+    finishTurn(stopped = false) {
+      if (stopped) {
+        pendingNotices = [];
+        for (const notices of openings) notices.length = 0;
+      }
+      const unread =
+        pendingNotices.length > 0 || openings.some((n) => n.length > 0) || (tracker.unsettled() && !stopped);
+      if (o.hooks?.canHold() && !dead && !released && (tracker.size() > 0 || unread)) {
         cancelClose();
         setHeld(true);
+        if (unread) awaitSelfTurn();
         // 턴은 run.ts 가 곧바로 done() 으로 뗀다 — 그때 쌓인 메시지가 쉬는 동안의 길로 간다
         return true;
       }
       // 턴은 떼지 않는다 — run.ts 가 프로세스가 끝날 때까지 읽는다(지금 동작)
       setHeld(false);
       released = true;
+      if (bindingWaiters) settleBinding(undefined);
       endInput();
       closeLater();
       settle();
@@ -536,7 +579,7 @@ export function createSessionProcess(o: {
       selfTurnHandler = handler;
     },
     release() {
-      if (current || selfBuffer !== undefined || selfRunning) q?.interrupt().catch(() => {});
+      if (current || selfBuffer !== undefined || selfRunning > 0) q?.interrupt().catch(() => {});
       selfBuffer = undefined;
       pendingNotices = [];
       if (bindingWaiters) settleBinding(undefined);

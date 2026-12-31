@@ -28,6 +28,8 @@ export type TaskTracker = {
   list(): BackgroundTask[];
   has(taskId: string): boolean;
   size(): number;
+  /** 목록에서는 빠졌는데 끝 알림이 아직 오지 않은 작업이 있다 — 2.1.291 까지는 알림이 그 뒤에 온다 */
+  unsettled(): boolean;
   reset(): void;
 };
 
@@ -211,6 +213,7 @@ export function createTaskTracker(o: {
         ];
       }),
     has: (taskId) => live.includes(taskId),
+    unsettled: () => [...meta].some(([id, m]) => m.backgrounded && !live.includes(id)),
     size: () => live.length,
     reset: () => {
       meta.clear();
