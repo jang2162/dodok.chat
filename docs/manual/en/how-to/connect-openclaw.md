@@ -51,12 +51,14 @@ Add the agent to a channel to start talking to it.
 
 When a new version is available, the **플러그인** (Plugin) box on the Gateway's page shows **업데이트** (Update). Select it, and the Gateway restarts after its current work finishes. This usually takes about a minute, and the Gateway is disconnected meanwhile.
 
-If you see a command instead of the button, update from a terminal on the Gateway's computer. This is the case for plugin 0.6.0 and earlier on macOS.
+If you see a command instead of the button, copy it and run it in a terminal on the Gateway's computer. This is the case for plugin 0.6.0 and earlier on macOS, when the OpenClaw app runs the Gateway without a background service, and when the Gateway runs in a container.
 
-1. Run `openclaw update --yes`. If it reports that it couldn't finish updating, stop here, check the network, and run it again.
-2. Copy the command shown on the page and run it.
+It can take a few minutes. Wait for it, and do not interrupt it.
 
-Each step can take a few minutes. Wait for it, and do not interrupt it. If you did interrupt it, restart the computer and begin again from step 1.
+If OpenClaw itself needs an update, do it the way you installed it.
+
+- **OpenClaw app**: In the app, select **Settings → Updates → This Mac → Check for Updates**. `openclaw update` does not work for a Gateway that the app runs.
+- **npm**: Run `openclaw update --yes`. If it reports that it couldn't finish updating, stop here, check the network, and run it again. If you interrupted it, restart the computer and try again.
 
 ## Turn off or delete a Gateway
 

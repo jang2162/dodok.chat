@@ -3,10 +3,9 @@ import {
   GATEWAY_START_COMMAND,
   gatewayCommands,
   type GatewayInstall,
-  manualPluginUpdateCommand,
   OPENCLAW_UPDATE_COMMAND,
   openclawUpdateHint,
-  pluginNpmSpec,
+  pluginUpdateScriptCommand,
   updateBlockOf,
 } from "../src";
 
@@ -58,13 +57,12 @@ describe("Gateway 를 누가 돌리나에 따른 명령", () => {
 });
 
 describe("안내서의 OpenClaw 명령", () => {
-  it("플러그인을 직접 설치하는 줄이 화면이 보이는 명령과 같다", () => {
-    const lines = guide.split("\n").filter((line) => line.includes("plugins install npm:"));
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) {
-      const version = /@dodok\/openclaw-plugin@(\S+)/.exec(line)?.[1] ?? "";
-      expect(line.trim()).toBe(manualPluginUpdateCommand(pluginNpmSpec(version)));
-    }
+  it("플러그인을 직접 설치하는 줄이 화면이 보이는 명령과 같고, 낡을 버전을 적지 않는다", () => {
+    const lines = guide
+      .split("\n")
+      .filter((line) => line.startsWith("curl") && line.includes("bash -s update"));
+    expect(lines).toEqual([pluginUpdateScriptCommand("https://<도메인>")]);
+    expect(guide).not.toMatch(/openclaw-plugin@\d/);
   });
 
   it.each([
