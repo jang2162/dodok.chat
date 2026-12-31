@@ -91,7 +91,7 @@ src/
 │                 기본 members)·`ChannelMember.role`(사람 행 member|manager), 그리고 `Message`·`Run`·`RunState`·`Approval` 의 `conversationId`.
 │                 ErrorCode `CONVERSATION_CLOSED`(409)는 `common.ts` 에
 ├─ surfaces/      A2UI 카드(스펙 `docs/superpowers/specs/2026-12-29-a2ui-design.md`). catalog.ts(부품과 상한, 카탈로그 JSON) · eval.ts(경로와 동작을 푼다, 크기 재기) ·
-│                 apply.ts(검사, 고치기, `seenTexts`) · policy.ts · tools.ts(도구 `show_ui`·`update_ui` 의 정의와 처리 — 러너와 플러그인이 함께 쓴다) · express-text.ts(글의 따옴표 안만 고친다) ·
+│                 apply.ts(검사, 고치기, `seenTexts`, 가리킨 첨부) · table.ts(표의 칸과 합계) · policy.ts · tools.ts(도구 `show_ui`·`update_ui` 의 정의와 처리 — 러너와 플러그인이 함께 쓴다) · express-text.ts(글의 따옴표 안만 고친다) ·
 │                 forms.ts(입력 칸의 값, 검사, 보이는 글, 비밀로 보이는 것. 웹과 서버가 같은 함수를 쓴다)
 ├─ components/    components v1 스키마 (blocks/actions/button/select/modal/media/file) + 제약 검증 — Phase 2 ② 는 이 파일을 안 바꿨다
 ├─ events/        RunEvent 유니온 (AG-UI 이벤트명 채택: TEXT_MESSAGE_START/CONTENT/END,
@@ -138,7 +138,7 @@ src/
 │                 wire server→client `me.notify`({ notification: PushPayload } — user 룸, 푸시 거름을 지난 알림의 사본)도 `wire/` 에
 ├─ files/         파일함. `GET /api/v1/attachments` 계약 — FILE_PAGE_SIZE 50·FILE_PAGE_MAX 100·FileListQuery(channelId?·kind image|file·q trim 1~100·authorType·authorId·cursor·limit)·
 │                 FileListItem(attachment·messageId·channelId·conversationId·conversationTitle·seq·threadRootId?·작성자·createdAt·channelArchived — 겹치는 이름은 SearchHit 과 같다)·FileList(items·nextCursor).
-│                 첨부 이름의 양방향 제어 문자 정규식은 `domain/` 의 BIDI_CONTROLS_RE 한 벌 — sanitizeAttachmentName(저장)·displayAttachmentName(표시)이 같이 쓴다
+│                 첨부의 상한과 이름, `artifact://` 를 푸는 `resolveRef` 는 `domain/attachments.ts`. 양방향 제어 문자 정규식은 그 안의 BIDI_CONTROLS_RE 한 벌 — sanitizeAttachmentName(저장)·displayAttachmentName(표시)이 같이 쓴다
 ├─ search/        Phase 4 ①. `GET /api/v1/search` 계약 — SearchQuery(q 2~200 코드 포인트·채널·`conversationId?`·작성자·기간·커서)·SearchHit(messageId·channelId·conversationId·conversationTitle·**seq**(결과로 가기가
 │                 `?around=` 로 받는다)·threadRootId?·작성자(authorType user·agent·automation — 거르개 SearchQuery.authorType 은 user·agent 뿐)·createdAt·snippet ≤400·channelArchived — 보관한 채널의 결과)·SearchResult(hits·nextCursor?·limited — 2글자 경로)·
 │                 스니펫 표시 문자 `SEARCH_SNIPPET_OPEN`/`CLOSE`(STX·ETX — 서버는 HTML 을 만들지 않는다)
@@ -1019,7 +1019,8 @@ src/
 │  │                       deactivated.ts(isDeactivated — `Boolean(deactivatedAt)`, 열 이전 오프라인 사본에는 키가 없다. 비활성 판정 한곳: 작성자·멘션 칩·멘션 후보·멤버 표) ·
 │  │                       DeactivatedTag.tsx(멘션 칩의 「비활성」 — 보이는 글자는 aria-hidden, 스크린 리더에는 「 (비활성)」. agents 의 ArchivedTag 와 글자만 다른 같은 꼴)
 │  ├─ surfaces/            A2UI 카드. Surface.tsx(카드 전체, 잠금) · registry.tsx(부품 이름 → 화면) · tree.ts · interactions.ts(결과 줄) · useSurfaceAction.ts(`surface.action`) ·
-│  │                       useForm.ts(쓰는 값과 오류) · drafts.ts(`sessionStorage`) · sent.ts(보낸 값, 낡은 사본에서 가리기). 변환기는 넣지 않는다
+│  │                       useForm.ts(쓰는 값과 오류) · drafts.ts(`sessionStorage`) · sent.ts(보낸 값, 낡은 사본에서 가리기) · tableCopy.ts(표를 클립보드로, 수식 막기) ·
+│  │                       media.tsx(카드의 이미지들과 크게 보기. 다른 사이트의 이미지는 누른 것만). 변환기는 넣지 않는다
 │  ├─ components/          components v1 카드 렌더러(Phase 2 ②). 사람·에이전트 메시지(MessageItem)와 시스템 카드(SystemCard 의 「이어가기」)가 함께 쓴다.
 │  │                       Components.tsx(카드 전체: 블록을 배열 순서대로 → 모달 트리거 → 결과 줄 `@핸들 — 라벨: 값`(오래된 것부터, 20건이면 「최근 20건」).
 │  │                       결정 뒤 초점은 ack 이 돌려준 **내** 상호작용 id 의 결과 줄로만) ·

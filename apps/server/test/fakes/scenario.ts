@@ -89,6 +89,8 @@ export type ScenarioScript = {
     ttlMs?: number;
     reusable?: boolean;
     updates?: Array<{ afterMs: number; ui: string | ((surfaceId: string) => string) }>;
+    /** 카드와 같은 글에 올릴 파일(`show_ui` 의 `files`) */
+    files?: Array<{ name: string; mime: string; bytes: Uint8Array }>;
   };
   /**
    * 정본 전에 브리지 HTTP 로 올려 `attachmentIds` 에 실을 파일(실제 플러그인이 미디어를 먼저 올리고 정본을 보낸다, 스펙 5.2).
@@ -205,12 +207,15 @@ export function createScenario(opts: {
       ...(threadId === undefined ? {} : { threadId }),
       runId,
     };
-    const { text, ui, updates = [], ttlMs = 1_800_000, reusable = false } = card;
+    const { text, ui, updates = [], ttlMs = 1_800_000, reusable = false, files = [] } = card;
+    const attachmentIds: string[] = [];
+    for (const file of files)
+      attachmentIds.push((await plugin.uploadAttachment({ conversationId, ...file })).id);
     const { surfaceId } = await plugin.sendOutbound({
       ...at,
       replyToInboundId: message.id,
       text,
-      attachmentIds: [],
+      attachmentIds,
       surface: { format: "express", code: ui, ttlMs, reusable },
     });
     if (surfaceId === undefined) throw new Error("scenario: the server did not return a surfaceId");

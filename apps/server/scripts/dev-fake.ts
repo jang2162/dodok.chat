@@ -1220,6 +1220,96 @@ const documentFile = (file: string, name: string, mime: string): FakeFile => ({
   bytes: readFileSync(new URL(`./dev-fake-documents/${file}`, import.meta.url)),
 });
 
+/** 대본 「비용 정리」 — 표, 이미지, 파일이 든 카드. 뒤에 붙는 말이 갈래다 */
+const REPORT_CARD = "비용 정리";
+const USAGE_UI = (() => {
+  const agents = ["맥북매니저", "배포봇", "리뷰어", "고객 문의를 요약해 매일 아침 알려 주는 봇"];
+  const rows = Array.from({ length: 100 }, (_, i) => {
+    const runs = 3 + ((i * 7) % 58);
+    const input = runs * 9_137;
+    const cost = Math.round((input * 0.9 + runs * 6_000) / 10_000) / 100;
+    return [
+      `12월 ${31 - Math.floor(i / 4)}일`,
+      agents[i % 4],
+      i % 3 ? "claude-sonnet-5-6" : "claude-opus-5-6",
+      runs,
+      input,
+      runs * 612,
+      60 + ((i * 13) % 35) / 2,
+      cost,
+    ];
+  });
+  return `$/rows = ${JSON.stringify(rows)}
+root = Table("12월 에이전트 사용량", ["날짜", "에이전트", "모델", "실행", "입력 토큰", "출력 토큰", "캐시(%)", "비용($)"], $/rows, total=["합계", "", "", {sum: true}, {sum: true}, {sum: true}, "", {sum: true}])`;
+})();
+const HOSTS = [
+  "서울 1",
+  "서울 2",
+  "도쿄 1",
+  "도쿄 2",
+  "싱가포르",
+  "시드니",
+  "뭄바이",
+  "런던",
+  "파리",
+  "버지니아",
+  "오리건",
+  "상파울루",
+];
+const hostRow = (name: string, i: number, state: string) =>
+  JSON.stringify([
+    name,
+    { state, ...(state === "failed" ? { text: "시간 초과" } : {}) },
+    state === "done" ? 38.5 + i : "",
+    { text: `#${812 + i}`, url: `https://ci.example.com/runs/${812 + i}` },
+  ]);
+const HOSTS_UI = `$/rows = []
+root = Column([hosts, stop])
+hosts = Table("배포 결과", ["서버", "상태", "시간(초)", "기록"], $/rows, total=["합계", "", {sum: true}, ""])
+stop = Button(Text("중지"), variant="danger", action=Event("stop_deploy"))`;
+
+/** 「비용 정리」 의 갈래: 표(100행 8열)·배포(1.2초마다 한 줄씩 늘어 12행이 된다)·바깥(다른 사이트의 이미지). 없으면 이미지와 파일 */
+function reportCard(text: string): NonNullable<ScenarioScript["card"]> {
+  if (text.includes(`${REPORT_CARD} 표`))
+    return { text: "맥북매니저가 가장 많이 썼습니다. 날짜별 내역은 표에 있습니다.", ui: USAGE_UI };
+  if (text.includes(`${REPORT_CARD} 배포`))
+    return {
+      text: "서버 열두 대에 배포하고 있습니다.",
+      ui: HOSTS_UI,
+      updates: HOSTS.map((name, i) => ({
+        afterMs: 1_200,
+        ui: [
+          ...(i > 0
+            ? [`$/rows/${i - 1} = ${hostRow(HOSTS[i - 1]!, i - 1, i === 3 ? "failed" : "done")}`]
+            : []),
+          `$/rows/${i} = ${hostRow(name, i, "running")}`,
+        ].join("\n"),
+      })),
+    };
+  if (text.includes(`${REPORT_CARD} 바깥`))
+    return {
+      text: "가격 화면입니다.",
+      ui: `root = Image("${LOCAL_HTTPS}/pricing.png", "가격 화면")`,
+    };
+  return {
+    text: "12월 비용을 정리했습니다. 23일부터 늘었습니다.",
+    ui: `root = Column([chart, report, raw, send])
+chart = Image("artifact://비용 그래프.png", "날짜별 비용. 23일부터 늘었습니다")
+report = File("artifact://12월 비용 보고서.pdf")
+raw = File("artifact://실행 기록.csv")
+send = Button(Text("팀에 보내기"), variant="primary", action=Event("send_report"))`,
+    files: [
+      { ...CHART_PNG, name: "비용 그래프.png" },
+      pdfFile("12월 비용 보고서.pdf"),
+      {
+        name: "실행 기록.csv",
+        mime: "text/csv",
+        bytes: new TextEncoder().encode("날짜,비용\n12월 31일,6.21\n"),
+      },
+    ],
+  };
+}
+
 /**
  * 첨부 키워드 → 정본 글·첨부(첨부 스펙 8.4). 앞에 있을수록 먼저 고른다. 대본 글은 받은 글을 되받지 않는 고정 문구다 —
  * 어떤 키워드(`DEV_FAKE_KEYWORDS`)도 담지 않아, 채널의 다른 에이전트가 받아도 대본이 또 나오지 않는다.
@@ -1593,6 +1683,7 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   CALL_ME,
   LIVE_CARD,
   BOOKING,
+  REPORT_CARD,
   ...COMPONENT_CARDS.map(([keyword]) => keyword),
   ...ATTACHMENT_REPLIES.map(([keyword]) => keyword),
 ];
@@ -1695,6 +1786,7 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
     ...(components ? { components } : {}),
     ...(author.type === "user" && text.includes(LIVE_CARD) ? { card: liveCard(text) } : {}),
     ...(author.type === "user" && text.includes(BOOKING) ? { card: formCard(text) } : {}),
+    ...(author.type === "user" && text.includes(REPORT_CARD) ? { card: reportCard(text) } : {}),
     ...(media ? { attachments: media[2] } : {}),
   };
 }
