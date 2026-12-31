@@ -100,6 +100,23 @@ function when(ms) {
 
 const mb = (bytes) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
+// The buttons that do not apply are taken out, not hidden: VoiceOver finds a hidden one in this row
+// as a button without a name.
+const updateRow = $("update-actions");
+const updateButtons = Object.fromEntries([...updateRow.children].map((button) => [button.id, button]));
+
+function showButtons(shown) {
+  for (const [id, button] of Object.entries(updateButtons)) {
+    if (!shown[id]) button.remove();
+    // In the order of index.html. One that is there stays, and keeps the focus.
+    else if (!button.isConnected) {
+      const ids = Object.keys(updateButtons);
+      const next = ids.slice(ids.indexOf(id) + 1).find((other) => updateButtons[other].isConnected);
+      updateRow.insertBefore(button, next ? updateButtons[next] : null);
+    }
+  }
+}
+
 /** What the part says: the title, a line under it and what failed. */
 function updateTexts(info) {
   const { phase, failure } = info;
@@ -142,9 +159,10 @@ function showUpdate(info) {
   const kind = phase.kind;
   const texts = updateTexts(info);
   // Only what changed: the status is read out by a screen reader.
-  const put = (id, text = "") => {
-    if ($(id).textContent !== text) $(id).textContent = text;
+  const name = (element, text) => {
+    if (element.textContent !== text) element.textContent = text;
   };
+  const put = (id, text = "") => name($(id), text);
   put("update-head", texts.head);
   // The bytes are for the eye: `progress` tells a screen reader.
   $("update-line").setAttribute("aria-hidden", String(kind === "downloading"));
@@ -160,20 +178,22 @@ function showUpdate(info) {
   put("update-latest", info.previewOnStable ? `${latest}(정식)` : latest);
   put("update-checked", when(info.checkedAt));
 
-  $("update-install").hidden = kind !== "ready";
-  $("update-download").hidden = kind !== "found";
-  $("update-download").disabled = info.checking;
-  $("update-to-preview").hidden = !info.previewOnStable;
-  const check = $("update-check");
-  check.hidden = kind === "downloading" || kind === "ready";
+  const newer = ["found", "downloading", "ready"].includes(kind);
+  showButtons({
+    "update-install": kind === "ready",
+    "update-download": kind === "found",
+    "update-to-preview": info.previewOnStable,
+    "update-check": kind !== "downloading" && kind !== "ready",
+    "update-notes": newer || (kind === "latest" && !info.previewOnStable),
+  });
+  const { "update-download": download, "update-check": check, "update-notes": notes } = updateButtons;
+  download.disabled = info.checking;
   check.disabled = info.checking;
   const again = info.failure !== null && kind === "unknown";
-  put("update-check", info.checking ? "확인 중…" : again ? "다시 시도" : "지금 확인");
+  name(check, info.checking ? "확인 중…" : again ? "다시 시도" : "지금 확인");
   // The one thing to do here, when there is no other.
   check.classList.toggle("primary", kind === "unknown");
-  const newer = ["found", "downloading", "ready"].includes(kind);
-  $("update-notes").hidden = !newer && (kind !== "latest" || info.previewOnStable);
-  put("update-notes", newer ? "새 버전에서 바뀐 점" : "현재 버전에서 바뀐 점");
+  name(notes, newer ? "새 버전에서 바뀐 점" : "현재 버전에서 바뀐 점");
 
   $("update-channel").value = info.channel;
   $("update-check-on").checked = info.byItself;
@@ -281,11 +301,11 @@ async function start() {
     $("shortcut-keys").disabled = false;
     $("shortcut-keys").value = $("shortcut-keys").dataset.default ?? "";
   });
-  $("update-check").addEventListener("click", () => void askUpdate("update_check_now"));
-  $("update-download").addEventListener("click", () => void askUpdate("update_download"));
-  $("update-install").addEventListener("click", () => void askUpdate("update_install"));
-  $("update-notes").addEventListener("click", () => void askUpdate("update_notes"));
-  $("update-to-preview").addEventListener(
+  updateButtons["update-check"].addEventListener("click", () => void askUpdate("update_check_now"));
+  updateButtons["update-download"].addEventListener("click", () => void askUpdate("update_download"));
+  updateButtons["update-install"].addEventListener("click", () => void askUpdate("update_install"));
+  updateButtons["update-notes"].addEventListener("click", () => void askUpdate("update_notes"));
+  updateButtons["update-to-preview"].addEventListener(
     "click",
     () => void askUpdate("set_update_channel", { channel: "preview" }),
   );

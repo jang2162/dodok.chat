@@ -50,10 +50,7 @@ async function open(info: Info) {
 const $ = (id: string) => document.getElementById(id)!;
 const text = (id: string) => $(id).textContent;
 /** 업데이트 묶음에 보이는 버튼 */
-const buttons = () =>
-  [...document.querySelectorAll<HTMLButtonElement>("section.box button")]
-    .filter((b) => !b.hidden)
-    .map((b) => b.textContent);
+const buttons = () => [...document.querySelectorAll("section.box button")].map((b) => b.textContent);
 const shown = () => [text("update-head"), text("update-line"), text("update-hint")];
 const click = (id: string) => act(async () => $(id).click());
 
@@ -109,7 +106,10 @@ describe("앱 설정 창의 업데이트", () => {
     expect($("update-progress").hidden).toBe(false);
     expect(buttons()).toEqual(["새 버전에서 바뀐 점"]);
 
+    // 그대로 남는 버튼은 초점을 잃지 않는다
+    $("update-notes").focus();
     tell({ ...found, phase: { kind: "ready", version: P2 } });
+    expect(document.activeElement).toBe($("update-notes"));
     expect(text("update-head")).toBe("업데이트를 설치할 수 있습니다");
     expect(text("update-line")).toContain("저장하지 않은 것은 사라집니다");
     expect($("update-progress").hidden).toBe(true);

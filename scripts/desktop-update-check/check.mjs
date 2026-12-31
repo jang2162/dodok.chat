@@ -191,11 +191,9 @@ const screenShows = (words) =>
     const text = ui("screen");
     return text.includes(words) && text.split("\n").filter(Boolean);
   });
-/** 업데이트 묶음의 버튼 */
+/** 업데이트 묶음의 버튼 — 「업데이트 채널」 앞까지다 */
 const updateButtons = (screen) =>
-  screen
-    .filter((line) => line.startsWith("["))
-    .filter((line) => !/기본값|저장|서버 주소 변경|정식|시험\]|\[missing/.test(line));
+  screen.slice(0, screen.indexOf("업데이트 채널")).filter((line) => line.startsWith("["));
 const dark = (on) =>
   run("osascript", [
     "-e",
