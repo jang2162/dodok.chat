@@ -280,7 +280,7 @@ describe("채우고 보내기", () => {
 });
 
 describe("쓰는 동안 에이전트가 고쳤을 때", () => {
-  it("손댄 칸은 내 값이 남고 손대지 않은 칸은 새 값이 되며, 바뀐 것을 알린다", async () => {
+  it("칸을 넣은 때를 모르는 앞 버전의 서버면 손댄 칸은 내 값이 남고, 바뀐 칸을 알린다", async () => {
     const user = userEvent.setup();
     const { rerender } = render(book());
     await user.type(titleBox(), "내 제목");
@@ -290,9 +290,9 @@ describe("쓰는 동안 에이전트가 고쳤을 때", () => {
     expect(box).toHaveFocus();
     expect(box).toHaveValue("내 제목");
     expect(screen.getByRole("textbox", { name: /인원/ })).toHaveValue("3");
-    expect(screen.getByText(CHANGED_TEXT)).toBeInTheDocument();
+    expect(screen.getByText("에이전트가 ‘인원’ 값을 바꿨습니다.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "닫기" }));
-    expect(screen.queryByText(CHANGED_TEXT)).toBeNull();
+    expect(screen.queryByText(/에이전트가 ‘/)).toBeNull();
   });
 
   it("칸과 상관없는 값이 바뀌거나, 손댄 것이 없으면 알리지 않는다", async () => {
@@ -303,6 +303,14 @@ describe("쓰는 동안 에이전트가 고쳤을 때", () => {
     await user.type(titleBox(), "내 제목");
     rerender(show(book({ data: { done: 2, f: { people: "3" } }, revision: 3 })));
     expect(screen.queryByText(CHANGED_TEXT)).toBeNull();
+  });
+
+  it("이름이나 검사만 바뀌었으면 값은 그대로라고 알린다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book());
+    await user.type(titleBox(), "내 제목");
+    rerender(show(form([title({ label: "회의 제목" }), room(), people()], { revision: 2 })));
+    expect(screen.getByText(CHANGED_TEXT)).toBeInTheDocument();
   });
 
   it("고른 선택지가 없어지면 풀고, 무엇이 없어졌는지 그 칸에 알린다", async () => {
@@ -331,6 +339,273 @@ describe("쓰는 동안 에이전트가 고쳤을 때", () => {
     expect(titleBox()).toBe(box);
     expect(box).toHaveFocus();
     expect(box).toHaveValue("한");
+  });
+});
+
+describe("내가 고친 칸에 에이전트가 값을 넣었을 때", () => {
+  const AT = "2027-01-01T00:00:05.000Z";
+  /** 에이전트가 고친 카드 — `ids` 의 칸에 값을 넣었다 */
+  const filled = (data: object, ids: string[], revision = 2, over: Over = {}) =>
+    book({
+      data: { f: data },
+      revision,
+      filled: Object.fromEntries(ids.map((id) => [id, { revision, at: AT }])),
+      ...over,
+    });
+  const mineOf = (text: string) =>
+    screen.queryByText((_, el) => el?.tagName === "P" && el.textContent === text);
+  const undo = (label: string) => screen.getByRole("button", { name: `${label} 되돌리기` });
+  /** 제목을 쓰고 칸을 떠난다 */
+  const wrote = async (user: ReturnType<typeof userEvent.setup>, text = "내 제목") => {
+    await user.type(titleBox(), text);
+    await user.click(document.body);
+  };
+
+  it("새 값으로 바꾸고, 내가 쓴 값을 칸 아래에 남겨 되돌리게 한다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book({ data: { f: { title: "처음" } } }));
+    await user.clear(titleBox());
+    await wrote(user);
+    rerender(show(filled({ title: "새 제목", people: "3" }, ["title", "people"])));
+    expect(titleBox()).toHaveValue("새 제목");
+    expect(mineOf("내가 쓴 값: 내 제목 되돌리기")).toBeInTheDocument();
+    expect(screen.getByText("에이전트가 ‘제목’, ‘인원’ 값을 바꿨습니다.")).toBeInTheDocument();
+    await user.click(undo("제목"));
+    expect(titleBox()).toHaveValue("내 제목");
+    expect(screen.queryByRole("button", { name: /되돌리기|적용/ })).toBeNull();
+    expect(screen.getByText("에이전트가 ‘인원’ 값을 바꿨습니다.")).toBeInTheDocument();
+    // 에이전트가 또 넣으면 다시 새 값이다
+    rerender(show(filled({ title: "새 제목", people: "3" }, ["title"], 3)));
+    expect(titleBox()).toHaveValue("새 제목");
+    expect(undo("제목")).toBeInTheDocument();
+  });
+
+  it("카드에 있던 값을 그대로 다시 넣어도 바뀐다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book({ data: { f: { title: "처음" } } }));
+    await wrote(user, " 더");
+    expect(titleBox()).toHaveValue("처음 더");
+    rerender(show(filled({ title: "처음" }, ["title"])));
+    expect(titleBox()).toHaveValue("처음");
+    expect(screen.getByText("에이전트가 ‘제목’ 값을 바꿨습니다.")).toBeInTheDocument();
+  });
+
+  it("보낸 뒤 에이전트가 넣은 값은 보냈던 값보다 먼저다. 그 전에 넣은 것은 보냈던 값이 남는다", () => {
+    const again = (at: string) =>
+      form(
+        [title(), room(), people()],
+        { ...spent, revision: 3, data: { f: { title: "새 제목" } }, filled: { title: { revision: 3, at } } },
+        button("again", "다시 예약", { form: path("/f") }),
+      );
+    const mine = { interactions: [sent(USER, { fields: FIELDS })] };
+    const { rerender } = render(again(AT), mine);
+    expect(titleBox()).toHaveValue("새 제목");
+    expect(screen.getByRole("radio", { name: "B룸" })).toBeChecked();
+    rerender(show(again("2027-01-01T00:00:00.000Z"), mine));
+    expect(titleBox()).toHaveValue("보낸 제목");
+  });
+
+  it("다른 칸과 상관없는 값만 바뀌면 내 값이 남고, 같은 값을 넣은 것은 말하지 않는다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book());
+    await wrote(user);
+    rerender(show(filled({ people: "3" }, ["people"])));
+    expect(titleBox()).toHaveValue("내 제목");
+    expect(screen.getByText("에이전트가 ‘인원’ 값을 바꿨습니다.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    rerender(show(filled({ title: "내 제목", people: "3" }, ["title", "people"], 3)));
+    expect(screen.queryByText(/에이전트가/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /되돌리기/ })).toBeNull();
+  });
+
+  it("넷부터는 수만 적고, 다시 고치거나 알림을 닫으면 되돌리는 줄이 없어진다", async () => {
+    const user = userEvent.setup();
+    const extra = title({ id: "memo", label: "메모", value: path("/f/memo"), "@checks": [] });
+    const four = (data: object, over: Over = {}) =>
+      form([title(), room(), people(), extra], { data: { f: data }, ...over });
+    const { rerender } = render(four({}));
+    await fill(user);
+    await user.click(document.body);
+    const ids = ["title", "room", "people", "memo"];
+    rerender(
+      show(
+        four(
+          { title: "가", room: ["a"], people: "3", memo: "나" },
+          { revision: 2, filled: Object.fromEntries(ids.map((id) => [id, { revision: 2, at: AT }])) },
+        ),
+      ),
+    );
+    expect(screen.getByText("에이전트가 항목 4개의 값을 바꿨습니다.")).toBeInTheDocument();
+    expect(mineOf("내가 쓴 값: B룸 되돌리기")).toBeInTheDocument();
+    // 새 값이 들어온 칸을 눌러도 옛 값으로 돌아가지 않는다
+    await user.click(titleBox());
+    expect(titleBox()).toHaveValue("가");
+    await user.type(titleBox(), "!");
+    expect(titleBox()).toHaveValue("가!");
+    expect(screen.queryByRole("button", { name: "제목 되돌리기" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(screen.queryByRole("button", { name: /되돌리기/ })).toBeNull();
+    expect(screen.getByRole("textbox", { name: /인원/ })).toHaveValue("3");
+    expect(titleBox()).toHaveValue("가!");
+  });
+
+  it("쓰고 있는 칸은 두고 「적용」 을 보인다. 더 쓰지 않고 떠나면 새 값, 이어서 썼으면 내 값이다", async () => {
+    const user = userEvent.setup();
+    const { rerender, unmount } = render(book());
+    await user.type(titleBox(), "기획");
+    rerender(show(filled({ title: "새 제목" }, ["title"])));
+    expect(titleBox()).toHaveValue("기획");
+    expect(mineOf("에이전트가 넣은 값: 새 제목 적용")).toBeInTheDocument();
+    expect(
+      screen.getByText("에이전트가 ‘제목’ 값을 새로 넣었습니다. 바꾸려면 그 칸의 ‘적용’을 누르세요."),
+    ).toBeInTheDocument();
+    await user.click(document.body);
+    expect(titleBox()).toHaveValue("새 제목");
+    expect(mineOf("내가 쓴 값: 기획 되돌리기")).toBeInTheDocument();
+    unmount();
+    sessionStorage.clear();
+
+    const second = render(book());
+    await user.type(titleBox(), "기획");
+    second.rerender(show(filled({ title: "새 제목" }, ["title"])));
+    await user.type(titleBox(), " 모임");
+    await user.click(document.body);
+    expect(titleBox()).toHaveValue("기획 모임");
+    await user.click(screen.getByRole("button", { name: "제목 적용" }));
+    expect(titleBox()).toHaveValue("새 제목");
+    expect(screen.queryByRole("button", { name: /되돌리기|적용/ })).toBeNull();
+  });
+
+  it("쓰는 중에 「적용」 을 눌러도 칸이 먼저 떠난 것이 되지 않는다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book());
+    await user.type(titleBox(), "기획");
+    rerender(show(filled({ title: "새 제목" }, ["title"])));
+    // Safari 는 단추를 눌러도 초점을 주지 않아, 막지 않으면 누르는 순간 칸을 떠나 단추가 「되돌리기」 로 바뀐다
+    const apply = screen.getByRole("button", { name: "제목 적용" });
+    expect(fireEvent.mouseDown(apply)).toBe(false);
+    await user.click(apply);
+    expect(titleBox()).toHaveValue("새 제목");
+  });
+
+  it("한글을 조합하는 중에 와도 끊기지 않는다", async () => {
+    const { rerender } = render(book());
+    const box = titleBox();
+    act(() => box.focus());
+    fireEvent.compositionStart(box);
+    fireEvent.input(box, { target: { value: "하" }, isComposing: true });
+    rerender(show(filled({ title: "새 제목" }, ["title"])));
+    expect(box).toHaveValue("하");
+    fireEvent.input(box, { target: { value: "한" }, isComposing: true });
+    fireEvent.compositionEnd(box, { data: "한" });
+    expect(titleBox()).toBe(box);
+    expect(box).toHaveFocus();
+    expect(box).toHaveValue("한");
+    act(() => box.blur());
+    expect(box).toHaveValue("한");
+    expect(screen.getByRole("button", { name: "제목 적용" })).toBeInTheDocument();
+  });
+
+  it("내가 고른 선택지가 없어졌으면 무엇이었는지만 보이고 되돌리기는 없다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book());
+    await user.click(screen.getByRole("radio", { name: "B룸" }));
+    await user.click(document.body);
+    rerender(
+      show(
+        form([title(), room({ options: [ROOMS[0]] }), people()], {
+          data: { f: { room: ["a"] } },
+          revision: 2,
+          componentsRevision: 2,
+          filled: { room: { revision: 2, at: AT } },
+        }),
+      ),
+    );
+    expect(screen.getByRole("radio", { name: "A룸" })).toBeChecked();
+    expect(mineOf("내가 쓴 값: B룸")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /되돌리기/ })).toBeNull();
+    expect(screen.queryByText(/없어졌습니다/)).toBeNull();
+  });
+
+  it("비밀을 묻는 칸의 내 값은 화면의 글, 저장소, 복사한 글 어디에도 없다", async () => {
+    const user = userEvent.setup();
+    const secret = title({ id: "tok", label: "배포 토큰", value: path("/f/tok"), "@checks": [] });
+    const card = (over: Over = {}) => form([title({ "@checks": [] }), secret], over);
+    const { rerender } = render(card());
+    await user.type(screen.getByRole("textbox", { name: "배포 토큰" }), "hunter2");
+    const key = `ghp_${"a".repeat(36)}`;
+    await user.type(titleBox(), key);
+    await user.click(document.body);
+    const fills = { tok: { revision: 2, at: AT }, title: { revision: 2, at: AT } };
+    const now = { data: { f: { tok: "", title: "새 제목" } }, revision: 2, filled: fills };
+    rerender(show(card(now)));
+    expect(screen.getAllByText(/내가 쓴 값이 있습니다\./)).toHaveLength(2);
+    expect(document.body.innerHTML).not.toMatch(/hunter2|ghp_/);
+    expect(JSON.stringify(Object.entries(sessionStorage))).not.toMatch(/hunter2|ghp_/);
+    await user.click(undo("배포 토큰"));
+    expect(screen.getByRole("textbox", { name: "배포 토큰" })).toHaveValue("hunter2");
+    rerender(show(card({ ...now, revision: 3, filled: { ...fills, tok: { revision: 3, at: AT } } })));
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    rerender(show(card({ ...now, revision: 3, expiresAt: "2020-01-01T00:00:00.000Z" })));
+    await user.click(await screen.findByRole("button", { name: "내가 쓴 내용 복사" }));
+    expect(write.mock.calls.join()).not.toMatch(/hunter2|ghp_/);
+  });
+
+  it("떠나 있거나 새로고침한 사이에 넣었어도 새 값과 되돌리는 줄이 보인다. 앞 버전이 적은 초안은 내 값이 남는다", async () => {
+    const user = userEvent.setup();
+    const first = render(book());
+    await wrote(user);
+    first.unmount();
+    const [[key, raw]] = stored() as [[string, string]];
+    const now = filled({ title: "새 제목" }, ["title"]);
+    const back = render(now);
+    expect(titleBox()).toHaveValue("새 제목");
+    expect(screen.getByText("에이전트가 ‘제목’ 값을 바꿨습니다.")).toBeInTheDocument();
+    back.unmount();
+    // 물러나 있는 것도 다시 살아난다
+    const third = render(now);
+    await user.click(undo("제목"));
+    expect(titleBox()).toHaveValue("내 제목");
+    third.unmount();
+    const old = JSON.parse(raw) as { touched: Record<string, { revision?: number }>; values?: unknown };
+    delete old.touched.title!.revision;
+    delete old.values;
+    sessionStorage.setItem(key, JSON.stringify(old));
+    render(now);
+    expect(titleBox()).toHaveValue("내 제목");
+    expect(screen.queryByText(/에이전트가/)).toBeNull();
+  });
+
+  it("만료되거나 남이 먼저 보내면 물러나 있는 내 값도 복사한다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(book());
+    await wrote(user);
+    const now = filled({ title: "새 제목" }, ["title"]);
+    rerender(show(now));
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    rerender(show({ ...now, expiresAt: "2020-01-01T00:00:00.000Z" }));
+    await user.click(await screen.findByRole("button", { name: "내가 쓴 내용 복사" }));
+    expect(screen.queryByRole("button", { name: /되돌리기/ })).toBeNull();
+    rerender(show({ ...now, ...spent }, { interactions: [sent(MIA, { fields: FIELDS })] }));
+    await user.click(screen.getByRole("button", { name: "내가 쓴 내용 복사" }));
+    expect(write.mock.calls).toEqual([["제목: 내 제목"], ["제목: 내 제목"]]);
+  });
+
+  it("값이 바뀐 직후 0.5초 동안은 보내지 않는다", async () => {
+    const user = userEvent.setup();
+    fake!.onAck("surface.action", () => ({ ok: true, data: { interactionId: uid(901) } }));
+    const { rerender } = render(book());
+    await fill(user);
+    await user.click(document.body);
+    const now = vi.spyOn(Date, "now").mockReturnValue(5_000);
+    rerender(show(filled({ title: "새 제목" }, ["title"])));
+    now.mockReturnValue(5_499);
+    fireEvent.click(send());
+    expect(fake!.sent).toEqual([]);
+    now.mockReturnValue(5_500);
+    fireEvent.click(send());
+    await waitFor(() => expect(fake!.sent).toHaveLength(1));
+    expect(fake!.sent[0]).toMatchObject({ payload: { inputs: { title: "새 제목" } } });
   });
 });
 
@@ -485,7 +760,7 @@ describe("쓰던 값", () => {
     await user.type(titleBox(), "내 제목");
     first.unmount();
     render(book({ data: { f: { people: "3" } }, revision: 2 }));
-    expect(screen.getByText(CHANGED_TEXT)).toBeInTheDocument();
+    expect(screen.getByText("에이전트가 ‘인원’ 값을 바꿨습니다.")).toBeInTheDocument();
   });
 
   it("열쇠에 워크스페이스와 사람이 들어 있어, 다른 사람에게 보이지 않는다", async () => {

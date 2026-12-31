@@ -38,6 +38,8 @@ type Props<C extends Input = Input> = {
   data: DataModel;
   disabled: boolean;
   onChange(value: InputValue): void;
+  /** 이 칸에 쓰기 시작했다 */
+  onUse(): void;
   onLeave(): void;
   /** 날짜를 쓰다 말았다 — 값은 앞의 것 그대로라 그대로 보내면 안 된다 */
   onIncomplete(on: boolean): void;
@@ -46,17 +48,65 @@ type Props<C extends Input = Input> = {
 
 /** 카드의 입력 칸 하나. 값과 오류는 `useForm` 이 쥔다. 이름, 오류, 필수 표시는 ui 의 `Field` 가 잇는다 */
 export function SurfaceInput(props: Props) {
-  const { boxId, state, onLeave, secretText } = props;
+  const { c, boxId, state, data, onUse, onLeave, secretText } = props;
   const leave = (e: FocusEvent<HTMLDivElement>) => {
     // 창을 바꾼 것(초점을 쥔 요소가 그대로다)과 칸이 연 목록·달력으로 간 것은 떠난 것이 아니다
     if (e.currentTarget.contains(document.activeElement) || owns(e.currentTarget, e.relatedTarget)) return;
     onLeave();
   };
   return (
-    <div id={boxId} data-slot="surface-input" className="flex min-w-0 flex-col gap-2" onBlur={leave}>
+    <div
+      id={boxId}
+      data-slot="surface-input"
+      className="flex min-w-0 flex-col gap-1.5"
+      // 되돌리는 단추에 초점이 간 것은 쓰는 중이 아니다
+      onFocus={(e) => !e.target.closest("[data-slot=other-value]") && onUse()}
+      onBlur={leave}
+    >
       <Control {...props} />
+      {state.other && <Other other={state.other} label={inputLabel(c, data)} />}
       {state.secret && <Alert color="warn">{secretText}</Alert>}
     </div>
+  );
+}
+
+/** 첫 조작할 것에 초점을 준다 */
+export const focusField = (box: Element | null | undefined): void =>
+  box
+    ?.querySelector<HTMLElement>(
+      'input:not([type="hidden"], [data-ui-guard]), textarea, [role="spinbutton"], button',
+    )
+    ?.focus({ preventScroll: true });
+
+/** 보이지 않는 쪽의 값 — 「내가 쓴 값: … 되돌리기」 나 「에이전트가 넣은 값: … 적용」 */
+function Other({ other, label }: { other: NonNullable<InputState["other"]>; label: string }) {
+  const { whose, text, take } = other;
+  const [name, verb] = whose === "mine" ? ["내가 쓴 값", "되돌리기"] : ["에이전트가 넣은 값", "적용"];
+  return (
+    <p data-slot="other-value" className="text-xs wrap-anywhere text-ui-muted">
+      {text === undefined ? `${name}이 있습니다.` : `${name}: ${text}`}
+      {take && (
+        <>
+          {" "}
+          <button
+            key={whose}
+            type="button"
+            aria-label={`${label} ${verb}`}
+            className="ml-1 rounded-xs text-ui-accent-text underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
+            // Safari 는 누른 단추에 초점을 주지 않는다. 막지 않으면 쓰던 칸이 먼저 떠나, 누르는 사이 이 줄이 뒤집힌다
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              // 자판으로 눌렀으면 없어질 단추 대신 칸이 초점을 받는다
+              if (document.activeElement === e.currentTarget)
+                focusField(e.currentTarget.closest("[data-slot=surface-input]"));
+              take();
+            }}
+          >
+            {verb}
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 

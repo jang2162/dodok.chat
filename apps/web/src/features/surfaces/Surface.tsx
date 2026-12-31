@@ -29,7 +29,7 @@ import { copyWithToast, SelectedField } from "@/features/messages/copyText";
 import { UNKNOWN_NAME, useAuthors } from "@/features/messages/useAuthors";
 import { applyMessageResult, canEraseSent } from "@/features/messages/useMessageMutations";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
-import { SurfaceInput } from "./components/Input";
+import { focusField, SurfaceInput } from "./components/Input";
 import { buttonLabel, summarizeAction } from "./interactions";
 import { type ButtonView, renderNode } from "./registry";
 import { type SentForm, sentFormOf } from "./sent";
@@ -141,7 +141,11 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
         busy,
         why,
         wait,
-        press: () => (secret ? setAsking(() => () => void send()) : void send()),
+        press: () => {
+          if (form.justChanged()) return;
+          if (secret) setAsking(() => () => void send());
+          else void send();
+        },
       },
     ];
   });
@@ -188,6 +192,7 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
         data={dataModel}
         disabled={inputsOff}
         onChange={(v) => form.edit(c, v)}
+        onUse={() => form.use(c.id)}
         onLeave={() => form.leave(c.id)}
         onIncomplete={(on) => form.setIncomplete(c.id, on)}
         secretText={`비밀번호나 토큰은 적지 마세요. 보낸 값은 ${scope.place}에 표시되고 서버에 저장됩니다.`}
@@ -203,7 +208,12 @@ export function Surface({ message, surface }: { message: Message; surface: Messa
         aria-label="카드"
         className="flex min-w-0 flex-col gap-3 rounded-ui border bg-ui-card p-3"
       >
-        <FormNotice form={form} {...{ isForm, unsent, expired }} by={noticeName(latest, meId, people)} />
+        <FormNotice
+          form={form}
+          data={dataModel}
+          {...{ isForm, unsent, expired }}
+          by={noticeName(latest, meId, people)}
+        />
         {renderNode(root, data, buttons, renderInput)}
         {hints.length > 0 && <div className="flex flex-wrap gap-x-3">{hints}</div>}
         {blocked.length > 0 && (
@@ -258,11 +268,7 @@ function useScope(): { place: string; shared: boolean } {
 const focusInput = (boxId: string) => {
   const box = document.getElementById(boxId);
   box?.scrollIntoView({ block: "center" });
-  box
-    ?.querySelector<HTMLElement>(
-      'input:not([type="hidden"], [data-ui-guard]), textarea, [role="spinbutton"], button',
-    )
-    ?.focus({ preventScroll: true });
+  focusField(box);
 };
 
 type People = ReturnType<typeof useAuthors>;
@@ -287,15 +293,22 @@ function lastSent(interactions: readonly MessageInteraction[]): LastSent | undef
 const noticeName = (latest: LastSent | undefined, meId: string | undefined, people: People) =>
   latest && latest.ix.userId !== meId ? nameOf(latest.ix.userId, people) : undefined;
 
+const valuesOf = (inputs: readonly Input[], data: DataModel): string =>
+  inputs.length > NAMED_MAX
+    ? `항목 ${inputs.length}개의 값`
+    : `${inputs.map((c) => `‘${inputLabel(c, data)}’`).join(", ")} 값`;
+
 /** 폼의 위에 한 번에 하나만 — 쓴 것을 잃는 일이 먼저다 */
 function FormNotice({
   form,
+  data,
   isForm,
   unsent,
   expired,
   by,
 }: {
   form: SurfaceForm;
+  data: DataModel;
   isForm: boolean;
   unsent: boolean;
   expired: boolean;
@@ -320,6 +333,14 @@ function FormNotice({
     return (
       <Alert color="info" action={copy}>
         만료되어 보낼 수 없습니다. 에이전트에게 다시 요청하세요.
+      </Alert>
+    );
+  if (form.replaced.length > 0 || form.offered.length > 0)
+    return (
+      <Alert color="info" live="polite" onClose={form.seeChange}>
+        {form.replaced.length > 0
+          ? `에이전트가 ${valuesOf(form.replaced, data)}을 바꿨습니다.`
+          : `에이전트가 ${valuesOf(form.offered, data)}을 새로 넣었습니다. 바꾸려면 그 칸의 ‘적용’을 누르세요.`}
       </Alert>
     );
   if (form.changed)
