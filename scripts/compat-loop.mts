@@ -1,10 +1,10 @@
 /**
  * compat-loop — 이미 공개한 러너·플러그인·데스크톱 앱이 떠 있는 서버에 그대로 붙는지 끝까지 돌려 본다.
  *
- *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-files]
+ *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-media] [--no-files]
  *
  * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다. `--no-cards` 는 카드 도구(a2ui)를, `--no-forms` 는 카드의 입력 칸(a2uiForms)을
- * 모르는 서버에, `--no-files` 는 앞선 메시지의 첨부를 읽는 도구(attachmentRead)를 모르는 서버에 붙일 때 준다.
+ * 모르는 서버에, `--no-media` 는 카드의 표와 첨부와 차트(a2uiMedia·a2uiCharts)를 모르는 서버에, `--no-files` 는 앞선 메시지의 첨부를 읽는 도구(attachmentRead)를 모르는 서버에 붙일 때 준다.
  * 서버가 컨테이너면 `--gateway-host` 로 컨테이너에서 이 컴퓨터를 부르는 이름을 준다(Lima 는 host.lima.internal).
  *
  * - 러너: npm 의 `@dodok/runner` 를 설치해 붙이고 글·파일·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude 이고 모델 자리는
@@ -46,6 +46,7 @@ const { values: opts, positionals } = parseArgs({
     only: { type: "string" },
     "no-cards": { type: "boolean", default: false },
     "no-forms": { type: "boolean", default: false },
+    "no-media": { type: "boolean", default: false },
     "no-files": { type: "boolean", default: false },
     "gateway-host": { type: "string", default: "127.0.0.1" },
   },
@@ -458,6 +459,7 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
   await cardPart("HX-CARD", channel.id, agent.id, (line.capabilities as string[]).includes("a2ui"));
   const bundle = join(prefix, "node_modules/@dodok/runner/dist");
   await formPart(channel.id, agent.id, bundleHas(bundle, FORMS_MARK));
+  await mediaPart(channel.id, agent.id, bundleHas(bundle, MEDIA_MARK));
   await filePart(channel.id, agent.id, bundleHas(bundle, FILES_MARK), (mark) =>
     readdirSync(join(work, "api")).some(
       (f) => f.endsWith(".json") && readFileSync(join(work, "api", f), "utf8").includes(mark),
@@ -635,6 +637,31 @@ async function formPart(channelId: string, agentId: string, knows: boolean): Pro
   );
 }
 
+/** 표와 첨부와 차트를 아는 러너와 플러그인의 `show_ui` 설명의 마지막 문장. 이것이 모델에 닿으면 긴 설명이 잘리지 않은 것이다 */
+const MEDIA_MARK = "share one unit; write it in label.";
+/** 표, 차트, 이미지, 파일이 든 카드(A2UI 스펙 6부·7부). 한쪽이 모르면 설명이 없고, 그래도 보낸 카드는 거절되며 실행은 끝난다 */
+async function mediaPart(channelId: string, agentId: string, knows: boolean): Promise<void> {
+  const able = knows && !opts["no-cards"] && !opts["no-media"];
+  const said = await talk(channelId, agentId, "HX-TABLE");
+  check(
+    able ? "표와 차트의 설명이 끝까지 실린다" : "한쪽이 표와 차트를 모르면 그 설명이 없다",
+    said.run.status === "done" && talked(said).includes("media=true") === able,
+    talked(said),
+  );
+  const card = said.answers.find((m) => m.surface);
+  if (!able) {
+    check("표가 가지 않아도 실행은 끝난다", said.run.status === "done" && !card, talked(said));
+    return;
+  }
+  const names = ((card?.attachments ?? []) as Json[]).map((a) => a.name);
+  check(
+    "작업 폴더의 파일을 실은 카드가 간다",
+    names.join() === "hx-doc.png,hx-doc.md" &&
+      JSON.stringify(card?.surface).includes("artifact://hx-doc.png"),
+    `${talked(said)} ${names.join()}`,
+  );
+}
+
 // ── 플러그인 ──
 
 async function pluginPart(): Promise<void> {
@@ -780,6 +807,7 @@ async function pluginPart(): Promise<void> {
   );
   const pluginDist = join(work, "openclaw/.openclaw/extensions/dodok/dist");
   await formPart(channel.id, agent.id, bundleHas(pluginDist, FORMS_MARK));
+  await mediaPart(channel.id, agent.id, bundleHas(pluginDist, MEDIA_MARK));
   await filePart(channel.id, agent.id, bundleHas(pluginDist, FILES_MARK), (mark, said) =>
     said.answers.some((m) => m.bodyMd.includes(`seen=${mark}`)),
   );
@@ -812,6 +840,12 @@ root = Column([title, room, send])
 title = TextField("제목", $/f/title, checks=[?required()])
 room = ChoicePicker("회의실", ["A룸", "B룸"], $/f/room, checks=[?required()])
 send = Button(Text("예약"), action=Event("book", {form: $/f}))`;
+const TABLE_UI = `$/rows = [["12월 30일", 12.5], ["12월 31일", 14]]
+root = Column([t, c, i, f])
+t = Table("비용", ["날짜", "비용($)"], $/rows, total=["합계", {sum: true}])
+c = Chart("비용($)", "bar", ["날짜", "비용"], $/rows)
+i = Image("artifact://hx-doc.png", "그림")
+f = File("artifact://hx-doc.md")`;
 const CARD_UI = `$/done = 3
 root = Column([bar, stop])
 bar = Progress(label="하네스", value=$/done, max=8)
@@ -864,8 +898,9 @@ async function useTool(name, args, then) {
   let called = await rpc("tools/call", { name, arguments: args });
   if (then) called = await rpc("tools/call", then(called.result.content[0].text));
   const forms = JSON.stringify(args).includes("TextField") ? "forms=" + JSON.stringify(listed).includes("Forms: use one when") + " " : "";
+  const media = JSON.stringify(args).includes("Chart(") ? "media=" + JSON.stringify(listed).includes("share one unit; write it in label.") + " " : "";
   const all = JSON.stringify(called.result || called.error);
-  return forms + seen(all) + all.slice(0, 400);
+  return forms + media + seen(all) + all.slice(0, 400);
 }
 const seen = (text) => { const m = /COMPATMARK-[0-9a-f]+/.exec(text); return m ? "seen=" + m[0] + " " : ""; };
 function turn(asked) {
@@ -876,6 +911,7 @@ function turn(asked) {
       : asked.includes("HX-CARD") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 카드를 보냅니다.", ui: ${JSON.stringify(CARD_UI)} },
           (sent) => ({ name: "dodok_update_ui", arguments: { surfaceId: JSON.parse(sent).surfaceId, ui: "$/done = 8" } }))
       : asked.includes("HX-FORM") && !asked.includes("a2ui action") ? useTool("dodok_show_ui", { text: "하네스가 폼을 보냅니다.", ui: ${JSON.stringify(FORM_UI)} })
+      : asked.includes("HX-TABLE") ? useTool("dodok_show_ui", { text: "하네스가 표를 보냅니다.", files: ["hx-doc.png", "hx-doc.md"], ui: ${JSON.stringify(TABLE_UI)} })
       : asked.includes("HX-READ-ATT") ? useTool("dodok_read_attachment", ((m) => ({ messageId: m[1], attachmentId: m[2] }))(/HX-READ-ATT ([0-9a-f-]+) ([0-9a-f-]+)/.exec(asked)))
       : undefined;
     const text = "FAKE_CLI_DONE " + seen(asked) + (used ? " " + (await used.catch((e) => "MCP 실패 " + e.message)) : "");

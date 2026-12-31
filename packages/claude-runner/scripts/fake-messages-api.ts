@@ -22,6 +22,7 @@
  * | HX-POST-OUT | `mcp__dodok__post` 로 작업 디렉터리 밖 `../hx-outside.txt` → `HX-POST-DONE` |
  * | HX-CARD | `mcp__dodok__show_ui` 로 카드를 보내고, 받은 카드 id 로 `mcp__dodok__update_ui` → `HX-CARD-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-FORM | `mcp__dodok__show_ui` 로 입력 칸이 있는 카드를 보낸다 → `HX-FORM-DONE`. 도구의 설명에 폼이 있었는지를 `forms=true|false` 로 답에 싣는다 |
+ * | HX-TABLE | `mcp__dodok__show_ui` 로 표, 차트, 이미지, 파일이 든 카드를 작업 디렉터리의 `hx-doc.png`·`hx-doc.md` 와 함께 보낸다 → `HX-TABLE-DONE`. 도구의 설명이 차트의 끝까지 왔는지를 `media=true|false` 로 싣는다 |
  * | HX-DOC | `mcp__dodok__publish_document` 로 작업 디렉터리의 `hx-doc.md` → `HX-DOC-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-READ-ATT | 뒤에 적은 `<메시지 id> <첨부 id>` 로 `mcp__dodok__read_attachment` → `HX-READ-ATT-DONE`(도구가 없는 러너면 `is_error=true`) |
  * | HX-BG-BASH | 백그라운드 Bash(`sleep 3; echo hx-bg-done`, `run_in_background`) → 결과를 받으면 `HX-BG-BASH-DONE` |
@@ -161,6 +162,18 @@ const SCRIPTS: Script[] = [
     intervalMs: 20,
   },
   {
+    key: "HX-TABLE",
+    tool: {
+      name: "mcp__dodok__show_ui",
+      input: {
+        text: "하네스가 표를 보냅니다.",
+        files: ["hx-doc.png", "hx-doc.md"],
+        ui: '$/rows = [["12월 30일", 12.5], ["12월 31일", 14]]\nroot = Column([t, c, i, f])\nt = Table("비용", ["날짜", "비용($)"], $/rows, total=["합계", {sum: true}])\nc = Chart("비용($)", "bar", ["날짜", "비용"], $/rows)\ni = Image("artifact://hx-doc.png", "그림")\nf = File("artifact://hx-doc.md")',
+      },
+    },
+    intervalMs: 20,
+  },
+  {
     key: "HX-DOC",
     tool: { name: "mcp__dodok__publish_document", input: { title: "하네스 문서", path: "hx-doc.md" } },
     intervalMs: 20,
@@ -279,6 +292,9 @@ function plan(body: Json): Plan {
         `${key}-DONE `,
         `is_error=${first.is_error === true} `,
         ...(key === "HX-FORM" ? [`forms=${JSON.stringify(body.tools ?? []).includes("\\nForms: ")} `] : []),
+        ...(key === "HX-TABLE"
+          ? [`media=${JSON.stringify(body.tools ?? []).includes("share one unit; write it in label.")} `]
+          : []),
         `결과: ${summary}`,
       ],
       intervalMs: 20,
