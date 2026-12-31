@@ -73,7 +73,8 @@ export function useConversationPermissions(
   const meId = useCachedMe()?.user.id;
   const channel = useChannel(channelId).data;
   const members = useMembers(channelId, { enabled }).data;
-  const isManager = isSessionManagerOf(members, meId);
+  // DM 은 주인만 보므로, 보는 사람이 그 DM 의 세션을 다룬다(서버 conversationActor)
+  const isManager = isDmChannel(channel) || isSessionManagerOf(members, meId);
   const dm = useDm(channelId, isDmChannel(channel));
   const direct = useDirect(channelId, isDirectChannel(channel));
   if (channel !== undefined && isDirectChannel(channel)) {

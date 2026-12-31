@@ -4,7 +4,8 @@ import {
   BridgeHello,
   CONVERSATION_ONLY_REASON,
   type InboundDeliver,
-  type OutboundMessage,
+  parseDodokSessionKey,
+  OutboundMessage,
 } from "@dodok/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeClient } from "../src/bridge-client";
@@ -45,6 +46,7 @@ type Plugin = {
       params: Record<string, unknown>,
     ) => { sessionKey: string; chatType: string; peer: { kind: string; id: string } } | null;
   };
+  threading: { matchesToolContextTarget: (p: Record<string, unknown>) => boolean };
   actions: { handleAction: (ctx: Record<string, unknown>) => Promise<unknown> };
   outbound: Record<
     "sendText" | "sendMedia",
@@ -79,7 +81,7 @@ describe("resolveOutboundSessionRoute — 스레드 인식(ADR 0006 「아웃바
       cfg: {},
       agentId: "main",
       accountId: "default",
-      target: `channel:${CH}`,
+      target: `session:${CH}`,
       ...params,
     });
 
@@ -87,9 +89,28 @@ describe("resolveOutboundSessionRoute — 스레드 인식(ADR 0006 「아웃바
     expect(route({ currentSessionKey: THREAD_KEY })?.sessionKey).toBe(THREAD_KEY);
   });
 
-  it("session:<ID> 도 같은 경로다 — 코어에 돌려주는 대상은 옛 꼴이다", () => {
-    expect(route({ target: `session:${CH}` })).toEqual(route({}));
-    expect(plugin.messaging.normalizeTarget(`session:${CH}`)).toBe(`channel:${CH}`);
+  it("channel: 은 채널이라 대화의 전사와 다른 자리다 — 옛 채널은 「이전 대화」와 id 가 같다", () => {
+    for (const target of [`channel:${CH}`, `channel:${CH}/daily`]) {
+      const at = route({ target, currentSessionKey: "agent:main:cron:j:run:r" });
+      expect(at).toMatchObject({ sessionKey: `agent:main:dodok:channel:new-${CH}`, to: target });
+      expect(parseDodokSessionKey(at!.sessionKey)).toBeUndefined();
+    }
+  });
+
+  it("옛 문맥의 channel:<세션 ID> 는 그 세션 안이거나 스레드가 있으면 세션이다", () => {
+    const target = `channel:${CH}`;
+    expect(route({ target, currentSessionKey: CHANNEL_KEY })?.sessionKey).toBe(CHANNEL_KEY);
+    expect(route({ target, currentSessionKey: THREAD_KEY })?.sessionKey).toBe(THREAD_KEY);
+    expect(route({ target, threadId: ROOT })?.sessionKey).toBe(THREAD_KEY);
+  });
+
+  it("같은 대화면 접두어가 달라도 코어에 같은 곳이라고 답한다", () => {
+    const same = (target: string, current: string) =>
+      plugin.threading.matchesToolContextTarget({ target, toolContext: { currentChannelId: current } });
+    expect(same(CH, `channel:${CH}`)).toBe(true);
+    expect(same(`session:${CH}`, `channel:${CH}`)).toBe(true);
+    expect(same(`session:${OTHER_CH}`, `channel:${CH}`)).toBe(false);
+    expect(same("general", "general")).toBe(false);
   });
 
   it("threadId 가 먼저다 — 세션 문맥이 없는 코어 전송도 스레드로", () => {
@@ -114,7 +135,7 @@ describe("resolveOutboundSessionRoute — 스레드 인식(ADR 0006 「아웃바
   });
 
   it("다른 채널 대상이면 그 채널 키 — 스레드를 끌고 가지 않는다", () => {
-    expect(route({ currentSessionKey: THREAD_KEY, target: `channel:${OTHER_CH}` })?.sessionKey).toBe(
+    expect(route({ currentSessionKey: THREAD_KEY, target: `session:${OTHER_CH}` })?.sessionKey).toBe(
       `agent:main:dodok:channel:${OTHER_CH}`,
     );
   });
@@ -273,7 +294,7 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
   const send = (over: Record<string, unknown> = {}) =>
     plugin.outbound.sendText({
       cfg: {},
-      to: `channel:${CH}`,
+      to: `session:${CH}`,
       text: "결과",
       accountId: "default",
       sessionKey: CRON_KEY,
@@ -292,11 +313,59 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
     expect(sent[0]).not.toHaveProperty("runId");
   });
 
-  it("받는 곳은 session:<세션 ID> — 전에 만든 작업의 channel:<세션 ID> 와 맨 ID 도 같은 곳으로 간다", async () => {
-    for (const to of [`session:${CH}`, `channel:${CH}`, CH]) await send({ to });
+  it("세션으로 적으면 그 세션 — 스레드를 정한 옛 channel:<세션 ID> 도", async () => {
+    await send({ to: CH });
+    await send({ to: `channel:${CH}`, threadId: ROOT });
+    expect(sent.map((m) => [m.conversationId, m.channelPost])).toEqual([
+      [CH, undefined],
+      [CH, undefined],
+    ]);
+  });
+
+  it("channel: 이면 어느 작업의 어느 실행인지 싣는다 — 이름은 코어가 줄 때만", async () => {
+    const jobId = CRON_KEY.split(":")[3];
+    const deps = (getJob: unknown) => ({ cron: { getJob } });
+    await send({ to: `channel:${CH}`, deps: deps(async (id: string) => ({ name: `작업 ${id === jobId}` })) });
+    await send({ to: `channel:${CH}/daily`, deps: deps(() => ({ name: "가".repeat(300) })) });
+    await send({
+      to: `channel:${CH}`,
+      deps: deps(() => {
+        throw new Error("x");
+      }),
+    });
+    await send({ to: `channel:${CH}` });
+    expect(sent.map((m) => m.channelPost)).toEqual([
+      { daily: false, jobId, runId: "r1", jobName: "작업 true" },
+      { daily: true, jobId, runId: "r1", jobName: "가".repeat(200) },
+      { daily: false, jobId, runId: "r1" },
+      { daily: false, jobId, runId: "r1" },
+    ]);
+    for (const m of sent) {
+      expect(m).toMatchObject({ conversationId: CH, unprompted: "proactive" });
+      expect(() => OutboundMessage.parse(m)).not.toThrow();
+    }
+  });
+
+  it("첫 줄의 지시는 떼어 따로 싣는다 — 세션으로 보내는 작업은 줄만 떼고, 늦은 답장은 그대로 둔다", async () => {
+    const text = "[[dodok session: AI 뉴스]]\n본문";
+    await send({ to: `channel:${CH}`, text });
+    await send({ text });
+    await send({ text, to: `channel:${CH}`, sessionKey: CHANNEL_KEY });
+    expect(sent.map((m) => [m.text, m.channelPost?.session, m.unprompted])).toEqual([
+      ["본문", "AI 뉴스", "proactive"],
+      ["본문", undefined, "proactive"],
+      [text, undefined, "late"],
+    ]);
+    await expect(send({ to: `channel:${CH}`, text: "[[dodok session: 만]]" })).rejects.toThrow(
+      "보낼 글이 없",
+    );
     expect(sent).toHaveLength(3);
-    for (const m of sent)
-      expect(m).toMatchObject({ conversationId: CH, sessionKey: CHANNEL_KEY, unprompted: "proactive" });
+  });
+
+  it("모르는 꼴은 짐작하지 않고 쓸 수 있는 셋을 적는다", async () => {
+    for (const to of [`channel:${CH}/weekly`, `session:${CH}/daily`, "general"])
+      await expect(send({ to })).rejects.toThrow("channel:<채널 ID>/daily");
+    expect(sent).toEqual([]);
   });
 
   it("그 대화 세션의 늦은 답장 — 스레드 세션이면 코어가 스레드를 안 줘도 그 스레드로", async () => {
@@ -362,7 +431,7 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
       cfg: {
         channels: { dodok: { accounts: { default: { bridgeUrl: "ws://127.0.0.1:1/bridge", token: "t" } } } },
       },
-      to: `channel:${CH}`,
+      to: `session:${CH}`,
       text: "그림",
       accountId: "default",
       sessionKey: CRON_KEY,

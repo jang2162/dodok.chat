@@ -305,7 +305,7 @@ export const Conversation = z.object({
   channelId: Id,
   title: ConversationTitle,
   titleSource: z.enum(["user", "auto"]),
-  /** agent 는 에이전트가 open_subsessions 로 연 서브세션 */
+  /** agent 는 에이전트가 open_subsessions 로 연 서브세션이나, 그 에이전트의 자동화가 글을 올리며 연 세션 */
   createdBy: z.object({ type: z.enum(["user", "automation", "agent"]), id: Id }),
   createdAt: IsoDateTime,
   lastMessageAt: IsoDateTime.optional(),

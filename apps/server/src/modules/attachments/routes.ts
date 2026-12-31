@@ -22,7 +22,7 @@ import type { Db } from "../../db/client";
 import { type AgentTokenGuard, requireAgentToken } from "../../http/agent-token";
 import { apiError } from "../../http/errors";
 import { parseParams, parseQuery } from "../../http/validate";
-import { assertChannelWritable, loadReadableChannel } from "../channels/service";
+import { assertChannelWritable, getChannel, loadReadableChannel } from "../channels/service";
 import { assertDmWritable } from "../dms/service";
 import { getConversation } from "../conversations/store";
 import {
@@ -296,15 +296,17 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
         path,
         { onRequest: [agent, storage], bodyLimit: ATTACHMENT_LIMITS.agentFileMaxBytes },
         async (request) => {
-          // 첨부는 그 대화의 채널로 묶는다(채널 세션 계획 판정 PS2)
+          // 첨부는 그 대화의 채널로 묶는다(채널 세션 계획 판정 PS2). 자동화의 글을 채널로 보내면 올릴 때 아직 세션이 없어 채널 id 가 온다
           const conversationId = Id.safeParse(request.headers[H.conversationId]);
           if (!conversationId.success) throw apiError("VALIDATION", `${H.conversationId} 헤더가 필요합니다`);
-          const conversation = await ctx.db.section(() =>
-            getConversation(ctx.db, conversationId.data, ctx.workspaceId),
-          );
-          if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
+          const channelId = await ctx.db.section(async () => {
+            const { data: id } = conversationId;
+            const conversation = await getConversation(ctx.db, id, ctx.workspaceId);
+            return conversation?.channelId ?? (await getChannel(ctx.db, id, ctx.workspaceId))?.id;
+          });
+          if (channelId === undefined) throw apiError("NOT_FOUND", "conversation not found");
           return uploadAttachment(deps, {
-            channelId: conversation.channelId,
+            channelId,
             uploader: uploader(request),
             bytes: bodyBytes(request),
             nameHint: fileNameHeader(request),

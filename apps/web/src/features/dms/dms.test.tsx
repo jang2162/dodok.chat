@@ -463,6 +463,15 @@ describe("DM 화면", () => {
     expect(provider).toHaveClass("min-w-0", "shrink-1000", "truncate");
   });
 
+  it("에이전트의 자동화가 연 세션도 멤버인 주인이 닫는다", async () => {
+    stubMedia(true);
+    stubServer({ role: "member", conversations: [{ ...conv(A), createdBy: { type: "agent", id: DEV.id } }] });
+    renderRoute(`/c/${DM}/s/${A}`);
+    const header = await screen.findByTestId("dm-header");
+    await userEvent.click(await within(header).findByRole("button", { name: "더 보기" }));
+    expect(await screen.findByRole("menuitem", { name: "세션 닫기" })).toBeInTheDocument();
+  });
+
   it("좁은 화면 — 제목 두 줄(이름·세션 제목)과 「더 보기」, 메뉴는 데스크톱 단추와 같은 순서·같은 동작(스펙 2026-11-19 U6)", async () => {
     stubMedia(true);
     stubServer();

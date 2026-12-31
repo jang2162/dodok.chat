@@ -70,7 +70,11 @@ import {
   buildOutboundMessage,
   coreSendRoute,
   createResendIds,
+  channelPostPeer,
+  conversationIdFromSessionKey,
   formatDodokTarget,
+  normalizeDodokTarget,
+  takeSessionLine,
   messageToolSendToOutbound,
   outboundRouteThreadId,
   parseDodokTarget,
@@ -650,6 +654,17 @@ async function uploadSources(o: {
 
 const resendIds = createResendIds(() => `dodok-out-${randomUUID()}`);
 
+/** 자동화의 이름 — 코어의 공개된 약속이 아니라서 없으면 이름 없이 보낸다(서버가 글의 첫 줄로 제목을 짓는다) */
+async function cronJobName(deps: unknown, jobId: string): Promise<string | undefined> {
+  try {
+    const cron = (deps as { cron?: { getJob?: (id: string) => unknown } } | undefined)?.cron;
+    const job = (await cron?.getJob?.(jobId)) as { name?: unknown } | undefined;
+    return typeof job?.name === "string" ? job.name.slice(0, 200) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 코어가 먼저 보내는 글(`coreSendRoute`) — 그 글을 받을 수 있는지는 서버가 정한다 */
 async function sendFromCore(ctx: {
   cfg: OpenClawConfig;
@@ -660,6 +675,7 @@ async function sendFromCore(ctx: {
   threadId?: string | number | null;
   mediaUrl?: string;
   mediaAccess?: MediaAccess;
+  deps?: unknown;
 }): Promise<{ to: string; messageId: string }> {
   const route = coreSendRoute(ctx);
   if (!route.ok) {
@@ -669,7 +685,12 @@ async function sendFromCore(ctx: {
   const accountId = ctx.accountId ?? DEFAULT_ACCOUNT_ID;
   const bridge = getBridge(accountId);
   if (!bridge) throw new Error("dodok: bridge is not running");
-  const { ok: _, ...at } = route;
+  const { ok: _, channelPost, ...at } = route;
+  // 첫 줄의 지시는 자동화의 글에만 있다. 세션으로 보내는 작업에서는 따르지 않고 줄만 뗀다 — 만든 사람이 그 세션으로 정했다
+  const { text, session } = at.unprompted === "proactive" ? takeSessionLine(ctx.text) : { text: ctx.text };
+  if (session !== undefined && text.trim() === "" && !ctx.mediaUrl)
+    throw new Error("dodok: 세션을 고르는 줄만 있고 보낼 글이 없습니다");
+  const jobName = channelPost && (await cronJobName(ctx.deps, channelPost.jobId));
   const media = ctx.mediaUrl
     ? await uploadSources({
         // 세대 2 에서 돌 수 있다(ADR 0004) — 계정은 문맥의 cfg 로 푼다
@@ -679,19 +700,17 @@ async function sendFromCore(ctx: {
         access: ctx.mediaAccess,
       })
     : { ids: [], failures: [] };
-  const key = JSON.stringify([
-    accountId,
-    ctx.sessionKey,
-    at.conversationId,
-    at.threadId,
-    ctx.text,
-    ctx.mediaUrl,
-  ]);
+  const key = JSON.stringify([accountId, ctx.sessionKey, ctx.to, at.threadId, ctx.text, ctx.mediaUrl]);
   const built = buildOutboundMessage({
     ...at,
     outboundId: resendIds.idFor(key),
-    text: media.failures.length > 0 ? appendNotes(ctx.text, [deliverFailureLine(media.failures)]) : ctx.text,
+    text: media.failures.length > 0 ? appendNotes(text, [deliverFailureLine(media.failures)]) : text,
     attachmentIds: media.ids,
+    channelPost: channelPost && {
+      ...channelPost,
+      ...(jobName ? { jobName } : {}),
+      ...(session === undefined ? {} : { session }),
+    },
     now: new Date(),
   });
   if (!built.ok) throw new Error(built.error);
@@ -743,21 +762,25 @@ export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>(
       },
     },
     messaging: {
-      normalizeTarget: (raw: string) => {
-        const channelId = parseDodokTarget(raw);
-        return channelId ? formatDodokTarget(channelId) : undefined;
-      },
+      normalizeTarget: normalizeDodokTarget,
       inferTargetChatType: () => "channel",
       targetResolver: {
         looksLikeId: (raw: string) => parseDodokTarget(raw) !== null,
-        hint: "session:<dodok session uuid>",
+        hint: "session:<dodok session uuid>, channel:<dodok channel uuid>, channel:<dodok channel uuid>/daily",
       },
       // 돌려준 경로의 키가 코어의 delivery-mirror 전사 자리다 — 채널 키만 돌려주면 스레드 세션의 툴 전송이 채널 세션
       // 전사에 샌다(ADR 0006 「아웃바운드와 delivery-mirror 누수」 절). SDK 기본 precedence 는 replyToId 를 먼저 보는데
       // 우리 replyToId 는 인바운드 메시지 id 라 `:thread:<메시지 id>` 라는 없는 세션으로 가므로 쓰지 않는다
       resolveOutboundSessionRoute: ({ cfg, agentId, accountId, target, currentSessionKey, threadId }) => {
-        const conversationId = parseDodokTarget(target);
-        if (!conversationId) return null;
+        const parsed = parseDodokTarget(target);
+        if (!parsed) return null;
+        const routeThreadId = outboundRouteThreadId({ currentSessionKey, threadId });
+        // 옛 문맥과 옛 작업은 `channel:<세션 ID>` 를 준다 — 그 세션 안이거나 스레드가 있으면 세션이다
+        const toChannel =
+          parsed.kind === "channel" &&
+          routeThreadId === undefined &&
+          conversationIdFromSessionKey(currentSessionKey) !== parsed.id;
+        const conversationId = toChannel ? channelPostPeer(parsed.id) : parsed.id;
         const route = buildChannelOutboundSessionRoute({
           cfg,
           agentId,
@@ -767,9 +790,8 @@ export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>(
           peer: { kind: "channel", id: conversationId },
           chatType: getConversationChatType(conversationId) ?? "channel",
           from: `dodok:${accountId ?? DEFAULT_ACCOUNT_ID}`,
-          to: formatDodokTarget(conversationId),
+          to: toChannel ? normalizeDodokTarget(target)! : formatDodokTarget(conversationId),
         });
-        const routeThreadId = outboundRouteThreadId({ currentSessionKey, threadId });
         return buildThreadAwareOutboundSessionRoute({
           route,
           ...(routeThreadId === undefined ? {} : { threadId: routeThreadId }),
@@ -864,6 +886,18 @@ export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>(
     },
     gateway: {
       startAccount: async (ctx) => await startDodokAccount(ctx as never),
+    },
+  },
+  threading: {
+    // 코어는 글자로 견준다 — 같은 대화를 `channel:<ID>` 로 적어 둔 옛 문맥에서 `session:<ID>` 로 보내면 다른 대화로 본다
+    matchesToolContextTarget: ({ target, toolContext }) => {
+      const id = parseDodokTarget(target)?.id;
+      return (
+        id !== undefined &&
+        [toolContext.currentMessagingTarget, toolContext.currentChannelId].some(
+          (current) => current !== undefined && parseDodokTarget(current)?.id === id,
+        )
+      );
     },
   },
   outbound: {

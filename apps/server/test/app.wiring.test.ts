@@ -824,6 +824,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
             "a2uiMedia",
             "a2uiCharts",
             "attachmentRead",
+            "channelPost",
           ],
         },
       });

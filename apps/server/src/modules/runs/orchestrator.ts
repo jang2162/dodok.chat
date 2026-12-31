@@ -61,6 +61,7 @@ import { isConversationClosed } from "../conversations/store";
 import { directRunBlock } from "../directs/service";
 import { dmReadOnlyReason } from "../dms/service";
 import {
+  type PickConversation,
   consumeCard,
   createAgentMessage,
   createSystemMessage,
@@ -111,7 +112,7 @@ import {
   type MediaLineFilter,
   stripMediaLines,
 } from "./media-lines";
-import { assertProactiveTarget } from "./proactive";
+import { proactiveTarget } from "./proactive";
 import { type RunPatch, TERMINAL_STATUSES, transition } from "./machine";
 import * as store from "./store";
 import { createRunTimers } from "./timers";
@@ -1725,12 +1726,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     threadRootId: string | undefined,
     surface: NewSurface | undefined,
     silent = false,
+    conversationId: string | PickConversation = msg.conversationId,
   ): Promise<Message> {
     return createAgentMessage(
       db,
       bus,
       {
-        conversationId: msg.conversationId,
+        conversationId,
         threadRootId,
         agentId,
         runId,
@@ -2154,17 +2156,27 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           const sender = { providerAgentId: msg.agentId, connectionId };
           const { outboundId, conversationId } = msg;
           try {
-            const agentId = await assertProactiveTarget(db, { ...sender, conversationId, now: now() });
+            const target = await proactiveTarget(db, {
+              ...sender,
+              conversationId,
+              channelPost: msg.channelPost,
+              text: msg.text,
+              now: now(),
+              onPickIgnored: () =>
+                logger.warn({ ...sender, outboundId }, "proactive session choice unusable — default used"),
+            });
             const message = await storeAgentMessage(
               msg,
               uploadedBy,
-              agentId,
+              target.agentId,
               undefined,
               threadRootId,
               surface,
+              false,
+              target.conversationId,
             );
             logger.info(
-              { ...sender, outboundId, conversationId, messageId: message.id },
+              { ...sender, outboundId, conversationId: message.conversationId, messageId: message.id },
               "proactive message",
             );
             return { messageId: message.id, ...shown };

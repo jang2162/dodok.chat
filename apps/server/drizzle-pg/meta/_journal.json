@@ -113,6 +113,13 @@
       "when": 1798702595642,
       "tag": "0015_proactive_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798722627012,
+      "tag": "0016_proactive_sessions",
+      "breakpoints": true
     }
   ]
 }

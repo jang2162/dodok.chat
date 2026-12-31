@@ -3,11 +3,14 @@
  * `openclaw` 를 import 하지 않는다 — 단위 테스트 대상.
  */
 import {
+  type ChannelPost,
   ComponentsV1,
   CONVERSATION_ONLY_REASON,
   dodokSessionKey,
   Id,
   parseDodokSessionKey,
+  type PastedIdKind,
+  prefixedId,
   threadMatchesSessionKey,
   type OutboundMessage,
 } from "@dodok/shared";
@@ -20,20 +23,40 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export const THREAD_ONLY_REASON = "dodok: 이 대화는 스레드라 이 스레드에만 보낼 수 있습니다";
 
-/** 코어에 주는 dodok 대상 — 코어의 세션 키와 대화 문맥이 이 꼴로 쌓여 있어 바꾸지 않는다 */
+/** 받는 곳. `daily` 는 채널에 날마다 세션 하나(`channel:<ID>/daily`) */
+export type DodokTarget = { kind: PastedIdKind; id: string; daily: boolean };
+
+/** 대화의 문맥으로 코어에 주는 대상 — `channel:` 이면 그 대화에서 만든 자동화의 글이 새 세션으로 간다 */
 export function formatDodokTarget(conversationId: string): string {
-  return `channel:${conversationId}`;
+  return prefixedId("session", conversationId);
+}
+
+/** 코어가 저장하고 견주는 꼴. 접두어를 지켜야 보낼 때 세션인지 채널인지 안다 */
+export function normalizeDodokTarget(raw: string): string | undefined {
+  const target = parseDodokTarget(raw);
+  return target ? prefixedId(target.kind, target.id) + (target.daily ? "/daily" : "") : undefined;
+}
+
+/** `session:<세션 ID>`, `channel:<채널 ID>`, `channel:<채널 ID>/daily`, 맨 ID(세션으로 읽는다). 앞에 `dodok:` 가 붙어도 된다 */
+export function parseDodokTarget(raw: string): DodokTarget | null {
+  const [, prefix, id, daily] =
+    /^(?:dodok:)?(?:(session|channel):)?([^/]*)(\/daily)?$/i.exec(raw.trim()) ?? [];
+  if (id === undefined || !UUID_RE.test(id)) return null;
+  const kind = prefix?.toLowerCase() === "channel" ? "channel" : "session";
+  if (daily && kind !== "channel") return null;
+  return { kind, id: id.toLowerCase(), daily: daily !== undefined };
 }
 
 /**
- * 받는 대상: 앱에서 복사한 `session:<세션 ID>` 와 옛 꼴 `channel:<세션 ID>`, 맨 ID(앞에 `dodok:` 가 붙어도 된다). 세션 ID 인지는 서버가 본다
+ * 코어가 채널로 보낸 글을 적어 두는 자리. 채널 id 를 그대로 쓰면 옛 채널에서는 「이전 대화」의 기록에 다른 세션의 글이 섞인다(그 대화는 id 가
+ * 채널 id 와 같다)
  */
-export function parseDodokTarget(raw: string): string | null {
-  const value = raw
-    .trim()
-    .replace(/^dodok:/i, "")
-    .replace(/^(?:session|channel):/i, "");
-  return UUID_RE.test(value) ? value.toLowerCase() : null;
+export const channelPostPeer = (channelId: string): string => `new-${channelId}`;
+
+/** 에이전트가 글의 맨 첫 줄에 적은 세션 — 그 줄을 뗀 글과 함께 돌려준다 */
+export function takeSessionLine(text: string): { text: string; session?: string } {
+  const line = /^\[\[dodok session:(.*)\]\][^\S\n]*(?:\n(?:[^\S\n]*\n)*|$)/i.exec(text);
+  return line ? { text: text.slice(line[0].length), session: line[1]!.trim().slice(0, 500) } : { text };
 }
 
 export function conversationIdFromSessionKey(sessionKey: string | null | undefined): string | null {
@@ -126,6 +149,7 @@ export type BuildOutboundInput = {
   attachmentIds?: string[];
   correlation?: OutboundCorrelation;
   unprompted?: OutboundMessage["unprompted"];
+  channelPost?: ChannelPost | undefined;
   now: Date;
 };
 
@@ -171,6 +195,7 @@ export function buildOutboundMessage(input: BuildOutboundInput): OutboundResult 
       ...(message.components ? { components: message.components } : {}),
       attachmentIds: message.attachmentIds,
       ...(input.unprompted ? { unprompted: input.unprompted } : {}),
+      ...(input.channelPost ? { channelPost: input.channelPost } : {}),
       ts: message.ts,
     },
   };
@@ -183,6 +208,9 @@ export const SENDER_UNKNOWN_REASON =
 /** 다른 메신저의 대화 등에서 온 글 — 받으면 그쪽 사람이 dodok 에 글을 넣는 길이 된다 */
 export const SENDER_SESSION_REASON =
   "dodok: cron의 실행이나 dodok 대화에서 시작한 일의 글만 dodok으로 보낼 수 있습니다";
+
+export const TARGET_FORMS =
+  "session:<세션 ID>(그 세션), channel:<채널 ID>(실행할 때마다 새 세션), channel:<채널 ID>/daily(날마다 세션 하나)";
 
 /**
  * 코어가 먼저 보내는 글(자동화의 announce, 서브에이전트나 뒤에서 돈 명령이 끝난 뒤의 답장, 런 오류 알림)의 보낸 이와 자리.
@@ -201,10 +229,16 @@ export function coreSendRoute(ctx: {
       sessionKey: string;
       threadId?: string;
       unprompted: "late" | "proactive";
+      channelPost?: Pick<ChannelPost, "daily" | "jobId" | "runId">;
     }
   | { ok: false; error: string } {
-  const conversationId = parseDodokTarget(ctx.to) ?? conversationIdFromSessionKey(ctx.to);
-  if (!conversationId) return { ok: false, error: `dodok: invalid target ${ctx.to}` };
+  const target = parseDodokTarget(ctx.to);
+  const conversationId = target?.id ?? conversationIdFromSessionKey(ctx.to);
+  if (!conversationId)
+    return {
+      ok: false,
+      error: `dodok: 받는 곳을 읽을 수 없습니다: ${ctx.to}. 쓸 수 있는 꼴: ${TARGET_FORMS}`,
+    };
   const requested =
     ctx.threadId === undefined || ctx.threadId === null || ctx.threadId === ""
       ? undefined
@@ -214,13 +248,16 @@ export function coreSendRoute(ctx: {
   const agentId = /^agent:([^:]+):/i.exec(ctx.sessionKey ?? "")?.[1];
   if (agentId === undefined) return { ok: false, error: SENDER_UNKNOWN_REASON };
   const session = parseDodokSessionKey(ctx.sessionKey ?? undefined);
-  if (!session && !/^agent:[^:]+:cron:/i.test(ctx.sessionKey ?? ""))
-    return { ok: false, error: SENDER_SESSION_REASON };
+  const [, jobId, runId] = /^agent:[^:]+:cron:([^:]+)(?::run:([^:]+))?/i.exec(ctx.sessionKey ?? "") ?? [];
+  if (!session && jobId === undefined) return { ok: false, error: SENDER_SESSION_REASON };
   if (session && session.conversationId !== conversationId)
     return { ok: false, error: CONVERSATION_ONLY_REASON };
   if (session?.threadRootId && requested !== undefined && requested !== session.threadRootId)
     return { ok: false, error: THREAD_ONLY_REASON };
   const threadId = requested ?? session?.threadRootId;
+  if (target?.daily && threadId) return { ok: false, error: "dodok: /daily 와 스레드는 함께 쓸 수 없습니다" };
+  // dodok 대화에서 시작한 일의 글은 옛 문맥이 `channel:<세션 ID>` 를 준다. 스레드를 정한 것도 세션을 적은 것이다
+  const toChannel = !session && !threadId && target?.kind === "channel" && jobId !== undefined;
   return {
     ok: true,
     conversationId,
@@ -228,6 +265,7 @@ export function coreSendRoute(ctx: {
     sessionKey: dodokSessionKey(agentId, conversationId, threadId),
     ...(threadId ? { threadId } : {}),
     unprompted: session ? "late" : "proactive",
+    ...(toChannel ? { channelPost: { daily: target.daily, jobId, ...(runId ? { runId } : {}) } } : {}),
   };
 }
 
@@ -280,7 +318,9 @@ export type MessageToolSendInput = {
 export function messageToolSendToOutbound(input: MessageToolSendInput): OutboundResult {
   const session = parseDodokSessionKey(input.sessionKey ?? undefined);
   const rawTarget = firstString(input.params, ["to", "target", "channelId"]);
-  const conversationId = rawTarget ? parseDodokTarget(rawTarget) : (session?.conversationId ?? null);
+  const conversationId = rawTarget
+    ? (parseDodokTarget(rawTarget)?.id ?? null)
+    : (session?.conversationId ?? null);
   if (!conversationId) return { ok: false, error: "to: dodok 세션 id(session:<uuid>)를 해석할 수 없습니다" };
   if (input.sessionKey && conversationId !== session?.conversationId) {
     return { ok: false, error: CONVERSATION_ONLY_REASON };

@@ -154,13 +154,15 @@ async function assertHasSessions(db: DbOrTx, channel: { id: string; kind: string
 
 /**
  * PATCH 판정의 재료 — 그 사람이 이 대화를 만들었나·이 채널의 세션 관리자인가. direct 는 세션 관리자가 없고 참여자 누구나 다루므로
- * (계획 판정 PH5) 관리자로 친다 — 부르는 쪽이 이미 접근 판정으로 참여자만 들였다
+ * (계획 판정 PH5) 관리자로 친다 — 부르는 쪽이 이미 접근 판정으로 참여자만 들였다. 1:1 DM 의 주인도 같다: 그 에이전트의 자동화가 연 세션은
+ * 주인이 만든 것이 아니라서, 멤버인 주인이 자기 DM 의 세션을 닫지 못한다
  */
 export async function conversationActor(
   db: DbOrTx,
   conversation: Conversation,
   userId: string,
 ): Promise<{ isCreator: boolean; isManager: boolean }> {
+  const channel = await getChannel(db, conversation.channelId);
   return {
     isCreator:
       conversation.createdBy.type === "user"
@@ -169,7 +171,8 @@ export async function conversationActor(
           // 알림을 받는 그 사람이 닫고 다시 열 수 있어야 한다. 웹은 같은 원천(`subsession.requestedBy`)으로 단추를 가른다
           ((await subsessionRequesters(db, [conversation.id])).get(conversation.id) ?? []).includes(userId),
     isManager:
-      (await getChannel(db, conversation.channelId))?.kind === "direct" ||
+      channel?.kind === "direct" ||
+      (channel?.kind === "dm" && channel.dmOwnerId === userId) ||
       (await isSessionManager(db, conversation.channelId, userId)),
   };
 }

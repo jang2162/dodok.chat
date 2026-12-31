@@ -82,29 +82,69 @@ When an agent reads a file from a direct message or private channel that you lin
 
 ## Get automation results in dodok
 
-OpenClaw automations (cron) can post their results to a conversation. On the Gateway's computer, create the job with `session:<session ID>` in `--to`. If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
+OpenClaw automations (cron) can post their results to a conversation. On the Gateway's computer, create the job and set the destination in `--to`.
+
+| `--to` | Where results go |
+| --- | --- |
+| `session:<session ID>` | Always that session |
+| `channel:<channel ID>` | A new session for each run |
+| `channel:<channel ID>/daily` | One session per day |
+
+To copy these values, open the **⋯** menu of a session or channel in the session list and select **세션 ID 복사** (Copy session ID) or **채널 ID 복사** (Copy channel ID). The copied text already starts with `session:` or `channel:`. To collect results in one session per day, add `/daily` at the end.
 
 ```bash
-openclaw cron add --name "Morning summary" --cron "0 9 * * *" --session isolated --agent main \
-  --message "Summarize what happened yesterday" --announce --channel dodok --to session:<session ID>
+# Morning briefing: a new session every day
+openclaw cron add --name "Morning briefing" --cron "0 7 * * *" --session isolated --agent main \
+  --message "Summarize today's schedule and what changed yesterday" \
+  --announce --channel dodok --to channel:<channel ID>
+
+# Hourly check: one session for the whole day
+openclaw cron add --name "Server check" --cron "0 * * * *" --session isolated --agent main \
+  --message "Check the servers" \
+  --announce --channel dodok --to channel:<channel ID>/daily
 ```
 
-To copy this value, open the **⋯** menu of the session in the session list and select **세션 ID 복사** (Copy session ID). The copied text already starts with `session:`. A value that starts with `channel:` and came from **채널 ID 복사** (Copy channel ID) does not work.
+If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
 
-Jobs that you created earlier with `--to channel:<session ID>` keep working. If a job with `session:` fails with `invalid target`, update the plugin.
+A new session is titled with the job name and the date, such as "Morning briefing · 12월 31일". To change it, change the job's `--name`. The date follows the workspace time zone. Sessions are not closed automatically.
 
-An agent can post to two places:
+### Let the agent choose the session
+
+When `--to` starts with `channel:`, the agent can choose a session in that channel. In the job's message, ask it to write `[[dodok session: TITLE]]` as the first line of its answer. That line does not appear in the conversation.
+
+```bash
+openclaw cron add --name "News" --cron "0 18 * * *" --session isolated --agent main \
+  --message "Summarize the biggest news story today. Start your answer with [[dodok session: AI news]] or [[dodok session: Business news]], whichever fits." \
+  --announce --channel dodok --to channel:<channel ID>
+```
+
+- If the channel has an open session with exactly that title, the result goes there. If not, a new session opens with that title. Sessions that people started count too.
+- You can also name a session by ID with `[[dodok session: session:<session ID>]]`.
+- If the line names a session in another channel or a closed session, the result goes where `--to` says.
+- One run posts to one session. To use separate sessions, create separate jobs.
+
+If an agent has OpenClaw's `cron` tool, you can ask it in a conversation:
+
+> Create two automations that summarize the news every evening. Collect AI news in the "AI news" session and business news in the "Business news" session.
+
+### Where agents can post
 
 - Its one-to-one direct message with a person
-- An open session of a channel where the agent is a member or was invited
+- A channel where the agent is a member
+- An open session the agent was invited to (`session:` only)
 
-It cannot post to private channels, group direct messages, subsessions, closed sessions, or archived channels. If you close the session, change `--to` to another session. `openclaw cron runs --id <job ID>` shows why a result was not delivered.
+It cannot post to private channels, group direct messages, subsessions, closed sessions, or archived channels. In a channel where only session managers can create sessions, it can post only to existing sessions. `openclaw cron runs --id <job ID>` shows why a result was not delivered.
+
+`channel:` and `/daily` need plugin 0.12.0 or later. If a job fails with `invalid target`, update the plugin.
+
+> [!IMPORTANT]
+> A channel ID is the same as the session ID of its **이전 대화** (Earlier conversation). A job you created earlier with `channel:` and that ID now opens new sessions. To keep posting to **이전 대화**, change `--to` to `session:`. Jobs with another session's ID after `channel:` still post to that session.
 
 - Results of jobs that only run a command (`--command`) and failure alerts cannot be delivered. OpenClaw does not say which agent they come from.
 - Messages that the agent sends with the `message` tool inside an automation are refused. Use `--announce`.
 - Mentions in a result do not call other agents.
 
-To cap how many arrive per day, set **자동으로 보내는 글의 일일 한도** (Daily limit for automatic messages) in **설정 → 운영 → 한도** (Settings → Operations → Limits). It counts messages per agent in one session, and there is no limit at first. The day starts at midnight in the workspace time zone. Results of a job that runs in a conversation's session (`--session session:<session key>`) do not count toward this limit.
+To cap how many arrive per day, set **자동으로 보내는 글의 일일 한도** (Daily limit for automatic messages) in **설정 → 운영 → 한도** (Settings → Operations → Limits). It counts messages per agent in one session. For `channel:` destinations it counts all of them in that channel. There is no limit at first. The day starts at midnight in the workspace time zone. Results of a job that runs in a conversation's session (`--session session:<session key>`) do not count toward this limit.
 
 > [!WARNING]
 > An agent that has OpenClaw's `cron` tool can create these jobs itself. dodok cannot tell who created a job. To prevent this, turn off the `cron` tool for that agent in the OpenClaw settings.
