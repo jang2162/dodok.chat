@@ -18,6 +18,8 @@ import {
   PLUGIN_UPDATE_DEADLINE_MS,
   type PluginUpdate,
   type RemoteUpdateStarted,
+  UPDATE_BLOCK_TEXT,
+  updateBlockOf,
   UpdateGatewayBody,
 } from "@dodok/shared";
 import { and, eq, notInArray, sql } from "drizzle-orm";
@@ -108,8 +110,11 @@ export async function prepareGatewayUpdate(
   if (!row) throw apiError("NOT_FOUND", "gateway not found");
   if (!row.enabled || row.approvedAt === null)
     throw apiError("CONFLICT", "꺼 두었거나 승인 전인 Gateway 입니다");
-  const plugin = ctx.gateways.gatewaySetupDetails().find((d) => d.id === id)?.bridge.plugin ?? null;
+  const bridge = ctx.gateways.gatewaySetupDetails().find((d) => d.id === id)?.bridge;
+  const plugin = bridge?.plugin ?? null;
   if (!plugin) throw apiError("ADAPTER_UNAVAILABLE", "플러그인이 연결되어 있지 않습니다");
+  const block = updateBlockOf(bridge?.install);
+  if (block !== null) throw apiError("CONFLICT", UPDATE_BLOCK_TEXT[block], { reason: "unsupported" });
   if (plugin.remoteUpdate !== "on")
     throw apiError(
       "CONFLICT",

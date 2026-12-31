@@ -9,7 +9,13 @@ import { INBOUND_MESSAGE_CHANGES_MAX, InboundMessageChange } from "../messages/c
 import { parseDodokSessionKey } from "../session-key";
 import { NpmIntegrity } from "../plugin-npm";
 import { OutboundMessageSurface, type OutboundSurface, type OutboundSurfaceResult } from "../surfaces";
-import { RemoteUpdateAck, RemoteUpdateOutcome, RemoteUpdateVersion, Sha256Hex } from "../setup";
+import {
+  GatewayInstall,
+  RemoteUpdateAck,
+  RemoteUpdateOutcome,
+  RemoteUpdateVersion,
+  Sha256Hex,
+} from "../setup";
 
 export const BridgeCapability = z.enum([
   "agents.list",
@@ -50,6 +56,8 @@ export const BridgeHello = z.object({
   remoteUpdate: z.boolean().optional(),
   /** 지난 원격 업데이트의 결과(U5). 꼴이 틀리면 hello 를 거절하지 않고 버린다 */
   lastUpdate: RemoteUpdateOutcome.optional().catch(undefined),
+  /** 이 Gateway 의 OpenClaw 를 누가 깔았나 — 모르는 owner 면 버린다(모르는 것으로 본다) */
+  install: GatewayInstall.optional().catch(undefined),
 });
 export type BridgeHello = z.infer<typeof BridgeHello>;
 export const BridgeHelloResult = z.object({

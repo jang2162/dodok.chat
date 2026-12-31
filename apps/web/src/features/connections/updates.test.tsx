@@ -1,4 +1,5 @@
 import type { ConnectionsResponse, ConnectionUpdate, UpdateRef } from "@dodok/shared";
+import { gatewayCommands } from "@dodok/shared";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,7 +123,8 @@ describe("업데이트 화면", () => {
   });
 
   it("Gateway — 기다리는 동안 얼마나 걸리는지, 상한이 지나면 켜는 명령부터, 실패하면 기록을 보인다", async () => {
-    const gateway = { kind: "gateway" as const, latest: "0.8.0" };
+    const commands = gatewayCommands({ install: { owner: null }, version: "0.8.0", origin: "https://x" });
+    const gateway = { kind: "gateway" as const, latest: "0.8.0", commands };
     const startedAt = new Date(Date.now() - 4 * 60_000).toISOString();
     items = [
       item(1, { ...gateway, state: "offline", version: "0.7.0", update: { ...updating, startedAt } }),
@@ -186,15 +188,32 @@ describe("업데이트 화면", () => {
   });
 
   it("직접 해야 하는 것 — 갈래마다 까닭과 그 연결의 명령. 막힌 것과 버전을 모르는 플러그인은 명령이 없다", async () => {
-    const plugin = { kind: "gateway" as const, latest: "0.5.1", version: "0.5.0", state: "manual" as const };
+    const commands = gatewayCommands({ install: { owner: null }, version: "0.5.1", origin: "https://x" });
+    const plugin = {
+      kind: "gateway" as const,
+      latest: "0.5.1",
+      version: "0.5.0",
+      state: "manual" as const,
+      commands,
+    };
     items = [
       item(1, { state: "manual", reason: "off" }),
       item(2, { ...plugin, name: "집", reason: "unsupported" }),
       item(3, { ...plugin, name: "회의실", reason: "blocked", reasonText: "Gateway를 업데이트하세요." }),
-      item(4, { ...plugin, name: "옛집", reason: "unsupported", latest: null }),
+      item(4, {
+        ...plugin,
+        name: "옛집",
+        reason: "unsupported",
+        latest: null,
+        commands: { ...commands, update: null },
+      }),
       item(5, { state: "offline", version: null }),
+      item(6, { ...plugin, name: "앱", reason: "app" }),
+      item(7, { ...plugin, name: "상자", reason: "container" }),
     ];
     open();
+    expect(await rowOf("앱")).toHaveTextContent(/앱이 백그라운드 서비스 없이.*plugins install.*not loaded/);
+    expect(await rowOf("상자")).toHaveTextContent(/컨테이너 안에서.*컨테이너를 다시 시작하세요/);
     expect(await rowOf("러너1")).toHaveTextContent("원격 업데이트가 꺼져 있습니다");
     expect(await rowOf("러너1")).toHaveTextContent("npm i -g @dodok/runner@latest");
     expect(await rowOf("집")).toHaveTextContent("이 버전은 앱에서 업데이트할 수 없습니다");

@@ -378,8 +378,10 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     const npmStatus = (
       remoteUpdate: "on" | "unsupported",
       first: NonNullable<Parameters<typeof statusOf>[0]>["first"] = {},
+      install: GatewaySetup["bridge"]["install"] = { owner: null },
     ) =>
       statusOf({
+        ...(install ? { install } : {}),
         plugin: { version: "0.5.0", npmUpdate: true, remoteUpdate },
         pluginMatches: false,
         pluginRelease: { state: "available", version: "0.6.0", minHostVersion: null },
@@ -412,12 +414,67 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
       );
     });
 
+    // 어떻게 돌리는 Gateway 인가에 따라 — 버튼이 되는 것은 누르기 전에 버튼만, 실패한 뒤에 명령
+    const APP = COMMAND.replaceAll("openclaw gateway", "~/.openclaw/bin/openclaw gateway").replace(
+      "openclaw plugins",
+      "~/.openclaw/bin/openclaw plugins",
+    );
+    const SCRIPT = "curl -fsS https://chat.example.com/api/v1/setup/plugin-install.sh | bash -s update";
+    it.each<[string, GatewaySetup["bridge"]["install"] | null, boolean, string, RegExp | null]>([
+      ["앱의 LaunchAgent", { owner: "macos-app" }, true, APP, null],
+      [
+        "앱이 직접",
+        { owner: "macos-app", appHosted: true },
+        false,
+        APP,
+        /앱이 백그라운드 서비스 없이.*not loaded.*괜찮/,
+      ],
+      ["npm, Linux", { owner: null }, true, COMMAND, null],
+      [
+        "컨테이너",
+        { owner: "container-image" },
+        false,
+        "openclaw plugins install npm:@dodok/openclaw-plugin@0.6.0 --force --accept-capabilities",
+        /컨테이너 안에서.*컨테이너를 다시 시작하세요/,
+      ],
+      ["모름, 원격 업데이트 됨(0.7.0~0.8.1)", null, true, SCRIPT, null],
+      ["모름, 안 됨(macOS 의 0.6.0 까지)", null, false, SCRIPT, /이 플러그인 버전은 원격 업데이트를/],
+    ])("%s", async (_name, install, button, command, text) => {
+      const show = async (first = {}) => {
+        const status = npmStatus(button ? "on" : "unsupported", first);
+        const gateway = statusOf({
+          ...(install ? { install } : {}),
+          pluginRelease: { state: "available", version: "0.6.0", minHostVersion: null },
+        }).gateways[0]!;
+        const { install: _install, ...bridge } = status.gateways[0]!.bridge;
+        status.gateways[0] = {
+          ...status.gateways[0]!,
+          commands: gateway.commands,
+          bridge: { ...bridge, ...(install ? { install } : {}) },
+        };
+        stubSetupServer({ status });
+        renderConnection();
+        return group();
+      };
+      const box = await show();
+      expect(within(box).queryAllByRole("button", { name: "업데이트" })).toHaveLength(button ? 1 : 0);
+      expect(within(box).queryAllByText(command)).toHaveLength(button ? 0 : 1);
+      expect(box).not.toHaveTextContent("openclaw update");
+      if (text) expect(box).toHaveTextContent(text);
+      if (!button) return;
+      cleanup();
+      vi.unstubAllGlobals();
+      const failed = await show({ update: { state: "failed", message: "설치 실패", at: PAST } });
+      expect(within(failed).getByText(command)).toBeInTheDocument();
+    });
+
     // Gateway 를 내린 뒤 올라오지 않으면 플러그인이 끊긴 채 상한이 지난다 — 이때 안내가 가장 필요하다
     it("플러그인이 끊긴 채여도 업데이트 중과 응답 없음을 보이고, 응답이 없으면 명령도 보인다", async () => {
       const gone = (update: NonNullable<GatewaySetup["update"]>) =>
         stubSetupServer({
           status: statusOf({
             plugin: null,
+            install: { owner: null },
             pluginMatches: null,
             pluginRelease: { state: "available", version: "0.6.0", minHostVersion: null },
             first: { pluginNpm: null, update },

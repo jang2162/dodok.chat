@@ -797,6 +797,7 @@ src/
 │                         delivery-mirror 가 새다), 채널 세션은 threadId 인자를 쓰지 않는다(outboundRouteThreadId). handleAction 은 세션 키에서 스레드를 풀어 OutboundMessage.threadId —
 │                         세션 키의 대화가 아닌 `to`(같은 채널의 다른 세션·채널 id·다른 채널)나 dodok 모양이 아닌 세션 키면 shared CONVERSATION_ONLY_REASON, 스레드 세션에서 그 스레드가 아닌 threadId 면 THREAD_ONLY_REASON(outbound.ts)으로 ToolInputError. 세션 키가 없으면 `to` 의 대화로 키를 만든다(서버의 세션 행 규칙이 받는다). 결과 글 `sent to dodok channel <id>`·`details.channelId` 의 값은 대화 id 다. sendText 는 ctx.threadId 로 스레드에, 최종 답(deliver)도 threadId 를 싣는다.
 │                         hello capabilities = DODOK_BRIDGE_CAPABILITIES(`run_id_in_outbound`·`config.set`·`threads`). SDK 를 그대로 불러 `test/channel.test.ts` 가 시험한다
+├─ gateway-install.ts     readGatewayInstall — Gateway 를 돌리는 OpenClaw 를 누가 깔았나(앱·npm·컨테이너). hello 의 install
 ├─ bundle-hash.ts         Phase 3 ②. computeBundleSha256(import.meta.url) — 자기 번들 파일의 sha256(읽기 실패·file: 아님이면 undefined → hello 에서 필드를 뺀다).
 │                         channel.ts 가 모듈 스코프에서 한 번 재서 hello 의 bundleSha256 에 싣는다. 세대마다 다른 임시 경로에서 평가돼도 내용이 같아 값이 같다(ADR 0004).
 │                         `scripts/build.mjs` 가 산출물 글자로 두 자리(`computeBundleSha256(import.meta.url)`·`bundleSha256: BUNDLE_SHA256`)를 확인하고 없으면 빌드를 멈춘다

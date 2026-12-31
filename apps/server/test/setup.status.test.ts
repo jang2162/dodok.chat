@@ -225,6 +225,7 @@ describe("buildSetupStatus", () => {
     runnerFile: null,
     serverVersion: "1.2.3",
     publicUrl: "wss://chat.example.com/bridge",
+    serverUrl: "https://chat.example.com",
   };
   const build = (p: GatewaySetupEntry["bridge"]["plugin"], f: typeof file | null) =>
     buildSetupStatus({ ...base, gateways: [row], details: [entry(p)], pluginFile: f });
@@ -257,6 +258,7 @@ describe("buildSetupStatus", () => {
             pairing: null,
           },
           bridge: { state: "connected", plugin },
+          commands: { start: "openclaw gateway start", update: null },
           pluginMatches: true,
         },
       ],
@@ -443,6 +445,28 @@ describe("buildSetupStatus", () => {
     });
     expect(SetupStatus.parse(rejectedStatus)).toEqual(rejectedStatus);
     expect(first(rejectedStatus).bridge).toEqual({ state: "down", plugin: null, rejected });
+
+    // 터미널의 명령 — 끊겨도 마지막에 안 install 로. 꺼 둔 Gateway 는 모르는 것으로
+    const commands = (install: GatewaySetupEntry["bridge"]["install"], enabled = true) => {
+      const status = buildSetupStatus({
+        ...base,
+        gateways: [{ ...row, enabled }],
+        details: [
+          { ...entry(null), bridge: { state: "down", plugin: null, ...(install ? { install } : {}) } },
+        ],
+        pluginFile: file,
+        pluginRelease: { value: release },
+      });
+      expect(SetupStatus.parse(status)).toEqual(status);
+      return first(status).commands;
+    };
+    const script = "curl -fsS https://chat.example.com/api/v1/setup/plugin-install.sh | bash -s update";
+    expect(commands({ owner: "macos-app" }).update).toMatch(
+      /^~\/\.openclaw\/bin\/openclaw gateway stop .*openclaw-plugin@0\.2\.0/,
+    );
+    expect(commands({ owner: null }).update).toMatch(/^openclaw gateway stop /);
+    expect(commands(undefined).update).toBe(script);
+    expect(commands({ owner: "macos-app" }, false).update).toBe(script);
   });
 
   it("gateway.drift: 받은 버전이 핀과 다를 때만 — 같거나 모르면(null) false [운영 보강 5.2]", () => {

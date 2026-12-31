@@ -6,9 +6,9 @@ import {
   type RemoteUpdateProgress,
   type RemoteUpdateStarted,
   type RunnerSummary,
-  GATEWAY_START_COMMAND,
-  manualPluginUpdateCommand,
-  pluginNpmSpec,
+  UPDATE_BLOCK_TEXT,
+  type UpdateBlock,
+  updateBlockOf,
 } from "@dodok/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -41,8 +41,18 @@ export function gatewayUpdatingText(startedAt: string, connected: boolean, now: 
     minutes < 2 ? "보통 1분쯤 걸립니다." : "하던 일이 있으면 끝나기를 기다리느라 10분까지 걸릴 수 있습니다.";
   return `${doing}${passed} ${until}`;
 }
-/** Gateway 가 있는 컴퓨터의 터미널에서 플러그인을 직접 설치하는 명령 — 원격 업데이트를 못 하는 플러그인(macOS 의 0.6.0 까지 등)과 실패한 뒤에 보인다 */
-export const pluginUpdateCommand = (version: string) => manualPluginUpdateCommand(pluginNpmSpec(version));
+/** 버튼이 늘 거절되는 Gateway — 버튼 대신 까닭과 명령을 보인다. 명령 앞에 붙는 글과 뒤에 붙는 글 */
+export const BLOCKED_TEXT: Record<UpdateBlock, { before: string; after: string }> = {
+  app: {
+    before: `${UPDATE_BLOCK_TEXT.app} Gateway가 있는 컴퓨터의 터미널에서 실행하세요:`,
+    after:
+      "마지막에 ‘Gateway service not loaded’가 나와도 괜찮습니다. OpenClaw 앱이 Gateway를 다시 시작합니다. 몇 분이 지나도 연결되지 않으면 앱을 종료했다가 다시 여세요.",
+  },
+  container: {
+    before: `${UPDATE_BLOCK_TEXT.container} 컨테이너 안에서 실행하세요:`,
+    after: "설치가 끝나면 컨테이너를 다시 시작하세요.",
+  },
+};
 /** 업데이트 중에 상태를 다시 받는 간격 — 다시 붙음은 wire 로도 오지만 상한 지남은 오지 않는다 */
 const POLL_MS = 3_000;
 
@@ -88,13 +98,13 @@ export function GatewayCommandWait() {
 }
 
 /** 꺼진 채 남았을 수 있는 Gateway — 켜는 명령을 먼저 */
-export function GatewayNoResponse({ name }: { name: string }) {
+export function GatewayNoResponse({ name, command }: { name: string; command: string }) {
   return (
     <>
       <p role="alert" className="text-sm font-medium text-ui-danger-text">
         {GATEWAY_NO_RESPONSE_TEXT}
       </p>
-      <CopyBlock text={GATEWAY_START_COMMAND} label={`${name} 시작 명령 복사`} />
+      <CopyBlock text={command} label={`${name} 시작 명령 복사`} />
       <GatewayCommandWait />
     </>
   );
@@ -276,11 +286,11 @@ function PluginQueued({ gatewayId }: { gatewayId: string }) {
 }
 
 /** 실패했거나 응답이 없는 뒤의 안내 */
-function ManualUpdate({ version }: { version: string }) {
+function ManualUpdate({ command }: { command: string }) {
   return (
     <>
       <p className="text-ui-muted">그래도 안 되면 플러그인을 직접 설치하세요:</p>
-      <CopyBlock text={pluginUpdateCommand(version)} label="업데이트 명령 복사" />
+      <CopyBlock text={command} label="업데이트 명령 복사" />
       <GatewayCommandWait />
     </>
   );
@@ -315,17 +325,18 @@ export function PluginUpdate({
     onSuccess: () => setOpen(false),
   });
   const plugin = gateway.bridge.plugin;
+  const { commands } = gateway;
   if (!plugin) {
     // Gateway 를 내렸다 올리는 동안과, 올라오지 않은 채 상한이 지난 뒤 — 플러그인이 없다고 진행 줄까지 지우지 않는다
     if (view?.state !== "updating" && view?.state !== "timeout") return null;
     return (
       <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
         {view.state === "timeout" ? (
-          <GatewayNoResponse name={gateway.name} />
+          <GatewayNoResponse name={gateway.name} command={commands.start} />
         ) : (
           <ProgressLine view={view} updatingText={gatewayUpdatingText(view.startedAt, false, Date.now())} />
         )}
-        {view.state === "timeout" && npmRelease !== null && <ManualUpdate version={npmRelease} />}
+        {view.state === "timeout" && commands.update !== null && <ManualUpdate command={commands.update} />}
       </div>
     );
   }
@@ -338,7 +349,8 @@ export function PluginUpdate({
   // 같은 빌드면 할 것이 없다. 진행·실패가 남아 있으면 그 줄은 보인다
   const behind = npm ? npmBehind : pluginFileAvailable && gateway.pluginMatches !== true;
   const updating = view?.state === "updating";
-  const manualVersion = npmBehind && !npmLocked ? npmRelease : null;
+  const manual = npmBehind && !npmLocked ? commands.update : null;
+  const block = updateBlockOf(gateway.bridge.install);
   const openDialog = () => {
     start.reset();
     setActiveRuns(null);
@@ -387,12 +399,15 @@ export function PluginUpdate({
       )}
       {behind &&
         plugin.remoteUpdate === "unsupported" &&
-        (manualVersion ? (
+        (manual ? (
           <>
             <p className="text-ui-muted">
-              이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. Gateway 호스트의 터미널에서 실행하세요:
+              {block
+                ? BLOCKED_TEXT[block].before
+                : "이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. Gateway 호스트의 터미널에서 실행하세요:"}
             </p>
-            <CopyBlock text={pluginUpdateCommand(manualVersion)} label="업데이트 명령 복사" />
+            <CopyBlock text={manual} label="업데이트 명령 복사" />
+            {block && <p className="text-ui-muted">{BLOCKED_TEXT[block].after}</p>}
             <GatewayCommandWait />
           </>
         ) : (
@@ -403,7 +418,7 @@ export function PluginUpdate({
         ))}
       <PluginQueued gatewayId={gateway.id} />
       {view?.state === "timeout" ? (
-        <GatewayNoResponse name={gateway.name} />
+        <GatewayNoResponse name={gateway.name} command={commands.start} />
       ) : (
         <ProgressLine
           view={view}
@@ -412,9 +427,9 @@ export function PluginUpdate({
             : {})}
         />
       )}
-      {manualVersion &&
-        plugin.remoteUpdate === "on" &&
-        (view?.state === "failed" || view?.state === "timeout") && <ManualUpdate version={manualVersion} />}
+      {manual && plugin.remoteUpdate === "on" && (view?.state === "failed" || view?.state === "timeout") && (
+        <ManualUpdate command={manual} />
+      )}
       {start.isError && !open && (
         <p role="alert" className="font-medium text-ui-danger-text">
           {updateError(start.error)}

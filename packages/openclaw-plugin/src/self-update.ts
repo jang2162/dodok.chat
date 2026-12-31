@@ -50,8 +50,11 @@ import {
   RemoteUpdateVersion,
   Sha256Hex,
   type PluginUpdateResult,
-  OPENCLAW_UPDATE_COMMAND,
+  APP_OPENCLAW,
+  type GatewayInstall,
+  openclawUpdateHint,
 } from "@dodok/shared";
+import { readGatewayInstall } from "./gateway-install";
 
 export const UPDATE_DIR_NAME = "dodok-update";
 export const DISABLED_MESSAGE =
@@ -618,8 +621,12 @@ export function newerConfigVersion(configPath: string, gatewayVersion: string): 
   return at !== -1 && wrote[at]! > running[at]! ? touched : null;
 }
 
-export const newerConfigMessage = (touched: string, gatewayVersion: string) =>
-  `OpenClaw 설정을 Gateway(${gatewayVersion})보다 새 버전(${touched})이 저장했습니다. 지금 다시 시작하면 Gateway가 켜지지 않아 업데이트하지 않았습니다. Gateway가 있는 컴퓨터의 터미널에서 ${OPENCLAW_UPDATE_COMMAND}를 실행한 뒤 다시 시도하세요. OpenClaw 앱이 돌리는 Gateway면 앱을 업데이트하세요`;
+export const newerConfigMessage = (
+  touched: string,
+  gatewayVersion: string,
+  install: GatewayInstall | undefined,
+) =>
+  `OpenClaw 설정을 Gateway(${gatewayVersion})보다 새 버전(${touched})이 저장했습니다. 지금 다시 시작하면 Gateway가 켜지지 않아 업데이트하지 않았습니다. ${openclawUpdateHint(install)}. 그 뒤 다시 시도하세요`;
 
 /** 3. Gateway 가 서비스인가 — 아니면 내린 뒤 gateway start 로 다시 올릴 수 없다 */
 async function ensureService(opts: StartPluginUpdateOptions, exists: (p: string) => boolean): Promise<void> {
@@ -694,6 +701,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
   const guardJob = job && launchdJob(paths, uid!, `guard-${now}`);
   const guardEnv = guardJob?.envFile ?? join(paths.dir, "guard.env");
   // 토큰은 넘기지 않는다 — 스크립트는 이미 받은 파일만 깐다
+  const install = readGatewayInstall(opts.openclawEntry, opts.env);
   const env: NodeJS.ProcessEnv = {
     ...opts.env,
     ...(opts.openclawNode ? { DODOK_OPENCLAW_NODE: opts.openclawNode } : {}),
@@ -713,7 +721,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
   try {
     const configPath = opts.env.OPENCLAW_CONFIG_PATH?.trim() || join(opts.stateDir, "openclaw.json");
     const touched = opts.gatewayVersion && newerConfigVersion(configPath, opts.gatewayVersion);
-    if (touched) throw new PrepareError(newerConfigMessage(touched, opts.gatewayVersion!));
+    if (touched) throw new PrepareError(newerConfigMessage(touched, opts.gatewayVersion!, install));
     // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
     tmpDir = mkdtempSync(join(paths.dir, "download-"));
     const tgz = await downloadVerified(opts, tmpDir);
@@ -731,6 +739,8 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
     const pluginRoot = restorablePluginRoot(opts.pluginRoot, opts.stateDir);
     const common = {
       paths,
+      updateHint: openclawUpdateHint(install),
+      ...(install?.owner === "macos-app" ? { cli: APP_OPENCLAW } : {}),
       ...(service ? { service } : {}),
       ...(pluginRoot ? { pluginRoot } : {}),
       ...(Number.isInteger(port) && port > 0 && port < 65_536 ? { port } : {}),

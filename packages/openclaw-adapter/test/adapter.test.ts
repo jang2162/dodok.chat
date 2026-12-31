@@ -387,6 +387,26 @@ describe("createOpenClawAdapter — 설정 상세(setupDetail)", () => {
     expect(support()).toBe("on");
   });
 
+  it("OpenClaw 를 누가 깔았나 — 다시 켤 서비스가 없으면 원격 업데이트를 시키지 않고, 끊겨도 기억한다. 모르는 값은 버린다", async () => {
+    const caps = { ...hello, capabilities: [...hello.capabilities, "remoteUpdate", "updateGuard"] };
+    const now = () => adapter.setupDetail().bridge;
+    for (const [install, support] of [
+      [{ owner: null }, "on"],
+      [{ owner: "macos-app" }, "on"],
+      [{ owner: "macos-app", appHosted: true }, "unsupported"],
+      [{ owner: "container-image" }, "unsupported"],
+    ] as const) {
+      const socket = await plugin({}, { ...caps, install });
+      expect(now()).toMatchObject({ install, plugin: { remoteUpdate: support } });
+      socket.disconnect();
+      await until(() => now().plugin === null, "disconnected");
+      expect(now().install).toEqual(install);
+    }
+    await plugin({}, { ...caps, install: { owner: "someone-new" } });
+    expect(now()).not.toHaveProperty("install");
+    expect(now().plugin?.remoteUpdate).toBe("on");
+  });
+
   it("Gateway 가 linux 면 옛 플러그인도 on", async () => {
     gatewayHello = {
       server: { version: "2026.12.21" },
