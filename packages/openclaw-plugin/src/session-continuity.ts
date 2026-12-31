@@ -3,7 +3,7 @@
  * formatConversationBlock). 앞 턴의 헤더와 에이전트 자신의 답은 그 세션 전사에 이미 있다.
  *
  * 리셋은 서버가 다 알지 못한다(OpenClaw 쪽 `/new`·`/reset`·일일·유휴 리셋·컴팩션). 그래서 플러그인이 판정한다:
- * - 런이 시작될 때(onAgentRunStart — 코어가 세션을 이미 골랐다) 그 세션 항목의 `sessionId`·`lifecycleRevision`·`compactionCount` 를 기억한다.
+ * - 런이 시작될 때(inbound.ts runStartCallbacks — 코어가 세션을 이미 골랐다) 그 세션 항목의 `sessionId`·`lifecycleRevision`·`compactionCount` 를 기억한다.
  * - 다음 전달에서 지금 항목의 셋이 기억과 같고, 코어의 리셋 정책(evaluateSessionFreshness)으로 이번 턴에 리셋되지 않을 때만 이어 간다.
  *   OpenClaw `/new`·`/reset`·control UI 리셋(`sessions.reset`)은 `sessionId` 를 그대로 두고 `lifecycleRevision` 만 새로 뽑는다(설치본
  *   `dist/session-reset-service-*.mjs`·`dist/get-reply-*.mjs`) — 그래서 `sessionId` 만으로는 못 가른다. 컴팩션은 `compactionCount` 를 바꾼다.

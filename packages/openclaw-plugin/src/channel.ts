@@ -58,7 +58,13 @@ import {
 } from "./config";
 import { writeChannelConfig } from "./config-writer";
 import { channelPromptContext, groupSystemPromptFor } from "./context";
-import { type DodokChatKind, type DodokInboundFacts, toDeliverResult, toInboundFacts } from "./inbound";
+import {
+  type DodokChatKind,
+  type DodokInboundFacts,
+  runStartCallbacks,
+  toDeliverResult,
+  toInboundFacts,
+} from "./inbound";
 import { appendNotes, inboundSaveArgs, prepareInboundMedia } from "./inbound-media";
 import { bridgeHttpOrigin, downloadAttachment, uploadAttachment } from "./media-http";
 import {
@@ -293,7 +299,7 @@ export async function rememberSessionGeneration(
   }
 }
 
-async function dispatchInbound(params: {
+export async function dispatchInbound(params: {
   delivery: InboundDeliver;
   account: ResolvedDodokAccount;
   channelRuntime: ChannelRuntime;
@@ -405,7 +411,7 @@ async function dispatchInbound(params: {
   };
   setCorrelation(facts.sessionKey, correlation);
 
-  // ack 는 먼저 오는 쪽으로 한 번만 정해진다 — 런 시작(onAgentRunStart) 또는 런 없이 끝난 디스패치 결과
+  // ack 는 먼저 오는 쪽으로 한 번만 정해진다 — 런 시작(runStartCallbacks) 또는 런 없이 끝난 디스패치 결과
   let resolveAck: (result: InboundDeliverResult) => void = () => {};
   let rejectAck: (error: unknown) => void = () => {};
   const ack = new Promise<InboundDeliverResult>((resolve, reject) => {
@@ -424,13 +430,13 @@ async function dispatchInbound(params: {
       replyOptions: {
         // Gateway 런 id 를 우리 런 id 로 맞춘다 — WS 경로(chat/agent 이벤트)와 runId 로 dedupe
         runId: facts.correlation.runId,
-        onAgentRunStart: (runId: string) => {
+        ...runStartCallbacks((runId) => {
           correlation.providerRunId = runId;
           // 코어가 이 턴의 세션을 골랐다 — 그 세대를 적어 다음 턴의 「이어 감」 판정에 쓴다(session-continuity.ts)
           void rememberSessionGeneration(facts.agentId, facts.sessionKey, logger);
           logger.info(logLine("run-start", { deliveryId: facts.correlation.deliveryId, runId }));
           resolveAck(toDeliverResult({ kind: "dispatch" }, runId));
-        },
+        }),
       },
       ...(facts.botLoopProtection
         ? {

@@ -18,6 +18,7 @@ import {
 import { resolveStableChannelMessageIngress } from "openclaw/plugin-sdk/channel-ingress-runtime";
 import {
   continuingSession,
+  dispatchInbound,
   DODOK_BRIDGE_CAPABILITIES,
   pluginHello,
   DODOK_COMMAND_INGRESS,
@@ -27,6 +28,7 @@ import {
   rememberSessionGeneration,
   routeInboundConversation,
 } from "../src/channel";
+import { setDodokRuntime } from "../src/runtime";
 import { sessionGenerations } from "../src/session-continuity";
 import { THREAD_ONLY_REASON } from "../src/outbound";
 
@@ -515,5 +517,104 @@ describe("이어 감 판정 — 런 시작 때 적은 세대와 다음 전달(se
     });
     expect(await continuingSession(delivery("2026-11-27T00:00:00.000Z"), cfg, logger, failing)).toBe(false);
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("런 시작 ack — OpenClaw 판마다 부르는 이름이 다르다", () => {
+  const RUN = "0192f000-0000-7000-8000-00000000a003";
+  const delivery = {
+    deliveryId: "0192f000-0000-7000-8000-00000000d003",
+    kind: "message",
+    channelId: CH,
+    conversationId: CH,
+    conversationTitle: "대화",
+    agentId: "main",
+    sessionKey: CHANNEL_KEY,
+    runId: RUN,
+    message: {
+      id: "0192f000-0000-7000-8000-00000000b003",
+      author: { type: "user", handle: "mia", displayName: "Mia" },
+      text: "@main 안녕",
+      attachments: [],
+      ts: "2026-12-31T00:05:00.000Z",
+    },
+    context: { recentMessages: [], participants: [], relayRules: "" },
+    options: {},
+  } as InboundDeliver;
+  type ReplyOptions = {
+    onAgentRunStart?: (runId: string) => unknown;
+    onPreparedAgentRunStart?: (start: { runId: string; transcriptStart: null }) => unknown;
+  };
+  const legacy = (o: ReplyOptions) => o.onAgentRunStart?.(RUN);
+  const prepared = (o: ReplyOptions) => o.onPreparedAgentRunStart?.({ runId: RUN, transcriptStart: null });
+
+  /** 런을 시작만 하고 끝내지 않는 호스트 — ack 가 런 시작에서 오지 않으면 `pending` 이다 */
+  async function ackFrom(start: (options: ReplyOptions) => unknown) {
+    const info = vi.fn();
+    const returned: unknown[] = [];
+    const getSessionEntryAsync = vi.fn(async () => ({ sessionId: "s1", updatedAt: Date.now() }));
+    setDodokRuntime({
+      config: { current: () => ({}) },
+      agent: { session: { getSessionEntryAsync } },
+      channel: {},
+    } as unknown as Parameters<typeof setDodokRuntime>[0]);
+    sessionGenerations.forget(CHANNEL_KEY);
+    const ack = dispatchInbound({
+      delivery,
+      account: {
+        accountId: "default",
+        bridgeUrl: "ws://127.0.0.1:1/bridge",
+        token: "t",
+      } as Parameters<typeof dispatchInbound>[0]["account"],
+      channelRuntime: {
+        inbound: {
+          buildContext: () => ({}),
+          dispatch: ({ replyOptions }: { replyOptions: ReplyOptions }) => {
+            returned.push(start(replyOptions));
+            return new Promise(() => undefined);
+          },
+        },
+      } as unknown as Parameters<typeof dispatchInbound>[0]["channelRuntime"],
+      bridge,
+      logger: { info, warn: vi.fn(), error: vi.fn() },
+    });
+    const result = await Promise.race([
+      ack,
+      new Promise((resolve) => setTimeout(() => resolve("pending"), 200)),
+    ]);
+    await vi.waitFor(() => expect(returned).toHaveLength(1));
+    return {
+      result,
+      returned: returned[0],
+      starts: info.mock.calls.filter(([line]) => String(line).startsWith("dodok:run-start")).length,
+      reads: getSessionEntryAsync.mock.calls.length,
+      remembered: sessionGenerations.get(CHANNEL_KEY)?.sessionId,
+    };
+  }
+  const acked = {
+    result: { admission: "dispatch", providerRunId: RUN },
+    returned: undefined,
+    starts: 1,
+    reads: 1,
+    remembered: "s1",
+  };
+
+  it("옛 이름만 아는 판(2026.9.4)", async () => {
+    expect(await ackFrom(legacy)).toEqual(acked);
+  });
+
+  it("새 이름만 아는 판(2027년 1월 첫 정식판부터)", async () => {
+    expect(await ackFrom(prepared)).toEqual(acked);
+  });
+
+  it("새 이름이 있으면 그것만 부르는 판(2026.12.x) — 없어질 이름을 쓴다는 경고가 나지 않는다", async () => {
+    const host = vi.fn((o: ReplyOptions) => (o.onPreparedAgentRunStart ? prepared(o) : legacy(o)));
+    expect(await ackFrom(host)).toEqual(acked);
+    expect(host.mock.calls[0]?.[0].onPreparedAgentRunStart).toBeTypeOf("function");
+  });
+
+  it("둘 다 불려도 런 시작은 한 번이다 — 어느 쪽이 먼저든", async () => {
+    expect(await ackFrom((o) => (prepared(o), legacy(o)))).toEqual(acked);
+    expect(await ackFrom((o) => (legacy(o), prepared(o)))).toEqual(acked);
   });
 });
