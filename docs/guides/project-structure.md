@@ -91,7 +91,7 @@ src/
 │                 기본 members)·`ChannelMember.role`(사람 행 member|manager), 그리고 `Message`·`Run`·`RunState`·`Approval` 의 `conversationId`.
 │                 ErrorCode `CONVERSATION_CLOSED`(409)는 `common.ts` 에
 ├─ surfaces/      A2UI 카드(스펙 `docs/superpowers/specs/2026-12-29-a2ui-design.md`). catalog.ts(부품과 상한, 카탈로그 JSON) · eval.ts(경로와 동작을 푼다, 크기 재기) ·
-│                 apply.ts(검사, 고치기, `seenTexts`, 가리킨 첨부) · table.ts(표의 칸과 합계) · policy.ts · tools.ts(도구 `show_ui`·`update_ui` 의 정의와 처리 — 러너와 플러그인이 함께 쓴다) · express-text.ts(글의 따옴표 안만 고친다) ·
+│                 apply.ts(검사, 고치기, `seenTexts`, 가리킨 첨부) · table.ts(표의 칸과 합계) · chart.ts(차트의 자료) · policy.ts · tools.ts(도구 `show_ui`·`update_ui` 의 정의와 처리 — 러너와 플러그인이 함께 쓴다) · express-text.ts(글의 따옴표 안만 고친다) ·
 │                 forms.ts(입력 칸의 값, 검사, 보이는 글, 비밀로 보이는 것. 웹과 서버가 같은 함수를 쓴다)
 ├─ components/    components v1 스키마 (blocks/actions/button/select/modal/media/file) + 제약 검증 — Phase 2 ② 는 이 파일을 안 바꿨다
 ├─ events/        RunEvent 유니온 (AG-UI 이벤트명 채택: TEXT_MESSAGE_START/CONTENT/END,
@@ -1019,7 +1019,7 @@ src/
 │  │                       deactivated.ts(isDeactivated — `Boolean(deactivatedAt)`, 열 이전 오프라인 사본에는 키가 없다. 비활성 판정 한곳: 작성자·멘션 칩·멘션 후보·멤버 표) ·
 │  │                       DeactivatedTag.tsx(멘션 칩의 「비활성」 — 보이는 글자는 aria-hidden, 스크린 리더에는 「 (비활성)」. agents 의 ArchivedTag 와 글자만 다른 같은 꼴)
 │  ├─ surfaces/            A2UI 카드. Surface.tsx(카드 전체, 잠금) · registry.tsx(부품 이름 → 화면) · tree.ts · interactions.ts(결과 줄) · useSurfaceAction.ts(`surface.action`) ·
-│  │                       useForm.ts(쓰는 값과 오류) · drafts.ts(`sessionStorage`) · sent.ts(보낸 값, 낡은 사본에서 가리기) · tableCopy.ts(표를 클립보드로, 수식 막기) ·
+│  │                       useForm.ts(쓰는 값과 오류) · drafts.ts(`sessionStorage`) · sent.ts(보낸 값, 낡은 사본에서 가리기) · tableCopy.ts(표를 클립보드로, 수식 막기) · chart/(눈금과 쌓기, 그림) ·
 │  │                       media.tsx(카드의 이미지들과 크게 보기. 다른 사이트의 이미지는 누른 것만). 변환기는 넣지 않는다
 │  ├─ components/          components v1 카드 렌더러(Phase 2 ②). 사람·에이전트 메시지(MessageItem)와 시스템 카드(SystemCard 의 「이어가기」)가 함께 쓴다.
 │  │                       Components.tsx(카드 전체: 블록을 배열 순서대로 → 모달 트리거 → 결과 줄 `@핸들 — 라벨: 값`(오래된 것부터, 20건이면 「최근 20건」).
