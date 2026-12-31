@@ -26,6 +26,7 @@ import { StreamingBubble } from "@/features/runs/StreamingBubble";
 import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
 import { authorsClient, DEV, ME_USER, renderWithClient } from "../../../test/messages";
 import { remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
+import { useApprovalGoal } from "@/features/approvals/approvalGoal";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { DmViewContext } from "@/features/dms/context";
 import { ReadSenderContext } from "@/features/reads/readSender";
@@ -1312,6 +1313,8 @@ describe("MessageList 승인 알림 줄", () => {
   afterEach(() => {
     useApprovalStore.getState().reset();
     useRunStore.getState().reset();
+    // 「보기」 로 연 스레드를 그리지 않는 시험은 찾아갈 카드를 남긴다 — 같은 승인을 쓰는 뒤 시험이 그 카드로 간다
+    useApprovalGoal.setState({ id: undefined });
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
