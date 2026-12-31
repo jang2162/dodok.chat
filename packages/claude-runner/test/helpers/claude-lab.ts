@@ -40,7 +40,8 @@ export const claudeBins = (): string[] =>
   [bundled(), ...(process.env.DODOK_CLAUDE_BIN ?? "").split(",")].filter((b) => !!b) as string[];
 
 type Block = Record<string, unknown>;
-export type Step = { text: string } | { tool: string; input: object };
+/** `slow` 는 답을 시작한 뒤 끝내기까지의 시간(ms) — 그 사이에 작업이 끝나게 한다 */
+export type Step = ({ text: string } | { tool: string; input: object }) & { slow?: number };
 export type ModelRequest = { tools?: { name: string }[]; messages: unknown[]; system?: unknown };
 /** 요청의 글 전부를 보고 다음 할 일을 정한다 */
 export type Model = (said: string, request: ModelRequest) => Step;
@@ -106,6 +107,7 @@ export async function claudeLab() {
             { type: "text_delta", text: step.text },
           ];
     send("content_block_start", { index: 0, content_block: block });
+    if (step.slow) await new Promise((resolve) => setTimeout(resolve, step.slow));
     send("content_block_delta", { index: 0, delta });
     send("content_block_stop", { index: 0 });
     send("message_delta", { delta: { stop_reason: "tool" in step ? "tool_use" : "end_turn" }, usage });

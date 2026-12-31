@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { compareVersions } from "@dodok/shared";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { type ClaudeLab, claudeBins, claudeLab, type LabRun, type Step } from "./helpers/claude-lab";
 
@@ -130,38 +129,32 @@ it.each(bins)("중지하면 곧 끝나고, 그 세션을 이어 간다 %#", TIME
   expect(last(next)).toContain("STOPPED-WORD");
 });
 
-it.for(bins)(
-  "백그라운드 셸 — 붙들어 두었다가 끝나면 이어서 답하고 놓는다 %#",
-  TIMEOUT,
-  async (bin, { skip }) => {
-    const cli = await lab.open(bin);
-    // 그 전의 판은 끝 알림보다 「작업 없음」을 먼저 보내, 이어서 답하기 전에 프로세스를 놓는다
-    if (compareVersions(cli.found.version ?? "0", "2.1.292") < 0) return skip();
-    const session = randomUUID();
-    const mode = { permissionMode: "bypassPermissions" as const, session };
-    const first = await cli.run({
-      ...mode,
-      does: (said) =>
-        said.includes("run-bg") && !said.includes("tool_result")
-          ? bash("sleep 4; echo BG-OUT", { run_in_background: true })
-          : {
-              text: said.includes("MIDDLE-WORD")
-                ? "MIDDLE-REPLY"
-                : said.includes("<task-notification>")
-                  ? "LATE-REPLY"
-                  : "FIRST-REPLY",
-            },
-      text: "run-bg",
-    });
-    expect(first.final?.text).toBe("FIRST-REPLY");
-    expect(cli.held()).toBe(true);
-    expect(cli.tasks.at(-1)).toMatchObject([{ kind: "shell" }]);
-    await vi.waitFor(() => expect(cli.followups[0]?.final?.text).toBe("LATE-REPLY"), { timeout: 20_000 });
-    await vi.waitFor(() => expect(cli.held()).toBe(false), { timeout: 15_000 });
-    expect(cli.followups).toHaveLength(1);
-    expect(cli.tasks.at(-1)).toEqual([]);
-  },
-);
+it.for(bins)("백그라운드 셸 — 붙들어 두었다가 끝나면 이어서 답하고 놓는다 %#", TIMEOUT, async (bin) => {
+  const cli = await lab.open(bin);
+  const session = randomUUID();
+  const mode = { permissionMode: "bypassPermissions" as const, session };
+  const first = await cli.run({
+    ...mode,
+    does: (said) =>
+      said.includes("run-bg") && !said.includes("tool_result")
+        ? bash("sleep 4; echo BG-OUT", { run_in_background: true })
+        : {
+            text: said.includes("MIDDLE-WORD")
+              ? "MIDDLE-REPLY"
+              : said.includes("<task-notification>")
+                ? "LATE-REPLY"
+                : "FIRST-REPLY",
+          },
+    text: "run-bg",
+  });
+  expect(first.final?.text).toBe("FIRST-REPLY");
+  expect(cli.held()).toBe(true);
+  expect(cli.tasks.at(-1)).toMatchObject([{ kind: "shell" }]);
+  await vi.waitFor(() => expect(cli.followups[0]?.final?.text).toBe("LATE-REPLY"), { timeout: 20_000 });
+  await vi.waitFor(() => expect(cli.held()).toBe(false), { timeout: 15_000 });
+  expect(cli.followups).toHaveLength(1);
+  expect(cli.tasks.at(-1)).toEqual([]);
+});
 
 it.each(bins)("붙들어 둔 프로세스에 사람의 글과 바뀐 설정을 넣는다 %#", TIMEOUT, async (bin) => {
   const cli = await lab.open(bin);
@@ -209,8 +202,6 @@ it.each(bins)("서브에이전트 — 앞에서와 백그라운드에서 %#", TI
   expect(last(await cli.run({ ...mode, does: [{ tool: "Agent", input: fork }] }))).toContain(
     "Agent type 'fork' not found",
   );
-  // 그 전의 판은 백그라운드 셸처럼 이어서 답하기 전에 프로세스를 놓는다
-  if (compareVersions(cli.found.version ?? "0", "2.1.292") < 0) return;
   const back = await cli.run({ ...mode, does: does(true) });
   expect(back.final?.text).toBe("WAITS");
   await vi.waitFor(() => expect(cli.followups.at(-1)?.final?.text).toBe("KNOWS"), { timeout: 20_000 });
@@ -252,4 +243,74 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   expect(JSON.stringify(r.requests)).not.toContain("sekrit-value");
   expect(existsSync(join(lab.workdir, "SOUL.md"))).toBe(true);
   expect(readFileSync(join(lab.workdir, "SOUL.md"), "utf8")).toContain("# 봇");
+});
+
+/** 띄운 서브에이전트가 1초쯤 뒤에 끝나고, 본 답은 그보다 늦게 끝난다 */
+const overlapping =
+  (names: string[], type = "general-purpose") =>
+  (said: string): Step => {
+    const own = /SUB-TASK-(\w)/.exec(said)?.[1];
+    if (own && !said.includes("main-word")) return { text: `SUB-ANSWER-${own}`, slow: 700 };
+    if (said.includes("HUMAN-WORD")) return { text: "HUMAN-REPLY" };
+    const known = names.filter((n) => said.includes(`SUB-ANSWER-${n}`));
+    if (known.length > 0) return { text: `KNOWS-${known.join("")}` };
+    const next = names.find((n) => !said.includes(`SUB-TASK-${n}`));
+    return next === undefined
+      ? { text: "MAIN-REPLY", slow: 2500 }
+      : {
+          tool: "Agent",
+          input: {
+            description: "d",
+            prompt: `SUB-TASK-${next}`,
+            subagent_type: type,
+            run_in_background: true,
+          },
+        };
+  };
+
+it.each(bins)("본 답을 쓰는 사이에 서브에이전트가 끝나면 이어서 답한다 %#", TIMEOUT, async (bin) => {
+  const cli = await lab.open(bin);
+  const mode = { permissionMode: "bypassPermissions" as const, text: "main-word" };
+  for (const names of [["A"], ["A", "B"]]) {
+    cli.followups.length = 0;
+    const r = await cli.run({ ...mode, does: overlapping(names) });
+    expect(r.final?.text).toBe("MAIN-REPLY");
+    await vi.waitFor(() => expect(cli.held()).toBe(false), { timeout: 20_000 });
+    expect(cli.followups.map((f) => [f.final?.text, f.error])).toEqual([
+      [`KNOWS-${names.join("")}`, undefined],
+    ]);
+  }
+});
+
+it.each(bins)("그 사이에 온 사람의 글에는 이어지는 답 뒤에 답한다 %#", TIMEOUT, async (bin) => {
+  const cli = await lab.open(bin);
+  const session = randomUUID();
+  const mode = { permissionMode: "bypassPermissions" as const, session };
+  const does = overlapping(["A"]);
+  const first = await cli.run({ ...mode, text: "main-word", does });
+  const human = await cli.run({ ...mode, text: "HUMAN-WORD", does });
+  expect([first.final?.text, ...cli.followups.map((f) => f.final?.text), human.final?.text]).toEqual([
+    "MAIN-REPLY",
+    "KNOWS-A",
+    "HUMAN-REPLY",
+  ]);
+  expect(last(human)).toContain("KNOWS-A");
+});
+
+it.each(bins)("그 사이에 중지하면 이어서 답하지 않는다 %#", TIMEOUT, async (bin) => {
+  const cli = await lab.open(bin);
+  const stop = new AbortController();
+  const ends = setInterval(() => {
+    if (cli.late.some((e) => e.type === "SUBAGENT_FINISHED")) stop.abort();
+  }, 20);
+  const r = await cli.run({
+    permissionMode: "bypassPermissions",
+    text: "main-word",
+    does: overlapping(["A"]),
+    signal: stop.signal,
+  });
+  clearInterval(ends);
+  expect(r.final).toMatchObject({ text: "", stopReason: "aborted" });
+  await vi.waitFor(() => expect(cli.held()).toBe(false), { timeout: 20_000 });
+  expect(cli.followups).toEqual([]);
 });

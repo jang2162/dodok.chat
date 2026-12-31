@@ -1289,7 +1289,7 @@ async function runTurn(
   const end = () => {
     ended = true;
     // 작업이 남았으면 붙든다 — 아니면 입력을 닫아 CLI 가 끝나게 하고, 끝나지 않으면 유예 뒤 닫는다
-    if (sp.finishTurn()) {
+    if (sp.finishTurn(interrupted)) {
       holding = true;
       turn.done();
     }

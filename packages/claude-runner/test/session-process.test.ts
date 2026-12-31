@@ -1105,6 +1105,243 @@ describe("세션 프로세스 — 스스로 연 턴·한 번에 한 턴·끄기(
   });
 });
 
+describe("세션 프로세스 — 답을 쓰는 사이에 끝난 작업", () => {
+  /** 2.1.291 까지는 「작업 없음」이 끝 알림보다 먼저 온다 */
+  const doneOldOrder = (id = "b1"): ScriptStep[] => [
+    script.tasksChanged([]),
+    script.taskUpdated(id, { status: "completed" }),
+    script.taskNotification(id, "completed"),
+  ];
+  const KEY = runSpec().start.deliver.sessionKey;
+  const emptyResult = () => script.success("", { num_turns: 0 });
+
+  it.each([
+    ["새 차례", shellDone],
+    ["옛 차례", doneOldOrder],
+  ])("답이 끝나자마자 CLI 가 스스로 연 턴을 추가 응답으로 받는다 — %s", async (_name, done) => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      ...shellStarted(),
+      ...done(),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      script.init(),
+      ...script.textTurn("msg_f", ["다 끝났어요"]),
+      { waitInput: true },
+    );
+    const first = start(runSpec());
+    await first.done;
+    await until(() => fake.calls[0]!.finished);
+    expect(hooks.order).toEqual([
+      [RUN_1, "띄웠어요"],
+      [FOLLOW, "다 끝났어요"],
+    ]);
+    expect(finals(first.emitted)).toHaveLength(1);
+    expect(hooks.followups).toEqual([{ sessionKey: KEY, originRunId: RUN_1, taskIds: ["b1"] }]);
+    expect(hooks.heldLog).toEqual([
+      [KEY, true],
+      [KEY, false],
+    ]);
+  });
+
+  it("쉬는 동안 「작업 없음」이 먼저 와도 끝 알림을 기다린다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    const [empty, ...rest] = doneOldOrder();
+    fake.script(
+      script.init(),
+      ...shellStarted(),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      { sleep: 10 },
+      empty!,
+      { sleep: 60 },
+      ...rest,
+      script.init(),
+      ...script.textTurn("msg_f", ["다 끝났어요"]),
+      { waitInput: true },
+    );
+    await start(runSpec()).done;
+    await until(() => fake.calls[0]!.finished);
+    expect(hooks.order.at(-1)).toEqual([FOLLOW, "다 끝났어요"]);
+  });
+
+  it("알림 뒤에 도구 결과가 왔으면 그 턴의 답이 이미 알림을 읽었다 — 기다리지 않고 닫는다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      ...shellStarted(),
+      ...shellDone(),
+      script.toolResult("toolu_1", "ok"),
+      ...script.textTurn("msg_1", ["다 읽었어요"]),
+      { waitInput: true },
+    );
+    await start(runSpec()).done;
+    await until(() => fake.calls[0]!.finished);
+    expect(hooks.heldLog).toEqual([]);
+    expect(hooks.followups).toEqual([]);
+  });
+
+  it("여럿이 끝나면 추가 응답 하나다 — CLI 가 먼저 내는 빈 result 는 답이 아니다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      ...shellStarted("b1"),
+      ...shellStarted("b2"),
+      ...shellDone("b1"),
+      ...shellDone("b2"),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      script.init(),
+      emptyResult(),
+      script.init(),
+      ...script.textTurn("msg_f", ["둘 다 끝"]),
+      { waitInput: true },
+    );
+    await start(runSpec()).done;
+    await until(() => fake.calls[0]!.finished);
+    expect(hooks.followups).toEqual([{ sessionKey: KEY, originRunId: RUN_1, taskIds: ["b1", "b2"] }]);
+    expect(hooks.order).toEqual([
+      [RUN_1, "띄웠어요"],
+      [FOLLOW, "둘 다 끝"],
+    ]);
+  });
+
+  it("추가 응답을 쓰는 사이에 또 끝나면 그 뒤에 하나 더 받는다", async () => {
+    const fake = createFakeSdk();
+    const runIds = [FOLLOW, FOLLOW_2];
+    const hooks = hooksSpy(async (req) => followupOk(runIds.shift())(req));
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      ...shellStarted("b1"),
+      ...shellStarted("b2"),
+      script.taskNotification("b1", "completed"),
+      script.tasksChanged([{ task_id: "b2", task_type: "local_bash", description: "pnpm dev" }]),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      script.init(),
+      ...shellDone("b2"),
+      ...script.textTurn("msg_f", ["b1 끝"]),
+      script.init(),
+      ...script.textTurn("msg_g", ["b2 끝"]),
+      { waitInput: true },
+    );
+    await start(runSpec()).done;
+    await until(() => fake.calls[0]!.finished);
+    expect(hooks.followups.map((f) => f.taskIds)).toEqual([["b1"], ["b2"]]);
+    expect(hooks.order).toEqual([
+      [RUN_1, "띄웠어요"],
+      [FOLLOW, "b1 끝"],
+      [FOLLOW_2, "b2 끝"],
+    ]);
+  });
+
+  it("그 사이에 온 사람의 글은 추가 응답 뒤에 넣는다 — 답이 뒤바뀌지 않는다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      ...shellStarted(),
+      ...shellDone(),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      { sleep: 40 },
+      script.init(),
+      ...script.textTurn("msg_f", ["다 끝났어요"]),
+      { waitInput: true },
+    );
+    // 남은 작업이 없으니 추가 응답 뒤에 프로세스를 닫고, 사람의 글은 새로 연다
+    fake.script(script.init(), ...script.textTurn("msg_2", ["둘째"]), { waitInput: true });
+    await start(runSpec()).done;
+    await start(spec2()).done;
+    expect(hooks.order).toEqual([
+      [RUN_1, "띄웠어요"],
+      [FOLLOW, "다 끝났어요"],
+      [RUN_2, "둘째"],
+    ]);
+    expect(fake.calls.map((c) => c.prompts.length)).toEqual([1, 1]);
+  });
+
+  it("CLI 가 턴을 열지 않으면 기다리는 시간 뒤에 닫고, 기다리던 사람의 글을 넣는다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    const steps = [
+      script.init(),
+      ...shellStarted(),
+      ...shellDone(),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+    ];
+    fake.script(...steps, { waitInput: true });
+    await start(runSpec()).done;
+    expect(hooks.heldLog).toEqual([[KEY, true]]);
+    await until(() => fake.calls[0]!.finished);
+    expect(hooks.heldLog.at(-1)).toEqual([KEY, false]);
+    expect(hooks.followups).toEqual([]);
+    fake.script(...steps, { waitInput: true }, script.init(), ...script.textTurn("msg_2", ["둘째"]), {
+      waitInput: true,
+    });
+    await start(runSpec()).done;
+    const second = start(spec2());
+    await second.done;
+    expect(finals(second.emitted)).toMatchObject([{ final: { text: "둘째" } }]);
+  });
+
+  it("중지한 실행 뒤에는 이어서 답하지 않는다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    fake.script(script.init(), ...shellStarted(), ...shellDone(), {
+      waitInterrupt: [
+        script.errorResult("error_during_execution", []),
+        script.init(),
+        ...script.textTurn("msg_f", ["다 끝났어요"]),
+      ],
+    });
+    const first = start(runSpec());
+    await until(() => hooks.tasksLog.at(-1)?.[1].length === 0 && hooks.tasksLog.length > 1);
+    first.controller.abort();
+    await first.done;
+    await until(() => fake.calls[0]!.finished);
+    expect(finals(first.emitted)).toMatchObject([{ final: { text: "", stopReason: "aborted" } }]);
+    expect(hooks.followups).toEqual([]);
+  });
+
+  it("끝난 실행의 사용량을 묻는 사이에 부른 도구도 추가 응답의 것이다", async () => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    const usage = fake.contextUsage;
+    fake.contextUsage = async (call) => {
+      if (call.contextUsageCalls.length <= 1) await asked;
+      return usage(call);
+    };
+    fake.script(
+      script.init(),
+      ...shellStarted(),
+      ...shellDone(),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      script.init(),
+      { callTool: { name: "post", input: { text: "소식" } } },
+      ...script.textTurn("msg_f", ["다 끝났어요"]),
+      { waitInput: true },
+    );
+    const first = start(runSpec());
+    setTimeout(answer, 30);
+    await first.done;
+    await until(() => fake.calls[0]!.finished);
+    expect(first.bridge.posts).toEqual([]);
+    expect(hooks.followupRuns.get(FOLLOW)!.bridge.posts).toHaveLength(1);
+  });
+});
+
 describe("세션 프로세스 — 서브에이전트 활동을 훅으로(서브에이전트 보기 스펙 5.2)", () => {
   const key = runSpec().start.deliver.sessionKey;
   const background = [{ task_id: "a1", task_type: "local_agent", description: "찾기" }];
