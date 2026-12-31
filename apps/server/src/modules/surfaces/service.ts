@@ -99,12 +99,12 @@ export function updateSurface(
         "카드는 1초에 한 번만 고칠 수 있습니다. 의미 있는 변화만 보내세요",
       );
 
-    const { surface: state, componentsChanged } = asValidation(() => {
-      const change = applySurfaceMessages(stateOf(row), input.messages);
-      if (change.surface) assertPolicy(change.surface, row.policy);
-      return change;
+    const { surface: state, ...change } = asValidation(() => {
+      const applied = applySurfaceMessages(stateOf(row), input.messages);
+      if (applied.surface) assertPolicy(applied.surface, row.policy);
+      return applied;
     });
-    const revision = await db.tx((tx) => saveUpdate(tx, row, { outboundId, state, componentsChanged, now }));
+    const revision = await db.tx((tx) => saveUpdate(tx, row, { outboundId, state, ...change, now }));
     await bus.emit("message.updated", { message });
     return { surfaceId, revision };
   });

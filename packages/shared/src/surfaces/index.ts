@@ -88,6 +88,10 @@ export type SurfaceInteractionValues = z.infer<typeof SurfaceInteractionValues>;
 /** 정책을 싣는 확장의 이름(`createSurface.metadata.extensions`) */
 export const SURFACE_POLICY_KEY = "chat_dodok_policy";
 
+/** 칸 id → 에이전트가 마지막으로 값을 넣은 때의 카드 번호와 시각 */
+export const SurfaceFills = z.record(z.string(), z.object({ revision: z.int().min(1), at: IsoDateTime }));
+export type SurfaceFills = z.infer<typeof SurfaceFills>;
+
 /**
  * 읽는 카드 — 저장된 행과 서버가 내보내는 메시지. 상한과 부품의 모양을 보지 않는다: 저장된 카드 하나가 그 메시지가 든 페이지 전체를
  * 500 으로 만들면 안 된다(components v1 의 `StoredItemId` 와 같은 까닭)
@@ -119,5 +123,7 @@ export const MessageSurface = z.object({
   expiresAt: IsoDateTime,
   /** 잠긴 버튼들(1회용 카드) — 하나를 누를 때 카드에 있던 것 모두 */
   consumed: z.array(z.string()),
+  /** 에이전트가 고치며 값을 넣은 칸들(`filledInputs`) — 사람이 쓴 것과 어느 쪽이 나중인지 웹이 가린다. 앞 버전의 서버는 싣지 않는다 */
+  filled: SurfaceFills.optional(),
 });
 export type MessageSurface = z.infer<typeof MessageSurface>;

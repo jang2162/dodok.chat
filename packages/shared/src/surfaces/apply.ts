@@ -27,7 +27,7 @@ import {
   sameJson,
   setPointer,
 } from "./eval";
-import { validateForm } from "./forms";
+import { filledInputs, validateForm } from "./forms";
 
 export { SurfaceError } from "./error";
 
@@ -230,6 +230,8 @@ export type SurfaceChange = {
   surface: SurfaceState | null;
   /** 부품이 바뀌었는가 — `componentsRevision` 을 올릴지 정한다. 데이터만 바뀌면 false */
   componentsChanged: boolean;
+  /** 이번에 에이전트가 값을 넣은 칸들의 id */
+  filled: string[];
 };
 
 /**
@@ -245,6 +247,7 @@ export function applySurfaceMessages(
     fail(`한 번에 ${SURFACE_LIMITS.updates}개까지 고칠 수 있습니다`);
   const byId = new Map(current.components.map((c) => [c.id, c]));
   const written = new Set<string>();
+  const paths: string[] = [];
   let dataModel = JSON.parse(JSON.stringify(current.dataModel)) as DataModel;
   for (const [i, m] of messages.entries()) {
     const target =
@@ -256,12 +259,13 @@ export function applySurfaceMessages(
     if (target.surfaceId !== current.surfaceId) fail(`\`${target.surfaceId}\` 는 고치려는 카드가 아닙니다`);
     if ("deleteSurface" in m) {
       if (i !== messages.length - 1) fail("deleteSurface 뒤에는 아무것도 쓸 수 없습니다");
-      return { surface: null, componentsChanged: true };
+      return { surface: null, componentsChanged: true, filled: [] };
     }
     if ("updateDataModel" in m) {
       // 받은 메시지의 객체를 카드에 그대로 걸지 않는다 — 뒤 메시지가 그 안을 고친다
       const value: unknown = JSON.parse(JSON.stringify(m.updateDataModel.value ?? null));
       dataModel = setPointer(dataModel, m.updateDataModel.path, value);
+      paths.push(m.updateDataModel.path);
       continue;
     }
     for (const c of m.updateComponents.components) {
@@ -277,5 +281,5 @@ export function applySurfaceMessages(
   const before = new Map(current.components.map((c) => [c.id, c]));
   const componentsChanged =
     components.length !== current.components.length || components.some((c) => !sameJson(c, before.get(c.id)));
-  return { surface, componentsChanged };
+  return { surface, componentsChanged, filled: filledInputs(current, surface, paths) };
 }

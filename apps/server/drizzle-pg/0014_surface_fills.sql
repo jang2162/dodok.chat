@@ -1,0 +1,1 @@
+ALTER TABLE "message_surfaces" ADD COLUMN "filled_json" jsonb DEFAULT '{}'::jsonb NOT NULL;

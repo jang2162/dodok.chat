@@ -16,6 +16,7 @@ import {
   pathOf,
   readPointer,
   resolveText,
+  sameJson,
   setPointer,
 } from "./eval";
 
@@ -91,6 +92,23 @@ export function inputsSentBy(
 export function dateParts(c: SurfaceComponentOf<"DateTimeInput">): { date: boolean; time: boolean } {
   const time = c.enableTime === true;
   return { date: c.enableDate === true || !time, time };
+}
+
+/**
+ * 고치면서 값을 넣은 칸들의 id. 칸의 경로를 바로 썼으면 값이 같아도 넣은 것이다 — 사람이 고친 칸을 「다시 3시로」 바꿀 때 데이터는 그대로라,
+ * 값만 견주면 모른다. 위를 통째로 썼으면(`/f`) 값이 달라진 칸만이다 — 하나를 고치려고 다시 적은 나머지로 사람이 쓴 것을 지우지 않는다
+ */
+export function filledInputs(before: CardParts, after: CardParts, written: readonly string[]): string[] {
+  const paths = written.map((p) => parsePointer(p) ?? []);
+  const old = new Map(inputsOf(before.components).map((c) => [c.id, c]));
+  return inputsOf(after.components)
+    .filter((c) => {
+      const at = pathSegments(c);
+      if (paths.some((p) => p.length >= at.length && at.every((s, i) => s === p[i]))) return true;
+      const was = old.get(c.id);
+      return !sameJson(was && initialValue(was, before.dataModel), initialValue(c, after.dataModel));
+    })
+    .map((c) => c.id);
 }
 
 const DATE = String.raw`(\d{4})-(\d{2})-(\d{2})`;
