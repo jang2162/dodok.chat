@@ -256,6 +256,7 @@ describe("buildQueryOptions", () => {
       CLAUDE_CONFIG_DIR: "/home/u/.dodok-runner/claude",
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
+      CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "8192",
     });
     const serialized = JSON.stringify(o.env);
     for (const secret of ["sk-ant-secret", "drn_secret", "aws-secret", "ANTHROPIC_API_KEY", "AWS_SECRET"]) {

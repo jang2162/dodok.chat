@@ -1,4 +1,4 @@
-import { compareVersions } from "@dodok/shared";
+import { compareVersions, surfaceToolsFor } from "@dodok/shared";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -40,7 +40,7 @@ type Block = Record<string, unknown>;
 type Step = { text: string } | { tool: string; input: object };
 let base: string;
 let steps: Step[] = [];
-let requests: { tools?: unknown[]; messages: unknown[] }[] = [];
+let requests: { tools?: { name: string; description?: string }[]; messages: unknown[] }[] = [];
 const api = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -153,7 +153,7 @@ it.each(bins)("준 글이 그대로 간다 %#", { timeout: 60_000 }, async (bin)
     const sink = createRunSink({
       workdir,
       bridge: {
-        ...createFakeBridge(),
+        ...createFakeBridge({ a2ui: true, a2uiForms: true }),
         requestApproval: (r) => void asked.push(`${r.toolName} ${r.args}`),
         waitDecision: async () => ({ decision: "deny" }),
       },
@@ -196,6 +196,11 @@ it.each(bins)("준 글이 그대로 간다 %#", { timeout: 60_000 }, async (bin)
     expect(said, name).toContain("ECHO-LISTED");
     if (name.includes("인자")) expect(said, name).toContain("ECHO ");
   }
+
+  // 폼까지 실린 카드 도구의 설명(3천 자 남짓)이 잘리지 않는다. 상한을 바꾸는 변수는 2.1.280 부터 안다(run.ts cliEnv)
+  const card = surfaceToolsFor({ forms: true })[0]!;
+  const given = requests.flatMap((r) => r.tools ?? []).find((t) => t.name === `mcp__dodok__${card.name}`);
+  expect(given?.description).toBe(card.description);
 
   // 스킬 파일에 적힌 글 — CLI 가 이 변수를 아는 판부터다(run.ts cliEnv)
   if (compareVersions((await driver.detect(ceiling as never)).version ?? "0", "2.1.299") >= 0) {
