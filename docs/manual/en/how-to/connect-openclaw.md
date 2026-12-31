@@ -8,7 +8,7 @@ Two connections are needed. The server connects to the Gateway, and a plugin ins
 
 - The WebSocket address of the Gateway (`ws://…` or `wss://…`) and its shared token.
 - Shell access to the Gateway host.
-- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later.
+- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later. We recommend 2026.12.15 or later.
 
 ## 1. Add the Gateway
 

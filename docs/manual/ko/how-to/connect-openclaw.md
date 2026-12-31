@@ -9,7 +9,7 @@ dodok 이 내 OpenClaw Gateway 의 에이전트와 이야기하게 합니다. Ga
 
 - Gateway 의 WebSocket 주소(`ws://…` 또는 `wss://…`)와 공유 토큰
 - Gateway 호스트의 셸
-- 플러그인이 받는 Gateway 판. 플러그인은 OpenClaw 2026.9.4 이상이 필요합니다.
+- 플러그인이 받는 Gateway 판. 플러그인은 OpenClaw 2026.9.4 이상이 필요하고, 2026.12.15 이상을 권합니다.
 
 ## 1. Gateway 추가하기
 
