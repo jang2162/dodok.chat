@@ -280,6 +280,24 @@ describe("/mcp", () => {
     expect(await app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control"))).toEqual([]);
   });
 
+  it("앱에서 복사한 ID 를 그대로 받는다 — 세션 ID 를 채널 자리에 넣으면 무엇이 필요한지 적는다", async () => {
+    const token = await tokenFor(app.ownerUserId);
+    const channel = await newChannel(app);
+    const id = channel.id;
+    expect(await callTool(token, "get_channel", { channelId: `channel:${id}` })).toMatchObject({
+      isError: false,
+      value: { channel: { id } },
+    });
+    const name = `mcp-pasted${++n}`;
+    expect((await callTool(token, "update_channel", { channelId: `channel:${id}`, name })).isError).toBe(
+      false,
+    );
+    expect((await getChannel(app.db, id, app.workspaceId))?.name).toBe(name);
+    const wrong = await callTool(token, "get_channel", { channelId: `session:${id}` });
+    expect(wrong).toMatchObject({ isError: true, value: { code: "VALIDATION" } });
+    expect(JSON.stringify(wrong.value)).toContain("채널 ID(channel:<ID>)가 필요합니다");
+  });
+
   it("입력이 틀리면 isError + VALIDATION, 모르는 도구는 NOT_FOUND", async () => {
     const token = await tokenFor(app.ownerUserId);
     expect(await callTool(token, "get_channel", { channelId: 42 })).toMatchObject({

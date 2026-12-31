@@ -15,15 +15,17 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 afterEach(() => toast.clear());
 
 describe("copyId", () => {
-  it("ID 만 복사한다 — channel: 을 붙이지 않는다", async () => {
+  it("무엇의 ID 인지 앞에 붙여 복사한다 — 메뉴와 알림의 글은 그대로다", async () => {
     const write = stubClipboard(async () => {});
     render(<ToastRegion />);
     await copyId("세션 ID", ID);
-    expect(write.mock.calls).toEqual([[ID]]);
-    expect(await screen.findByText("세션 ID를 복사했습니다")).toBeInTheDocument();
+    await copyId("서브세션 ID", ID);
+    await copyId("채널 ID", ID);
+    expect(write.mock.calls).toEqual([[`session:${ID}`], [`session:${ID}`], [`channel:${ID}`]]);
+    expect(await screen.findByText("채널 ID를 복사했습니다")).toBeInTheDocument();
   });
 
-  it("막히면 ID 가 선택된 읽기 전용 칸을 띄운다", async () => {
+  it("막히면 같은 값이 선택된 읽기 전용 칸을 띄운다", async () => {
     stubClipboard(async () => {
       throw new Error("denied");
     });
@@ -33,8 +35,8 @@ describe("copyId", () => {
       await screen.findByText("채널 ID를 복사하지 못했습니다. 아래에서 직접 복사하세요."),
     ).toBeInTheDocument();
     const field = screen.getByRole<HTMLInputElement>("textbox", { name: "채널 ID" });
-    expect(field).toHaveValue(ID);
+    expect(field).toHaveValue(`channel:${ID}`);
     expect(field).toHaveAttribute("readonly");
-    expect([field.selectionStart, field.selectionEnd]).toEqual([0, ID.length]);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, `channel:${ID}`.length]);
   });
 });

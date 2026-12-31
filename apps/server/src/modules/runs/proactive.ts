@@ -17,7 +17,7 @@ import { getOpsSettings } from "../ops/settings";
 
 /** 없는 대화, 볼 수 없는 대화, 채널 ID 가 모두 이 글이다 — 다르게 말하면 그 대화가 있다는 것이 드러난다 */
 const NOT_THERE =
-  "이 에이전트가 글을 보낼 수 있는 대화가 아닙니다. 채널 ID가 아니라 세션 ID가 필요하고, 에이전트가 그 채널의 멤버이거나 그 세션에 초대되어 있어야 합니다. 세션 ID는 list_conversations로 찾을 수 있습니다";
+  "이 에이전트가 글을 보낼 수 있는 대화가 아닙니다. 채널 ID가 아니라 세션 ID(session:<ID>)가 필요하고, 에이전트가 그 채널의 멤버이거나 그 세션에 초대되어 있어야 합니다. 세션 ID는 list_conversations로 찾을 수 있습니다";
 
 const refused = (message: string) => new AdapterError("FORBIDDEN", message);
 

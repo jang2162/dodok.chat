@@ -4,6 +4,7 @@ export * from "./automations";
 export * from "./bridge";
 export * from "./commands";
 export * from "./common";
+export * from "./pasted-id";
 export * from "./components";
 export * from "./surfaces";
 export * from "./control";
