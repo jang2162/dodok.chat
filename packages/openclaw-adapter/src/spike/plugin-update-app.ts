@@ -34,8 +34,11 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "darwin") {
   process.exit(2);
 }
 const SCENARIO = process.env.SCENARIO ?? "";
-const APP_VERSION = "2026.12.21";
-const NEXT_APP_VERSION = "2026.12.23";
+/** 옛 앱으로 시작하면 도는 동안 앱이 스스로 새 판으로 바뀌어 결과가 섞인다 — 가장 새 앱으로 본다 */
+const APP_VERSION = "2026.12.23";
+const OLD_APP_VERSION = "2026.12.21";
+/** npm 에만 있는 더 새 판 */
+const NEWER_CLI = "2026.12.24";
 const TARGET = "0.8.0";
 const PORT = 18_789;
 const GATEWAY_ID = "check";
@@ -257,9 +260,7 @@ async function type(line: string, more: NodeJS.ProcessEnv = {}): Promise<void> {
 const LINE = (cli: string) =>
   `${cli} gateway stop --force; ${cli} plugins install npm:@dodok/openclaw-plugin@${TARGET} --force --accept-capabilities; ${cli} gateway start`;
 
-/** 앱이 만든 LaunchAgent(또는 앱이 직접)로 Gateway 가 돌고, 플러그인 `version` 이 붙은 상태 */
-async function prepare(version: string, hosting: "service" | "app" = "service"): Promise<void> {
-  await installApp(APP_VERSION);
+function writeConfig(): void {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   writeFileSync(
     join(stateDir, "openclaw.json"),
@@ -269,10 +270,25 @@ async function prepare(version: string, hosting: "service" | "app" = "service"):
     }),
     { mode: 0o600 },
   );
+}
+/** 처음 설정 화면을 지난 것으로 */
+async function firstRunDone(): Promise<void> {
   await preference("openclaw.onboardingSeen", "-bool", "true");
   await preference("openclaw.onboardingVersion", "-int", "8");
   await preference("openclaw.connectionMode", "local");
   await preference("SUEnableAutomaticChecks", "-bool", "false");
+  await preference("SUAutomaticallyUpdate", "-bool", "false");
+}
+
+/** 앱이 만든 LaunchAgent(또는 앱이 직접)로 Gateway 가 돌고, 플러그인 `version` 이 붙은 상태 */
+async function prepare(
+  version: string,
+  hosting: "service" | "app" = "service",
+  appVersion = APP_VERSION,
+): Promise<void> {
+  await installApp(appVersion);
+  writeConfig();
+  await firstRunDone();
   await openApp();
   await until("앱이 직접 돌리는 Gateway", listening, 8 * 60_000);
   await sleep(10_000);
@@ -289,9 +305,19 @@ async function prepare(version: string, hosting: "service" | "app" = "service"):
   log(
     `소유 표시 ${read(join(stateDir, "git-install", "openclaw", "openclaw-install-owner.json")) || "없음"}`,
   );
+  const bun = join(stateDir, "runtime", "service", "bun");
+  if (existsSync(bun))
+    log(
+      `서비스의 bun 이 알리는 node 버전 ${(await run(bun, ["-p", "process.version + ' (bun ' + Bun.version + ')'"])).out}`,
+    );
   log(`which openclaw → ${(await run("/usr/bin/which", ["-a", "openclaw"])).out}`);
   await type("openclaw --version; openclaw update --yes");
 
+  await attach(version, hosting);
+}
+
+/** 플러그인 `version` 을 깔고 서버에 붙인다 */
+async function attach(version: string, hosting: "service" | "app"): Promise<void> {
   const patch = join(work, "patch.json");
   writeFileSync(
     patch,
@@ -460,7 +486,7 @@ async function half(): Promise<void> {
 async function npmPath(): Promise<void> {
   await prepare("0.5.1");
   const prefix = join(home, "npm-openclaw");
-  await must("npm", ["install", "-g", "--prefix", prefix, `openclaw@${NEXT_APP_VERSION}`]);
+  await must("npm", ["install", "-g", "--prefix", prefix, `openclaw@${NEWER_CLI}`]);
   const more = { PATH: [join(prefix, "bin"), env.PATH].join(delimiter) };
   if (!(await byLine("PATH 에 npm 의 새 openclaw, 앱의 경로로 침", APP_CLI, more))) return;
   await installOld("0.6.0");
@@ -478,23 +504,57 @@ async function npmPath(): Promise<void> {
 
 /** 앱을 먼저 새 판으로 바꾼다 */
 async function appUpdate(): Promise<void> {
-  await prepare("0.5.1");
+  await prepare("0.5.1", "service", OLD_APP_VERSION);
   await quitApp();
-  await installApp(NEXT_APP_VERSION);
+  await installApp(APP_VERSION);
   const ok = await timeline("앱을 새 판으로", async () => {
     await openApp();
-    return until("새 Gateway", () => plugin()?.gatewayVersion === NEXT_APP_VERSION, 9 * 60_000).catch(
-      () => false,
-    );
+    return until("새 Gateway", () => plugin()?.gatewayVersion === APP_VERSION, 9 * 60_000).catch(() => false);
   });
-  check(
-    `앱을 바꾸면 Gateway 가 ${NEXT_APP_VERSION} 이 되고 플러그인이 붙는다`,
-    ok !== false,
-    plugin()?.version,
-  );
+  check(`앱을 바꾸면 Gateway 가 ${APP_VERSION} 이 되고 플러그인이 붙는다`, ok !== false, plugin()?.version);
   if (ok !== false) await answers("앱을 바꾼 뒤");
   if (!(await byLine("앱을 바꾼 뒤"))) return;
   await button("0.8.901", "새 앱에서 버튼");
+}
+
+/** 앱이 관리하는 옛 Node 서비스 — 공식 설치 스크립트가 `~/.openclaw` 에 깐 Node 로 돈다. 그다음 앱을 열어 앱의 Bun 으로 옮겨 가게 둔다 */
+async function nodeService(): Promise<void> {
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  const script = join(work, "install-cli.sh");
+  await must("/usr/bin/curl", [
+    "-fsSL",
+    "--proto",
+    "=https",
+    "-o",
+    script,
+    "https://openclaw.ai/install-cli.sh",
+  ]);
+  const { code, out } = await run(
+    "/bin/bash",
+    [script, "--prefix", stateDir, "--version", APP_VERSION, "--npm", "--no-onboard"],
+    12 * 60_000,
+  );
+  if (code !== 0) throw new Error(`install-cli.sh → ${code}\n${out.slice(-3_000)}`);
+  writeConfig();
+  log(await must(appCli, ["gateway", "install", "--port", String(PORT), "--force"]));
+  await until("Node 로 도는 Gateway", listening, 4 * 60_000);
+  const plist = join(home, "Library", "LaunchAgents", "ai.openclaw.gateway.plist");
+  log((await run("/usr/bin/plutil", ["-extract", "ProgramArguments", "json", "-o", "-", plist])).out);
+  await attach("0.5.1", "service");
+  if (!(await byLine("Node 서비스, 앱 없음"))) return;
+  await button("0.8.901", "Node 서비스의 버튼");
+
+  await installApp(APP_VERSION);
+  await firstRunDone();
+  const ok = await timeline("앱을 처음 엶", async () => {
+    await openApp();
+    await sleep(150_000);
+    return until("붙음", () => plugin(), 5 * 60_000).catch(() => false);
+  });
+  log((await run("/usr/bin/plutil", ["-extract", "ProgramArguments", "json", "-o", "-", plist])).out);
+  check("앱을 열어도 플러그인이 붙어 있다", ok !== false, plugin()?.version);
+  await installOld("0.6.0");
+  await byLine("앱이 넘겨받은 서비스");
 }
 
 /** 앱이 직접 돌리는 Gateway(처음 설정 그대로) — LaunchAgent 가 없다 */
@@ -519,6 +579,7 @@ const scenarios: Record<string, () => Promise<void>> = {
   "npm-path": npmPath,
   "app-update": appUpdate,
   "app-hosted": appHosted,
+  "node-service": nodeService,
   "old-button-open": () => oldButton(true),
   "old-button-closed": () => oldButton(false),
   line,
