@@ -35,6 +35,7 @@ export * from "./session-layout";
 export * from "./sidebar";
 export * from "./runner";
 export * from "./messages/links";
+export * from "./messages/autolink";
 export * from "./messages/changes";
 export * from "./messages/inbound-files";
 export * from "./documents";

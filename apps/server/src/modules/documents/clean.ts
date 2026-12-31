@@ -1,5 +1,4 @@
 import type { DocumentFormat, DocumentRemoved } from "@dodok/shared";
-import { marked } from "marked";
 import {
   type DefaultTreeAdapterTypes as T,
   defaultTreeAdapter as A,
@@ -7,6 +6,7 @@ import {
   parse,
   serialize,
 } from "parse5";
+import { markdownToHtml } from "./markdown";
 import { cleanCss } from "./css";
 
 /**
@@ -15,7 +15,7 @@ import { cleanCss } from "./css";
  *
  * 규칙을 바꾸면 `CLEAN_VERSION` 을 올린다 — 옛 문서는 다음에 열 때 원문에서 다시 만든다
  */
-export const CLEAN_VERSION = 1;
+export const CLEAN_VERSION = 2;
 export const CLEAN_LIMITS = { elements: 50_000, depth: 500 } as const;
 
 export type CleanDocument = {
@@ -453,7 +453,7 @@ function once(html: string): CleanResult {
 }
 
 export function cleanDocument(source: string, format: DocumentFormat): CleanResult {
-  const html = format === "markdown" ? marked.parse(source, { async: false, gfm: true }) : source;
+  const html = format === "markdown" ? markdownToHtml(source) : source;
   const first = once(html);
   // 정리한 것을 브라우저처럼 다시 읽어 한 번 더 정리한다. 같아질 때까지 — 다시 읽을 때 뜻이 달라지는 글(mXSS)은 여기서 달라진다
   let body = first.clean.body;

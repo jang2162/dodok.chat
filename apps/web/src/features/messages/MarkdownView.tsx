@@ -21,10 +21,16 @@ import {
 } from "streamdown";
 import { codeHighlighter } from "./codeHighlight";
 import { isRiskyToSplit, PLAIN_HREF, remarkGuard, wholeText } from "./markdownGuard";
+import { markAutolinks, trimAutolinks } from "./autolinks";
 import { MENTION_HREF_PREFIX } from "./mentionMarkdown";
 import { MentionChip } from "./MentionChip";
 import { MermaidBlock } from "./MermaidBlock";
 import { remarkSoftBreaks } from "./softBreaks";
+
+type Pluggable = (typeof cjk.remarkPluginsAfter)[number];
+/** 설정이 붙어 있으면(`[플러그인, 설정]`) 플러그인만 */
+const pluginOf = (p: Pluggable) =>
+  (Array.isArray(p) ? p[0] : p) as Extract<Pluggable, (...a: never[]) => unknown>;
 
 /**
  * 원시 HTML 을 끈다 — Streamdown 기본 rehype 목록의 `raw`(rehype-raw)를 빼면 HTML 은 글자 그대로 남는다.
@@ -64,8 +70,17 @@ function rehypeDropRelative() {
 const REHYPE_FILE = [defaultRehypePlugins.sanitize, rehypeDropRelative, defaultRehypePlugins.harden].filter(
   (p): p is NonNullable<typeof p> => p !== undefined,
 );
-/** Streamdown 기본(gfm·코드 메타) 뒤에 단일 개행 → 줄바꿈, 그리고 무거운 글 거르기 */
-const REMARK = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks, remarkGuard];
+/** 물결표 하나는 글자다 — 「88~97초, 3.8~5.1%」 처럼 범위를 둘 적으면 사이가 취소선이 된다. 취소선은 `~~` 만이다 */
+const TILDE = { singleTilde: false };
+/** Streamdown 기본(gfm·코드 메타) 뒤에 단일 개행 → 줄바꿈, 저절로 걸린 주소 표시, 그리고 무거운 글 거르기 */
+const { gfm, ...restRemarkPlugins } = defaultRemarkPlugins;
+const REMARK = [
+  [pluginOf(gfm!), TILDE] as Pluggable,
+  ...Object.values(restRemarkPlugins),
+  remarkSoftBreaks,
+  markAutolinks,
+  remarkGuard,
+];
 /**
  * 첫 코드 블록의 틀이 바뀌며 읽던 자리를 잃지 않게 화면 밖에서 한 번 그려 둔다 — Streamdown 은 코드 본체를 `lazy` 로 부르고,
  * 대체 화면을 한 번 보인 React 는 본체가 곧바로 와도 0.3초를 채운 뒤에 바꾼다
@@ -74,9 +89,18 @@ createRoot(document.createElement("div")).render(<CodeBlock code="" language="" 
 /**
  * 한국어 강조(`**"인용"**은`)를 살린다 — CommonMark 의 좌우 플랭킹 규칙은 한글을 「구두점도 공백도 아닌 글자」로 보아
  * 닫는 `**` 뒤에 조사가 붙으면 강조를 풀어 버린다. remark-cjk-friendly 는 gfm 앞에, 취소선·자동 링크 보정은 gfm 뒤에
- * 와야 해서 remarkPlugins 배열에 직접 끼우지 않고 Streamdown 의 plugins 로 넘긴다 — 그쪽이 앞뒤를 갈라 끼운다
+ * 와야 해서 remarkPlugins 배열에 직접 끼우지 않고 Streamdown 의 plugins 로 넘긴다 — 그쪽이 앞뒤를 갈라 끼운다.
+ * 취소선 보정(뒤의 것 가운데 마지막)은 물결표 하나를 스스로 다시 취소선으로 보므로 같은 설정을 준다
  */
-const PLUGINS = { cjk };
+const CJK: typeof cjk = {
+  ...cjk,
+  remarkPluginsAfter: [
+    ...cjk.remarkPluginsAfter.slice(0, -1),
+    [pluginOf(cjk.remarkPluginsAfter.at(-1)!), TILDE],
+    trimAutolinks,
+  ],
+};
+const PLUGINS = { cjk: CJK };
 const RENDERERS = [{ language: "mermaid", component: MermaidBlock }];
 /**
  * 확정 본문만 코드를 칠한다(codeHighlight.ts). 스트리밍 버블은 칠하지 않는다 — 델타마다 코드가 바뀌어 블록마다 다시
@@ -95,7 +119,7 @@ function usePlugins(markdown: string, streaming: boolean, card = false) {
     return view?.close;
   }, [view]);
   return useMemo(
-    () => (view ? { cjk, code: view.plugin, ...(card ? {} : { renderers: RENDERERS }) } : PLUGINS),
+    () => (view ? { cjk: CJK, code: view.plugin, ...(card ? {} : { renderers: RENDERERS }) } : PLUGINS),
     [view, card],
   );
 }

@@ -12,7 +12,8 @@
     "./events": "./src/events/index.ts",
     "./wire": "./src/wire/index.ts",
     "./bridge": "./src/bridge/index.ts",
-    "./surfaces": "./src/surfaces/index.ts"
+    "./surfaces": "./src/surfaces/index.ts",
+    "./autolink": "./src/messages/autolink.ts"
   },
   "scripts": {
     "test": "vitest run",

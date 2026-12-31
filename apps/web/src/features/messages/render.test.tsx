@@ -10,6 +10,7 @@ import { AGENT, msg, uid, USER } from "../../../test/fixtures";
 import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
 import { toBodyMd } from "@/features/composer/serialize";
 import { MENTION_HREF_PREFIX } from "./mentionMarkdown";
+import { MarkdownView } from "./MarkdownView";
 import { MessageBody } from "./MessageBody";
 import { MessageItem } from "./MessageItem";
 import { PendingActionsContext } from "./pendingActions";
@@ -27,6 +28,8 @@ afterEach(() => {
   fake = undefined;
   useWireStatus.getState().setStatus("idle");
 });
+
+const RANGE = "88~97초, 실패율은 3.8~5.1%, ~하나~, ~~지움~~";
 
 describe("MessageBody", () => {
   it("멘션 토큰은 칩 — 에이전트는 @핸들과 색 점, 모르는 id 는 「@알 수 없음」", () => {
@@ -113,6 +116,38 @@ describe("MessageBody", () => {
     expect(screen.getByRole("link", { name: "https://example.com/ko" })).toHaveAttribute(
       "href",
       "https://example.com/ko",
+    );
+  });
+
+  it.each([
+    ["확정", <MessageBody bodyMd={RANGE} />],
+    ["스트리밍", <MessageBody bodyMd={RANGE} streaming />],
+    ["카드", <MarkdownView markdown={RANGE} card />],
+  ])("물결표 하나는 글자다 — 범위로 적은 숫자가 취소선이 되지 않는다(%s)", (_, body) => {
+    const { container } = renderWithClient(body);
+    expect(container).toHaveTextContent("88~97초, 실패율은 3.8~5.1%, ~하나~, 지움");
+    expect(Array.from(container.querySelectorAll("del"), (d) => d.textContent)).toEqual(["지움"]);
+  });
+
+  it("저절로 걸린 주소 뒤의 조사는 링크가 아니다. 직접 적은 주소와 한글 주소는 그대로다", () => {
+    const wiki = "https://ko.wikipedia.org/wiki/서울";
+    const { container } = renderWithClient(
+      <MessageBody
+        bodyMd={`https://a.example/820이야. www.a.example/1에서 https://a.example/2가。 ${wiki} <https://a.example/3가> [글](https://a.example/4가) [https://a.example/5가](https://a.example/5가)`}
+      />,
+    );
+    const links = screen.getAllByRole("link").map((a) => [a.textContent, decodeURI(a.getAttribute("href")!)]);
+    expect(links).toEqual([
+      ["https://a.example/820", "https://a.example/820"],
+      ["www.a.example/1", "http://www.a.example/1"],
+      ["https://a.example/2", "https://a.example/2"],
+      [wiki, wiki],
+      ["https://a.example/3가", "https://a.example/3가"],
+      ["글", "https://a.example/4가"],
+      ["https://a.example/5가", "https://a.example/5가"],
+    ]);
+    expect(container).toHaveTextContent(
+      "https://a.example/820이야. www.a.example/1에서 https://a.example/2가。",
     );
   });
 

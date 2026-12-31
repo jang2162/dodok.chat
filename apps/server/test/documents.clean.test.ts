@@ -207,3 +207,14 @@ describe("CSS", () => {
     ["a{behavior:url(x)}", 'a{--x:url("data:,")}'],
   ])("%s", (source, expected) => expect(cleanCss(source).css).toBe(expected));
 });
+
+it("마크다운 문서도 메시지처럼 물결표 하나는 글자로, 주소 뒤의 조사는 링크 밖에 둔다", () => {
+  const { body } = cleanDocument(
+    "88~97초, 실패율은 3.8~5.1%, ~~지움~~\n\nhttps://a.example/820이야. <https://a.example/3가> [글](https://a.example/4가)",
+    "markdown",
+  ).clean;
+  expect(body).toContain("88~97초, 실패율은 3.8~5.1%, <del>지움</del>");
+  expect(body).toContain(">https://a.example/820</a>이야. ");
+  expect(body).toContain(">https://a.example/3가</a>");
+  expect(body).toContain(`href="${encodeURI("https://a.example/4가")}"`);
+});
