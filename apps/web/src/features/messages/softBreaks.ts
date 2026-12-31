@@ -29,3 +29,21 @@ function splitText(node: MdNode): void {
       ]);
   });
 }
+
+const BR = /^<br\s*\/?>$/i;
+
+/**
+ * 표의 칸 안 `<br>` 만 줄바꿈으로 보인다 — 마크다운 표의 칸은 다른 방법으로 줄을 바꿀 수 없어 모델이 자주 쓴다. 원시 HTML 은 꺼 두었으므로
+ * 나머지 태그와 속성이 붙은 것, 표 밖의 것은 글자 그대로 남는다
+ */
+export function remarkCellBreaks() {
+  const visit = (node: MdNode, inCell: boolean): void => {
+    node.children?.forEach((child) => {
+      if (inCell && child.type === "html" && BR.test(child.value ?? "")) {
+        child.type = "break";
+        delete child.value;
+      } else visit(child, inCell || child.type === "tableCell");
+    });
+  };
+  return (tree: MdNode): void => visit(tree, false);
+}

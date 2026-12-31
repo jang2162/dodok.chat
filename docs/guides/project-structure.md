@@ -1021,7 +1021,7 @@ src/
 │  │                       deactivated.ts(isDeactivated — `Boolean(deactivatedAt)`, 열 이전 오프라인 사본에는 키가 없다. 비활성 판정 한곳: 작성자·멘션 칩·멘션 후보·멤버 표) ·
 │  │                       DeactivatedTag.tsx(멘션 칩의 「비활성」 — 보이는 글자는 aria-hidden, 스크린 리더에는 「 (비활성)」. agents 의 ArchivedTag 와 글자만 다른 같은 꼴)
 │  ├─ surfaces/            A2UI 카드. Surface.tsx(카드 전체, 잠금) · registry.tsx(부품 이름 → 화면) · tree.ts · interactions.ts(결과 줄) · useSurfaceAction.ts(`surface.action`) ·
-│  │                       useForm.ts(쓰는 값과 오류) · drafts.ts(`sessionStorage`) · sent.ts(보낸 값, 낡은 사본에서 가리기) · tableCopy.ts(표를 클립보드로, 수식 막기) · chart/(눈금과 쌓기, 그림) ·
+│  │                       useForm.ts(쓰는 값과 오류) · drafts.ts(`sessionStorage`) · sent.ts(보낸 값, 낡은 사본에서 가리기) · tableCopy.ts(표를 클립보드로, 수식 막기) · tableTools.tsx(「표 복사」·「크게 보기」 버튼 — 본문의 표와 함께 쓴다) · chart/(눈금과 쌓기, 그림) ·
 │  │                       media.tsx(카드의 이미지들과 크게 보기. 다른 사이트의 이미지는 누른 것만). 변환기는 넣지 않는다
 │  ├─ components/          components v1 카드 렌더러(Phase 2 ②). 사람·에이전트 메시지(MessageItem)와 시스템 카드(SystemCard 의 「이어가기」)가 함께 쓴다.
 │  │                       Components.tsx(카드 전체: 블록을 배열 순서대로 → 모달 트리거 → 결과 줄 `@핸들 — 라벨: 값`(오래된 것부터, 20건이면 「최근 20건」).
@@ -1109,7 +1109,7 @@ src/
 │  │                       루트가 없으면 끝으로, 실패면 reportPageError 이고 배너는 남는다. 한 번 누르면 그 채널을 떠날 때까지 다시 뜨지 않는다), MessageItem(루트 아래 ThreadChip·「스레드에서 답하기」, normal 메시지면 반응 칩과 「반응 추가」 — 보관한 채널은 「반응 추가」 없음)·MessageBody(Streamdown, 원시 HTML 끔,
 │  │                       단일 개행 → br, 마크다운 이미지는 링크로, 확정 본문만 코드 하이라이트 — codeHighlight.ts(Streamdown 플러그인·언어 목록과 별칭·칠한 결과의 캐시, 실패는 페이지 수명 동안 칠하지 않음)·codeWorkerClient.ts(워커에 하나씩 맡기고 시간이 넘으면 새로 띄움)·codeWorker.ts(워커)·inlineCodeWorker.ts(시험용 — jsdom 에 Worker 가 없다)·
 │  │                       shikiEngine.ts(워커 안의 shiki 엔진 — 밝음·어두움 github 테마, 바탕은 앱 토큰)·MermaidBlock.tsx(그림·코드 바꿔 보기·실패 문구)·mermaid.ts(한 줄로 세워 그리기·제한 시간)·mermaidFrame.ts·mermaidDraw.ts(가둔 틀)·
-│  │                       mermaidStuck.ts(화면을 멈춘 원문의 표시 — localStorage, 원문 대신 해시))·copyText.tsx(「글 복사」·클립보드가 막히면 뜨는 선택된 칸)·MentionChip·mentionMarkdown·SystemCard(MessageItem 과 SystemCard 의 components 는 `features/components` 의 `<Components>` 가 그린다)·
+│  │                       mermaidStuck.ts(화면을 멈춘 원문의 표시 — localStorage, 원문 대신 해시))·MarkdownTable.tsx(본문의 표와 버튼)·readTable.ts(그린 표를 읽는다)·copyText.tsx(「글 복사」·클립보드가 막히면 뜨는 선택된 칸)·MentionChip·mentionMarkdown·SystemCard(MessageItem 과 SystemCard 의 components 는 `features/components` 의 `<Components>` 가 그린다)·
 │  │                       PendingItem(보내는 중 첨부는 서버 경로로, 크게 보기 없음, 사유 rate_limited 면 rateLimited.ts 의 「너무 빠르게 보내고 있습니다 — 잠시 뒤 다시」, channel_archived 면 「보관된 채널입니다」·「다시 보내기」 없이 「삭제」만)·pendingActions·MessageErrorBoundary,
 │  │                       SystemCard 의 run_limit 은 admin 이상에게만 링크 — scope workspace 면 「운영에서 한도 바꾸기」, channel 이면 「채널 설정에서 한도 바꾸기」, 모르는 kind 는 정보 모양, ChannelPage.tsx(채널 확인 뒤에만 안을 그린다, 확인되면 touchRecentChannel. 보관한 채널이면 작성기 대신 ArchivedNotice, 아래에 ChannelArchivedContext.
 │  │                       채널 id 가 바뀔 때마다 captureEntryRead 로 entryReadSeq 를 한 번 잡는다 — 채널을 옮겨도 이 페이지는 다시 마운트되지 않아 렌더 중에 다시 잡는다.

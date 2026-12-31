@@ -37,6 +37,8 @@ The link shows a preview to people who can read the message. If you call an agen
 
 Open the **더 보기** (More) menu on a message and select **텍스트 복사** (Copy text). You get the Markdown source of the message.
 
+To copy only a table, select **표 복사** (Copy table) below it. It pastes as a table into spreadsheets and documents.
+
 ## Edit or delete a message
 
 Open the **더 보기** (More) menu on a message.

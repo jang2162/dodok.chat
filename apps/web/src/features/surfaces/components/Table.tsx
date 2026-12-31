@@ -1,15 +1,14 @@
-import { Button, IconButton } from "@develma/ui";
+import { IconButton } from "@develma/ui";
 import { decimals, type SurfaceComponentOf, type TableCell, type TableView, tableView } from "@dodok/shared";
-import { ArrowDownIcon, ArrowUpIcon, CopyIcon, Maximize2Icon, XIcon } from "lucide-react";
-import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { returnFocus } from "@/features/attachments/ImageViewer";
-import { SelectedField } from "@/features/messages/copyText";
 import { cn } from "@/lib/utils";
-import { toast } from "@/ui/toast";
 import { ViewerDialog } from "@/ui/viewer-dialog";
 import type { ViewProps } from "../registry";
 import { STATE_ICON } from "../states";
-import { cellText, tableClipboard } from "../tableCopy";
+import { cellText } from "../tableCopy";
+import { CopyTableButton, ExpandTableButton, useOverflow } from "../tableTools";
 
 /** 카드에 보이는 행 — 나머지는 「전체 보기」 가 연다 */
 const SHOWN = 10;
@@ -77,23 +76,6 @@ function sorted(rows: TableView["rows"], { column, down }: Sort): TableView["row
       return Number(a.kind === "blank") - Number(b.kind === "blank");
     return down ? order(b, a) : order(a, b);
   });
-}
-
-/** 옆으로 밀 것이 있는가. 있을 때만 키보드로 멈춘다 — Safari 는 스크롤 상자를 저절로 초점에 넣지 않는다 */
-function useOverflow(ref: RefObject<HTMLElement | null>): boolean {
-  const [over, setOver] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () =>
-      setOver(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (el.firstElementChild) observer.observe(el.firstElementChild);
-    measure();
-    return () => observer.disconnect();
-  }, [ref]);
-  return over;
 }
 
 const FOCUS = "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none";
@@ -238,24 +220,6 @@ function Grid({
   );
 }
 
-async function copyTable(view: TableView): Promise<void> {
-  const { html, text } = tableClipboard(view);
-  const id = "surface-table-copy";
-  try {
-    const blob = (type: string, value: string) => new Blob([value], { type });
-    await navigator.clipboard.write([
-      new ClipboardItem({ "text/html": blob("text/html", html), "text/plain": blob("text/plain", text) }),
-    ]);
-    toast.success("표를 복사했습니다", { id });
-  } catch {
-    toast("표를 복사하지 못했습니다. 아래에서 직접 복사하세요.", {
-      id,
-      description: <SelectedField label="표의 내용" value={text} multiline />,
-      duration: 15_000,
-    });
-  }
-}
-
 export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>) {
   const view = useMemo(() => tableView(c, data), [c, data]);
   const columns = useMemo(() => columnsOf(view), [view]);
@@ -267,18 +231,7 @@ export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>
   const many = rows.length > SHOWN;
   // 에이전트가 열을 줄였으면 정렬하던 열이 없을 수 있다
   const by = sort && sort.column < columns.length ? sort : undefined;
-  const copy = (
-    <Button
-      size="sm"
-      color="neutral"
-      buttonStyle="plain"
-      sizing="compact"
-      startIcon={<CopyIcon aria-hidden />}
-      onClick={() => void copyTable(view)}
-    >
-      표 복사
-    </Button>
-  );
+  const copy = <CopyTableButton read={() => view} />;
   return (
     <div className="flex min-w-0 flex-col gap-1" data-slot="surface-table">
       <p className="mb-1 text-sm font-semibold wrap-break-word">{label}</p>
@@ -290,17 +243,9 @@ export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>
           </span>
           {copy}
           {(many || columns.length > 4 || over || open) && (
-            <Button
-              ref={trigger}
-              size="sm"
-              color="neutral"
-              buttonStyle="plain"
-              sizing="compact"
-              startIcon={<Maximize2Icon aria-hidden />}
-              onClick={() => setOpen(true)}
-            >
+            <ExpandTableButton ref={trigger} onClick={() => setOpen(true)}>
               {many ? "전체 보기" : "크게 보기"}
-            </Button>
+            </ExpandTableButton>
           )}
         </div>
       )}
