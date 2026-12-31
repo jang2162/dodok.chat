@@ -34,10 +34,14 @@ import { dirname, join, resolve } from "node:path";
 const serverDir = process.cwd(); // pnpm -F @dodok/server 이 apps/server 에서 부른다
 const repoRoot = resolve(serverDir, "../..");
 
+/** fetch 가 「bad port」 로 접속하지 않는 포트(WHATWG Fetch 의 막힌 포트 가운데 6000번대) */
+const BLOCKED_PORTS = new Set([6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697]);
+
 // 6000~6999 에서 비어 있는 포트 — 3000·5173 을 피하고, 이미 떠 있는 다른 앱의 /healthz 를 잘못 보지 않게
 async function freePort() {
   for (let i = 0; i < 50; i++) {
     const port = 6000 + Math.floor(Math.random() * 1000);
+    if (BLOCKED_PORTS.has(port)) continue;
     const free = await new Promise((r) => {
       const s = createServer().once("error", () => r(false));
       s.listen(port, "127.0.0.1", () => s.close(() => r(true)));

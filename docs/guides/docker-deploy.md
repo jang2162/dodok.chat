@@ -965,12 +965,12 @@ docker compose ps                               # app (healthy)
 curl -fsS https://<도메인>/api/v1/setup/plugin-install.sh | bash -s update
 ```
 
-Gateway 를 끄고, 서버가 고른 npm 버전을 설치하고, 다시 켠다. 몇 분 걸릴 수 있으니 끊지 말고 기다린다.
+Gateway 를 끄고, 서버가 고른 npm 버전을 설치하고, 다시 켠다(앱이 서비스 없이 직접 돌리는 Gateway 는 떠 있는 채 설치하고 끝에 한 번 끈다). 몇 분 걸릴 수 있으니 끊지 말고 기다린다.
 
 | Gateway 를 돌리는 것 | 화면의 「업데이트」 | 직접 할 때 화면에 보이는 명령 | OpenClaw 를 올리는 법 |
 | --- | --- | --- | --- |
 | OpenClaw 앱(백그라운드 서비스, LaunchAgent) | 됨 | 앱의 `~/.openclaw/bin/openclaw` 로 끄고, 설치하고, 켠다 | 앱에서(Settings → Updates → This Mac → Check for Updates) |
-| OpenClaw 앱이 직접(서비스 없음) | 안 됨. 버튼 대신 명령을 보인다 | 위와 같다. 끝에 「Gateway service not loaded」 가 나와도 앱이 다시 켠다(1분을 못 채우고 다섯 번 꺼지면 앱이 멈춘다. 그때는 앱을 종료했다 다시 연다) | 앱에서 |
+| OpenClaw 앱이 직접(서비스 없음) | 안 됨. 버튼 대신 명령을 보인다 | 앱의 `openclaw` 로 떠 있는 채 설치하고 끝에 한 번 끈다. 앱이 새 플러그인으로 다시 켠다(먼저 끄면 앱이 곧바로 켜서 설치와 부딪힌다). 1분을 못 채우고 다섯 번 꺼지면 앱이 멈추니, 그때는 앱을 종료했다 다시 연다 | 앱에서 |
 | npm 으로 깐 것(macOS, Linux 의 서비스) | 됨 | `openclaw` 로 끄고, 설치하고, 켠다 | `openclaw update --yes` |
 | 공식 컨테이너 이미지 | 안 됨. 버튼 대신 명령을 보인다 | 컨테이너 안에서 설치하고 컨테이너를 다시 시작한다 | 새 이미지로 컨테이너를 다시 만든다 |
 | 모름(0.8.1 까지의 플러그인) | macOS 의 0.6.0 까지만 안 됨 | 위의 `… \| bash -s update`. 그 컴퓨터에서 앱인지 npm 인지 보고 고른다 | |
