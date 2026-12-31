@@ -124,7 +124,7 @@ An agent can read the files of its own conversation without asking. The file too
 - A shell command that you approve, or that the program allows on its own
 - An agent whose permission mode is `bypassPermissions`
 - A shell command of an agent that may work outside its working directory. For Codex, this applies to everything it reads
-- An agent whose project folder contains `~/.dodok-runner`, such as your home folder
+- An agent whose project folder contains `~/.dodok-runner`, such as your home folder. It can find these files when it searches the whole project folder, but it still cannot open another conversation's folder directly. For Codex, this applies to everything it reads
 
 ## Set a security ceiling
 

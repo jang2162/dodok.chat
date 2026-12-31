@@ -125,7 +125,7 @@ XDG_DATA_HOME=~/.dodok-runner/opencode opencode auth login --standalone
 - 사람이 허용했거나 프로그램이 스스로 허용한 셸 명령
 - 권한 모드가 `bypassPermissions`인 에이전트
 - 작업 디렉터리 밖 접근을 허용한 에이전트의 셸 명령. Codex는 읽는 것 모두가 해당합니다
-- 홈 폴더처럼 `~/.dodok-runner`가 들어 있는 폴더를 프로젝트로 쓰는 에이전트
+- 홈 폴더처럼 `~/.dodok-runner`가 들어 있는 폴더를 프로젝트로 쓰는 에이전트. 프로젝트 전체를 찾을 때 이 파일들이 나올 수 있습니다. 다른 대화의 폴더를 바로 여는 것은 그대로 막힙니다. Codex는 읽는 것 모두가 해당합니다
 
 ## 보안 제한 두기
 

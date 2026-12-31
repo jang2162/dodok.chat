@@ -224,8 +224,11 @@ describe("Claude Code 의 파일 도구", () => {
   });
 
   it("작업 디렉터리가 첨부 폴더를 품고 있으면 그 안을 찾는 것은 막지 않는다", () => {
-    const { mine } = setup();
+    const { mine, other } = setup();
     expect(filesToolDecision("Grep", { pattern: "x" }, base, mine)).toBeNull();
+    // 바로 가리키면 그대로 막힌다
+    expect(filesToolDecision("Read", { file_path: join(other.dir, M1, "1-나.md") }, base, mine)).toBe("deny");
+    expect(filesToolDecision("Grep", { pattern: "x", path: other.dir }, base, mine)).toBe("deny");
   });
 });
 
