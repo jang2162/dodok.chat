@@ -14,7 +14,7 @@ import {
   RUNNER_PROGRAM_NAME,
   RunnerEffort,
   type ErrorCode,
-  type RunnerPermissionMode,
+  RunnerPermissionMode,
   type RunnerRunFinal,
 } from "@dodok/shared";
 import { rename, rm, writeFile } from "node:fs/promises";
@@ -228,7 +228,8 @@ export const hasRunnerControl = (spec: RunSpec): boolean =>
  * `ask` 는 CLI 가 원래 묻지 않던 도구도 canUseTool(승인 카드)로 보내고, plan·dontAsk 에서는 거절되던 도구를 카드로 연다. 그래서
  * default → 안전 도구 밖이면 ask, acceptEdits → 안전·편집 도구 밖이면 ask, dontAsk → 안전 도구 밖이면 deny(묻지 않고 거절 — 모드
  * 뜻 그대로), plan → 손대지 않는다(CLI 가 이미 막는다). auto(모델 분류기가 승인)·bypassPermissions(묻지 않음)도 손대지 않는다 —
- * `ask` 를 내면 승인 카드 없이 돌라고 상한을 연 모드에서 카드가 다시 뜬다(채널 UI·권한 모드 스펙 1장). null 이면 CLI 판단 그대로
+ * `ask` 를 내면 승인 카드 없이 돌라고 상한을 연 모드에서 카드가 다시 뜬다(채널 UI·권한 모드 스펙 1장). null 이면 CLI 판단 그대로.
+ * 모르는 모드는 묻는다
  */
 export function preToolDecision(
   toolName: string,
@@ -243,11 +244,12 @@ export function preToolDecision(
       return EDIT_TOOLS.has(toolName) ? null : "ask";
     case "dontAsk":
       return "deny";
+    case "plan":
     case "auto":
     case "bypassPermissions":
       return null;
     default:
-      return null;
+      return "ask";
   }
 }
 
@@ -433,8 +435,10 @@ export function buildQueryOptions(
                   ? null
                   : preToolDecision(
                       toolName,
-                      // default 에서 띄운 fork 안의 도구는 `bubble` 로 온다 — 그 실행의 모드로 본다
-                      (mode === "bubble" ? undefined : mode) ?? live?.permissionMode ?? spec.permissionMode,
+                      // CLI 가 모르는 권한 모드를 보내면 그 실행의 모드로 판정한다
+                      RunnerPermissionMode.safeParse(mode).data ??
+                        live?.permissionMode ??
+                        spec.permissionMode,
                       botMcp.allowedTools,
                     );
               if (decision === null) return answer({});

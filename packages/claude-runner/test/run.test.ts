@@ -14,6 +14,7 @@ import { BUILTIN_TOOL_NAMES, tool } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AppMcpCeiling,
   CONTROL_TOOLS,
+  RUNNER_PERMISSION_MODES,
   RUNNER_CONTROL_TOOLS,
   type RunnerRunBot,
   renderRunnerPrompt as renderPrompt,
@@ -1647,11 +1648,25 @@ describe("에이전트 명령(에이전트 명령 스펙 5.3·C14·C15·C17)", (
     expect(await preToolUse("plan", "Bash")).toEqual({});
   });
 
-  it("PreToolUse — fork 안의 도구(모드가 bubble 로 온다)는 그 실행의 모드로 판정한다", async () => {
-    expect(await preToolUse("default", "Bash", "bubble")).toEqual(ASK);
-    expect(await preToolUse("dontAsk", "Bash", "bubble")).toEqual(DENY);
-    expect(await preToolUse("default", "Read", "bubble")).toEqual({});
-    expect(await preToolUse("bypassPermissions", "Bash", "bubble")).toEqual({});
+  it("PreToolUse — 모르는 권한 모드가 오면 그 실행의 모드로 판정한다", async () => {
+    const tools = ["Bash", "Edit", "WebFetch", "Read", "mcp__gh__delete"];
+    for (const mode of RUNNER_PERMISSION_MODES)
+      for (const tool of tools)
+        for (const reported of ["something-new", "", "toString"])
+          expect(await preToolUse(mode, tool, reported), `${mode} ${tool} ${reported}`).toEqual(
+            await preToolUse(mode, tool),
+          );
+    expect(await preToolUse("default", "Bash", "something-new")).toEqual(ASK);
+    expect(await preToolUse("dontAsk", "Bash", "something-new")).toEqual(DENY);
+    expect(await preToolUse("acceptEdits", "Edit", "something-new")).toEqual({});
+    expect(await preToolUse("acceptEdits", "Bash", "something-new")).toEqual(ASK);
+  });
+
+  it("preToolDecision — 모르는 모드는 묻고, plan 은 CLI 에 맡긴다", () => {
+    expect(preToolDecision("Bash", "something-new")).toBe("ask");
+    expect(preToolDecision("Bash", undefined)).toBe("ask");
+    expect(preToolDecision("Read", "something-new")).toBeNull();
+    expect(preToolDecision("Bash", "plan")).toBeNull();
   });
 
   it("PreToolUse does not ask for Edit in acceptEdits or for mcp__dodok__post", async () => {
