@@ -5,10 +5,12 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { attachments, channels, conversations, messages, proactiveSessions } from "../src/db/schema";
+import { agents, attachments, channels, conversations, messages, proactiveSessions } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { insertInvite } from "../src/modules/conversations/invited-agents";
+import { conversationActor } from "../src/modules/conversations/service";
+import { getConversation } from "../src/modules/conversations/store";
 import { createUserMessage } from "../src/modules/messages/service";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { bootTestApp, userWithRole } from "./helpers/app";
@@ -205,6 +207,22 @@ describe("채널로 보낸 자동화의 글", () => {
         agentId: dev,
       });
       expect((await send(message(dm.id, post()))).session.channelId).toBe(dm.id);
+    });
+
+    it("관리자가 아니어도 자기 DM 에 생긴 세션은 다룬다 — 채널에 생긴 것은 세션 관리자만", async () => {
+      await app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, dev));
+      const dm = await createDmChannelForTest(app.db, {
+        workspaceId: app.workspaceId,
+        ownerId: mia,
+        agentId: dev,
+      });
+      const actor = async (to: string, userId: string) => {
+        const { id } = await send(message(to, post()));
+        return conversationActor(app.db, (await getConversation(app.db, id))!, userId);
+      };
+      expect(await actor(dm.id, mia)).toEqual({ isCreator: false, isManager: true });
+      expect(await actor(dm.id, owner)).toEqual({ isCreator: false, isManager: false });
+      expect(await actor(await channelWith([dev]), mia)).toEqual({ isCreator: false, isManager: false });
     });
   });
 
