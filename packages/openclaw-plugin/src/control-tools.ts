@@ -12,9 +12,6 @@ import {
   AGENT_SURFACE_TOOLS,
   surfaceToolsFor,
   CONTROL_TOOLS,
-  type ControlResult,
-  type ControlUnknownResult,
-  controlResultText,
   controlToolJsonSchema,
   controlToolsFor,
   parseDodokSessionKey,
@@ -23,6 +20,7 @@ import {
 import type { BridgeClient } from "./bridge-client";
 import { getBridge, getCorrelation } from "./bridge-registry";
 import { DEFAULT_ACCOUNT_ID } from "./config";
+import { controlToolResult, type ToolResult } from "./tool-result";
 import { callPluginSurfaceTool, surfaceToolOf } from "./surface-tools";
 import { callDocumentTool, documentToolOf, type WorkspaceFileLoader } from "./document-tools";
 
@@ -42,17 +40,12 @@ export const CONTROL_PLUGIN_TOOL_NAMES: readonly string[] = [
 
 export type ControlToolContext = { sessionKey?: string; agentAccountId?: string; workspaceDir?: string };
 
-type ControlToolDetails = { ok: boolean; code?: string };
 export type ControlAgentTool = {
   name: string;
   label: string;
   description: string;
   parameters: Record<string, unknown>;
-  execute: (
-    toolCallId: string,
-    params: unknown,
-    signal?: AbortSignal,
-  ) => Promise<{ content: Array<{ type: "text"; text: string }>; details: ControlToolDetails }>;
+  execute: (toolCallId: string, params: unknown, signal?: AbortSignal) => Promise<ToolResult>;
   /** SDK AnyAgentTool.prepareBeforeToolCallParams — 실행 직전 Gateway 가 부르고 hookContext.runId 에 그 호출의 OpenClaw 런 id 를 싣는다 */
   prepareBeforeToolCallParams: (
     params: unknown,
@@ -76,16 +69,8 @@ export type ControlToolDeps = {
   loadFile?: WorkspaceFileLoader;
 };
 
-// details.ok 가 false 면 Gateway 가 도구 결과를 오류로 본다(isError — tool-result-error 의 isToolResultError). 던지지 않는다 — 던지면
-// 오류 문구가 Gateway 의 일반 꼴로 바뀌어 code·「결과를 모른다」가 흐려진다
-function toolResult(outcome: ControlResult | ControlUnknownResult) {
-  const { text, isError } = controlResultText(outcome);
-  const code = "unknown" in outcome || outcome.ok ? undefined : outcome.error.code;
-  return { content: [{ type: "text" as const, text }], details: { ok: !isError, ...(code ? { code } : {}) } };
-}
-
 const refused = (code: "NOT_FOUND" | "ADAPTER_UNAVAILABLE" | "EXPIRED", message: string) =>
-  toolResult({ ok: false, error: { code, message } });
+  controlToolResult({ ok: false, error: { code, message } });
 
 /**
  * registerTool 팩토리. dodok 세션이 아니면 도구를 내지 않는다(다른 채널의 세션에서 보이지 않게). runId 는 실행할 때의 상관관계 —
@@ -166,7 +151,7 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
           });
         const document = documentToolOf(tool.name);
         if (document)
-          return toolResult(
+          return controlToolResult(
             await callDocumentTool({
               tool: document.name,
               args,
@@ -177,7 +162,7 @@ export function createControlToolFactory(deps: ControlToolDeps = {}) {
               ...(signal ? { signal } : {}),
             }),
           );
-        return toolResult(await bridge.sendControl({ ...call, tool: tool.name, args }));
+        return controlToolResult(await bridge.sendControl({ ...call, tool: tool.name, args }));
       },
     }));
   };

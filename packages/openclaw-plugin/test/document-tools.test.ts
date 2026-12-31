@@ -90,7 +90,7 @@ describe("플러그인의 문서 도구", () => {
   it("작업 폴더의 파일과 그 옆의 그림을 담고, 큰 것은 올린다", async () => {
     writeFileSync(join(work, "r.html"), `<h1>a</h1><img src="img/a.png">`);
     writeFileSync(join(work, "img/a.png"), PNG);
-    expect((await publish({ path: "r.html" })).details).toEqual({ ok: true });
+    expect((await publish({ path: "r.html" })).details).toEqual({ ok: true, url: "https://x/d/1" });
     expect(sent[0]).toMatchObject({
       sessionKey: KEY,
       runId: RUN,
