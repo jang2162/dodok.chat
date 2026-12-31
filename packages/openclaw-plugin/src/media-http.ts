@@ -2,7 +2,12 @@
  * 브리지 오리진 HTTP 로 첨부 바이트를 주고받는다(스펙 결정 3). 모듈 상태 없음(ADR 0004), `fetch` 는 주입할 수 있다.
  * `openclaw` 를 import 하지 않는다 — 단위 테스트 대상
  */
-import { Attachment, BRIDGE_ATTACHMENT_HEADERS as H, BRIDGE_ATTACHMENTS_PATH } from "@dodok/shared";
+import {
+  Attachment,
+  ATTACHMENT_GRANT_HEADER,
+  BRIDGE_ATTACHMENT_HEADERS as H,
+  BRIDGE_ATTACHMENTS_PATH,
+} from "@dodok/shared";
 
 export class MediaHttpError extends Error {
   constructor(
@@ -26,10 +31,13 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 
 export async function downloadAttachment(
   /** signal 을 주면 그것이 제한 시간이다 */
-  o: Common & { id: string; signal?: AbortSignal },
+  o: Common & { id: string; signal?: AbortSignal; /** 도구 read_attachment 가 받은 허락 */ grant?: string },
 ): Promise<{ bytes: Buffer; mime: string }> {
   const res = await (o.fetch ?? fetch)(`${o.origin}${BRIDGE_ATTACHMENTS_PATH}/${o.id}`, {
-    headers: { authorization: `Bearer ${o.token}` },
+    headers: {
+      authorization: `Bearer ${o.token}`,
+      ...(o.grant === undefined ? {} : { [ATTACHMENT_GRANT_HEADER]: o.grant }),
+    },
     signal: o.signal ?? AbortSignal.timeout(o.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   });
   if (!res.ok) throw new MediaHttpError(`첨부 받기 실패 ${res.status}`, res.status);

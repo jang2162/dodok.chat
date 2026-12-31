@@ -2,7 +2,8 @@ import { defineChannelPluginEntry } from "openclaw/plugin-sdk/channel-core";
 import { loadWebMediaRaw } from "openclaw/plugin-sdk/web-media";
 import { dodokChannelPlugin } from "./channel";
 import { CONTROL_PLUGIN_TOOL_NAMES, createControlToolFactory } from "./control-tools";
-import { setDodokRuntime } from "./runtime";
+import { inboundSaveArgs } from "./inbound-media";
+import { getDodokRuntime, setDodokRuntime } from "./runtime";
 
 /**
  * `defineChannelPluginEntry` 는 `definePluginEntry({ register(api) { api.registerChannel({ plugin }) } })` 에
@@ -21,6 +22,11 @@ export default defineChannelPluginEntry({
         // message 도구와 같은 로더 — 뿌리는 그 에이전트의 작업 폴더 하나뿐이다
         loadFile: async (path, root, maxBytes) =>
           (await loadWebMediaRaw(path, { maxBytes, localRoots: [root], workspaceDir: root })).buffer,
+        saveMedia: async (bytes, mime, name) => {
+          const save = getDodokRuntime().channel.media?.saveMediaBuffer;
+          if (!save) throw new Error("saveMediaBuffer unavailable");
+          return save(...inboundSaveArgs(bytes, mime, name));
+        },
       }) as unknown as Parameters<typeof api.registerTool>[0],
       {
         names: [...CONTROL_PLUGIN_TOOL_NAMES],
