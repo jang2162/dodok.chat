@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [old-button-open, line]
+        scenario: [off, half, npm-path, app-update, app-hosted]
     name: ${{ matrix.scenario }}
     # OpenClaw.app 은 macOS 26.2 부터 돈다
     runs-on: macos-26

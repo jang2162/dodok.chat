@@ -257,8 +257,8 @@ async function type(line: string, more: NodeJS.ProcessEnv = {}): Promise<void> {
 const LINE = (cli: string) =>
   `${cli} gateway stop --force; ${cli} plugins install npm:@dodok/openclaw-plugin@${TARGET} --force --accept-capabilities; ${cli} gateway start`;
 
-/** 앱이 만든 LaunchAgent 로 Gateway 가 돌고, 플러그인 `version` 이 붙은 상태 */
-async function prepare(version: string): Promise<void> {
+/** 앱이 만든 LaunchAgent(또는 앱이 직접)로 Gateway 가 돌고, 플러그인 `version` 이 붙은 상태 */
+async function prepare(version: string, hosting: "service" | "app" = "service"): Promise<void> {
   await installApp(APP_VERSION);
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   writeFileSync(
@@ -277,13 +277,15 @@ async function prepare(version: string): Promise<void> {
   await until("앱이 직접 돌리는 Gateway", listening, 8 * 60_000);
   await sleep(10_000);
   await state("앱이 직접 돌림");
-  await quitApp();
-  await preference("gatewayHosting", "service");
-  await openApp();
-  await until("앱이 만든 LaunchAgent", servicePid, 6 * 60_000);
-  await until("Gateway 의 포트", listening, 3 * 60_000);
-  const plist = join(home, "Library", "LaunchAgents", "ai.openclaw.gateway.plist");
-  log((await run("/usr/bin/plutil", ["-extract", "ProgramArguments", "json", "-o", "-", plist])).out);
+  if (hosting === "service") {
+    await quitApp();
+    await preference("gatewayHosting", "service");
+    await openApp();
+    await until("앱이 만든 LaunchAgent", servicePid, 6 * 60_000);
+    await until("Gateway 의 포트", listening, 3 * 60_000);
+    const plist = join(home, "Library", "LaunchAgents", "ai.openclaw.gateway.plist");
+    log((await run("/usr/bin/plutil", ["-extract", "ProgramArguments", "json", "-o", "-", plist])).out);
+  }
   log(
     `소유 표시 ${read(join(stateDir, "git-install", "openclaw", "openclaw-install-owner.json")) || "없음"}`,
   );
@@ -308,7 +310,11 @@ async function prepare(version: string): Promise<void> {
   ]);
   await must(appCli, ["config", "patch", "--file", patch]);
   rmSync(patch);
-  await must(appCli, ["gateway", "restart"]);
+  if (hosting === "service") await must(appCli, ["gateway", "restart"]);
+  else {
+    await quitApp();
+    await openApp();
+  }
   adapter.upsertGateway({
     id: GATEWAY_ID,
     name: "check",
@@ -351,7 +357,9 @@ async function button(version: string, when: string): Promise<void> {
   if (ok !== false) await answers(when);
   await state(when);
 }
-async function byLine(when: string, cli = "openclaw", more: NodeJS.ProcessEnv = {}): Promise<boolean> {
+/** 사람에게 주는 명령 — 앱의 openclaw 를 경로로 부른다. PATH 에 다른 openclaw 가 있어도 같다 */
+const APP_CLI = "~/.openclaw/bin/openclaw";
+async function byLine(when: string, cli = APP_CLI, more: NodeJS.ProcessEnv = {}): Promise<boolean> {
   await state(`${when} 앞`);
   const ok = await timeline(when, async () => {
     await type(LINE(cli), more);
@@ -405,12 +413,116 @@ async function line(): Promise<void> {
   check("앱을 다시 열어도 그대로 붙어 있다", plugin()?.version === "0.8.902", plugin()?.version);
 }
 
+const installOld = (version: string) =>
+  must(appCli, [
+    "plugins",
+    "install",
+    `npm:@dodok/openclaw-plugin@${version}`,
+    "--force",
+    "--accept-capabilities",
+  ]);
+
+/** 꺼져 있을 때 — 앱이 켜진 채, 그리고 앱도 종료된 채 */
+async function off(): Promise<void> {
+  await prepare("0.5.1");
+  await type(`${APP_CLI} gateway stop --force`);
+  await timeline("끄고 1분", () => sleep(60_000));
+  await byLine("꺼짐, 앱 켜짐");
+  await quitApp();
+  await type(`${APP_CLI} gateway stop --force`);
+  await installOld("0.6.0");
+  await byLine("꺼짐, 앱도 꺼짐");
+  await openApp();
+  await sleep(45_000);
+  await state("앱을 다시 염");
+  check("앱을 다시 열어도 붙어 있다", plugin()?.version === TARGET, plugin()?.version);
+}
+
+/** 0.6.0 이 설치되다 만 것 — Gateway 는 꺼져 있고, 설치는 강제로 죽어 잠금이 남았다. 그다음 폴더까지 없는 것 */
+async function half(): Promise<void> {
+  await prepare("0.5.1");
+  await type(`${APP_CLI} gateway stop --force`);
+  const child = spawn(
+    appCli,
+    ["plugins", "install", "npm:@dodok/openclaw-plugin@0.6.0", "--force", "--accept-capabilities"],
+    { env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let out = "";
+  child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  await until("설치가 시작됨", () => out.includes("Installing @dodok/openclaw-plugin"), 90_000);
+  if (child.pid) process.kill(-child.pid, "SIGKILL");
+  log("설치를 도중에 죽였다");
+  await byLine("설치되다 만 채 꺼짐");
+}
+
+/** PATH 앞에 npm 으로 깐 더 새 openclaw 가 있을 때 */
+async function npmPath(): Promise<void> {
+  await prepare("0.5.1");
+  const prefix = join(home, "npm-openclaw");
+  await must("npm", ["install", "-g", "--prefix", prefix, `openclaw@${NEXT_APP_VERSION}`]);
+  const more = { PATH: [join(prefix, "bin"), env.PATH].join(delimiter) };
+  if (!(await byLine("PATH 에 npm 의 새 openclaw, 앱의 경로로 침", APP_CLI, more))) return;
+  await installOld("0.6.0");
+  await type("which -a openclaw; openclaw --version", more);
+  log("이름만으로 치면 — npm 의 새 openclaw 가 불린다");
+  const plain = await byLine("PATH 에 npm 의 새 openclaw, 이름만 침", "openclaw", more);
+  if (plain) return;
+  failures -= 1;
+  await quitApp();
+  await openApp();
+  await until("앱을 다시 연 뒤", listening, 4 * 60_000).catch(() => false);
+  await state("앱을 다시 연 뒤");
+  await byLine("그 뒤 앱의 경로로 침", APP_CLI, more);
+}
+
+/** 앱을 먼저 새 판으로 바꾼다 */
+async function appUpdate(): Promise<void> {
+  await prepare("0.5.1");
+  await quitApp();
+  await installApp(NEXT_APP_VERSION);
+  const ok = await timeline("앱을 새 판으로", async () => {
+    await openApp();
+    return until("새 Gateway", () => plugin()?.gatewayVersion === NEXT_APP_VERSION, 9 * 60_000).catch(
+      () => false,
+    );
+  });
+  check(
+    `앱을 바꾸면 Gateway 가 ${NEXT_APP_VERSION} 이 되고 플러그인이 붙는다`,
+    ok !== false,
+    plugin()?.version,
+  );
+  if (ok !== false) await answers("앱을 바꾼 뒤");
+  if (!(await byLine("앱을 바꾼 뒤"))) return;
+  await button("0.8.901", "새 앱에서 버튼");
+}
+
+/** 앱이 직접 돌리는 Gateway(처음 설정 그대로) — LaunchAgent 가 없다 */
+async function appHosted(): Promise<void> {
+  await prepare("0.5.1", "app");
+  if (!(await byLine("앱이 직접 돌림"))) {
+    failures -= 1;
+    await installOld(TARGET);
+    await quitApp();
+    await openApp();
+    const ok = await until("설치하고 앱을 다시 엶", () => plugin()?.version === TARGET, 4 * 60_000).catch(
+      () => false,
+    );
+    check("설치한 뒤 앱을 다시 열면 붙는다", ok !== false);
+  }
+  await button("0.8.901", "앱이 직접 돌리는 Gateway 의 버튼").catch((error: unknown) => log(String(error)));
+}
+
 const scenarios: Record<string, () => Promise<void>> = {
+  off,
+  half,
+  "npm-path": npmPath,
+  "app-update": appUpdate,
+  "app-hosted": appHosted,
   "old-button-open": () => oldButton(true),
   "old-button-closed": () => oldButton(false),
   line,
 };
-void NEXT_APP_VERSION;
 
 let outcome = "끝까지 돌았다";
 try {
