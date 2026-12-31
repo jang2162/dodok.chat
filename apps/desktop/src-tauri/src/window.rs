@@ -370,6 +370,10 @@ pub fn open_main<R: Runtime>(
             on_new_window(&window_app, &url);
             NewWindowResponse::Deny
         })
+        // Tauri's own drop handler (on by default) keeps every drag from the page, so nothing could
+        // be dropped on the composer. With it off, a drop the page does not take asks to navigate
+        // to the file, which `nav_decision` denies.
+        .disable_drag_drop_handler()
         // Without a handler wry cancels `<a download>` and shows attachments as a page.
         .on_download(on_download)
         .on_page_load(|window, payload| {
@@ -566,6 +570,18 @@ mod tests {
             nav_decision(&url("https://dodok.example.com/"), None),
             Nav::External
         );
+    }
+
+    /// The webview asks to open a dropped file that the page did not take: the address screen has
+    /// no drop handling, and a server may be older than the app.
+    #[test]
+    fn a_dropped_file_never_replaces_the_page() {
+        let dropped = Url::from_file_path(std::env::temp_dir().join("사진 1.png")).unwrap();
+        assert_eq!(dropped.scheme(), "file");
+        for server in [None, Some("https://dodok.example.com")] {
+            assert_eq!(nav_decision(&dropped, server), Nav::Deny);
+            assert_eq!(new_window_decision(&dropped, server), NewWindow::Deny);
+        }
     }
 
     #[test]
