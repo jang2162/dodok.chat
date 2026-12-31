@@ -245,6 +245,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
         "runnerSettings",
         "subagentEvents",
         "documents",
+        "attachmentRead",
         "board",
         "boardSelfAdd",
         "a2ui",

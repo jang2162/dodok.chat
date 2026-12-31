@@ -69,8 +69,14 @@ export function formatFileSize(bytes: number): string {
 
 export type InboundFile = { name: string; size: number } & (
   | { path: string; text?: string }
+  /** 저장하지 않고 글만 */
+  | { path?: undefined; text: string }
   | { failed: InboundFileFailure }
 );
+
+/** 탭, 줄바꿈, 새 쪽, ESC 밖의 제어 문자가 있으면 글이 아니다 */
+// oxlint-disable-next-line no-control-regex
+export const isInlineText = (text: string): boolean => !/(?![\t\n\f\r\u001B])\p{Cc}/u.test(text);
 
 const attribute = (text: string) =>
   foldHeaderText(text)
@@ -86,11 +92,13 @@ export function formatInboundFiles(files: readonly InboundFile[]): string {
   const lines = files.map((f, i) => {
     const head = `${i + 1}. ${foldHeaderText(f.name)} (${formatFileSize(f.size)}): `;
     if ("failed" in f) return `${head}${inboundFileFailure(f.failed)}`;
-    if (f.text === undefined || size(f.text) > left) return `${head}${f.path}`;
+    if (f.text === undefined || (f.path !== undefined && size(f.text) > left)) return `${head}${f.path}`;
     left -= size(f.text);
     const body = f.text.replace(/<(?=\s*\/?\s*attached-file\b)/gi, "&lt;");
     bodies.push(`<attached-file name="${attribute(f.name)}">\n${body.replace(/\n$/, "")}\n</attached-file>`);
-    return `${head}${f.path} — 전문이 아래에 있습니다`;
+    return f.path === undefined
+      ? `${head}전문이 아래에 있습니다`
+      : `${head}${f.path} — 전문이 아래에 있습니다`;
   });
   return [lines.join("\n"), ...bodies].join("\n\n");
 }
