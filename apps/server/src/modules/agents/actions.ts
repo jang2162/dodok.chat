@@ -152,7 +152,11 @@ export async function discoverAgents(
   return ctx.db.section(async () => {
     const { gatewayId } = query;
     if (gatewayId === undefined)
-      throw apiError("VALIDATION", "gatewayId is required for OpenClaw", { field: "gatewayId" });
+      throw apiError(
+        "VALIDATION",
+        "gatewayId가 필요합니다. 이미 등록한 에이전트의 ID와 gatewayId는 list_agents로 볼 수 있습니다",
+        { field: "gatewayId" },
+      );
     // 등록·옮기기와 같이 워크스페이스의 Gateway 만. 꺼진 Gateway 는 어댑터에 묻지 않는다(연결이 없다)
     const gateway = await getGatewayRow(ctx.db, workspaceId, gatewayId);
     if (!gateway) throw apiError("VALIDATION", "gateway not found", { field: "gatewayId" });
