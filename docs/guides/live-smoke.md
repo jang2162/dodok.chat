@@ -1320,7 +1320,7 @@ DODOK_CODEX_BIN=/tmp/codex-lab/node_modules/.bin/codex pnpm exec vitest run test
 
 ## OpenCode 러너의 시험 — 진짜 OpenCode + 가짜 chat completions API
 
-OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 38개로 보인다).
+OpenCode 의 새 버전을 받아들이거나 `packages/claude-runner/src/drivers/opencode` 를 고치면 돌린다. 모델을 부르지 않고, 바깥으로 나가려는 요청은 막고 센다. 사람의 OpenCode 폴더는 쓰지 않는다. 평소 `pnpm test` 에서는 건너뛴다(건너뛴 39개로 보인다).
 
 ```bash
 mkdir -p /tmp/opencode-lab && (cd /tmp/opencode-lab && npm init -y && npm i @opencode/cli@2.7.0)
@@ -1328,7 +1328,7 @@ cd packages/claude-runner
 DODOK_OPENCODE_BIN=/tmp/opencode-lab/node_modules/@opencode/cli/bin/opencode.exe pnpm exec vitest run test/opencode-real --maxWorkers=3
 ```
 
-- 버전 하나에 38개가 돈다. 여러 버전은 경로를 쉼표로 잇는다. 0개나 「skipped」 뿐이면 `DODOK_OPENCODE_BIN` 이 빠진 것이다.
+- 버전 하나에 39개가 돈다. 여러 버전은 경로를 쉼표로 잇는다. 0개나 「skipped」 뿐이면 `DODOK_OPENCODE_BIN` 이 빠진 것이다.
 - **새 버전은 모두 통과한 뒤에만** `drivers/opencode/version.ts` 의 `OPENCODE_TESTED_VERSIONS` 에 더한다. 상수에 없으면 드라이버가 거절해 시험이 떨어지므로, 더한 채로 돌려 보고 하나라도 떨어지면 뺀다.
 - `DODOK_OPENCODE_TABLE=<파일>` 을 주면 권한 표를 JSON 으로 남긴다. 표가 바뀌면 설계 15.1 도 고친다.
 - `opencode-real.process` 는 `lsof` 와 `ps` 를 쓴다. 시험이 띄운 `sleep` 은 PID 로 끈다.

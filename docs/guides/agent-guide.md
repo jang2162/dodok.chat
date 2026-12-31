@@ -860,6 +860,8 @@ admin 이상이 만든 자동화(`docs/guides/web-behavior.md` 「자동화 (adm
 | `show_ui` | 카드를 보낸다. `text`(본문, 필수)와 `ui`(카드, 필수), `ttlMs`, `reusable`, `allowedUsers`(범위와 기본값은 `components` 와 같다), `files`(아래 「표, 차트, 이미지, 파일」). 결과로 `messageId` 와 `surfaceId` 를 받는다 |
 | `update_ui` | 보낸 카드를 같은 자리에서 고친다. `surfaceId` 와 바뀐 것만 쓴 `ui` |
 
+설명이 길어 Claude Code 2.1.280 보다 옛것에서는 2,048자 뒤(폼, 표, 차트)가 잘린다. 그 뒤로는 러너와 플러그인이 상한을 올린다.
+
 OpenClaw 에이전트에게는 접두 `dodok_`, 러너 에이전트에게는 `mcp__dodok__` 가 붙는다. 서버와 러너(또는 플러그인)가 모두 이 도구를 아는 버전이어야 보인다(기능 `a2ui`). 승인 없이 돈다.
 
 `ui` 는 A2UI Express 로 쓴다. 한 줄에 하나씩 할당한다. `$/경로` 는 데이터이고, 부품 안에 쓰면 그 값을 보인다.

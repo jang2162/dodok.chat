@@ -124,6 +124,7 @@ export async function createOpenCodeLab(
   async function run(p: {
     mode: RunnerPermissionMode;
     steps: ChatStep[];
+    bridge?: Parameters<typeof createFakeBridge>[0];
     answer?: Answer | ((r: RunnerApprovalRequested) => Answer | Promise<Answer>);
     spec?: Partial<RunSpec>;
     session?: string;
@@ -132,7 +133,7 @@ export async function createOpenCodeLab(
   }) {
     api.script(p.steps);
     const asked: RunnerApprovalRequested[] = [];
-    const bridge = createFakeBridge();
+    const bridge = createFakeBridge(p.bridge);
     const result = {
       final: undefined as string | undefined,
       stop: "",

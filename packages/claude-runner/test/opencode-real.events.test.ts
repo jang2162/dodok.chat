@@ -1,4 +1,4 @@
-import { type RunEventBody, runnerFailureMessage } from "@dodok/shared";
+import { type RunEventBody, runnerFailureMessage, surfaceToolsFor } from "@dodok/shared";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -389,5 +389,24 @@ describeOpenCode("진짜 OpenCode — 활동 %s", { timeout: 60_000 }, (bin) => 
     const other = await lab.run({ mode: "plan", steps: [{ status: 400 }] });
     expect(other.error).toMatch(/^INTERNAL OpenCode가 오류로 끝났습니다/);
     expect(other.error).not.toContain("127.0.0.1");
+  });
+
+  it("카드 도구의 긴 설명이 잘리지 않고, 파일을 실은 카드가 간다", async () => {
+    const lab = await open();
+    const ui = 'root = File("artifact://a.txt")';
+    const r = await lab.run({
+      mode: "acceptEdits",
+      bridge: {
+        a2ui: true,
+        a2uiForms: true,
+        a2uiMedia: true,
+        a2uiCharts: true,
+        upload: (name) => ({ id: `att-${name}` }) as never,
+      },
+      steps: [{ tool: "dodok_show_ui", args: { text: "파일", ui, files: ["a.txt"] } }, END],
+    });
+    const [card] = surfaceToolsFor({ forms: true, media: true, charts: true });
+    expect(JSON.stringify(lab.api.requests)).toContain(JSON.stringify(card!.description).slice(1, -1));
+    expect(r.bridge.posts).toMatchObject([{ surface: { code: ui }, attachmentIds: ["att-a.txt"] }]);
   });
 });
