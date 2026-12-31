@@ -125,7 +125,7 @@ src/
 ├─ gateways/      멀티 Gateway. Gateway API 계약 — CreateGatewayBody(name trim 1~32·url `ws://`·`wss://` 만·token)·UpdateGatewayBody(모두 선택, 빈 token 은 「바꾸지 않음」)·
 │                 GatewaySummary(공유 토큰 대신 `tokenSet: true`, ownerUserId — v1 은 null)·DeleteGatewayResult{unboundAgents,deletedTokens}
 ├─ ops/           Phase 3 ③. 운영 계약 — OpsEventKind(18종 — 팀의 invite_accept_failed·멤버 비활성화의 member_deactivate_failed·자동화의 automation_skipped·automation_failed·푸시의 push_credentials_invalid·제어 MCP 의 control_change 포함. 러너 끊김은 사건이 아니다 — 옛 runner_down 줄은 마이그레이션 0052 가 지운다)·OpsSeverity(info·warn·error)·OpsEvent(detail 은 평평한 원시값만 — id·코드·수치, key 1~200자)·OpsUnacked{warn,error}·
-│                 OpsEventsPage·OpsSettings{dailyRunLimit(1~10000 또는 null), timeZone}·OpsSettingsPatch(두 키 모두 선택, 하나는 있어야 한다 — PATCH 응답은 OpsSettings 전체)·
+│                 OpsEventsPage·OpsSettings{dailyRunLimit·dailyProactiveLimit(1~10000 또는 null), timeZone}·OpsSettingsPatch(두 키 모두 선택, 하나는 있어야 한다 — PATCH 응답은 OpsSettings 전체)·
 │                 `OPS_DEFAULT_DAILY_RUN_LIMIT`=300·`OPS_DEFAULT_TIME_ZONE`="Asia/Seoul"(시간대는 모양 1~64자만 — 있는 이름인지는 서버 Intl 이 본다)·OpsAckResult·OpsStatus(서버·DB·디스크·Gateway{pinned,drift}·
 │                 플러그인·adapter·오늘 런 수·상한·blockedToday·unacked·workspaceId·timeZone(정규형 — 웹이 시간대 선택기·예약의 다음 실행 표기에 읽는 유일한 GET))·OpsRunsRow·OpsRunsSummary(usageTrusted 가 false 면 행에 tokens·costUsd 가 없다).
 │                 wire server→client `ops.event`({ event, unacked } — owner·admin 만)는 `wire/` 에, SystemKind `run_limit`·SystemMeta.limit{scope,limit} 은 `domain/` 에,

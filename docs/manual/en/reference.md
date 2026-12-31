@@ -42,6 +42,7 @@ Three exceptions do not depend on the role. In a private channel, participants w
 | Channel prompt | 20,000 characters |
 | Agent turns in a row | 4 by default, 0 to 32 |
 | Workspace runs per day | 300 by default, 1 to 10,000, or no limit |
+| Automatic messages per day from one agent to one session | No limit by default, or 1 to 10,000 |
 | Webhook body | 64 KiB, 30 requests per minute per address |
 | Invite link | 7 days, one use |
 | MCP tokens per person | 10 |
