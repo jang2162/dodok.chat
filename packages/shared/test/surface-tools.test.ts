@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_SURFACE_TOOLS,
+  AGENT_TOOL_DESCRIPTION_MAX,
   INPUT_COMPONENT_NAMES,
   MEDIA_COMPONENT_NAMES,
   surfaceToolsFor,
@@ -44,7 +45,9 @@ describe("카드 도구의 정의", () => {
     const [plain, forms] = [surfaceToolsFor({ forms: false }), surfaceToolsFor({ forms: true })];
     const all = surfaceToolsFor({ forms: true, media: true, charts: true });
     for (const name of SURFACE_COMPONENT_NAMES) expect(all[0]?.description).toContain(`${name}(`);
-    expect(sizeOf(all)).toBeLessThan(7100);
+    expect(sizeOf(all)).toBeLessThan(7200);
+    // Claude Code 는 이보다 긴 설명을 자른다(러너와 플러그인이 이 값으로 올려 둔다)
+    for (const t of all) expect(t.description.length).toBeLessThan(AGENT_TOOL_DESCRIPTION_MAX);
     expect(sizeOf(plain)).toBeLessThan(3600);
     expect(sizeOf(forms)).toBeLessThan(5200);
   });

@@ -7,6 +7,9 @@ import { SurfaceId, SurfacePolicy } from "./policy";
 // 에이전트의 카드 도구(A2UI 스펙 5.2·5.3·5.10) — 정의와 처리는 여기 하나다. 러너(SDK 안의 서버와 127.0.0.1 의 MCP 서버)와 OpenClaw 플러그인은
 // 보내는 길만 준다. 설명은 매 실행에 실리므로 짧게 둔다. 예시는 시험이 진짜 변환기로 바꿔 본다
 
+/** Claude Code 가 도구의 설명을 자르는 자리(글자). 러너와 플러그인이 CLI 의 상한을 이 값으로 올린다 */
+export const AGENT_TOOL_DESCRIPTION_MAX = 8192;
+
 /** 설명에 싣는 예시 — 사람이 보고 동의하는 값(버전)을 `context` 에 넣는 것까지 보여 준다 */
 export const SURFACE_CREATE_EXAMPLE = `$/ver = "1.4.2"
 $/done = 3
@@ -64,7 +67,7 @@ ${SURFACE_MEDIA_EXAMPLE}
 - Every row has one cell per column, in order; "" is blank. A cell is text, a number, {text, url: "https://..."} or {state, text?} with the Checklist states.
 - Send numbers as numbers: the app aligns them and adds separators. Put the unit in the column name. Write years and ids as text.
 - {sum: true} in total adds up that column. Do not add it up yourself.
-- To add a row, assign the next index ($/rows/2). Put the conclusion in text; people without the card see only that.
+- To add a row, assign the next index ($/rows/2). Put the conclusion in text; people without the card see only that. If you may update the card, leave counts and totals out of text and say them in your reply.
 - Image and File show files from this call's files as artifact://<file name>. Image also takes https://, but people must tap to load it. update_ui cannot add files.`;
 
 export const SURFACE_CHART_EXAMPLE = `$/cost = [["2026-12-30", 12.4, 3.1], ["2026-12-31", 14.9, 2.2]]

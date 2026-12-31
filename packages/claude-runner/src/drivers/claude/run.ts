@@ -3,6 +3,7 @@ import {
   checkCommand,
   isPrivateAddress,
   isStdioServer,
+  AGENT_TOOL_DESCRIPTION_MAX,
   CLAUDE_BUILTIN_ALLOWED,
   COMMAND_BLOCKED_MESSAGE,
   compareVersions,
@@ -106,7 +107,7 @@ export function cliEnv(baseEnv: NodeJS.ProcessEnv, configDirOverride?: string): 
   // 글의 `@` 낱말을 CLI 가 풀지 않는다(plain-text.ts). 2.1.299 부터 안다 — 명령과 스킬 파일의 글에도 통한다
   env.CLAUDE_CODE_DISABLE_FILE_MENTIONS = "1";
   // MCP 도구의 설명을 2,048자(2.1.296 부터 4,096자)에서 자른다. 카드 도구의 설명이 그보다 길다. 이 변수는 2.1.280 부터 안다
-  env.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH = "8192";
+  env.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH = String(AGENT_TOOL_DESCRIPTION_MAX);
   return env;
 }
 
