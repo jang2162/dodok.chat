@@ -231,7 +231,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ### `compat-loop`
 
-`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
+`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-files] [--gateway-host 이름]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 붙인 파일은 내용이 모델에 닿는지와 앞선 메시지의 것을 `read_attachment` 로 읽는지를 본다 — 그 도구를 모르는 서버(0.14.0 이하)에는 `--no-files` 를 준다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
 
 | 부분 | 하는 일 |
 | --- | --- |
@@ -241,6 +241,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 - 버릴 `DODOK_DATA_DIR` 로 띄운 서버에만 쓴다 — 채널·에이전트·연결이 남는다. 서버는 「절차」 절 (d) 끝 줄처럼 띄운다.
 - 사람의 `~/.openclaw`·`~/.claude`·`~/.dodok-runner` 를 읽지 않는다(HOME 과 환경을 새로 만든다). 만든 것은 mktemp 폴더 하나이고 끝나면 지운다.
+- 서버가 컨테이너면 플러그인 부분에 `--gateway-host <컨테이너에서 이 컴퓨터를 부르는 사설 IP>` 를 준다(Lima 는 `192.168.5.2`). 그 서버에는 `OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1` 이 있어야 한다 — 없으면 OpenClaw 클라이언트가 암호화되지 않은 주소라며 붙지 않는다. 시험에만 쓴다.
 - 데스크톱 앱은 띄우지 않는다 — 앱이 부르는 주소와 답만 본다. 실패하면 자식 프로세스의 출력 끝을 찍는다(`COMPAT_TAIL=<글자 수>` 로 늘린다).
 
 ## 5. 원격 Gateway 에서 같은 절차를 돌릴 때 다른 점
