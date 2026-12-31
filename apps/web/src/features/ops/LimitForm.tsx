@@ -132,7 +132,7 @@ export function LimitForm({ status }: { status: OpsStatus }) {
         name="dailyProactiveLimit"
         current={status.dailyProactiveLimit}
         label="자동으로 보내는 글의 일일 한도"
-        description="에이전트마다 대화 하나에 보내는 글 수입니다. 비우면 제한이 없습니다."
+        description="에이전트마다 세션 하나에 보내는 글 수입니다. 채널로 보내면 채널 하나로 셉니다. 비우면 제한이 없습니다."
       />
     </Section>
   );

@@ -83,29 +83,69 @@ OpenClaw 2026.12.1은 에이전트의 작업 폴더 안 `media/inbound`에도 �
 
 ## 자동화의 결과를 dodok으로 받기
 
-OpenClaw의 자동화(cron)가 낸 결과를 대화로 보낼 수 있습니다. Gateway가 있는 컴퓨터에서 `--to`에 `session:<세션 ID>`를 넣어 만드세요. OpenClaw 앱이 실행하는 Gateway면 `openclaw` 대신 `~/.openclaw/bin/openclaw`를 쓰세요.
+OpenClaw의 자동화(cron)가 낸 결과를 대화로 보낼 수 있습니다. Gateway가 있는 컴퓨터에서 `--to`에 받는 곳을 넣어 만드세요.
+
+| `--to` | 결과가 올라가는 곳 |
+| --- | --- |
+| `session:<세션 ID>` | 늘 그 세션 |
+| `channel:<채널 ID>` | 실행할 때마다 새 세션 |
+| `channel:<채널 ID>/daily` | 날마다 세션 하나 |
+
+세션 목록에서 세션이나 채널의 **⋯** 메뉴를 열고 **세션 ID 복사**나 **채널 ID 복사**를 누르면 `session:`이나 `channel:`이 붙은 값이 복사됩니다. 날마다 세션 하나로 모으려면 뒤에 `/daily`를 붙이세요.
 
 ```bash
-openclaw cron add --name "아침 요약" --cron "0 9 * * *" --session isolated --agent main \
-  --message "어제 있었던 일을 요약해 줘" --announce --channel dodok --to session:<세션 ID>
+# 아침 브리핑: 날마다 새 세션
+openclaw cron add --name "아침 브리핑" --cron "0 7 * * *" --session isolated --agent main \
+  --message "오늘 일정과 어제 바뀐 것을 정리해 줘" \
+  --announce --channel dodok --to channel:<채널 ID>
+
+# 매시간 점검: 하루의 결과를 세션 하나에
+openclaw cron add --name "서버 점검" --cron "0 * * * *" --session isolated --agent main \
+  --message "서버 상태를 점검해 줘" \
+  --announce --channel dodok --to channel:<채널 ID>/daily
 ```
 
-이 값은 세션 목록에서 그 세션의 **⋯** 메뉴를 열고 **세션 ID 복사**를 눌러 복사하세요. 복사한 글에 `session:`이 붙어 있습니다. **채널 ID 복사**로 복사한 `channel:` 값을 넣으면 보내지 못합니다.
+OpenClaw 앱이 실행하는 Gateway면 `openclaw` 대신 `~/.openclaw/bin/openclaw`를 쓰세요.
 
-전에 `--to channel:<세션 ID>`로 만든 작업은 그대로 됩니다. `session:`을 넣은 작업이 `invalid target` 오류로 실패하면 플러그인을 업데이트하세요.
+새 세션의 제목은 「아침 브리핑 · 12월 31일」처럼 작업 이름과 날짜입니다. 바꾸려면 작업의 `--name`을 바꾸세요. 날짜는 워크스페이스 시간대를 따릅니다. 세션은 저절로 닫히지 않습니다.
 
-보낼 수 있는 곳은 두 가지입니다.
+### 에이전트가 세션을 고르게 하기
+
+`--to`가 `channel:`이면 에이전트가 그 채널 안에서 세션을 고를 수 있습니다. 답의 첫 줄에 `[[dodok session: 제목]]`을 쓰라고 요청 글에 적으세요. 그 줄은 대화에 보이지 않습니다.
+
+```bash
+openclaw cron add --name "뉴스 정리" --cron "0 18 * * *" --session isolated --agent main \
+  --message "오늘 가장 큰 뉴스 하나를 정리해 줘. 답의 첫 줄에 [[dodok session: AI 뉴스]]나 [[dodok session: 경제 뉴스]] 가운데 맞는 것을 적어 줘." \
+  --announce --channel dodok --to channel:<채널 ID>
+```
+
+- 그 채널에 제목이 똑같은 열린 세션이 있으면 거기에 올리고, 없으면 그 제목으로 새로 엽니다. 사람이 연 세션도 찾습니다.
+- 제목 대신 `[[dodok session: session:<세션 ID>]]`로 세션을 정할 수도 있습니다.
+- 다른 채널의 세션이나 닫힌 세션을 적으면 `--to`에 정한 대로 올립니다.
+- 한 번 실행한 결과는 한 세션에만 올라갑니다. 여러 세션으로 나누려면 작업을 나누세요.
+
+에이전트에게 OpenClaw의 `cron` 도구가 있으면 대화에서 부탁해도 됩니다.
+
+> 매일 저녁 뉴스를 정리하는 자동화를 둘 만들어 줘. 하나는 AI 소식을 「AI 뉴스」 세션에, 하나는 경제 소식을 「경제 뉴스」 세션에 모아 줘.
+
+### 보낼 수 있는 곳과 제한
 
 - 그 에이전트와의 1:1 다이렉트 메시지
-- 그 에이전트가 멤버이거나 초대된 채널의 열린 세션
+- 그 에이전트가 멤버인 채널
+- 그 에이전트가 초대된 열린 세션(`session:`만)
 
-비공개 채널, 그룹 DM, 서브세션, 닫힌 세션, 보관한 채널에는 보내지 못합니다. 세션을 닫으면 작업의 `--to`를 다른 세션으로 바꾸세요. 보내지 못한 이유는 `openclaw cron runs --id <작업 ID>`에 나옵니다.
+비공개 채널, 그룹 DM, 서브세션, 닫힌 세션, 보관한 채널에는 보내지 못합니다. 세션 관리자만 새 세션을 만드는 채널에서는 있는 세션에만 올릴 수 있습니다. 보내지 못한 이유는 `openclaw cron runs --id <작업 ID>`에 나옵니다.
+
+`channel:`과 `/daily`는 플러그인 0.12.0부터 됩니다. 작업이 `invalid target` 오류로 실패하면 플러그인을 업데이트하세요.
+
+> [!IMPORTANT]
+> 채널 ID와 「이전 대화」의 세션 ID는 같습니다. 전에 `channel:<「이전 대화」의 세션 ID>`로 만든 작업은 이제 새 세션을 엽니다. 「이전 대화」에 계속 받으려면 `--to`를 `session:`으로 바꾸세요. 다른 세션의 ID를 `channel:` 뒤에 적은 작업은 그대로 그 세션에 올립니다.
 
 - 모델 없이 명령만 실행하는 작업(`--command`)의 결과와 작업의 실패 알림은 보낼 수 없습니다. OpenClaw가 어느 에이전트의 글인지 알려 주지 않습니다.
 - 자동화 안에서 에이전트가 `message` 도구로 보내는 글은 받지 않습니다. `--announce`를 쓰세요.
 - 결과의 멘션은 다른 에이전트를 부르지 않습니다.
 
-하루에 받는 수를 정하려면 **설정 → 운영 → 한도**의 **자동으로 보내는 글의 일일 한도**에 넣으세요. 에이전트마다 세션 하나에 보내는 수이고, 처음에는 제한이 없습니다. 하루는 워크스페이스 시간대의 0시에 시작합니다.
+하루에 받는 수를 정하려면 **설정 → 운영 → 한도**의 **자동으로 보내는 글의 일일 한도**에 넣으세요. 에이전트마다 세션 하나에 보내는 수이고, `channel:`로 보내면 그 채널에 올린 수를 셉니다. 처음에는 제한이 없습니다. 하루는 워크스페이스 시간대의 0시에 시작합니다.
 
 > [!WARNING]
 > 에이전트에게 OpenClaw의 `cron` 도구가 있으면 에이전트도 이런 작업을 만들 수 있습니다. dodok은 누가 만든 작업인지 알 수 없습니다. 막으려면 OpenClaw 설정에서 그 에이전트의 `cron` 도구를 끄세요.
