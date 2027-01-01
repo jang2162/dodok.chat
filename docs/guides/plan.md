@@ -423,6 +423,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 현황판(채널마다 일의 목록을 두고, 항목을 에이전트에게 맡기고, 결과를 확인해 닫는다) → **1단계부터 3단계 완료, 4단계 구현**(2026-12-29 — 1단계 서버 0.6.0. 2단계 서버 0.7.0, 러너 0.21.0, 플러그인 0.4.0. 3단계 서버 0.8.0, 러너 0.22.0, 플러그인 0.5.0. 고침 서버 0.9.0, 러너 0.22.1, 플러그인 0.5.1. 4단계 서버 0.10.0, 러너 0.23.0 은 배포 전) — 스펙 `docs/superpowers/specs/2026-12-28-board-design.md`, 계획 `docs/superpowers/plans/2026-12-28-board-stage1.md`·`2026-12-28-board-stage2.md`·`2026-12-29-board-stage3.md`·`2026-12-29-board-stage4.md`, 사용 `docs/guides/web-behavior.md` 「현황」 절. 남은 것은 러너를 서비스로 실행할 때 `gh` 로그인이 보이는지 확인하는 것.
    - 작은 개선 셋(목록의 작업 중 표시, 러너와 플러그인의 일괄 업데이트, 데스크톱 앱의 주기 확인과 미리 받기) → **구현**(2026-12-29 — 서버 0.11.0, 데스크톱 시험 버전 0.3.0-preview.1 은 배포 전. 앱의 업데이트는 GitHub 의 macOS 에서 끝까지 봤다. 진짜 러너와 Gateway 두 대 이상의 일괄 업데이트와, 서명하고 공증한 앱의 업데이트가 남았다) — 스펙 `docs/superpowers/specs/2026-12-29-small-three-design.md`, 사용 `docs/guides/web-behavior.md` 「목록의 작업 중 표시」·「업데이트 한꺼번에」·「데스크톱 앱」 절.
    - 실행 프로그램(러너에서 Codex 를 쓰고, 한 세션에서 Claude Code 와 바꾼다) → **1단계와 2단계 구현**(2026-12-30 — 1단계 서버 0.11.0, 러너 0.24.0, 진짜 Codex 와 모델로 확인. 2단계 전환과 고르는 창은 서버 0.12.0, 러너 0.25.0 — 배포 전. 진짜 모델로 6번 보아 넘긴 대화 속의 부탁을 다시 하지 않았다. 바꾼 Codex 가 앞 프로그램이 한 일을 말하지 않는 것이 남았다, `docs/superpowers/reports/2026-12-30-program-switch-live-report.md`). **3단계(OpenCode)도 구현했다** — 배포 전이다. 진짜 모델로 9번 보아 모두 바라던 대로였다(`docs/superpowers/reports/2026-12-30-opencode-live-report.md`). 스펙 `docs/superpowers/specs/2026-12-29-agent-programs-design.md`, 사용 `docs/guides/web-behavior.md` 「러너 에이전트 칩」 절.
+   - 화면의 구성(앱을 열면 홈, ⌘K 한 창에서 찾기, 사이드바에 서는 설정 메뉴, 좁은 창의 세션 목록과 대화 머리) → **구현**(2027-01-02, 서버 0.21.0 — 배포 전, 실기기 확인 전) — 사용 `docs/guides/web-behavior.md` 「홈」·「검색」·「설정」 절. 남은 것은 아래 「이월」 의 「홈과 찾기」.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
    - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **0.2.0 릴리스**(2026-12-26 `desktop-v0.2.0`. 시험 버전 `desktop-v0.2.0-preview.1` 을 주인이 macOS 에서 써 보고 냈다. 첫 릴리스는 2026-12-21 `desktop-v0.1.0`, 러너 0.19.0 도 그때 npm 에 나갔다) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
 
@@ -1007,6 +1008,12 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **놓친 이벤트가 있는데 활동 기록이 온전한 것으로 남을 수 있다**(이 작업 전부터) — 처음부터 본 실행이 끝 이벤트를 받으면 `runStore.ts` 의 `addActivity` 가 `complete` 로 둔다. 그 사이 끊겼거나 채널을 떠났으면 가운데가 비는데, 확정된 글은 REST 를 부르지 않고 그대로 그려 도구 줄과 「서브에이전트 시작됨」 줄이 빠진 채 남는다. 고칠 길: 구독 응답의 재생이 반영되기 전에 끝난 실행은 `fromStart` 를 거둔다.
 - **`jumpList.test.tsx` 의 시험 하나가 전체 실행에서 한 번 흔들렸다** — `apps/web/src/features/messages/jumpList.test.tsx` 「끝 가까운 글로 간 뒤 아래 글이 늦게 커지면 끝을 따라가지 않고 그 글을 남긴다」가 기대 50, 실제 1500 으로 실패했고 혼자서는 통과했다. 원인은 재지 않았다.
 - **실제 CLI·실제 서버·러너로 이은 흐름을 아직 보지 못했다** — 러너는 가짜 SDK 메시지로, 서버와 화면은 가짜 러너(`dev:fake`)로 봤다. 실연 때 볼 것: 전경·백그라운드·중첩의 이벤트 순서, 실행 뒤에 이어지는 활동, 「종료」, 러너를 다시 시작한 뒤 30초에 닫히는 것.
+
+**홈과 찾기(2027-01-02)**
+
+- **거의 모든 글에 있는 말을 찾으면 느리다** — 글 10만 개에서 글의 1%에 있는 말은 31ms, 10%면 205ms, 모두에 있으면 2초다. DB 의 통계가 아직 없는 서버(자료를 막 넣었을 때)에서는 시간 초과로 실패했다. 메시지 찾기는 그대로 두었지만 찾기 창이 전보다 자주 부른다.
+- **「새 버전이 있습니다」 는 앱이나 탭을 새로 열 때 뜬다** — 며칠씩 열어 둔 창은 옛 화면으로 남을 수 있다. 한 탭에서 「새로고침」 을 누르면 다른 탭도 새로고침되어 거기서 쓰던 글이 사라진다.
+- **실기기를 안 봤다** — iOS 와 안드로이드의 설치한 웹앱, Windows 와 Linux 의 데스크톱 앱.
 
 **AG-UI 1.0 과 견줘 본 것(2026-12-21)** — 내부 `RunEvent` 가 따르는 AG-UI(위 「에이전트 이벤트 표준」)의 1.0 명세(`https://github.com/ag-ui-protocol/ag-ui` 의 `docs/spec/1.0/`)와 견줘, 가져올 만한데 아직 하지 않은 것. 서브에이전트 이벤트는 서브에이전트 보기 스펙(`docs/superpowers/specs/2026-12-21-subagent-view-design.md`)이 맞췄다.
 
