@@ -20,7 +20,7 @@ const REFUSAL_TEXT: Record<ApprovalRefusal, string> = {
   not_member: "워크스페이스 멤버가 아닙니다",
   requester_only: "이 승인은 요청한 사람만 결정할 수 있습니다",
   dm_owner_only: "이 승인은 결정할 수 없습니다",
-  admin_only: "관리자 이상만 승인하거나 거절할 수 있습니다",
+  admin_only: "관리자 이상만 허용하거나 거부할 수 있습니다",
   private_channel: "이 승인은 참여한 관리자와, 이 에이전트와 DM할 수 있는 참여자만 결정할 수 있습니다",
   unknown_place: "이 승인은 결정할 수 없습니다",
 };

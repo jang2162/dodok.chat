@@ -53,3 +53,5 @@ export function approvalRefusal(input: ApprovalDecisionInput): ApprovalRefusal |
   const trusted = agent?.active === true && dmAccessAllows(agent.dmAccess, who.role);
   return trusted && (requested || input.channelAdmin === true) ? null : "private_channel";
 }
+
+export { isCutText, type WholeRequest, wholeRequest } from "./whole";

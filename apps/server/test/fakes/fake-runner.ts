@@ -83,6 +83,8 @@ export type FakeRunnerRun = {
   approval(input: {
     toolName: string;
     summary: string;
+    /** 도구 입력 전체 — 안 주면 요약만 보내던 옛 러너다 */
+    args?: string;
     canAllowAlways?: boolean;
   }): Promise<RunnerApprovalResolve | null>;
   /** outbound.post — deliver 의 채널·에이전트·세션·스레드·runId 를 그대로 싣는다(어댑터가 대조한다) */
@@ -719,6 +721,7 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
           toolCallId: `toolu_${randomUUID()}`,
           toolName: input.toolName,
           summary: input.summary,
+          ...(input.args !== undefined && { args: input.args }),
           canAllowAlways: input.canAllowAlways ?? true,
         };
         const decided = new Promise<RunnerApprovalResolve>((resolve) =>

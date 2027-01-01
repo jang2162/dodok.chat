@@ -434,7 +434,7 @@ export function approvalOutcomeLabel(row: Pick<ApprovalRow, "decision" | "reason
       return "처리 실패";
     default:
       if (row.decision === undefined) return undefined;
-      return row.decision === "deny" ? "거절됨" : "허용됨";
+      return row.decision === "deny" ? "거부됨" : "허용됨";
   }
 }
 

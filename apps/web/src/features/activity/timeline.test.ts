@@ -527,11 +527,11 @@ describe("approvalOutcomeLabel", () => {
     expect(approvalOutcomeLabel({ reason: "timeout" })).toBe("만료됨");
   });
 
-  it("취소·허용·거절", () => {
+  it("취소·허용·거부", () => {
     expect(approvalOutcomeLabel({ reason: "run-aborted" })).toBe("취소됨");
     expect(approvalOutcomeLabel({ decision: "allow-once", reason: "user" })).toBe("허용됨");
     expect(approvalOutcomeLabel({ decision: "allow-always", reason: "user" })).toBe("허용됨");
-    expect(approvalOutcomeLabel({ decision: "deny", reason: "user" })).toBe("거절됨");
+    expect(approvalOutcomeLabel({ decision: "deny", reason: "user" })).toBe("거부됨");
     expect(approvalOutcomeLabel({ decision: "deny", reason: "no-route" })).toBe("처리 실패");
   });
 });

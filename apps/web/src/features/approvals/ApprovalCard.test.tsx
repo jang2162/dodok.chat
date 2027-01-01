@@ -11,8 +11,9 @@ import { APPROVAL, APPROVAL2, CH, CH2, USER, approval, iso } from "../../../test
 import { authorsClient, ME_USER, OWNER_PERSON, renderWithClient } from "../../../test/messages";
 import { DmViewContext } from "@/features/dms/context";
 import { channelOf } from "../../../test/shellApi";
-import { ApprovalCard, resolveErrorMessage } from "./ApprovalCard";
+import { ApprovalCard } from "./ApprovalCard";
 import { selectPendingApproval, useApprovalStore } from "./approvalStore";
+import { resolveErrorMessage } from "./useResolve";
 
 // 소켓은 테스트가 쥔 가짜 — WireProvider 의 나머지는 원본(StreamingBubble 테스트와 같은 방식)
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
@@ -83,7 +84,7 @@ describe("ApprovalCard", () => {
     renderCard(approval({ allowedDecisions: ["allow-once", "deny"], expiresAt: iso(NOW + 120_000) }));
 
     expect(button("이번만 허용")).toBeEnabled();
-    expect(button("거절")).toBeEnabled();
+    expect(button("거부")).toBeEnabled();
     expect(screen.queryByRole("button", { name: "항상 허용" })).not.toBeInTheDocument();
     expect(screen.getByText("2분 0초 남음")).toBeInTheDocument();
     // 에이전트·툴·severity 도 함께
@@ -95,7 +96,7 @@ describe("ApprovalCard", () => {
     renderCard(approval({ allowedDecisions: ["deny", "allow-always", "allow-once"] }));
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "인수 보기",
-      "거절",
+      "거부",
       "이번만 허용",
       "항상 허용",
     ]);
@@ -114,7 +115,7 @@ describe("ApprovalCard", () => {
       decision: "allow-once",
     });
     expect(button("이번만 허용")).toBeDisabled();
-    expect(button("거절")).toBeDisabled();
+    expect(button("거부")).toBeDisabled();
     await act(async () => settle(ok(null)));
     // ack 만으로는 풀리지 않는다 — 서버가 보내는 확정 사실이 카드를 결과 한 줄로 바꾼다
     expect(button("이번만 허용")).toBeDisabled();
@@ -123,7 +124,7 @@ describe("ApprovalCard", () => {
   it.each([
     ["이번만 허용", "allow-once"],
     ["항상 허용", "allow-always"],
-    ["거절", "deny"],
+    ["거부", "deny"],
   ])("「%s」 을 누르면 %s 를 보낸다 — 누른 버튼의 결정 그대로", async (label, decision) => {
     const user = userEvent.setup();
     fake.onAck("approval.resolve", () => ok(null));
@@ -160,7 +161,7 @@ describe("ApprovalCard", () => {
     act(() => useApprovalStore.getState().apply(approval()));
     renderWithClient(<ApprovalCard approvalId={APPROVAL} channelId={CH} />, qc);
     expect(screen.queryByRole("button", { name: "이번만 허용" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "거절" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "거부" })).toBeNull();
     expect(screen.getByText("관리자가 결정합니다")).toBeInTheDocument();
     expect(screen.getByText(/남음$/)).toBeInTheDocument();
   });
@@ -207,15 +208,15 @@ describe("ApprovalCard", () => {
   });
 
   it.each([
-    ["denied", "거절됨"],
+    ["denied", "거부됨"],
     ["expired", "만료됨"],
     ["cancelled", "취소됨"],
   ])("status %s 는 %s — decision 이 아니라 status 로 판정한다", (status, label) => {
-    // Gateway 가 준 만료는 decision: deny 를 싣는다(p2-t6 보고서 2) — 「거절됨」으로 보이면 안 된다
+    // Gateway 가 준 만료는 decision: deny 를 싣는다(p2-t6 보고서 2) — 「거부됨」으로 보이면 안 된다
     renderCard(approval({ status: status as Approval["status"], decision: "deny", reason: "timeout" }));
     expect(screen.getByText(label)).toBeInTheDocument();
-    // 「누가 골랐는가」는 사람이 고른 경로(허용·거절)에서만 — 만료·취소의 decision 은 Gateway 가 채운 것이다
-    if (status === "denied") expect(screen.getByText("선택: 거절")).toBeInTheDocument();
+    // 「누가 골랐는가」는 사람이 고른 경로(허용·거부)에서만 — 만료·취소의 decision 은 Gateway 가 채운 것이다
+    if (status === "denied") expect(screen.getByText("선택: 거부")).toBeInTheDocument();
     else expect(screen.queryByText(/^선택:/)).not.toBeInTheDocument();
   });
 
@@ -372,8 +373,8 @@ describe("ApprovalCard", () => {
       useApprovalStore.getState().apply(approval({ status: "denied", decision: "deny", reason: "user" })),
     );
 
-    expect(screen.getByText("거절됨")).toBeInTheDocument();
-    expect(screen.getByText("거절됨")).not.toHaveFocus();
+    expect(screen.getByText("거부됨")).toBeInTheDocument();
+    expect(screen.getByText("거부됨")).not.toHaveFocus();
     expect(document.activeElement).toBe(args);
   });
 
@@ -408,13 +409,13 @@ describe("ApprovalCard", () => {
     // 카드가 B 로 갈아탔다 — 내가 누른 승인이 아니다
     expect(cardId()).toBe(APPROVAL2);
 
-    // 다른 탭이 B 를 거절한다
+    // 다른 탭이 B 를 거부한다
     act(() =>
       useApprovalStore.getState().apply(second({ status: "denied", decision: "deny", reason: "user" })),
     );
 
-    expect(screen.getByText("거절됨")).toBeInTheDocument();
-    expect(screen.getByText("거절됨")).not.toHaveFocus();
+    expect(screen.getByText("거부됨")).toBeInTheDocument();
+    expect(screen.getByText("거부됨")).not.toHaveFocus();
   });
 
   it("인자는 접혀 있고 펼칠 수 있다 — 잘린 표시가 있으면 알린다", async () => {
@@ -489,13 +490,13 @@ describe("ApprovalCard — 도구 승인(kind tool, 러너 스펙 6장)", () => 
 
   it("allow-always 가 없는 요청은 버튼 둘 — allowedDecisions 그대로", () => {
     renderCard(tool({ allowedDecisions: ["allow-once", "deny"] }));
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "이번만 허용"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거부", "이번만 허용"]);
   });
 
   it("allow-always 가 있으면 셋", () => {
     renderCard(tool({ allowedDecisions: ["allow-once", "allow-always", "deny"] }));
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "거절",
+      "거부",
       "이번만 허용",
       "항상 허용",
     ]);
@@ -652,12 +653,12 @@ function renderControl(a: Approval, qc: ReturnType<typeof controlClient>) {
 }
 
 describe("ApprovalCard — 확인 카드(dodok_control)", () => {
-  it("시킨 사람 본인에게는 「허용」「거절」 — 「항상 허용」은 없다, 바뀔 내용과 출처가 보인다", async () => {
+  it("시킨 사람 본인에게는 「허용」「거부」 — 「항상 허용」은 없다, 바뀔 내용과 출처가 보인다", async () => {
     const user = userEvent.setup();
     fake.onAck("approval.resolve", () => ok(null));
     renderControl(control(), controlClient("owner"));
 
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거부", "허용"]);
     expect(screen.getByText("새 프롬프트: 짧게 답한다")).toBeInTheDocument();
     expect(screen.getByText(/시킨 사람: @owner/)).toBeInTheDocument();
     expect(screen.queryByText("관리자가 결정합니다")).toBeNull();
@@ -672,7 +673,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
       controlClient("owner"),
     );
     expect(screen.queryByRole("button", { name: "항상 허용" })).toBeNull();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거부", "허용"]);
   });
 
   it("남에게는 역할과 상관없이 버튼 대신 「@<시킨 사람>의 확인을 기다립니다」", () => {
@@ -685,7 +686,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
 
   it("member 라도 자기가 시킨 일이면 버튼이 있다", () => {
     renderControl(control({ requestedBy: MIA }), controlClient("mia"));
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거부", "허용"]);
   });
 
   it("시킨 사람이 비어 있으면 아무에게도 버튼이 없다", () => {
@@ -710,13 +711,13 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
     expect(screen.queryByText("@mia의 확인을 기다립니다")).toBeNull();
   });
 
-  it("거절 뒤에도 결정한 사람 줄", () => {
+  it("거부 뒤에도 결정한 사람 줄", () => {
     renderControl(
       control({ status: "denied", decision: "deny", reason: "user", decidedBy: USER }),
       controlClient("mia"),
     );
-    expect(screen.getByText("거절됨")).toBeInTheDocument();
-    expect(screen.getByText("선택: 거절 · @owner")).toBeInTheDocument();
+    expect(screen.getByText("거부됨")).toBeInTheDocument();
+    expect(screen.getByText("선택: 거부 · @owner")).toBeInTheDocument();
   });
 
   it.each([
@@ -768,7 +769,7 @@ describe("ApprovalCard — 그룹 DM(사람 간 DM 계획 판정 PH7)", () => {
   it("다른 참여자에게는 owner 라도 단추 대신 「@<시킨 사람> 님이 결정합니다」 — 확인 카드도 같다", () => {
     const { unmount } = renderInGroup(approval({ requestedBy: MIA }), controlClient("owner"));
     expect(screen.queryByRole("button", { name: "이번만 허용" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "거절" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "거부" })).toBeNull();
     expect(screen.getByText("@mia 님이 결정합니다")).toBeInTheDocument();
     expect(screen.queryByText("관리자가 결정합니다")).toBeNull();
     unmount();

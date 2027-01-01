@@ -1254,7 +1254,7 @@ describe("MessageList 승인 카드", () => {
         }),
       ),
     );
-    await waitFor(() => expect(screen.getByText("거절됨")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("거부됨")).toBeInTheDocument());
     const text = container.textContent ?? "";
     expect(text.indexOf("본문 2")).toBeLessThan(text.indexOf("claude-cli native tool: Write"));
   });

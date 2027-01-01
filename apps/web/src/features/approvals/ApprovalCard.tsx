@@ -1,76 +1,24 @@
 import { Button } from "@develma/ui";
-import type {
-  ApprovalDecision,
-  ApprovalKind,
-  ApprovalReason,
-  ApprovalSeverity,
-  ApprovalStatus,
-} from "@dodok/shared";
-import { splitApprovalNotice } from "@dodok/shared";
+import type { Approval, ApprovalDecision, ApprovalSeverity, ApprovalStatus } from "@dodok/shared";
+import { isCutText, splitApprovalNotice } from "@dodok/shared";
 import { InfoIcon, type LucideIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { toast } from "@/ui/toast";
-import { meQuery } from "@/api/queries";
 import { isDirectView, useDmView } from "@/features/dms/context";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
-import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
-import { useWire } from "@/realtime/WireProvider";
 import { useApprovalStore } from "./approvalStore";
 import { EXPIRED_LABEL, useRemaining } from "./countdown";
+import { choicesOf, decisionLabel, REASON_NOTE } from "./labels";
 import { useCanDecide, usePrivateWaiting } from "./useDecision";
-
-/** 버튼 차례와 글. `allowedDecisions` 에 있는 것만 그린다 — 목록 밖 값은 Gateway 가 조용히 거절로 확정한다(스파이크 4.4) */
-const DECISIONS = [
-  { decision: "deny", label: "거절" },
-  { decision: "allow-once", label: "이번만 허용" },
-  { decision: "allow-always", label: "항상 허용" },
-] as const;
-
-const DECISION_LABEL: Record<ApprovalDecision, string> = {
-  "allow-once": "이번만 허용",
-  "allow-always": "항상 허용",
-  deny: "거절",
-};
-
-/**
- * 확인 카드(`dodok_control`)의 버튼 — 한 번의 바꾸기를 허용하는 것이라 「이번만」이 붙지 않고, 「항상 허용」은 서버가 받지 않는다
- * (제어 MCP 스펙 「확인 카드」 장). `allowedDecisions` 에 실려 와도 이 목록 밖이면 그리지 않는다
- */
-const CONTROL_DECISIONS = [
-  { decision: "deny", label: "거절" },
-  { decision: "allow-once", label: "허용" },
-] as const;
-
-type DecisionChoices = ReadonlyArray<{
-  decision: ApprovalDecision;
-  label: string;
-}>;
-
-const CONTROL_DECISION_LABEL: Partial<Record<ApprovalDecision, string>> = {
-  "allow-once": "허용",
-  deny: "거절",
-};
+import { useResolveApproval } from "./useResolve";
 
 /** 확정된 카드의 결과 한 줄. **`status` 가 정본**이다 — 같은 만료라도 `decision` 은 경로마다 다르다(p2-t6 보고서 2) */
 const OUTCOME: Record<Exclude<ApprovalStatus, "pending">, string> = {
   allowed: "허용됨",
-  denied: "거절됨",
+  denied: "거부됨",
   expired: "만료됨",
   cancelled: "취소됨",
-};
-
-/**
- * 결과 한 줄에 덧붙이는 까닭 — 「왜 내 답이 아닌 것으로 닫혔나」가 안 보이는 것만(설계 6장 「만료됨(연결 끊김)」).
- * `user`(내가 눌렀다)·`timeout`(카운트다운이 다 됐다)은 이미 화면에 있으므로 적지 않는다
- */
-const REASON_NOTE: Partial<Record<ApprovalReason, string>> = {
-  "no-route": "연결 끊김",
-  "gateway-restart": "Gateway 재시작",
-  "run-aborted": "실행 종료",
-  "malformed-verdict": "지원하지 않는 선택",
-  "storage-corrupt": "Gateway 저장소 오류",
 };
 
 const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: string }> = {
@@ -78,12 +26,6 @@ const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: st
   warning: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text" },
   critical: { Icon: ShieldAlertIcon, label: "위험", tone: "text-ui-danger-text" },
 };
-
-/**
- * 긴 인자를 줄였다는 표시 — Gateway 의 `[+N chars hidden]`(설계 3.1), 러너 요약의 `…(가운데 N자 생략)…`(러너 approvals `elide`),
- * 러너 전체 인자의 `…(뒤 N자 생략)`(러너 approvals `fullToolArgs`)
- */
-const TRUNCATED = /\[\+\d+ chars hidden\]|…\(가운데 \d+자 생략\)…|…\(뒤 \d+자 생략\)$/;
 
 /**
  * 여러 줄 명령을 줄 그대로 — 나머지 칸은 그 아래에 둔다. 러너가 숨는 글자를 드러내며 바꾼 인자는 JSON 이 아닐 수 있다. 그때는 받은
@@ -100,32 +42,7 @@ function commandLines(args: string): string {
 }
 
 function TruncatedNote({ args }: { args: string }) {
-  return TRUNCATED.test(args) ? <p className="mt-1 text-xs text-ui-muted">일부만 표시합니다.</p> : null;
-}
-
-/**
- * `approval.resolve` ack 실패 문구(설계 4.4 표·5.3). wire 오류는 REST 전역 토스트 밖이라 부르는 쪽이 토스트한다.
- * `CONFLICT`·`ADAPTER_UNAVAILABLE` 뒤에도 행은 `pending` 으로 남아 다시 누를 수 있다(p2-t5 보고서 1).
- * 도구 승인(`tool`)은 러너에서 온다 — 연결이 없다는 말도 러너로(러너 계획 판정 P6)
- */
-export function resolveErrorMessage(e: unknown, kind?: ApprovalKind): string {
-  if (!(e instanceof WireAckError)) return "승인을 처리하지 못했습니다";
-  switch (e.code) {
-    case "CONFLICT":
-      return "이미 처리되었거나 만료되었습니다";
-    case "VALIDATION":
-      return "이 승인에서 선택할 수 없는 항목입니다";
-    case "FORBIDDEN":
-      return kind === "dodok_control" ? "요청한 사람만 결정할 수 있습니다" : "권한이 없습니다";
-    case "ADAPTER_UNAVAILABLE":
-      return kind === "tool" ? "러너에 연결되지 않았습니다" : "Gateway에 연결되지 않았습니다";
-    case "NOT_FOUND":
-      return "승인 요청을 찾을 수 없습니다";
-    case "TIMEOUT":
-      return "서버 응답이 없어 승인을 처리하지 못했습니다";
-    default:
-      return `승인을 처리하지 못했습니다 (${e.code})`;
-  }
+  return isCutText(args) ? <p className="mt-1 text-xs text-ui-muted">일부만 표시합니다.</p> : null;
 }
 
 /**
@@ -288,21 +205,18 @@ export function ApprovalCard({
           {answerable && !canDecide && <p className="text-xs text-ui-muted">{waitingText}</p>}
           {answerable && canDecide && (
             <div data-slot="approval-decisions" className="flex flex-wrap gap-2">
-              {(control ? CONTROL_DECISIONS : (DECISIONS as DecisionChoices))
-                .filter((d) => approval.allowedDecisions.includes(d.decision))
-                .map((d) => (
-                  <DecisionButton
-                    key={d.decision}
-                    approvalId={approval.id}
-                    kind={approval.kind}
-                    decision={d.decision}
-                    label={d.label}
-                    sending={sending}
-                    onActed={(yes) => {
-                      acted.current = yes ? approvalId : undefined;
-                    }}
-                  />
-                ))}
+              {choicesOf(approval).map((d) => (
+                <DecisionButton
+                  key={d.decision}
+                  approval={approval}
+                  decision={d.decision}
+                  label={d.label}
+                  sending={sending}
+                  onActed={(yes) => {
+                    acted.current = yes ? approvalId : undefined;
+                  }}
+                />
+              ))}
             </div>
           )}
           {/*
@@ -312,8 +226,7 @@ export function ApprovalCard({
           */}
           {(approval.status === "allowed" || approval.status === "denied") && approval.decision && (
             <p aria-live="polite" className="text-xs text-ui-muted">
-              선택:{" "}
-              {(control && CONTROL_DECISION_LABEL[approval.decision]) || DECISION_LABEL[approval.decision]}
+              선택: {decisionLabel(approval.kind, approval.decision)}
               {decider ? ` · @${decider}` : ""}
             </p>
           )}
@@ -380,20 +293,17 @@ function Arguments({
 }
 
 /**
- * 누르면 잠그고 ack 을 기다린다(설계 5.3). 성공해도 스스로 풀지 않는다 — 서버가 보낸 확정 사실이
- * 카드를 결과 한 줄로 바꾸며 푼다. 실패하면 코드별 문구를 토스트하고 다시 연다.
+ * 누르면 잠그고 ack 을 기다린다(설계 5.3, `useResolveApproval`). 실패하면 코드별 문구를 토스트하고 다시 연다.
  * 소켓이 없거나 wire 가 connected 가 아니면 비활성(버블의 중지 버튼과 같은 규칙)
  */
 function DecisionButton({
-  approvalId,
-  kind,
+  approval,
   decision,
   label,
   sending,
   onActed,
 }: {
-  approvalId: string;
-  kind: ApprovalKind;
+  approval: Approval;
   decision: ApprovalDecision;
   label: string;
   sending?: ApprovalDecision;
@@ -403,34 +313,25 @@ function DecisionButton({
    */
   onActed: (acted: boolean) => void;
 }) {
-  const { socket } = useWire();
-  const qc = useQueryClient();
-  const connected = useWireStatus((s) => s.status === "connected");
+  const { ready, resolve } = useResolveApproval();
 
-  function resolve() {
-    if (!socket || sending) return;
-    const { setSending } = useApprovalStore.getState();
-    setSending(approvalId, decision);
+  function press() {
+    if (!ready || sending) return;
     onActed(true);
-    emitAck(socket, "approval.resolve", { approvalId, decision }).catch((e: unknown) => {
-      const message = resolveErrorMessage(e, kind);
-      toast.error(message, { id: `approval-resolve:${message}` });
-      // 역할이 내려갔다 — me 를 다시 받아 버튼을 거둔다(REST 403 의 전역 처리와 같은 규칙, app/queryClient)
-      if (e instanceof WireAckError && e.code === "FORBIDDEN")
-        void qc.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => undefined);
-      setSending(approvalId, undefined);
+    resolve(approval, decision).catch((e: Error) => {
+      toast.error(e.message, { id: `approval-resolve:${e.message}` });
       onActed(false);
     });
   }
 
   return (
-    // 허용과 거절은 같은 무게다. 거절이 앞에 서서 키보드도 거절에 먼저 닿는다(주인 결정)
+    // 허용과 거부는 같은 무게다. 거부가 앞에 서서 키보드도 거부에 먼저 닿는다(주인 결정)
     <Button
       size="sm"
       color="neutral"
-      disabled={!socket || !connected || sending !== undefined}
+      disabled={!ready || sending !== undefined}
       aria-busy={sending === decision || undefined}
-      onClick={resolve}
+      onClick={press}
     >
       {label}
     </Button>
