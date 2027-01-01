@@ -127,6 +127,22 @@ describe.each(["light", "dark"] as const)("토큰 대비 — %s", (theme) => {
   });
 });
 
+describe("에이전트 아바타의 이니셜(ui/identity-avatar.tsx)", () => {
+  /** `color-mix(in oklch, 에이전트 색 75%, --ui-fg)` — --ui-fg 는 무채색이라 색상각은 에이전트 색의 것이다 */
+  const ink = (theme: Theme, n: number): Rgb => {
+    const [L, C, h] = value(web[theme], `agent-${n}`)
+      .match(/[\d.]+/g)!
+      .map(Number) as [number, number, number];
+    const fg = Math.cbrt(luminance(color(theme, "ui-fg")));
+    return rgb(`oklch(${(L * 0.75 + fg * 0.25).toFixed(4)} ${(C * 0.75).toFixed(4)} ${h})`);
+  };
+  it.each(
+    (["light", "dark"] as const).flatMap((theme) => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [theme, n] as const)),
+  )("%s 의 %i번 색 ≥ 4.5 — 채움이 불투명해 어느 줄 위에서나 같다", (theme, n) => {
+    expect(contrast(ink(theme, n), color(theme, `agent-${n}/16@ui-bg`))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 it("강조색은 로고 색이다", () => {
   expect(read("assets/logo/app-icon.svg")).toContain(hex(color("light", "ui-accent")).toUpperCase());
   expect(read("assets/logo/app-icon.svg")).toContain(hex(color("dark", "ui-accent")).toUpperCase());

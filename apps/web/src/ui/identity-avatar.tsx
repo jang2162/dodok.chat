@@ -60,7 +60,8 @@ export function IdentityAvatar({
     const color = agentColorVar(handle ?? id);
     rootStyle = { borderColor: color };
     fillStyle = {
-      backgroundColor: `color-mix(in oklch, ${color} 16%, transparent)`,
+      // 바탕을 섞어 불투명하게 둔다 — 비치면 고른 줄이나 사이드바 위에서 글자와의 대비가 4.5 아래로 떨어진다(tokens.test.ts)
+      backgroundColor: `color-mix(in srgb, ${color} 16%, var(--ui-bg))`,
       color: `color-mix(in oklch, ${color} 75%, var(--ui-fg))`,
     };
   } else {

@@ -60,7 +60,10 @@ describe("IdentityAvatar", () => {
     expect(agentRoot).toHaveAttribute("data-kind", "agent");
     expect(agentRoot.className).toMatch(/\bborder-2\b/);
     expect(agentRoot.style.borderColor).toBe(`var(--agent-${agentColorIndex("dev") + 1})`);
-    expect(agent.style.backgroundColor).toContain("16%");
+    // 비치는 채움이면 고른 줄(옅은 강조색)이나 사이드바 위에서 글자와의 대비가 4.5 아래로 떨어진다
+    expect(agent.style.backgroundColor).toBe(
+      `color-mix(in srgb, var(--agent-${agentColorIndex("dev") + 1}) 16%, var(--ui-bg))`,
+    );
     expect(agent.style.color).toContain("75%");
   });
 
