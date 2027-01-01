@@ -63,6 +63,8 @@ const MINE = "자기 것만";
 const ROUTES: Record<string, Case> = {
   "GET /people": { list: "/people" },
   "PUT /profile/status": { none: MINE },
+  "GET /local-token": { none: "소유자의 옛 로컬 토큰 — 채널의 것을 싣지 않는다" },
+  "DELETE /local-token": { none: "소유자의 옛 로컬 토큰 — 채널의 것을 싣지 않는다" },
   "PUT /profile/avatar": { none: MINE },
   "DELETE /profile/avatar": { none: MINE },
   "GET /documents": { list: "/documents", shows: true },
@@ -297,8 +299,35 @@ const OUTSIDE: Record<string, string> = {
   "GET /ready": "상태",
   "GET /health": "상태",
   "GET /healthz": "상태",
-  "GET *": "화면",
-  "POST *": "없는 주소",
+  // 없는 조직 주소의 404(http/org-scope.ts) — 등록 목록이 앞의 주소를 떼고 보여 준다
+  ...Object.fromEntries(
+    ["GET", "POST", "PUT", "PATCH", "DELETE", "QUERY", "TRACE"].map((m) => [`${m} *`, "없는 주소"]),
+  ),
+  // 로그인 패키지의 주소. 하나씩 적는다 — 패키지를 올렸는데 주소가 늘었으면 무엇을 여는지 보고 더한다
+  ...Object.fromEntries(
+    [
+      "GET session",
+      "GET security",
+      "POST setup",
+      "POST setup/check",
+      "POST sign-in",
+      "POST sign-in/second-factor",
+      "POST sign-out",
+      "POST change-password",
+      "POST confirm",
+      "POST recover",
+      "POST recover/check",
+      "POST recovery-codes",
+      "POST totp",
+      "POST totp/setup",
+      "POST totp/remove",
+      "POST passkeys",
+      "POST passkeys/options",
+      "POST passkeys/remove",
+      "POST passkeys/sign-in",
+      "POST passkeys/sign-in/options",
+    ].map((r) => [r.replace(" ", " /api/auth/"), "사람의 로그인 — 채널의 것을 싣지 않는다"]),
+  ),
 };
 /** 조직이 없는 `/api/v1` 주소 — 로그인한 사람 자신과 설치의 것 */
 const ACCOUNT = /^\w+ \/api\/v1\/(auth|me|invites|members|push|setup|workspace|ops)(\/|$)/;

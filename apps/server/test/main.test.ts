@@ -7,14 +7,16 @@ import { describe, expect, it, vi } from "vitest";
 const fake = vi.hoisted(() => {
   const setPreviousClean = vi.fn();
   const listen = vi.fn(async () => undefined);
+  const announceSetup = vi.fn(async () => undefined);
   const app = {
     ops: {},
     logger: { info: vi.fn(), warn: vi.fn() },
     url: "http://127.0.0.1:0",
     fastify: { listen },
     setPreviousClean,
+    auth: { announceSetup },
   };
-  return { app, setPreviousClean, listen, installProcessHandlers: vi.fn() };
+  return { app, announceSetup, setPreviousClean, listen, installProcessHandlers: vi.fn() };
 });
 vi.mock("../src/runtime", () => ({
   isBundled: () => true,
@@ -43,6 +45,10 @@ describe("main 진입점", () => {
     expect(fake.setPreviousClean).toHaveBeenCalledWith(false);
     expect(fake.installProcessHandlers).toHaveBeenCalledTimes(1);
     expect(fake.listen).toHaveBeenCalledWith({ host: "127.0.0.1", port: 0 });
+    // 첫 설정의 링크는 요청을 받을 수 있게 된 뒤에 낸다
+    expect(fake.announceSetup.mock.invocationCallOrder[0]).toBeGreaterThan(
+      fake.listen.mock.invocationCallOrder[0]!,
+    );
   });
 });
 

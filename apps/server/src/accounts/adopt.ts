@@ -3,6 +3,7 @@ import { getDbMode, withSystemClient } from "@sillplate/db";
 import type pg from "pg";
 import { PREVIOUS_TOKEN_DAYS } from "../auth/previous-token";
 import { DEFAULT_ORG_ID } from "../default-org";
+import { keepOldBinding } from "../modules/push/rebind";
 import { isLocked } from "./rollback";
 
 /** 소유자가 로그인하는 이름. 핸들(`OWNER_HANDLE`)은 사람마다 다르고 한글일 수도 있다 */
@@ -74,6 +75,7 @@ export async function adoptLogins(pool: pg.Pool, log: (line: string) => void): P
       organizations: [membership],
     });
   }
+  await keepOldBinding(pool);
   await adoptAccounts(pool, {
     accounts: [...accounts.values()],
     organizations: orgs.map(({ id, name }) => ({ id, slug: id === DEFAULT_ORG_ID ? "default" : id, name })),

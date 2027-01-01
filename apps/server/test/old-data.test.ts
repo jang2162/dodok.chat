@@ -19,8 +19,9 @@ import { DEFAULT_ORG_ID } from "../src/default-org";
 import { assertRemovable, partsOf, removeOldData, scanOldData, watchOldData } from "../src/old-data";
 import { createRelocator } from "../src/sqlite-import/files";
 import { markServed } from "../src/sqlite-import/import";
-import { bootTestApp, login } from "./helpers/app";
+import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
 import { adminUrlOf, newDatabaseUrl } from "./helpers/db";
+import { ownerUses } from "./helpers/owner";
 import { testEnv } from "./helpers/env";
 
 const FIXTURES = resolve(import.meta.dirname, "fixtures/0.1.0");
@@ -75,6 +76,7 @@ async function moved(
   const config = loadConfig(env);
   const admin = openPg({ url: adminUrlOf(url), poolMax: 2 }, { limits: false });
   await migratePg(admin, { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) });
+  await ownerUses(admin.pool, TEST_LOCAL_TOKEN);
   if (opts.served !== false) await markServed(admin);
   await admin.close();
   const backups = join(dir, "backups");

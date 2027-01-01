@@ -8,7 +8,7 @@ import { runDbCommand } from "../src/db-cli";
 import { bootTestApp, joinMember, TEST_LOCAL_TOKEN } from "./helpers/app";
 import { adminUrlOf } from "./helpers/db";
 import { testEnv } from "./helpers/env";
-import { cookieOf, signInWeb } from "./helpers/session";
+import { cookieOf, oldCookie, signInWeb } from "./helpers/session";
 import { totpCode } from "./helpers/totp";
 
 const DB = "rollback-lock";
@@ -129,6 +129,33 @@ describe("잠근 뒤", () => {
       status: "second_factor_required",
     });
   });
+});
+
+it("되돌린 동안 다시 등록한 기기의 알림은 그사이 비밀번호를 바꿨어도 남는다", async () => {
+  const bee = await joinMember(app);
+  const { pool } = app.auth.old;
+  const endpoint = "https://push.example.com/bee";
+  const keys = { p256dh: "p".repeat(87), auth: "a".repeat(22) };
+  expect((await post("/api/v1/push/subscriptions", { endpoint, keys }, bee.cookie)).statusCode).toBe(204);
+  await pool.query(
+    `INSERT INTO public.push_devices (id, user_id, login_session_id, platform, token, app_id, created_at, last_seen_at)
+     SELECT gen_random_uuid(), user_id, login_session_id, 'ios', 'device', 'app', now(), now() FROM public.push_subscriptions`,
+  );
+  // 앞 버전이 하는 일: 새로 로그인하고, 같은 기기를 그 세션에 묶고(새 칸은 모른다), 비밀번호를 바꾼다
+  const { id: sessionId } = await oldCookie(app, bee.id);
+  for (const table of ["push_subscriptions", "push_devices"])
+    await pool.query(`UPDATE public.${table} SET session_id = $1`, [sessionId]);
+  const { oldHash } = await import("./helpers/owner");
+  await pool.query("UPDATE public.account SET password = $2 WHERE user_id = $1", [
+    bee.id,
+    oldHash("changed-in-old"),
+  ]);
+  await migrateAgain();
+  for (const table of ["push_subscriptions", "push_devices"])
+    expect(
+      (await pool.query(`SELECT session_id, login_session_id FROM public.${table}`)).rows,
+      table,
+    ).toEqual([{ session_id: sessionId, login_session_id: null }]);
 });
 
 it("새 버전이 뜨면 풀린다 — 다음에 되돌릴 때는 명령을 다시 부른다", async () => {

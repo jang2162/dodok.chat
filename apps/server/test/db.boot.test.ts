@@ -6,8 +6,9 @@ import { one, sole } from "../src/db/client";
 import { openPg } from "../src/db/pg";
 import { ServerLockError } from "../src/db/server-lock";
 import { opsEvents, workspaces } from "../src/db/schema";
-import { bootTestApp, login } from "./helpers/app";
-import { newDatabaseUrl, rawSql, watchQueries } from "./helpers/db";
+import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { adminUrlOf, newDatabaseUrl, rawSql, watchQueries } from "./helpers/db";
+import { seedOwner } from "./helpers/owner";
 import { connectWire, waitFor } from "./helpers/wire";
 
 const apps: App[] = [];
@@ -20,6 +21,13 @@ const boot = async (url: string, deps: AppDeps = {}) => {
   const app = await bootTestApp({ DATABASE_URL: url, DATABASE_POOL_MAX: "4" }, deps);
   apps.push(app);
   return app;
+};
+
+/** 소유자가 있는 새 DB */
+const urlWithOwner = async (): Promise<string> => {
+  const url = await newDatabaseUrl();
+  await seedOwner(adminUrlOf(url)!, { token: TEST_LOCAL_TOKEN });
+  return url;
 };
 
 /** 이 DB 의 서버 잠금을 쥔 연결들 */
@@ -75,7 +83,7 @@ describe("부팅", () => {
 
 describe("DB 가 끊겼을 때", () => {
   it("연결이 모두 끊겨도 다시 붙어 이어 돌고, 잠금도 다시 잡는다", async () => {
-    const url = await newDatabaseUrl();
+    const url = await urlWithOwner();
     const lost = vi.fn();
     const app = await boot(url, { onServerLockLost: lost });
     const { headers } = await login(app);
@@ -124,7 +132,7 @@ describe("DB 가 끊겼을 때", () => {
 
 describe("저장과 알림", () => {
   it("저장하지 못한 일은 알리지 않고, 답도 500 이다", async () => {
-    const app = await boot(await newDatabaseUrl());
+    const app = await boot(await urlWithOwner());
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const { token, headers } = await login(app);
     const socket = await connectWire(app, token);
@@ -152,7 +160,7 @@ describe("저장과 알림", () => {
 
 describe("PostgreSQL 이 다르게 다루는 값", () => {
   it("모양이 틀린 ID 는 500 이 아니라 없는 것이다", async () => {
-    const app = await boot(await newDatabaseUrl());
+    const app = await boot(await urlWithOwner());
     const { headers } = await login(app);
     for (const id of ["nope", "'", uuidv7().toUpperCase()])
       for (const path of ["channels", "conversations", "runs", "files"])

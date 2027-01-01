@@ -8,8 +8,9 @@ import { one } from "../src/db/client";
 import { openPg } from "../src/db/pg";
 import { migratePg } from "../src/db/pg-migrate";
 import { agents, attachments, channels, conversations, messages } from "../src/db/schema";
-import { bootTestApp, login } from "./helpers/app";
+import { bootTestApp } from "./helpers/app";
 import { adminUrlOf, newDatabaseUrl } from "./helpers/db";
+import { signInWeb } from "./helpers/session";
 
 const FIXTURE = resolve(import.meta.dirname, "fixtures/0.1.0");
 
@@ -76,9 +77,18 @@ describe("0.1.0 의 표본", () => {
     expect(bodies.some((m) => m.body.startsWith("마지막 글"))).toBe(true);
   });
 
-  it("옛 스키마 — 끝까지 마이그레이션되고 로그인해 옛 글을 검색한다", async () => {
+  // 이 표본의 소유자에게는 비밀번호가 없다. 0.21 까지는 뜰 때 토큰으로 채웠다. 지금은 `dodok-server admin reset-link` 가 그 길이다
+  it("옛 스키마 — 끝까지 마이그레이션되고, 비밀번호가 없던 소유자가 복구 링크로 들어와 옛 글을 검색한다", async () => {
     const live = await boot("old-schema");
-    const { headers } = await login(live);
+    const { key } = await live.auth.createRecoveryLink("owner");
+    const password = "seventeen quiet otters";
+    const used = await live.fastify.inject({
+      method: "POST",
+      url: "/api/auth/recover",
+      payload: { key, password },
+    });
+    expect(used.statusCode, used.body).toBe(204);
+    const headers = await signInWeb(live, "owner", password);
     const res = await live.fastify.inject({
       method: "GET",
       url: `/api/v1/search?q=${encodeURIComponent("옛 판에서")}`,

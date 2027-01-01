@@ -13,6 +13,7 @@ const NO_SQLITE = { sqliteFile: ":memory:" };
 /** 조직의 것이 아닌 테이블 — 로그인과 기기, 이 DB 의 상태. 여기에 더하려면 까닭이 있어야 한다 */
 const NOT_TENANT = [
   "account",
+  "previous_token",
   "push_devices",
   "push_subscriptions",
   "session",
@@ -318,6 +319,19 @@ describe.each(["roles", "single"] as const)("조직 둘 — %s 모드", (mode) =
       );
     await expect(into(b.id, sessions.get(b.id)!)).rejects.toMatchObject({ code: "42501" });
     await expect(into(a.id, sessions.get(b.id)!)).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("조직의 일을 하는 동안에는 로그인의 표를 읽지 못한다", async () => {
+    // single 은 역할이 없어 가르지 못한다 — 로그인 하나가 모두 한다
+    if (mode === "single") return;
+    const core = ["user", "account", "session", "member", "passkey", "recovery_code"].map(
+      (t) => `core."${t}"`,
+    );
+    for (const table of [...NOT_TENANT.map((t) => `public."${t}"`), ...core])
+      await expect(
+        withTenant(app.pg.db, a.id, (trx) => sql.raw(`SELECT 1 FROM ${table}`).execute(trx), mode),
+        table,
+      ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("조직 없이 부른 질의는 드러나거나 비어 있다", async () => {

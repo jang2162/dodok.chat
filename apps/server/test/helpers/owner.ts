@@ -18,6 +18,21 @@ export function oldHash(password: string): string {
 }
 
 /**
+ * 옮겨 온 DB 의 소유자가 `token` 을 쓰던 것으로 한다 — `migrate` 뒤, 앱을 띄우기 전에 부른다. 표본의 소유자는 자기 토큰을 가진 채 옮겨지고,
+ * 0.21 까지처럼 뜰 때 `.env` 의 값으로 바뀌지 않는다
+ */
+export async function ownerUses(admin: pg.Pool, token: string): Promise<void> {
+  for (const text of [
+    "UPDATE public.account SET password = $1 WHERE user_id IN (SELECT user_id FROM memberships WHERE role = 'owner')",
+    "UPDATE core.account SET password = $1 WHERE user_id IN (SELECT user_id FROM memberships WHERE role = 'owner')",
+    "UPDATE previous_token SET hash = $1",
+  ]) {
+    const { rowCount } = await admin.query(text, [oldHash(token)]);
+    if (rowCount !== 1) throw new Error(`소유자의 로그인이 하나가 아니다(${rowCount}): ${text}`);
+  }
+}
+
+/**
  * 0.21 에서 올린 서버처럼 소유자를 넣는다 — 앱을 띄우기 전에 부른다. 소유자의 비밀번호는 `token` 이고, 그 값은 옛 로컬 토큰으로도 통한다.
  * 이미 소유자가 있으면(재부팅을 재는 시험) 아무것도 하지 않는다. `admin` 은 정책을 거치지 않는 주소다
  */

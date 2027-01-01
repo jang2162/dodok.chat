@@ -46,12 +46,23 @@ describe("createApp", () => {
     expect(down.headers["content-type"]).toContain("application/problem+json");
     expect(down.json()).toMatchObject({ code: "unavailable", checks: { database: "failed" } });
   });
-  it("/api/config 는 로그인 없이 공개 값 둘만 낸다", async () => {
+  it("/api/config 는 로그인 없이 공개 값만 낸다", async () => {
     app = await bootTestApp();
     const res = await app.fastify.inject({ method: "GET", url: "/api/config" });
     expect(res.statusCode).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
-    expect(res.json()).toEqual({ deploymentMode: "selfhost", publicUrl: "http://localhost:5173" });
+    // auth 는 로그인 화면이 그릴 것이다. 사람, 조직 이름, 첫 설정의 키는 여기에 없다
+    expect(res.json()).toEqual({
+      deploymentMode: "selfhost",
+      publicUrl: "http://localhost:5173",
+      auth: {
+        methods: ["password"],
+        secondFactors: ["totp", "passkey"],
+        setup: { required: false },
+        singleAccount: false,
+        localToken: true,
+      },
+    });
   });
   it("모든 답에 요청 번호가 붙고, 믿을 수 없는 번호는 되돌려 주지 않는다", async () => {
     app = await bootTestApp();
