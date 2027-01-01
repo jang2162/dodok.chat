@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BridgeClient, BridgeRequestError } from "../src/bridge-client";
 import { registerBridge, releaseBridge, setCorrelation } from "../src/bridge-registry";
 import {
-  AUTOMATION_TARGETS,
+  automationTargets,
   CONTROL_PLUGIN_TOOL_NAMES,
   CONTROL_TOOL_PREFIX,
   type ControlAgentTool,
@@ -96,7 +96,10 @@ describe("제어 도구 팩토리 — dodok 세션에서만", () => {
     const changed = now.filter((t, i) => t.description !== old[i]!.description);
     expect(changed.map((t) => t.name)).toEqual(["dodok_list_conversations"]);
     expect(changed[0]!.description).toContain("One run posts to one session");
-    expect(AUTOMATION_TARGETS.length).toBeLessThan(460);
+    expect(changed[0]!.description).not.toContain("/2w");
+    const newest = make(["channelPost", "channelPostPeriod"]);
+    expect(toolOf(newest, "list_conversations").description).toContain("/10d, /2w or /3mo");
+    expect(automationTargets(true).length).toBeLessThan(530);
   });
 
   it("현황판을 아는 서버에서만 현황판 도구와 open_subsessions 의 항목 칸이 보인다", () => {

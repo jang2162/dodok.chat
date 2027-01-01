@@ -11,6 +11,9 @@ import {
   parseDodokSessionKey,
   type PastedIdKind,
   prefixedId,
+  SESSION_EVERY_MAX,
+  type SessionPeriod,
+  type SessionUnit,
   threadMatchesSessionKey,
   type OutboundMessage,
 } from "@dodok/shared";
@@ -23,28 +26,60 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export const THREAD_ONLY_REASON = "dodok: 이 대화는 스레드라 이 스레드에만 보낼 수 있습니다";
 
-/** 받는 곳. `daily` 는 채널에 날마다 세션 하나(`channel:<ID>/daily`) */
-export type DodokTarget = { kind: PastedIdKind; id: string; daily: boolean };
+/** 받는 곳. `daily` 는 채널에 날마다 세션 하나(`/daily`, `/1d`), `period` 는 그 밖의 기간마다 하나(`/2w`) */
+export type DodokTarget = { kind: PastedIdKind; id: string; daily: boolean; period?: SessionPeriod };
 
 /** 대화의 문맥으로 코어에 주는 대상 — `channel:` 이면 그 대화에서 만든 자동화의 글이 새 세션으로 간다 */
 export function formatDodokTarget(conversationId: string): string {
   return prefixedId("session", conversationId);
 }
 
+const UNIT_SUFFIX: Record<SessionUnit, string> = { day: "d", week: "w", month: "mo" };
+const SUFFIX_UNIT: Record<string, SessionUnit | undefined> = { d: "day", w: "week", mo: "month" };
+
+const targetSuffix = ({ daily, period }: DodokTarget): string =>
+  daily ? "/daily" : period ? `/${period.every}${UNIT_SUFFIX[period.unit]}` : "";
+
 /** 코어가 저장하고 견주는 꼴. 접두어를 지켜야 보낼 때 세션인지 채널인지 안다 */
 export function normalizeDodokTarget(raw: string): string | undefined {
   const target = parseDodokTarget(raw);
-  return target ? prefixedId(target.kind, target.id) + (target.daily ? "/daily" : "") : undefined;
+  return target ? prefixedId(target.kind, target.id) + targetSuffix(target) : undefined;
 }
 
-/** `session:<세션 ID>`, `channel:<채널 ID>`, `channel:<채널 ID>/daily`, 맨 ID(세션으로 읽는다). 앞에 `dodok:` 가 붙어도 된다 */
-export function parseDodokTarget(raw: string): DodokTarget | null {
-  const [, prefix, id, daily] =
-    /^(?:dodok:)?(?:(session|channel):)?([^/]*)(\/daily)?$/i.exec(raw.trim()) ?? [];
+/** `channel:` 뒤의 `/daily`, `/10d`, `/2w`, `/3mo`. 쓸 수 없으면 까닭 */
+function readSuffix(suffix: string): { daily: boolean; period?: SessionPeriod } | { error: string } {
+  const text = suffix.toLowerCase();
+  if (text === "daily") return { daily: true };
+  const [, digits, letters] = /^(\d+)([a-z]+)$/.exec(text) ?? [];
+  if (letters === "m")
+    return { error: `/${suffix} 의 m은 분과 헷갈려 쓰지 않습니다. 달은 mo로 적으세요(/${digits}mo)` };
+  const unit = letters === undefined ? undefined : SUFFIX_UNIT[letters];
+  if (!unit) return { error: `/${suffix} 를 읽을 수 없습니다. 기간은 /10d, /2w, /3mo 처럼 적으세요` };
+  const every = Number(digits);
+  const max = SESSION_EVERY_MAX[unit];
+  if (every < 1 || every > max)
+    return { error: `/${suffix} 는 쓸 수 없습니다. ${letters}는 1에서 ${max}까지입니다` };
+  return unit === "day" && every === 1 ? { daily: true } : { daily: false, period: { every, unit } };
+}
+
+/**
+ * `session:<세션 ID>`, `channel:<채널 ID>`, `channel:<채널 ID>/daily`, `channel:<채널 ID>/2w`, 맨 ID(세션으로 읽는다). 앞에 `dodok:` 가
+ * 붙어도 된다. ID 는 맞는데 뒤에 붙인 것이 틀리면 까닭을 준다
+ */
+function readTarget(raw: string): DodokTarget | { error: string } | null {
+  const [, prefix, id, suffix] =
+    /^(?:dodok:)?(?:(session|channel):)?([^/]*)(?:\/(.*))?$/i.exec(raw.trim()) ?? [];
   if (id === undefined || !UUID_RE.test(id)) return null;
   const kind = prefix?.toLowerCase() === "channel" ? "channel" : "session";
-  if (daily && kind !== "channel") return null;
-  return { kind, id: id.toLowerCase(), daily: daily !== undefined };
+  if (suffix === undefined) return { kind, id: id.toLowerCase(), daily: false };
+  if (kind !== "channel") return { error: `/${suffix} 는 channel:<채널 ID> 뒤에만 붙일 수 있습니다` };
+  const read = readSuffix(suffix);
+  return "error" in read ? read : { kind, id: id.toLowerCase(), ...read };
+}
+
+export function parseDodokTarget(raw: string): DodokTarget | null {
+  const target = readTarget(raw);
+  return target && "error" in target ? null : target;
 }
 
 /**
@@ -210,7 +245,11 @@ export const SENDER_SESSION_REASON =
   "dodok: cron의 실행이나 dodok 대화에서 시작한 일의 글만 dodok으로 보낼 수 있습니다";
 
 export const TARGET_FORMS =
-  "session:<세션 ID>(그 세션), channel:<채널 ID>(실행할 때마다 새 세션), channel:<채널 ID>/daily(날마다 세션 하나)";
+  "session:<세션 ID>(그 세션), channel:<채널 ID>(실행할 때마다 새 세션), channel:<채널 ID>/daily(날마다 세션 하나), channel:<채널 ID>/2w(2주마다 세션 하나. /10d, /3mo도 됩니다)";
+
+/** 이 기간을 모르는 서버는 그 칸을 버려서, 보내면 실행마다 새 세션이 된다 */
+export const PERIOD_UNKNOWN_REASON =
+  "dodok: 이 서버는 기간마다 모으기(/2w)를 모릅니다. dodok 서버를 0.19.0 이상으로 업데이트하세요. 그때까지는 /daily나 channel:<채널 ID>를 쓸 수 있습니다";
 
 /**
  * 코어가 먼저 보내는 글(자동화의 announce, 서브에이전트나 뒤에서 돈 명령이 끝난 뒤의 답장, 런 오류 알림)의 보낸 이와 자리.
@@ -229,10 +268,13 @@ export function coreSendRoute(ctx: {
       sessionKey: string;
       threadId?: string;
       unprompted: "late" | "proactive";
-      channelPost?: Pick<ChannelPost, "daily" | "jobId" | "runId">;
+      channelPost?: Pick<ChannelPost, "daily" | "period" | "jobId" | "runId">;
     }
   | { ok: false; error: string } {
-  const target = parseDodokTarget(ctx.to);
+  const read = readTarget(ctx.to);
+  if (read && "error" in read)
+    return { ok: false, error: `dodok: ${read.error}. 쓸 수 있는 꼴: ${TARGET_FORMS}` };
+  const target = read;
   const conversationId = target?.id ?? conversationIdFromSessionKey(ctx.to);
   if (!conversationId)
     return {
@@ -255,7 +297,8 @@ export function coreSendRoute(ctx: {
   if (session?.threadRootId && requested !== undefined && requested !== session.threadRootId)
     return { ok: false, error: THREAD_ONLY_REASON };
   const threadId = requested ?? session?.threadRootId;
-  if (target?.daily && threadId) return { ok: false, error: "dodok: /daily 와 스레드는 함께 쓸 수 없습니다" };
+  if (target && targetSuffix(target) && threadId)
+    return { ok: false, error: `dodok: ${targetSuffix(target)} 와 스레드는 함께 쓸 수 없습니다` };
   // dodok 대화에서 시작한 일의 글은 옛 문맥이 `channel:<세션 ID>` 를 준다. 스레드를 정한 것도 세션을 적은 것이다
   const toChannel = !session && !threadId && target?.kind === "channel" && jobId !== undefined;
   return {
@@ -265,7 +308,16 @@ export function coreSendRoute(ctx: {
     sessionKey: dodokSessionKey(agentId, conversationId, threadId),
     ...(threadId ? { threadId } : {}),
     unprompted: session ? "late" : "proactive",
-    ...(toChannel ? { channelPost: { daily: target.daily, jobId, ...(runId ? { runId } : {}) } } : {}),
+    ...(toChannel
+      ? {
+          channelPost: {
+            daily: target.daily,
+            ...(target.period ? { period: target.period } : {}),
+            jobId,
+            ...(runId ? { runId } : {}),
+          },
+        }
+      : {}),
   };
 }
 

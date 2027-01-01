@@ -9,6 +9,7 @@
  *
  * `openclaw` 를 import 하지 않는다.
  */
+import { PERIOD_UNKNOWN_REASON } from "./outbound";
 import {
   type Attachment,
   BRIDGE_PROTOCOL,
@@ -287,7 +288,12 @@ export function createBridgeClient(opts: BridgeClientOptions) {
     /** 연결 전이면 큐에 넣고 ready 뒤에 보낸다. ack 가 오면 resolve. `surfaceId` 는 카드를 보냈을 때만 */
     async sendOutbound(message: OutboundMessage): Promise<{ messageId: string; surfaceId?: string }> {
       const payload = OutboundMessage.parse(message);
-      return send(() => socket.timeout(ackTimeoutMs).emitWithAck("outbound.message", payload));
+      return send(async () => {
+        // 줄에서 기다리는 사이 서버가 옛 버전으로 바뀔 수 있다 — 넣을 때가 아니라 나갈 때 본다
+        if (payload.channelPost?.period && !features.includes("channelPostPeriod"))
+          return { ok: false, error: { code: "ADAPTER_UNAVAILABLE", message: PERIOD_UNKNOWN_REASON } };
+        return socket.timeout(ackTimeoutMs).emitWithAck("outbound.message", payload);
+      });
     },
     /** 보낸 카드를 고친다 — 새 글과 같은 큐를 쓴다 */
     async updateSurface(update: OutboundSurface): Promise<OutboundSurfaceResult> {

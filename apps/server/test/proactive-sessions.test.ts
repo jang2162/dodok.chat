@@ -167,6 +167,125 @@ describe("채널로 보낸 자동화의 글", () => {
       expect(tomorrow.title).toBe(`아침 브리핑 · ${next}`);
     });
 
+    describe("기간(/2w, /10d, /3mo)", () => {
+      const kst = (wall: string) => new Date(`${wall}+09:00`);
+      const every = (n: number, unit: "day" | "week" | "month", over: Partial<ChannelPost> = {}) =>
+        post({ period: { every: n, unit }, ...over });
+      const on = async (room: string, wall: string, channelPost: ChannelPost) => {
+        at(kst(wall));
+        const { id, title } = await send(message(room, channelPost));
+        return { id, title: title.replace("아침 브리핑 · ", "") };
+      };
+
+      it("처음 보낸 때가 든 기간부터 세고, 그 안에서는 한 세션이다 — 건너뛴 기간에 밀리지 않는다", async () => {
+        const room = await channelWith([dev]);
+        const got = [];
+        for (const t of [
+          "2027-01-06T07:00",
+          "2027-01-07T07:00",
+          "2027-01-17T23:59",
+          "2027-01-18T00:00",
+          "2027-03-14T07:00",
+        ])
+          got.push(await on(room, t, every(2, "week")));
+        expect(got.map((g) => g.title)).toEqual([
+          "1월 4일~17일",
+          "1월 4일~17일",
+          "1월 4일~17일",
+          "1월 18일~31일",
+          "3월 1일~14일",
+        ]);
+        expect(new Set(got.map((g) => g.id)).size).toBe(3);
+      });
+
+      it("10일과 3개월 — 그사이 다른 작업이 오래된 줄을 치워도 셈의 처음이 남는다", async () => {
+        const room = await channelWith([dev]);
+        const ten = (t: string) => on(room, t, every(10, "day", { jobId: "ten" }));
+        const quarter = (t: string) => on(room, t, every(3, "month", { jobId: "quarter" }));
+        const a = await ten("2027-01-06T07:00");
+        const q = await quarter("2027-01-31T07:00");
+        await on(room, "2027-02-20T07:00", post({ jobId: "other" }));
+        expect([a.title, q.title]).toEqual(["1월 6일~15일", "1월~3월"]);
+        // 6일부터 열흘씩 — 2월 20일은 2월 15일에 시작한 기간이다
+        expect((await ten("2027-02-20T07:00")).title).toBe("2월 15일~24일");
+        expect((await quarter("2027-03-31T23:59")).id).toBe(q.id);
+        expect((await quarter("2027-04-01T00:00")).title).toBe("4월~6월");
+      });
+
+      it("--to 의 기간을 바꾸면 그때부터 다시 센다 — 돌아와도 처음부터", async () => {
+        const room = await channelWith([dev]);
+        const go = (t: string, over: Partial<ChannelPost>) => on(room, t, post({ jobId: "edited", ...over }));
+        const two = { period: { every: 2, unit: "week" as const } };
+        const first = await go("2027-01-06T07:00", two);
+        const three = await go("2027-01-13T07:00", { period: { every: 3, unit: "week" } });
+        expect(three.title).toBe("1월 11일~31일");
+        const day = await go("2027-01-13T08:00", { daily: true });
+        expect(day.title).toBe("1월 13일");
+        const again = await go("2027-01-13T09:00", two);
+        expect(again.title).toBe("1월 11일~24일");
+        expect([first.id, three.id, day.id]).not.toContain(again.id);
+        expect((await go("2027-01-13T10:00", { daily: true })).id).not.toBe(day.id);
+        // 실행마다로 바꿨다가 돌아와도
+        await go("2027-01-14T07:00", {});
+        expect((await go("2027-01-14T08:00", two)).id).not.toBe(again.id);
+      });
+
+      it("닫거나 목록에서 지우면 새로 열고 번호를 붙인다 — 이름을 바꾼 것은 잇는다", async () => {
+        const room = await channelWith([dev]);
+        const go = (t: string) => on(room, t, every(2, "week", { jobId: "closing" }));
+        const a = await go("2027-01-06T07:00");
+        await rename(a.id, { closedAt: new Date() });
+        const b = await go("2027-01-07T07:00");
+        expect(b.title).toBe("1월 4일~17일 (2)");
+        await rename(b.id, { closedAt: new Date(), hiddenAt: new Date() });
+        const c = await go("2027-01-08T07:00");
+        expect(c.title).toBe("1월 4일~17일 (3)");
+        await rename(c.id, { title: "내가 지은 이름" });
+        expect((await go("2027-01-09T07:00")).id).toBe(c.id);
+      });
+
+      it("두 채널로 보내는 같은 작업도, 이름이 같은 다른 작업도 섞이지 않는다", async () => {
+        const [x, y] = [await channelWith([dev]), await channelWith([dev])];
+        const a = await on(x, "2027-01-06T07:00", every(2, "week", { jobId: "same" }));
+        const b = await on(y, "2027-01-13T07:00", every(2, "week", { jobId: "same" }));
+        const other = await on(x, "2027-01-13T07:00", every(2, "week", { jobId: "namesake" }));
+        // 셈의 처음도 저마다다
+        expect([a.title, b.title, other.title]).toEqual(["1월 4일~17일", "1월 11일~24일", "1월 11일~24일"]);
+        expect((await on(x, "2027-01-14T07:00", every(2, "week", { jobId: "same" }))).id).toBe(a.id);
+        expect((await on(x, "2027-01-14T07:00", every(2, "week", { jobId: "namesake" }))).id).toBe(other.id);
+      });
+
+      it("동시에 와도 하나다. 첫 줄의 지시가 먼저이고, 그 글은 기간의 세션을 바꾸지 않는다", async () => {
+        const room = await channelWith([dev]);
+        at(kst("2027-01-06T07:00"));
+        const all = await Promise.all(Array.from({ length: 8 }, () => send(message(room, every(2, "week")))));
+        expect(new Set(all.map((s) => s.id)).size).toBe(1);
+        const picked = await send(message(room, every(2, "week", { session: "따로" })));
+        expect(picked.title).toBe("따로");
+        expect((await send(message(room, every(2, "week")))).id).toBe(all[0]!.id);
+      });
+
+      it("0.18.0 에서 적은 /daily 의 오늘 세션을 잇는다", async () => {
+        const room = await channelWith([dev]);
+        const old = await seedConversation(app.db, room, { title: "아침 브리핑 · 12월 31일" });
+        await app.db.insert(proactiveSessions).values({
+          channelId: room,
+          agentId: dev,
+          key: "day:job-1:2026-12-31",
+          conversationId: old,
+          createdAt: new Date(NOON.getTime() - 60_000),
+        });
+        const again = await send(message(room, post({ daily: true })));
+        expect(again.id).toBe(old);
+      });
+
+      it("세션 ID 를 적었으면 채널이 아니라고 거절한다", async () => {
+        const room = await channelWith([dev]);
+        const { id } = await send(message(room, post()));
+        expect((await refusal(message(id, every(2, "week")))).message).toContain("채널이 아닙니다");
+      });
+    });
+
     it("이름을 모르면 글의 첫머리로 짓고, 긴 이름은 날짜를 남기고 자른다", async () => {
       const room = await channelWith([dev]);
       expect((await send(message(room, post({ jobName: undefined })))).title).toBe("오늘의 요약 · 12월 31일");

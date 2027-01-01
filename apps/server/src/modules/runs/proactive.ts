@@ -65,9 +65,9 @@ export async function proactiveTarget(
   const { channelPost, now } = input;
   const notThere = channelPost ? NO_CHANNEL : NO_SESSION;
   const asChannel = channelPost && (await getChannel(db, input.conversationId));
-  // `channel:<세션 ID>` 는 0.17.0 까지 세션을 적던 꼴이다. `/daily` 는 그때 없었으니 채널만 받는다
+  // `channel:<세션 ID>` 는 0.17.0 까지 세션을 적던 꼴이다. `/daily` 와 `/2w` 는 그때 없었으니 채널만 받는다
   const conversation =
-    asChannel || channelPost?.daily
+    asChannel || channelPost?.daily || channelPost?.period
       ? undefined
       : await one(db.select().from(conversations).where(eq(conversations.id, input.conversationId)));
   const channel = asChannel ?? (conversation && (await getChannel(db, conversation.channelId)));

@@ -144,6 +144,38 @@ describe("createBridgeClient 큐 flush (가짜 소켓)", () => {
     await client.stop();
   });
 
+  it("기간을 모르는 서버에는 기간의 글을 보내지 않는다 — 줄에 서 있는 사이 서버가 바뀌어도. 다른 글은 나간다", async () => {
+    let features = ["channelPost", "channelPostPeriod"];
+    const socket = new FakeSocket(async (event, payload) =>
+      event === "hello"
+        ? { ok: true, data: { ...helloOk.data, features } }
+        : { ok: true, data: { messageId: `m-${(payload as OutboundMessage).outboundId}` } },
+    );
+    const client = clientWith(socket);
+    const post = { daily: false, jobId: "j" };
+    const weekly = (id: string) => ({
+      ...outbound(id),
+      unprompted: "proactive" as const,
+      channelPost: { ...post, period: { every: 2, unit: "week" as const } },
+    });
+    client.start();
+    await until(() => client.state === "ready");
+    await expect(client.sendOutbound(weekly("o-1"))).resolves.toEqual({ messageId: "m-o-1" });
+    // 서버를 0.18.0 으로 되돌렸다
+    features = ["channelPost"];
+    socket.disconnect();
+    const queued = client.sendOutbound(weekly("o-2"));
+    const daily = client.sendOutbound({
+      ...outbound("o-3"),
+      unprompted: "proactive",
+      channelPost: { ...post, daily: true },
+    });
+    await expect(queued).rejects.toThrow("0.19.0 이상으로 업데이트");
+    await expect(daily).resolves.toEqual({ messageId: "m-o-3" });
+    expect(socket.outboundIds()).toEqual(["o-1", "o-3"]);
+    await client.stop();
+  });
+
   it("ack 가 오류(ok:false)면 그 항목만 reject 하고 연결을 유지한 채 다음 항목을 보낸다", async () => {
     const socket = new FakeSocket(async (event, payload) => {
       if (event === "hello") return helloOk;

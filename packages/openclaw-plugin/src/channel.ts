@@ -766,7 +766,7 @@ export const dodokChannelPlugin = createChatChannelPlugin<ResolvedDodokAccount>(
       inferTargetChatType: () => "channel",
       targetResolver: {
         looksLikeId: (raw: string) => parseDodokTarget(raw) !== null,
-        hint: "session:<dodok session uuid>, channel:<dodok channel uuid>, channel:<dodok channel uuid>/daily",
+        hint: "session:<dodok session uuid>, channel:<dodok channel uuid>, channel:<dodok channel uuid>/daily (or /10d, /2w, /3mo)",
       },
       // 돌려준 경로의 키가 코어의 delivery-mirror 전사 자리다 — 채널 키만 돌려주면 스레드 세션의 툴 전송이 채널 세션
       // 전사에 샌다(ADR 0006 「아웃바운드와 delivery-mirror 누수」 절). SDK 기본 precedence 는 replyToId 를 먼저 보는데

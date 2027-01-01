@@ -1,7 +1,7 @@
 /** 자동화 게시(자동화 스펙 「게시」 절) — 예약 틱·웹훅·「지금 실행」이 모두 여기로 게시한다 */
 import { isChannelLike } from "../../auth/channel-access";
 import { released } from "../../db/section";
-import { type Message, nextDay, periodAt, periodLabel, SESSIONS_PER_DAY_MAX } from "@dodok/shared";
+import { type Message, SESSIONS_PER_DAY_MAX } from "@dodok/shared";
 import { and, count, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
 import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import { automations, conversations } from "../../db/schema";
@@ -9,11 +9,11 @@ import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { assertChannelWritable } from "../channels/service";
-import { datedTitle, dayLabel, timeLabel } from "../conversations/dated-title";
+import { datedTitle, dayLabel, sessionPeriod, timeLabel } from "../conversations/dated-title";
 import { clipTitle, createConversation, getConversation } from "../conversations/store";
 import { createAutomationMessage, type PickConversation } from "../messages/service";
 import { getOpsSettings } from "../ops/settings";
-import { startOfDate, startOfDay } from "./schedule";
+import { startOfDay } from "./schedule";
 import { type AutomationRow, setAutomationConversation } from "./store";
 
 export type PostDeps = {
@@ -89,15 +89,8 @@ function pickSession(automation: AutomationRow, due: Date): PickConversation {
             .limit(1),
         )
       )?.id;
-    const countSince = async (from: Date, to?: Date) =>
-      (
-        await sole(
-          tx
-            .select({ n: count() })
-            .from(conversations)
-            .where(openedBy(automation.id, from, to)),
-        )
-      ).n;
+    const countSince = async (from: Date) =>
+      (await sole(tx.select({ n: count() }).from(conversations).where(openedBy(automation.id, from)))).n;
 
     const today = startOfDay(timeZone, at);
     if (session.mode === "each") {
@@ -107,24 +100,10 @@ function pickSession(automation: AutomationRow, due: Date): PickConversation {
       const again = timeLabel(timeZone, at);
       return open(await datedTitle(tx, { channelId, head: automation.name, label, again, from: today }), at);
     }
-    const range = periodAt(session.period, since, at, timeZone);
-    const from = startOfDate(timeZone, range.from);
-    const to = startOfDate(timeZone, nextDay(range.to));
+    const { from, to, ...title } = sessionPeriod(session.period, since, at, timeZone);
     const found = await lastOpen(from, to);
     if (found) return { conversationId: found };
-    return open(
-      await datedTitle(tx, {
-        channelId,
-        head: automation.name,
-        label: periodLabel(session.period, range),
-        again:
-          range.from === range.to
-            ? timeLabel(timeZone, at)
-            : `(${Math.max(1, await countSince(from, to)) + 1})`,
-        from,
-      }),
-      at,
-    );
+    return open(await datedTitle(tx, { channelId, head: automation.name, from, ...title }), at);
   };
 }
 

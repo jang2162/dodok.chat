@@ -89,6 +89,7 @@ OpenClaw automations (cron) can post their results to a conversation. On the Gat
 | `session:<session ID>` | Always that session |
 | `channel:<channel ID>` | A new session for each run |
 | `channel:<channel ID>/daily` | One session per day |
+| `channel:<channel ID>/2w` | One session every 2 weeks. Change the number and unit as in `/10d` (10 days) or `/3mo` (3 months) |
 
 To copy these values, open the **⋯** menu of a session or channel in the session list and select **세션 ID 복사** (Copy session ID) or **채널 ID 복사** (Copy channel ID). The copied text already starts with `session:` or `channel:`. To collect results in one session per day, add `/daily` at the end.
 
@@ -102,11 +103,32 @@ openclaw cron add --name "Morning briefing" --cron "0 7 * * *" --session isolate
 openclaw cron add --name "Server check" --cron "0 * * * *" --session isolated --agent main \
   --message "Check the servers" \
   --announce --channel dodok --to channel:<channel ID>/daily
+
+# Brief every day, but keep two weeks in one session
+openclaw cron add --name "Morning briefing" --cron "0 7 * * *" --session isolated --agent main \
+  --message "Summarize today's schedule and what changed yesterday" \
+  --announce --channel dodok --to channel:<channel ID>/2w
+
+# Run once every two weeks, with a new session each run
+openclaw cron add --name "Biweekly review" --every 14d --session isolated --agent main \
+  --message "Summarize the work of the last two weeks" \
+  --announce --channel dodok --to channel:<channel ID>
 ```
+
+`/2w` is how long results are collected in one session. `--every 14d` is how often the job runs.
+
+For a job you already have, change only the target: `openclaw cron edit <job ID> --to channel:<channel ID>/2w`
+
+How to write a period:
+
+- The units are `d` (days), `w` (weeks), and `mo` (months), up to `365d`, `52w`, and `12mo`. `/1d` is the same as `/daily`.
+- Periods follow the calendar in the workspace time zone. A week changes on Monday, and a month on the 1st.
+- With 2 or more, such as `/2w`, counting starts from the week of the job's first message. If you change the period, counting starts again.
+- If you close the session of a period, the next message makes a new one.
 
 If the OpenClaw app runs the Gateway, use `~/.openclaw/bin/openclaw` instead of `openclaw`.
 
-A new session is titled with the job name and the date, such as "Morning briefing · 12월 31일". To change it, change the job's `--name`. The date follows the workspace time zone. Sessions are not closed automatically.
+A new session is titled with the job name and the date, such as "Morning briefing · 12월 31일", or the period, such as "Morning briefing · 1월 4일~17일". To change it, change the job's `--name`. The date follows the workspace time zone. Sessions are not closed automatically.
 
 ### Let the agent choose the session
 
@@ -135,7 +157,7 @@ If an agent has OpenClaw's `cron` tool, you can ask it in a conversation:
 
 It cannot post to private channels, group direct messages, subsessions, closed sessions, or archived channels. In a channel where only session managers can create sessions, it can post only to existing sessions. `openclaw cron runs --id <job ID>` shows why a result was not delivered.
 
-`channel:` and `/daily` need plugin 0.12.0 or later. If a job fails with `invalid target`, update the plugin.
+`channel:` and `/daily` need plugin 0.12.0 or later. Periods such as `/2w` need plugin 0.13.0 and server 0.19.0 or later. If a job fails with `invalid target`, update the plugin.
 
 > [!IMPORTANT]
 > A channel ID is the same as the session ID of its **이전 대화** (Earlier conversation). A job you created earlier with `channel:` and that ID now opens new sessions. To keep posting to **이전 대화**, change `--to` to `session:`. Jobs with another session's ID after `channel:` still post to that session.

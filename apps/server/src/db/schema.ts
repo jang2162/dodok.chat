@@ -1482,6 +1482,9 @@ export const proactiveSessions = pgTable(
     agentId: uuid("agent_id").notNull(),
     key: str("key").notNull(),
     conversationId: uuid("conversation_id").notNull(),
+    /** 기간마다 모으는 작업의 줄에만 — 기간(`2week`)과 그 기간으로 처음 보낸 때. 그 줄의 created_at 은 지금 세션을 연 때다 */
+    period: str("period"),
+    since: ts("since"),
     createdAt: ts("created_at").notNull(),
   },
   (t) => [

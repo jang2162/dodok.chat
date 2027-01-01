@@ -1,5 +1,5 @@
 {
-  "id": "5dcc7cff-c6aa-4ccb-8405-c1301490b842",
+  "id": "4c972d82-68ce-4e64-ab32-6602dd0630fc",
   "prevId": "b68af8c6-c31e-42a0-8f2a-bf8d8072c72c",
   "version": "7",
   "dialect": "postgresql",
@@ -6254,6 +6254,18 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "period": {
+          "name": "period",
+          "type": "text COLLATE \"C\"",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "since": {
+          "name": "since",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

@@ -1,4 +1,4 @@
-<!-- source: docs/manual/en/how-to/connect-openclaw.md @ 2026-12-31 -->
+<!-- source: docs/manual/en/how-to/connect-openclaw.md @ 2027-01-01 -->
 # OpenClaw Gateway 연결하기
 
 dodok 이 내 OpenClaw Gateway 의 에이전트와 이야기하게 합니다. Gateway 를 관리하는 사람을 위한 문서입니다.
@@ -90,8 +90,9 @@ OpenClaw의 자동화(cron)가 낸 결과를 대화로 보낼 수 있습니다. 
 | `session:<세션 ID>` | 늘 그 세션 |
 | `channel:<채널 ID>` | 실행할 때마다 새 세션 |
 | `channel:<채널 ID>/daily` | 날마다 세션 하나 |
+| `channel:<채널 ID>/2w` | 2주마다 세션 하나. `/10d`(10일), `/3mo`(3개월)처럼 숫자와 단위를 바꿀 수 있습니다 |
 
-세션 목록에서 세션이나 채널의 **⋯** 메뉴를 열고 **세션 ID 복사**나 **채널 ID 복사**를 누르면 `session:`이나 `channel:`이 붙은 값이 복사됩니다. 날마다 세션 하나로 모으려면 뒤에 `/daily`를 붙이세요.
+세션 목록에서 세션이나 채널의 **⋯** 메뉴를 열고 **세션 ID 복사**나 **채널 ID 복사**를 누르면 `session:`이나 `channel:`이 붙은 값이 복사됩니다. 날마다 세션 하나로 모으려면 뒤에 `/daily`를, 더 길게 모으려면 `/2w` 같은 기간을 붙이세요.
 
 ```bash
 # 아침 브리핑: 날마다 새 세션
@@ -103,11 +104,32 @@ openclaw cron add --name "아침 브리핑" --cron "0 7 * * *" --session isolate
 openclaw cron add --name "서버 점검" --cron "0 * * * *" --session isolated --agent main \
   --message "서버 상태를 점검해 줘" \
   --announce --channel dodok --to channel:<채널 ID>/daily
+
+# 매일 브리핑하되 2주치를 세션 하나에
+openclaw cron add --name "아침 브리핑" --cron "0 7 * * *" --session isolated --agent main \
+  --message "오늘 일정과 어제 바뀐 것을 정리해 줘" \
+  --announce --channel dodok --to channel:<채널 ID>/2w
+
+# 2주에 한 번 실행하고, 실행할 때마다 새 세션
+openclaw cron add --name "격주 회고" --every 14d --session isolated --agent main \
+  --message "지난 2주에 한 일을 정리해 줘" \
+  --announce --channel dodok --to channel:<채널 ID>
 ```
+
+`/2w`는 결과를 모으는 기간이고, `--every 14d`는 실행하는 간격입니다.
+
+이미 만든 작업은 받는 곳만 바꾸면 됩니다: `openclaw cron edit <작업 ID> --to channel:<채널 ID>/2w`
+
+기간을 적는 법입니다.
+
+- 단위는 `d`(일), `w`(주), `mo`(개월)입니다. `365d`, `52w`, `12mo`까지 쓸 수 있습니다. `/1d`는 `/daily`와 같습니다.
+- 워크스페이스 시간대의 달력을 따릅니다. 한 주는 월요일, 한 달은 1일에 바뀝니다.
+- `/2w`처럼 2 이상이면 그 작업이 처음 글을 보낸 때가 든 주부터 셉니다. 기간을 바꾸면 그때부터 다시 셉니다.
+- 그 기간의 세션을 닫으면 다음 글이 새 세션을 만듭니다.
 
 OpenClaw 앱이 실행하는 Gateway면 `openclaw` 대신 `~/.openclaw/bin/openclaw`를 쓰세요.
 
-새 세션의 제목은 「아침 브리핑 · 12월 31일」처럼 작업 이름과 날짜입니다. 바꾸려면 작업의 `--name`을 바꾸세요. 날짜는 워크스페이스 시간대를 따릅니다. 세션은 저절로 닫히지 않습니다.
+새 세션의 제목은 「아침 브리핑 · 12월 31일」처럼 작업 이름과 날짜입니다. 기간을 정했으면 「아침 브리핑 · 1월 4일~17일」처럼 기간이 붙습니다. 바꾸려면 작업의 `--name`을 바꾸세요. 날짜는 워크스페이스 시간대를 따릅니다. 세션은 저절로 닫히지 않습니다.
 
 ### 에이전트가 세션을 고르게 하기
 
@@ -136,7 +158,7 @@ openclaw cron add --name "뉴스 정리" --cron "0 18 * * *" --session isolated 
 
 비공개 채널, 그룹 DM, 서브세션, 닫힌 세션, 보관한 채널에는 보내지 못합니다. 세션 관리자만 새 세션을 만드는 채널에서는 있는 세션에만 올릴 수 있습니다. 보내지 못한 이유는 `openclaw cron runs --id <작업 ID>`에 나옵니다.
 
-`channel:`과 `/daily`는 플러그인 0.12.0부터 됩니다. 작업이 `invalid target` 오류로 실패하면 플러그인을 업데이트하세요.
+`channel:`과 `/daily`는 플러그인 0.12.0부터, `/2w` 같은 기간은 플러그인 0.13.0과 서버 0.19.0부터 됩니다. 작업이 `invalid target` 오류로 실패하면 플러그인을 업데이트하세요.
 
 > [!IMPORTANT]
 > 채널 ID와 「이전 대화」의 세션 ID는 같습니다. 전에 `channel:<「이전 대화」의 세션 ID>`로 만든 작업은 이제 새 세션을 엽니다. 「이전 대화」에 계속 받으려면 `--to`를 `session:`으로 바꾸세요. 다른 세션의 ID를 `channel:` 뒤에 적은 작업은 그대로 그 세션에 올립니다.

@@ -1,3 +1,4 @@
+import { SessionPeriod } from "../automations/session";
 import { z } from "zod";
 import type { Ack } from "../common";
 import { BRIDGE_PROTOCOL, Id, IsoDateTime, TimeZoneName } from "../common";
@@ -76,6 +77,7 @@ export const BRIDGE_SERVER_FEATURES = [
   "a2uiCharts",
   "attachmentRead",
   "channelPost",
+  "channelPostPeriod",
 ] as const;
 export type BridgeHelloResult = z.infer<typeof BridgeHelloResult>;
 
@@ -312,6 +314,8 @@ export type ConfigSetResult = z.infer<typeof ConfigSetResult>;
 export const ChannelPost = z.object({
   /** 하루의 글을 세션 하나에(`/daily`) — 아니면 실행마다 새 세션 */
   daily: z.boolean(),
+  /** 이 기간의 글을 세션 하나에(`/2w`). `channelPostPeriod` 를 모르는 서버는 버려서 실행마다 새 세션이 되므로 보내지 않는다 */
+  period: SessionPeriod.optional(),
   jobId: z.string().min(1).max(128),
   /** 실행 하나의 글이 여러 번에 나눠 와도(첨부 둘 등) 한 세션에 모은다 */
   runId: z.string().min(1).max(128).optional(),

@@ -346,6 +346,16 @@ describe("sendText·sendMedia — 코어가 먼저 보내는 글(자동화의 �
     }
   });
 
+  it("기간을 적으면 그 기간을 싣는다 — /1d 는 옛 서버도 아는 daily 로", async () => {
+    for (const s of ["2w", "10D", "3mo", "1d"]) await send({ to: `channel:${CH}/${s}` });
+    expect(sent.map((m) => [m.channelPost?.daily, m.channelPost?.period])).toEqual([
+      [false, { every: 2, unit: "week" }],
+      [false, { every: 10, unit: "day" }],
+      [false, { every: 3, unit: "month" }],
+      [true, undefined],
+    ]);
+  });
+
   it("첫 줄의 지시는 떼어 따로 싣는다 — 세션으로 보내는 작업은 줄만 떼고, 늦은 답장은 그대로 둔다", async () => {
     const text = "[[dodok session: AI 뉴스]]\n본문";
     await send({ to: `channel:${CH}`, text });

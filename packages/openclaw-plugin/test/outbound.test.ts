@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildOutboundMessage,
   conversationIdFromSessionKey,
+  coreSendRoute,
   formatDodokTarget,
   messageToolSendToOutbound,
   normalizeDodokTarget,
   parseDodokTarget,
   takeSessionLine,
+  TARGET_FORMS,
   THREAD_ONLY_REASON,
   toolInputError,
 } from "../src/outbound";
@@ -41,6 +43,62 @@ describe("target 문법", () => {
     ])
       expect(parseDodokTarget(bad), bad).toBeNull();
     expect(formatDodokTarget(CH)).toBe(`session:${CH}`);
+  });
+
+  it("기간은 숫자와 d, w, mo — 대소문자를 가리지 않고, /1d 는 /daily 와 같다", () => {
+    const of = (suffix: string) =>
+      normalizeDodokTarget(`channel:${CH}/${suffix}`)?.slice(`channel:${CH}`.length);
+    expect(["10d", "2W", "3Mo", "1w", "02w", "365d", "52w", "12mo"].map(of)).toEqual([
+      "/10d",
+      "/2w",
+      "/3mo",
+      "/1w",
+      "/2w",
+      "/365d",
+      "/52w",
+      "/12mo",
+    ]);
+    expect(["1d", "1D", "daily"].map(of)).toEqual(["/daily", "/daily", "/daily"]);
+    expect(parseDodokTarget(`channel:${CH}/2w`)).toEqual({
+      kind: "channel",
+      id: CH,
+      daily: false,
+      period: { every: 2, unit: "week" },
+    });
+    for (const bad of [
+      "0d",
+      "-1d",
+      "1.5w",
+      "366d",
+      "53w",
+      "13mo",
+      "w",
+      "2",
+      "2m",
+      "2y",
+      "2w/3d",
+      "2 w",
+      "99999999999999999999d",
+    ])
+      expect(of(bad), bad).toBeUndefined();
+  });
+
+  it("쓸 수 없는 기간은 저마다 까닭과 쓸 수 있는 꼴을 적는다", () => {
+    const reason = (to: string, threadId?: string) => {
+      const route = coreSendRoute({ to, threadId, sessionKey: "agent:main:cron:job-1:run:r1" });
+      return route.ok ? "됨" : route.error;
+    };
+    expect(reason(`channel:${CH}/2m`)).toContain("/2mo");
+    expect(reason(`channel:${CH}/53w`)).toContain("w는 1에서 52까지");
+    expect(reason(`channel:${CH}/0d`)).toContain("d는 1에서 365까지");
+    expect(reason(`channel:${CH}/w`)).toContain("/10d, /2w, /3mo 처럼");
+    expect(reason(`channel:${CH}/1.5w`)).toContain("/10d, /2w, /3mo 처럼");
+    expect(reason(`session:${CH}/2w`)).toContain("channel:<채널 ID> 뒤에만");
+    for (const to of [`channel:${CH}/2m`, `channel:${CH}/w`, `${CH}/2w`])
+      expect(reason(to)).toContain(TARGET_FORMS);
+    expect(reason(`channel:${CH}/2w`, ROOT)).toContain("/2w 와 스레드는 함께");
+    expect(reason(`channel:${CH}/1d`, ROOT)).toContain("/daily 와 스레드는 함께");
+    expect(reason(`channel:${CH}/2w`)).toBe("됨");
   });
 
   it("코어가 저장하는 꼴은 접두어를 지키고, 다시 넣어도 같다", () => {
