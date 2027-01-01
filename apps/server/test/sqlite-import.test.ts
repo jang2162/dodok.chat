@@ -128,6 +128,13 @@ describe("0.1.0 의 표본을 옮긴다", () => {
       );
       expect(found.rows[0].n, t.name).toBe(0);
     }
+    // 계정도 이어서 옮겨져 새로 설치한 서버로 보이지 않는다 — 새 서버로 보이면 쓰던 토큰이 모두 막힌다
+    const logins = await db.pg.pool.query(
+      `SELECT u.username, u.role, a.password IS NOT DISTINCT FROM o.password AS same FROM core."user" u
+       LEFT JOIN core.account a ON a.user_id = u.id LEFT JOIN public.account o ON o.user_id = u.id
+       WHERE (SELECT setup_completed_at IS NOT NULL FROM core.instance)`,
+    );
+    expect(logins.rows).toContainEqual({ username: "owner", role: "admin", same: true });
   });
 });
 

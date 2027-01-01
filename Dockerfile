@@ -16,7 +16,7 @@ WORKDIR /repo
 RUN corepack enable && corepack prepare pnpm@11.16.0 --activate
 # lockfile 만으로 스토어를 채워 두는 층 — 소스만 바뀐 재빌드는 여기까지 캐시로 넘어간다. BuildKit 캐시 마운트(--mount=type=cache)를
 # 쓰지 않는 까닭: buildx 가 없는 Docker 에서 compose 가 클래식 빌더로 빌드해 그 문법이 오류다
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.cjs ./
 RUN pnpm fetch
 COPY . .
 

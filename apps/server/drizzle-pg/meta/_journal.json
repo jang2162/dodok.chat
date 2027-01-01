@@ -127,6 +127,13 @@
       "when": 1798769842359,
       "tag": "0017_automation_session",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798815877852,
+      "tag": "0018_login_sessions",
+      "breakpoints": true
     }
   ]
 }

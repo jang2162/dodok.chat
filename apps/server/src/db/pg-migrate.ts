@@ -1,3 +1,4 @@
+import { authGrants, authSource } from "@sillplate/auth";
 import {
   assertMigrationsApplied,
   coreDbSource,
@@ -13,12 +14,14 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate as drizzleMigrate } from "drizzle-orm/node-postgres/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
+import { adoptLogins } from "../accounts/adopt";
 import { migrationsFolder } from "../runtime";
 import { importIfNeeded, importState, assertUsable } from "../sqlite-import/import";
 import type { RelocateFiles } from "../sqlite-import/files";
 import type { Pg } from "./pg";
 
-const SOURCES: MigrationSource[] = [coreDbSource];
+/** 로그인의 표는 이 앱의 것보다 먼저다 — 푸시 구독이 그 세션을 가리킨다 */
+const SOURCES: MigrationSource[] = [coreDbSource, authSource];
 
 /** 기록의 자리는 한 번 정하면 바꾸지 않는다 — 다르면 이미 돌린 것을 처음부터 다시 돌린다 */
 const RECORDS = { migrationsSchema: "drizzle", migrationsTable: "__drizzle_migrations" };
@@ -58,6 +61,7 @@ function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): Ser
       await drizzleMigrate(drizzle(pool), { migrationsFolder: dir, ...RECORDS });
       log(pending.length === 0 ? "dodok: 적용할 것이 없습니다" : `dodok: ${pending.length}건 적용`);
       await importIfNeeded(db, opts.sqliteFile, log, opts.files);
+      await adoptLogins(pool, log);
     },
     async pending({ pool }) {
       const state = await importState(db, opts.sqliteFile);
@@ -66,7 +70,7 @@ function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): Ser
   };
 }
 
-/** core, 이 앱의 스키마, SQLite 옮기기의 순서로 한다. 두 번 돌려도 된다. `limits: false` 로 연 풀을 준다 */
+/** core, 이 앱의 스키마, SQLite 옮기기, 계정 옮기기의 순서로 한다. 두 번 돌려도 된다. `limits: false` 로 연 풀을 준다 */
 export async function migratePg(db: Pg, opts: MigrateOptions, log: Log = () => {}): Promise<void> {
   await runMigrations({ pool: db.pool, sources: SOURCES, service: serviceMigrator(db, opts, log), log });
 }
@@ -85,7 +89,7 @@ export async function assertMigrated(db: Pg, opts: MigrateOptions): Promise<void
   });
 }
 
-/** 서버가 `withTenant` 밖에서 직접 읽고 쓰는 테이블 — 로그인과 알림 받을 기기. 조직의 것이 아니다 */
+/** 서버가 `withTenant` 밖에서 직접 읽고 쓰는 테이블 — 0.21 까지의 로그인과 알림 받을 기기. 조직의 것이 아니다 */
 const LOGIN_TABLES = ["user", "session", "account", "verification", "push_subscriptions", "push_devices"].map(
   (name) => `public."${name}"`,
 );
@@ -106,6 +110,7 @@ export async function grantAppLogin({ pool }: Pg, login: string, password?: stri
         privileges: ["SELECT"],
       },
       { tables: LOGIN_TABLES, privileges: ["SELECT", "INSERT", "UPDATE", "DELETE"] },
+      ...authGrants,
     ],
   });
   // 열 하나의 권한은 위에서 받지 않는다. 여기서 실패하면 명령이 실패해 서버가 뜨지 않고, 다시 돌리면 된다

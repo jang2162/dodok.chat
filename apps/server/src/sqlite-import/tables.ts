@@ -5,6 +5,7 @@ import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-
 import * as authSchema from "./auth-schema";
 import { mapBotSecrets, seal, type SecretField, unseal } from "../db/secrets";
 import { storable, storableJson } from "../db/storable";
+import { loginSession } from "../db/core-schema";
 import * as pgSchema from "../db/schema";
 import * as sqliteSchema from "./schema.sqlite";
 import { DEFAULT_ORG_ID } from "../default-org";
@@ -61,7 +62,9 @@ const SECRETS = new Map<PgColumn, SecretField>([
 ]);
 
 /** PostgreSQL 로 옮긴 뒤에 생긴 테이블 — SQLite 에 없으니 옮기지 않는다. 새 테이블을 더하면 여기에도 적는다(빠뜨리면 서버가 뜨지 않는다) */
-const SINCE_PG: ReadonlySet<unknown> = new Set([
+const SINCE_PG: ReadonlySet<unknown> = new Set<unknown>([
+  // core 의 표 — 푸시 구독의 외래 키를 따라 들어온다
+  loginSession,
   pgSchema.sqliteImport,
   pgSchema.documents,
   pgSchema.documentVersions,
@@ -112,6 +115,8 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.runnerTokens.updateTarget,
   pgSchema.automations.sessionJson,
   pgSchema.automations.sessionSince,
+  pgSchema.pushSubscriptions.loginSessionId,
+  pgSchema.pushDevices.loginSessionId,
 ]);
 
 function specOf(table: PgTable): TableSpec {

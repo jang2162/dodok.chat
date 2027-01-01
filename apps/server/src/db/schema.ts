@@ -61,6 +61,7 @@ import {
   uniqueIndex,
   type PgTableExtraConfigValue,
 } from "drizzle-orm/pg-core";
+import { loginSession } from "./core-schema";
 import { mapBotSecrets, seal, unseal } from "./secrets";
 import { jsonText, storable } from "./storable";
 
@@ -1586,18 +1587,18 @@ export const approvals = pgTable(
 );
 
 /**
- * 웹 푸시 구독. session_id 는 구독을 등록한 Better Auth 세션 — 그 세션 행이 지워지면(로그아웃·비밀번호 변경·재설정·비활성화·
- * 만료 청소, 모두 session 행 DELETE) 구독도 함께 지워진다(ON DELETE CASCADE, DB 의 외래 키다).
- * 청소 전의 만료 세션은 listSubscriptions 가 거른다
+ * 웹 푸시 구독. login_session_id 는 구독을 등록한 로그인(core.session) — 그 행이 지워지면(로그아웃·비밀번호 변경·재설정·비활성화)
+ * 구독도 함께 지워진다(ON DELETE CASCADE, DB 의 외래 키다). 만료된 세션은 listSubscriptions 가 거른다.
+ * session_id 는 0.21 까지의 세션이다. 새 쿠키를 받는 순간 login_session_id 로 옮기고 비운다 — 둘 다 차 있으면 옛 세션을 지울 때 새
+ * 로그인의 구독까지 지워진다. 옛 로그인을 걷는 버전에서 열째로 지운다
  */
 export const pushSubscriptions = pgTable(
   "push_subscriptions",
   {
     id: uuid("id").primaryKey(),
     userId: uuid("user_id").notNull(),
-    sessionId: str("session_id")
-      .notNull()
-      .references(() => session.id, { onDelete: "cascade" }),
+    sessionId: str("session_id").references(() => session.id, { onDelete: "cascade" }),
+    loginSessionId: uuid("login_session_id").references(() => loginSession.id, { onDelete: "cascade" }),
     endpoint: str("endpoint").notNull(),
     keys: json<{ p256dh: string; auth: string }>("keys_json").notNull(),
     userAgent: str("user_agent"),
@@ -1606,6 +1607,7 @@ export const pushSubscriptions = pgTable(
   (t) => [
     uniqueIndex("push_subscriptions_endpoint").on(t.endpoint),
     index("push_subscriptions_session").on(t.sessionId),
+    index("push_subscriptions_login_session").on(t.loginSessionId),
     foreignKey({ columns: [t.userId], foreignColumns: [user.id] }).onDelete("cascade"),
   ],
 );
@@ -1619,9 +1621,8 @@ export const pushDevices = pgTable(
   {
     id: uuid("id").primaryKey(),
     userId: uuid("user_id").notNull(),
-    sessionId: str("session_id")
-      .notNull()
-      .references(() => session.id, { onDelete: "cascade" }),
+    sessionId: str("session_id").references(() => session.id, { onDelete: "cascade" }),
+    loginSessionId: uuid("login_session_id").references(() => loginSession.id, { onDelete: "cascade" }),
     platform: str("platform").$type<"ios" | "android">().notNull(),
     token: str("token").notNull(),
     appId: str("app_id").notNull(),
@@ -1634,6 +1635,7 @@ export const pushDevices = pgTable(
     uniqueIndex("push_devices_token").on(t.token),
     index("push_devices_user").on(t.userId),
     index("push_devices_session").on(t.sessionId),
+    index("push_devices_login_session").on(t.loginSessionId),
     foreignKey({ columns: [t.userId], foreignColumns: [user.id] }).onDelete("cascade"),
   ],
 );
