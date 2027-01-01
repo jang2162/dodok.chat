@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useParams } from "@tanstack/react-router";
 import { conversationsQuery } from "@/api/queries";
+import { landingConversation } from "@/features/conversations/landing";
 import { useOffline } from "@/pwa/offline";
 import { ChannelLoading, ChannelOffline, ChannelUnavailable } from "./ChannelStatus";
-import { NEW_CONVERSATION } from "./timeline";
 
 type Tail = "settings" | "activity";
 
@@ -18,7 +18,7 @@ function Redirect({ tail }: { tail?: Tail }) {
   const list = useQuery({ ...conversationsQuery(channelId, "open"), refetchOnMount: "always" });
   const offline = useOffline();
   if (list.isFetchedAfterMount && list.data) {
-    const conversationId = list.data.conversations[0]?.id ?? NEW_CONVERSATION;
+    const conversationId = landingConversation(list.data.conversations);
     const params = { channelId, conversationId };
     if (tail === "settings")
       return <Navigate to="/c/$channelId/s/$conversationId/settings" params={params} replace />;

@@ -67,7 +67,7 @@ it("/c/$channelId/s/$conversationId/settings 는 세션 화면의 Outlet 자리�
 describe("채널 주소 — 세션으로 넘긴다(채널 세션 스펙 「웹」 장)", () => {
   const SESSION = "01a00000-0000-7000-8000-000000003001";
   /** 셸 기본 응답 + 그 채널의 열린 세션 목록(최근 활동순) — 목록 조회 주소를 모은다 */
-  function serve(sessions: Array<{ id: string }>) {
+  function serve(sessions: Array<{ id: string; lastMessageAt?: string }>) {
     const lists: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -90,6 +90,12 @@ describe("채널 주소 — 세션으로 넘긴다(채널 세션 스펙 「웹�
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/abc/s/${SESSION}`));
     expect(lists).toEqual(["/api/v1/orgs/default/channels/abc/conversations?status=open"]);
     expect(router.history.length).toBe(1);
+  });
+
+  it("글이 없는 세션(막 만든 현황판의 세션)은 건너뛴다 — 만든 때가 최근이라 목록의 맨 위에 온다", async () => {
+    serve([{ id: "abc" }, { id: SESSION, lastMessageAt: "2026-12-30T01:00:00.000Z" }]);
+    const router = renderAt("/c/abc");
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/c/abc/s/${SESSION}`));
   });
 
   it("열린 세션이 없으면 새 세션 창(/s/new)으로", async () => {

@@ -11,7 +11,7 @@ import {
 import { ApiRequestError } from "@/api/http";
 import { isDesktop } from "@/desktop/bridge";
 import { conversationsQuery, meQuery, qk } from "@/api/queries";
-import { NEW_CONVERSATION } from "@/features/messages/timeline";
+import { landingConversation } from "@/features/conversations/landing";
 import type { RecentConversations } from "@/pwa/persist";
 import { SETTINGS_SCROLL_ID, SettingsIndex, SettingsLayout } from "@/features/settings-shell/SettingsLayout";
 import { CONNECTION_DETAIL_SCROLL_ID } from "@/features/connections/context";
@@ -154,7 +154,7 @@ async function toLatestSession(
         staleTime: 0,
         networkMode: "always",
       });
-      conversationId = list.conversations[0]?.id ?? NEW_CONVERSATION;
+      conversationId = landingConversation(list.conversations);
     } catch (e) {
       if (!(e instanceof ApiRequestError && e.status < 500)) conversationId = lastSeen();
     }
