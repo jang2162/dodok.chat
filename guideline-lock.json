@@ -1,7 +1,7 @@
 {
   "version": 3,
   "revisions": {
-    "default": 69
+    "default": 75
   },
   "sources": {
     "default:rules/base/00-agent.md": "8ef99e630991f7d6248dc1899c0e78c659be7619afbcdddb51b207b7953ea10c",
@@ -30,8 +30,8 @@
     "default:rules/browser/03-cdp.md": "1fa684076cd604721cf0c080e751ed03bd8266e916a294f3b7c8f82bf4a190ef",
     "default:rules/browser/04-shared-profile.md": "5f306b8212cff5572c7e8d1f2e012cd6ce7bd80e9ae0b1f985d61593635473d5",
     "default:rules/browser/05-page-scripts.md": "f4cd5fd94a30564e33a552a810dc453c75ffa0b59370a2ab821358d31670d3f7",
-    "default:rules/capturebound/00-captures-feedback.md": "193ae59349eae71270e61dacf738a3f54dfd4c134e0d6cf0461f7fe76814a298",
-    "default:rules/capturebound/SETUP.md": "df6f0b149e7499fac19f9252ca2599298df2ac6de95699628c611e037f872faa",
+    "default:rules/capturebound/00-captures-feedback.md": "5060e63c8352a397990ccbea83728f81f0083c97a35a95b906cb220d6a1f8edb",
+    "default:rules/capturebound/SETUP.md": "1d454a2f330537ce40ca72e30f66a257df9522631ec00a7eebea27aaa54cbf64",
     "default:rules/container-deploy/00-compose.md": "b16da3909abdd5637e3fef20b4fc30844b3026c8abe13764b525e62876dc9b93",
     "default:rules/container-deploy/01-environment.md": "bd541a8db17a098e85cfb5f64753f667f98f57896c06b84f30382adbe82bca2a",
     "default:rules/container-deploy/02-override.md": "fd7eaed6176a1b4251bd07f06cdb9e97391517576c17064073e68366c39c4e2d",
@@ -94,7 +94,7 @@
     "default:rules/sillplate/SETUP.md": "95502545d1503404d469d216e5a0921250870291c23e818a604128366cc5923d",
     "default:rules/web/00-llms-txt.md": "c80b61d7636a5140b0a037a41360ae073d62b85a42ae23f650d1c5ae9ef48ddb",
     "default:rules/wording/00-copy.md": "5685e70d283d8017840d71df18ce1811d48527d05f7a7cf7eff9dd6d2795ef17",
-    "default:rules/wording/01-terms.md": "c7cde43c19817e6da360b85a1a1dd6e78acac346cc2937ed70ddd95b5af4d631",
+    "default:rules/wording/01-terms.md": "59fd7165c49a3ba53fb7bc703e735b0b5f48f07333b7aafd5e73c1c0317c6109",
     "default:rules/wording/SETUP.md": "44a9d7e1ac7ec3feed8a7b99d4aae4c658596591dc6116d50b416d0524ece692",
     "default:skills/guideline-export": "fd4aeda4408aaf53d2e3b0438c850f61ab7a4ff7e8a1fccf103ddfdb1a09007a",
     "default:skills/guideline-sync": "4e2de69051845cb3ede5124963051ad6754558e5c5da9dc6b3f1d027a71f590a",
@@ -288,14 +288,14 @@
       "items": [
         "default:rules/capturebound/00-captures-feedback.md"
       ],
-      "hash": "193ae59349eae71270e61dacf738a3f54dfd4c134e0d6cf0461f7fe76814a298"
+      "hash": "5060e63c8352a397990ccbea83728f81f0083c97a35a95b906cb220d6a1f8edb"
     },
     {
       "path": ".guideline/rules/capturebound/SETUP.md",
       "items": [
         "default:rules/capturebound/SETUP.md"
       ],
-      "hash": "df6f0b149e7499fac19f9252ca2599298df2ac6de95699628c611e037f872faa"
+      "hash": "1d454a2f330537ce40ca72e30f66a257df9522631ec00a7eebea27aaa54cbf64"
     },
     {
       "path": ".guideline/rules/container-deploy/00-compose.md",
@@ -736,7 +736,7 @@
       "items": [
         "default:rules/wording/01-terms.md"
       ],
-      "hash": "c7cde43c19817e6da360b85a1a1dd6e78acac346cc2937ed70ddd95b5af4d631"
+      "hash": "59fd7165c49a3ba53fb7bc703e735b0b5f48f07333b7aafd5e73c1c0317c6109"
     },
     {
       "path": ".guideline/rules/wording/SETUP.md",
