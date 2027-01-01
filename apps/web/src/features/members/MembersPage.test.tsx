@@ -56,7 +56,7 @@ describe("멤버 표", () => {
       within(t)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["핸들", "이름", "이메일", "역할", "가입일", "동작"]);
+    ).toEqual(["핸들", "이름", "이메일", "역할", "2단계 인증", "가입일", "동작"]);
     const mina = await rowOf("mina");
     expect(mina.getByText("미나")).toBeInTheDocument();
     expect(mina.getByText("mina@example.com")).toBeInTheDocument();
@@ -346,7 +346,7 @@ describe("멤버 표", () => {
     expect(await within(dialog).findByText(RESET_URL)).toBeInTheDocument();
     expect(dialog).toHaveTextContent("지금만 볼 수 있습니다.");
     expect(server.writes()).toEqual([
-      { method: "POST", url: `/api/v1/members/${MINA_ID}/reset-link`, body: undefined },
+      { method: "POST", url: `/api/v1/members/${MINA_ID}/reset-link`, body: { resetSecondFactor: false } },
     ]);
     await userEvent.click(within(dialog).getByRole("button", { name: "링크 복사" }));
     expect(writeText).toHaveBeenLastCalledWith(RESET_URL);
@@ -378,6 +378,43 @@ describe("멤버 표", () => {
     const again = await screen.findByRole("dialog", { name: "비밀번호 재설정 링크" });
     expect(within(again).getByRole("button", { name: "링크 만들기" })).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("drt_");
+  });
+
+  it("2단계 인증을 켠 사람이 표에 보인다", async () => {
+    stubMembersServer({ members: [OWNER_ROW, { ...MINA_ROW, secondFactor: true }] });
+    renderRoute("/settings/members");
+    expect((await rowOf("mina")).getByText("켜짐")).toBeInTheDocument();
+    expect((await rowOf("owner")).getByText("꺼짐")).toBeInTheDocument();
+  });
+
+  it("소유자는 재설정 링크에 2단계 인증 초기화를 함께 고를 수 있다 — 다시 열면 꺼져 있다", async () => {
+    const server = stubMembersServer();
+    renderRoute("/settings/members");
+    const open = async () => {
+      await userEvent.click((await rowOf("mina")).getByRole("button", { name: "@mina 재설정 링크" }));
+      return within(await screen.findByRole("dialog", { name: "비밀번호 재설정 링크" }));
+    };
+    const first = await open();
+    await userEvent.click(first.getByRole("checkbox", { name: "2단계 인증도 초기화" }));
+    await userEvent.click(first.getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const second = await open();
+    const box = second.getByRole("checkbox", { name: "2단계 인증도 초기화" });
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(second.getByRole("button", { name: "링크 만들기" }));
+    await screen.findByText(RESET_URL);
+    expect(server.writes()).toEqual([
+      { method: "POST", url: `/api/v1/members/${MINA_ID}/reset-link`, body: { resetSecondFactor: true } },
+    ]);
+  });
+
+  it("관리자의 창에는 그 칸이 없다", async () => {
+    stubMembersServer({ me: ADMIN_ME });
+    renderRoute("/settings/members");
+    await userEvent.click((await rowOf("mina")).getByRole("button", { name: "@mina 재설정 링크" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "비밀번호 재설정 링크" }));
+    expect(dialog.queryByRole("checkbox")).toBeNull();
   });
 });
 

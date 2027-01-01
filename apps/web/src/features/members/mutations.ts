@@ -1,4 +1,4 @@
-import type { IssuedInvite, MemberRow } from "@dodok/shared";
+import type { IssuedInvite, IssueResetLinkBody, MemberRow } from "@dodok/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 import { api } from "@/api/http";
@@ -34,7 +34,10 @@ export function useIssueInvite(onIssued: (url: string) => void) {
 
 /** 비밀번호 재설정 링크(24시간·1회) — 같은 사람의 앞 링크는 서버가 폐기한다. 대기 초대 목록에는 나오지 않는다 */
 export function useIssueResetLink(userId: string, onIssued: (url: string) => void) {
-  return useIssueLink(() => api<IssuedInvite>("POST", `/members/${userId}/reset-link`), onIssued);
+  return useIssueLink(
+    (body: IssueResetLinkBody) => api<IssuedInvite>("POST", `/members/${userId}/reset-link`, body),
+    onIssued,
+  );
 }
 
 export function useRevokeInvite() {

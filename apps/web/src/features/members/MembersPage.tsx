@@ -111,6 +111,7 @@ function MembersTable({
           <Column>이름</Column>
           <Column>이메일</Column>
           <Column>역할</Column>
+          <Column>2단계 인증</Column>
           <Column>가입일</Column>
           <Column align="end">
             <span className="sr-only">동작</span>
@@ -169,6 +170,7 @@ function MemberLine({
       <Cell nowrap>
         <RoleCell member={member} viewerRole={viewerRole} />
       </Cell>
+      <Cell nowrap>{member.secondFactor ? "켜짐" : <span className="text-ui-muted">꺼짐</span>}</Cell>
       <Cell nowrap>{dateOf(member.createdAt)}</Cell>
       <Cell label="" align="end">
         <MemberRowActions
