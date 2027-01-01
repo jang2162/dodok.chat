@@ -253,6 +253,8 @@ describe("목록 꼴", () => {
     expect(rows[1]).toHaveTextContent("DM · Dev 봇");
     expect(rows[1]).not.toHaveTextContent("세션");
     expect(rows[2]).toHaveTextContent("DM · 미아 (그룹)");
+    // 화면 제목(h1) 바로 아래다
+    expect(within(page).getByRole("heading", { name: "파일", level: 2 })).toBeInTheDocument();
   });
 
   it("「더 보기」는 cursor 로 다음 쪽을 받아 두 칸을 함께 늘린다", async () => {

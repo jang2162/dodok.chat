@@ -58,6 +58,8 @@ export function FilesView({
   /** 전체 화면 — 넓으면 격자 6열 */
   wide?: boolean;
 }) {
+  // 전체 화면은 화면 제목(h1) 바로 아래, 패널은 패널 제목(h2) 아래다
+  const Heading = wide ? "h2" : "h3";
   const [kind, setKind] = useState<Kind>("all");
   const [input, setInput] = useState("");
   const [author, setAuthor] = useState("");
@@ -128,7 +130,7 @@ export function FilesView({
     <div className="flex flex-col gap-4 px-4 py-3">
       {photos.length > 0 && (
         <section aria-label="사진" className="flex flex-col gap-2">
-          {kind === "all" && <h3 className="text-xs font-medium text-ui-muted">사진</h3>}
+          {kind === "all" && <Heading className="text-xs font-medium text-ui-muted">사진</Heading>}
           <div className={cn("grid grid-cols-3 gap-2", wide && "md:grid-cols-6")}>
             {photos.map((i, n) => (
               <AttachmentImage
@@ -143,7 +145,7 @@ export function FilesView({
       )}
       {others.length > 0 && (
         <section aria-label="파일" className="flex flex-col gap-2">
-          {kind === "all" && <h3 className="text-xs font-medium text-ui-muted">파일</h3>}
+          {kind === "all" && <Heading className="text-xs font-medium text-ui-muted">파일</Heading>}
           <ul className="flex flex-col gap-2">
             {others.map((i) => {
               const place = where(i);
