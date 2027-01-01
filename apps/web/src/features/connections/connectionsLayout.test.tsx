@@ -179,6 +179,65 @@ describe("묶음", () => {
   });
 });
 
+describe("연결 상태", () => {
+  const overview = () => screen.findByRole("region", { name: "연결 상태" });
+  const DOWN = "0190a000-0000-7000-8000-00000000a0f2";
+  const connections = {
+    gateways: [
+      {
+        id: TEST_GATEWAY.id,
+        name: "사무실",
+        enabled: true,
+        approved: true,
+        owner: { id: ME_ID, name: "나" },
+      },
+      { id: DOWN, name: "집", enabled: true, approved: false, owner: { id: ME_ID, name: "나" } },
+    ],
+    runners: [{ id: R1, label: "맥북", connected: false, revoked: false, owner: { id: ME_ID, name: "나" } }],
+    projects: [],
+  };
+
+  it("고른 것이 없으면 모든 연결을 확인할 것부터 보이고, 누르면 그 상세로 간다", async () => {
+    stubConnection({ role: "member", meId: ME_ID, agents: [dev(), coder()], connections });
+    const { router } = renderConnectionRoute();
+    const box = await overview();
+    await within(box).findByText("확인할 연결이 1개 있습니다");
+    const rows = within(box).getAllByRole("link");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("집"),
+      expect.stringContaining("사무실"),
+      expect.stringContaining("맥북"),
+    ]);
+    expect(rows[0]).toHaveTextContent("승인 대기");
+    expect(rows[1]).toHaveTextContent("Gateway · 에이전트 1");
+    expect(rows[2]).toHaveTextContent("연결 끊김");
+    await userEvent.click(rows[2] as HTMLElement);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/settings/connection/runner/${R1}`));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "연결 상태" })).toBeNull());
+  });
+
+  it("연결이 없으면 무엇을 할지 알린다", async () => {
+    stubConnection({
+      role: "owner",
+      agents: [],
+      connections: { gateways: [], runners: [], projects: [] },
+      setup: { ...statusOf({}), gateways: [] },
+      runners: [],
+    });
+    renderConnectionRoute();
+    const box = await overview();
+    await within(box).findByText(/연결이 없습니다. ‘연결 추가’를 눌러/);
+  });
+
+  it("좁은 화면은 트리 위에 확인할 연결만 알린다", async () => {
+    stubMedia(true);
+    stubConnection({ role: "member", meId: ME_ID, agents: [dev()], connections });
+    renderConnectionRoute();
+    expect(await screen.findByText("확인할 연결이 1개 있습니다: ‘집’")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "연결 상태" })).toBeNull();
+  });
+});
+
 describe("좁은 화면", () => {
   it("narrow screen shows tree first then detail with back link", async () => {
     stubMedia(true);
@@ -189,8 +248,8 @@ describe("좁은 화면", () => {
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/settings\/connection\/agent\//));
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "연결 목록" })).toBeNull());
     const header = screen.getByTestId("settings-header");
-    const back = within(header).getByRole("link", { name: "연결" });
-    expect(back).toHaveTextContent("← 연결");
+    const back = within(header).getByRole("link", { name: "에이전트와 연결" });
+    expect(back).toHaveTextContent("← 에이전트와 연결");
     expect(back).toHaveAttribute("href", "/settings/connection");
     // 뒤로 가기 단추는 하나 — 「← 설정」이 따로 남지 않는다
     expect(screen.queryByRole("link", { name: "설정" })).toBeNull();

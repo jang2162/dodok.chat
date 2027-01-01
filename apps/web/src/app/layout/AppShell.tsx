@@ -1,11 +1,12 @@
 import { ResizeHandle } from "@develma/ui";
-import { Outlet } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Outlet, useRouterState } from "@tanstack/react-router";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useChannels } from "@/api/queries";
 import { useDirects } from "@/features/directs/queries";
 import { useDms } from "@/features/dms/queries";
 import { isSearchShortcut, OpenSearchContext, otherModalOpen } from "@/features/search/openSearch";
 import { SearchDialog } from "@/features/search/SearchDialog";
+import { type Place, SettingsSidebar } from "@/features/settings-shell/SettingsSidebar";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { Sheet } from "@/ui/sheet";
@@ -65,7 +66,9 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const layout = useLayoutWidths();
-  const collapsed = !narrow && layout.collapsed;
+  const { inSettings, place } = useSettingsPlace();
+  // 설정에서는 접지 않는다 — 메뉴가 그 자리에 있어 접으면 다른 탭으로 갈 길이 없다. 접어 둔 것은 나올 때 그대로다
+  const collapsed = !narrow && layout.collapsed && !inSettings;
   const asideRef = useRef<HTMLElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const focusHandle = useCallback(
@@ -85,6 +88,7 @@ export function AppShell() {
       if (e.key !== "\\" && e.code !== "Backslash") return;
       if (otherModalOpen()) return;
       e.preventDefault();
+      if (inSettings) return;
       const next = !layoutStore.get().collapsed;
       layoutStore.setCollapsed(next);
       // 펴도 초점은 그대로(작성기에서 누르면 계속 쓴다) — 누른 자리가 사라져 초점이 떨어졌을 때만(머리의 메뉴 버튼) 손잡이로
@@ -96,7 +100,7 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [narrow, focusHandle]);
+  }, [narrow, inSettings, focusHandle]);
   // 접는 순간 초점이 사이드바 안에 있었으면 머리의 「채널 목록 열기」로 — 숨긴(inert) 칸에 초점이 남지 않게
   const wasCollapsed = useRef(collapsed);
   useEffect(() => {
@@ -107,6 +111,8 @@ export function AppShell() {
     if (active === document.body || (active && asideRef.current?.contains(active)))
       triggerRef.current?.focus();
   }, [collapsed]);
+
+  useSettingsSwapFocus(asideRef, inSettings);
 
   return (
     <OpenSearchContext.Provider value={openSearch}>
@@ -150,7 +156,7 @@ export function AppShell() {
                       className="h-full"
                       style={{ width: collapsed ? layout.sidebar : layout.drawn.sidebar }}
                     >
-                      <Sidebar />
+                      {inSettings ? <SettingsSidebar from={place} /> : <Sidebar />}
                     </div>
                   </div>
                   {!collapsed && (
@@ -163,7 +169,7 @@ export function AppShell() {
                         defaultValue={SIDEBAR.initial}
                         onChange={layoutStore.sizeSidebar}
                         onChangeEnd={layoutStore.commit}
-                        onCollapsedChange={layoutStore.setCollapsed}
+                        {...(inSettings ? {} : { onCollapsedChange: layoutStore.setCollapsed })}
                       />
                     </div>
                   )}
@@ -188,4 +194,40 @@ export function AppShell() {
       </OpenSidebarContext.Provider>
     </OpenSearchContext.Provider>
   );
+}
+
+const isSettings = (pathname: string) => pathname === "/settings" || pathname.startsWith("/settings/");
+
+/** 설정이 그려져 있는가와, 그 앞에 보던 자리 — 그려진 경로(matches)로 본다. `location` 은 이동이 시작될 때 먼저 바뀐다 */
+function useSettingsPlace(): { inSettings: boolean; place: Place | undefined } {
+  const rendered = useRouterState({ select: (s) => s.matches.at(-1)?.pathname ?? "" });
+  const location = useRouterState({ select: (s) => s.location });
+  const place = useRef<Place>(undefined);
+  useEffect(() => {
+    const { pathname, search, hash } = location;
+    if (!isSettings(pathname)) place.current = { pathname, search, hash };
+  }, [location]);
+  return { inSettings: isSettings(rendered), place: place.current };
+}
+
+/**
+ * 넓은 화면에서 설정에 들어가고 나올 때 사이드바가 통째로 바뀌어 누른 링크가 사라진다 — 초점이 떨어졌으면 들어갈 때는 지금 탭이,
+ * 나올 때는 「설정」이 받는다. 지금 탭은 첫 탭으로 넘어간 뒤에야 정해지므로(`/settings` → 내 계정) 그려진 경로가 바뀔 때마다 본다
+ */
+function useSettingsSwapFocus(aside: RefObject<HTMLElement | null>, inSettings: boolean) {
+  const rendered = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
+  const was = useRef(inSettings);
+  const waiting = useRef(false);
+  useEffect(() => {
+    if (was.current !== inSettings) waiting.current = true;
+    was.current = inSettings;
+    if (!waiting.current) return;
+    const target = aside.current?.querySelector<HTMLElement>(
+      inSettings ? 'nav [aria-current="page"]' : 'a[href="/settings"]',
+    );
+    if (!target) return;
+    waiting.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) target.focus();
+  }, [aside, inSettings, rendered]);
 }

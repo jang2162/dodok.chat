@@ -2,7 +2,7 @@
 
 러너 CLI `dodok-runner`(`packages/claude-runner`)를 npm 패키지 `@dodok/runner` 로 올리는 절차다. 올리는 일은 GitHub Actions(`.github/workflows/runner-publish.yml`)가 하고, 사람은 판본을 올려 태그를 민다.
 
-설정 → 연결의 러너 상세(「설치 안내」 1단계)와 `/llms.txt` 「러너 머신」 절은 이 npm 판을 기본으로 안내한다(`npm i -g @dodok/runner`). 서버 이미지가 품고 러너 상세의 접힌 「서버와 같은 빌드로 설치」가 내려 주는 tgz(`docs/guides/docker-deploy.md` 「러너 설치」 2 「서버와 같은 빌드가 필요할 때」)는 이 배포와 따로 돈다 — 그 tgz 는 서버와 **같은 커밋**의 빌드이고, npm 판은 태그를 민 커밋의 빌드다. 설정 → 연결의 「서버와 같은 빌드입니다」는 번들 sha256 으로 견주므로, npm 판으로 붙은 러너는 서버와 커밋이 다르면 「서버와 다른 빌드입니다 — npm 판이면 정상입니다. …」(경고가 아닌 안내)로 보인다.
+설정 → 에이전트와 연결의 러너 상세(「설치 안내」 1단계)와 `/llms.txt` 「러너 머신」 절은 이 npm 판을 기본으로 안내한다(`npm i -g @dodok/runner`). 서버 이미지가 품고 러너 상세의 접힌 「서버와 같은 빌드로 설치」가 내려 주는 tgz(`docs/guides/docker-deploy.md` 「러너 설치」 2 「서버와 같은 빌드가 필요할 때」)는 이 배포와 따로 돈다 — 그 tgz 는 서버와 **같은 커밋**의 빌드이고, npm 판은 태그를 민 커밋의 빌드다. 설정 → 에이전트와 연결의 「서버와 같은 빌드입니다」는 번들 sha256 으로 견주므로, npm 판으로 붙은 러너는 서버와 커밋이 다르면 「서버와 다른 빌드입니다 — npm 판이면 정상입니다. …」(경고가 아닌 안내)로 보인다.
 
 ## npm 쪽 사전 준비 (사람 몫, 한 번)
 
@@ -47,7 +47,7 @@ npm 에 올린 뒤 워크플로의 마지막 잡이 같은 태그의 GitHub 릴�
   gh release create runner-v0.13.0 --verify-tag --latest --title "@dodok/runner 0.13.0" --notes-file /tmp/notes.md
   ```
 
-배포한 판은 서버마다 1시간 안에 「설정 → 연결」의 러너 상세 「최신」에 뜨고, 그 상세의 「업데이트」가 러너 머신에 `npm i -g @dodok/runner@<그 판>` 을 시킨다(원격 업데이트 — `docs/guides/docker-deploy.md` 「러너 설치」의 「업데이트」). 서버는 npm 의 `latest` 태그만 본다 — 프리릴리스를 `latest` 로 올리지 않는다.
+배포한 판은 서버마다 1시간 안에 「설정 → 에이전트와 연결」의 러너 상세 「최신」에 뜨고, 그 상세의 「업데이트」가 러너 머신에 `npm i -g @dodok/runner@<그 판>` 을 시킨다(원격 업데이트 — `docs/guides/docker-deploy.md` 「러너 설치」의 「업데이트」). 서버는 npm 의 `latest` 태그만 본다 — 프리릴리스를 `latest` 로 올리지 않는다.
 
 올라간 판본은 지울 수 없다(72시간 안 unpublish 는 되지만 같은 판본 번호는 다시 못 쓴다). 잘못 올렸으면 판본을 올려 다시 배포하고, 필요하면 `npm deprecate @dodok/runner@<판본> "<사유>"`.
 

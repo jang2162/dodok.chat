@@ -117,12 +117,14 @@ describe("member 의 채널 설정", () => {
     expect(within(dialog).queryByRole("link", { name: "에이전트 등록" })).toBeNull();
   });
 
-  it("등록된 에이전트가 없으면 안내 문구만 — 「설정의 연결에서 추가하세요」 링크는 admin 이상에게만", async () => {
+  it("등록된 에이전트가 없으면 안내 문구만 — 「설정의 ‘에이전트와 연결’에서 추가하세요」 링크는 admin 이상에게만", async () => {
     stubSettingsServer({ me: MEMBER, agents: [] });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const dialog = await openInvite();
     expect(await within(dialog).findByText(/등록된 에이전트가 없습니다/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("link", { name: "설정의 연결에서 추가하세요" })).toBeNull();
+    expect(
+      within(dialog).queryByRole("link", { name: "설정의 ‘에이전트와 연결’에서 추가하세요" }),
+    ).toBeNull();
   });
 
   it("owner·admin 에게는 잠김이 없다", async () => {

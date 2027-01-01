@@ -471,7 +471,7 @@ describe("AppShell", () => {
         return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
       }),
     );
-    const { queryClient } = renderRoute("/settings/connection");
+    const { queryClient } = renderRoute("/files");
     expect(await screen.findByText("두독 팀")).toBeInTheDocument();
 
     // workspace 없이 답하는 서버(ME 그대로)면 기본 이름으로 돌아간다

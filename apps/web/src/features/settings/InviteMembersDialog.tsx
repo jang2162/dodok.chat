@@ -191,7 +191,7 @@ export function InviteMembersDialog({
                   to="/settings/connection"
                   className="text-ui-accent-text underline-offset-4 hover:underline"
                 >
-                  설정의 연결에서 추가하세요
+                  설정의 ‘에이전트와 연결’에서 추가하세요
                 </Link>
               </>
             )}

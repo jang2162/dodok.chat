@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ME, renderRoute } from "../../../test/shellApi";
 import { stubMembersServer } from "../../../test/membersServer";
 
-// 설정 탭과 역할(팀 스펙 6장): 「멤버」·「운영」은 admin 이상, 「연결」은 누구나(연결 탭 통합 스펙 3.1)
+// 설정 탭과 역할(팀 스펙 6장): 「멤버」·「운영」은 admin 이상, 「에이전트와 연결」은 누구나(연결 탭 통합 스펙 3.1)
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -25,7 +25,7 @@ describe("설정 탭", () => {
     const link = await nav();
     expect(Boolean(link(/^멤버$/))).toBe(members);
     expect(Boolean(link(/^운영/))).toBe(ops);
-    expect(Boolean(link(/^연결$/))).toBe(connection);
+    expect(Boolean(link(/^에이전트와 연결$/))).toBe(connection);
   });
 
   it("「멤버」는 /settings/members 로 간다", async () => {

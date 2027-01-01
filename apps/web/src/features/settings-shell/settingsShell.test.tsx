@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { layoutStore } from "@/app/layout/useLayoutWidths";
 import { stubMedia } from "../../../test/media";
 import { OPS_STATUS_OK, ME, channelOf, json, renderRoute, shellGet } from "../../../test/shellApi";
 
@@ -43,6 +44,17 @@ const tabNames = async () =>
   within(await tabsNav())
     .getAllByRole("link")
     .map((l) => l.textContent?.replace(/\d+$/, "").trim());
+const MEMBER_TABS = ["내 계정", "알림", "에이전트와 연결", "보관한 채널"];
+const ADMIN_TABS = [
+  "내 계정",
+  "알림",
+  "에이전트와 연결",
+  "업데이트",
+  "자동화",
+  "멤버",
+  "보관한 채널",
+  "운영",
+];
 
 describe("사이드바 하단", () => {
   it("연결 상태와 「설정」 하나뿐 — 에이전트·멤버·연결·운영·내 계정·로그아웃·알림이 없다", async () => {
@@ -84,9 +96,9 @@ describe("사이드바 하단", () => {
 
 describe("탭 — 역할대로", () => {
   it.each([
-    ["member", ["내 계정", "알림", "연결", "채널"]],
-    ["admin", ["내 계정", "알림", "연결", "채널", "자동화", "멤버", "운영"]],
-    ["owner", ["내 계정", "알림", "연결", "채널", "자동화", "멤버", "운영"]],
+    ["member", MEMBER_TABS],
+    ["admin", ADMIN_TABS],
+    ["owner", ADMIN_TABS],
   ])("%s — %j", async (role, tabs) => {
     stubShell({ role });
     renderRoute("/settings/account");
@@ -95,9 +107,9 @@ describe("탭 — 역할대로", () => {
 
   // 보이지 않는 탭은 직접 주소로 와도 탭 목록에 끼지 않는다 — 내용 자리만 「권한이 없습니다」
   it.each([
-    ["member", "/settings/members", ["내 계정", "알림", "연결", "채널"]],
-    ["member", "/settings/operations", ["내 계정", "알림", "연결", "채널"]],
-    ["member", "/settings/automations", ["내 계정", "알림", "연결", "채널"]],
+    ["member", "/settings/members", MEMBER_TABS],
+    ["member", "/settings/operations", MEMBER_TABS],
+    ["member", "/settings/automations", MEMBER_TABS],
   ])("%s 가 숨은 탭 %s 로 직접 오면 — 탭 목록은 %j 그대로", async (role, path, tabs) => {
     stubShell({ role });
     renderRoute(path);
@@ -114,6 +126,83 @@ describe("탭 — 역할대로", () => {
     expect(within(nav).getByRole("link", { name: "내 계정" })).not.toHaveAttribute("aria-current");
     const ops = within(nav).getByRole("link", { name: /^운영/ });
     await waitFor(() => expect(ops.querySelector("[data-ops-badge]")).toHaveTextContent("1"));
+  });
+});
+
+describe("묶음", () => {
+  it("나, 에이전트, 워크스페이스로 가르고 보이는 탭이 없는 묶음은 없다", async () => {
+    stubShell();
+    renderRoute("/settings/account");
+    const nav = await tabsNav();
+    const names = (group: string) =>
+      within(within(nav).getByRole("group", { name: group }))
+        .getAllByRole("link")
+        .map((l) => l.textContent?.trim());
+    expect(names("나")).toEqual(["내 계정", "알림"]);
+    expect(names("에이전트")).toEqual(["에이전트와 연결", "업데이트", "자동화"]);
+    expect(names("워크스페이스")).toEqual(["멤버", "보관한 채널", "운영"]);
+  });
+
+  it("「업데이트」에 있을 때는 그 탭만 지금 탭이고, 연결 상세에서는 「에이전트와 연결」이다", async () => {
+    stubShell();
+    const { router } = renderRoute("/settings/connection/updates");
+    const nav = await tabsNav();
+    const current = () =>
+      within(nav)
+        .getAllByRole("link", { current: "page" })
+        .map((l) => l.textContent?.trim());
+    await waitFor(() => expect(current()).toEqual(["업데이트"]));
+    await act(() => router.navigate({ to: "/settings/connection/new" }));
+    await waitFor(() => expect(current()).toEqual(["에이전트와 연결"]));
+  });
+});
+
+describe("넓은 화면 — 사이드바 자리의 설정 메뉴", () => {
+  const aside = () => screen.getByTestId("app-sidebar");
+  const channels = () => screen.queryByRole("navigation", { name: "채널" });
+
+  it("설정에 있는 동안 사이드바가 설정 메뉴가 되고, 「대화로 돌아가기」는 보던 자리로 간다", async () => {
+    stubShell();
+    const { router } = renderRoute("/c/a/s/a/files?kind=image");
+    await userEvent.click(
+      await within(await screen.findByTestId("app-sidebar")).findByRole("link", { name: /^설정/ }),
+    );
+    expect(await within(aside()).findByRole("heading", { name: "설정" })).toBeInTheDocument();
+    expect(aside()).toContainElement(await tabsNav());
+    expect(channels()).toBeNull();
+    // 누른 링크가 사라졌다 — 지금 탭이 초점을 받는다
+    await waitFor(() => expect(screen.getByRole("link", { name: "내 계정" })).toHaveFocus());
+
+    await userEvent.click(screen.getByRole("link", { name: "알림" }));
+    await screen.findByRole("heading", { level: 1, name: "알림" });
+    await userEvent.click(screen.getByRole("link", { name: "대화로 돌아가기" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/c/a/s/a/files"));
+    expect(router.state.location.search).toEqual({ kind: "image" });
+    await waitFor(() => expect(channels()).toBeInTheDocument());
+    const settings = within(aside()).getByRole("link", { name: /^설정/ });
+    await waitFor(() => expect(settings).toHaveFocus());
+  });
+
+  it("설정 주소로 바로 열었으면 「대화로 돌아가기」는 첫 화면으로", async () => {
+    stubShell();
+    renderRoute("/settings/members");
+    expect(await screen.findByRole("link", { name: "대화로 돌아가기" })).toHaveAttribute("href", "/");
+  });
+
+  it("접어 둔 사이드바도 설정에서는 메뉴가 보인다 — 나오면 접힌 그대로다", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    layoutStore.setCollapsed(true);
+    stubShell();
+    const { router } = renderRoute("/settings/account");
+    await tabsNav();
+    expect(aside()).not.toHaveAttribute("data-collapsed");
+    expect(await tabsNav()).toBeVisible();
+    await userEvent.keyboard("{Meta>}\\{/Meta}");
+    expect(aside()).not.toHaveAttribute("data-collapsed");
+    await act(() => router.navigate({ to: "/files" }));
+    await waitFor(() => expect(screen.getByTestId("app-sidebar")).toHaveAttribute("data-collapsed"));
+    layoutStore.reset();
+    window.localStorage.clear();
   });
 });
 
@@ -214,7 +303,7 @@ describe("좁은 화면 — 단계 이동", () => {
     await userEvent.click(back);
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "설정" })).toHaveFocus());
-    await userEvent.click(within(await tabsNav()).getByRole("link", { name: "연결" }));
+    await userEvent.click(within(await tabsNav()).getByRole("link", { name: "에이전트와 연결" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings/connection"));
     expect(await screen.findByTestId("page-connection")).toBeInTheDocument();
 
@@ -224,6 +313,18 @@ describe("좁은 화면 — 단계 이동", () => {
     act(() => history.back());
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings/notifications"));
     expect(await screen.findByRole("heading", { level: 1, name: "알림" })).toBeInTheDocument();
+  });
+
+  it("「업데이트」의 머리는 설정으로, 연결 상세의 머리는 「에이전트와 연결」로 돌아간다", async () => {
+    stubMedia(true);
+    stubShell();
+    const { router } = renderRoute("/settings/connection/updates");
+    const back = () => within(screen.getByTestId("settings-header")).getByRole("link");
+    await screen.findByTestId("settings-header");
+    expect(back()).toHaveAttribute("href", "/settings");
+    await act(() => router.navigate({ to: "/settings/connection/new" }));
+    await waitFor(() => expect(back()).toHaveAttribute("href", "/settings/connection"));
+    expect(back()).toHaveTextContent("← 에이전트와 연결");
   });
 
   it("폭이 넓어지면 /settings 목록 페이지는 내 계정으로 넘어간다", async () => {

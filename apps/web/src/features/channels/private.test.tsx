@@ -252,6 +252,8 @@ describe("설정의 채널 화면", () => {
     renderRoute("/settings/channels");
     await region("참여자가 없는 비공개 채널");
     expect(screen.queryByRole("region", { name: "공개 범위를 선택할 채널" })).toBeNull();
+    // 채널 목록은 설정에서 나와야 있다 — 그동안 사이드바는 설정 메뉴다
+    await userEvent.click(screen.getByRole("link", { name: "대화로 돌아가기" }));
     const nav = await screen.findByRole("navigation", { name: "채널" });
     await userEvent.click(within(nav).getByRole("button", { name: "채널 만들기" }));
     const dialog = await screen.findByRole("dialog", { name: "채널 만들기" });

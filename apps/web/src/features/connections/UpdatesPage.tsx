@@ -1,17 +1,14 @@
-import { Alert, Badge, Button, Checkbox, Spinner } from "@develma/ui";
-import type { ConnectionUpdate, UpdateRef } from "@dodok/shared";
-import { Link } from "@tanstack/react-router";
+import { Alert, Button, Checkbox, Spinner } from "@develma/ui";
+import type { ConnectionUpdate } from "@dodok/shared";
 import { ArrowUpCircleIcon, CheckIcon, LaptopIcon, ServerIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AppSettingsCard } from "@/desktop/AppSettings";
 import { CopyBlock } from "@/features/setup/sections";
 import { cn } from "@/lib/utils";
-import { NAV_ROW } from "@/ui/selected";
 import { DetailCard } from "./DetailCard";
 import { DetailHeader } from "./DetailHeader";
 import { DetailPending } from "./NotFoundDetail";
-import { canManageConnection, useViewer } from "./permissions";
-import { useConnectionList } from "./queries";
+import { useViewer } from "./permissions";
 import {
   backgroundTasksOffText,
   BLOCKED_TEXT,
@@ -23,7 +20,6 @@ import {
   RUNNER_UPDATE_COMMAND,
 } from "./RemoteUpdate";
 import {
-  groupUpdates,
   isMoving,
   queuedNote,
   updateKey,
@@ -31,66 +27,12 @@ import {
   useResumeUpdates,
   useStartUpdates,
   useUpdateBatch,
-  useUpdates,
+  useUpdateGroups,
 } from "./updates";
-
-const NO_ITEMS: ConnectionUpdate[] = [];
-
-function useGroups() {
-  const updates = useUpdates();
-  const batch = useUpdateBatch((s) => s.items);
-  const list = useConnectionList().data;
-  const { role, meId } = useViewer();
-  const items = updates.data?.items ?? NO_ITEMS;
-  const inUse = ({ kind, id }: UpdateRef) => {
-    if (!list) return true;
-    const found =
-      kind === "runner"
-        ? list.runners.find((r) => r.id === id && !r.revoked)
-        : list.gateways.find((g) => g.id === id && g.enabled && g.approved);
-    return found !== undefined && canManageConnection(role, meId, found.owner?.id ?? null);
-  };
-  return { updates, groups: groupUpdates(items, batch, inUse) };
-}
-
-/** 연결 목록 맨 위의 한 줄 — 할 것도 진행 중인 것도 없으면 없다 */
-export function UpdatesLink({ onNavigate }: { onNavigate: () => void }) {
-  const { progress, done, ready, manual } = useGroups().groups;
-  const moving = progress.filter(isMoving);
-  const total = progress.length + ready.length + manual.length;
-  if (total === 0) return null;
-  const halted = moving.length > 0 && moving.every((i) => i.queued?.waiting === "halted");
-  return (
-    <Link
-      to="/settings/connection/updates"
-      onClick={onNavigate}
-      className={cn("flex min-h-9 min-w-0 items-center gap-2 px-2 py-1 text-sm", NAV_ROW)}
-    >
-      {moving.length > 0 && !halted ? (
-        <Spinner size="sm" decorative />
-      ) : (
-        <ArrowUpCircleIcon aria-hidden className="size-4 shrink-0 text-ui-muted" />
-      )}
-      <span className="flex-1 text-left font-medium">
-        {halted ? "업데이트 멈춤" : moving.length > 0 ? "업데이트 중" : "업데이트"}
-      </span>
-      {moving.length > 0 ? (
-        <span className="text-xs text-ui-muted tabular-nums">
-          {progress.length + done.length}개 중 {done.length}개 완료
-        </span>
-      ) : (
-        <>
-          <Badge aria-hidden>{total}</Badge>
-          <span className="sr-only"> ({total}개)</span>
-        </>
-      )}
-    </Link>
-  );
-}
 
 /** `/settings/connection/updates` — 고르고, 하나씩 업데이트되는 것을 본다. 다른 화면에 갔다 와도 이어진다 */
 export function UpdatesPage() {
-  const { updates, groups } = useGroups();
+  const { updates, groups } = useUpdateGroups();
   const { progress, done, ready, manual, offline } = groups;
   const { meId } = useViewer();
   const start = useStartUpdates();

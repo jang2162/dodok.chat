@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { api } from "@/api/http";
 import { qk } from "@/api/queries";
-import { useViewer } from "./permissions";
+import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 
 // 업데이트 한꺼번에(작은 개선 셋 스펙 2장) — 무엇을 할 수 있는지와 왜 기다리는지는 서버가 정한다(connections/updates.routes.ts)
@@ -21,17 +21,23 @@ const POLL_MS = 3_000;
 
 export const isMoving = (item: ConnectionUpdate) => item.queued !== null || item.update?.state === "updating";
 
-/** 업데이트할 연결 — 관리하는 연결이 없는 멤버는 부르지 않는다. 옛 서버면 없다 */
-export function useUpdates() {
+/** 업데이트할 수 있는 연결이 있는가 — admin 이상이거나 내 연결이 있다 */
+export function useCanUpdate(): boolean {
   const { role, meId } = useViewer();
   const list = useConnectionList().data;
   const mine = [...(list?.gateways ?? []), ...(list?.runners ?? [])].some(
     (c) => meId !== null && c.owner?.id === meId,
   );
+  return roleAtLeast(role, "admin") || mine;
+}
+
+/** 업데이트할 연결 — 관리하는 연결이 없는 멤버는 부르지 않는다. 옛 서버면 없다 */
+export function useUpdates() {
+  const enabled = useCanUpdate();
   return useQuery({
     queryKey: qk.updates,
     queryFn: async () => UpdatesResponse.parse(await api<unknown>("GET", "/updates")),
-    enabled: roleAtLeast(role, "admin") || mine,
+    enabled,
     retry: false,
     meta: { silent: true },
     refetchInterval: (query) => (query.state.data?.items.some(isMoving) ? POLL_MS : false),
@@ -148,4 +154,24 @@ export function useCancelUpdates() {
     },
     onSettled: useRefresh(),
   });
+}
+
+const NO_ITEMS: ConnectionUpdate[] = [];
+
+/** 업데이트 화면과 설정 메뉴가 함께 보는 묶음 */
+export function useUpdateGroups() {
+  const updates = useUpdates();
+  const batch = useUpdateBatch((s) => s.items);
+  const list = useConnectionList().data;
+  const { role, meId } = useViewer();
+  const items = updates.data?.items ?? NO_ITEMS;
+  const inUse = ({ kind, id }: UpdateRef) => {
+    if (!list) return true;
+    const found =
+      kind === "runner"
+        ? list.runners.find((r) => r.id === id && !r.revoked)
+        : list.gateways.find((g) => g.id === id && g.enabled && g.approved);
+    return found !== undefined && canManageConnection(role, meId, found.owner?.id ?? null);
+  };
+  return { updates, groups: groupUpdates(items, batch, inUse) };
 }

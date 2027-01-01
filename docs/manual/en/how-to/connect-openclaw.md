@@ -12,7 +12,7 @@ Two connections are needed. The server connects to the Gateway, and a plugin ins
 
 ## 1. Add the Gateway
 
-1. Open **설정** (Settings), then the **연결** (Connections) tab.
+1. Open **설정** (Settings), then the **에이전트와 연결** (Agents and connections) tab.
 2. Select **연결 추가** (Add connection), then **OpenClaw Gateway**.
 3. Enter a name, the address, and the token, then select **추가** (Add).
 

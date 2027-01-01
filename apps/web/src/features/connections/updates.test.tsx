@@ -180,7 +180,7 @@ describe("업데이트 화면", () => {
     ];
     open();
     expect(await screen.findByText(/나머지 1개를 멈췄습니다/)).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: /업데이트 멈춤/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^업데이트 멈춤, 2개 중 0개 완료$/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "나머지 계속" }));
     await waitFor(() =>
       expect(sent).toEqual([["POST", "/resume", { items: [{ kind: "runner", id: tokenId(2) }] }]]),
@@ -240,14 +240,14 @@ describe("업데이트 화면", () => {
     await userEvent.click(await screen.findByRole("button", { name: "1개 업데이트" }));
     await waitFor(() => expect(useUpdateBatch.getState().items.map(updateKey)).toEqual([updateKey(a)]));
     await waitFor(async () => expect(await rowOf("러너1")).toHaveTextContent("완료"));
-    expect(await screen.findByRole("link", { name: /업데이트 중 ?2개 중 1개 완료/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^업데이트 중, 2개 중 1개 완료$/ })).toBeInTheDocument();
   });
 });
 
 describe("연결 목록의 「업데이트」 줄", () => {
   const member = { ...OWNER, role: "member" };
 
-  it("할 것이 있으면 수와 함께 있고, 없으면 없다", async () => {
+  it("할 것이 있으면 수가 붙고, 없으면 이름만 있다", async () => {
     items = [
       item(1),
       item(2, { state: "manual", reason: "off" }),
@@ -260,13 +260,13 @@ describe("연결 목록의 「업데이트」 줄", () => {
     items = [item(3, { state: "offline", version: null })];
     const server = open({ path: "/settings/connection" });
     await waitFor(() => expect(server.count("GET", URL_)).toBeGreaterThan(0));
-    expect(screen.queryByRole("link", { name: /^업데이트/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "업데이트" })).toHaveAttribute("href", PATH);
   });
 
   it("관리하는 연결이 없는 멤버는 부르지도 않는다. 자기 연결이 있으면 부른다", async () => {
     items = [item(1)];
     const none = open({ me: member, path: "/settings/connection", connections: listOf(MIA) });
-    await screen.findByText("러너1");
+    await screen.findAllByText("러너1");
     expect(none.count("GET", URL_)).toBe(0);
     expect(none.count("GET", "/api/v1/orgs/default/setup/status")).toBe(0);
     expect(none.count("GET", "/api/v1/orgs/default/runners")).toBe(0);

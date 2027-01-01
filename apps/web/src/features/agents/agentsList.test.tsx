@@ -180,12 +180,14 @@ describe("에이전트 상세", () => {
     expect(sw).toBeChecked();
   });
 
-  it("없는 에이전트 id 면 「이 에이전트를 찾을 수 없습니다」와 「← 연결」", async () => {
+  it("없는 에이전트 id 면 「이 에이전트를 찾을 수 없습니다」와 「← 에이전트와 연결」", async () => {
     stubServer({ agents: [dev()] });
     renderPage(undefined, "owner", "/settings/connection/agent/0190a000-0000-7000-8000-00000000dead");
     expect(await screen.findByText("이 에이전트를 찾을 수 없습니다")).toBeInTheDocument();
-    const back = within(screen.getByTestId("connection-not-found")).getByRole("link", { name: "연결" });
-    expect(back).toHaveTextContent("← 연결");
+    const back = within(screen.getByTestId("connection-not-found")).getByRole("link", {
+      name: "에이전트와 연결",
+    });
+    expect(back).toHaveTextContent("← 에이전트와 연결");
     expect(back).toHaveAttribute("href", "/settings/connection");
   });
 

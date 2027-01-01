@@ -11,7 +11,7 @@ A runner is a command-line program, `dodok-runner`. It connects out to the serve
 
 ## 1. Issue a runner token
 
-1. Open **설정** (Settings), then the **연결** (Connections) tab.
+1. Open **설정** (Settings), then the **에이전트와 연결** (Agents and connections) tab.
 2. Select **연결 추가** (Add connection), then **러너** (Runner).
 3. Select **새 러너 토큰 발급** (Issue a new runner token), enter a label, and select **발급** (Issue).
 4. Copy the token (`drn_…`) and the server address. The token is shown only once.
@@ -147,7 +147,7 @@ Only the fields in `ceiling` are limited. Select **다시 시작** (Restart) on 
 
 When a newer version exists, the runner's page shows **러너 업데이트** (Update runner). Select it, then **업데이트** (Update). If an agent is working, the update starts after the work is done.
 
-To update several runners and Gateways at once, open **설정** (Settings) → **연결** (Connections), select **업데이트** (Update) at the top, choose the ones to update, and select **N개 업데이트** (Update N). They are updated one at a time, and running work is not interrupted. For the ones the app cannot update, you get a command to run on that computer.
+To update several runners and Gateways at once, open **설정** (Settings) → **업데이트** (Updates), choose the ones to update, and select **N개 업데이트** (Update N). They are updated one at a time, and running work is not interrupted. For the ones the app cannot update, you get a command to run on that computer.
 
 ## Replace the token
 

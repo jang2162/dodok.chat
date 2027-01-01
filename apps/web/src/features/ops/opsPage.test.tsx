@@ -87,7 +87,7 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
     stubOpsServer();
     renderOps();
     const card = await region("상태");
-    expect(within(card).getAllByText("연결됨")).toHaveLength(2);
+    expect(await statusRow("Gateway")).toHaveTextContent("1개 모두 정상");
     expect(card.querySelectorAll("[data-problem]")).toHaveLength(0);
   });
 
@@ -101,11 +101,9 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
       }),
     });
     renderOps();
-    expect(await statusRow("Gateway ‘사무실’")).toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 ‘사무실’")).toHaveAttribute("data-problem");
-    const version = await statusRow("Gateway ‘사무실’ 버전");
-    expect(version).toHaveAttribute("data-problem");
-    expect(version).toHaveTextContent("검증한 버전(2026.9.4)과 다릅니다");
+    const gateway = await statusRow("Gateway");
+    expect(gateway).toHaveAttribute("data-problem");
+    expect(gateway).toHaveTextContent("‘사무실’ 확인 필요");
     const disk = await statusRow("디스크 여유");
     expect(disk).toHaveAttribute("data-problem");
     expect(disk).toHaveTextContent("512 MB");
@@ -127,63 +125,58 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
     expect(screen.queryByText("이전 버전의 데이터")).toBeNull();
   });
 
-  it("드리프트가 아니면 버전 줄에 핀 문구가 없다", async () => {
-    stubOpsServer();
+  // 무엇이 왜 그런지는 「연결 상태」 한 곳에만 있다
+  it.each([
+    ["Gateway 끊김", { gateway: { state: "down" as const } }],
+    ["플러그인 끊김", { plugin: { state: "down" as const } }],
+    ["검증하지 않은 버전", { gateway: { version: "2026.9.5", pinned: "2026.9.4", drift: true } }],
+  ])("%s 은 한 줄로 알리고 「연결 상태 보기」로 보낸다", async (_, over) => {
+    stubOpsServer({ status: opsStatusOf(over) });
     renderOps();
-    const version = await statusRow("Gateway ‘사무실’ 버전");
-    expect(version).toHaveTextContent("2026.9.4");
-    expect(version).not.toHaveTextContent("저장소가 검증한");
+    const row = await statusRow("Gateway");
+    expect(row).toHaveAttribute("data-problem");
+    expect(within(row).getByRole("link", { name: "연결 상태 보기" })).toHaveAttribute(
+      "href",
+      "/settings/connection",
+    );
   });
 
-  it("Gateway 마다 Gateway·플러그인·버전 줄을 반복한다 — 꺼진 Gateway 는 줄이 없다", async () => {
+  it("여럿이면 확인할 것의 이름만 적고, 꺼진 Gateway 는 세지 않는다", async () => {
     const [office] = opsStatusOf().gateways;
     if (!office) throw new Error("기본 Gateway 가 없다");
+    const home = { ...office, id: HOME_ID, name: "집" };
+    const off = {
+      ...office,
+      id: uid(903),
+      name: "창고",
+      enabled: false,
+      gateway: { ...office.gateway, state: "disabled" as const },
+    };
+    stubOpsServer({ status: opsStatusOf({ gateways: [office, home, off] }) });
+    renderOps();
+    expect(await statusRow("Gateway")).toHaveTextContent("2개 모두 정상");
+    cleanup();
+
     stubOpsServer({
-      status: opsStatusOf({
-        gateways: [
-          office,
-          {
-            ...office,
-            id: HOME_ID,
-            name: "집",
-            gateway: { state: "down", version: "2026.9.5", pinned: "2026.9.4", drift: true },
-            plugin: { state: "down" },
-          },
-          {
-            ...office,
-            id: uid(903),
-            name: "창고",
-            enabled: false,
-            gateway: { ...office.gateway, state: "disabled" },
-          },
-        ],
-      }),
+      status: opsStatusOf({ gateways: [office, { ...home, plugin: { state: "down" } }, off] }),
     });
     renderOps();
-    expect(await statusRow("Gateway ‘사무실’")).not.toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 ‘사무실’")).not.toHaveAttribute("data-problem");
-    expect(await statusRow("Gateway ‘사무실’ 버전")).toHaveTextContent("2026.9.4");
-    expect(await statusRow("Gateway ‘집’")).toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 ‘집’")).toHaveAttribute("data-problem");
-    expect(await statusRow("Gateway ‘집’ 버전")).toHaveTextContent("검증한 버전(2026.9.4)과 다릅니다");
-    const card = await region("상태");
-    expect(within(card).queryByText(/창고/)).toBeNull();
+    const row = await statusRow("Gateway");
+    expect(row).toHaveTextContent("‘집’ 확인 필요");
+    expect(row).not.toHaveTextContent(/사무실|창고/);
   });
 
   it.each([
     ["Gateway 0개", []],
     ["모두 꺼짐", [{ ...OFFICE_OFF }]],
-  ])(
-    "%s 면 Gateway·플러그인·버전 줄이 없고 강조도 없다(멀티 Gateway Review Focus 5)",
-    async (_, gateways) => {
-      stubOpsServer({ status: opsStatusOf({ gateways, adapter: { provider: "openclaw", gateways: [] } }) });
-      renderOps();
-      const card = await region("상태");
-      await within(card).findByText("디스크 여유", { selector: "dt" });
-      expect(within(card).queryByText(/Gateway|플러그인/, { selector: "dt" })).toBeNull();
-      expect(card.querySelectorAll("[data-problem]")).toHaveLength(0);
-    },
-  );
+  ])("%s 면 Gateway 줄이 없고 강조도 없다(멀티 Gateway Review Focus 5)", async (_, gateways) => {
+    stubOpsServer({ status: opsStatusOf({ gateways, adapter: { provider: "openclaw", gateways: [] } }) });
+    renderOps();
+    const card = await region("상태");
+    await within(card).findByText("디스크 여유", { selector: "dt" });
+    expect(within(card).queryByText("Gateway", { selector: "dt" })).toBeNull();
+    expect(card.querySelectorAll("[data-problem]")).toHaveLength(0);
+  });
 
   it("디스크를 못 쟀으면 「알 수 없음」, 직전 종료 표지가 없으면 「알 수 없음」 — 강조하지 않는다", async () => {
     stubOpsServer({ status: opsStatusOf({ disk: { level: "unknown" }, server: { previousClean: null } }) });
@@ -222,7 +215,7 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
   it("연결 줄은 wire 어댑터 상태를 따른다 — 끊김 사건(60초)을 기다리지 않고 바로 바뀌고, 돌아오면 바로 돌아온다", async () => {
     const server = stubOpsServer();
     const { fake } = renderLive();
-    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결됨");
+    expect(await statusRow("Gateway")).toHaveTextContent("1개 모두 정상");
     // 연결 줄(OpenClaw)과 러너 줄은 같은 목록 응답 하나를 나눠 쓴다(리뷰 M4)
     await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/adapter/status")).toBe(1));
     await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBe(1));
@@ -233,14 +226,10 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
         gateways: [{ ...TEST_GATEWAY, gateway: "reconnecting", bridge: "down" }],
       }),
     );
-    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("재연결 중");
-    expect(await statusRow("Gateway ‘사무실’")).toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 ‘사무실’")).toHaveTextContent("연결 안 됨");
-    expect(await statusRow("플러그인 ‘사무실’")).toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway")).toHaveAttribute("data-problem");
 
     act(() => fake.serverEmit("adapter.status", { provider: "openclaw", gateways: [TEST_GATEWAY] }));
-    expect(await statusRow("Gateway ‘사무실’")).not.toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 ‘사무실’")).not.toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway")).not.toHaveAttribute("data-problem");
     // 상태를 다시 부르지 않았다 — 캐시만 바뀌었다
     expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBe(1);
   });
@@ -249,7 +238,7 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
     const server = stubOpsServer({ adapter: withRunners(1, 2) });
     const { fake, qc } = renderLive();
     await waitFor(async () => expect(await statusRow("러너")).toHaveTextContent("1대 연결됨 / 토큰 2개"));
-    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결됨");
+    expect(await statusRow("Gateway")).toHaveTextContent("1개 모두 정상");
     expect(server.count("GET", "/api/v1/orgs/default/adapter/status")).toBe(1);
     // 재연결 때처럼 `adapter` 앞머리를 무효화하면 두 줄이 함께 다시 받되 요청은 하나
     await act(() => qc.invalidateQueries({ queryKey: qk.adapter }));
@@ -259,22 +248,21 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
     );
     await waitFor(async () => expect(await statusRow("러너")).toHaveTextContent("2대 연결됨 / 토큰 2개"));
     // OpenClaw 줄은 그대로
-    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결됨");
+    expect(await statusRow("Gateway")).toHaveTextContent("1개 모두 정상");
   });
 
   it("러너 어댑터가 없는 서버면 러너 줄이 없다", async () => {
     stubOpsServer();
     renderOps();
     const card = await region("상태");
-    await within(card).findByText("Gateway ‘사무실’", { selector: "dt" });
+    await within(card).findByText("Gateway", { selector: "dt" });
     await waitFor(() => expect(within(card).queryByText("러너", { selector: "dt" })).toBeNull());
   });
 
   it("wire 가 끊겨 있으면 연결 줄은 운영 상태 응답의 값 — 멈춘 어댑터 캐시를 믿지 않는다", async () => {
     stubOpsServer({ status: opsStatusOf({ gateway: { state: "down" }, plugin: { state: "down" } }) });
     renderOps();
-    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결 안 됨");
-    expect(await statusRow("플러그인 ‘사무실’")).toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway")).toHaveTextContent("‘사무실’ 확인 필요");
   });
 
   it("ops.event(disk_low) 가 오면 상태를 다시 받아 디스크 줄이 바뀐다", async () => {
@@ -302,7 +290,7 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const server = stubOpsServer();
     renderOps();
-    await statusRow("Gateway ‘사무실’");
+    await statusRow("Gateway");
     await waitFor(() => expect(server.count("GET", "/api/v1/orgs/default/ops/status")).toBe(1));
     server.setStatus(opsStatusOf({ runsToday: 42 }));
     await act(() => vi.advanceTimersByTimeAsync(29_000));

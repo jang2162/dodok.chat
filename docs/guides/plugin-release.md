@@ -2,7 +2,7 @@
 
 OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodok/openclaw-plugin` 으로 올리는 절차다. 올리는 일은 GitHub Actions(`.github/workflows/plugin-publish.yml`)가 하고, 사람은 판을 올려 태그를 민다. 설계는 `docs/superpowers/specs/2026-11-30-plugin-npm-publish-design.md`(D1~D8).
 
-설정 → 연결의 「새 토큰 발급」 설치 한 줄과 Gateway 상세의 「업데이트」는 이 npm 판을 기본으로 깐다. 서버 이미지가 품은 tgz(`GET /api/v1/setup/plugin.tgz`)는 따로 돈다 — 그 tgz 는 서버와 **같은 커밋**의 빌드이고 npm 판은 태그를 민 커밋의 빌드다. 설치 상자의 접힌 「서버와 같은 빌드로 설치」와, `npmUpdate` 능력이 없는 옛 플러그인(0.0.0)의 원격 업데이트가 그 tgz 를 쓴다.
+설정 → 에이전트와 연결의 「새 토큰 발급」 설치 한 줄과 Gateway 상세의 「업데이트」는 이 npm 판을 기본으로 깐다. 서버 이미지가 품은 tgz(`GET /api/v1/setup/plugin.tgz`)는 따로 돈다 — 그 tgz 는 서버와 **같은 커밋**의 빌드이고 npm 판은 태그를 민 커밋의 빌드다. 설치 상자의 접힌 「서버와 같은 빌드로 설치」와, `npmUpdate` 능력이 없는 옛 플러그인(0.0.0)의 원격 업데이트가 그 tgz 를 쓴다.
 
 ## 서버가 고르는 판
 
@@ -17,7 +17,7 @@ OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodo
 
 ## 배포 절차
 
-1. **판 올리기** — `packages/openclaw-plugin/package.json` 의 `version` 을 올린다(semver — 브리지 프로토콜(`dodok.bridgeProtocol`)이 바뀌거나 받는 Gateway 판(`openclaw.install.minHostVersion`·`openclaw.compat.pluginApi`)이 바뀌면 minor 이상). hello 의 `version` 과 「설정 → 연결」의 「플러그인 <판>」이 이 값이다. 브리지 프로토콜을 올렸으면 `dodok.bridgeProtocol` 도 shared `BRIDGE_PROTOCOL` 과 같게 고친다(시험 `check-pack.test.ts` 와 `prepack` 이 대조한다). 커밋해 `main` 에 병합하고 민다.
+1. **판 올리기** — `packages/openclaw-plugin/package.json` 의 `version` 을 올린다(semver — 브리지 프로토콜(`dodok.bridgeProtocol`)이 바뀌거나 받는 Gateway 판(`openclaw.install.minHostVersion`·`openclaw.compat.pluginApi`)이 바뀌면 minor 이상). hello 의 `version` 과 「설정 → 에이전트와 연결」의 「플러그인 <판>」이 이 값이다. 브리지 프로토콜을 올렸으면 `dodok.bridgeProtocol` 도 shared `BRIDGE_PROTOCOL` 과 같게 고친다(시험 `check-pack.test.ts` 와 `prepack` 이 대조한다). 커밋해 `main` 에 병합하고 민다.
    ```bash
    git commit -m "build(plugin): release 0.2.0" packages/openclaw-plugin/package.json
    ```

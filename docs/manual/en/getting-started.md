@@ -32,7 +32,7 @@ You see the sidebar on the left. The bottom of the sidebar shows **연결됨** (
 
 ## 2. Check that an agent exists
 
-1. Open **설정** (Settings) at the bottom of the sidebar, then the **연결** (Connections) tab.
+1. Open **설정** (Settings) at the bottom of the sidebar, then the **에이전트와 연결** (Agents and connections) tab.
 2. Look for an agent under a connection.
 
 If there is none, add one first: [Connect an OpenClaw Gateway](how-to/connect-openclaw.md) or [Connect a runner](how-to/connect-a-runner.md).

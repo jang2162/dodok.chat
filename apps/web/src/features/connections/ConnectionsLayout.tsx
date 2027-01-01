@@ -7,24 +7,24 @@ import { roleAtLeast } from "@dodok/shared";
 import { useRole } from "@/api/queries";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 
+import { AttentionNote } from "./ConnectionOverview";
 import { ConnectionTreeList } from "./ConnectionTreeList";
 import { CONNECTION_DETAIL_SCROLL_ID, ConnectionsContext, type ConnectionsCtx } from "./context";
 import { DetailPending } from "./NotFoundDetail";
-import { UpdatesLink } from "./UpdatesPage";
 import { useConnectionTree } from "./useConnectionTree";
 import { SETTINGS_PAGE } from "@/features/settings-shell/page";
-
-const BASE = "/settings/connection";
+import { CONNECTION_TAB as BASE, UPDATES_TAB } from "@/features/settings-shell/tabs";
 
 /**
- * 「연결」 탭(연결 탭 통합 스펙 3장) — 목록(트리) + 상세. 넓은 화면은 트리 칸 | 상세(`Outlet`), 좁은 화면은 한 칸씩: 탭 주소 자체는
- * 트리, 상세 주소는 상세만(「← 연결」은 설정 셸 머리가 단다). 트리 머리의 라이브 영역은 늘 두고(Gateway 삭제 같은 알림),
+ * 「에이전트와 연결」(연결 탭 통합 스펙 3장) — 목록(트리) + 상세. 넓은 화면은 트리 칸 | 상세(`Outlet`), 좁은 화면은 한 칸씩: 탭 주소 자체는
+ * 트리, 상세 주소는 상세만(「← 에이전트와 연결」은 설정 셸 머리가 단다). 트리 머리의 라이브 영역은 늘 두고(Gateway 삭제 같은 알림),
  * 상세가 사라질 때의 초점을 트리의 자리로 돌려준다(`ConnectionsContext`)
  */
 export function ConnectionsLayout() {
   const narrow = useIsNarrow();
   const rendered = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
   const atIndex = rendered === BASE || rendered === `${BASE}/`;
+  const atUpdates = rendered === UPDATES_TAB || rendered === `${UPDATES_TAB}/`;
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const focusDetail = useRef(false);
@@ -55,7 +55,7 @@ export function ConnectionsLayout() {
       <p aria-live="polite" className="px-2 text-sm text-ui-muted empty:hidden">
         {notice}
       </p>
-      <UpdatesLink onNavigate={onNavigate} />
+      {narrow && atIndex && <AttentionNote />}
       {tree.tree ? (
         <ConnectionTreeList
           tree={tree.tree}
@@ -79,7 +79,12 @@ export function ConnectionsLayout() {
         </section>
       ) : (
         <section data-testid="page-connection" className="flex min-h-0 min-w-0 flex-1">
-          <div data-testid="connection-tree" className="w-[300px] shrink-0 overflow-y-auto border-r p-3">
+          {/* 「업데이트」 는 메뉴의 다른 탭이다 — 트리를 숨기기만 해 찾던 말과 접은 것을 지킨다 */}
+          <div
+            data-testid="connection-tree"
+            hidden={atUpdates}
+            className="w-[300px] shrink-0 overflow-y-auto border-r p-3"
+          >
             {list}
           </div>
           <div
@@ -110,7 +115,7 @@ function ListHeader({
   return (
     <header className="flex flex-col gap-2 px-2">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">연결</h1>
+        <h1 className="text-xl font-semibold">에이전트와 연결</h1>
         {canAdd && (
           <LinkButton size="sm" ref={addRef} to="/settings/connection/new">
             <PlusIcon />
@@ -129,9 +134,4 @@ function ListHeader({
       />
     </header>
   );
-}
-
-/** 넓은 화면에서 탭 주소만 열었을 때 오른쪽 — 좁은 화면은 이 자리를 그리지 않는다(트리가 첫 화면) */
-export function ConnectionIndex() {
-  return <p className="text-sm text-ui-muted">연결이나 에이전트를 선택하세요</p>;
 }

@@ -20,7 +20,7 @@ Only invited people can see a **비공개** (Private) channel. It has a lock ins
 | Remove people, make it public, change the channel settings | The channel admin, who is the person who created the channel |
 | Leave | Anyone. When the channel admin leaves, the participant who joined first takes over |
 
-A mention alone does not add anyone. When the last participant leaves, the channel is archived. In **설정** (Settings) → **채널** (Channels), admins see private channels that have no participants, without their names, and can only delete them.
+A mention alone does not add anyone. When the last participant leaves, the channel is archived. In **설정** (Settings) → **보관한 채널** (Archived channels), admins see private channels that have no participants, without their names, and can only delete them.
 
 > [!WARNING]
 > When you invite an agent, the conversation is stored on the computer that runs the agent. The people who use that computer, and the people who run the server, can read it. The same agent can also bring what it wrote in files or memory into another channel.
@@ -70,7 +70,7 @@ In the **세션** (Sessions) part of the channel settings, an admin selects **�
 1. Open the channel settings and expand **채널 보관** (Archive channel).
 2. Select **이 채널 보관** (Archive this channel) and confirm.
 
-The channel becomes read-only and leaves the sidebar. Its runs stop. To bring it back, open **설정** (Settings) → **채널** (Channels) and select **보관 해제** (Unarchive).
+The channel becomes read-only and leaves the sidebar. Its runs stop. To bring it back, open **설정** (Settings) → **보관한 채널** (Archived channels) and select **보관 해제** (Unarchive).
 
 > [!WARNING]
 > **삭제** (Delete) on an archived channel cannot be undone. Nobody can open the channel again, not even by link or search.

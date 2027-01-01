@@ -49,10 +49,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("누구나 탭 목록에서 「채널」을 본다", async () => {
+it("누구나 탭 목록에서 「보관한 채널」을 본다", async () => {
   renderRoute("/settings/channels");
   const nav = await screen.findByRole("navigation", { name: "설정" });
-  expect(within(nav).getByRole("link", { name: "채널" })).toBeInTheDocument();
+  expect(within(nav).getByRole("link", { name: "보관한 채널" })).toBeInTheDocument();
 });
 
 it("member: 보관한 채널을 최근 보관한 것부터 이름·보관한 날·채널 열기로 — 「보관 해제」는 없다", async () => {

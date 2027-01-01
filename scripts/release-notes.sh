@@ -29,7 +29,7 @@ case "$prefix" in
     fi
     printf '## @dodok/runner %s\n\n' "$version"
     printf '```bash\nnpm i -g @dodok/runner@%s\ndodok-runner\n```\n\n' "$version"
-    printf '설정 → 연결의 러너 상세 「업데이트」로도 이 판으로 올린다.\n\n'
+    printf '설정 → 에이전트와 연결의 러너 상세 「업데이트」로도 이 판으로 올린다.\n\n'
     printf '### 러너\n\n'
     list "$runner" "러너 코드 변경 없음(판본만 올림)"
     if [ -n "$others" ]; then
@@ -42,7 +42,7 @@ case "$prefix" in
     ;;
   plugin-v)
     printf '## @dodok/openclaw-plugin %s\n\n' "$version"
-    printf '설정 → 연결의 Gateway 상세 「업데이트」나 「새 토큰 발급」의 설치 한 줄로 이 판을 깐다.\n\n'
+    printf '설정 → 에이전트와 연결의 Gateway 상세 「업데이트」나 「새 토큰 발급」의 설치 한 줄로 이 판을 깐다.\n\n'
     list "$(subjects -- packages/openclaw-plugin packages/shared/src/bridge)" "플러그인 코드 변경 없음(판만 올림)"
     ;;
   desktop-v)

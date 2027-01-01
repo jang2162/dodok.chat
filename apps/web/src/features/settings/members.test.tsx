@@ -237,14 +237,13 @@ describe("초대 대화상자", () => {
     expect(server.writes()).toEqual([]);
   });
 
-  it("등록된 에이전트가 없으면 대화상자에서 설정 → 연결로 안내", async () => {
+  it("등록된 에이전트가 없으면 대화상자에서 설정의 「에이전트와 연결」로 안내", async () => {
     stubWithPeople({ agents: [] });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const { dialog } = await openInvite();
-    expect(await within(dialog).findByRole("link", { name: "설정의 연결에서 추가하세요" })).toHaveAttribute(
-      "href",
-      "/settings/connection",
-    );
+    expect(
+      await within(dialog).findByRole("link", { name: "설정의 ‘에이전트와 연결’에서 추가하세요" }),
+    ).toHaveAttribute("href", "/settings/connection");
   });
 
   it("에이전트가 모두 채널에 있으면 그 안내와(admin 이상) 「에이전트 등록」 링크 — 사람은 여전히 고른다", async () => {

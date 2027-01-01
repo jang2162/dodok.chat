@@ -81,12 +81,15 @@ describe("권한", () => {
     expect(server.setupCalls()).toEqual([]);
   });
 
-  it("없는 Gateway id 면 「이 연결을 찾을 수 없습니다」와 「← 연결」", async () => {
+  it("없는 Gateway id 면 「이 연결을 찾을 수 없습니다」와 「← 에이전트와 연결」", async () => {
     stubSetupServer();
     renderConnection(undefined, undefined, gatewayDetailPath("0190a000-0000-7000-8000-00000000dead"));
     const gone = await screen.findByTestId("connection-not-found");
     expect(gone).toHaveTextContent("이 연결을 찾을 수 없습니다");
-    expect(within(gone).getByRole("link", { name: "연결" })).toHaveAttribute("href", "/settings/connection");
+    expect(within(gone).getByRole("link", { name: "에이전트와 연결" })).toHaveAttribute(
+      "href",
+      "/settings/connection",
+    );
   });
 
   it("상세를 연 채 다른 곳에서 지워지면(setup.status 에서 빠짐) 「이 연결을 찾을 수 없습니다」", async () => {
@@ -110,7 +113,7 @@ describe("Gateway 머리", () => {
     expect(gw).toHaveTextContent("OpenClaw Gateway · wss://gateway.example.com · 2026.9.5");
     expect(screen.queryByRole("region", { name: "서버" })).not.toBeInTheDocument();
     expect(screen.queryByText(/1\.2\.3/)).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "연결" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "에이전트와 연결" })).toBeInTheDocument();
   });
 
   it("drift 면 버전 옆에 「저장소가 검증한 버전(핀)과 다릅니다」", async () => {

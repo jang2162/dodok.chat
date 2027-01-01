@@ -16,7 +16,7 @@ const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 const byArchivedDesc = (a: Channel, b: Channel) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "");
 
 /**
- * 「설정 → 채널」 탭(`/settings/channels`, 채널 보관 스펙 「웹」 절) — 누구나 보는 보관한 채널 목록(이름·보관한 날·채널 열기).
+ * 「설정 → 보관한 채널」(`/settings/channels`, 채널 보관 스펙 「웹」 절) — 누구나 보는 보관한 채널 목록(이름·보관한 날·채널 열기).
  * admin 이상은 줄마다 「보관 해제」. 해제하면 응답이 캐시를 옮겨(`applyChannel`) 그 줄은 빠지고 사이드바에 돌아온다.
  * 맨 위에는 어느 쪽인지 고를 채널과(만든 사람·관리자), 참여자가 없는 비공개 채널(관리자)이 있을 때만 나온다.
  * admin 이상은 줄마다 「삭제」·머리에 「모두 삭제」(비활성 항목 숨김 스펙 4.4) — 지운 채널은 링크·검색으로도 열 수 없어 한 건도 확인한다
@@ -43,7 +43,7 @@ export function ChannelsPage() {
     <section data-testid="page-channels" className={SETTINGS_PAGE}>
       <header className="flex flex-col gap-1">
         <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
-          채널
+          보관한 채널
         </h1>
       </header>
       <MarkedChannels />

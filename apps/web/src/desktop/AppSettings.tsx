@@ -1,6 +1,7 @@
 import { Button } from "@develma/ui";
 import type { MachineInfo } from "./commands";
 import { DetailCard } from "@/features/connections/DetailCard";
+import { MonitorIcon } from "lucide-react";
 import { useMachineInfo } from "@/features/desktop-runner/firstRun";
 import { cn } from "@/lib/utils";
 import { NAV_ROW } from "@/ui/selected";
@@ -31,28 +32,32 @@ const cannotOpen = ({ info, failed }: ReturnType<typeof useMachineInfo>): boolea
 export function AppSettingsRow({ large }: { large: boolean }) {
   const machine = useMachineInfo();
   if (!isDesktop()) return null;
-  const row = cn("flex items-center text-sm", large ? "min-h-11 px-3 text-base" : "px-2 py-1.5");
+  const row = cn("flex items-center", large ? "min-h-11 gap-3 px-3 text-base" : "min-h-8 gap-2 px-2 text-sm");
   return (
-    <li className="mt-1 border-t pt-1">
+    <div className="border-t pt-2">
       {cannotOpen(machine) ? (
-        <div className={cn(row, "flex-col items-start justify-center gap-0.5")}>
-          <span>데스크톱 앱</span>
-          <span className="text-xs text-ui-muted">{whereAppSettings(machine.info)}</span>
+        <div className={row}>
+          <MonitorIcon aria-hidden className="size-4 shrink-0 opacity-70" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span>데스크톱 앱</span>
+            <span className="text-xs text-ui-muted">{whereAppSettings(machine.info)}</span>
+          </span>
         </div>
       ) : (
         <button
           type="button"
-          className={cn(row, NAV_ROW, "w-full cursor-pointer text-left")}
+          className={cn(row, NAV_ROW, "w-full cursor-pointer text-left text-ui-fg/80")}
           onClick={() => openAppSettings(machine.info)}
         >
+          <MonitorIcon aria-hidden className="size-4 shrink-0 opacity-70" />
           데스크톱 앱
         </button>
       )}
-    </li>
+    </div>
   );
 }
 
-/** 「연결 → 업데이트」 맨 아래의 「이 컴퓨터의 앱」. 러너와 플러그인처럼 여기서 업데이트하지는 않는다 */
+/** 「업데이트」 맨 아래의 「이 컴퓨터의 앱」. 러너와 플러그인처럼 여기서 업데이트하지는 않는다 */
 export function AppSettingsCard() {
   const machine = useMachineInfo();
   if (!isDesktop()) return null;

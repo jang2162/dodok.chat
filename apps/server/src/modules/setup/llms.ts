@@ -19,7 +19,7 @@ export type LlmsFileInfo = { sha256: string; bundleSha256: string };
 export type LlmsInput = {
   /** 공개 오리진(`https://…`) — 설치 파일·러너 serverUrl 이 이 위에 선다 */
   origin: string;
-  /** 웹 오리진(PUBLIC_URL) — 사람이 확인할 설정 → 연결 주소와 `/mcp` 주소(「내 계정」의 예시 명령과 같은 값). 배포(한 오리진)는 origin 과 같고 dev 는 웹·서버가 갈린다 */
+  /** 웹 오리진(PUBLIC_URL) — 사람이 확인할 설정 → 에이전트와 연결 주소와 `/mcp` 주소(「내 계정」의 예시 명령과 같은 값). 배포(한 오리진)는 origin 과 같고 dev 는 웹·서버가 갈린다 */
   webOrigin: string;
   /** 플러그인 계정 설정의 bridgeUrl — 발급 대화상자의 플러그인 설정 조각과 같은 값 */
   bridgeUrl: string;
@@ -37,7 +37,7 @@ const RUNNER_CONFIG_PATH = "~/.dodok-runner/config.json";
  * UUID 를 `***` 로 가려 찍어 깨진다. docker-deploy.md 「러너 설치」 3번이 같은 식을 쓴다(setup.llms.test 가 대조한다)
  */
 export const RUNNER_PKG_DIR = `$(node -p 'path.resolve(fs.realpathSync(process.argv[1]), "../..")' "$(command -v dodok-runner)")`;
-/** 러너 설치 — npm 레지스트리의 `@dodok/runner`(설정 → 연결의 러너 설치 안내와 같은 패키지) */
+/** 러너 설치 — npm 레지스트리의 `@dodok/runner`(설정 → 에이전트와 연결의 러너 설치 안내와 같은 패키지) */
 export const RUNNER_NPM_INSTALL = "npm i -g @dodok/runner";
 const NO_FILE =
   "서버에 파일이 없습니다. 이 절의 설치를 멈추고 사람에게 알린다(서버 관리자가 파일을 만든 뒤 서버를 재시작해야 한다).";
@@ -62,7 +62,7 @@ function gatewaySection(input: LlmsInput, file: LlmsFileInfo): string {
 
 설치 스크립트가 하는 일: npm 판이면 openclaw --version 을 그 판이 받는 Gateway 판과 대조 → 그 판을 토큰 없이 받기 → 무결성 대조, 서버 빌드면 이 토큰으로 플러그인 파일 받기 → 파일 sha256 대조 → (둘 다) openclaw 명령이 Gateway 보다 새 판이면 멈춤(${OPENCLAW_UPDATE_COMMAND} 로 맞춘 뒤 다시) → Gateway 내리기(openclaw gateway stop) → 설치 → 로드·번들 sha256 대조 → 계정 설정(bridgeUrl·토큰, openclaw config patch --stdin) → Gateway 올리기(openclaw gateway start). 대조가 어긋나거나 중간에 실패하면 멈추고, 자기가 내린 Gateway 는 다시 올린다.
 
-0. 브리지 토큰은 dodok 에 이 Gateway 를 먼저 등록해야 나온다. 사람에게 브리지 토큰이 없으면 이렇게 안내하고 받을 때까지 기다린다 — dodok 설정 → 연결(${webOrigin}/settings/connection)의 「＋ 연결 추가」에서 「OpenClaw Gateway」를 골라 이름·주소(이 Gateway 의 ws:// 또는 wss:// 주소)·토큰(이 Gateway 의 공유 토큰 — 브리지 토큰이 아니다)을 넣고 「추가」한다. 저장되면 열리는 그 Gateway 상세의 「브리지 토큰」 카드에서 「새 토큰 발급」을 누른다. 이미 등록된 Gateway 면 그 상세에서 바로 「새 토큰 발급」을 누른다.
+0. 브리지 토큰은 dodok 에 이 Gateway 를 먼저 등록해야 나온다. 사람에게 브리지 토큰이 없으면 이렇게 안내하고 받을 때까지 기다린다 — dodok 설정 → 에이전트와 연결(${webOrigin}/settings/connection)의 「＋ 연결 추가」에서 「OpenClaw Gateway」를 골라 이름·주소(이 Gateway 의 ws:// 또는 wss:// 주소)·토큰(이 Gateway 의 공유 토큰 — 브리지 토큰이 아니다)을 넣고 「추가」한다. 저장되면 열리는 그 Gateway 상세의 「브리지 토큰」 카드에서 「새 토큰 발급」을 누른다. 이미 등록된 Gateway 면 그 상세에서 바로 「새 토큰 발급」을 누른다.
 
 1. 사람에게 받은 브리지 토큰을 0600 파일 ${BRIDGE_TOKEN_FILE} 에 둔다. 파일 쓰기 도구를 쓰거나, 아래 명령의 표준 입력으로 토큰 한 줄을 넣는다.
 
@@ -87,7 +87,7 @@ function gatewaySection(input: LlmsInput, file: LlmsFileInfo): string {
    )
    \`\`\`
 
-4. 사람에게 dodok 설정 → 연결(${webOrigin}/settings/connection)에서 그 Gateway 의 「플러그인」이 「접속됨」이고 npm 판이면 「서버와 다른 빌드입니다 — npm 판이면 정상입니다」, 서버 빌드면 「서버와 같은 빌드입니다」인지 확인받는다. 거기 기기 페어링 대기가 보이면 그 요청 id 를 사람에게 받아 승인한다.
+4. 사람에게 dodok 설정 → 에이전트와 연결(${webOrigin}/settings/connection)에서 그 Gateway 의 「플러그인」이 「접속됨」이고 npm 판이면 「서버와 다른 빌드입니다 — npm 판이면 정상입니다」, 서버 빌드면 「서버와 같은 빌드입니다」인지 확인받는다. 거기 기기 페어링 대기가 보이면 그 요청 id 를 사람에게 받아 승인한다.
 
    \`\`\`bash
    openclaw devices approve <요청 id>
@@ -113,7 +113,7 @@ function runnerSection(input: LlmsInput): string {
 - npm 패키지: @dodok/runner
 - 러너 설정의 serverUrl: ${origin}
 
-0. 러너 토큰은 dodok 에서 발급한다. 사람에게 러너 토큰이 없으면 이렇게 안내하고 받을 때까지 기다린다 — dodok 설정 → 연결(${webOrigin}/settings/connection)의 「＋ 연결 추가」에서 「러너」를 골라 「새 러너 토큰 발급」을 누른다(원문은 그때 한 번만 보인다).
+0. 러너 토큰은 dodok 에서 발급한다. 사람에게 러너 토큰이 없으면 이렇게 안내하고 받을 때까지 기다린다 — dodok 설정 → 에이전트와 연결(${webOrigin}/settings/connection)의 「＋ 연결 추가」에서 「러너」를 골라 「새 러너 토큰 발급」을 누른다(원문은 그때 한 번만 보인다).
 
 1. 사람에게 받은 러너 토큰을 0600 파일 ${RUNNER_TOKEN_FILE} 에 둔다. 파일 쓰기 도구를 쓰거나, 아래 명령의 표준 입력으로 토큰 한 줄을 넣는다. 러너가 이 파일을 계속 읽으므로 지우지 않는다.
 
@@ -148,7 +148,7 @@ function runnerSection(input: LlmsInput): string {
    ${JSON.stringify(withCeiling, null, 2).replaceAll("\n", "\n   ")}
    \`\`\`
 
-5. dodok-runner 를 실행한다. 이 명령은 끝나지 않고 전경에 머문다 — 출력에 \`연결됨\` 이 보이면 사람에게 넘기고(끄려면 Ctrl+C) 이 명령이 끝나기를 기다리지 않는다. 사람에게 dodok 설정 → 연결(${webOrigin}/settings/connection)에서 이 머신의 러너가 「연결됨」으로 보이는지 확인받는다.
+5. dodok-runner 를 실행한다. 이 명령은 끝나지 않고 전경에 머문다 — 출력에 \`연결됨\` 이 보이면 사람에게 넘기고(끄려면 Ctrl+C) 이 명령이 끝나기를 기다리지 않는다. 사람에게 dodok 설정 → 에이전트와 연결(${webOrigin}/settings/connection)에서 이 머신의 러너가 「연결됨」으로 보이는지 확인받는다.
 
    \`\`\`bash
    dodok-runner

@@ -390,7 +390,7 @@ export const connectionRoute = createRoute({
 export const connectionIndexRoute = createRoute({
   getParentRoute: () => connectionRoute,
   path: "/",
-  component: lazyPage(() => import("@/features/connections/ConnectionsLayout"), "ConnectionIndex"),
+  component: lazyPage(() => import("@/features/connections/ConnectionOverview"), "ConnectionOverview"),
 });
 export const connectionGatewayRoute = createRoute({
   getParentRoute: () => connectionRoute,
