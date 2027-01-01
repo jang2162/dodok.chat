@@ -55,7 +55,7 @@ minimumReleaseAgeExclude:
   - oxfmt@0.68.0
   - oxlint@1.83.0
   - guideline-manage@0.30.0
-  - "@develma/ui@0.9.0 || 0.10.1 || 0.11.0 || 0.12.0"
+  - "@develma/ui@0.9.0 || 0.10.1 || 0.11.0 || 0.12.0 || 0.13.0"
   - "@sillplate/config@0.3.1"
   - "@sillplate/http@0.2.3"
   - "@sillplate/db@0.2.2"

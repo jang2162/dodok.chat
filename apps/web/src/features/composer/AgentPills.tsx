@@ -242,7 +242,7 @@ export function AgentPills({
           trigger={settings}
           title={title}
         >
-          <div ref={panel} className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)] text-xs">
+          <div ref={panel} className="flex flex-col gap-3 text-xs">
             <p className="text-ui-muted">{hint}</p>
             {search}
             {empty}

@@ -389,7 +389,7 @@ export function ParticipantsButton({
         trigger={tipped}
         title={`참여자 ${total}`}
       >
-        <div className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)]">{body}</div>
+        <div className="flex flex-col gap-3">{body}</div>
       </Drawer>
     );
   return (

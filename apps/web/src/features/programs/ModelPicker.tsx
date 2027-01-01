@@ -119,7 +119,7 @@ export function ModelPicker(props: ModelPickerProps) {
         trigger={trigger}
         title={PICKER_TITLE}
       >
-        <div className="pb-[env(safe-area-inset-bottom)]">{body}</div>
+        {body}
       </Drawer>
     );
   return (
