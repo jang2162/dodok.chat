@@ -1,3 +1,4 @@
+import { ResizeHandle } from "@develma/ui";
 import { Outlet } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChannels } from "@/api/queries";
@@ -9,7 +10,6 @@ import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { Sheet } from "@/ui/sheet";
 import { Banners } from "./Banners";
-import { ResizeHandle } from "./ResizeHandle";
 import { Sidebar } from "./Sidebar";
 import { OpenSidebarContext, SidebarSheetOpenContext, SidebarTriggerContext } from "./sidebarSheet";
 import { SIDEBAR, layoutStore, useLayoutWidths } from "./useLayoutWidths";
@@ -68,11 +68,15 @@ export function AppShell() {
   const collapsed = !narrow && layout.collapsed;
   const asideRef = useRef<HTMLElement>(null);
   const handleRef = useRef<HTMLDivElement>(null);
+  const focusHandle = useCallback(
+    () => handleRef.current?.querySelector<HTMLElement>('[role="separator"]')?.focus(),
+    [],
+  );
   // 접힌 사이드바를 다시 편다 — 머리의 메뉴 버튼은 사라지므로 초점은 다시 나온 손잡이로
   const expandSidebar = useCallback(() => {
     layoutStore.setCollapsed(false);
-    requestAnimationFrame(() => handleRef.current?.focus());
-  }, []);
+    requestAnimationFrame(focusHandle);
+  }, [focusHandle]);
   useEffect(() => {
     if (narrow) return;
     // ⌘\(Ctrl+\) 로 접고 편다. 한국어 배열처럼 글자가 달라도 같은 키 자리(`Backslash`)면 받는다
@@ -87,12 +91,12 @@ export function AppShell() {
       if (!next)
         requestAnimationFrame(() => {
           const active = document.activeElement;
-          if (active === null || active === document.body) handleRef.current?.focus();
+          if (active === null || active === document.body) focusHandle();
         });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [narrow]);
+  }, [narrow, focusHandle]);
   // 접는 순간 초점이 사이드바 안에 있었으면 머리의 「채널 목록 열기」로 — 숨긴(inert) 칸에 초점이 남지 않게
   const wasCollapsed = useRef(collapsed);
   useEffect(() => {
@@ -114,7 +118,7 @@ export function AppShell() {
                 <Sheet
                   open={sheetOpen}
                   onOpenChange={setSheetOpen}
-                  side="left"
+                  side="start"
                   title="채널 목록"
                   className="w-[260px]"
                   onClosed={() => {
@@ -150,17 +154,18 @@ export function AppShell() {
                     </div>
                   </div>
                   {!collapsed && (
-                    <ResizeHandle
-                      ref={handleRef}
-                      label="사이드바 너비"
-                      value={layout.drawn.sidebar}
-                      range={SIDEBAR}
-                      grow={1}
-                      className="-right-[5px]"
-                      onDrag={layoutStore.dragSidebar}
-                      onCommit={layoutStore.commit}
-                      onSet={layoutStore.setSidebar}
-                    />
+                    <div ref={handleRef} className="absolute inset-y-0 -right-[5px] z-10 flex">
+                      <ResizeHandle
+                        label="사이드바 너비"
+                        value={layout.drawn.sidebar}
+                        minValue={SIDEBAR.min}
+                        maxValue={SIDEBAR.max}
+                        defaultValue={SIDEBAR.initial}
+                        onChange={layoutStore.sizeSidebar}
+                        onChangeEnd={layoutStore.commit}
+                        onCollapsedChange={layoutStore.setCollapsed}
+                      />
+                    </div>
                   )}
                 </aside>
               )}

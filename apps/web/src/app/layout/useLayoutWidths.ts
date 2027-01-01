@@ -19,10 +19,6 @@ export const TALK_MIN = 480;
 const LABELS_MIN = 700;
 /** 패널이 열린 채 가운데가 이보다 좁으면 머리의 패널 버튼을 걷는다 — 패널의 탭이 같은 일을 한다 */
 const TOOLS_MIN = 640;
-/** 사이드바를 이보다 좁게 끌면 접는다 — 최솟값에서 손을 조금 더 끌어야 접히게 */
-export const COLLAPSE_AT = SIDEBAR.min - 40;
-/** 키보드 ←/→ 한 번 */
-export const KEY_STEP = 16;
 
 export type ThreadView = "panel" | "main";
 export type Layout = { sidebar: number; panel: number; collapsed: boolean; threadView: ThreadView };
@@ -102,26 +98,15 @@ export const layoutStore = {
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  /**
-   * 끄는 동안 — 상태만. 범위 밖이면 범위 안으로, `COLLAPSE_AT` 아래면 접는다. 접을 때는 끌기 시작 때 너비(`start`)로 되돌려 둔다 —
-   * 접히기 전에 최솟값을 지나오므로 그대로 두면 다시 펼 때 늘 최솟값이다
-   */
-  dragSidebar(raw: number, start: number) {
-    if (raw < COLLAPSE_AT) update({ collapsed: true, sidebar: clamp(start, SIDEBAR) }, false);
-    else update({ sidebar: clamp(raw, SIDEBAR), collapsed: false }, false);
+  /** 끄는 동안 — 상태만. 다 움직이면 `commit` 이 저장한다 */
+  sizeSidebar(value: number) {
+    update({ sidebar: clamp(value, SIDEBAR) }, false);
   },
-  dragPanel(raw: number, _start?: number) {
-    update({ panel: clamp(raw, PANEL) }, false);
+  sizePanel(value: number) {
+    update({ panel: clamp(value, PANEL) }, false);
   },
-  /** 놓을 때 저장한다 */
   commit() {
     update({}, true);
-  },
-  setSidebar(value: number) {
-    update({ sidebar: clamp(value, SIDEBAR), collapsed: false }, true);
-  },
-  setPanel(value: number) {
-    update({ panel: clamp(value, PANEL) }, true);
   },
   setCollapsed(collapsed: boolean) {
     update({ collapsed }, true);

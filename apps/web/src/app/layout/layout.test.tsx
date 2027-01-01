@@ -794,12 +794,14 @@ describe("사이드바·패널 너비(UI 시안 04)", () => {
     expect(handle).toHaveAttribute("aria-valuenow", "420");
     await userEvent.keyboard("{Home}");
     expect(handle).toHaveAttribute("aria-valuenow", "200");
-    // 최솟값에서 ← 를 더 눌러도 접히지 않는다 — 키보드 접기는 ⌘\\
-    await userEvent.keyboard("{ArrowLeft}");
-    expect(handle).toHaveAttribute("aria-valuenow", "200");
     await userEvent.keyboard("{Enter}");
     expect(handle).toHaveAttribute("aria-valuenow", "260");
     expect(stored()).toMatchObject({ sidebar: 260, collapsed: false });
+    // 최솟값에서 ← 를 더 누르면 끌 때처럼 접힌다. 손잡이가 사라지므로 초점은 다시 펴는 단추로
+    await userEvent.keyboard("{Home}{ArrowLeft}");
+    expect(sidebar()).toHaveAttribute("data-collapsed");
+    expect(stored()).toMatchObject({ sidebar: 200, collapsed: true });
+    expect(screen.getByRole("button", { name: "채널 목록 열기" })).toHaveFocus();
   });
 
   it("끌면 따라오고(범위 안으로), 놓을 때 저장한다 · 더블클릭은 기본값", async () => {
@@ -843,10 +845,10 @@ describe("사이드바·패널 너비(UI 시안 04)", () => {
     await screen.findByTestId("channel-header");
     expect(screen.queryByRole("button", { name: "채널 목록 열기" })).toBeNull();
     fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 260 });
-    // 최솟값(200)을 지나 접힌다
+    // 최솟값(200)에서 멈췄다가 그 절반을 지나면 접힌다
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 180 });
     expect(sidebar()).toHaveStyle({ width: "200px" });
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 90 });
     expect(sidebar()).toHaveAttribute("data-collapsed");
     expect(sidebar()).toHaveStyle({ width: "0px" });
     expect(sidebar()).toHaveAttribute("inert");

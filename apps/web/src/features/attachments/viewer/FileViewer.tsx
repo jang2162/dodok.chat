@@ -1,6 +1,6 @@
 import { Button, IconButton } from "@develma/ui";
 import { displayAttachmentName } from "@dodok/shared";
-import { DownloadIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { DownloadIcon, MinusIcon, PlusIcon } from "lucide-react";
 import {
   Component,
   type ReactElement,
@@ -45,58 +45,41 @@ function ViewerFrame({
   onClosed: () => void;
   children: ReactNode;
 }): ReactElement {
-  const name = displayAttachmentName(source.name);
   return (
     <ViewerDialog
-      name={name}
+      name={displayAttachmentName(source.name)}
+      position={position}
       onClose={onClose}
       onClosed={onClosed}
       initialFocus={contentRef}
-      header={
-        <>
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h2 className="truncate text-base font-semibold" title={name}>
-              {/* 남이 지은 이름 — 방향 제어 문자가 옆의 쪽 번호 순서를 뒤집지 못하게 격리한다 */}
-              <bdi>{name}</bdi>
-            </h2>
-            {position}
-          </div>
-          {/* 좁으면 조작은 다음 줄로 — 이름 자리를 남긴다 */}
-          {controls && (
-            <div className="flex items-center gap-1 max-sm:order-last max-sm:basis-full max-sm:justify-center">
-              {controls}
-            </div>
-          )}
-          {source.downloadHref && (
-            <Button
-              size="sm"
-              color="neutral"
-              buttonStyle="plain"
-              className={TOUCH_TEXT}
-              href={source.downloadHref}
-            >
-              <DownloadIcon aria-hidden />
-              <span className="max-sm:sr-only">다운로드</span>
-            </Button>
-          )}
-          <IconButton
-            label="닫기"
-            size="sm"
-            icon={<XIcon aria-hidden />}
-            className={TOUCH_ICON}
-            onClick={onClose}
-          />
-        </>
+      tools={
+        (controls || source.downloadHref) && (
+          <>
+            {controls}
+            {source.downloadHref && (
+              <Button
+                size="sm"
+                color="neutral"
+                buttonStyle="plain"
+                className={TOUCH_TEXT}
+                href={source.downloadHref}
+              >
+                <DownloadIcon aria-hidden />
+                <span className="max-sm:sr-only">다운로드</span>
+              </Button>
+            )}
+          </>
+        )
       }
     >
-      {notice && <p className="text-xs text-ui-muted">{notice}</p>}
+      {notice && <p className="border-b px-4 py-2 text-xs text-ui-muted">{notice}</p>}
       {/* 초점을 받아야 화살표·PageDown 으로 스크롤한다. 쪽 크기가 바뀔 때의 자리는 PdfView 가 맞춘다(브라우저의 scroll anchoring 을 끈다) */}
       <div
         ref={contentRef}
         role="region"
         aria-label="파일 내용"
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-auto rounded-ui border outline-none [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ui-focus"
+        className="min-h-0 flex-1 overflow-auto outline-none [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-inset"
       >
         {children}
       </div>
@@ -264,7 +247,7 @@ export function FileViewer({
       onClosed={() => returnFocus(trigger, onTriggerGone)}
       position={
         pdf && (
-          <span className="shrink-0 text-sm text-ui-muted tabular-nums">
+          <span className="shrink-0 text-sm font-normal text-ui-muted tabular-nums">
             {page} / {pdf.doc.pageCount}
           </span>
         )

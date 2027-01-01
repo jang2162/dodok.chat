@@ -473,16 +473,15 @@ it("설정 탭으로 가도 같은 틀(패널·시트)이 유지된다", async (
   // 좁은 화면이면 같은 내용이 전체 화면 시트로
   media.setNarrow(true);
   const sheet = await screen.findByRole("dialog", { name: "활동" });
-  expect(sheet).toHaveAttribute("data-testid", "page-channel-panel");
+  expect(within(sheet).getByTestId("page-channel-panel")).toHaveAttribute("data-panel-tab", "activity");
   expect(await within(sheet).findByRole("link", { name: "설정" })).toBeInTheDocument();
 
   // 설정 탭으로 — 같은 틀, 제목만 바뀐다
   await userEvent.click(within(sheet).getByRole("link", { name: "설정" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`));
-  expect(await screen.findByRole("dialog", { name: "채널 설정" })).toHaveAttribute(
-    "data-testid",
-    "page-channel-panel",
-  );
+  expect(
+    within(await screen.findByRole("dialog", { name: "채널 설정" })).getByTestId("page-channel-panel"),
+  ).toHaveAttribute("data-panel-tab", "settings");
 
   media.setNarrow(false);
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

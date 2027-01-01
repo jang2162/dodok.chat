@@ -136,9 +136,20 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     await user.click(screen.getByRole("button", { name: "photo\u202Egnp.exe 크게 보기" }));
     const dialog = screen.getByRole("dialog", { name: "photognp.exe" });
     const title = screen.getByText("photognp.exe", { selector: "bdi" });
-    expect(title.parentElement).toHaveAttribute("title", "photognp.exe");
+    expect(title).toHaveAttribute("title", "photognp.exe");
     expect(within(dialog).getByRole("img")).toHaveAttribute("alt", "photognp.exe");
     expect(dialog.outerHTML).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
+  });
+
+  it("머리의 단추에 초점이 있어도 ←/→ 로 넘긴다", async () => {
+    const user = userEvent.setup();
+    render(<Harness images={IMAGES} />);
+    await user.click(screen.getByRole("button", { name: "하나.png 크게 보기" }));
+    within(screen.getByRole("dialog")).getByRole("button", { name: "닫기" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.queryByRole("dialog", { name: "하나.png" })).toBeNull();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("dialog", { name: "하나.png" })).toBeInTheDocument();
   });
 
   it("onGoToMessage 가 있으면 「메시지로 이동」 — 누르면 닫고 부른다. 없으면 단추가 없다(메시지 본문의 격자)", async () => {

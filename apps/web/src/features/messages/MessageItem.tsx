@@ -177,14 +177,8 @@ function AgentNameMenu({
         }
       >
         {/* 작성기·프로필이 초점을 가져간다 */}
-        <AppMenuItem returnFocus={false} onSelect={onMention}>
-          멘션
-        </AppMenuItem>
-        {onOpen && (
-          <AppMenuItem returnFocus={false} onSelect={onOpen}>
-            프로필
-          </AppMenuItem>
-        )}
+        <AppMenuItem onSelect={onMention}>멘션</AppMenuItem>
+        {onOpen && <AppMenuItem onSelect={onOpen}>프로필</AppMenuItem>}
       </AppMenu>
     </span>
   );
@@ -378,11 +372,7 @@ function MessageMenu({
         {board && message.bodyMd !== "" && (
           <AppMenuItem onSelect={() => setAdding(true)}>현황에 항목 추가</AppMenuItem>
         )}
-        {editable && (
-          <AppMenuItem returnFocus={false} onSelect={onEdit}>
-            수정
-          </AppMenuItem>
-        )}
+        {editable && <AppMenuItem onSelect={onEdit}>수정</AppMenuItem>}
         {deletable && (
           <AppMenuItem color="danger" onSelect={() => setConfirming(true)}>
             삭제
@@ -471,16 +461,8 @@ function PhoneActions({
         />
       )}
       <MessageMenu {...menu} message={message} trigger={trigger} phone={{ head }} className={ACTION_SLOT[0]}>
-        {replyable && (
-          <AppMenuItem returnFocus={false} onSelect={reply}>
-            스레드에서 답하기
-          </AppMenuItem>
-        )}
-        {onReact && (
-          <AppMenuItem returnFocus={false} onSelect={() => setOpen("reaction")}>
-            반응 추가
-          </AppMenuItem>
-        )}
+        {replyable && <AppMenuItem onSelect={reply}>스레드에서 답하기</AppMenuItem>}
+        {onReact && <AppMenuItem onSelect={() => setOpen("reaction")}>반응 추가</AppMenuItem>}
         {subsessionable && <AppMenuItem onSelect={() => setOpen("subsession")}>서브세션 열기</AppMenuItem>}
       </MessageMenu>
       {open === "subsession" && (

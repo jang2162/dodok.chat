@@ -1,6 +1,6 @@
 import { Button, IconButton } from "@develma/ui";
 import { displayAttachmentName } from "@dodok/shared";
-import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, MessageSquareIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, MessageSquareIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useId, useRef, useState } from "react";
 import { focusBack } from "@/ui/focusBack";
 import { ViewerDialog } from "@/ui/viewer-dialog";
@@ -61,79 +61,81 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger, on
     else return;
     e.preventDefault();
   };
+  // 창은 포털로 나가지만 React 의 키 이벤트는 여기까지 올라온다 — 머리의 단추에 초점이 있어도 넘긴다
   return (
-    <ViewerDialog
-      name={name}
-      describedBy={countId}
-      onClose={onClose}
-      onClosed={() => returnFocus(trigger, onTriggerGone)}
-      onKeyDown={onKeyDown}
-      header={
-        <>
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h2 className="truncate text-base font-semibold" title={name}>
-              {/* 남이 지은 이름 — 방향 제어 문자가 옆의 「n / 전체」 순서를 뒤집지 못하게 격리한다 */}
-              <bdi>{name}</bdi>
-            </h2>
-            <p id={countId} className={many ? "shrink-0 text-sm text-ui-muted tabular-nums" : "sr-only"}>
-              {index + 1} / {images.length}
-            </p>
-          </div>
-          {image.downloadHref && (
-            <Button size="sm" color="neutral" buttonStyle="plain" href={image.downloadHref}>
-              <DownloadIcon aria-hidden />
-              원본 다운로드
-            </Button>
+    <div className="contents" onKeyDown={onKeyDown}>
+      <ViewerDialog
+        name={name}
+        position={
+          <span
+            id={countId}
+            className={many ? "shrink-0 text-sm font-normal text-ui-muted tabular-nums" : "sr-only"}
+          >
+            {index + 1} / {images.length}
+          </span>
+        }
+        describedBy={countId}
+        onClose={onClose}
+        onClosed={() => returnFocus(trigger, onTriggerGone)}
+        tools={
+          (image.downloadHref || image.onGoToMessage) && (
+            <>
+              {image.downloadHref && (
+                <Button size="sm" color="neutral" buttonStyle="plain" href={image.downloadHref}>
+                  <DownloadIcon aria-hidden />
+                  원본 다운로드
+                </Button>
+              )}
+              {image.onGoToMessage && (
+                <Button
+                  size="sm"
+                  color="neutral"
+                  buttonStyle="plain"
+                  onClick={() => {
+                    const go = image.onGoToMessage;
+                    onClose();
+                    go?.();
+                  }}
+                >
+                  <MessageSquareIcon aria-hidden />
+                  메시지로 이동
+                </Button>
+              )}
+            </>
+          )
+        }
+      >
+        <div className="relative flex min-h-0 flex-1 items-center justify-center p-2">
+          <img
+            key={image.src}
+            src={image.src}
+            alt={name}
+            referrerPolicy="no-referrer"
+            className="max-h-full max-w-full object-contain"
+          />
+          {many && (
+            <>
+              <IconButton
+                label="이전 이미지"
+                icon={<ChevronLeftIcon aria-hidden />}
+                onClick={() => go(index - 1)}
+                className="absolute top-1/2 left-1 -translate-y-1/2"
+                disabled={index === 0}
+                disabledMode="aria"
+              />
+              <IconButton
+                label="다음 이미지"
+                icon={<ChevronRightIcon aria-hidden />}
+                onClick={() => go(index + 1)}
+                className="absolute top-1/2 right-1 -translate-y-1/2"
+                disabled={index === images.length - 1}
+                disabledMode="aria"
+              />
+            </>
           )}
-          {image.onGoToMessage && (
-            <Button
-              size="sm"
-              color="neutral"
-              buttonStyle="plain"
-              onClick={() => {
-                const go = image.onGoToMessage;
-                onClose();
-                go?.();
-              }}
-            >
-              <MessageSquareIcon aria-hidden />
-              메시지로 이동
-            </Button>
-          )}
-          <IconButton label="닫기" size="sm" icon={<XIcon aria-hidden />} onClick={onClose} />
-        </>
-      }
-    >
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
-        <img
-          key={image.src}
-          src={image.src}
-          alt={name}
-          referrerPolicy="no-referrer"
-          className="max-h-full max-w-full object-contain"
-        />
-        {many && (
-          <>
-            <IconButton
-              label="이전 이미지"
-              icon={<ChevronLeftIcon aria-hidden />}
-              onClick={() => go(index - 1)}
-              className="absolute top-1/2 left-1 -translate-y-1/2"
-              disabled={index === 0}
-              disabledMode="aria"
-            />
-            <IconButton
-              label="다음 이미지"
-              icon={<ChevronRightIcon aria-hidden />}
-              onClick={() => go(index + 1)}
-              className="absolute top-1/2 right-1 -translate-y-1/2"
-              disabled={index === images.length - 1}
-              disabledMode="aria"
-            />
-          </>
-        )}
-      </div>
-    </ViewerDialog>
+        </div>
+      </ViewerDialog>
+    </div>
   );
 }
 

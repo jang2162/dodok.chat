@@ -645,7 +645,7 @@ describe("URL 로 열기", () => {
     stubMedia(true);
     renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}`, channelClient());
     const sheet = await screen.findByRole("dialog");
-    expect(sheet).toHaveAttribute("data-panel-tab", "thread");
+    expect(within(sheet).getByTestId("page-channel-panel")).toHaveAttribute("data-panel-tab", "thread");
     expect(await within(sheet).findByText("답글 3")).toBeInTheDocument();
     expect(within(sheet).getByRole("textbox", { name: "스레드 답글 입력" })).toBeInTheDocument();
   });
@@ -890,7 +890,7 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
     stubMedia(true);
     renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}?view=main`, channelClient());
     const sheet = await screen.findByRole("dialog");
-    expect(sheet).toHaveAttribute("data-panel-tab", "thread");
+    expect(within(sheet).getByTestId("page-channel-panel")).toHaveAttribute("data-panel-tab", "thread");
     expect(screen.queryByTestId("thread-main")).toBeNull();
     expect(within(sheet).queryByRole("link", { name: "크게 보기" })).toBeNull();
   });

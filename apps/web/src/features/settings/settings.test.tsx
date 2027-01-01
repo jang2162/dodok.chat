@@ -122,7 +122,7 @@ describe("패널", () => {
     stubSettingsServer();
     const { router } = renderRoute(`/c/${CH}/s/${CH}/settings`);
     const sheet = await screen.findByRole("dialog", { name: "채널 설정" });
-    expect(sheet).toHaveAttribute("data-testid", "page-channel-panel");
+    expect(within(sheet).getByTestId("page-channel-panel")).toBeInTheDocument();
     expect(await within(sheet).findByRole("region", { name: "기본" })).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}`));

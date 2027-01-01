@@ -1,5 +1,3 @@
-import { IconButton } from "@develma/ui";
-import { XIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
 import type { ExtraProps } from "streamdown";
 import { returnFocus } from "@/features/attachments/ImageViewer";
@@ -61,23 +59,12 @@ export function MarkdownTable({ children, className }: ComponentProps<"table"> &
           name={NAME}
           onClose={() => setOpen(false)}
           onClosed={() => returnFocus(trigger.current, undefined)}
-          header={
-            <div className="flex w-full items-center gap-2">
-              <h2 className="mr-auto text-base font-semibold">{NAME}</h2>
-              <CopyTableButton read={read} />
-              <IconButton
-                label="닫기"
-                size="sm"
-                icon={<XIcon aria-hidden />}
-                onClick={() => setOpen(false)}
-              />
-            </div>
-          }
+          tools={<CopyTableButton read={read} />}
         >
           <div
             {...region(true)}
             className={cn(
-              "min-h-0 overflow-auto rounded-ui border bg-ui-card text-[15px] [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-ui-sunken",
+              "min-h-0 flex-1 overflow-auto bg-ui-card text-[15px] [&_thead]:sticky [&_thead]:top-0 [&_thead]:bg-ui-sunken",
               focus,
             )}
           >

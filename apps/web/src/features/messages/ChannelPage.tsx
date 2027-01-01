@@ -502,7 +502,7 @@ export function ChannelPage() {
                     <Sheet
                       open={sheet.open}
                       onOpenChange={sheet.setOpen}
-                      side="left"
+                      side="start"
                       title="세션 목록"
                       className="w-80 max-w-[85vw]"
                       // 트리거 없이 연 시트다 — 연 버튼으로(패널 시트와 같은 수법, D14)

@@ -1,6 +1,5 @@
-import { IconButton } from "@develma/ui";
 import { decimals, type SurfaceComponentOf, type TableCell, type TableView, tableView } from "@dodok/shared";
-import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { returnFocus } from "@/features/attachments/ImageViewer";
 import { cn } from "@/lib/utils";
@@ -254,23 +253,12 @@ export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>
           name={label}
           onClose={() => setOpen(false)}
           onClosed={() => returnFocus(trigger.current, undefined)}
-          header={
-            <div className="flex w-full min-w-0 items-center gap-2">
-              <h2 className="min-w-0 truncate text-base font-semibold max-sm:mr-auto" title={label}>
-                {label}
-              </h2>
-              <span className="mr-auto shrink-0 text-sm text-ui-muted tabular-nums max-sm:hidden">
-                {rows.length}행
-              </span>
-              {copy}
-              <IconButton
-                label="닫기"
-                size="sm"
-                icon={<XIcon aria-hidden />}
-                onClick={() => setOpen(false)}
-              />
-            </div>
+          position={
+            <span className="shrink-0 text-sm font-normal text-ui-muted tabular-nums max-sm:hidden">
+              {rows.length}행
+            </span>
           }
+          tools={copy}
         >
           <Grid
             view={view}
@@ -287,7 +275,7 @@ export function SurfaceTable({ c, data }: ViewProps<SurfaceComponentOf<"Table">>
                     : { column, down: true },
               )
             }
-            className="min-h-0"
+            className="min-h-0 flex-1 rounded-none border-0"
           />
         </ViewerDialog>
       )}

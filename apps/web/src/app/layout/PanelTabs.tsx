@@ -1,4 +1,4 @@
-import { IconButton } from "@develma/ui";
+import { IconButton, ResizeHandle } from "@develma/ui";
 import { LinkIconButton } from "@/ui/link-button";
 import { Link, useMatchRoute, useNavigate, useParams } from "@tanstack/react-router";
 import {
@@ -36,7 +36,6 @@ import { IconTooltip } from "@/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
 import { Closed } from "@/ui/closed";
 import { Sheet } from "@/ui/sheet";
-import { ResizeHandle } from "./ResizeHandle";
 import { OpenSidebarButton } from "./sidebarSheet";
 import { PANEL, layoutStore, useLayoutWidths } from "./useLayoutWidths";
 
@@ -344,9 +343,10 @@ export function PanelTabs({
           closeButton={false}
           open
           onOpenChange={(open) => !open && closeSheet()}
-          side="right"
+          side="end"
           title={tab.title}
-          className="w-full"
+          // 화면을 가득 채운다 — 바깥을 누를 자리를 남기지 않고 머리의 「닫기」로 닫는다
+          className="w-full max-w-none rounded-none border-0"
           data-testid="page-channel-panel"
           data-panel-tab={active}
           // 탭 머리의 지금 탭에서 시작한다(브라우저 검증 D14) — 넓은 화면(aside)은 대화상자가 아니라 초점을 옮길 일이 없다
@@ -446,16 +446,18 @@ export function PanelTabs({
         style={{ width: layout.drawn.panel }}
         className="relative flex shrink-0 flex-col border-l"
       >
-        <ResizeHandle
-          label="패널 너비"
-          value={layout.drawn.panel}
-          range={PANEL}
-          grow={-1}
-          className="-left-[5px]"
-          onDrag={layoutStore.dragPanel}
-          onCommit={layoutStore.commit}
-          onSet={layoutStore.setPanel}
-        />
+        <div className="absolute inset-y-0 -left-[5px] z-10 flex">
+          <ResizeHandle
+            label="패널 너비"
+            panel="end"
+            value={layout.drawn.panel}
+            minValue={PANEL.min}
+            maxValue={PANEL.max}
+            defaultValue={PANEL.initial}
+            onChange={layoutStore.sizePanel}
+            onChangeEnd={layoutStore.commit}
+          />
+        </div>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-2">
           <h2 id={titleId} className="sr-only">
             {tab.title}
