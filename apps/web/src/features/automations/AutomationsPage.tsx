@@ -7,7 +7,7 @@ import { useOpsStatus } from "@/features/ops/queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 
 import { AutomationDialog } from "./AutomationDialog";
-import { STATUS_LABEL, describeSchedule, formatAt, warningText } from "./copy";
+import { STATUS_LABEL, describeSchedule, describeSession, formatAt, warningText } from "./copy";
 import { useDeleteAutomation, useRunAutomation, useUpdateAutomation } from "./mutations";
 import { useAutomations, useMayOpenAutomations } from "./queries";
 
@@ -177,6 +177,7 @@ function AutomationRow({
   const nameId = useId();
   const run = useRunAutomation();
   const toggle = useUpdateAutomation();
+  const session = describeSession(a.session);
   const at = (iso: string) => (timeZone ? formatAt(iso, timeZone) : zoneUnknown ? "알 수 없음" : "…");
   return (
     <li aria-labelledby={nameId} className="flex flex-col gap-2 px-4 py-3">
@@ -186,7 +187,10 @@ function AutomationRow({
         </span>
         <Badge>{a.kind === "schedule" ? "예약" : "웹훅"}</Badge>
         {!a.enabled && <Badge>꺼짐</Badge>}
-        <span className="text-sm text-ui-muted">#{channel ?? "…"}</span>
+        <span className="text-sm text-ui-muted">
+          #{channel ?? "…"}
+          {session && ` · ${session}`}
+        </span>
       </div>
       <div className="flex flex-col gap-0.5 text-sm text-ui-muted">
         {a.kind === "schedule" && a.schedule ? (

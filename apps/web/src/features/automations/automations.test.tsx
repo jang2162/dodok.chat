@@ -467,6 +467,7 @@ describe("만들기·수정 대화상자", () => {
           channelId: OPS_CHANNEL.id,
           bodyMd: "어제 로그 점검해 줘",
           schedule: { repeat: "weekly", weekday: 1, time: "09:30" },
+          session: { mode: "same" },
         },
       },
     ]);
@@ -493,6 +494,7 @@ describe("만들기·수정 대화상자", () => {
           channelId: GENERAL.id,
           bodyMd: "확인해 줘",
           schedule: { repeat: "hourly", minute: 15 },
+          session: { mode: "same" },
         },
       },
     ]);
@@ -541,6 +543,7 @@ describe("만들기·수정 대화상자", () => {
       name: "배포 알림",
       channelId: GENERAL.id,
       bodyMd: "배포가 끝났습니다",
+      session: { mode: "same" },
     });
 
     // 원문은 대화상자의 컴포넌트 상태에만 — 쿼리·뮤테이션 캐시, 저장소, 주소, 콘솔, 토스트 어디에도 없다
@@ -716,6 +719,7 @@ describe("만들기·수정 대화상자", () => {
           channelId: GENERAL.id,
           bodyMd: "@dev 어제 로그",
           schedule: { repeat: "weekdays", time: "08:00" },
+          session: { mode: "same" },
         },
       },
     ]);
@@ -738,5 +742,112 @@ describe("만들기·수정 대화상자", () => {
     expect(await within(channel).findByRole("option", { name: "#old (보관됨)" })).toBeInTheDocument();
     await user().click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(server.writes()[0]?.body).toMatchObject({ channelId: OLD.id }));
+  });
+});
+
+describe("게시할 세션", () => {
+  const group = (dialog: HTMLElement) => within(within(dialog).getByRole("radiogroup", { name: "세션" }));
+  const number = (dialog: HTMLElement) => within(dialog).getByRole("spinbutton", { name: "기간의 숫자" });
+  const unit = (dialog: HTMLElement) => within(dialog).getByRole("combobox", { name: "기간의 단위" });
+  const openEdit = async (name: string) => {
+    await user().click((await rowOf(name)).getByRole("button", { name: "수정" }));
+    return screen.findByRole("dialog", { name: "자동화 수정" });
+  };
+
+  it("처음 값은 늘 같은 세션이고, 숫자나 단위를 만지면 기간마다가 선택된다", async () => {
+    const server = stubAutomationsServer();
+    renderRoute(PATH);
+    const dialog = await openCreate();
+    expect(group(dialog).getByRole("radio", { name: /^늘 같은 세션/ })).toBeChecked();
+    expect(number(dialog)).toHaveValue(1);
+    expect(unit(dialog)).toHaveValue("day");
+    await user().type(within(dialog).getByRole("textbox", { name: "이름" }), "주간 정리");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "정리해 줘");
+    await user().selectOptions(unit(dialog), "week");
+    await user().clear(number(dialog));
+    await user().type(number(dialog), "2");
+    expect(group(dialog).getByRole("radio", { name: /^기간마다 새 세션/ })).toBeChecked();
+    await user().click(within(dialog).getByRole("button", { name: "만들기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.writes()[0]?.body).toMatchObject({
+      session: { mode: "period", period: { every: 2, unit: "week" } },
+    });
+  });
+
+  it("틀린 숫자면 까닭을 보이고 저장하지 못한다 — 다른 것을 고르면 풀린다", async () => {
+    stubAutomationsServer({
+      automations: [automationOf(1, { session: { mode: "period", period: { every: 2, unit: "week" } } })],
+    });
+    renderRoute(PATH);
+    const dialog = await openEdit("자동화-1");
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    expect(save).toBeEnabled();
+    for (const bad of ["", "0", "-1", "1.5", "53"]) {
+      fireEvent.change(number(dialog), { target: { value: bad } });
+      expect(save, bad).toBeDisabled();
+      expect(number(dialog)).toHaveAccessibleDescription("1에서 52 사이의 숫자를 입력하세요");
+    }
+    await user().selectOptions(unit(dialog), "day");
+    expect(save).toBeEnabled();
+    fireEvent.change(number(dialog), { target: { value: "" } });
+    await user().click(group(dialog).getByRole("radio", { name: /^게시할 때마다/ }));
+    expect(save).toBeEnabled();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("숫자 칸의 화살표는 고른 것을 옮기지 않는다", async () => {
+    stubAutomationsServer();
+    renderRoute(PATH);
+    const dialog = await openCreate();
+    await user().selectOptions(unit(dialog), "month");
+    await user().click(number(dialog));
+    await user().keyboard("{ArrowDown}{ArrowUp}{ArrowRight}");
+    expect(group(dialog).getByRole("radio", { name: /^기간마다 새 세션/ })).toBeChecked();
+  });
+
+  it("저장된 기간은 고른 때부터 센 지금의 제목을 보이고, 고치면 지금부터 센다", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-13T03:00:00Z") });
+    try {
+      stubAutomationsServer({
+        automations: [
+          automationOf(1, {
+            session: { mode: "period", period: { every: 2, unit: "week" } },
+            sessionSince: "2027-01-06T03:00:00.000Z",
+          }),
+        ],
+      });
+      renderRoute(PATH);
+      const dialog = await openEdit("자동화-1");
+      expect(await within(dialog).findByText(/지금은 ‘자동화-1 · 1월 4일~17일’입니다/)).toBeInTheDocument();
+      fireEvent.change(number(dialog), { target: { value: "3" } });
+      expect(within(dialog).getByText(/지금은 ‘자동화-1 · 1월 11일~31일’입니다/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("웹훅이면 하루 30개까지인 것을 알린다", async () => {
+    stubAutomationsServer();
+    renderRoute(PATH);
+    const dialog = await openCreate();
+    expect(within(dialog).queryByText(/하루 30개/)).toBeNull();
+    await user().click(within(dialog).getByRole("radio", { name: "웹훅" }));
+    expect(within(dialog).getByText(/하루 30개를 넘으면 마지막 세션에 게시합니다/)).toBeInTheDocument();
+  });
+
+  it("목록은 새 세션을 고른 것만 적는다 — 이 값을 모르는 서버의 답도 그린다", async () => {
+    stubAutomationsServer({
+      automations: [
+        automationOf(1),
+        automationOf(2, { session: { mode: "period", period: { every: 3, unit: "month" } } }),
+        automationOf(3, { session: { mode: "each" } }),
+        automationOf(4, { session: { mode: "same" } }),
+      ],
+    });
+    renderRoute(PATH);
+    expect((await rowOf("자동화-2")).getByText("#general · 3개월마다 새 세션")).toBeInTheDocument();
+    expect((await rowOf("자동화-3")).getByText("#general · 게시할 때마다 새 세션")).toBeInTheDocument();
+    for (const name of ["자동화-1", "자동화-4"])
+      expect((await rowOf(name)).getByText("#general")).toBeInTheDocument();
   });
 });

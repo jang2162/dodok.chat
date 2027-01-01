@@ -1,6 +1,11 @@
 import { Button, NativeSelect, Radio, RadioGroup, TextInput } from "@develma/ui";
 import { Field } from "@/ui/field";
-import type { AutomationKind, AutomationSchedule, AutomationSummary } from "@dodok/shared";
+import {
+  type AutomationKind,
+  type AutomationSchedule,
+  type AutomationSummary,
+  sameSession,
+} from "@dodok/shared";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { detailField, formError } from "@/api/formErrors";
 import { ApiRequestError } from "@/api/http";
@@ -12,6 +17,7 @@ import { useOpsStatus } from "@/features/ops/queries";
 import { REPEAT_LABEL, WEEKDAYS } from "./copy";
 import { MentionTextarea } from "./MentionTextarea";
 import { useCreateAutomation, useReissueWebhook, useUpdateAutomation } from "./mutations";
+import { type SessionDraft, sessionDraftOf, SessionField, sessionOf } from "./SessionField";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** shared AutomationName·AutomationBodyMd 와 같은 상한 — 칸이 먼저 막는다 */
@@ -30,6 +36,7 @@ type Draft = {
   weekday: number;
   time: string;
   minute: number;
+  session: SessionDraft;
 };
 
 function draftOf(a: AutomationSummary | undefined): Draft {
@@ -43,6 +50,7 @@ function draftOf(a: AutomationSummary | undefined): Draft {
     weekday: s?.repeat === "weekly" ? s.weekday : 1,
     time: s && "time" in s ? s.time : "09:00",
     minute: s?.repeat === "hourly" ? s.minute : 0,
+    session: sessionDraftOf(a?.session),
   };
 }
 
@@ -58,7 +66,7 @@ function scheduleOf(d: Draft): AutomationSchedule {
 }
 
 /**
- * 자동화 만들기·수정 대화상자(자동화 스펙 「웹」 장): 이름·채널·종류(만들 때만)·문구(작성기의 @ 후보)·예약(반복·요일·시각, 매시간이면
+ * 자동화 만들기·수정 대화상자(자동화 스펙 「웹」 장): 이름·채널·종류(만들 때만)·문구(작성기의 @ 후보)·게시할 세션·예약(반복·요일·시각, 매시간이면
  * 분). 웹훅이면 만든 직후와 「주소 재발급」 뒤에 URL 을 한 번 보인다 — 원문은 이 컴포넌트 상태(`url`)에만 있고 「복사했습니다」로
  * 버린다. 보내는 중·URL 이 보이는 동안은 닫지 않는다(Esc·바깥 클릭·X 없음). 수정은 채널을 바꾸지 않았으면 같은 채널을 그대로
  * 보낸다 — 보관된 채널이어도 서버는 옮길 때만 막는다
@@ -103,7 +111,9 @@ export function AutomationDialog({
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const scheduled = draft.kind === "schedule";
+  const session = sessionOf(draft.session);
   const canSubmit =
+    session !== undefined &&
     draft.name.trim() !== "" &&
     draft.bodyMd.trim() !== "" &&
     channelId !== "" &&
@@ -139,10 +149,10 @@ export function AutomationDialog({
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!canSubmit || pending) return;
+    if (!canSubmit || !session || pending) return;
     setError(undefined);
     setNameError(undefined);
-    const base = { name: draft.name.trim(), channelId, bodyMd: draft.bodyMd };
+    const base = { name: draft.name.trim(), channelId, bodyMd: draft.bodyMd, session };
     if (automation) {
       update.mutate(
         { id: automation.id, patch: { ...base, ...(scheduled ? { schedule: scheduleOf(draft) } : {}) } },
@@ -283,6 +293,21 @@ export function AutomationDialog({
               </p>
             </fieldset>
           )}
+          <SessionField
+            value={draft.session}
+            onChange={(next) => set({ session: next })}
+            name={draft.name}
+            kind={draft.kind}
+            since={
+              automation?.session &&
+              automation.sessionSince &&
+              session &&
+              sameSession(session, automation.session)
+                ? new Date(automation.sessionSince)
+                : undefined
+            }
+            timeZone={timeZone}
+          />
           {automation?.kind === "webhook" && (
             <div className="grid gap-2 rounded-ui border p-3">
               <p className="text-sm font-medium">웹훅 주소</p>

@@ -1,4 +1,11 @@
-import type { AutomationSchedule, AutomationStatus, AutomationWarning } from "@dodok/shared";
+import type {
+  AutomationSchedule,
+  AutomationSession,
+  AutomationStatus,
+  AutomationWarning,
+  SessionPeriod,
+  SessionUnit,
+} from "@dodok/shared";
 import { josa } from "@/lib/josa";
 
 /** weekday 0 은 일요일(shared AutomationSchedule) */
@@ -21,6 +28,18 @@ export function describeSchedule(s: AutomationSchedule): string {
     default:
       return `${REPEAT_LABEL[s.repeat]} ${s.time}`;
   }
+}
+
+/** 「3월마다」는 해마다 3월로 읽혀 「개월」로 쓴다 */
+export const UNIT_LABEL: Record<SessionUnit, string> = { day: "일", week: "주", month: "개월" };
+
+/** 「1일」·「2주」·「3개월」 */
+export const periodText = ({ every, unit }: SessionPeriod): string => `${every}${UNIT_LABEL[unit]}`;
+
+/** 목록에 보이는 말 — 늘 같은 세션이면 없다 */
+export function describeSession(s: AutomationSession | undefined): string | undefined {
+  if (s === undefined || s.mode === "same") return undefined;
+  return s.mode === "period" ? `${periodText(s.period)}마다 새 세션` : "게시할 때마다 새 세션";
 }
 
 export const STATUS_LABEL: Record<AutomationStatus, string> = {
