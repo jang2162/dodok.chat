@@ -1,6 +1,5 @@
 /** 레이트리밋 숫자의 유일한 자리(운영 보강 스펙 4장). 테스트는 AppDeps.limits 로 줄인다 */
 export const LIMITS = {
-  /** /api/auth/*(Better Auth) — IP 당 분당 */
   /** /api/v1/auth/local(로그인)과 me/password — IP 당 분당, 한 버킷. 비밀번호 추측을 막는다 */
   localLoginPerMin: 5,
   /**

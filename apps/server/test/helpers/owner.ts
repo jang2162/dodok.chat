@@ -2,7 +2,7 @@ import { randomBytes, scryptSync } from "node:crypto";
 import pg from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { adoptLogins } from "../../src/accounts/adopt";
-import { OWNER_EMAIL } from "../../src/accounts/create";
+import { OWNER_EMAIL } from "../../src/accounts/owner-email";
 import { DEFAULT_ORG_ID } from "../../src/default-org";
 
 const hashes = new Map<string, string>();

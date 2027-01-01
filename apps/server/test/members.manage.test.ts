@@ -41,6 +41,14 @@ describe("멤버 관리 REST", () => {
       headers: { authorization: `Bearer ${token}` },
       ...(payload === undefined ? {} : { payload }),
     });
+  /** 역할 바꾸기는 스크립트 세션을 받지 않는다 — 그 사람의 브라우저로 부른다 */
+  const setRole = async (token: string, userId: string, role: string) =>
+    app.fastify.inject({
+      method: "PATCH",
+      url: `/api/v1/members/${userId}`,
+      headers: await browserOf(app, token),
+      payload: { role },
+    });
   /** 역할을 준 새 사용자 — 이메일도 우리 행에 싣는다 */
   const person = async (role: "admin" | "member", prefix = role) => {
     const handle = `${prefix}${++n}`;
@@ -123,12 +131,12 @@ describe("멤버 관리 REST", () => {
     it("owner 가 member 를 admin 으로 — 그 세션의 다음 요청부터 admin 이다", async () => {
       const member = await person("member");
       expect((await call(member.token, "GET", "/api/v1/members")).statusCode).toBe(403);
-      const res = await call(ownerToken, "PATCH", `/api/v1/members/${member.id}`, { role: "admin" });
+      const res = await setRole(ownerToken, member.id, "admin");
       expect(res.statusCode).toBe(200);
       expect((res.json() as { member: MemberRow }).member).toMatchObject({ id: member.id, role: "admin" });
       expect((await call(member.token, "GET", "/api/v1/members")).statusCode).toBe(200);
 
-      const down = await call(ownerToken, "PATCH", `/api/v1/members/${member.id}`, { role: "member" });
+      const down = await setRole(ownerToken, member.id, "member");
       expect(down.statusCode).toBe(200);
       expect((await call(member.token, "GET", "/api/v1/members")).statusCode).toBe(403);
     });
@@ -136,7 +144,7 @@ describe("멤버 관리 REST", () => {
     it("admin 은 역할을 못 바꾼다(403)", async () => {
       const admin = await person("admin");
       const member = await person("member");
-      const res = await call(admin.token, "PATCH", `/api/v1/members/${member.id}`, { role: "admin" });
+      const res = await setRole(admin.token, member.id, "admin");
       expect(res.statusCode).toBe(403);
       expect(
         (await one(app.db.select().from(memberships).where(eq(memberships.userId, member.id))))?.role,
@@ -144,7 +152,7 @@ describe("멤버 관리 REST", () => {
     });
 
     it("owner 대상은 403 — owner 자신도", async () => {
-      const res = await call(ownerToken, "PATCH", `/api/v1/members/${app.ownerUserId}`, { role: "member" });
+      const res = await setRole(ownerToken, app.ownerUserId, "member");
       expect(res.statusCode).toBe(403);
       expect(
         (await one(app.db.select().from(memberships).where(eq(memberships.userId, app.ownerUserId))))?.role,
@@ -153,12 +161,8 @@ describe("멤버 관리 REST", () => {
 
     it("owner 로 올리기는 본문에서 거절(400), 없는 사용자는 404", async () => {
       const member = await person("member");
-      expect(
-        (await call(ownerToken, "PATCH", `/api/v1/members/${member.id}`, { role: "owner" })).statusCode,
-      ).toBe(400);
-      expect(
-        (await call(ownerToken, "PATCH", `/api/v1/members/${uuid()}`, { role: "admin" })).statusCode,
-      ).toBe(404);
+      expect((await setRole(ownerToken, member.id, "owner")).statusCode).toBe(400);
+      expect((await setRole(ownerToken, uuid(), "admin")).statusCode).toBe(404);
     });
 
     it("admin 을 member 로 내리면 그 사람이 발급한 쓰이지 않은 링크가 폐기된다 — admin 을 admin 으로 두면 그대로, 이미 수락이 끝난 링크는 그대로", async () => {
@@ -173,12 +177,8 @@ describe("멤버 관리 REST", () => {
       if (!usedRow) throw new Error("invite not found");
       expect((await open("/api/v1/invites/accept", joinBody(used, `used${++n}`))).statusCode).toBe(200);
 
-      expect(
-        (await call(ownerToken, "PATCH", `/api/v1/members/${admin.id}`, { role: "member" })).statusCode,
-      ).toBe(200);
-      expect(
-        (await call(ownerToken, "PATCH", `/api/v1/members/${kept.id}`, { role: "admin" })).statusCode,
-      ).toBe(200);
+      expect((await setRole(ownerToken, admin.id, "member")).statusCode).toBe(200);
+      expect((await setRole(ownerToken, kept.id, "admin")).statusCode).toBe(200);
 
       expect((await open("/api/v1/invites/accept", joinBody(invite, `dm${++n}`))).statusCode).toBe(404);
       expect(await usable(reset)).toBe(false);
@@ -194,9 +194,7 @@ describe("멤버 관리 REST", () => {
       const target = await person("member");
       const reset = await issueReset(admin.token, target.id);
 
-      expect(
-        (await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role: "admin" })).statusCode,
-      ).toBe(200);
+      expect((await setRole(ownerToken, target.id, "admin")).statusCode).toBe(200);
       // 새 발급은 규칙대로 403 — 앞서 받은 링크도 같은 규칙으로 막혀야 한다
       expect((await askReset(admin.token, target.id)).statusCode).toBe(403);
       expect(await usable(reset)).toBe(false);
@@ -212,9 +210,7 @@ describe("멤버 관리 REST", () => {
       const otherReset = await issueReset(admin.token, (await person("member")).id);
 
       for (const role of ["admin", "member"] as const) {
-        expect((await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role })).statusCode).toBe(
-          200,
-        );
+        expect((await setRole(ownerToken, target.id, role)).statusCode).toBe(200);
       }
       expect(await usable(reset)).toBe(false);
       expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
@@ -225,9 +221,7 @@ describe("멤버 관리 REST", () => {
     it("owner 가 낸 재설정 링크는 대상이 admin 으로 올라도 쓸 수 있다", async () => {
       const target = await person("member");
       const reset = await issueReset(ownerToken, target.id);
-      expect(
-        (await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role: "admin" })).statusCode,
-      ).toBe(200);
+      expect((await setRole(ownerToken, target.id, "admin")).statusCode).toBe(200);
       expect((await open("/api/auth/recover", { key: reset, password: PASSWORD })).statusCode).toBeLessThan(
         300,
       );
@@ -253,7 +247,7 @@ describe("멤버 관리 REST", () => {
       const member = await person("member");
       const watcher = await wire(ownerToken);
       const seen = recordEvents(watcher, ["people.changed"]);
-      await call(ownerToken, "PATCH", `/api/v1/members/${member.id}`, { role: "admin" });
+      await setRole(ownerToken, member.id, "admin");
       await roundTrip(watcher);
       expect(seen).toHaveLength(1);
       const people = (seen[0]?.payload as { people: Person[] } | undefined)?.people ?? [];

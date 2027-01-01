@@ -70,7 +70,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
   it("정상 가입 → 로그인 쿠키, /auth/me 의 role 이 초대의 역할, 초대는 소비·used_by", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const issued = await issue(app, owner.headers, "admin");
+    const issued = await issue(app, await browserOf(app, owner.token), "admin");
 
     const lookup = await app.fastify.inject({
       method: "POST",
@@ -450,11 +450,12 @@ describe("재설정 링크", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const bee = await joinMember(app);
+    const browser = await browserOf(app, owner.token);
     for (const take of ["demote", "deactivate"] as const) {
       const admin = await joinMember(app, { handle: `admin-${take}`, role: "admin" });
       const lose = () =>
         take === "demote"
-          ? setRole(admin.id, "member", owner.headers)
+          ? setRole(admin.id, "member", browser)
           : post(`/api/v1/members/${admin.id}/deactivate`, {}, owner.headers);
       const byAdmin = await linkFor(bee.id, { cookie: admin.cookie });
       const res = await lose();
@@ -464,7 +465,7 @@ describe("재설정 링크", () => {
     const admin = await joinMember(app, { handle: "admin3", role: "admin" });
     await linkFor(bee.id, { cookie: admin.cookie });
     const byOwner = await linkFor(bee.id, await browserOf(app, owner.token));
-    await setRole(admin.id, "member", owner.headers);
+    await setRole(admin.id, "member", await browserOf(app, owner.token));
     expect(await usable(byOwner.token)).toBe(true);
   });
 
@@ -474,12 +475,12 @@ describe("재설정 링크", () => {
     const admin = await joinMember(app, { handle: "chief", role: "admin" });
     const bee = await joinMember(app);
     const byAdmin = await linkFor(bee.id, { cookie: admin.cookie });
-    await setRole(bee.id, "admin", owner.headers);
+    await setRole(bee.id, "admin", await browserOf(app, owner.token));
     expect(await usable(byAdmin.token)).toBe(false);
-    await setRole(bee.id, "member", owner.headers);
+    await setRole(bee.id, "member", await browserOf(app, owner.token));
     expect(await usable(byAdmin.token)).toBe(false);
     const byOwner = await linkFor(bee.id, await browserOf(app, owner.token));
-    await setRole(bee.id, "admin", owner.headers);
+    await setRole(bee.id, "admin", await browserOf(app, owner.token));
     expect(await usable(byOwner.token)).toBe(true);
     await post(`/api/v1/members/${bee.id}/deactivate`, {}, owner.headers);
     expect(await usable(byOwner.token)).toBe(false);
@@ -495,7 +496,7 @@ describe("재설정 링크", () => {
     app.auth.revokeRecoveryLink = async () => {
       throw new Error("disk I/O error");
     };
-    expect((await setRole(admin.id, "member", owner.headers)).statusCode).toBe(500);
+    expect((await setRole(admin.id, "member", await browserOf(app, owner.token))).statusCode).toBe(500);
     app.auth.revokeRecoveryLink = revokeRecoveryLink;
     expect((await me(app, admin)).json()).toMatchObject({ role: "admin" });
   });

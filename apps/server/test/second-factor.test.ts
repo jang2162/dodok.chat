@@ -211,6 +211,34 @@ describe("재설정 링크와 초기화", () => {
     expect((await link(bee.id, { resetSecondFactor: true }, script.headers)).statusCode).toBe(403);
   });
 
+  it("옛 로컬 토큰으로는 관리자를 만들지 못한다 — 토큰을 폐기해도 그 계정은 남는다. 멤버 초대는 된다", async () => {
+    const bee = await joinMember(app);
+    const script = await login(app);
+    const setRole = (headers: Headers, role: string) =>
+      app.fastify.inject({
+        method: "PATCH",
+        url: `/api/v1/members/${bee.id}`,
+        headers,
+        payload: { role },
+      });
+    const byScript = [
+      await post("/api/v1/invites", { role: "admin" }, script.headers),
+      await setRole(script.headers, "admin"),
+      await setRole(script.headers, "member"),
+    ];
+    for (const res of byScript) {
+      expect(res.statusCode, res.body).toBe(403);
+      expect(res.json().message).toContain("이전 로컬 토큰");
+    }
+    expect((await post("/api/v1/invites", { role: "member" }, script.headers)).statusCode).toBe(201);
+    const invites = (await get("/api/v1/invites", script.headers)).json().invites as { role: string }[];
+    expect(invites.map((i) => i.role)).toEqual(["member"]);
+
+    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    expect((await post("/api/v1/invites", { role: "admin" }, owner)).statusCode).toBe(201);
+    expect((await setRole(owner, "admin")).statusCode).toBe(200);
+  });
+
   it("역할이나 활성 상태를 바꾼 응답에도 2단계 인증이 그대로 보인다", async () => {
     const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
     const bee = await joinMember(app);

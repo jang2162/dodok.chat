@@ -113,7 +113,7 @@ describe("canIssueResetLink", () => {
 describe("invites REST", () => {
   it("owner 발급 — 201·no-store·원문 dit_·url 은 PUBLIC_URL/join/<token>, 목록엔 원문 없음, 폐기 뒤 목록에서 빠짐", async () => {
     app = await bootTestApp();
-    const { headers } = await login(app);
+    const headers = await browserOf(app, (await login(app)).token);
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/invites",
@@ -167,7 +167,7 @@ describe("invites REST", () => {
         .statusCode,
     ).toBe(403);
 
-    const adminInvite = IssuedInvite.parse((await issue(owner.headers, "admin")).json());
+    const adminInvite = IssuedInvite.parse((await issue(await browserOf(app, owner.token), "admin")).json());
     const revoke = (headers: Record<string, string>, id: string) =>
       app!.fastify.inject({ method: "DELETE", url: `/api/v1/invites/${id}`, headers });
     expect((await revoke(bearer(admin.token), adminInvite.invite.id)).statusCode).toBe(403);

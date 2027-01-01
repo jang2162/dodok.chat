@@ -4,9 +4,8 @@ import { problems } from "@sillplate/http";
 import type pg from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { DEFAULT_ORG_ID } from "../default-org";
-
-/** 0.21 까지 소유자를 찾던 이메일. 자리만 채운 값이라 이것으로 로그인하지 못한다 */
-export const OWNER_EMAIL = "owner@dodok.local";
+import { OWNER_EMAIL } from "./owner-email";
+import { keepingLock } from "./rollback";
 
 /** 앞 버전으로 되돌려도 이 사람이 로그인하게 옛 로그인의 표에도 적는다. 되돌리기를 그만두는 버전에서 지운다 */
 export async function insertOldLogin(
@@ -32,7 +31,7 @@ export async function insertOldLogin(
  */
 export async function saveOldPassword(client: pg.ClientBase, userId: string, hash: string): Promise<void> {
   const { rowCount } = await client.query(
-    `UPDATE public.account a SET password = $2, updated_at = now() FROM public."user" u
+    `UPDATE public.account a SET password = ${keepingLock("a.password", "$2::text")}, updated_at = now() FROM public."user" u
      WHERE u.id = a.user_id AND a.user_id = $1 AND a.provider_id = 'credential' AND u.email <> $3`,
     [userId, hash, OWNER_EMAIL],
   );

@@ -16,6 +16,7 @@ import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
 import { bearer, type Room, seedRoom, type User } from "./helpers/private";
 import { connectWire, type WireClient } from "./helpers/wire";
+import { browserOf } from "./helpers/session";
 
 describe("비공개 채널의 도구 승인", () => {
   let app: App;
@@ -68,8 +69,15 @@ describe("비공개 채널의 도구 승인", () => {
   const invite = async (user: User) =>
     call(mia, "POST", at("/members"), { memberType: "user", memberId: user.id });
   const kick = async (as: User, user: User) => call(as, "DELETE", at(`/members/${user.id}`));
-  const role = async (user: User, to: "admin" | "member") =>
-    call(owner, "PATCH", `/members/${user.id}`, { role: to });
+  const role = async (user: User, to: "admin" | "member") => {
+    const res = await app.fastify.inject({
+      method: "PATCH",
+      url: `/api/v1/members/${user.id}`,
+      headers: await browserOf(app, owner.token),
+      payload: { role: to },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  };
   const pend = async (requestedBy: string | null, kind = "exec") => {
     await app.db
       .update(approvals)

@@ -3,6 +3,7 @@ import { getDbMode, withSystemClient } from "@sillplate/db";
 import type pg from "pg";
 import { PREVIOUS_TOKEN_DAYS } from "../auth/previous-token";
 import { DEFAULT_ORG_ID } from "../default-org";
+import { isLocked } from "./rollback";
 
 /** 소유자가 로그인하는 이름. 핸들(`OWNER_HANDLE`)은 사람마다 다르고 한글일 수도 있다 */
 export const OWNER_USERNAME = "owner";
@@ -60,6 +61,8 @@ export async function adoptLogins(pool: pg.Pool, log: (line: string) => void): P
       known.organizations!.push(membership);
       continue;
     }
+    // 되돌리기 전에 잠근 값은 비밀번호가 아니다 — 가져오면 새 표의 비밀번호가 망가지고 로그인이 끊긴다
+    const hash = login.hash !== null && isLocked(login.hash) ? null : login.hash;
     accounts.set(id, {
       id,
       ...(owner ? { username: OWNER_USERNAME } : USERNAME.test(handle) ? { username: handle } : {}),
@@ -67,7 +70,7 @@ export async function adoptLogins(pool: pg.Pool, log: (line: string) => void): P
       email: owner ? null : email,
       name,
       role: owner ? "admin" : "user",
-      passwordHash: owner && login.settled ? null : login.hash,
+      passwordHash: owner && login.settled ? null : hash,
       organizations: [membership],
     });
   }

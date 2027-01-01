@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { Server } from "socket.io";
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
+import { unlockAfterUpgrade } from "./accounts/rollback";
 import { type Auth, createAuth } from "./auth";
 import { previousToken } from "./auth/previous-token";
 import { toHttpError } from "./auth/problem";
@@ -269,6 +270,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     /** 소켓 서버가 생기면 채운다. 그 전에는 닫을 소켓이 없다 */
     let closeSockets: (sessionIds: readonly string[]) => void = () => {};
     const auth = createAuth({ db, config, logger, onSessionsEnded: (ids) => closeSockets(ids) });
+    // 되돌렸다가 다시 올린 서버 — 앞 버전은 이제 떠 있지 않다
+    const unlocked = await unlockAfterUpgrade(pg.pool);
+    if (unlocked > 0) logger.info({ count: unlocked }, "accounts locked for rollback unlocked");
     const ownerUserId = (await db.section(() => ownerIdOf(db, workspaceId))) ?? "";
     // 핸드셰이크와 첨부 HTTP 가 같은 검증을 쓴다 — 토큰 id 와 그 토큰의 Gateway. 꺼진·승인 전 Gateway 의 토큰은 핸드셰이크에서
     // 어댑터가, 첨부 HTTP 에서 acceptBridgeGateway 가 거절한다. DB 오류는 던지고, 부르는 쪽이 거절로 본다

@@ -100,6 +100,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const me = sessionUser(request);
       if (role === "admin" && me.role !== "owner")
         throw apiError("FORBIDDEN", "관리자 초대는 소유자만 할 수 있습니다");
+      if (role === "admin") refuseScript(request);
       const { invite, token } = await issueInvite(ctx.db, {
         workspaceId: ctx.workspaceId,
         role,

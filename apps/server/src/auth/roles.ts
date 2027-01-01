@@ -22,7 +22,7 @@ declare module "fastify" {
   }
 }
 
-/** `script` 는 옛 로컬 토큰으로 받은 세션이다 — 비밀번호와 보안 설정을 바꾸는 주소는 이것을 받지 않는다(refuseScript) */
+/** `script` 는 옛 로컬 토큰으로 받은 세션이다 — 로그인 수단을 바꾸거나 관리자를 만드는 주소는 이것을 받지 않는다(refuseScript) */
 export type SessionRef = { sessionId: string; script: boolean };
 type RequestUser = SessionRef & { id: string; workspaceId: string; role: TeamRole };
 
@@ -110,7 +110,10 @@ export function sessionUser(request: FastifyRequest): RequestUser {
   return request.user;
 }
 
-/** 옛 로컬 토큰으로 온 요청을 돌려보낸다 — 토큰 하나로 로그인 수단을 바꿀 수 있으면 2단계 인증을 켠 뜻이 없다 */
+/**
+ * 옛 로컬 토큰으로 온 요청을 돌려보낸다 — 토큰 하나로 로그인 수단을 바꾸거나 관리자를 만들 수 있으면 2단계 인증을 켠 뜻이 없고, 토큰을
+ * 폐기해도 그 사람이 남는다
+ */
 export function refuseScript(request: FastifyRequest): void {
   if (sessionUser(request).script)
     throw apiError("FORBIDDEN", "이전 로컬 토큰으로는 할 수 없습니다. 웹에서 로그인한 뒤 변경하세요.");
