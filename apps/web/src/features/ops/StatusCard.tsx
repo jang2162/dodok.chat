@@ -131,6 +131,13 @@ export function StatusCard({ status }: { status: OpsStatus }) {
           {server.version} · {WHEN.format(new Date(server.startedAt))}부터 가동
         </Row>
         <Row name="DB">{formatSize(status.db.bytes)}</Row>
+        {status.oldData && (
+          <Row name="이전 버전의 데이터">
+            {formatSize(status.oldData.bytes)} 남음. 서버에서{" "}
+            <code className="font-mono text-[0.92em] whitespace-nowrap">dodok-server old-data check</code>로
+            확인하세요.
+          </Row>
+        )}
       </dl>
     </Section>
   );

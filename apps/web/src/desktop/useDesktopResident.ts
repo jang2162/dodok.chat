@@ -2,6 +2,7 @@ import type { PushPayload } from "@dodok/shared";
 import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { type MeResponse, qk } from "@/api/queries";
+import { registerSessionReset } from "@/app/session";
 import {
   isSignedInPath,
   markFirstRunOffered,
@@ -23,12 +24,20 @@ export type ResidentRouter = {
   subscribe(event: "onResolved", fn: () => void): () => void;
 };
 
+const SIGN_IN_AGAIN = {
+  title: "다시 로그인하세요",
+  body: "로그인이 만료되어 알림을 받을 수 없습니다.",
+  url: "/",
+  tag: "signed-out",
+};
+
 /** 트레이의 러너 상태를 다시 재는 간격. 무거운 `runner_check`(로그인 셸)는 여기서 부르지 않는다 */
 export const RUNNER_POLL_MS = 60_000;
 
 /**
  * 앱 안에서만 마운트하는 상주(데스크톱 스펙 6.5) — App 이 `isDesktop()` 일 때만 그린다. 하는 일:
  * - wire `me.notify`(서버가 거른 알림 결과)를 네이티브 알림으로 넘긴다 — 누구에게 무엇을 보낼지는 서버가 정했다
+ * - 세션이 만료되면 「다시 로그인하세요」 를 한 번 — 창이 트레이에 숨어 있으면 로그인 화면이 된 것도, 알림이 끊긴 것도 모른다
  * - 안 읽음 멘션 합을 Dock 배지(`set_badge`)와 트레이(`tray_update`)로
  * - 트레이의 러너 상태 — 마운트 때와 60초마다 `runner_service status`(실패면 null)
  * - 알림 누르기(`desktop://navigate`) → 그 대화. 서비스 워커의 알림 누르기와 같은 규칙으로 거른다(`safeNotificationUrl`)
@@ -36,6 +45,7 @@ export const RUNNER_POLL_MS = 60_000;
  * - 첫 로그인 뒤 한 번(사람마다) 그 화면을 스스로 연다(데스크톱 스펙 6.2) — 러너를 붙일 수 있는 OS 에서, 로그인한 화면이 된 뒤에
  */
 export function useDesktopResident(router: ResidentRouter): void {
+  const qc = useQueryClient();
   const { socket } = useWire();
   const badge = useUnread((s) => (s.ready ? desktopBadgeCount(s.byConversation, s.channels) : 0));
   const [runner, setRunner] = useState<ServiceState | null>(null);
@@ -54,6 +64,16 @@ export function useDesktopResident(router: ResidentRouter): void {
       socket.off("me.notify", onNotify);
     };
   }, [socket]);
+
+  useEffect(
+    () =>
+      registerSessionReset((how) => {
+        // 401 은 겹쳐 온다 — 첫 번째만 me 가 있다
+        if (how !== "expired" || qc.getQueryData(qk.me) === undefined || document.hasFocus()) return;
+        void desktopInvoke("notify", SIGN_IN_AGAIN).catch(() => undefined);
+      }),
+    [qc],
+  );
 
   useEffect(
     () =>

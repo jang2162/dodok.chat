@@ -1,5 +1,5 @@
 import { OPS_DM_ROW_ID } from "@dodok/shared";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
@@ -111,6 +111,20 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
     expect(disk).toHaveTextContent("512 MB");
     expect(await statusRow("이전 종료")).toHaveAttribute("data-problem");
     expect(await statusRow("서버")).not.toHaveAttribute("data-problem");
+  });
+
+  it("이전 버전의 데이터가 남았을 때만 크기와 확인하는 명령을 보인다 — 강조하지 않는다", async () => {
+    stubOpsServer({ status: opsStatusOf({ oldData: { bytes: 3 * 1024 ** 2 } }) });
+    renderOps();
+    const row = await statusRow("이전 버전의 데이터");
+    expect(row).toHaveTextContent("3 MB 남음. 서버에서 dodok-server old-data check로 확인하세요.");
+    expect(row).not.toHaveAttribute("data-problem");
+    cleanup();
+
+    stubOpsServer();
+    renderOps();
+    await statusRow("DB");
+    expect(screen.queryByText("이전 버전의 데이터")).toBeNull();
   });
 
   it("드리프트가 아니면 버전 줄에 핀 문구가 없다", async () => {
