@@ -45,6 +45,7 @@ import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, openWire, recordEvents, type WireClient } from "./helpers/wire";
 import { channelConversation, sendTarget } from "./helpers/seed";
+import { openSession } from "./helpers/session";
 
 describe("멤버 비활성화·다시 활성화", () => {
   let app: App;
@@ -180,7 +181,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("비활성 admin 은 아무것도 못 한다 — 그 사람의 옛 세션으로 member 를 비활성화하면 401", async () => {
       const admin = await person("admin");
       const member = await person("member");
-      const adminSession = await (await app.auth.$context).internalAdapter.createSession(admin.id);
+      const adminSession = await openSession(app, admin.id);
       expect((await deactivate(ownerToken, admin.id)).statusCode).toBe(200);
       expect((await deactivate(adminSession.token, member.id)).statusCode).toBe(401);
       expect((await membership(member.id))?.deactivatedAt).toBeNull();
@@ -205,7 +206,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         bodyMd: "남는 말",
         clientMsgId: `c${++n}`,
       });
-      const extra = await (await app.auth.$context).internalAdapter.createSession(target.id);
+      const extra = await openSession(app, target.id);
       await upsertSubscription(
         app.db,
         { userId: target.id, sessionId: extra.id },

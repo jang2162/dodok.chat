@@ -7,6 +7,7 @@ import { pushDevices } from "../src/db/schema";
 import { deleteDeviceById, listDevices, removeDevice, upsertDevice } from "../src/modules/push/devices";
 import { sweepExpiredSessions } from "../src/realtime/socket";
 import { bootTestApp, userWithRole } from "./helpers/app";
+import { openSession } from "./helpers/session";
 
 const TOKEN = "ab".repeat(32);
 const IOS = { platform: "ios", token: TOKEN, appId: "chat.dodok.app", environment: "sandbox" } as const;
@@ -18,8 +19,7 @@ describe("푸시 기기 저장소", () => {
   let b: { id: string; sessionId: string };
 
   const newSession = async (userId: string) => {
-    const ctx = await app.auth.$context;
-    return (await ctx.internalAdapter.createSession(userId)).id;
+    return (await openSession(app, userId)).id;
   };
   const rows = async () => app.db.login.select().from(pushDevices);
   const rowOf = async (token: string) => (await rows()).find((r) => r.token === token);

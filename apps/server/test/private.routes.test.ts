@@ -2,7 +2,6 @@
  * 참여자만 읽는 채널이 어느 주소로도 나가지 않는가. 주소는 서버에 등록된 것에서 뽑는다 — 표에 없는 주소가 하나라도 있으면 떨어진다.
  * 못 읽는 사람의 답은 없는 채널의 답과 상태와 글이 같아야 한다
  */
-import type { FastifyInstance } from "fastify";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CONTROL_TOOLS, EXTERNAL_CONTROL_TOOLS } from "@dodok/shared";
@@ -22,25 +21,10 @@ import {
   seedRoom,
   type User,
 } from "./helpers/private";
+import { routesOf } from "./helpers/routes";
 import { LIMITS } from "../src/modules/ops/limits";
 
 const ORG = "/api/v1/orgs/:orgSlug";
-
-function routesOf(fastify: FastifyInstance): string[] {
-  const out: string[] = [];
-  const path: string[] = [];
-  for (const line of fastify.printRoutes({ commonPrefix: false, includeHooks: false }).split("\n")) {
-    const at = line.search(/[^\s│├└─]/);
-    if (at < 0) continue;
-    const [, part, methods = ""] = /^(.*?)(?: \(([A-Z, ]+)\))?$/.exec(line.slice(at).trim())!;
-    const depth = Math.max(0, Math.floor(at / 4) - 1);
-    path.length = depth;
-    path[depth] = part!;
-    for (const m of methods.split(", "))
-      if (m !== "" && m !== "HEAD" && m !== "OPTIONS") out.push(`${m} ${path.join("")}`);
-  }
-  return out;
-}
 
 type Of = (room: Room) => string;
 type Case =

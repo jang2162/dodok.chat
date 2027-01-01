@@ -17,6 +17,7 @@ import { v7 as uuid } from "uuid";
 import { databaseUrlFor, loose, newDatabaseUrl, rememberDatabase } from "./db";
 import { testEnv } from "./env";
 import { insertGateway } from "./gateways";
+import { openSession } from "./session";
 
 /**
  * 테스트 앱의 기본 발송기 — 밖(FCM 등)으로 아무것도 보내지 않고 201 을 낸다. 구독을 만든 테스트에서 멘션이 나도
@@ -173,5 +174,5 @@ export async function userWithRole(
     createdAt: new Date(),
   });
   await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
-  return { id, token: (await ctx.internalAdapter.createSession(id)).token };
+  return { id, token: (await openSession(app, id)).token };
 }

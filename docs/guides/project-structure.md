@@ -256,12 +256,12 @@ src/
 │  │                      역할 정책이 requirePolicy preHandler 에 있는 경로는 preHandler 를 requireSession 으로 바꾸고 핸들러에서 접근 다음에 정책을 부른다. 대화·런 id 로 닿는 자리는
 │  │                      조회 WHERE 에 readableChannelSql 를 붙인 도우미(conversations/store.ts getReadableConversation·runs/store.ts getRunInWorkspace 의 readerId)로 같은 404
 │  │                      ⚠ 채널을 내보내거나 바꾸는 경로를 새로 만들면 이 판정을 지나게 하고 `test/roles.matrix.test.ts` 의 DM_CASES 에 더한다 — 시험은 등록된 경로만 보므로 빠뜨리면 남의 DM 이 그 경로로 오류 없이 샌다.
-│  ├─ index.ts            Better Auth(이메일 로그인·가입·비밀번호 변경·세션 폐기·로그아웃 HTTP 경로 비활성 — disabledPaths, routes.ts 허용 목록 밑의 겹 방어), 세션 토큰 검증(userId·sessionId)
+│  ├─ index.ts            Better Auth(이메일 로그인·가입·비밀번호 변경·세션 폐기·로그아웃 HTTP 경로 비활성 — disabledPaths, routes.ts 허용 목록 밑의 겹 방어), 세션 값 — 내주는 곳(로그인·가입·재설정)은 signSession 이 `AUTH_SECRET` 으로 서명한 `<token>.<서명>` 을 내고(형 `SessionValue`), 받는 곳은 모두 verifySessionToken 하나를 지난다(서명한 꼴만, 결과는 userId·sessionId)
 │  ├─ owner.ts            부팅 때 owner 보장 — LOCAL_AUTH_TOKEN 이 owner 비밀번호, 바뀌면 기존 세션을 끊는다
 │  ├─ roles.ts            Phase 4 ② 팀. 역할 검사의 유일한 자리(매트릭스의 정본은 팀 스펙 「역할과 권한」 절 표) — requireSession(세션 + 활성 membership, 없거나 비활성이거나 모르는 역할이면 401,
 │  │                      `request.user` = { id, workspaceId, role, sessionId })·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
 │  │                      roleOf(비활성 membership 이면 undefined — 비활성은 이 한 함수에서 막힌다: REST·wire 핸드셰이크·connection·재설정 링크·채널에 사람 넣기)·
-│  │                      membershipOf(비활성까지 내는 원시 조회 — 로그인 403·멤버 관리·초대 수락만)·sessionUser·sessionTokenOf · 본문 필드로 가르는 목록 둘 MEMBER_EDITABLE_CHANNEL_FIELDS(name·topic — `POST`·`PATCH /channels`)·
+│  │                      membershipOf(비활성까지 내는 원시 조회 — 로그인 403·멤버 관리·초대 수락만)·sessionUser·sessionOf(요청이 낸 세션 — 머리말이 먼저, 없으면 쿠키) · 본문 필드로 가르는 목록 둘 MEMBER_EDITABLE_CHANNEL_FIELDS(name·topic — `POST`·`PATCH /channels`)·
 │  │                      MEMBER_EDITABLE_AGENT_MEMBER_FIELDS(memberType·memberId·aliases — 채널 멤버 `POST`·`PATCH`)과 hasFieldOutside(원문 본문 키 — 목록 밖이 하나라도 있으면 admin, 새 필드의 기본은 admin).
 │  │                      requireSession 이 여기 있는 까닭: routes.ts 와 나누면 서로를 import 한다
 │  ├─ policies.ts         제어 MCP. REST 경로와 제어 도구가 같이 부르는 역할 판정 authorize<Action>(role, body?) — authorizeRead·authorizeOpsRead·authorizeChannelCreate·Patch·MemberAdd·

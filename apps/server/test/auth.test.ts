@@ -14,6 +14,7 @@ import { account, session, user } from "../src/db/schema";
 import { memberships, users } from "../src/db/schema";
 import { BETTER_AUTH_HTTP_PATHS } from "../src/auth/routes";
 import { bootTestApp, login, TEST_LOCAL_TOKEN, userWithRole } from "./helpers/app";
+import { openSession, rowTokenOf } from "./helpers/session";
 
 let app: App | undefined;
 let tmpDir: string | undefined;
@@ -60,7 +61,12 @@ describe("auth", () => {
       status: { mode: "auto", modeUntil: null, message: null, dndAllowApprovals: true },
     });
     // sessionId 는 세션 행의 id 다 — 토큰 원문이 아니다(wire 소켓이 socket.data 에 둔다)
-    const row = await one(app.db.login.select().from(session).where(eq(session.token, sessionToken)));
+    const row = await one(
+      app.db.login
+        .select()
+        .from(session)
+        .where(eq(session.token, rowTokenOf(sessionToken))),
+    );
     expect(await verifySessionToken(app.auth, sessionToken)).toEqual({ userId: me.id, sessionId: row?.id });
     expect(row?.id).not.toBe(sessionToken);
     expect(await verifySessionToken(app.auth, "nope")).toBeNull();
@@ -245,7 +251,7 @@ describe("auth", () => {
   it("비밀번호 확인·세션 목록은 HTTP 로 열려 있지 않다 — 세션 하나로 비밀번호를 맞혀 보거나 다른 세션 토큰을 모으지 못한다", async () => {
     app = await bootTestApp();
     const member = await userWithRole(app, "victim", "member");
-    const second = await (await app.auth.$context).internalAdapter.createSession(member.id);
+    const second = rowTokenOf((await openSession(app, member.id)).token);
     const headers = {
       authorization: `Bearer ${member.token}`,
       origin: "http://localhost:5173",
@@ -260,7 +266,7 @@ describe("auth", () => {
     expect(verify.statusCode).toBe(404);
     const list = await app.fastify.inject({ method: "GET", url: "/api/auth/list-sessions", headers });
     expect(list.statusCode).toBe(404);
-    expect(list.body).not.toContain(second.token);
+    expect(list.body).not.toContain(second);
     // 쿼리·끝 슬래시·퍼센트 인코딩·경로 조작을 붙여도 목록 밖이다
     for (const url of [
       "/api/auth/list-sessions?x=1",
@@ -271,7 +277,7 @@ describe("auth", () => {
     ]) {
       const res = await app.fastify.inject({ method: "GET", url, headers });
       expect(res.statusCode, url).toBe(404);
-      expect(res.body, url).not.toContain(second.token);
+      expect(res.body, url).not.toContain(second);
     }
 
     // inject 는 URL 파싱에서 `..` 세그먼트를 풀어 버려(위 케이스는 실제로 /api/auth/list-sessions 로 간다) 경로 조작을
@@ -293,7 +299,7 @@ describe("auth", () => {
     for (const path of ["/api/auth/ok/../list-sessions", "/api/auth/ok/%2e%2e/list-sessions"]) {
       const res = await rawRequest(path);
       expect(res.status, path).toBe(404);
-      expect(res.body, path).not.toContain(second.token);
+      expect(res.body, path).not.toContain(second);
     }
   });
 

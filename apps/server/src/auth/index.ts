@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { makeSignature } from "better-auth/crypto";
 import { bearer } from "better-auth/plugins/bearer";
 import * as authSchema from "../db/schema";
 import type { Db } from "../db/client";
@@ -50,7 +51,7 @@ export function createAuth(db: Db, config: { AUTH_SECRET: string; PUBLIC_URL: st
     ],
     session: { expiresIn: SESSION_MAX_AGE_S, updateAge: 60 * 60 * 24 },
     advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
-    plugins: [bearer()],
+    plugins: [bearer({ requireSignature: true })],
     telemetry: { enabled: false },
     ...(logger
       ? {
@@ -68,19 +69,34 @@ export function createAuth(db: Db, config: { AUTH_SECRET: string; PUBLIC_URL: st
 }
 export type Auth = ReturnType<typeof createAuth>;
 
-/** 세션 토큰(= /auth/local 응답 sessionToken)을 검증한다. Better Auth 자체 쿠키는 보지 않는다. */
+declare const signed: unique symbol;
+/** 밖으로 내는 세션 값 — 쿠키와 응답의 sessionToken. `session` 행의 token 과 섞이지 않게 형을 가른다 */
+export type SessionValue = string & { readonly [signed]: true };
+
+/**
+ * 세션 행의 token 에 `AUTH_SECRET` 으로 서명한다. 세션을 내주는 곳은 모두 이것을 지난다. 꼴(`<token>.<서명>`)은 Better Auth 의 서명한
+ * 쿠키와 같아서 확인을 그쪽에 맡기고, 0.19.0 의 서버도 이 값을 읽는다
+ */
+export async function signSession(auth: Auth, token: string): Promise<SessionValue> {
+  return `${token}.${await makeSignature(token, (await auth.$context).secret)}` as SessionValue;
+}
+
 /** 헤더 값이 될 수 있는 토큰만(가시 ASCII). wire 의 auth.token 은 임의 유니코드가 올 수 있다 — Headers 가 던지지 않게 먼저 거른다 */
 const TOKEN_RE = /^[\x21-\x7e]+$/;
 
-/** sessionId 는 Better Auth session 행의 id — 토큰 원문 대신 세션을 가리킬 때 쓴다(wire 소켓의 세션 단위 끊기) */
+/**
+ * 받은 세션 값을 확인하는 단 하나의 곳 — REST 의 머리말과 쿠키, 설치 파일, wire 핸드셰이크가 모두 부른다. 서명한 꼴(`signSession`)만
+ * 받는다. Better Auth 자체 쿠키는 보지 않는다. sessionId 는 session 행의 id 다 — 그 뒤로 세션은 이것으로 가리킨다(로그아웃, 비밀번호
+ * 변경이 남길 세션, wire 소켓의 세션 단위 끊기)
+ */
 export async function verifySessionToken(
   auth: Auth,
-  token: string,
+  value: string,
 ): Promise<{ userId: string; sessionId: string } | null> {
-  if (typeof token !== "string" || !TOKEN_RE.test(token)) return null;
+  if (typeof value !== "string" || !TOKEN_RE.test(value)) return null;
   try {
     const session = await auth.api.getSession({
-      headers: new Headers({ authorization: `Bearer ${token}` }),
+      headers: new Headers({ authorization: `Bearer ${value}` }),
     });
     return session ? { userId: session.user.id, sessionId: session.session.id } : null;
   } catch {

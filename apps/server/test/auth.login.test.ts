@@ -8,6 +8,7 @@ import type { App } from "../src/app";
 import { session as authSession } from "../src/db/schema";
 import { memberships } from "../src/db/schema";
 import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { rowTokenOf } from "./helpers/session";
 import { connectWire, openWire } from "./helpers/wire";
 
 let app: App | undefined;
@@ -473,7 +474,7 @@ describe("「내 계정」", () => {
     expect(hit).toBeDefined();
     // 답이 늦게 오면 그사이 새 비밀번호로 만든 세션이 보일 수 있다 — 옛 세션이 없는지를 본다
     await vi.waitFor(() => expect(hit?.tokens).toBeDefined());
-    expect(hit?.tokens).not.toContain(joined.sessionToken);
+    expect(hit?.tokens).not.toContain(rowTokenOf(joined.sessionToken));
   });
 
   it("me/password — 소켓을 끊는 순간엔 이미 그 세션 행이 없다(지우기 → 끊기 순서)", async () => {
@@ -488,7 +489,7 @@ describe("「내 계정」", () => {
         app.db.login
           .select({ id: authSession.id })
           .from(authSession)
-          .where(eq(authSession.token, other.sessionToken)),
+          .where(eq(authSession.token, rowTokenOf(other.sessionToken))),
       )
     )?.id;
     if (!otherSessionId) throw new Error("세션 행을 못 찾았다");
@@ -514,7 +515,7 @@ describe("「내 계정」", () => {
         app.db.login
           .select({ id: authSession.id })
           .from(authSession)
-          .where(eq(authSession.token, joined.sessionToken)),
+          .where(eq(authSession.token, rowTokenOf(joined.sessionToken))),
       )
     )?.id;
     if (!sessionId) throw new Error("세션 행을 못 찾았다");
@@ -601,7 +602,8 @@ describe("로그 위생", () => {
     for (const secret of [
       issued.token,
       resetToken,
-      sessionToken,
+      // 행의 token 만 나와도 걸리게 서명 앞까지만 견준다
+      rowTokenOf(sessionToken),
       PASSWORD,
       nextPassword,
       wrongPassword,
@@ -622,7 +624,7 @@ describe("Better Auth 세션의 클라이언트 IP — 서버의 신뢰 프록�
         a.db.login
           .select({ ip: authSession.ipAddress })
           .from(authSession)
-          .where(eq(authSession.token, token)),
+          .where(eq(authSession.token, rowTokenOf(token))),
       )
     )?.ip;
   const signIn = (a: App, remoteAddress: string, headers: Record<string, string>) =>

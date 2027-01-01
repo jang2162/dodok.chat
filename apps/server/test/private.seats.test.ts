@@ -18,6 +18,7 @@ import { newAgent } from "./helpers/control";
 import { lineUp, MANY_ROUND_TRIPS_MS } from "./helpers/db";
 import { bearer, leaks, type Room, seedRoom, type User } from "./helpers/private";
 import { createRunnerAgentForTest } from "./helpers/seed";
+import { openSession } from "./helpers/session";
 import { connectWire, type WireClient } from "./helpers/wire";
 
 const settle = async (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -463,7 +464,7 @@ describe("비공개 채널의 사람", () => {
       const [seat] = await app.db.select().from(memberships).where(eq(memberships.userId, solo.id));
       expect(seat?.deactivatedAt).toBeNull();
       expect(await seats()).toEqual([{ id: solo.id, admin: true }]);
-      const { token } = await loginAs(app, solo.id);
+      const { token } = await openSession(app, solo.id);
       expect((await call({ id: solo.id, token }, "POST", at("/unarchive"))).statusCode).toBe(200);
     });
   });
@@ -603,8 +604,3 @@ describe("비공개 채널의 사람", () => {
     expect((await row()).name).toBe(`${room.mark}-방`);
   });
 });
-
-async function loginAs(app: App, userId: string): Promise<{ token: string }> {
-  const session = await (await app.auth.$context).internalAdapter.createSession(userId);
-  return { token: session.token };
-}

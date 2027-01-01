@@ -17,7 +17,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandle
 import { z } from "zod";
 import type { Auth } from "../../auth";
 import { loadUser, loadWorkspace, setSessionCookie } from "../../auth/routes";
-import { requireRole, requireSession, roleOf, sessionTokenOf, sessionUser } from "../../auth/roles";
+import { requireRole, requireSession, roleOf, sessionUser } from "../../auth/roles";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
@@ -232,9 +232,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       if (me.role === "owner")
         throw apiError("FORBIDDEN", "소유자의 비밀번호는 로컬 토큰입니다. .env에서 변경하세요");
       const body = parseBody(ChangePasswordBody, request.body);
-      const keep = sessionTokenOf(request);
-      if (!keep) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
-      await changePassword(ctx.auth, me.id, keep, body, ctx.disconnectSessions);
+      await changePassword(ctx.auth, me.id, me.sessionId, body, ctx.disconnectSessions);
       // 본인이 바꿨으면 관리자가 앞서 낸 재설정 링크로 다시 바꾸지 못하게 한다
       await revokePendingResetLinks(ctx.db, {
         workspaceId: ctx.workspaceId,

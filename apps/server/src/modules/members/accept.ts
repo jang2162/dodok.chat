@@ -8,7 +8,7 @@ import { released } from "../../db/section";
 import type { AcceptInviteBody, ResetPasswordBody } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import { type Auth, OWNER_EMAIL } from "../../auth";
+import { type Auth, OWNER_EMAIL, type SessionValue, signSession } from "../../auth";
 import { membershipOf } from "../../auth/roles";
 import { type Db, type DbOrTx, one } from "../../db/client";
 import { invites, memberships, users } from "../../db/schema";
@@ -128,7 +128,7 @@ function internal(deps: AcceptDeps, err: unknown, what: string, ids: Record<stri
 export async function acceptInvite(
   deps: AcceptDeps,
   body: AcceptInviteBody,
-): Promise<{ userId: string; sessionToken: string }> {
+): Promise<{ userId: string; sessionToken: SessionValue }> {
   return deps.db.section(async () => {
     const email = normalizeEmail(body.email);
     const invite = await validInvite(deps, body.token, "invite", deps.now());
@@ -150,7 +150,7 @@ async function acceptHoldingEmail(
   body: AcceptInviteBody,
   email: string,
   invite: InviteRow,
-): Promise<{ userId: string; sessionToken: string }> {
+): Promise<{ userId: string; sessionToken: SessionValue }> {
   const { db, workspaceId } = deps;
   const ctx = await deps.auth.$context;
   const adapter = ctx.internalAdapter;
@@ -206,7 +206,7 @@ async function acceptHoldingEmail(
   }
   const session = await released(() => adapter.createSession(userId));
   deps.logger.info({ userId, inviteId: invite.id, role: invite.role }, "invite accepted");
-  return { userId, sessionToken: session.token };
+  return { userId, sessionToken: await signSession(deps.auth, session.token) };
 }
 
 /** 되돌리기도 실패하면 초대가 잡힌 채 남거나 Better Auth 사용자가 고아가 된다 — 사람이 봐야 하므로 운영 사건 */
@@ -251,7 +251,7 @@ export type ResetDeps = AcceptDeps & {
 export async function resetPassword(
   deps: ResetDeps,
   body: ResetPasswordBody,
-): Promise<{ userId: string; sessionToken: string }> {
+): Promise<{ userId: string; sessionToken: SessionValue }> {
   return deps.db.section(async () => {
     const invite = await validInvite(deps, body.token, "reset", deps.now());
     const userId = invite.targetUserId;
@@ -291,6 +291,6 @@ export async function resetPassword(
     }
     const session = await released(() => adapter.createSession(userId));
     deps.logger.info({ userId, inviteId: invite.id }, "password reset");
-    return { userId, sessionToken: session.token };
+    return { userId, sessionToken: await signSession(deps.auth, session.token) };
   });
 }

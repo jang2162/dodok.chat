@@ -27,6 +27,7 @@ import { makePng } from "../helpers/png";
 import { connectWire, recordEvents, waitFor, type WireClient, type WirePayload } from "../helpers/wire";
 import { openclawOf, soleGateway } from "../helpers/openclaw";
 import { channelConversation } from "../helpers/seed";
+import { openSession } from "../helpers/session";
 
 vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
@@ -53,7 +54,7 @@ async function userWithRole(app: App, handle: string, role: string): Promise<{ t
     createdAt: new Date(),
   });
   await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
-  return { token: (await ctx.internalAdapter.createSession(id)).token };
+  return { token: (await openSession(app, id)).token };
 }
 
 /** 같은 연결의 ack 왕복 한 번 — 그 전에 서버가 보낸 이벤트는 이미 도착했다(없는 채널 구독은 NOT_FOUND ack) */

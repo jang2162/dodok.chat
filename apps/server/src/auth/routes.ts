@@ -4,15 +4,23 @@ import { fromNodeHeaders } from "better-auth/node";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 import { type Db, one } from "../db/client";
-import { users, workspaces } from "../db/schema";
+import { session as authSession, users, workspaces } from "../db/schema";
 import { apiError, HttpError } from "../http/errors";
 import type { Logger } from "../logger";
 import { normalizeEmail } from "../modules/members/accept";
 import { readMyStatus } from "../modules/profile/status";
 import { recordRateLimit } from "../modules/ops/http-limits";
 import type { OpsService } from "../modules/ops/service";
-import { type Auth, CLIENT_IP_HEADER, OWNER_EMAIL, SESSION_COOKIE, SESSION_MAX_AGE_S } from "./index";
-import { membershipOf, requireRole, requireSession, sessionTokenOf, sessionUser } from "./roles";
+import {
+  type Auth,
+  CLIENT_IP_HEADER,
+  OWNER_EMAIL,
+  SESSION_COOKIE,
+  SESSION_MAX_AGE_S,
+  type SessionValue,
+  signSession,
+} from "./index";
+import { membershipOf, requireRole, requireSession, sessionUser } from "./roles";
 import { inSection } from "../http/in-section";
 
 // 라우트 모듈들이 이 경로로 가져온다 — 정의는 auth/roles.ts
@@ -99,12 +107,13 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
   fastify.post("/api/v1/auth/local", { onRequest: ctx.loginLimit }, async (request, reply) => {
     const body = LocalLoginBody.safeParse(request.body);
     if (!body.success) throw apiError("VALIDATION", "token 또는 email과 password가 필요합니다");
-    const signed =
+    const { token, user } =
       "token" in body.data
         ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않습니다")
         : await signInMember(ctx, request, body.data.email, body.data.password);
-    setSessionCookie(reply, signed.token, ctx.secureCookie);
-    return { sessionToken: signed.token, user: await ctx.db.section(() => loadUser(ctx.db, signed.user.id)) };
+    const sessionToken = await signSession(ctx.auth, token);
+    setSessionCookie(reply, sessionToken, ctx.secureCookie);
+    return { sessionToken, user: await ctx.db.section(() => loadUser(ctx.db, user.id)) };
   });
 
   fastify.get(
@@ -124,9 +133,9 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
 
   // 같은 쿠키를 쓰는 다른 탭의 소켓도 이 세션이다 — 세션 행을 지운 뒤 그 세션의 소켓을 모두 끊는다
   fastify.post("/api/v1/auth/logout", { preHandler: requireSession(ctx) }, async (request, reply) => {
-    const token = sessionTokenOf(request);
-    if (token) await ctx.auth.api.signOut({ headers: bearerHeaders(token) });
-    ctx.disconnectSessions([sessionUser(request).sessionId]);
+    const { sessionId } = sessionUser(request);
+    await ctx.db.login.delete(authSession).where(eq(authSession.id, sessionId));
+    ctx.disconnectSessions([sessionId]);
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
     return { ok: true };
   });
@@ -191,18 +200,14 @@ function betterAuthHeaders(request: FastifyRequest): Headers {
   return headers;
 }
 
-export function setSessionCookie(reply: FastifyReply, token: string, secure: boolean): void {
-  reply.setCookie(SESSION_COOKIE, token, {
+export function setSessionCookie(reply: FastifyReply, value: SessionValue, secure: boolean): void {
+  reply.setCookie(SESSION_COOKIE, value, {
     path: "/",
     httpOnly: true,
     sameSite: "lax",
     secure,
     maxAge: SESSION_MAX_AGE_S,
   });
-}
-
-function bearerHeaders(token: string): Headers {
-  return new Headers({ authorization: `Bearer ${token}` });
 }
 
 export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; name: string }> {

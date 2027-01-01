@@ -11,6 +11,7 @@ import { account as authAccount, session as authSession, user as authUser } from
 import { agents, invites, memberships, opsEvents, users } from "../src/db/schema";
 import { findValidInvite } from "../src/modules/members/invites";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
+import { openSession } from "./helpers/session";
 import { connectWire } from "./helpers/wire";
 
 let app: App | undefined;
@@ -369,8 +370,7 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
       accountId: id,
       password: await ctx.password.hash("ghost-password-123"),
     });
-    const session = await ctx.internalAdapter.createSession(id);
-    return { id, sessionToken: session.token };
+    return { id, sessionToken: (await openSession(a, id)).token };
   }
   const authRows = async (a: App, userId: string) => ({
     user: (await a.db.login.select().from(authUser).where(eq(authUser.id, userId))).length,

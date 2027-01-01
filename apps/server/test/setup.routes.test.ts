@@ -14,6 +14,7 @@ import { PLUGIN_BUNDLE_ENTRY } from "../src/modules/setup/plugin-file";
 import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
+import { openSession } from "./helpers/session";
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
@@ -35,7 +36,7 @@ function tinyPluginTgz(bundle: Buffer): Buffer {
   return gzipSync(Buffer.concat([header, body, Buffer.alloc(1024)]));
 }
 
-/** 두 번째 사용자 — membership role 을 준다(Phase 4 팀원 대비). role 이 null 이면 membership 행을 만들지 않는다. 세션은 Better Auth 내부 어댑터로 바로 낸다 */
+/** 두 번째 사용자 — membership role 을 준다(Phase 4 팀원 대비). role 이 null 이면 membership 행을 만들지 않는다. 세션은 로그인을 거치지 않고 바로 낸다 */
 async function userWithRole(app: App, handle: string, role: string | null) {
   const ctx = await app.auth.$context;
   const id = uuid();
@@ -53,8 +54,7 @@ async function userWithRole(app: App, handle: string, role: string | null) {
   });
   if (role !== null)
     await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
-  const session = await ctx.internalAdapter.createSession(id);
-  return { id, headers: { authorization: `Bearer ${session.token}` } };
+  return { id, headers: { authorization: `Bearer ${(await openSession(app, id)).token}` } };
 }
 
 describe("설정 API /api/v1/setup", () => {

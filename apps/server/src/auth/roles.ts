@@ -65,8 +65,7 @@ export async function assertRole(
  */
 export function requireSession(ctx: GuardContext) {
   return async (request: FastifyRequest, _reply: FastifyReply): Promise<void> => {
-    const token = sessionTokenOf(request);
-    const session = token ? await verifySessionToken(ctx.auth, token) : null;
+    const session = await sessionOf(ctx.auth, request);
     if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
     const role = await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, session.userId));
     if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아닙니다");
@@ -107,11 +106,10 @@ export function sessionUser(request: FastifyRequest): {
   return request.user;
 }
 
-export function sessionTokenOf(request: FastifyRequest): string | undefined {
+/** 요청이 낸 세션 — `Authorization` 머리말이 먼저, 없으면 쿠키. 내지 않았거나 맞지 않으면 null */
+export async function sessionOf(auth: Auth, request: FastifyRequest): ReturnType<typeof verifySessionToken> {
   const header = request.headers.authorization;
-  if (header && header.slice(0, 7).toLowerCase() === "bearer ") {
-    const token = header.slice(7).trim();
-    if (token) return token;
-  }
-  return request.cookies[SESSION_COOKIE] || undefined;
+  const bearer = header?.slice(0, 7).toLowerCase() === "bearer " ? header.slice(7).trim() : "";
+  const value = bearer || request.cookies[SESSION_COOKIE];
+  return value ? verifySessionToken(auth, value) : null;
 }

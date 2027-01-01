@@ -13,6 +13,7 @@ import { listSubscriptions } from "../src/modules/push/service";
 import { sweepExpiredSessions } from "../src/realtime/socket";
 import { bootTestApp, login, noExternalTransport, userWithRole } from "./helpers/app";
 import { testEnv } from "./helpers/env";
+import { openSession } from "./helpers/session";
 
 const ENDPOINT = "https://fcm.googleapis.com/fcm/send/device-1";
 const KEYS = {
@@ -186,7 +187,7 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
   });
 
   const newSession = async () => {
-    const s = await (await app.auth.$context).internalAdapter.createSession(userId);
+    const s = await openSession(app, userId);
     return { id: s.id, token: s.token, headers: { authorization: `Bearer ${s.token}` } };
   };
   const subscribe = async (who: { headers: { authorization: string } }, endpoint: string) => {
