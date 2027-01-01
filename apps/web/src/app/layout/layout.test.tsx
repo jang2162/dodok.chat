@@ -497,6 +497,37 @@ describe("AppShell", () => {
     }
   });
 
+  it("세션과 참여자를 받기 전의 머리에는 앞이 빈 「·」 와 「0」 이 없다", async () => {
+    let show = () => {};
+    const shown = new Promise<void>((resolve) => (show = resolve));
+    const channel = channelOf("a", { name: "general", topic: "주문과 배송" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = String(input);
+        if (url === "/api/v1/auth/me") return json(200, ME);
+        if (url === "/api/v1/orgs/default/channels") return json(200, { channels: [channel] });
+        if (url === "/api/v1/orgs/default/channels/a") return json(200, { channel });
+        if (url === "/api/v1/orgs/default/channels/a/members") await shown;
+        if (url === "/api/v1/orgs/default/conversations/a") {
+          await shown;
+          return json(200, { conversation: conversationOf("a", { title: "배송 지연 조사" }) });
+        }
+        return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
+      }),
+    );
+    renderRoute("/c/a/s/a");
+    const header = await screen.findByTestId("channel-header");
+    await within(header).findByText("주문과 배송");
+    expect(within(header).queryByText("·")).toBeNull();
+    expect(within(header).getByRole("button", { name: "참여자" })).toHaveTextContent(/^$/);
+
+    show();
+    await within(header).findByText("배송 지연 조사");
+    expect(within(header).getByText("·")).toBeInTheDocument();
+    expect(await within(header).findByRole("button", { name: /^참여자 \d+명$/ })).toBeInTheDocument();
+  });
+
   it("좁은 화면은 사이드바를 시트로 접는다 — 헤더 메뉴 버튼으로 열고, 링크를 누르면 닫힌다", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
       matches: query === "(max-width: 767px)",

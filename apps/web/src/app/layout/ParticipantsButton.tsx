@@ -342,7 +342,9 @@ export function ParticipantsButton({
     </>
   );
 
-  const label = `참여자 ${total}명`;
+  // 받기 전에는 수를 적지 않는다. 받지 못했으면 아는 만큼만 센다
+  const counted = !members.isPending && !people.isPending;
+  const label = counted ? `참여자 ${total}명` : "참여자";
   const trigger = (
     <AriaButton
       ref={triggerRef as RefObject<HTMLButtonElement | null> | undefined}
@@ -366,7 +368,7 @@ export function ParticipantsButton({
           />
         ))}
       </span>
-      <span className="font-medium tabular-nums text-ui-fg">{total}</span>
+      {counted && <span className="font-medium tabular-nums text-ui-fg">{total}</span>}
     </AriaButton>
   );
 

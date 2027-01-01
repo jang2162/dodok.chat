@@ -216,9 +216,11 @@ export function ChannelHeader({
           <ConversationTitle channelId={channelId} conversationId={conversationId} />
           {!narrow && channel.data?.topic && (
             <>
-              <span aria-hidden className="shrink-0 text-ui-muted">
-                ·
-              </span>
+              {(!isSession || conversation) && (
+                <span aria-hidden className="shrink-0 text-ui-muted">
+                  ·
+                </span>
+              )}
               <span className="truncate text-ui-muted" title={channel.data.topic}>
                 {channel.data.topic}
               </span>
