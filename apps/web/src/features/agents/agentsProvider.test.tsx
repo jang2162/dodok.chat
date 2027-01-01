@@ -229,6 +229,8 @@ describe("고정한 것을 쥔다", () => {
     const create = within(dialog).getByRole("button", { name: "만들기" });
     expect(create).toBeDisabled();
     await userEvent.click(create);
+    // React Aria 는 누른 뒤 click 이 오지 않으면 80ms 뒤에 스스로 부른다 — 그 전에 풀면 저절로 제출된다
+    await act(() => new Promise((r) => setTimeout(r, 120)));
     expect(server.bodies("POST")).toEqual([]);
 
     runners[1] = runnerOf(2, { label: "B" });
