@@ -21,26 +21,31 @@ const external = ["better-sqlite3"];
 const runtimeDeps = [...external, "ws"];
 
 /**
- * @sillplate/db 는 자기 마이그레이션 폴더를 파일 옆(`../migrations`)에서 찾는데, 번들 뒤에는 그 자리가 dist/ 의 옆이 된다. SQL 을
- * dist/core-migrations 에 담고 그쪽을 보게 바꾼다. 라이브러리를 올려 그 글이 달라지면 빌드가 멈춘다
+ * @sillplate/db 와 @sillplate/auth 는 자기 마이그레이션 폴더를 파일 옆(`../migrations`)에서 찾는데, 번들 뒤에는 그 자리가 dist/ 의 옆이
+ * 된다. SQL 을 dist/ 아래에 담고 그쪽을 보게 바꾼다. 라이브러리를 올려 그 글이 달라지거나 파일을 옮기면 빌드가 멈춘다
  */
-const CORE_FROM = "../migrations";
+const SQL_FROM = "../migrations";
+const SQL_OF = {
+  db: { file: "sources.js", to: "core-migrations", first: "0001_core_foundation.sql" },
+  auth: { file: "source.js", to: "auth-migrations", first: "0001_auth.sql" },
+};
 const coreMigrations = {
   name: "core-migrations",
   setup(b) {
-    b.onLoad({ filter: /@sillplate[\\/]db[\\/]dist[\\/]sources\.js$/ }, ({ path }) => {
-      const code = readFileSync(path, "utf8");
-      if (code.split(`'${CORE_FROM}'`).length !== 2)
-        throw new Error("@sillplate/db 의 마이그레이션 경로를 찾지 못했다 — build.mjs 를 맞춘다");
-      rmSync("dist/core-migrations", { recursive: true, force: true });
-      cpSync(join(dirname(path), CORE_FROM), "dist/core-migrations", { recursive: true });
-      return { contents: code.replace(`'${CORE_FROM}'`, "'./core-migrations'"), loader: "js" };
-    });
-    b.onEnd(() => {
-      readFileSync(
-        fileURLToPath(new URL("../dist/core-migrations/0001_core_foundation.sql", import.meta.url)),
-      );
-    });
+    for (const [name, { file, to, first }] of Object.entries(SQL_OF)) {
+      const filter = new RegExp(`@sillplate[\\\\/]${name}[\\\\/]dist[\\\\/]${file.replace(".", "\\.")}$`);
+      b.onLoad({ filter }, ({ path }) => {
+        const code = readFileSync(path, "utf8");
+        if (code.split(`'${SQL_FROM}'`).length !== 2)
+          throw new Error(`@sillplate/${name} 의 마이그레이션 경로를 찾지 못했다 — build.mjs 를 맞춘다`);
+        rmSync(`dist/${to}`, { recursive: true, force: true });
+        cpSync(join(dirname(path), SQL_FROM), `dist/${to}`, { recursive: true });
+        return { contents: code.replace(`'${SQL_FROM}'`, `'./${to}'`), loader: "js" };
+      });
+      b.onEnd(() => {
+        readFileSync(fileURLToPath(new URL(`../dist/${to}/${first}`, import.meta.url)));
+      });
+    }
   },
 };
 

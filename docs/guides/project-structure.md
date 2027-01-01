@@ -1269,7 +1269,7 @@ src/
 ---
 
 운영 번들 스크립트(`apps/server/scripts/`, Phase 3 ① — 정본은 각 파일 머리 주석):
-- `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(옛 명령의 자리)(ESM, 소스맵). external 은 `better-sqlite3` 하나, `@sillplate/db` 의 마이그레이션은 `dist/core-migrations/` 에 담는다, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
+- `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(옛 명령의 자리)(ESM, 소스맵). external 은 `better-sqlite3` 하나, `@sillplate/db` 와 `@sillplate/auth` 의 마이그레이션은 `dist/core-migrations/`, `dist/auth-migrations/` 에 담는다, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
 - `prune-runtime-deps.mjs` — `pnpm deploy --prod` 산출물에서 `runtime-deps.json` 이름들의 닫힘(dependencies·optional·peer)만 평평한 `node_modules` 로 옮긴다. 루트 `Dockerfile` 의 `deploy` 단계와 `bundle-smoke` 가 같은 명령으로 쓴다.
 - `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤, 시험용 PostgreSQL 이 떠 있어야 한다) — 저장소 밖 임시 디렉터리에 이미지와 같은 배치를 만들어 0.1.0 의 표본을 `migrate` 로 옮기고, `grant-app-login` 한 로그인으로 띄워 `/healthz`·`/mcp`·정상 종료를 본다. 자세한 단계는 그 파일의 머리 주석.
 - `precompress-web.mjs <dir>` — 빌드된 웹의 텍스트 파일(1 KiB 이상, `.js .mjs .css .html .svg .json .webmanifest .txt .map`) 옆에 `.br`·`.gz` 를 쓴다(원본보다 작을 때만). 루트 `Dockerfile` 의 web 단계가 부르고, 서버(`http/web-static.ts`)는 요청마다 압축하지 않고 이 형제 파일을 고른다.

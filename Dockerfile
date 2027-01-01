@@ -1,6 +1,6 @@
 # dodok 앱 이미지 — 서버 번들과 빌드된 웹을 컨테이너 하나에(앱 컨테이너 하나 스펙 3.1). 빌드 컨텍스트는 저장소 루트(compose.yaml)
 #   source  pnpm 스토어(lockfile 만으로)와 소스 — 아래 단계들이 이 층을 나눠 쓴다
-#   build   서버 설치·번들(dist/main.js·dist/core-migrations + 소스맵)
+#   build   서버 설치·번들(dist/main.js·dist/core-migrations·dist/auth-migrations + 소스맵)
 #   deploy  lockfile 의 운영 의존성 배치에서 번들이 런타임에 찾는 것의 닫힘만 남긴 node_modules(/runtime/node_modules)
 #   plugin  설정 마법사가 내려 주는 플러그인 tgz(pack:plugin)
 #   runner  연결 페이지가 내려 주는 Claude 러너 tgz(pack:runner)
