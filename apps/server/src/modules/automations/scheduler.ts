@@ -74,7 +74,7 @@ async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, n
       return;
     }
     try {
-      await postAutomationMessage(deps, a);
+      await postAutomationMessage(deps, a, undefined, seen);
     } catch (err) {
       await markFailed(deps, a, err);
       return;

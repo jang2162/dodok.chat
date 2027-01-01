@@ -1,22 +1,17 @@
 /** 자동화의 글을 채널로 보냈을 때 올릴 세션 — 있는 것을 고르거나 새로 연다. 그 채널에 보내도 되는지는 부르는 쪽(proactive.ts)이 이미 봤다 */
-import { type ChannelPost, foldHeaderText, Id } from "@dodok/shared";
-import { and, desc, eq, gte, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { type ChannelPost, dayOf, foldHeaderText, Id } from "@dodok/shared";
+import { and, desc, eq, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { AdapterError } from "../../adapters/types";
 import { one } from "../../db/client";
 import { conversations, proactiveSessions } from "../../db/schema";
 import { startOfDay } from "../automations/schedule";
 import { autoTitle } from "../conversations/service";
-import { clipTitle, createConversation, TITLE_MAX } from "../conversations/store";
+import { datedTitle, dayLabel, timeLabel } from "../conversations/dated-title";
+import { clipTitle, createConversation } from "../conversations/store";
 import type { PickConversation } from "../messages/service";
 
 /** 실행이나 하루가 끝나면 쓸 일이 없는 줄이다 */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
-
-/** 그 시간대의 날(`2026-12-31`) */
-const dayOf = (timeZone: string, at: Date): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
-    at,
-  );
 
 /** 에이전트가 첫 줄에 적은 것 — 세션 ID 거나 제목. 세션 하나를 가리키지 못하면 undefined */
 function parsePick(raw: string): { id: string } | { title: string } | undefined {
@@ -107,24 +102,14 @@ export function pickProactiveSession(input: {
     const openDefault = async () => {
       const name = foldHeaderText(post.jobName ?? "");
       const head = name || autoTitle(input.text, () => undefined);
-      const date = new Intl.DateTimeFormat("ko-KR", { timeZone, month: "long", day: "numeric" }).format(now);
-      const titled = (tail: string) => clipTitle(head, TITLE_MAX - tail.length).trimEnd() + tail;
-      const title = titled(` · ${date}`);
-      const taken = await one(
-        tx
-          .select({ id: conversations.id })
-          .from(conversations)
-          .where(
-            and(
-              eq(conversations.channelId, channelId),
-              eq(conversations.title, title),
-              gte(conversations.createdAt, startOfDay(timeZone, now)),
-            ),
-          )
-          .limit(1),
-      );
-      const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
-      return open(taken ? titled(` · ${date} ${time.format(now)}`) : title, name ? "user" : "auto");
+      const title = await datedTitle(tx, {
+        channelId,
+        head,
+        label: dayLabel(timeZone, now),
+        again: timeLabel(timeZone, now),
+        from: startOfDay(timeZone, now),
+      });
+      return open(title, name ? "user" : "auto");
     };
 
     const runKey = post.runId === undefined ? undefined : `run:${post.jobId}:${post.runId}`;

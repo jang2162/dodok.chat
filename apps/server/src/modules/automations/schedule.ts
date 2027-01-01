@@ -88,6 +88,10 @@ function wallToInstant(fmt: Intl.DateTimeFormat, wall: number): number {
   return hi * MINUTE_MS;
 }
 
+/** 그 시간대에서 그날(`2026-12-31`)의 첫 순간 */
+export const startOfDate = (timeZone: string, day: string): Date =>
+  new Date(wallToInstant(formatterFor(timeZone), Date.parse(`${day}T00:00:00Z`)));
+
 /** 그 시간대에서 at 이 든 날의 첫 순간 */
 export function startOfDay(timeZone: string, at: Date): Date {
   const fmt = formatterFor(timeZone);

@@ -110,6 +110,8 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.gateways.updateTarget,
   pgSchema.runnerTokens.updateSentAt,
   pgSchema.runnerTokens.updateTarget,
+  pgSchema.automations.sessionJson,
+  pgSchema.automations.sessionSince,
 ]);
 
 function specOf(table: PgTable): TableSpec {

@@ -20,6 +20,7 @@ import {
   type Attachment,
   type AutomationKind,
   type AutomationSchedule,
+  AutomationSession,
   type AutomationStatus,
   type ComponentState,
   type ComponentsV1,
@@ -1894,7 +1895,10 @@ export const automations = pgTable(
     name: str("name").notNull(),
     channelId: uuid("channel_id").notNull(),
     // 자동화가 게시하는 자기 세션(채널 세션 스펙 「자동화」 절) — 첫 게시가 만든다. 닫혔거나 다른 채널의 것이면 게시가 새 세션으로 바꿔 단다(automations/post.ts)
+    // `session_json` 이 same 일 때만 쓴다 — 기간이나 게시마다 여는 세션은 여기 적지 않아, same 으로 돌아오면 이 세션을 잇는다
     conversationId: uuid("conversation_id"),
+    sessionJson: json<AutomationSession>("session_json").notNull().default({ mode: "same" }),
+    sessionSince: ts("session_since"),
     kind: str("kind").$type<AutomationKind>().notNull(),
     // 평문 `@핸들` — 게시할 때 토큰화한다(계획 판정 PA1)
     bodyMd: str("body_md").notNull(),

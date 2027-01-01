@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
+import { AutomationSession } from "./session";
+
+export * from "./session";
 
 // 자동화 계약(자동화 스펙 「데이터 모델」·「관리 API」 절) — 예약·웹훅 트리거가 정한 채널에 정한 문구를 게시한다. admin 이상.
 // 웹훅 토큰 원문은 만들기·재발급 응답의 webhookUrl 에만 있고 목록에는 tokenPrefix 만 싣는다
@@ -44,6 +47,7 @@ export const CreateAutomationBody = z.discriminatedUnion("kind", [
     channelId: Id,
     bodyMd: AutomationBodyMd,
     schedule: AutomationSchedule,
+    session: AutomationSession.default({ mode: "same" }),
     enabled: z.boolean().default(true),
   }),
   z.object({
@@ -51,6 +55,7 @@ export const CreateAutomationBody = z.discriminatedUnion("kind", [
     name: AutomationName,
     channelId: Id,
     bodyMd: AutomationBodyMd,
+    session: AutomationSession.default({ mode: "same" }),
     enabled: z.boolean().default(true),
   }),
 ]);
@@ -62,6 +67,7 @@ export const UpdateAutomationBody = z.object({
   channelId: Id.optional(),
   bodyMd: AutomationBodyMd.optional(),
   schedule: AutomationSchedule.optional(),
+  session: AutomationSession.optional(),
   enabled: z.boolean().optional(),
 });
 export type UpdateAutomationBody = z.infer<typeof UpdateAutomationBody>;
@@ -85,6 +91,10 @@ export const AutomationSummary = z.object({
   bodyMd: z.string(),
   enabled: z.boolean(),
   schedule: AutomationSchedule.optional(),
+  /** 0.18.0 까지의 서버는 보내지 않는다 — 늘 같은 세션이다 */
+  session: AutomationSession.optional(),
+  /** 지금의 session 을 고른 때 — 기간을 세는 처음. same 이면 없다 */
+  sessionSince: IsoDateTime.optional(),
   nextRunAt: IsoDateTime.optional(),
   tokenPrefix: z.string().optional(),
   lastRunAt: IsoDateTime.optional(),

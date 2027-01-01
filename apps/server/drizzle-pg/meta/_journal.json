@@ -120,6 +120,13 @@
       "when": 1798722627012,
       "tag": "0016_proactive_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798767974215,
+      "tag": "0017_automation_session",
+      "breakpoints": true
     }
   ]
 }

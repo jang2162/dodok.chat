@@ -8,8 +8,10 @@ import {
   type AutomationCreated,
   type AutomationPosted,
   type AutomationSchedule,
+  type AutomationSession,
   CreateAutomationBody,
   Id,
+  sameSession,
   UpdateAutomationBody,
 } from "@dodok/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -52,6 +54,12 @@ export type AutomationRouteContext = {
 };
 
 type Manager = ReturnType<typeof sessionUser>;
+
+/** 고른 세션과 그때 — 기간은 이때부터 센다 */
+const sessionSet = (session: AutomationSession, at: Date) => ({
+  sessionJson: session,
+  sessionSince: session.mode === "same" ? null : at,
+});
 
 const AutomationParams = z.object({ id: Id });
 
@@ -125,6 +133,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           bodyMd: body.bodyMd,
           enabled: body.enabled,
           scheduleJson: body.kind === "schedule" ? body.schedule : null,
+          ...sessionSet(body.session, at),
           tokenHash: token?.hash ?? null,
           tokenPrefix: token?.prefix ?? null,
           createdBy,
@@ -165,6 +174,10 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           bodyMd: patch.bodyMd,
           scheduleJson: patch.schedule,
           enabled: patch.enabled,
+          // 대화상자는 모든 칸을 보낸다 — 그대로인 것을 새로 고른 것으로 세면 저장할 때마다 기간이 새로 시작한다
+          ...(patch.session !== undefined && !sameSession(patch.session, before.sessionJson)
+            ? sessionSet(patch.session, at)
+            : {}),
           updatedAt: at,
         });
         // 켜짐·예약이 실제로 바뀔 때만 다시 센다(끄면 비운다). 같은 값을 다시 보내는 저장(대화상자는 모든 칸을 보낸다)마다 세면 기한이

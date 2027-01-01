@@ -29,6 +29,8 @@ export async function toAutomationSummary(db: DbOrTx, row: AutomationRow): Promi
       bodyMd: row.bodyMd,
       enabled: row.enabled,
       schedule: row.scheduleJson ?? undefined,
+      session: row.sessionJson,
+      sessionSince: row.sessionSince?.toISOString(),
       nextRunAt: row.nextRunAt?.toISOString(),
       tokenPrefix: row.tokenPrefix ?? undefined,
       lastRunAt: row.lastRunAt?.toISOString(),
