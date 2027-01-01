@@ -117,7 +117,7 @@ describe("SetupPage", () => {
       answers: { "POST setup/check": () => problem(401, "setup_key_invalid") },
     });
     open("");
-    expect(await screen.findByText("docker compose logs app")).toBeInTheDocument();
+    expect(await screen.findByLabelText("명령")).toHaveValue("docker compose logs app");
     await userEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("설정 키를 입력하세요.")).toBeInTheDocument();
     expect(server.bodyOf("POST setup/check")).toBeUndefined();
@@ -132,7 +132,7 @@ describe("SetupPage", () => {
     loginServer({ auth: NEW, answers: { "POST setup/check": () => problem(401, "setup_key_expired") } });
     open();
     expect(await screen.findByText("설정 키가 만료되었습니다")).toBeInTheDocument();
-    expect(screen.getByText("docker compose exec app dodok-server setup key")).toBeInTheDocument();
+    expect(screen.getByLabelText("명령")).toHaveValue("docker compose exec app dodok-server setup key");
   });
 
   it.each([

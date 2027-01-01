@@ -1,9 +1,8 @@
-import { Alert, Button, Field, Radio, RadioGroup } from "@develma/ui";
+import { Alert, Button, CopyField, Field, Radio, RadioGroup } from "@develma/ui";
 import { type SessionUser, type SignInPolicy, useEnrollment, useSetup } from "@sillplate/auth/react";
 import { Navigate } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { tellTabs } from "@/app/session";
-import { CopyBlock } from "@/features/setup/sections";
 import { AuthCard } from "./AuthCard";
 import { AuthGate, type LoginConfig } from "./AuthGate";
 import { authClient } from "./client";
@@ -86,7 +85,7 @@ function Steps({ config }: { config: LoginConfig }) {
         <Alert color="warn" live="polite" title="설정 키가 만료되었습니다">
           서버에서 아래 명령을 실행하고 새 링크를 여세요. 키는 24시간 동안 사용할 수 있습니다.
         </Alert>
-        <CopyBlock wrap text={NEW_KEY} label="명령 복사" />
+        <CopyField aria-label="명령" value={NEW_KEY} className="w-full" />
       </AuthCard>
     );
   if (step === "key") {
@@ -114,7 +113,7 @@ function Steps({ config }: { config: LoginConfig }) {
             onChange={(e) => setKey(e.target.value)}
             error={wrong ?? (submitted && key.trim() === "" ? "설정 키를 입력하세요." : undefined)}
           />
-          <CopyBlock wrap text={SHOW_LOG} label="명령 복사" />
+          <CopyField aria-label="명령" value={SHOW_LOG} size="sm" className="w-full" />
           <FormError error={wrong === undefined ? error?.message : undefined} />
           <Button type="submit" loading={busy}>
             다음

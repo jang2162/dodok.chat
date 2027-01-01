@@ -32,12 +32,15 @@ export function RecoveryCodes({ codes }: { codes: readonly string[] }) {
       <Alert color="warn" title="지금만 볼 수 있습니다">
         인증 기기를 잃어버렸을 때 이 코드로 로그인합니다. 코드마다 한 번만 쓸 수 있습니다.
       </Alert>
+      {/* 코드 하나가 두 줄로 갈리면 옮겨 적다 틀린다 — 둘이 나란히 들어갈 폭이 아니면 한 줄에 하나씩 놓는다(코드는 17자) */}
       <ul
         aria-label="복구 코드"
-        className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-ui bg-ui-sunken px-3 py-2.5 font-mono text-xs select-all"
+        className="grid grid-cols-[repeat(auto-fill,minmax(17ch,1fr))] gap-x-4 gap-y-1.5 rounded-ui bg-ui-sunken px-3 py-2.5 font-mono text-xs select-all"
       >
         {codes.map((code) => (
-          <li key={code}>{code}</li>
+          <li key={code} className="whitespace-nowrap">
+            {code}
+          </li>
         ))}
       </ul>
       {copied === "failed" && (
