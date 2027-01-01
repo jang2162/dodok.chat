@@ -91,12 +91,9 @@ export function ToolCallRow({ row, live, approved }: { row: ToolRow; live: boole
           </span>
         </>
       )}
-      {truncated && <span className="shrink-0 text-[11px] text-ui-muted">{TRUNCATED_NOTE}</span>}
+      {truncated && <span className="shrink-0 text-xs text-ui-muted">{TRUNCATED_NOTE}</span>}
       {approved && (
-        <span
-          id={chipId}
-          className="shrink-0 rounded-full bg-ui-sunken px-2 py-0.5 text-[11px] text-ui-muted"
-        >
+        <span id={chipId} className="shrink-0 rounded-full bg-ui-sunken px-2 py-0.5 text-xs text-ui-muted">
           승인
         </span>
       )}
@@ -161,7 +158,7 @@ function Raw({ what, text }: { what: string; text: string | undefined }) {
   if (text === undefined) return null;
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[11px] text-ui-muted">{what}</span>
+      <span className="text-xs text-ui-muted">{what}</span>
       <pre className={RAW}>{text}</pre>
     </div>
   );
@@ -180,7 +177,7 @@ function RawArgs({ args }: { args: string | undefined }) {
         aria-controls={bodyId}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "self-start rounded-ui-sm text-[11px] text-ui-muted underline underline-offset-2 hover:text-ui-fg",
+          "self-start rounded-ui-sm text-xs text-ui-muted underline underline-offset-2 hover:text-ui-fg",
           "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
           narrow && "min-h-11 min-w-11 text-left",
         )}

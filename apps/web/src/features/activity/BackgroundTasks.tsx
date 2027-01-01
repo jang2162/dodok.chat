@@ -183,7 +183,7 @@ export function TaskRow({
         {open(
           <>
             <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-ui-accent" />
-            <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-[11px] text-ui-muted">
+            <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-xs text-ui-muted">
               {kind}
             </span>
             <span title={task.description} className="min-w-0 flex-1 truncate font-mono">

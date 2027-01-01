@@ -167,7 +167,7 @@ export function RunCard({
             <span
               data-slot="run-status"
               className={cn(
-                "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
                 TONE_CLASS[runStatusTone(run.status)],
               )}
             >
@@ -178,7 +178,7 @@ export function RunCard({
             <span
               data-slot="background-chip"
               aria-label={backgroundChipLabel(taskCount)}
-              className="shrink-0 rounded-full bg-ui-accent-soft px-2 py-0.5 text-[11px] font-medium text-ui-accent-text"
+              className="shrink-0 rounded-full bg-ui-accent-soft px-2 py-0.5 text-xs font-medium text-ui-accent-text"
             >
               {backgroundChipText(taskCount)}
             </span>

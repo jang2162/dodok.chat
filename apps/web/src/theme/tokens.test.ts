@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -141,6 +141,20 @@ describe("에이전트 아바타의 이니셜(ui/identity-avatar.tsx)", () => {
   )("%s 의 %i번 색 ≥ 4.5 — 채움이 불투명해 어느 줄 위에서나 같다", (theme, n) => {
     expect(contrast(ink(theme, n), color(theme, `agent-${n}/16@ui-bg`))).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+it("보이는 글은 12px(기본 크기의 보조 글)보다 작지 않다", () => {
+  // 로고처럼 그린 프로그램 표시의 두 글자와 차트의 눈금만 더 작다
+  const drawn = ["features/runners/ProgramBadge.tsx", "features/surfaces/chart/Plot.tsx"];
+  const root = resolve(REPO, "apps/web/src");
+  const small = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".tsx") && !path.includes(".test.") && !drawn.includes(path))
+    .filter((path) =>
+      [...readFileSync(resolve(root, path), "utf8").matchAll(/text-\[(\d+)px\]/g)].some(
+        (m) => Number(m[1]) < 12,
+      ),
+    );
+  expect(small).toEqual([]);
 });
 
 it("강조색은 로고 색이다", () => {

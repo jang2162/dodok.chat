@@ -6,7 +6,7 @@ import type { ToolView } from "./toolView";
 
 // relative — 숨은 글(sr-only)이 absolute 라, 없으면 이 상자의 스크롤을 벗어나 바깥 목록의 높이를 늘린다
 const BOX = "relative max-h-60 overflow-auto rounded-ui-sm bg-ui-sunken py-2 font-mono text-xs";
-const NOTE = "text-[11px] text-ui-muted";
+const NOTE = "text-xs text-ui-muted";
 
 const KIND = { same: "unchanged", del: "removed", add: "added" } as const;
 

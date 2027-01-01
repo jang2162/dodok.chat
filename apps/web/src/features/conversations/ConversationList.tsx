@@ -561,7 +561,7 @@ function ConversationItem({
             {mentions > 0 && (
               <span
                 data-slot="mention-badge"
-                className="shrink-0 rounded-full bg-ui-accent px-1.5 text-[11px] font-semibold text-ui-on-accent"
+                className="shrink-0 rounded-full bg-ui-accent px-1.5 text-xs font-semibold text-ui-on-accent"
               >
                 <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
                 <span className="sr-only">{`나를 멘션한 메시지 ${mentions}개`}</span>

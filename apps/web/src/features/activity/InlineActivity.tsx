@@ -160,7 +160,7 @@ export function ReasoningLine({ row, live = true }: { row: ReasoningRow; live?: 
               : "추론 내용이 없습니다"
             : row.text}
         </p>
-        {row.truncated && <p className="mt-1 text-[11px]">{REASONING_TRUNCATED_NOTE}</p>}
+        {row.truncated && <p className="mt-1 text-xs">{REASONING_TRUNCATED_NOTE}</p>}
       </div>
     </div>
   );
