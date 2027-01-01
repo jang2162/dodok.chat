@@ -1318,6 +1318,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({ method: "POST", url: "/api/v1/me/tokens", payload: { label: `m${++n}` } }),
     },
+    // 0.21 까지의 로컬 토큰 — 소유자만. DELETE 는 토큰으로 받은 세션을 받지 않아 second-factor.test.ts 가 본다
+    {
+      name: "GET /orgs/default/local-token",
+      min: "owner",
+      ok: 200,
+      request: async () => ({ method: "GET", url: "/api/v1/orgs/default/local-token" }),
+    },
     // 네이티브 푸시 기기(네이티브 푸시 스펙 5장) — 누구나, 자기 세션
     {
       name: "GET /push/capabilities",

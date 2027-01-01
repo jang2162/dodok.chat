@@ -49,7 +49,12 @@ async function loggedInAt(
       if (url === "/api/v1/push/vapid-public-key") return json(200, { publicKey: "AQIDBAUGBwg" });
       if (url === "/api/v1/push/subscriptions" && init?.method === "POST")
         return new Response(null, { status: 204 });
-      if (url === "/api/v1/auth/logout") {
+      if (url === "/api/config")
+        return json(200, {
+          publicUrl: null,
+          auth: { setup: { required: false }, methods: [], secondFactors: [], singleAccount: false },
+        });
+      if (url === "/api/auth/sign-out") {
         loggedOut = true;
         return logout();
       }
@@ -89,7 +94,7 @@ it("로그아웃은 등록된 정리·Query 캐시를 비우고 /login 으로 �
 
   act(() => logout.current.mutate());
 
-  expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
   expect(history.location.pathname).toBe("/login");
   expect(history.location.search).toBe("");
   expect(moves).toHaveLength(1);
@@ -108,10 +113,10 @@ it("로그아웃 뒤 셸 쿼리를 다시 받지 않는다 — 나가는 요청�
 
   act(() => logout.current.mutate());
 
-  expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  const after = requests.slice(requests.indexOf("POST /api/v1/auth/logout") + 1);
-  expect(after.filter((r) => r !== "GET /api/v1/auth/me")).toEqual([]);
+  const after = requests.slice(requests.indexOf("POST /api/auth/sign-out") + 1);
+  expect(after.filter((r) => r !== "GET /api/v1/auth/me" && r !== "GET /api/config")).toEqual([]);
   expect(reset).toHaveBeenCalledTimes(1);
   expect(
     app.queryClient
@@ -130,7 +135,7 @@ it("이동 막기가 걸려 있어도 로그아웃은 상태를 비우고 /login
 
   act(() => logout.current.mutate());
 
-  expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
   expect(history.location.pathname).toBe("/login");
   expect(reset).toHaveBeenCalledTimes(1);
   expect(app.queryClient.getQueryData(qk.me)).toBeUndefined();
@@ -143,7 +148,7 @@ it("세션이 이미 끊겨 로그아웃이 401 이어도 로그인 화면으로
 
   act(() => logout.current.mutate());
 
-  expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
   expect(history.location.pathname).toBe("/login");
   expect(moves).toHaveLength(1);
 });
@@ -156,7 +161,7 @@ it("로그아웃이 실패해도(500) 토스트 없이 로그인 화면으로 �
 
   act(() => logout.current.mutate());
 
-  expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
   expect(history.location.pathname).toBe("/login");
   expect(toastError).not.toHaveBeenCalled();
 });
@@ -172,10 +177,10 @@ describe("[Review Focus 1] 이 기기의 푸시 구독", () => {
 
     act(() => logout.current.mutate());
 
-    expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
     expect(history.location.pathname).toBe("/login");
     const del = requests.indexOf("DELETE /api/v1/push/subscriptions");
-    const out = requests.indexOf("POST /api/v1/auth/logout");
+    const out = requests.indexOf("POST /api/auth/sign-out");
     expect(del).toBeGreaterThanOrEqual(0);
     expect(del).toBeLessThan(out);
     expect(sub.unsubscribed).toBe(true);
@@ -198,9 +203,9 @@ describe("[Review Focus 1] 이 기기의 푸시 구독", () => {
 
     act(() => logout.current.mutate());
 
-    expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
     expect(history.location.pathname).toBe("/login");
-    expect(requests).toContain("POST /api/v1/auth/logout");
+    expect(requests).toContain("POST /api/auth/sign-out");
     expect(sub.unsubscribed).toBe(true);
     expect(localStorage.getItem("dodok.push")).toBeNull();
   });
@@ -221,13 +226,13 @@ describe("[Review Focus 1] 이 기기의 푸시 구독", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(requests).toContain("DELETE /api/v1/push/subscriptions");
     await vi.advanceTimersByTimeAsync(2999);
-    expect(requests).not.toContain("POST /api/v1/auth/logout");
+    expect(requests).not.toContain("POST /api/auth/sign-out");
     await vi.advanceTimersByTimeAsync(1);
-    expect(requests).toContain("POST /api/v1/auth/logout");
+    expect(requests).toContain("POST /api/auth/sign-out");
     vi.useRealTimers();
 
-    expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
-    expect(requests).toContain("POST /api/v1/auth/logout");
+    expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
+    expect(requests).toContain("POST /api/auth/sign-out");
     // 세션 정리(dropLocalPush)가 기기 구독을 해지한다
     await vi.waitFor(() => expect(sub.unsubscribed).toBe(true));
     expect(localStorage.getItem("dodok.push")).toBeNull();
@@ -236,7 +241,7 @@ describe("[Review Focus 1] 이 기기의 푸시 구독", () => {
   it("푸시를 켜지 않았으면 서버 해지를 부르지 않는다", async () => {
     const { logout } = await loggedInAt("/settings/connection", () => json(200, { ok: true }));
     act(() => logout.current.mutate());
-    expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
     expect(requests.some((r) => r.includes("/push/"))).toBe(false);
   });
 });

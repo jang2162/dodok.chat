@@ -74,6 +74,7 @@ function serve(role: "owner" | "admin" | "member") {
       role: "member",
       email: "ada@example.com",
       createdAt: "2026-09-01T00:00:00.000Z",
+      secondFactor: false,
     },
   ];
   vi.stubGlobal(

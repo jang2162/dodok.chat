@@ -10,6 +10,7 @@ import { changeRole } from "../src/modules/members/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, recordEvents, type WireClient } from "./helpers/wire";
+import { browserOf } from "./helpers/session";
 
 // 멤버 관리(팀 스펙 「멤버 관리」 절) — 목록·역할 바꾸기, 그리고 에이전트 등록 쪽 핸들 유일(Review Focus 2 반대쪽).
 // 비활성화·다시 활성화는 members.deactivate.test.ts
@@ -65,8 +66,14 @@ describe("멤버 관리 REST", () => {
     expect(res.statusCode).toBe(201);
     return IssuedInvite.parse(res.json()).token;
   };
+  const askReset = async (token: string, userId: string) =>
+    app.fastify.inject({
+      method: "POST",
+      url: `/api/v1/members/${userId}/reset-link`,
+      headers: await browserOf(app, token),
+    });
   const issueReset = async (token: string, userId: string) => {
-    const res = await call(token, "POST", `/api/v1/members/${userId}/reset-link`);
+    const res = await askReset(token, userId);
     expect(res.statusCode).toBe(201);
     return IssuedInvite.parse(res.json()).token;
   };
@@ -191,9 +198,7 @@ describe("멤버 관리 REST", () => {
         (await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role: "admin" })).statusCode,
       ).toBe(200);
       // 새 발급은 규칙대로 403 — 앞서 받은 링크도 같은 규칙으로 막혀야 한다
-      expect((await call(admin.token, "POST", `/api/v1/members/${target.id}/reset-link`)).statusCode).toBe(
-        403,
-      );
+      expect((await askReset(admin.token, target.id)).statusCode).toBe(403);
       expect(await usable(reset)).toBe(false);
       expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
     });

@@ -1,4 +1,4 @@
-import { Id, UpdateMemberRoleBody } from "@dodok/shared";
+import { Id, type MemberRow, UpdateMemberRoleBody } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -20,6 +20,7 @@ import {
   reactivateMember,
 } from "./service";
 import { inSection } from "../../http/in-section";
+import { released } from "../../db/section";
 
 export type MemberManageRouteContext = {
   auth: Auth;
@@ -39,6 +40,11 @@ const MemberParams = z.object({ userId: Id });
 export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: MemberManageRouteContext): void {
   const admin = { preHandler: requireRole(ctx, "admin") };
   const owner = { preHandler: requireRole(ctx, "owner") };
+  // 로그인의 표는 조직으로 좁힌 질의로 읽을 수 없다
+  const marked = async (members: MemberRow[]): Promise<MemberRow[]> => {
+    const on = await released(() => ctx.auth.withSecondFactor(members.map((m) => m.id)));
+    return members.map((m) => ({ ...m, secondFactor: on.has(m.id) }));
+  };
 
   fastify.get(
     "/api/v1/orgs/:orgSlug/people",
@@ -52,7 +58,9 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     "/api/v1/members",
     admin,
     inSection(ctx.db, async (request) => ({
-      members: await listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
+      members: await marked(
+        await listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
+      ),
     })),
   );
 
@@ -86,7 +94,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
       const actor = sessionUser(request);
       const member = await changeRole(ctx, actor.workspaceId, actor.id, userId, role);
       await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
-      return { member };
+      return { member: (await marked([member]))[0] };
     }),
   );
 
@@ -108,7 +116,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
         await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
         const member = (await listMembers(ctx.db, actor.workspaceId)).find((m) => m.id === userId);
         if (!member) throw apiError("NOT_FOUND", "member not found");
-        return { member };
+        return { member: (await marked([member]))[0] };
       }),
     );
   }

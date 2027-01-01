@@ -1,7 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { QueryClient } from "@tanstack/react-query";
 import { type MeResponse, qk } from "@/api/queries";
 
 // 아바타 자르기는 캔버스가 있어야 한다(jsdom 에 없다) — 고른 그림을 그대로 넘긴다
@@ -34,19 +33,13 @@ type Handler = (body: unknown) => Response | Promise<Response>;
 
 function stubServer(
   me: MeResponse,
-  {
-    patchMe,
-    password,
-    status,
-    avatar,
-  }: { patchMe?: Handler; password?: Handler; status?: Handler; avatar?: Handler } = {},
+  { patchMe, status, avatar }: { patchMe?: Handler; status?: Handler; avatar?: Handler } = {},
 ) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
     if (url === "/api/v1/auth/me") return json(200, me);
     if (url === "/api/v1/me" && init?.method === "PATCH" && patchMe) return patchMe(body);
-    if (url === "/api/v1/me/password" && password) return password(body);
     if (url === "/api/v1/orgs/default/profile/status" && init?.method === "PUT" && status)
       return status(body);
     if (url === "/api/v1/orgs/default/profile/avatar" && avatar) return avatar(body);
@@ -57,14 +50,6 @@ function stubServer(
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
-
-const mutationStates = (queryClient: QueryClient) =>
-  JSON.stringify(
-    queryClient
-      .getMutationCache()
-      .getAll()
-      .map((m) => m.state),
-  );
 
 /** 내 계정 탭 페이지 — 표시 이름 칸이 뜰 때까지(me 를 받은 뒤) 기다린다 */
 async function openAccount() {
@@ -122,101 +107,14 @@ describe("AccountPage", () => {
     expect(name).not.toHaveAttribute("aria-invalid", "true");
   });
 
-  it("owner 에게는 비밀번호 칸 대신 로컬 토큰 안내", async () => {
-    stubServer({ ...MEMBER, user: { ...MEMBER.user, handle: "owner" }, role: "owner" });
+  it("비밀번호 칸은 없다 — 「보안」 탭에 있다", async () => {
+    stubServer(MEMBER);
     renderRoute("/settings/account");
     const page = await openAccount();
-    expect(within(page).queryByLabelText("현재 비밀번호")).not.toBeInTheDocument();
-    expect(within(page).queryByLabelText("새 비밀번호")).not.toBeInTheDocument();
-    expect(within(page).getByText(/소유자 비밀번호는 서버/)).toHaveTextContent("LOCAL_AUTH_TOKEN");
-  });
-
-  it("틀린 현재 비밀번호(400 field current)는 서버 문구 대신 화면 문구를 현재 칸 아래에, 그 칸으로 초점 — 로그인 화면으로 가지 않는다(o1·o2)", async () => {
-    stubServer(MEMBER, {
-      password: () =>
-        json(400, {
-          code: "VALIDATION",
-          message: "현재 비밀번호가 맞지 않는다",
-          details: { field: "current" },
-        }),
-    });
-    const { history } = renderRoute("/settings/account");
-    const page = await openAccount();
-    await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "wrong-password-1");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-battery");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
-
-    const current = within(page).getByLabelText("현재 비밀번호");
-    await waitFor(() => expect(current).toHaveAccessibleDescription("현재 비밀번호가 올바르지 않습니다"));
-    expect(screen.queryByText("현재 비밀번호가 맞지 않는다")).not.toBeInTheDocument();
-    expect(current).toHaveAttribute("aria-invalid", "true");
-    expect(current).toHaveFocus();
-    expect(history.location.pathname).toBe("/settings/account");
-  });
-
-  it("비밀번호 바꾸기가 실패하든 성공하든 뮤테이션 캐시 어디에도 현재·새 비밀번호가 없다", async () => {
-    let calls = 0;
-    stubServer(MEMBER, {
-      password: () => {
-        calls += 1;
-        return calls === 1
-          ? json(400, {
-              code: "VALIDATION",
-              message: "현재 비밀번호가 맞지 않는다",
-              details: { field: "current" },
-            })
-          : new Response(null, { status: 204 });
-      },
-    });
-    const { queryClient } = renderRoute("/settings/account");
-    const page = await openAccount();
-    await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "wrong-password-1");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-battery");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
-    await within(page).findByText("현재 비밀번호가 올바르지 않습니다");
-    await waitFor(() => expect(mutationStates(queryClient)).not.toContain("wrong-password-1"));
-    expect(mutationStates(queryClient)).not.toContain("correct-horse-battery");
-
-    const current = within(page).getByLabelText("현재 비밀번호");
-    await userEvent.clear(current);
-    await userEvent.type(current, "old-password-12");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
-    await within(page).findByText("비밀번호를 변경했습니다. 다른 기기에서는 로그아웃됩니다.");
-    await waitFor(() => expect(mutationStates(queryClient)).not.toContain("old-password-12"));
-    expect(mutationStates(queryClient)).not.toContain("correct-horse-battery");
-  });
-
-  it("새 비밀번호 두 칸이 다르면 보내지 않는다", async () => {
-    const password = vi.fn<Handler>(() => new Response(null, { status: 204 }));
-    stubServer(MEMBER, { password });
-    renderRoute("/settings/account");
-    const page = await openAccount();
-    await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "old-password-12");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-batterx");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
-    expect(await within(page).findByText("비밀번호가 서로 다릅니다")).toBeInTheDocument();
-    expect(password).not.toHaveBeenCalled();
-  });
-
-  it("바꾸면 칸을 비우고 다른 기기의 로그인이 끊겼다고 알린다", async () => {
-    const password = vi.fn<Handler>(() => new Response(null, { status: 204 }));
-    stubServer(MEMBER, { password });
-    renderRoute("/settings/account");
-    const page = await openAccount();
-    await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "old-password-12");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
-    await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-battery");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
-
+    expect(within(page).queryByText(/비밀번호/)).toBeNull();
     expect(
-      await within(page).findByText("비밀번호를 변경했습니다. 다른 기기에서는 로그아웃됩니다."),
-    ).toBeInTheDocument();
-    expect(password).toHaveBeenCalledWith({ current: "old-password-12", next: "correct-horse-battery" });
-    expect(within(page).getByLabelText("현재 비밀번호")).toHaveValue("");
-    expect(within(page).getByLabelText("새 비밀번호")).toHaveValue("");
+      within(await screen.findByRole("navigation", { name: "설정" })).getByRole("link", { name: "보안" }),
+    ).toHaveAttribute("href", "/settings/security");
   });
 
   describe("프로필 섹션(프로필 스펙 3.8)", () => {

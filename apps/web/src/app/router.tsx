@@ -68,8 +68,8 @@ export const loginRoute = createRoute({
 });
 
 /**
- * 초대 가입·비밀번호 재설정(팀 스펙 6장) — 로그인 없이 여는 링크라 가드 밖. 토큰은 경로에 있지만 API 에는 본문으로 보내고,
- * 끝나면 주소를 바꿔 걷는다(features/auth `useFinishInvite`)
+ * 초대 가입·비밀번호 재설정·첫 설정(팀 스펙 6장) — 로그인 없이 여는 링크라 가드 밖. 초대의 토큰은 경로에 있지만 API 에는 본문으로
+ * 보내고, 끝나면 주소를 바꿔 걷는다(features/auth `useEnterAsNew`). 재설정과 첫 설정의 키는 `#` 뒤에 있어 서버에 가지 않는다
  */
 export const joinRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -81,12 +81,23 @@ export const resetRoute = createRoute({
   path: "/reset/$token",
   component: lazyPage(() => import("@/features/auth/ResetPage"), "ResetPage"),
 });
+export const recoverRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/recover",
+  component: lazyPage(() => import("@/features/auth/RecoverPage"), "RecoverPage"),
+});
+export const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/setup",
+  component: lazyPage(() => import("@/features/auth/SetupPage"), "SetupPage"),
+});
 
 /**
- * 로그인 없이 여는 화면인가 — 위 두 라우트(`/join/…`·`/reset/…`). 끊긴 세션의 401(createApp `onUnauthorized`)은 이 화면에서
- * 로그인으로 보내지 않는다: 계정이 없는 사람을 쫓아내고, 경로의 토큰을 `next` 로 옮기게 된다
+ * 로그인 없이 여는 화면인가 — 위의 것들. 끊긴 세션의 401(createApp `onUnauthorized`)은 이 화면에서 로그인으로 보내지 않는다: 계정이 없는
+ * 사람을 쫓아내고, 경로의 토큰을 `next` 로 옮기게 된다
  */
-export const isPublicPath = (pathname: string): boolean => /^\/(?:join|reset)\//.test(pathname);
+export const isPublicPath = (pathname: string): boolean =>
+  /^\/(?:(?:join|reset)\/|(?:recover|setup)\/?$)/.test(pathname);
 
 /** 로그인 가드 레이아웃. me 의 401 은 `/login?next=`, 그 밖의 실패(네트워크·5xx)는 오류 화면 */
 const appRoute = createRoute({
@@ -375,6 +386,11 @@ export const accountRoute = createRoute({
   path: "account",
   component: lazyPage(() => import("@/features/settings-shell/AccountPage"), "AccountPage"),
 });
+export const securityRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "security",
+  component: lazyPage(() => import("@/features/security/SecurityPage"), "SecurityPage"),
+});
 export const notificationsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "notifications",
@@ -495,6 +511,8 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   joinRoute,
   resetRoute,
+  recoverRoute,
+  setupRoute,
   appRoute.addChildren([
     indexRoute,
     channelRoute.addChildren([
@@ -521,6 +539,7 @@ const routeTree = rootRoute.addChildren([
     settingsRoute.addChildren([
       settingsIndexRoute,
       accountRoute,
+      securityRoute,
       notificationsRoute,
       connectionRoute.addChildren([
         connectionIndexRoute,

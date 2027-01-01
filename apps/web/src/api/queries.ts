@@ -71,6 +71,8 @@ export function runnerAdapterStatus(list: AdapterStatusList): RunnerAdapterStatu
 
 export const qk = {
   me: ["me"] as const,
+  /** 0.21 까지 쓰던 로컬 토큰(`GET /local-token`, 소유자만) */
+  localToken: ["localToken"] as const,
   channels: ["channels"] as const,
   /**
    * 보관한 채널(`GET /channels?archived=1`) — 「설정 → 채널」 탭·검색 결과의 채널 이름. `channels` 아래에 두지 않는다: 사이드바 목록의

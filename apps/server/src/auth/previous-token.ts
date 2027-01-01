@@ -38,13 +38,36 @@ export const previousToken = {
     await pool.query("UPDATE public.previous_token SET last_used_at = now()");
     return row.expiresAt;
   },
-  /** 아직 통하는 것만. 없으면 null */
-  async status(pool: pg.Pool): Promise<{ expiresAt: Date; lastUsedAt: Date | null } | null> {
-    const { rows } = await pool.query<{ expiresAt: Date; lastUsedAt: Date | null }>(
-      `SELECT expires_at AS "expiresAt", last_used_at AS "lastUsedAt" FROM public.previous_token
-       WHERE revoked_at IS NULL AND expires_at > now()`,
+  /** 로컬 토큰을 쓰던 서버인가 — 폐기하거나 기한이 지나도 그대로다 */
+  async known(pool: pg.Pool): Promise<boolean> {
+    return (await pool.query("SELECT FROM public.previous_token")).rows.length > 0;
+  },
+  /**
+   * `usable` 은 아직 스크립트에서 통하는 것(없으면 null), `isPassword` 는 소유자의 비밀번호가 아직 그 값인가 — 옮긴 해시를 그대로 둔
+   * 동안은 글자가 같다. 2단계 인증을 켜면 로그인 패키지가 그 앞에 표시를 붙인다
+   */
+  async status(
+    pool: pg.Pool,
+    ownerId: string,
+  ): Promise<{ usable: { expiresAt: Date; lastUsedAt: Date | null } | null; isPassword: boolean }> {
+    const { rows } = await pool.query<{
+      expiresAt: Date;
+      lastUsedAt: Date | null;
+      usable: boolean;
+      isPassword: boolean;
+    }>(
+      `SELECT p.expires_at AS "expiresAt", p.last_used_at AS "lastUsedAt",
+         p.revoked_at IS NULL AND p.expires_at > now() AS usable,
+         EXISTS (SELECT FROM core.account a
+           WHERE a.user_id = $1 AND a.provider_id = 'credential'
+             AND a.password IN (p.hash, 'second-factor:' || p.hash)) AS "isPassword"
+       FROM public.previous_token p`,
+      [ownerId],
     );
-    return rows[0] ?? null;
+    const row = rows[0];
+    if (!row) return { usable: null, isPassword: false };
+    const { expiresAt, lastUsedAt, usable, isPassword } = row;
+    return { usable: usable ? { expiresAt, lastUsedAt } : null, isPassword };
   },
   async revoke(pool: pg.Pool): Promise<void> {
     await pool.query("UPDATE public.previous_token SET revoked_at = now() WHERE revoked_at IS NULL");

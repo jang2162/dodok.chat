@@ -16,6 +16,7 @@ export const memberRowOf = (
   createdAt: "2026-09-20T12:00:00.000Z",
   deactivatedAt: null,
   statusMessage: null,
+  secondFactor: false,
   ...over,
 });
 

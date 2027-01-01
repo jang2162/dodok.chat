@@ -12,6 +12,8 @@ export type Auth = Logins & {
   readonly old: OldSessions;
   /** 로그인하는 이름 — 한글 핸들인 사람은 핸들과 다르다 */
   usernameOf(userId: string): Promise<string>;
+  /** 그 가운데 2단계 인증을 켠 사람. 비밀번호만으로도 들어오는 패스키는 켠 것이 아니다 */
+  withSecondFactor(userIds: readonly string[]): Promise<Set<string>>;
 };
 
 /** 비밀번호가 맞은 비활성 멤버 — 로그인 화면이 이 문구를 그대로 보인다 */
@@ -48,6 +50,7 @@ export function createAuth(deps: {
       ...(proxies.kind === "list" ? { TRUST_PROXY: proxies.entries.join(",") } : {}),
     },
     service: { name: "dodok", command: "docker compose exec app dodok-server" },
+    secondFactor: { encryptionKeys: config.SECRET_ENCRYPTION_KEYS },
     previous: {
       savePassword: (client, { userId, hash }) => saveOldPassword(client, userId, hash),
       sessions: {
@@ -91,6 +94,13 @@ export function createAuth(deps: {
       );
       if (!rows[0]) throw new Error("로그인할 계정이 없는 멤버입니다");
       return rows[0].username;
+    },
+    async withSecondFactor(userIds) {
+      const { rows } = await pool.query<{ id: string }>(
+        'SELECT id FROM core."user" WHERE id = ANY($1) AND second_factor',
+        [userIds],
+      );
+      return new Set(rows.map((r) => r.id));
     },
   };
 }

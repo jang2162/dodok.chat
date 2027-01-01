@@ -1,15 +1,18 @@
 import { Alert, Button } from "@develma/ui";
 import { AcceptInviteBody, DisplayName, Handle, type InviteLookup } from "@dodok/shared";
+import type { FactorMethod } from "@sillplate/auth/react";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { detailField } from "@/api/formErrors";
 import { ApiRequestError } from "@/api/http";
 import { useCachedMe } from "@/api/queries";
+import { tellTabs } from "@/app/session";
 
 import { AuthCard } from "./AuthCard";
+import { EnrollPage } from "./Enrollment";
 import { AuthField, CONFIRM_MISMATCH, PASSWORD_HINT, fieldErrorText, passwordProblem } from "./fields";
 import { InviteGate, InviteInvalid } from "./invite";
-import { useAcceptInvite, useFinishInvite } from "./mutations";
+import { useAcceptInvite, useEnterAsNew, useToLogin } from "./mutations";
 
 const route = getRouteApi("/join/$token");
 
@@ -17,6 +20,9 @@ const ROLE_TEXT = { admin: "관리자로 초대받았습니다", member: "멤버
 
 type Field = "handle" | "displayName" | "email" | "password" | "confirm";
 type Values = Record<Field, string>;
+/** 서버가 가리킬 수 있는 칸 */
+const SERVER_FIELDS = ["handle", "email", "password"] as const;
+type ServerField = (typeof SERVER_FIELDS)[number];
 const EMPTY: Values = { handle: "", displayName: "", email: "", password: "", confirm: "" };
 
 /** 클라이언트 검사 — shared AcceptInviteBody 의 칸 규칙과 같다. 서버가 다시 막는다 */
@@ -46,17 +52,19 @@ export function JoinPage() {
  * 칸 오류는 손댄 칸(blur)이나 제출을 한 번 누른 뒤에만 보인다 — 치는 중에 「이메일 형식이 올바르지 않습니다」가 깜빡이지 않게.
  * 규칙에 어긋나면(두 비밀번호가 다름 포함) 보내지 않는다. 서버 409 는 `details.field` 가 가리킨 칸 아래, 그 칸을 고치면 지운다.
  * 비활성 멤버의 이메일(409 MEMBER_DEACTIVATED)은 안내만 한다 — 가입하는 사람은 멤버 탭을 볼 수 없어 그 줄로 가는 링크는 두지 않는다.
- * 수락 404(그 사이 다른 쪽이 씀·만료)는 무효 화면으로 바꾼다
+ * 수락 404(그 사이 다른 쪽이 씀·만료)는 무효 화면으로 바꾼다. 2단계 인증이 필수면 계정을 만든 뒤 등록까지 마쳐야 로그인된다
  */
 function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
-  // 이미 로그인한 브라우저면 가입이 그 로그인을 바꾼다(useFinishInvite) — 폼 위에 한 줄로 알린다
+  // 이미 로그인한 브라우저면 가입이 그 로그인을 바꾼다(useEnterAsNew) — 폼 위에 한 줄로 알린다
   const signedInAs = useCachedMe()?.user.handle;
   const accept = useAcceptInvite();
-  const finish = useFinishInvite();
+  const enter = useEnterAsNew();
+  const toLogin = useToLogin();
+  const [enrolling, setEnrolling] = useState<FactorMethod[]>();
   const [values, setValues] = useState<Values>(EMPTY);
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
-  const [serverError, setServerError] = useState<{ field?: "handle" | "email"; message: string }>();
+  const [serverError, setServerError] = useState<{ field?: ServerField; message: string }>();
   const [gone, setGone] = useState(false);
   // 409·400 필드 오류 뒤 그 칸으로 초점을 옮긴다(o2) — 제출 버튼이 비활성으로 바뀌며 초점을 잃는 대신.
   // 이 오류가 뜨는 렌더에서는 이미 accept.isPending 이 꺼져 칸이 잠기지 않는다 — useEffect 로 커밋 뒤에 옮긴다
@@ -66,6 +74,17 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
   }, [serverError]);
 
   if (gone) return <InviteInvalid kind="invite" />;
+  if (enrolling)
+    return (
+      <EnrollPage
+        methods={enrolling}
+        onDone={(user) => {
+          tellTabs(user.id);
+          enter();
+        }}
+        onExpired={({ message }) => toLogin({ login: values.email.trim(), text: message })}
+      />
+    );
 
   const local = problems(values);
   const errorOf = (field: Field) =>
@@ -104,7 +123,11 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
         password: values.password,
       },
       {
-        onSuccess: finish,
+        onSuccess: (signIn) => {
+          if (signIn?.status === "signed_in") enter();
+          else if (signIn?.status === "second_factor_setup_required") setEnrolling(signIn.methods);
+          else toLogin({ login: values.email.trim(), text: "가입했습니다. 비밀번호를 입력해 로그인하세요." });
+        },
         onError: (err) => {
           if (err instanceof ApiRequestError && err.status === 404) setGone(true);
           else {
@@ -112,7 +135,7 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
             const field =
               err instanceof ApiRequestError && err.code === "MEMBER_DEACTIVATED"
                 ? "email"
-                : detailField(err, ["handle", "email"]);
+                : detailField(err, [...SERVER_FIELDS]);
             setServerError({ field, message: fieldErrorText(err, field, "invite") });
           }
         },
@@ -161,6 +184,11 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
           <Alert color="danger" live="assertive">
             {serverError.message}
           </Alert>
+        )}
+        {lookup.secondFactor && (
+          <p className="text-sm text-ui-muted">
+            가입한 뒤 2단계 인증을 등록합니다. 인증 앱이나 패스키를 사용할 기기를 준비하세요.
+          </p>
         )}
         <Button type="submit" disabled={accept.isPending}>
           {accept.isPending ? "가입 중…" : "가입"}

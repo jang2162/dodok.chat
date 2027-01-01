@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { registerSessionReset } from "@/app/session";
+import { CODES, TOTP } from "../../../test/loginServer";
 import { ME, channelOf, json, renderRoute, shellGet } from "../../../test/shellApi";
 
 // 등록한 세션 정리 스파이는 단언이 실패해도 다음 테스트로 새지 않게 여기서 푼다
@@ -19,6 +20,10 @@ afterEach(() => {
 const TOKEN = "dit_abcDEF123-_xyz";
 const LOOKUP = { workspaceName: "도독 팀", kind: "invite", role: "member" };
 const NEW_USER = { id: "u2", handle: "mia", displayName: "미아" };
+const SIGNED_IN = {
+  status: "signed_in",
+  user: { id: "u2", username: "mia", name: "미아", email: "mia@example.com", role: "user" },
+};
 const OLD_USER = { id: "u1", handle: "alice", displayName: "앨리스" };
 
 /**
@@ -27,7 +32,7 @@ const OLD_USER = { id: "u1", handle: "alice", displayName: "앨리스" };
  */
 function stubServer({
   lookup = () => json(200, LOOKUP),
-  accept = () => json(200, { sessionToken: "s", user: NEW_USER }),
+  accept = () => json(200, { user: NEW_USER, signIn: SIGNED_IN }),
   before,
 }: {
   lookup?: (body: unknown) => Response | Promise<Response>;
@@ -42,8 +47,19 @@ function stubServer({
     if (url === "/api/v1/invites/lookup") return lookup(body);
     if (url === "/api/v1/invites/accept") {
       const res = await accept(body);
-      if (res.ok) loggedIn = true;
+      const { signIn } = (await res.clone().json()) as { signIn?: { status: string } | null };
+      if (signIn?.status === "signed_in") loggedIn = true;
       return res;
+    }
+    if (url === "/api/config")
+      return json(200, {
+        publicUrl: null,
+        auth: { setup: { required: false }, methods: [], secondFactors: [], singleAccount: false },
+      });
+    if (url === "/api/auth/totp/setup") return json(200, TOTP);
+    if (url === "/api/auth/totp") {
+      loggedIn = true;
+      return json(200, { ...SIGNED_IN, recoveryCodes: CODES });
     }
     if (url === "/api/v1/auth/me")
       return loggedIn
@@ -127,7 +143,7 @@ describe("JoinPage", () => {
     expect(JSON.stringify(keys())).not.toContain(TOKEN);
 
     await router.navigate({ to: "/login" });
-    expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("이메일 또는 사용자 이름")).toBeInTheDocument();
     await waitFor(() => expect(keys().some(([key]) => (key as unknown[])[0] === "inviteLookup")).toBe(false));
   });
 
@@ -402,6 +418,54 @@ describe("JoinPage", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(reset).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData<{ user: { id: string } }>(qk.me)?.user.id).toBe("u2");
+  });
+
+  it("2단계 인증이 필수인 서버면 미리 알리고, 가입한 뒤 등록까지 마쳐야 홈으로 간다", async () => {
+    stubServer({
+      lookup: () => json(200, { ...LOOKUP, secondFactor: true }),
+      accept: () =>
+        json(200, {
+          user: NEW_USER,
+          signIn: { status: "second_factor_setup_required", methods: ["totp"] },
+        }),
+    });
+    const { history } = renderRoute(`/join/${TOKEN}`);
+    await fillForm();
+    expect(screen.getByText(/가입한 뒤 2단계 인증을 등록합니다/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "가입" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^인증 앱/ }));
+    await userEvent.click((await screen.findAllByRole("textbox", { name: /1번째 자리/ }))[0]!);
+    await userEvent.keyboard("123456");
+    await userEvent.click(screen.getByRole("button", { name: "등록" }));
+    expect(await screen.findByText(CODES[0]!)).toBeInTheDocument();
+    expect(history.location.pathname).not.toBe("/");
+    await userEvent.click(screen.getByRole("button", { name: "완료" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    expect(history.location.href).not.toContain(TOKEN);
+  });
+
+  it("가입은 됐는데 로그인하지 못했으면 오류가 아니라 로그인 화면으로 — 이메일을 채워 둔다", async () => {
+    stubServer({ accept: () => json(200, { user: NEW_USER, signIn: null }) });
+    const { history, router } = renderRoute(`/join/${TOKEN}`);
+    await fillForm();
+    await userEvent.click(screen.getByRole("button", { name: "가입" }));
+    expect(await screen.findByText("가입했습니다. 비밀번호를 입력해 로그인하세요.")).toBeInTheDocument();
+    expect(screen.getByLabelText("이메일 또는 사용자 이름")).toHaveValue("mia@example.com");
+    expect(history.location.pathname).toBe("/login");
+    expect(router.history.canGoBack()).toBe(false);
+  });
+
+  it("서버가 거절한 비밀번호(흔한 것)는 그 칸 아래에", async () => {
+    stubServer({
+      accept: () =>
+        json(400, { code: "VALIDATION", message: "흔한 비밀번호입니다.", details: { field: "password" } }),
+    });
+    renderRoute(`/join/${TOKEN}`);
+    await fillForm();
+    await userEvent.click(screen.getByRole("button", { name: "가입" }));
+    const password = screen.getByLabelText("비밀번호");
+    await waitFor(() => expect(password).toHaveAccessibleDescription(/흔한 비밀번호입니다/));
+    expect(password).toHaveFocus();
   });
 
   it("이미 로그인한 채 초대 링크를 열면 폼 위에 지금 계정과 바뀐다는 것을 한 줄로 알린다", async () => {

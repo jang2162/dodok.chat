@@ -44,7 +44,7 @@ import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, openWire, recordEvents, type WireClient } from "./helpers/wire";
 import { channelConversation, sendTarget } from "./helpers/seed";
-import { openSession } from "./helpers/session";
+import { browserOf, openSession } from "./helpers/session";
 
 describe("멤버 비활성화·다시 활성화", () => {
   let app: App;
@@ -108,8 +108,14 @@ describe("멤버 비활성화·다시 활성화", () => {
     return { id, token: (await openSession(app, id)).token, handle, email };
   };
   const loginWith = (email: string, password: string) => open("/api/v1/auth/local", { email, password });
+  const askReset = async (token: string, userId: string) =>
+    app.fastify.inject({
+      method: "POST",
+      url: `/api/v1/members/${userId}/reset-link`,
+      headers: await browserOf(app, token),
+    });
   const issueReset = async (token: string, userId: string) => {
-    const res = await call(token, "POST", `/api/v1/members/${userId}/reset-link`);
+    const res = await askReset(token, userId);
     expect(res.statusCode).toBe(201);
     return IssuedInvite.parse(res.json()).token;
   };
@@ -686,9 +692,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect(await usable(reset)).toBe(false);
       // 비활성 중에는 새 재설정 링크도 못 낸다
-      expect((await call(ownerToken, "POST", `/api/v1/members/${member.id}/reset-link`)).statusCode).toBe(
-        404,
-      );
+      expect((await askReset(ownerToken, member.id)).statusCode).toBe(404);
 
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       const back = await loginWith(member.email, PASSWORD);
@@ -703,9 +707,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(await usable(reset)).toBe(false);
       expect((await call(member.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
       // 새 링크는 다시 낼 수 있다
-      expect((await call(ownerToken, "POST", `/api/v1/members/${member.id}/reset-link`)).statusCode).toBe(
-        201,
-      );
+      expect((await askReset(ownerToken, member.id)).statusCode).toBe(201);
     });
 
     it("admin 을 다시 활성화하면 admin 역할로 돌아온다", async () => {

@@ -9,6 +9,8 @@ import {
   type InviteLookup,
   IssueInviteBody,
   type IssuedInvite,
+  IssueResetLinkBody,
+  type LocalTokenStatus,
   TokenBody,
   UpdateMeBody,
 } from "@dodok/shared";
@@ -16,6 +18,7 @@ import type { SignInResult } from "@sillplate/auth";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
+import { previousToken } from "../../auth/previous-token";
 import { isProblem } from "../../auth/problem";
 import { callAuth, sendCookies } from "../../auth/request";
 import { loadUser, loadWorkspace } from "../../auth/routes";
@@ -42,6 +45,7 @@ import {
 } from "./invites";
 import { broadcastPeople } from "./people";
 import { inSection } from "../../http/in-section";
+import { released } from "../../db/section";
 
 export type MemberRouteContext = {
   auth: Auth;
@@ -138,7 +142,12 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     { preHandler: [admin, issueLimit] },
     inSection(ctx.db, async (request, reply) => {
       const { userId } = parseParams(UserParams, request.params);
+      refuseScript(request);
+      const { resetSecondFactor } = parseBody(IssueResetLinkBody, request.body ?? {});
       const me = sessionUser(request);
+      // 관리자가 비밀번호와 2단계 인증을 둘 다 풀 수 있으면 그 멤버로 로그인해 DM 을 읽을 수 있다
+      if (resetSecondFactor && me.role !== "owner")
+        throw apiError("FORBIDDEN", "2단계 인증 초기화는 소유자만 할 수 있습니다");
       const target = await roleOf(ctx.db, ctx.workspaceId, userId);
       if (!target) throw apiError("NOT_FOUND", "member not found");
       if (!canIssueResetLink(me.role, target))
@@ -148,14 +157,19 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
             ? "소유자는 재설정 링크를 받을 수 없습니다"
             : "관리자는 멤버의 재설정 링크만 만들 수 있습니다",
         );
-      const { key, url } = await ctx.auth.createRecoveryLink(await ctx.auth.usernameOf(userId));
+      const { key, url } = await ctx.auth.createRecoveryLink(await ctx.auth.usernameOf(userId), {
+        resetSecondFactor,
+      });
       const invite = await recordResetLink(ctx.db, {
         workspaceId: ctx.workspaceId,
         targetUserId: userId,
         createdBy: me.id,
         now: now(),
       });
-      ctx.logger.info({ inviteId: invite.id, targetUserId: userId, by: me.id }, "reset link issued");
+      ctx.logger.info(
+        { inviteId: invite.id, targetUserId: userId, by: me.id, resetSecondFactor },
+        "reset link issued",
+      );
       return issued(reply, { invite, token: key, url });
     }),
   );
@@ -169,10 +183,12 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       // 0.21 까지의 재설정 링크는 더 받지 않는다 — 쓰면 바로 로그인시켜 2단계 인증을 건너뛰는 길이었다
       if (!invite || invite.kind !== "invite" || invite.workspaceId !== ctx.workspaceId)
         throw inviteNotFound();
+      const required = await released(async () => (await ctx.auth.signInPolicy()).policy !== "password");
       const result: InviteLookup = {
         workspaceName: (await loadWorkspace(ctx.db, ctx.workspaceId)).name,
         kind: invite.kind,
-        ...(invite.kind === "invite" && invite.role ? { role: invite.role } : {}),
+        ...(invite.role ? { role: invite.role } : {}),
+        ...(required ? { secondFactor: true } : {}),
       };
       return result;
     }),
@@ -182,16 +198,36 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     const body = parseBody(AcceptInviteBody, request.body);
     const { userId } = await acceptInvite(acceptDeps, body);
     await ctx.db.section(() => broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId));
-    // 방금 정한 이름과 비밀번호로 로그인한다. 2단계 인증이 필수면 여기서 세션이 나오지 않고 등록이 이어진다
+    const user = await ctx.db.section(() => loadUser(ctx.db, userId));
+    // 방금 정한 이름과 비밀번호로 로그인한다. 2단계 인증이 필수면 여기서 세션이 나오지 않고 등록이 이어진다. 로그인하지 못해도(같은
+    // 주소에서 시도가 너무 많았다) 가입은 끝났다 — 오류로 답하면 다시 가입하려다 「이미 가입된 이메일」을 본다
     const signed = await callAuth(ctx.auth, request, "/api/auth/sign-in", {
       login: normalizeEmail(body.email),
       password: body.password,
+    }).catch((err: unknown) => {
+      if (isProblem(err)) return null;
+      throw err;
     });
-    sendCookies(reply, signed);
+    if (signed) sendCookies(reply, signed);
+    return { user, signIn: (signed?.body ?? null) as SignInResult | null };
+  });
+
+  const localToken = { preHandler: requireRole(ctx, "owner"), config: { orgOnly: true } };
+  fastify.get("/api/v1/orgs/:orgSlug/local-token", localToken, async (request): Promise<LocalTokenStatus> => {
+    const { usable, isPassword } = await previousToken.status(ctx.db.pg.pool, sessionUser(request).id);
     return {
-      user: await ctx.db.section(() => loadUser(ctx.db, userId)),
-      signIn: signed.body as SignInResult,
+      usable: usable && {
+        expiresAt: usable.expiresAt.toISOString(),
+        lastUsedAt: usable.lastUsedAt?.toISOString() ?? null,
+      },
+      isPassword,
     };
+  });
+  fastify.delete("/api/v1/orgs/:orgSlug/local-token", localToken, async (request, reply) => {
+    refuseScript(request);
+    await previousToken.revoke(ctx.db.pg.pool);
+    ctx.logger.info({ by: sessionUser(request).id }, "local token revoked");
+    return reply.status(204).send();
   });
 
   // 업데이트하기 전에 열어 둔 재설정 화면 — 새 링크는 `/recover` 다

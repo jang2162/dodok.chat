@@ -20,14 +20,14 @@ export function createOldSessions(pool: pg.Pool, secret: string) {
   const sign = (text: string) => createHmac("sha256", secret).update(text).digest("base64");
   const SCRIPT = "script:";
 
-  async function read(value: string | undefined, prefix: string): Promise<OldSession | null> {
+  async function read(value: string | undefined, prefix: string, also = ""): Promise<OldSession | null> {
     const at = value?.lastIndexOf(".") ?? -1;
     if (value === undefined || at <= 0) return null;
     const token = value.slice(0, at);
     const [given, expected] = [Buffer.from(value.slice(at + 1)), Buffer.from(sign(prefix + token))];
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
     const { rows } = await pool.query<OldSession>(
-      'SELECT id, user_id AS "userId" FROM public.session WHERE token = $1 AND expires_at > now()',
+      `SELECT id, user_id AS "userId" FROM public.session WHERE token = $1 AND expires_at > now() ${also}`,
       [token],
     );
     return rows[0] ?? null;
@@ -36,7 +36,13 @@ export function createOldSessions(pool: pg.Pool, secret: string) {
   return {
     pool,
     byCookie: (request: AuthRequest) => read(readCookie(request, OLD_COOKIE), ""),
-    byBearer: (value: string) => read(value, SCRIPT),
+    /** 토큰을 폐기하면 그것으로 받은 값도 함께 죽는다 */
+    byBearer: (value: string) =>
+      read(
+        value,
+        SCRIPT,
+        "AND EXISTS (SELECT FROM public.previous_token WHERE revoked_at IS NULL AND expires_at > now())",
+      ),
     /** `until` 을 넘겨 살지 않는다 */
     async openScript(userId: string, until?: Date): Promise<OldSession & { value: string }> {
       const token = randomBytes(24).toString("base64url");

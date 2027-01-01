@@ -11,7 +11,7 @@ import { createLogger } from "../src/logger";
 import { findValidInvite } from "../src/modules/members/invites";
 import { bootTestApp, joinMember, login, userWithRole } from "./helpers/app";
 import { oldHash } from "./helpers/owner";
-import { cookieOf, oldCookie, signInWeb } from "./helpers/session";
+import { browserOf, cookieOf, oldCookie, signInWeb } from "./helpers/session";
 
 let app: App | undefined;
 afterEach(async () => {
@@ -123,7 +123,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const reset = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/members/${member.id}/reset-link`,
-      headers: owner.headers,
+      headers: await browserOf(app, owner.token),
     });
     const resetToken = (reset.json() as { token: string }).token;
 
@@ -412,7 +412,7 @@ describe("재설정 링크", () => {
     const owner = await login(app);
     const bee = await joinMember(app);
     const old = await oldCookie(app, bee.id);
-    const { url, token: key, invite } = await linkFor(bee.id, owner.headers);
+    const { url, token: key, invite } = await linkFor(bee.id, await browserOf(app, owner.token));
     expect(url).toBe(`http://localhost:5173/recover#${key}`);
     expect(invite).toMatchObject({ kind: "reset", targetUserId: bee.id });
     const done = await post("/api/auth/recover", { key, password: NEXT });
@@ -429,7 +429,7 @@ describe("재설정 링크", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const bee = await joinMember(app);
-    const { token } = await linkFor(bee.id, owner.headers);
+    const { token } = await linkFor(bee.id, await browserOf(app, owner.token));
     expect((await post("/api/v1/invites/lookup", { token })).statusCode).toBe(404);
     expect((await post("/api/v1/invites/reset", { token, password: NEXT })).statusCode).toBe(404);
     expect(await usable(token)).toBe(true);
@@ -439,7 +439,10 @@ describe("재설정 링크", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const bee = await joinMember(app);
-    const [first, second] = [await linkFor(bee.id, owner.headers), await linkFor(bee.id, owner.headers)];
+    const [first, second] = [
+      await linkFor(bee.id, await browserOf(app, owner.token)),
+      await linkFor(bee.id, await browserOf(app, owner.token)),
+    ];
     expect([await usable(first.token), await usable(second.token)]).toEqual([false, true]);
   });
 
@@ -460,7 +463,7 @@ describe("재설정 링크", () => {
     }
     const admin = await joinMember(app, { handle: "admin3", role: "admin" });
     await linkFor(bee.id, { cookie: admin.cookie });
-    const byOwner = await linkFor(bee.id, owner.headers);
+    const byOwner = await linkFor(bee.id, await browserOf(app, owner.token));
     await setRole(admin.id, "member", owner.headers);
     expect(await usable(byOwner.token)).toBe(true);
   });
@@ -475,7 +478,7 @@ describe("재설정 링크", () => {
     expect(await usable(byAdmin.token)).toBe(false);
     await setRole(bee.id, "member", owner.headers);
     expect(await usable(byAdmin.token)).toBe(false);
-    const byOwner = await linkFor(bee.id, owner.headers);
+    const byOwner = await linkFor(bee.id, await browserOf(app, owner.token));
     await setRole(bee.id, "admin", owner.headers);
     expect(await usable(byOwner.token)).toBe(true);
     await post(`/api/v1/members/${bee.id}/deactivate`, {}, owner.headers);

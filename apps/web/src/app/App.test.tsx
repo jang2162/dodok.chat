@@ -6,6 +6,7 @@ import { api } from "@/api/http";
 import { qk } from "@/api/queries";
 import { useWireStatus } from "@/realtime/wire";
 import { createdSockets } from "../../test/fakeSocket";
+import { loginServer, problem } from "../../test/loginServer";
 import { shellGet } from "../../test/shellApi";
 import { App } from "./App";
 import { createApp } from "./createApp";
@@ -135,16 +136,12 @@ it("401 은 이동 막기(blocker)를 건너뛴다 — 막는 화면이 남아 �
   expect(blockerFn).not.toHaveBeenCalled();
 });
 
-it("로그인 화면에서 틀린 토큰(401)은 이동하지 않는다 — next 를 덮지 않는다", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => json(401, UNAUTHORIZED)),
-  );
+it("로그인 화면에서 틀린 비밀번호(401)는 이동하지 않는다 — next 를 덮지 않는다", async () => {
+  loginServer({ answers: { "POST sign-in": () => problem(401, "invalid_credentials") } });
   const { history, moves } = renderApp("/login?next=%2Fagents");
-  await userEvent.click(await screen.findByRole("button", { name: "소유자 로컬 토큰으로 로그인" }));
-  await userEvent.type(await screen.findByLabelText("로컬 토큰"), "wrong{Enter}");
-  expect(await screen.findByText("토큰이 올바르지 않습니다")).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("button", { name: "토큰으로 로그인" })).toBeInTheDocument());
+  await userEvent.type(await screen.findByLabelText("이메일 또는 사용자 이름"), "mia");
+  await userEvent.type(screen.getByLabelText("비밀번호"), "wrong{Enter}");
+  expect(await screen.findByText("계정이나 비밀번호가 올바르지 않습니다.")).toBeInTheDocument();
   expect(history.location.pathname).toBe("/login");
   expect(new URLSearchParams(history.location.search).get("next")).toBe("/agents");
   expect(moves).toHaveLength(0);

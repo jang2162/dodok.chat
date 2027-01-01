@@ -52,6 +52,8 @@ export const InviteLookup = z.object({
   workspaceName: z.string(),
   kind: InviteKind,
   role: z.enum(["admin", "member"]).optional(),
+  /** 가입한 뒤 2단계 인증을 등록해야 로그인되는 서버다 */
+  secondFactor: z.boolean().optional(),
 });
 export type InviteLookup = z.infer<typeof InviteLookup>;
 
@@ -93,8 +95,26 @@ export const MemberRow = Person.extend({
   role: TeamRole,
   email: z.string().optional(),
   createdAt: IsoDateTime,
+  /** 2단계 인증을 켰다 — 비밀번호만으로는 로그인할 수 없다 */
+  secondFactor: z.boolean().default(false),
 });
 export type MemberRow = z.infer<typeof MemberRow>;
+
+/** 본문이 없으면 비밀번호만 다시 정하는 링크 */
+export const IssueResetLinkBody = z.object({
+  /** 링크를 쓸 때 인증 앱, 복구 코드, 패스키도 모두 지운다 — 소유자만 */
+  resetSecondFactor: z.boolean().default(false),
+});
+export type IssueResetLinkBody = z.infer<typeof IssueResetLinkBody>;
+
+/** 0.21 까지 쓰던 로컬 토큰(`GET /local-token`, 소유자만) */
+export const LocalTokenStatus = z.object({
+  /** 아직 스크립트에서 통한다. 폐기했거나 기한이 지났으면 null */
+  usable: z.object({ expiresAt: IsoDateTime, lastUsedAt: IsoDateTime.nullable() }).nullable(),
+  /** 소유자의 비밀번호가 아직 그 토큰이다 */
+  isPassword: z.boolean(),
+});
+export type LocalTokenStatus = z.infer<typeof LocalTokenStatus>;
 
 export const UpdateMemberRoleBody = z.object({ role: z.enum(["admin", "member"]) });
 export type UpdateMemberRoleBody = z.infer<typeof UpdateMemberRoleBody>;

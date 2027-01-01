@@ -1,64 +1,67 @@
-import type { AcceptInviteBody, LocalLoginBody, ResetPasswordBody } from "@dodok/shared";
+import type { AcceptInviteBody } from "@dodok/shared";
+import type { SignInResult } from "@sillplate/auth/react";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { api } from "@/api/http";
-import { qk } from "@/api/queries";
 import { resetClientState, type SessionEnd, tellTabs } from "@/app/session";
 import { disablePush } from "@/pwa/push";
-
-type SignedInBody = { user: { id: string } };
+import { authClient } from "./client";
 
 /** 로그아웃 앞 푸시 해지를 기다리는 최대 시간 — 서버가 답하지 않아도 로그아웃은 막히지 않는다 */
 const PUSH_OFF_WAIT_MS = 3000;
 
+/** 서버가 가입의 응답에 함께 준 로그인의 결과. 없으면 계정은 만들었지만 로그인하지 못했다 */
+type Accepted = { user: { id: string }; signIn?: SignInResult | null };
+
 /**
- * 응답의 sessionToken 은 쓰지 않는다 — 쿠키가 인증이다(Global Constraints).
- * 성공하면 me 를 다시 불러오고, 이동은 LoginPage 가 me 성공을 보고 한 번만 한다.
- * 토큰·비밀번호가 뮤테이션 `variables` 로 남지 않게 `gcTime: 0` — 부르는 쪽은 끝나면 `reset()` 해 캐시에서 곧 빠지게 한다.
- * 오류는 폼 안에서만 알린다(`silent`).
+ * 초대 수락(`POST /invites/accept`) — 계정을 만들고 그 비밀번호로 로그인한다. 2단계 인증이 필수면 아직 로그인된 것이 아니다.
+ * 비밀번호가 뮤테이션 `variables` 로 남지 않게 `gcTime: 0` — 부르는 쪽은 끝나면 `reset()` 한다. 오류는 폼 안에서만 알린다(`silent`)
  */
-export function useLogin() {
-  const qc = useQueryClient();
+export function useAcceptInvite() {
   return useMutation({
-    // 본문({ sessionToken, user })은 누구인지만 쓰고 버린다 — 세션 자격이 뮤테이션 state.data 에 실리지 않게
-    mutationFn: async (body: LocalLoginBody) => {
-      const { user } = await api<SignedInBody>("POST", "/auth/local", body);
-      tellTabs(user.id);
+    mutationFn: async (body: AcceptInviteBody): Promise<SignInResult | null> => {
+      const { user, signIn = null } = await api<Accepted>("POST", "/invites/accept", body);
+      if (signIn?.status === "signed_in") tellTabs(user.id);
+      return signIn;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.me }),
     gcTime: 0,
     meta: { silent: true },
   });
 }
 
 /**
- * 초대 수락·재설정 수락 — 둘 다 로그인과 같은 `{ sessionToken, user }` 를 주고 쿠키를 굽는다. 본문은 버리고(useLogin 과 같은 까닭)
- * `gcTime: 0` 이다. 뒷일(상태 비우기·토큰 걷기·이동)은 `useFinishInvite` 가 한다
- */
-function useInviteMutation<B extends { token: string }>(path: "/invites/accept" | "/invites/reset") {
-  return useMutation({
-    mutationFn: async (body: B) => {
-      const { user } = await api<SignedInBody>("POST", path, body);
-      tellTabs(user.id);
-    },
-    gcTime: 0,
-    meta: { silent: true },
-  });
-}
-export const useAcceptInvite = () => useInviteMutation<AcceptInviteBody>("/invites/accept");
-export const useResetPassword = () => useInviteMutation<ResetPasswordBody>("/invites/reset");
-
-/**
- * 수락이 끝난 뒤 — 새 사용자로 바뀌었으니 앞 사용자의 클라이언트 상태를 비우고(다른 계정으로 로그인해 있던 브라우저),
- * `/` 로 **바꿔** 간다. 라우터의 replace 이동은 `history.replaceState` 라 토큰 든 주소가 주소창·뒤로 가기에서 사라진다(스펙 7장).
+ * 가입이나 첫 설정으로 로그인이 끝난 뒤 — 새 사용자로 바뀌었으니 앞 사용자의 클라이언트 상태를 비우고(다른 계정으로 로그인해 있던
+ * 브라우저), `/` 로 **바꿔** 간다. 라우터의 replace 이동은 `history.replaceState` 라 토큰 든 주소가 주소창·뒤로 가기에서 사라진다(스펙 7장).
  * me 는 앱 가드가 새 쿠키로 다시 받고, `/` 는 홈이다
  */
-export function useFinishInvite() {
+export function useEnterAsNew() {
   const qc = useQueryClient();
   const router = useRouter();
   return () => {
     resetClientState(qc);
     void router.navigate({ to: "/", replace: true });
+  };
+}
+
+/** 로그인 화면에 알릴 것 — 주소에 싣지 않는다(서버 로그와 방문 기록에 남는다) */
+export type LoginNotice = { login: string; text: string };
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    loginNotice?: LoginNotice;
+  }
+}
+
+/** 로그인하지 않은 채 끝난 일(비밀번호 재설정, 로그인하지 못한 가입) 뒤에 로그인 화면으로 — 주소의 토큰도 이때 사라진다 */
+export function useToLogin() {
+  const qc = useQueryClient();
+  const router = useRouter();
+  return (loginNotice?: LoginNotice) => {
+    resetClientState(qc);
+    void router.navigate({
+      to: "/login",
+      replace: true,
+      ...(loginNotice === undefined ? {} : { state: { loginNotice } }),
+    });
   };
 }
 
@@ -80,7 +83,7 @@ export function useLogout() {
         }),
       ]);
       clearTimeout(timer);
-      return api<{ ok: true }>("POST", "/auth/logout");
+      await authClient.signOut();
     },
     meta: { silent: true },
     onSettled: () => {

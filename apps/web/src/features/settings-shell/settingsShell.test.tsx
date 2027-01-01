@@ -20,7 +20,7 @@ function stubShell({ role = "owner", unacked = { warn: 0, error: 0 } } = {}) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const url = String(input);
     calls.push(`${init?.method ?? "GET"} ${url}`);
-    if (url === "/api/v1/auth/logout") {
+    if (url === "/api/auth/sign-out") {
       loggedOut = true;
       return json(200, { ok: true });
     }
@@ -44,9 +44,10 @@ const tabNames = async () =>
   within(await tabsNav())
     .getAllByRole("link")
     .map((l) => l.textContent?.replace(/\d+$/, "").trim());
-const MEMBER_TABS = ["내 계정", "알림", "에이전트와 연결", "보관한 채널"];
+const MEMBER_TABS = ["내 계정", "보안", "알림", "에이전트와 연결", "보관한 채널"];
 const ADMIN_TABS = [
   "내 계정",
+  "보안",
   "알림",
   "에이전트와 연결",
   "업데이트",
@@ -138,7 +139,7 @@ describe("묶음", () => {
       within(within(nav).getByRole("group", { name: group }))
         .getAllByRole("link")
         .map((l) => l.textContent?.trim());
-    expect(names("나")).toEqual(["내 계정", "알림"]);
+    expect(names("나")).toEqual(["내 계정", "보안", "알림"]);
     expect(names("에이전트")).toEqual(["에이전트와 연결", "업데이트", "자동화"]);
     expect(names("워크스페이스")).toEqual(["멤버", "보관한 채널", "운영"]);
   });
@@ -350,7 +351,7 @@ describe("좁은 화면 — 단계 이동", () => {
 });
 
 describe("내 계정 — 로그아웃", () => {
-  it("로그아웃 단추는 POST /auth/logout 뒤 로그인 화면으로 한 번 간다", async () => {
+  it("로그아웃 단추는 POST /api/auth/sign-out 뒤 로그인 화면으로 한 번 간다", async () => {
     const { fetch } = stubShell();
     const { history } = renderRoute("/settings/account");
     const moves: string[] = [];
@@ -359,7 +360,7 @@ describe("내 계정 — 로그아웃", () => {
     await userEvent.click(within(page).getByRole("button", { name: "로그아웃" }));
 
     expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
-    expect(fetch.mock.calls.filter(([url]) => String(url) === "/api/v1/auth/logout")).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([url]) => String(url) === "/api/auth/sign-out")).toHaveLength(1);
     expect(moves).toEqual(["/login"]);
   });
 });

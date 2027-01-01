@@ -1,5 +1,4 @@
-import { Field, PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
-import { Password } from "@dodok/shared";
+import { Alert, Divider, Field, PasswordInput, PinInput, TextInput, type TextInputProps } from "@develma/ui";
 import { ApiRequestError, NetworkError } from "@/api/http";
 
 /**
@@ -22,13 +21,75 @@ export function AuthField({
   );
 }
 
-export const PASSWORD_HINT = "12자 이상";
+export const PASSWORD_HINT = "12자 이상. 흔한 비밀번호는 사용할 수 없습니다";
 export const CONFIRM_MISMATCH = "비밀번호가 서로 다릅니다";
 
-/** 새 비밀번호 규칙(shared Password — 12~256자). 서버도 같은 스키마로 막는다 */
-export function passwordProblem(password: string): string | undefined {
-  if (Password.safeParse(password).success) return undefined;
-  return password.length < 12 ? "비밀번호는 12자 이상입니다" : "비밀번호는 256자까지입니다";
+/** 길이만 먼저 본다. 흔한 비밀번호와 이름이 든 것은 서버가 가려 그 칸의 오류로 돌려준다 */
+export const passwordProblem = (password: string): string | undefined =>
+  [...password].length < 12 ? "비밀번호는 12자 이상입니다" : undefined;
+
+/** 칸 하나의 것이 아닌 오류 — 나타나면 낭독기가 바로 읽는다 */
+export function FormError({ error }: { error?: string | undefined }) {
+  return error ? (
+    <Alert color="danger" live="assertive">
+      {error}
+    </Alert>
+  ) : null;
+}
+
+/** 「또는」을 가운데 둔 선 — 위아래가 같은 일을 하는 다른 방법이다 */
+export function OrDivider() {
+  return (
+    <div className="flex items-center gap-3 text-sm text-ui-muted">
+      <Divider className="flex-1" />
+      또는
+      <Divider className="flex-1" />
+    </div>
+  );
+}
+
+type CodeProps = {
+  value: string;
+  onChange: (value: string) => void;
+  error?: string | undefined;
+  autoFocus?: boolean;
+};
+
+const CODE_LENGTH = 6;
+export const CODE_MISSING = "6자리 코드를 입력하세요.";
+/** 아직 다 적지 않았다 — 비운 칸은 공백으로 온다 */
+export const isShortCode = (code: string): boolean => code.replace(/\s/g, "").length < CODE_LENGTH;
+
+/** 인증 앱의 6자리 코드 */
+export function CodeField({
+  label,
+  value,
+  onChange,
+  error,
+  autoFocus = false,
+}: CodeProps & { label: string }) {
+  return (
+    <Field label={label} errorMessage={error} isInvalid={error !== undefined}>
+      <PinInput length={CODE_LENGTH} value={value} onChange={onChange} autoFocus={autoFocus} />
+    </Field>
+  );
+}
+
+export function RecoveryCodeField({ value, onChange, error, autoFocus = false }: CodeProps) {
+  return (
+    <AuthField
+      label="복구 코드"
+      hint="복구 코드도 없으면 소유자에게 2단계 인증 초기화를 요청하세요."
+      placeholder="XXXXX-XXXXX-XXXXX"
+      autoComplete="off"
+      autoCapitalize="characters"
+      spellCheck={false}
+      autoFocus={autoFocus}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      error={error}
+    />
+  );
 }
 
 /**
@@ -50,8 +111,7 @@ export function authErrorText(error: unknown, bucket: "login" | "invite" = "logi
 
 /**
  * 서버 문구를 그대로 내지 않는 알려진 칸 오류(o1) — `code:field` 로 고정 문구를 고른다.
- * 가입의 핸들 409(CONFLICT)·이메일 409(CONFLICT, 비활성 멤버의 이메일이면 MEMBER_DEACTIVATED)·핸들 400(VALIDATION),
- * 「내 계정」의 현재 비밀번호 400. 모르는 조합은 authErrorText 그대로(서버 message).
+ * 가입의 핸들 409(CONFLICT)·이메일 409(CONFLICT, 비활성 멤버의 이메일이면 MEMBER_DEACTIVATED)·핸들 400(VALIDATION). 모르는 조합은 authErrorText 그대로(서버 message).
  * MEMBER_DEACTIVATED 의 서버 문구(「다시 활성화하세요」)는 관리자에게 하는 말이라 가입하는 사람에게는 관리자에게 요청하라고 바꿔 말한다
  */
 const KNOWN_FIELD_ERRORS: Record<string, string> = {
@@ -59,7 +119,6 @@ const KNOWN_FIELD_ERRORS: Record<string, string> = {
   "CONFLICT:email": "이미 가입된 이메일입니다",
   "MEMBER_DEACTIVATED:email": "비활성화된 멤버의 이메일입니다. 관리자에게 활성화를 요청하세요.",
   "VALIDATION:handle": "사용할 수 없는 핸들입니다",
-  "VALIDATION:current": "현재 비밀번호가 올바르지 않습니다",
 };
 
 export function fieldErrorText(

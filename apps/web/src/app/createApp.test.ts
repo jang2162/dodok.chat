@@ -192,7 +192,7 @@ describe("onUnauthorized(세션 만료 401)", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("세션이 밖에서 끝나면 셸 쿼리를 다시 받지 않는다 — 401 뒤 나가는 요청은 로그인 화면의 me 확인뿐", async () => {
+  it("세션이 밖에서 끝나면 셸 쿼리를 다시 받지 않는다 — 401 뒤 나가는 요청은 로그인 화면의 것뿐", async () => {
     let expired = false;
     const requests: string[] = [];
     vi.stubGlobal(
@@ -219,6 +219,6 @@ describe("onUnauthorized(세션 만료 401)", () => {
     expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     const after = requests.slice(mark + 1);
-    expect(after.filter((r) => r !== "GET /api/v1/auth/me")).toEqual([]);
+    expect(after.filter((r) => r !== "GET /api/v1/auth/me" && r !== "GET /api/config")).toEqual([]);
   });
 });

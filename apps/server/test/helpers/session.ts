@@ -43,6 +43,13 @@ export async function oldCookie(app: App, userId: string): Promise<{ id: string;
   return { id, cookie: `${OLD_COOKIE}=${encodeURIComponent(`${token}.${signature}`)}` };
 }
 
+/** 스크립트 세션을 가진 사람의 브라우저 — 스크립트로는 할 수 없는 일(로그인 수단 바꾸기)을 재는 시험이 쓴다 */
+export async function browserOf(app: App, token: string): Promise<{ cookie: string }> {
+  const script = await app.auth.old.byBearer(token);
+  if (!script) throw new Error("살아 있는 스크립트 세션이 아니다");
+  return { cookie: (await oldCookie(app, script.userId)).cookie };
+}
+
 /** 그 사람의 새 로그인 세션 — 만든 순서 */
 export async function loginSessionsOf(app: App, userId: string): Promise<string[]> {
   const { rows } = await app.auth.old.pool.query<{ id: string }>(

@@ -1,186 +1,192 @@
-import { Alert, Button, Field, PasswordInput } from "@develma/ui";
-import { Navigate, type RegisteredRouter, getRouteApi } from "@tanstack/react-router";
+import { Alert, Button } from "@develma/ui";
+import { AuthError, type SessionUser, useSignIn } from "@sillplate/auth/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Navigate, type RegisteredRouter, getRouteApi, useRouterState } from "@tanstack/react-router";
 import { ChevronDownIcon } from "lucide-react";
-import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
-import { ApiRequestError } from "@/api/http";
-import { useMe } from "@/api/queries";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { qk, useMe } from "@/api/queries";
+import { tellTabs } from "@/app/session";
 import { cn } from "@/lib/utils";
 
 import { AuthCard } from "./AuthCard";
-import { AuthField, authErrorText } from "./fields";
-import { useLogin } from "./mutations";
+import { AuthGate, type LoginConfig } from "./AuthGate";
+import { authClient } from "./client";
+import { EnrollPage } from "./Enrollment";
+import { AuthField, FormError, OrDivider } from "./fields";
+import { RecoveryCodes } from "./RecoveryCodes";
+import { SecondStep } from "./SecondStep";
 
 const route = getRouteApi("/login");
+const TITLE = "로그인";
 
-/** 토큰 모양의 401 은 서버 문구(「토큰이 맞지 않는다」) 대신 화면 말투로 */
-function tokenErrorText(error: Error): string {
-  if (error instanceof ApiRequestError && error.status === 401) return "토큰이 올바르지 않습니다";
-  return authErrorText(error);
-}
-
-/**
- * 이메일 모양의 401 도 서버 문구(해라체) 대신 화면 말투로(o1) — 코드는 토큰과 같은 UNAUTHORIZED/401 이라 폼별로 가른다.
- * 비활성 멤버(403 MEMBER_DEACTIVATED)는 비밀번호가 맞을 때만 온다 — 틀리면 서버가 위 401 을 그대로 준다
- */
-function emailErrorText(error: Error): string {
-  if (error instanceof ApiRequestError && error.status === 401)
-    return "이메일 또는 비밀번호가 올바르지 않습니다";
-  if (error instanceof ApiRequestError && error.code === "MEMBER_DEACTIVATED")
-    return "비활성화된 계정입니다. 관리자에게 문의하세요.";
-  return authErrorText(error);
-}
-
-/** me 가 풀렸으면 LoginPage 가 이미 이동한다 — 성공했는데 폼이 남았다면 쿠키가 안 구워진 것(http 에서 secureCookie 등) */
+/** 서버는 로그인됐다는데 me 가 401 이면 쿠키가 안 구워진 것이다(http 에서 secureCookie 등) */
 const NO_SESSION = "로그인했지만 세션을 확인하지 못했습니다";
 
 /**
- * 실패 문구가 뜨면 비워진 칸(비밀번호·토큰)으로 초점을 옮긴다(가입·「내 계정」의 오류 칸 초점과 같다) — 제출한 버튼이
- * 비활성으로 바뀌며 초점이 body 로 떨어지지 않게. 문구가 뜨는 렌더에서는 이미 제출 중이 꺼져 칸이 잠기지 않는다
- */
-function useFocusOnError(error: string | undefined, field: RefObject<HTMLInputElement | null>) {
-  useEffect(() => {
-    if (error !== undefined) field.current?.focus();
-  }, [error, field]);
-}
-
-function FormError({ error }: { error?: string }) {
-  return error ? (
-    <Alert color="danger" live="assertive">
-      {error}
-    </Alert>
-  ) : null;
-}
-
-/**
- * 로그인(팀 스펙 6장): 이메일·비밀번호가 기본, 아래 접힌 「소유자 로컬 토큰으로 로그인」. 두 폼은 뮤테이션을 따로 쥔다 —
- * 제출 중 표시·오류가 서로 섞이지 않게
+ * 로그인 — 비밀번호, 켜 둔 2단계 인증, 패스키. 2단계 인증이 필수인데 아직 없으면 여기서 등록한다.
+ * 이동은 me 가 풀린 것을 보고 이 한 곳에서만 한다. 복구 코드를 보이는 동안에는 이미 로그인돼 있어도 떠나지 않는다 — 다시 볼 수 없다
  */
 export function LoginPage() {
   const { next } = route.useSearch();
   const me = useMe();
-  const [tokenOpen, setTokenOpen] = useState(false);
+  const qc = useQueryClient();
+  const [entered, setEntered] = useState(false);
 
-  // 이미 로그인했거나 방금 로그인해 me 가 풀리면 원래 가려던 곳으로 — 이동은 이 한 곳에서만.
+  function enter(user: SessionUser) {
+    setEntered(true);
+    tellTabs(user.id);
+    void qc.invalidateQueries({ queryKey: qk.me }).then(() => {
+      if (qc.getQueryState(qk.me)?.status === "success") return;
+      setEntered(false);
+      startOver(new AuthError("unexpected", NO_SESSION));
+    });
+  }
+  const signIn = useSignIn({ client: authClient, onDone: enter });
+  const { step, startOver } = signIn;
+  const keeps = !entered && (step === "enroll" || step === "recovery_codes");
+
   // next 는 검색 문자열까지 담은 앱 안 경로라 `to` 가 아니라 `href` 로 간다(제네릭은 `to` 를 선택으로 만든다)
-  if (me.isSuccess) return <Navigate<RegisteredRouter, string, string> href={next ?? "/"} replace />;
+  if (me.isSuccess && !keeps)
+    return <Navigate<RegisteredRouter, string, string> href={next ?? "/"} replace />;
 
   return (
-    <AuthCard title="로그인">
-      <EmailForm />
-      <div className="flex flex-col gap-3 border-t pt-4">
-        <button
-          type="button"
-          aria-expanded={tokenOpen}
-          aria-controls={tokenOpen ? "login-token-form" : undefined}
-          onClick={() => setTokenOpen((open) => !open)}
-          className="flex items-center gap-1 self-start rounded-ui-sm text-sm text-ui-muted outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
-        >
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-4 transition-transform", tokenOpen ? "rotate-0" : "-rotate-90")}
+    <AuthGate title={TITLE}>
+      {(config) => {
+        if (config.setup?.required) return <Navigate to="/setup" replace />;
+        if (step === "enroll")
+          return (
+            <EnrollPage
+              methods={signIn.enrollable}
+              onDone={enter}
+              onExpired={startOver}
+              onLeave={() => startOver()}
+            />
+          );
+        if (step === "recovery_codes")
+          return (
+            <AuthCard title="복구 코드">
+              <RecoveryCodes codes={signIn.recoveryCodes} />
+              <Button onClick={signIn.finish}>완료</Button>
+            </AuthCard>
+          );
+        if (step !== "password") return <SecondStep signIn={{ ...signIn, busy: signIn.busy || entered }} />;
+        return (
+          <PasswordStep
+            config={config}
+            busy={signIn.busy || entered}
+            error={signIn.error}
+            onSubmit={(input) => void signIn.submitPassword(input)}
+            onPasskey={() => void signIn.signInWithPasskey()}
           />
-          소유자 로컬 토큰으로 로그인
-        </button>
-        {tokenOpen && <TokenForm />}
-      </div>
-    </AuthCard>
+        );
+      }}
+    </AuthGate>
   );
 }
 
-/** 멤버 로그인 — 실패하면 비밀번호 칸만 비운다(이메일은 고쳐 쓰게 남긴다). 비밀번호는 제출 뒤 들고 있지 않는다 */
-function EmailForm() {
-  const login = useLogin();
-  const [email, setEmail] = useState("");
+function PasswordStep({
+  config,
+  busy,
+  error,
+  onSubmit,
+  onPasskey,
+}: {
+  config: LoginConfig;
+  busy: boolean;
+  error: AuthError | null;
+  onSubmit: (input: { login: string; password: string }) => void;
+  onPasskey: () => void;
+}) {
+  const notice = useRouterState({ select: (s) => s.location.state.loginNotice });
+  const [login, setLogin] = useState(notice?.login ?? "");
   const [password, setPassword] = useState("");
-  // 문구는 뮤테이션 상태가 아니라 여기 둔다 — 뮤테이션은 끝나자마자 비운다(비밀번호가 variables 로 남지 않게)
-  const [error, setError] = useState<string>();
   const passwordRef = useRef<HTMLInputElement>(null);
-  useFocusOnError(error, passwordRef);
-  const ready = email.trim() !== "" && password !== "";
+  const ready = login.trim() !== "" && password !== "";
+  // 실패하면 비워진 비밀번호 칸으로 초점을 옮긴다 — 누른 버튼이 비활성으로 바뀌며 초점이 body 로 떨어지지 않게
+  useEffect(() => {
+    if (error) passwordRef.current?.focus();
+  }, [error]);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!ready || login.isPending) return;
-    setError(undefined);
-    login.mutate(
-      { email: email.trim(), password },
-      {
-        onSuccess: () => setError(NO_SESSION),
-        onError: (err) => setError(emailErrorText(err)),
-        onSettled: () => login.reset(),
-      },
-    );
+    if (!ready || busy) return;
+    onSubmit({ login: login.trim(), password });
     setPassword("");
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <AuthField
-        label="이메일"
-        type="email"
-        autoComplete="username"
-        autoCapitalize="none"
-        autoFocus
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        disabled={login.isPending}
-      />
-      <AuthField
-        label="비밀번호"
-        type="password"
-        autoComplete="current-password"
-        ref={passwordRef}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        disabled={login.isPending}
-      />
-      <FormError error={error} />
-      <Button type="submit" disabled={login.isPending || !ready}>
-        {login.isPending ? "로그인 중…" : "로그인"}
-      </Button>
-    </form>
+    <AuthCard title={TITLE}>
+      {notice && !error && (
+        <Alert color="success" live="polite">
+          {notice.text}
+        </Alert>
+      )}
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <AuthField
+          label="이메일 또는 사용자 이름"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          autoFocus={notice === undefined}
+          value={login}
+          onChange={(e) => setLogin(e.target.value)}
+          disabled={busy}
+        />
+        <AuthField
+          label="비밀번호"
+          hint="잊었으면 관리자에게 재설정 링크를 요청하세요."
+          type="password"
+          autoComplete="current-password"
+          autoFocus={notice !== undefined}
+          ref={passwordRef}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          disabled={busy}
+        />
+        {/* 계정이 없는지 비밀번호가 틀렸는지 서버가 가르지 않는다 — 한 칸의 오류로 붙이지 않는다 */}
+        <FormError error={error?.message} />
+        <Button type="submit" loading={busy} disabled={!ready && !busy}>
+          로그인
+        </Button>
+      </form>
+      {/* 이 서버에 패스키를 등록한 사람이 있을 때만 온다 */}
+      {config.methods.includes("passkey") && authClient.supportsPasskeys() && (
+        <>
+          <OrDivider />
+          <Button color="neutral" disabled={busy} onClick={onPasskey}>
+            패스키로 로그인
+          </Button>
+        </>
+      )}
+      {config.localToken && <LocalTokenHint />}
+    </AuthCard>
   );
 }
 
-/** owner 로그인(OWNER_EMAIL + 로컬 토큰). 펼치면 토큰 칸에 초점. 토큰은 제출 뒤 들고 있지 않는다(저장 금지 — Global Constraints) */
-function TokenForm() {
-  const login = useLogin();
-  const [token, setToken] = useState("");
-  const [error, setError] = useState<string>();
-  const tokenRef = useRef<HTMLInputElement>(null);
-  useFocusOnError(error, tokenRef);
-
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (token === "" || login.isPending) return;
-    setError(undefined);
-    login.mutate(
-      { token },
-      {
-        onSuccess: () => setError(NO_SESSION),
-        onError: (err) => setError(tokenErrorText(err)),
-        onSettled: () => login.reset(),
-      },
-    );
-    setToken("");
-  }
-
+/** 늘 누르던 자리에서 바뀐 방법을 알린다. 로컬 토큰을 쓰던 서버에만 있다 — 다음 버전에서 지운다 */
+function LocalTokenHint() {
+  const [open, setOpen] = useState(false);
   return (
-    <form id="login-token-form" onSubmit={submit} className="flex flex-col gap-4">
-      <Field label="로컬 토큰">
-        <PasswordInput
-          ref={tokenRef}
-          autoComplete="current-password"
-          autoFocus
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          disabled={login.isPending}
+    <div className="flex flex-col gap-3 border-t pt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? "login-token-hint" : undefined}
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1 self-start rounded-ui-sm text-sm text-ui-muted outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-4 transition-transform", open ? "rotate-0" : "-rotate-90")}
         />
-      </Field>
-      <FormError error={error} />
-      <Button color="neutral" type="submit" disabled={login.isPending || token === ""}>
-        {login.isPending ? "로그인 중…" : "토큰으로 로그인"}
-      </Button>
-    </form>
+        소유자 로컬 토큰으로 로그인
+      </button>
+      {open && (
+        <p id="login-token-hint" className="text-sm text-ui-muted">
+          위의 칸에 입력하세요. 사용자 이름은 <b className="font-medium text-ui-fg">owner</b>, 비밀번호는 로컬
+          토큰입니다.
+        </p>
+      )}
+    </div>
   );
 }

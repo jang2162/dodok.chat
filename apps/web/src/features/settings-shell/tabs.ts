@@ -6,6 +6,7 @@ import {
   BellIcon,
   BotIcon,
   type LucideIcon,
+  ShieldCheckIcon,
   UserIcon,
   UsersIcon,
   ZapIcon,
@@ -41,6 +42,7 @@ export const SETTINGS_GROUPS = [
     label: "나",
     tabs: [
       { path: "/settings/account", label: "내 계정", icon: UserIcon, visible: everyone },
+      { path: "/settings/security", label: "보안", icon: ShieldCheckIcon, visible: everyone },
       { path: "/settings/notifications", label: "알림", icon: BellIcon, visible: everyone },
     ],
   },

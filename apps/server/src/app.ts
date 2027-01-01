@@ -14,6 +14,7 @@ import { Server } from "socket.io";
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
 import { type Auth, createAuth } from "./auth";
+import { previousToken } from "./auth/previous-token";
 import { toHttpError } from "./auth/problem";
 import { toAuthRequest } from "./auth/request";
 import { createIpLimit, ownerIdOf, registerAuthRoutes } from "./auth/routes";
@@ -872,9 +873,14 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     });
     // 새 오류 형식(problem+json)과 예약 경로 검사는 이 안에만 걸린다. 바깥에 걸면 없는 주소에 온 깨진 본문까지 새 형식으로 나가,
     // 이미 나간 러너·플러그인·데스크톱 앱이 읽는 { code, message } 가 바뀐다
+    const localToken = await previousToken.known(db.pg.pool);
     await fastify.register(async (core) => {
       await registerCore(core, {
-        publicConfig: async () => ({ ...config.publicValues, ...(await auth.publicConfig()) }),
+        publicConfig: async () => {
+          const login = await auth.publicConfig();
+          // 소유자가 늘 누르던 자리에 바뀐 방법을 알린다(apps/web LoginPage)
+          return { ...config.publicValues, ...login, auth: { ...login.auth, localToken } };
+        },
         readiness: [
           {
             name: "database",

@@ -1,6 +1,7 @@
 import { one } from "../src/db/client";
 import { Invite, IssuedInvite } from "@dodok/shared";
 import { eq, isNull } from "drizzle-orm";
+import { browserOf } from "./helpers/session";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { invites } from "../src/db/schema";
@@ -183,27 +184,31 @@ describe("invites REST", () => {
     const admin = await userWithRole(app, "adm", "admin");
     const admin2 = await userWithRole(app, "adm2", "admin");
     const member = await userWithRole(app, "mem", "member");
-    const reset = (headers: Record<string, string>, userId: string) =>
-      app!.fastify.inject({ method: "POST", url: `/api/v1/members/${userId}/reset-link`, headers });
+    const reset = async (token: string, userId: string) =>
+      app!.fastify.inject({
+        method: "POST",
+        url: `/api/v1/members/${userId}/reset-link`,
+        headers: await browserOf(app!, token),
+      });
 
-    const byOwner = await reset(owner.headers, admin.id);
+    const byOwner = await reset(owner.token, admin.id);
     expect(byOwner.statusCode).toBe(201);
     expect(byOwner.headers["cache-control"]).toBe("no-store");
     const issued = IssuedInvite.parse(byOwner.json());
     expect(issued.url).toBe(`http://localhost:5173/recover#${issued.token}`);
 
-    expect((await reset(owner.headers, app.ownerUserId)).statusCode).toBe(403);
-    expect((await reset(bearer(admin.token), app.ownerUserId)).statusCode).toBe(403);
-    expect((await reset(bearer(admin.token), admin2.id)).statusCode).toBe(403);
-    expect((await reset(bearer(admin.token), member.id)).statusCode).toBe(201);
-    expect((await reset(bearer(member.token), member.id)).statusCode).toBe(403);
-    expect((await reset(owner.headers, "0190a000-0000-7000-8000-000000000000")).statusCode).toBe(404);
+    expect((await reset(owner.token, app.ownerUserId)).statusCode).toBe(403);
+    expect((await reset(admin.token, app.ownerUserId)).statusCode).toBe(403);
+    expect((await reset(admin.token, admin2.id)).statusCode).toBe(403);
+    expect((await reset(admin.token, member.id)).statusCode).toBe(201);
+    expect((await reset(member.token, member.id)).statusCode).toBe(403);
+    expect((await reset(owner.token, "0190a000-0000-7000-8000-000000000000")).statusCode).toBe(404);
   });
 
   it("발급은 사용자당 분당 inviteIssuePerMin — 초대와 재설정 링크가 같은 버킷", async () => {
     let clock = 0;
     app = await bootTestApp({}, { limits: { inviteIssuePerMin: 2 }, limitClock: () => clock });
-    const { headers } = await login(app);
+    const headers = await browserOf(app, (await login(app)).token);
     const member = await userWithRole(app, "mem", "member");
     const issue = () =>
       app!.fastify.inject({ method: "POST", url: "/api/v1/invites", headers, payload: { role: "member" } });

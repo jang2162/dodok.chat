@@ -160,9 +160,9 @@ describe("비밀번호 변경", () => {
 
   it("바꾸면 관리자가 앞서 낸 재설정 링크가 무효가 된다", async () => {
     app = await bootTestApp({}, roomy);
-    const owner = await login(app);
+    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
     const bee = await joinMember(app);
-    const link = await post(`/api/v1/members/${bee.id}/reset-link`, {}, owner.headers);
+    const link = await post(`/api/v1/members/${bee.id}/reset-link`, {}, owner);
     const key = (link.json() as { token: string }).token;
     expect((await post("/api/auth/recover/check", { key })).statusCode).toBe(200);
     const changed = await post(

@@ -1,26 +1,18 @@
-import { Alert, Button, Divider } from "@develma/ui";
+import { Button, Divider } from "@develma/ui";
 import { DisplayName } from "@dodok/shared";
 import { LogOutIcon } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { detailField } from "@/api/formErrors";
+import { type FormEvent, useState } from "react";
 import { useMe } from "@/api/queries";
 import { McpTokensSection } from "@/features/account/McpTokensSection";
 import { ProfileSection } from "@/features/account/ProfileSection";
-import { useChangePassword, useUpdateMe } from "@/features/account/mutations";
-import {
-  AuthField,
-  CONFIRM_MISMATCH,
-  PASSWORD_HINT,
-  authErrorText,
-  fieldErrorText,
-  passwordProblem,
-} from "@/features/auth/fields";
+import { useUpdateMe } from "@/features/account/mutations";
+import { AuthField, authErrorText } from "@/features/auth/fields";
 import { useLogout } from "@/features/auth/mutations";
 import { SETTINGS_PAGE } from "./page";
 
 /**
- * 설정 「내 계정」 탭(`/settings/account`, 팀 스펙 3.5·6장) — 프로필(사진·표시 이름·상태, 프로필 스펙 3.8), 비밀번호 바꾸기, MCP 토큰(제어 MCP 스펙 「웹」 장), 로그아웃. owner 는 비밀번호 칸 대신 안내만:
- * owner 의 비밀번호는 로컬 토큰이라 서버가 `POST /me/password` 를 403 으로 막는다. 칸은 탭에 들어올 때마다 처음부터다
+ * 설정 「내 계정」 탭(`/settings/account`, 팀 스펙 3.5·6장) — 프로필(사진·표시 이름·상태, 프로필 스펙 3.8), MCP 토큰(제어 MCP 스펙 「웹」 장),
+ * 로그아웃. 비밀번호와 2단계 인증은 「보안」 탭이다. 칸은 탭에 들어올 때마다 처음부터다
  */
 export function AccountPage() {
   const me = useMe().data;
@@ -36,17 +28,6 @@ export function AccountPage() {
       {me && (
         <div className="flex max-w-md flex-col gap-6">
           <ProfileSection displayName={<DisplayNameForm current={me.user.displayName} />} />
-          <Divider />
-          {me.role === "owner" ? (
-            <section className="flex flex-col gap-2">
-              <h2 className="text-sm font-medium">비밀번호</h2>
-              <p className="text-sm text-ui-muted">
-                소유자 비밀번호는 서버 <code>.env</code> 의 <code>LOCAL_AUTH_TOKEN</code> 에서 변경하세요.
-              </p>
-            </section>
-          ) : (
-            <PasswordForm />
-          )}
           <Divider />
           <McpTokensSection />
           <Divider />
@@ -108,94 +89,6 @@ function DisplayNameForm({ current }: { current: string }) {
           {update.isPending ? "저장 중…" : "저장"}
         </Button>
       </div>
-    </form>
-  );
-}
-
-type PwField = "current" | "next" | "confirm";
-
-/** 규칙에 어긋나면(두 칸이 다름 포함) 보내지 않는다. 칸 오류는 손댄 칸(blur)이나 제출 뒤에만 — 가입 폼(auth/JoinPage)과 같다 */
-function PasswordForm() {
-  const change = useChangePassword();
-  const [values, setValues] = useState<Record<PwField, string>>({ current: "", next: "", confirm: "" });
-  const [touched, setTouched] = useState<Partial<Record<PwField, boolean>>>({});
-  const [submitted, setSubmitted] = useState(false);
-  const [serverError, setServerError] = useState<{ field?: "current" | "next"; message: string }>();
-  const [done, setDone] = useState(false);
-  // 400 필드 오류 뒤 그 칸으로 초점을 옮긴다(o2) — 커밋 뒤(잠금이 풀린 뒤)로 미룬다
-  const fieldRefs = useRef<Partial<Record<PwField, HTMLInputElement | null>>>({});
-  useEffect(() => {
-    if (serverError?.field) fieldRefs.current[serverError.field]?.focus();
-  }, [serverError]);
-
-  const local: Record<PwField, string | undefined> = {
-    current: values.current === "" ? "현재 비밀번호를 입력하세요" : undefined,
-    next: passwordProblem(values.next),
-    confirm: values.confirm === values.next ? undefined : CONFIRM_MISMATCH,
-  };
-  const errorOf = (field: PwField) =>
-    serverError?.field === field
-      ? serverError.message
-      : submitted || touched[field]
-        ? local[field]
-        : undefined;
-  const bind = (field: PwField) => ({
-    ref: (el: HTMLInputElement | null) => {
-      fieldRefs.current[field] = el;
-    },
-    type: "password" as const,
-    value: values[field],
-    onChange: (e: { target: { value: string } }) => {
-      setDone(false);
-      if (serverError?.field === field) setServerError(undefined);
-      setValues((prev) => ({ ...prev, [field]: e.target.value }));
-    },
-    onBlur: () => setTouched((prev) => ({ ...prev, [field]: true })),
-    error: errorOf(field),
-    disabled: change.isPending,
-  });
-
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (change.isPending) return;
-    setSubmitted(true);
-    if (Object.values(local).some((p) => p !== undefined)) return;
-    setServerError(undefined);
-    change.mutate(
-      { current: values.current, next: values.next },
-      {
-        onSuccess: () => {
-          setValues({ current: "", next: "", confirm: "" });
-          setTouched({});
-          setSubmitted(false);
-          setDone(true);
-        },
-        onError: (err) => {
-          const field = detailField(err, ["current", "next"]);
-          setServerError({ field, message: fieldErrorText(err, field) });
-        },
-        onSettled: () => change.reset(),
-      },
-    );
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">비밀번호 변경</h2>
-      <AuthField label="현재 비밀번호" autoComplete="current-password" {...bind("current")} />
-      <AuthField label="새 비밀번호" autoComplete="new-password" hint={PASSWORD_HINT} {...bind("next")} />
-      <AuthField label="새 비밀번호 확인" autoComplete="new-password" {...bind("confirm")} />
-      {serverError && serverError.field === undefined && (
-        <Alert color="danger" live="assertive">
-          {serverError.message}
-        </Alert>
-      )}
-      <p role="status" className="text-sm text-ui-muted empty:-mt-3">
-        {done ? "비밀번호를 변경했습니다. 다른 기기에서는 로그아웃됩니다." : ""}
-      </p>
-      <Button size="sm" type="submit" className="self-end" disabled={change.isPending}>
-        {change.isPending ? "변경하는 중…" : "비밀번호 변경"}
-      </Button>
     </form>
   );
 }
