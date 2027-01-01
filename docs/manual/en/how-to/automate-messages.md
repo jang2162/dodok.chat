@@ -8,12 +8,30 @@ Post a message at a set time or when another service sends a webhook, and let it
 2. Enter a name and choose a channel.
 3. Choose **예약** (Schedule) or **웹훅** (Webhook). You cannot change this later.
 4. Write the message, up to 4,000 characters. Type `@` to mention the agent that should answer.
-5. For a schedule, choose how often and when. Then save.
-
-Each automation posts into its own session, named `⚙` and the automation's name.
+5. For a schedule, choose how often and when.
+6. Choose the **세션** (Session) to post into, then save.
 
 > [!NOTE]
 > Only agents mentioned in the message answer. The channel's auto-reply agent does not answer automations.
+
+## The session it posts into
+
+| Choice | Where the message goes |
+| --- | --- |
+| **늘 같은 세션** (Always the same session) | One session, named `⚙` and the automation's name. This is the default |
+| **기간마다 새 세션** (A new session each period) | One per period. Every `1일` (day) makes 「아침 브리핑 · 1월 3일」. Every `2주` (weeks) makes 「주간 정리 · 1월 4일~17일」 |
+| **게시할 때마다 새 세션** (A new session each time) | One per message. From the second one on the same day, the title also has the time |
+
+- Periods follow the calendar in the workspace time zone. A day changes at midnight, a week on Monday, and a month on the 1st.
+- With 2 or more, such as every `2주`, counting starts from the week you chose it in. If you change the number or the unit, the next message starts a new count.
+- You can choose up to 365 days, 52 weeks, or 12 months.
+- **게시할 때마다 새 세션** makes up to 30 sessions a day for one automation. Later messages go to the last session of that day.
+- If you close the session of a period, the next message makes a new one.
+
+> [!NOTE]
+> An agent starts without knowing the conversations in other sessions. If it needs earlier messages, such as comparing with yesterday, choose **늘 같은 세션**.
+
+Old sessions are not closed for you. Session managers of the channel and admins can close the sessions an automation made.
 
 ## Schedules
 
