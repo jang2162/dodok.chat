@@ -8,6 +8,7 @@ import { StatusForm } from "@/features/account/StatusForm";
 import { canMessagePerson, usePersonDm } from "@/features/directs/usePersonDm";
 import { DeactivatedTag } from "@/features/members/DeactivatedTag";
 import { isDeactivated } from "@/features/members/deactivated";
+import { ROLE_LABEL } from "@/features/members/roleLabel";
 import { PRESENCE_LABEL, SELF_INVISIBLE_LABEL, WithPresence } from "@/features/presence/PresenceDot";
 import { useDot } from "@/features/presence/store";
 import { IdentityAvatar } from "@/ui/identity-avatar";
@@ -61,7 +62,7 @@ export function PersonProfile({ userId }: { userId: string }) {
         </div>
       </div>
       <dl className="flex flex-col gap-3">
-        {person.role && <Field label="역할">{person.role}</Field>}
+        {person.role && <Field label="역할">{ROLE_LABEL[person.role]}</Field>}
         <Field label="상태">
           {deactivated ? (
             <DeactivatedTag />

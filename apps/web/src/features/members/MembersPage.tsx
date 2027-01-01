@@ -1,5 +1,5 @@
 import { Button, Cell, Column, NativeSelect, Row, Table, TableBody, TableHeader } from "@develma/ui";
-import type { Invite, MemberRow, TeamRole } from "@dodok/shared";
+import type { Invite, MemberRow } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
@@ -13,8 +13,8 @@ import { InviteDialog } from "./InviteDialog";
 import { MemberRowActions, canActOn } from "./MemberRowActions";
 import { useChangeRole, useRevokeInvite, useSetMemberActive } from "./mutations";
 import { useInvites, useTeamMembers } from "./queries";
+import { ROLE_LABEL } from "./roleLabel";
 
-const ROLE_LABEL: Record<TeamRole, string> = { owner: "소유자", admin: "관리자", member: "멤버" };
 const DATE = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 const dateOf = (iso: string) => DATE.format(new Date(iso));
 

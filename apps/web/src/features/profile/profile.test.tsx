@@ -225,6 +225,14 @@ describe("사람 프로필", () => {
     expect(posts).toEqual([{ userIds: [ADA], agentIds: [] }]);
   });
 
+  it("역할은 멤버 화면과 같은 말로 적는다", async () => {
+    serve("owner");
+    open("u", ME.user.id);
+    const p = await panel();
+    expect((await p.findByText("역할")).nextElementSibling).toHaveTextContent("소유자");
+    expect(p.queryByText("owner")).toBeNull();
+  });
+
   it("역할 없는 사람에게는 「메시지 보내기」가 없다", async () => {
     serve("owner");
     open("u", NOROLE);
