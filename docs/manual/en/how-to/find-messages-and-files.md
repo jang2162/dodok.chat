@@ -14,11 +14,13 @@ Catch up on unread messages, search everything you can read, and collect files. 
 ## Search
 
 1. Press ⌘K (Ctrl+K on Windows and Linux), or select **검색** (Search) in the sidebar.
-2. Type at least 2 characters.
-3. Narrow the results by channel, author, or date.
-4. Select a result to go to that message.
+2. Type what you are looking for. Channels, sessions, people, agents, documents, and messages are searched together.
+3. Move with ↑ and ↓ and press Enter, or select a result.
 
-- With 2 characters, search covers the last 90 days and shows up to 50 results. With 3 or more, it covers everything.
+- Before you type, you see your recent conversations.
+- Selecting a person or an agent opens a direct message.
+- Messages are searched from 2 characters. To narrow them by channel, author, or date, select **필터** (Filter). With a filter on, only messages are shown.
+- With 2 characters, message search covers the last 90 days and shows up to 50 results. With 3 or more, it covers everything.
 - Type `@handle` to find messages that mention someone.
 - File names are searched too.
 

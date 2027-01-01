@@ -5,7 +5,7 @@ import { useChannels } from "@/api/queries";
 import { useDirects } from "@/features/directs/queries";
 import { useDms } from "@/features/dms/queries";
 import { isSearchShortcut, OpenSearchContext, otherModalOpen } from "@/features/search/openSearch";
-import { SearchDialog } from "@/features/search/SearchDialog";
+import { SearchPalette } from "@/features/search/SearchPalette";
 import { type Place, SettingsSidebar } from "@/features/settings-shell/SettingsSidebar";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
@@ -120,22 +120,25 @@ export function AppShell() {
         <SidebarTriggerContext.Provider value={trigger}>
           <SidebarSheetOpenContext.Provider value={narrow && sheetOpen}>
             <div data-testid="app-shell" className="flex h-dvh bg-ui-bg text-ui-fg">
+              {/* 시트에서 검색을 열면 시트는 곧바로 치운다 — 미끄러져 나가는 동안 검색 칸에서 초점을 도로 가져간다 */}
               {narrow ? (
-                <Sheet
-                  open={sheetOpen}
-                  onOpenChange={setSheetOpen}
-                  side="start"
-                  title="채널 목록"
-                  className="w-[260px]"
-                  onClosed={() => {
-                    // 링크로 닫혔으면 이동은 아직 끝나지 않았다 — 지금 버튼에 초점을 주고, 화면이 바뀌어 그 버튼이
-                    // 사라지면(초점을 잃으면) 새 화면의 버튼이 이어받게 표시해 둔다
-                    pendingFocus.current = true;
-                    triggerRef.current?.focus();
-                  }}
-                >
-                  <Sidebar onNavigate={closeSidebar} />
-                </Sheet>
+                !searchOpen && (
+                  <Sheet
+                    open={sheetOpen}
+                    onOpenChange={setSheetOpen}
+                    side="start"
+                    title="채널 목록"
+                    className="w-[260px]"
+                    onClosed={() => {
+                      // 링크로 닫혔으면 이동은 아직 끝나지 않았다 — 지금 버튼에 초점을 주고, 화면이 바뀌어 그 버튼이
+                      // 사라지면(초점을 잃으면) 새 화면의 버튼이 이어받게 표시해 둔다
+                      pendingFocus.current = true;
+                      triggerRef.current?.focus();
+                    }}
+                  >
+                    <Sidebar onNavigate={closeSidebar} />
+                  </Sheet>
+                )
               ) : (
                 <aside
                   ref={asideRef}
@@ -188,7 +191,14 @@ export function AppShell() {
                 </div>
               </main>
             </div>
-            <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+            <SearchPalette
+              open={searchOpen}
+              onOpenChange={setSearchOpen}
+              onClosed={() => {
+                // 시트의 검색 칸은 시트와 함께 사라졌다
+                if (document.activeElement === document.body) triggerRef.current?.focus();
+              }}
+            />
           </SidebarSheetOpenContext.Provider>
         </SidebarTriggerContext.Provider>
       </OpenSidebarContext.Provider>

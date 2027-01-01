@@ -27,18 +27,29 @@ export function snippetParts(snippet: string): SnippetPart[] {
   return parts;
 }
 
+const Mark = ({ children }: { children: string }) => (
+  <mark className="rounded-ui-sm bg-highlight/70 px-0.5 text-inherit">{children}</mark>
+);
+
+/** 이름에서 찾은 글자를 강조한다. 조합형으로 적힌 이름은 글자 수가 달라 강조하지 않고 그대로 둔다 */
+export function MarkedName({ name, text }: { name: string; text: string }) {
+  const at = text === "" ? -1 : name.toLowerCase().indexOf(text.toLowerCase());
+  if (at < 0) return <>{name}</>;
+  return (
+    <>
+      {name.slice(0, at)}
+      <Mark>{name.slice(at, at + text.length)}</Mark>
+      {name.slice(at + text.length)}
+    </>
+  );
+}
+
 /** 스니펫을 글자로 그린다 — HTML 로 해석하지 않는다(`dangerouslySetInnerHTML` 없음). 일치 부분은 `<mark>` */
 export function Snippet({ text }: { text: string }) {
   return (
     <>
       {snippetParts(text).map((p, i) =>
-        p.mark ? (
-          <mark key={i} className="rounded-ui-sm bg-highlight/70 px-0.5 text-inherit">
-            {p.text}
-          </mark>
-        ) : (
-          <span key={i}>{p.text}</span>
-        ),
+        p.mark ? <Mark key={i}>{p.text}</Mark> : <span key={i}>{p.text}</span>,
       )}
     </>
   );

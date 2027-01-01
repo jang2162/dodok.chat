@@ -18,8 +18,9 @@ const approvalsQuery = queryOptions({
 });
 export const useHomeApprovals = () => useQuery(approvalsQuery);
 
-export const useRecentConversations = () =>
+export const useRecentConversations = ({ enabled = true } = {}) =>
   useQuery({
+    enabled,
     queryKey: RECENT,
     queryFn: async () => (await api<RecentConversations>("GET", "/home/conversations")).data,
     meta: { silent: true },

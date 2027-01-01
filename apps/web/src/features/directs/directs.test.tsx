@@ -1,14 +1,5 @@
 import { apiUrl } from "@/api/http";
-import type {
-  Agent,
-  Channel,
-  Conversation,
-  DirectSummary,
-  DmSummary,
-  Message,
-  Person,
-  SearchHit,
-} from "@dodok/shared";
+import type { Agent, Channel, Conversation, DirectSummary, DmSummary, Message, Person } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -20,8 +11,7 @@ import { DmViewContext } from "@/features/dms/context";
 import { DM_READ_ONLY_TEXT } from "@/features/dms/queries";
 import { MessageItem } from "@/features/messages/MessageItem";
 import { useUnread } from "@/features/reads/useUnread";
-import { SearchResults } from "@/features/search/SearchResults";
-import type { useSearch } from "@/features/search/useSearch";
+import { useConversationPlace } from "@/features/search/conversationNames";
 import { attachHandlers } from "@/realtime/handlers";
 import { createSubscriptions } from "@/realtime/subscriptions";
 import { useWireStatus } from "@/realtime/wire";
@@ -723,37 +713,10 @@ describe("보관한 에이전트가 든 그룹(sessions 참, agents 빔)", () =>
     await waitFor(() => expect(rowTexts(nav)).toEqual(["준준", "2준(그룹)"]));
   });
 
-  it("검색 결과 — 사이드바처럼 1:1 은 「DM · 준」, 그룹은 「DM · 준 (그룹)」(재리뷰 L3)", async () => {
+  it("여러 곳의 대화를 늘어놓는 자리 — 사이드바처럼 1:1 은 「준」, 그룹은 「DM · 준 (그룹)」(재리뷰 L3)", async () => {
     stubServer({ directs: [ARCH_D, JUN_D] });
-    const hit = (channelId: string, n: number): SearchHit => ({
-      messageId: uid(9_000 + n),
-      channelId,
-      conversationId: channelId,
-      conversationTitle: "이전 대화",
-      seq: 1,
-      channelArchived: false,
-      authorType: "user",
-      authorId: ME.user.id,
-      createdAt: "2026-11-09T04:00:00.000Z",
-      snippet: "배포",
-    });
-    // 결과 목록만 본다 — 대화상자·검색 요청은 search.test 가 잰다
-    const search = {
-      enabled: true,
-      isError: false,
-      isPending: false,
-      isFetchNextPageError: false,
-      hasNextPage: false,
-      limited: false,
-      hits: [hit(JUN_ONE, 1), hit(ARCH, 2)],
-    } as unknown as ReturnType<typeof useSearch>;
-    renderWithClient(<SearchResults search={search} onPick={() => {}} />);
-    const list = await screen.findByRole("list", { name: "검색 결과" });
-    const names = () =>
-      within(list)
-        .getAllByRole("button")
-        .map((b) => b.querySelector("span > span")?.textContent);
-    await waitFor(() => expect(names()).toEqual(["DM · 준", "DM · 준 (그룹)"]));
+    renderWithClient(<Places ids={[JUN_ONE, ARCH]} />);
+    await waitFor(() => expect(placesShown()).toEqual(["DM / 준", "DM · 준 (그룹) / 이전 대화"]));
   });
 
   it("세션 화면 — 세션 목록·「새 세션」·활동이 있고 머리는 참여자 목록 단추", async () => {
@@ -848,38 +811,20 @@ describe("읽기 전용·승인(Review Focus 4)", () => {
   });
 });
 
-describe("검색 결과 줄", () => {
-  it("사람 DM·그룹 DM 의 결과는 「DM · <참여자 이름>」", async () => {
+describe("여러 곳의 대화를 늘어놓는 자리의 이름", () => {
+  it("세션이 없는 사람 DM 은 참여자의 이름이 제목이다", async () => {
     stubServer({ directs: [ONE_D, GROUP_D] });
-    const { SearchResults } = await import("@/features/search/SearchResults");
-    const hit = (channelId: string, messageId: string) => ({
-      messageId,
-      channelId,
-      conversationId: ONE_CONV,
-      conversationTitle: "이전 대화",
-      seq: 1,
-      channelArchived: false,
-      authorType: "user",
-      authorId: MIA,
-      createdAt: "2026-11-09T01:00:00.000Z",
-      snippet: "안녕",
-    });
-    renderWithClient(
-      <SearchResults
-        search={
-          {
-            enabled: true,
-            hits: [hit(ONE, uid(990)), hit(GROUP, uid(991))],
-            isError: false,
-            isPending: false,
-            limited: false,
-            hasNextPage: false,
-          } as never
-        }
-        onPick={() => {}}
-      />,
-    );
-    expect(await screen.findByText("DM · 미아")).toBeInTheDocument();
-    expect(screen.getByText("DM · 미아, 준")).toBeInTheDocument();
+    renderWithClient(<Places ids={[ONE, GROUP]} />);
+    await waitFor(() => expect(placesShown()).toEqual(["DM / 미아", "DM / 미아, 준"]));
   });
 });
+
+/** 검색 결과, 홈의 최근 대화가 쓰는 이름 */
+function Places({ ids }: { ids: string[] }) {
+  const placeOf = useConversationPlace();
+  return ids.map((channelId) => {
+    const { place, title } = placeOf({ channelId, title: "이전 대화" });
+    return <p key={channelId} data-testid="place">{`${place} / ${title}`}</p>;
+  });
+}
+const placesShown = () => screen.queryAllByTestId("place").map((el) => el.textContent);

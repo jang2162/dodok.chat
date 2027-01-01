@@ -35,11 +35,14 @@ export function useConversationNames(
  * 여러 곳의 대화를 한 줄기로 늘어놓을 때의 이름 둘 — 그 대화의 제목과 있는 곳. 세션이 없는 사람 DM 은 제목이 없어(서버는 늘 「DM」 을 준다)
  * 상대의 이름이 제목이다
  */
-export function useConversationPlace(): (c: { channelId: string; title: string }) => {
+export function useConversationPlace(opts: { includeArchived?: boolean } = {}): (c: {
+  channelId: string;
+  title: string;
+}) => {
   title: string;
   place: string;
 } {
-  const nameOf = useConversationNames();
+  const nameOf = useConversationNames(opts);
   const directs = useDirects().data;
   return ({ channelId, title }) => {
     const direct = directs?.find((d) => d.channel.id === channelId);

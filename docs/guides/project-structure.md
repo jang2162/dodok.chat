@@ -1189,12 +1189,10 @@ src/
 │  │                       FilesView.tsx(둘이 같이 쓰는 몸 — 「전체」·「사진」·「파일」, 「이름으로 찾기」, 「올린 사람」, 사진 격자 3열(전체 화면 넓으면 6열)·파일 줄 FileCard, 「더 보기」, 빈 상태·「거름 지우기」) ·
 │  │                       queries.ts(useFiles — useInfiniteQuery, 키 `[...qk.files(channelId), filters]`·전체 화면 `qk.filesAll`, 이름 입력 300ms 디바운스 — 무효화는 realtime `channel.activity` 의 그 채널 키, 다시 붙으면 `["files"]`) ·
 │  │                       goToFile.ts(useGoToFile — requestJump(focus) 뒤 그 세션(답글이면 `…/t/<루트>`)으로, 패널이 닫힌다. 열린 대화상자(시트·크게 보기)가 내려간 뒤 초점 목표를 다시 건다)
-│  ├─ search/              Phase 4 ①. SearchDialog.tsx(`⌘K` 대화상자 — 390px 전체 시트, 필터 채널·사람/에이전트·기간, 결과를 누르면 requestJump 뒤 그 세션(지금 세션이 아니어도)·스레드로, 닫으면 연 자리로 초점 —
-│  │                       Trigger 없이 여는 대화상자라 `onOpenAutoFocus` 에서 기억한 요소로 돌려준다) · SearchResults.tsx(결과 줄에 세션 제목, 보관한 채널 결과는 「보관됨」 — 채널 이름은 그런 결과가 있을 때만 받는 보관 목록에서 · 2글자면 「2글자는 최근 90일에서 50개까지만 찾습니다」·「더 보기」 없음,
-│  │                       429·오류는 대화상자 안 한 줄, 다음 쪽 실패는 받은 결과를 두고 목록 아래 한 줄, 입력이 2글자 미만이면 옛 결과를 곧바로 숨긴다) ·
-│  │                       useSearch.ts(useInfiniteQuery, 디바운스 300ms, 재시도·전역 토스트 없음) · highlight.tsx(STX·ETX 스니펫 → 강조 조각) ·
+│  ├─ search/              SearchPalette.tsx(`⌘K` 찾기 창 — ui `CommandPalette`. 채널·사람은 받아 둔 목록에서, 세션·문서·메시지는 서버에서. 메시지를 고르면 requestJump 뒤 그 세션·스레드로) · SearchFilters.tsx(메시지의 필터) ·
+│  │                       names.ts(순수: 받아 둔 이름에서 찾기) · useSearch.ts(useSearch — 메시지, useTitleSearch — 세션과 문서. 디바운스 300ms, 재시도·전역 토스트 없음) · highlight.tsx(STX·ETX 스니펫과 이름 → 강조 조각) ·
 │  │                       openSearch.ts(isSearchShortcut — `e.code === "KeyK"` 도 받는다(한글 입력기), otherModalOpen — 검색 표지가 없는 열린 대화상자가 있으면 ⌘K 무시) ·
-│  │                       conversationNames.ts(useConversationNames — 채널 id → `#이름`·`DM · <에이전트>`·`DM · <참여자>`(+「 (그룹)」), 검색 결과와 파일함이 같이 쓴다)
+│  │                       conversationNames.ts(useConversationNames — 채널 id → `#이름`·`DM · <에이전트>`·`DM · <참여자>`(+「 (그룹)」), 검색 결과와 파일함이 같이 쓴다. useConversationPlace — 제목과 있는 곳 둘, 홈과 검색이 쓴다)
 │  ├─ setup/               Phase 3 ②. 연결 설정 부품(owner — setup API) — 「에이전트와 연결」 탭의 Gateway 상세·러너 상세·연결 추가(features/connections)가 쓴다.
 │  │                       RunnerSection.tsx(InstallSteps — 러너 상세 「설치 안내」: 설치·실행·실행하면 묻는 값 · RunnerQuickStart — 러너 토큰 발급·다시 발급 대화상자의 설치·실행·서버 주소(다시 발급이면 `dodok-runner token` 하나)) · runnerConfig.ts(runnerConfigExample — 웹은 그리지 않고 서버 `setup.llms.test.ts` 가 대조에 쓴다) · RunnerTokenList.tsx(러너 상세가 그 러너의 토큰 한 줄로) ·
 │  │                       GatewayCard.tsx(Gateway 상세의 섹션 — GatewayMeta 한 줄·PairingNotice·PluginStatus(설치 상자 PluginInstall — 플러그인이 없으면 펼침)·BridgeTokens(「브리지 주소」 한 줄과 복사 + 발급·목록) · 상태 배지(gatewayStateLabel: 연결됨·재연결 중·페어링 대기·꺼짐·연결 안 됨)·버튼 셋 「수정」·「끄기」/「켜기」·「삭제」
