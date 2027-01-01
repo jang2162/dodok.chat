@@ -20,8 +20,8 @@ export type PushRouteContext = {
   auth: Auth;
   db: Db;
   workspaceId: string;
-  /** VAPID 공개키 — 웹이 pushManager.subscribe 의 applicationServerKey 로 쓴다 */
-  publicKey: string;
+  /** VAPID 공개키 — 웹이 pushManager.subscribe 의 applicationServerKey 로 쓴다. 키 파일을 풀지 못했으면 null(웹 푸시가 꺼져 있다) */
+  publicKey: string | null;
   /** 지금 켜진 통로 — 꺼진 플랫폼의 기기 등록은 PUSH_UNAVAILABLE. 부팅 뒤 바뀌지 않는다 */
   capabilities: () => PushCapabilities;
 };
@@ -35,7 +35,11 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
   fastify.get(
     "/api/v1/push/vapid-public-key",
     authed,
-    inSection(ctx.db, async () => ({ publicKey: ctx.publicKey })),
+    inSection(ctx.db, async () => {
+      if (ctx.publicKey === null)
+        throw apiError("PUSH_UNAVAILABLE", "서버의 푸시 키를 열 수 없습니다. 관리자에게 문의하세요.");
+      return { publicKey: ctx.publicKey };
+    }),
   );
 
   fastify.post(

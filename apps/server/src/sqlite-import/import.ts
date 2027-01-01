@@ -34,7 +34,7 @@ export const markerOf = (file: string): string => join(dirname(file), MARKER);
 
 type ImportRecord = { files: string; digest: string; served: boolean };
 
-async function readRecord(pg: Pg): Promise<ImportRecord | undefined> {
+export async function readRecord(pg: Pg): Promise<ImportRecord | undefined> {
   const { rows } = await pg.pool.query<{ ready: boolean }>(
     "SELECT to_regclass('public.sqlite_import') IS NOT NULL AS ready",
   );

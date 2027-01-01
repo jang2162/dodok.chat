@@ -17,6 +17,7 @@ export type OpsStatusContext = {
   adapter: Pick<AgentAdapter, "status"> & Pick<OpenClawGateways, "gatewaySetupDetails">;
   ops: Pick<OpsService, "unacked" | "countsSince">;
   disk(): DiskState;
+  oldData(): OpsStatus["oldData"];
   serverVersion: string;
   startedAt: Date;
   /** 직전 종료 표지(main 이 startRunState 뒤에 넘긴다) — 넘기기 전이나 표지가 없으면 null */
@@ -51,6 +52,7 @@ export async function buildOpsStatus(ctx: OpsStatusContext): Promise<OpsStatus> 
     },
     db: { bytes: await dbBytes(ctx.db) },
     disk: ctx.disk(),
+    oldData: ctx.oldData(),
     adapter,
     gateways,
     runsToday: await countRunsTodayInWorkspace(ctx.db, ctx.workspaceId, at),

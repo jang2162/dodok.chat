@@ -125,6 +125,7 @@ describe("한 서버의 두 조직", () => {
         adapter: s.adapter,
         ops: s.services.ops,
         disk: () => ({ level: "unknown" }),
+        oldData: () => undefined,
         serverVersion: "test",
         startedAt: new Date(),
         previousClean: () => null,

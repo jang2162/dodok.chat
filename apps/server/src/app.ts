@@ -20,9 +20,12 @@ import { isLocalVapidSubject, type ServerConfig } from "./config";
 import { createOrgDb, type Db } from "./db/client";
 import { openPg } from "./db/pg";
 import { assertMigrated } from "./db/pg-migrate";
+import { watchOldData } from "./old-data";
 import { avatarsDirOf, gatewaysDirOf } from "./org-files";
 import { renewSecrets } from "./db/renew-secrets";
 import { useSecretKeys } from "./db/secrets";
+import { gatewayField, keyFile } from "./key-files";
+import { syncKeyFiles } from "./key-files-sync";
 import { lockServer } from "./db/server-lock";
 import { startAdoptingBlobs } from "./sqlite-import/adopt-blobs";
 import { markServed } from "./sqlite-import/import";
@@ -257,6 +260,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     db.onSlow((entered) => logger.warn({ err: entered }, "section held the line too long"));
     await db.section(() => ensureWorkspace(db, config.DODOK_WORKSPACE_NAME));
     await db.section(() => renewSecrets(db, logger));
+    syncKeyFiles(config.DODOK_DATA_DIR, logger);
     const workspaceId = db.orgId;
     const auth = createAuth(db, config, logger);
     const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);
@@ -385,6 +389,10 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
           // Gateway 연결은 아래 bootGateways 가 DB 에서 넣는다 — 0개여도 뜬다(멀티 Gateway 스펙 「.env」 절)
           createOpenClawAdapter({
             gatewaysDir: gatewaysDirOf(config, DEFAULT_ORG_ID),
+            openDeviceFile: (path) =>
+              keyFile(path, gatewayField(path), (err) =>
+                logger.error({ err, file: path }, "sealed copy of a key file could not be written"),
+              ),
             bridge: {
               io,
               verifyToken: verifyBridgeToken,
@@ -514,6 +522,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       publicKey: config.vapid.publicKey,
       privateKey: config.vapid.privateKey,
     });
+    if (vapid === null) logger.error("web push is off until vapid.json.sealed can be opened");
     if (isLocalVapidSubject(config.vapid.subject))
       logger.warn(
         { vapidSubject: config.vapid.subject },
@@ -562,17 +571,16 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       ...(apns === undefined ? {} : { apns }),
       ...deps.pushTransports,
       ...(fcm === undefined ? {} : { fcm }),
-      webpush:
-        deps.pushTransports?.webpush ??
-        webPushTransport(
-          deps.pushSend ??
-            webPushSender({
-              subject: config.vapid.subject,
-              publicKey: vapid.publicKey,
-              privateKey: vapid.privateKey,
-            }),
-          logger,
-        ),
+      ...(vapid === null
+        ? {}
+        : {
+            webpush:
+              deps.pushTransports?.webpush ??
+              webPushTransport(
+                deps.pushSend ?? webPushSender({ subject: config.vapid.subject, ...vapid }),
+                logger,
+              ),
+          }),
     };
     // 설정 마법사(스펙 3장): 상태는 읽을 때마다 조립한다 — 어댑터 상세·활성 토큰이 바뀌면 다음 읽기에 따른다
     const pluginFile = readPluginFile(deps.pluginDirs ?? pluginDirCandidates(config));
@@ -604,6 +612,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "attachments-sweep", run: () => sweeper.close() });
     const adopting = startAdoptingBlobs({ db, store: blobStore, sqliteFile: config.dbPath, logger });
     undo.push({ step: "attachments-adopt", run: () => adopting.close() });
+    const oldData = watchOldData({ config, logger });
+    undo.push({ step: "old-data", run: async () => oldData.close() });
     // 문서 — 첨부와 다른 폴더라 잠금도 정리도 따로다(org-files.ts documentsDirOf)
     const documentDeps = {
       db,
@@ -652,6 +662,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         startedAt,
         previousClean: () => previousClean,
         disk: () => disk?.current() ?? { level: "unknown" },
+        oldData: () => oldData.current(),
         ownerOfConnection: (connectionId) => orgs.ofConnection(connectionId).orgId,
         undo,
       },
@@ -767,7 +778,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       auth,
       db,
       workspaceId,
-      publicKey: vapid.publicKey,
+      publicKey: vapid?.publicKey ?? null,
       capabilities: () => capabilities,
     });
     // 파일은 부팅 때 한 번 잰다 — 본문도 그때 한 번(다시 빌드된 파일은 재시작해야 내려 주는 것과 같다)
@@ -926,6 +937,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       shuttingDown = true; // ① 새 wire 연결 거부
       await step("received", () => db.idle()); // 이미 받은 이벤트는 구독을 떼기 전에 끝낸다(푸시·사건 기록)
       await step("disk", () => monitor.close()); // 사건을 남긴다 — 조직의 ops 를 닫기 전에
+      await step("old-data", () => oldData.close());
       await step("attachments-sweep", () => sweeper.close()); // 진행 중인 정리가 db 를 닫기 전에 끝나게
       await step("attachments-adopt", () => adopting.close()); // 복사를 끊는다 — 다음에 뜬 서버가 남은 것부터 잇는다
       await step("documents-sweep", () => documentSweeper.close());

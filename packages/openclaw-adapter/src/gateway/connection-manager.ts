@@ -9,6 +9,7 @@ import type { GatewayClientRequestOptions } from "@openclaw/gateway-client";
 import type { EventFrame } from "@openclaw/gateway-protocol";
 import { AdapterError, type AdapterLogger } from "../adapter-types";
 import { parseApprovalReplay, type ProviderApproval } from "./approvals";
+import type { OpenDeviceFile } from "./device-file";
 import {
   DEFAULT_GATEWAY_CAPS,
   DEFAULT_GATEWAY_SCOPES,
@@ -82,7 +83,13 @@ export function gatewayHost(url: string): string {
 export type RecoverTarget = { sessionKey: string; agentId: string; cursor?: string };
 
 export type ConnectionManagerOptions = {
-  gateway: { url: string; token: string; deviceIdentityPath: string; deviceTokenStorePath?: string };
+  gateway: {
+    url: string;
+    token: string;
+    deviceIdentityPath: string;
+    deviceTokenStorePath?: string;
+    openDeviceFile?: OpenDeviceFile;
+  };
   connector: GatewayConnector;
   logger: AdapterLogger;
   onEvent: (frame: EventFrame) => void;
@@ -197,6 +204,7 @@ export function createConnectionManager(opts: ConnectionManagerOptions): Connect
         ...(opts.gateway.deviceTokenStorePath
           ? { deviceTokenStorePath: opts.gateway.deviceTokenStorePath }
           : {}),
+        ...(opts.gateway.openDeviceFile ? { openDeviceFile: opts.gateway.openDeviceFile } : {}),
         scopes: DEFAULT_GATEWAY_SCOPES,
         caps: DEFAULT_GATEWAY_CAPS,
         clientDisplayName: "dodok-server",

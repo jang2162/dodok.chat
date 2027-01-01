@@ -123,6 +123,8 @@ export const OpsStatus = z.object({
     }),
     z.object({ level: z.literal("unknown") }), // 첫 측정 전·statfs 실패
   ]),
+  /** 0.3.0 앞의 서버가 남긴 파일의 크기. 남은 것이 없거나 아직 재지 않았으면 없다 */
+  oldData: z.object({ bytes: z.int().min(0) }).optional(),
   adapter: AdapterStatus, // /healthz 에서 뺀 어댑터 상세
   gateways: z.array(OpsGatewayStatus), // 더한 차례 — Gateway 가 없으면 빈 목록
   runsToday: z.int().min(0),

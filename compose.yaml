@@ -154,6 +154,12 @@ configs:
       root=/data/backups
       fail() { echo "실패: $$1" >&2; exit 1; }
       admin() { psql -X -q -v ON_ERROR_STOP=1 -d postgres "$$@"; }
+      # 키 파일 $$1 을 폴더 $$2 에 담는다. 서버가 만든 잠근 사본(.sealed)이 있으면 그것만. 사본이 없거나 파일보다 오래됐으면 파일을 담고 센다
+      unsealed=0
+      take() {
+        if [ -f "$$1.sealed" ] && ! [ "$$1" -nt "$$1.sealed" ]; then cp "$$1.sealed" "$$2/"
+        elif [ -f "$$1" ]; then cp "$$1" "$$2/"; unsealed=$$((unsealed + 1)); fi
+      }
 
       # 임시 폴더에서 만들고 다 된 뒤에 이름을 준다. 중단된 것은 백업으로 보이지 않는다. $$1 은 이름의 앞부분이다
       make() {
@@ -165,8 +171,16 @@ configs:
         trap 'exit 130' INT
         trap 'exit 143' TERM
         pg_dump -Fc -f "$$part/dodok.dump" || fail "DB를 백업하지 못했습니다"
-        if [ -f /data/vapid.json ]; then cp /data/vapid.json "$$part/"; fi
-        for dir in /data/orgs/*/gateways /data/orgs/*/avatars; do
+        pg_restore --list "$$part/dodok.dump" >/dev/null || fail "만든 백업을 읽을 수 없습니다"
+        take /data/vapid.json "$$part"
+        for dir in /data/orgs/*/gateways/*; do
+          [ -d "$$dir" ] || continue
+          to="$$part/$${dir#/data/}"
+          mkdir -p "$$to"
+          take "$$dir/device.json" "$$to"
+          take "$$dir/device-tokens.json" "$$to"
+        done
+        for dir in /data/orgs/*/avatars; do
           [ -d "$$dir" ] || continue
           org="$$part/orgs/$$(basename "$$(dirname "$$dir")")"
           mkdir -p "$$org"
@@ -176,6 +190,9 @@ configs:
         mv "$$part" "$$root/$$1$$stamp"
         trap - EXIT
         echo "백업 완료: $$root/$$1$$stamp ($$(stat -c %s "$$root/$$1$$stamp/dodok.dump")바이트)"
+        if [ "$$unsealed" -gt 0 ]; then
+          echo "주의: 키 파일 $$unsealed개는 잠기지 않은 채로 담았습니다. 서버를 시작한 뒤 docker compose exec app dodok-server backups seal을 실행하세요."
+        fi
       }
       # 이름이 $$1 로 시작하는 백업을 최근 $$2개만 남긴다. 사람이 둔 것과 0.2.x 의 백업(dodok.sqlite)은 세지도 지우지도 않는다
       prune() {
@@ -217,7 +234,12 @@ configs:
         old="dodok_before_restore_$$(date -u +%Y%m%d%H%M%S)"
         admin -c "ALTER DATABASE $$PGDATABASE RENAME TO $$old" -c "ALTER DATABASE dodok_restoring RENAME TO $$PGDATABASE"
         if [ -d "$$from/orgs" ]; then mkdir -p /data/orgs; cp -R "$$from/orgs/." /data/orgs/; fi
-        if [ -f "$$from/vapid.json" ] && [ ! -f /data/vapid.json ]; then cp "$$from/vapid.json" /data/; fi
+        # 지금 것이 있으면 바꾸지 않는다. 그 뒤에 켠 기기의 푸시 구독이 무효가 된다
+        if [ ! -f /data/vapid.json ] && [ ! -f /data/vapid.json.sealed ]; then
+          for file in vapid.json.sealed vapid.json; do
+            if [ -f "$$from/$$file" ]; then cp "$$from/$$file" /data/; break; fi
+          done
+        fi
         echo "복원 완료: $$2. docker compose up -d로 서버를 시작하세요."
         echo "이전 DB는 $$old로 남아 있습니다. 확인한 뒤 삭제하세요: docker compose exec postgres dropdb -U postgres $$old"
         ;;

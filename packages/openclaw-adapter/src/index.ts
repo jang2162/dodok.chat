@@ -23,3 +23,6 @@ export type { BridgeTokenVerifier, GatewayBridge } from "./bridge/server";
 export { verifyBridgeToken } from "./bridge/session";
 export { BridgeAuthGuard } from "./bridge/guard";
 export { OPENCLAW_PINNED_VERSION } from "./version";
+export type { DeviceFile, OpenDeviceFile } from "./gateway/device-file";
+export { isDeviceIdentityText } from "./gateway/device-identity";
+export { DEVICE_IDENTITY_FILE, DEVICE_TOKENS_FILE } from "./connection/gateway-connection";

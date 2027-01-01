@@ -21,8 +21,8 @@ import {
   readPairingConnectErrorDetails,
 } from "@openclaw/gateway-protocol/connect-error-details";
 import { PROTOCOL_VERSION } from "@openclaw/gateway-protocol/version";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { type DeviceFile, type OpenDeviceFile, plainDeviceFile } from "./device-file";
 import {
   type DeviceIdentity,
   loadOrCreateDeviceIdentity,
@@ -61,22 +61,16 @@ function deviceTokenKey(deviceId: string, role: string): string {
 }
 
 /** 디바이스 토큰 저장소 — 아이덴티티 파일과 같은 디렉터리의 JSON 한 장. */
-function createDeviceTokenStore(storePath: string) {
+function createDeviceTokenStore(file: DeviceFile) {
   const read = (): StoredDeviceTokens => {
     try {
-      const parsed: unknown = JSON.parse(readFileSync(storePath, "utf8"));
+      const parsed: unknown = JSON.parse(file.read() ?? "{}");
       return typeof parsed === "object" && parsed !== null ? (parsed as StoredDeviceTokens) : {};
     } catch {
       return {};
     }
   };
-  const write = (value: StoredDeviceTokens): void => {
-    const directory = dirname(storePath);
-    mkdirSync(directory, { mode: 0o700, recursive: true });
-    const temporaryPath = join(directory, `.${Date.now()}-${process.pid}.tokens.tmp`);
-    writeFileSync(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-    renameSync(temporaryPath, storePath);
-  };
+  const write = (value: StoredDeviceTokens): void => file.write(`${JSON.stringify(value, null, 2)}\n`);
   return { read, write };
 }
 
@@ -84,12 +78,14 @@ function createDeviceTokenStore(storePath: string) {
 export function createGatewayHostDeps(params: {
   deviceIdentityPath: string;
   deviceTokenStorePath?: string;
+  openDeviceFile?: OpenDeviceFile;
   logDebug?: (message: string) => void;
   logError?: (message: string) => void;
 }): GatewayClientHostDeps {
   const storePath =
     params.deviceTokenStorePath ?? join(dirname(params.deviceIdentityPath), "openclaw-device-tokens.json");
-  const store = createDeviceTokenStore(storePath);
+  const openFile = params.openDeviceFile ?? plainDeviceFile;
+  const store = createDeviceTokenStore(openFile(storePath));
   return {
     clearDeviceAuthToken: ({ deviceId, role }) => {
       const tokens = store.read();
@@ -98,7 +94,8 @@ export function createGatewayHostDeps(params: {
     },
     loadDeviceAuthToken: ({ deviceId, role }): DeviceAuthTokenRecord | null =>
       store.read()[deviceTokenKey(deviceId, role)] ?? null,
-    loadOrCreateDeviceIdentity: () => loadOrCreateDeviceIdentity(params.deviceIdentityPath),
+    loadOrCreateDeviceIdentity: () =>
+      loadOrCreateDeviceIdentity(params.deviceIdentityPath, Date.now(), openFile(params.deviceIdentityPath)),
     publicKeyRawBase64UrlFromPem,
     signDevicePayload,
     storeDeviceAuthToken: ({ deviceId, role, scopes, token }) => {
@@ -132,6 +129,8 @@ export type GatewayConnectOptions = {
   connectTimeoutMs?: number;
   deviceIdentityPath: string;
   deviceTokenStorePath?: string;
+  /** 위의 두 파일을 여는 법. 없으면 파일 그대로 */
+  openDeviceFile?: OpenDeviceFile;
   instanceId?: string;
   /**
    * `hello-ok` 뒤 연결이 끊겼을 때 한 번. 라이브러리는 스스로 재접속하려 하지만 호출자가 `stop()` 하고 새로 붙는 것을 전제로 한다.
@@ -218,8 +217,13 @@ export async function connectGateway(options: GatewayConnectOptions): Promise<Ga
   const hostDeps = createGatewayHostDeps({
     deviceIdentityPath: options.deviceIdentityPath,
     ...(options.deviceTokenStorePath ? { deviceTokenStorePath: options.deviceTokenStorePath } : {}),
+    ...(options.openDeviceFile ? { openDeviceFile: options.openDeviceFile } : {}),
   });
-  const identity = loadOrCreateDeviceIdentity(options.deviceIdentityPath);
+  const identity = loadOrCreateDeviceIdentity(
+    options.deviceIdentityPath,
+    Date.now(),
+    (options.openDeviceFile ?? plainDeviceFile)(options.deviceIdentityPath),
+  );
   let stopRequested = false;
   let resolveHello: (hello: HelloOk) => void = () => undefined;
   let rejectHello: (error: unknown) => void = () => undefined;
