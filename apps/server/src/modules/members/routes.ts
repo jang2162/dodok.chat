@@ -9,16 +9,17 @@ import {
   type InviteLookup,
   IssueInviteBody,
   type IssuedInvite,
-  ResetPasswordBody,
   TokenBody,
   UpdateMeBody,
 } from "@dodok/shared";
+import type { SignInResult } from "@sillplate/auth";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
-import { setSessionCookie } from "../../auth/cookie";
+import { isProblem } from "../../auth/problem";
+import { callAuth, sendCookies } from "../../auth/request";
 import { loadUser, loadWorkspace } from "../../auth/routes";
-import { requireRole, requireSession, roleOf, sessionUser } from "../../auth/roles";
+import { refuseScript, requireRole, requireSession, roleOf, sessionUser } from "../../auth/roles";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
@@ -28,18 +29,16 @@ import { recordRateLimit } from "../ops/http-limits";
 import type { Limits } from "../ops/limits";
 import { KeyedLimiter } from "../ops/ratelimit";
 import type { OpsService } from "../ops/service";
-import { acceptInvite, inviteNotFound, resetPassword } from "./accept";
-import { changePassword, updateDisplayName } from "./account";
+import { acceptInvite, inviteNotFound, normalizeEmail } from "./accept";
+import { updateDisplayName } from "./account";
 import {
   canIssueResetLink,
   findValidInvite,
   getPendingInvite,
   issueInvite,
-  issueResetLink,
   listPendingInvites,
-  resetLinkUsable,
+  recordResetLink,
   revokeInvite,
-  revokePendingResetLinks,
 } from "./invites";
 import { broadcastPeople } from "./people";
 import { inSection } from "../../http/in-section";
@@ -58,10 +57,6 @@ export type MemberRouteContext = {
   loginLimit: onRequestHookHandler;
   /** lookup·accept·reset 이 같이 쓰는 IP 버킷(createIpLimit, LIMITS.invitePublicPerMin) */
   invitePublicLimit: onRequestHookHandler;
-  /** 재설정 수락 뒤 대상의 열린 wire 소켓을 모두 끊는다(realtime/socket.ts disconnectUser) */
-  disconnectUser(userId: string): void;
-  /** me/password 뒤 지운 세션의 열린 wire 소켓만 끊는다(realtime/socket.ts disconnectSessions) */
-  disconnectSessions(sessionIds: readonly string[]): void;
   ops: Pick<OpsService, "record">;
   /** 레이트리밋 시계 — app.ts 의 limitClock */
   limitNow: () => number;
@@ -79,7 +74,6 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     db: ctx.db,
     auth: ctx.auth,
     workspaceId: ctx.workspaceId,
-    ops: ctx.ops,
     logger: ctx.logger,
     now,
   };
@@ -90,8 +84,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     recordRateLimit(ctx.ops, request);
     throw apiError("RATE_LIMITED", "링크 발급 요청이 너무 많습니다");
   };
-  const linkUrl = (path: "join" | "reset", token: string) =>
-    `${ctx.appOrigin.replace(/\/+$/, "")}/${path}/${token}`;
+  const joinUrl = (token: string) => `${ctx.appOrigin.replace(/\/+$/, "")}/join/${token}`;
   const issued = (reply: FastifyReply, result: IssuedInvite) =>
     reply.status(201).header("cache-control", "no-store").send(result);
 
@@ -110,7 +103,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
         now: now(),
       });
       ctx.logger.info({ inviteId: invite.id, role, by: me.id }, "invite issued");
-      return issued(reply, { invite, token, url: linkUrl("join", token) });
+      return issued(reply, { invite, token, url: joinUrl(token) });
     }),
   );
 
@@ -155,14 +148,15 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
             ? "소유자는 재설정 링크를 받을 수 없습니다"
             : "관리자는 멤버의 재설정 링크만 만들 수 있습니다",
         );
-      const { invite, token } = await issueResetLink(ctx.db, {
+      const { key, url } = await ctx.auth.createRecoveryLink(await ctx.auth.usernameOf(userId));
+      const invite = await recordResetLink(ctx.db, {
         workspaceId: ctx.workspaceId,
         targetUserId: userId,
         createdBy: me.id,
         now: now(),
       });
       ctx.logger.info({ inviteId: invite.id, targetUserId: userId, by: me.id }, "reset link issued");
-      return issued(reply, { invite, token, url: linkUrl("reset", token) });
+      return issued(reply, { invite, token: key, url });
     }),
   );
 
@@ -172,9 +166,8 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     inSection(ctx.db, async (request) => {
       const { token } = parseBody(TokenBody, request.body);
       const invite = await findValidInvite(ctx.db, token, now());
-      if (!invite || invite.workspaceId !== ctx.workspaceId) throw inviteNotFound();
-      // 재설정 링크가 지금 역할로 발급 규칙을 못 지나면(대상이 비활성·오름) 수락이 404 다 — 조회도 같게
-      if (invite.kind === "reset" && !(await resetLinkUsable(ctx.db, ctx.workspaceId, invite)))
+      // 0.21 까지의 재설정 링크는 더 받지 않는다 — 쓰면 바로 로그인시켜 2단계 인증을 건너뛰는 길이었다
+      if (!invite || invite.kind !== "invite" || invite.workspaceId !== ctx.workspaceId)
         throw inviteNotFound();
       const result: InviteLookup = {
         workspaceName: (await loadWorkspace(ctx.db, ctx.workspaceId)).name,
@@ -185,31 +178,26 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     }),
   );
 
-  fastify.post(
-    "/api/v1/invites/accept",
-    { onRequest: ctx.invitePublicLimit },
-    inSection(ctx.db, async (request, reply) => {
-      const body = parseBody(AcceptInviteBody, request.body);
-      const { userId, sessionToken } = await acceptInvite(acceptDeps, body);
-      await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-      setSessionCookie(ctx.auth, reply, sessionToken);
-      return { sessionToken, user: await loadUser(ctx.db, userId) };
-    }),
-  );
+  fastify.post("/api/v1/invites/accept", { onRequest: ctx.invitePublicLimit }, async (request, reply) => {
+    const body = parseBody(AcceptInviteBody, request.body);
+    const { userId } = await acceptInvite(acceptDeps, body);
+    await ctx.db.section(() => broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId));
+    // 방금 정한 이름과 비밀번호로 로그인한다. 2단계 인증이 필수면 여기서 세션이 나오지 않고 등록이 이어진다
+    const signed = await callAuth(ctx.auth, request, "/api/auth/sign-in", {
+      login: normalizeEmail(body.email),
+      password: body.password,
+    });
+    sendCookies(reply, signed);
+    return {
+      user: await ctx.db.section(() => loadUser(ctx.db, userId)),
+      signIn: signed.body as SignInResult,
+    };
+  });
 
-  fastify.post(
-    "/api/v1/invites/reset",
-    { onRequest: ctx.invitePublicLimit },
-    inSection(ctx.db, async (request, reply) => {
-      const body = parseBody(ResetPasswordBody, request.body);
-      const { userId, sessionToken } = await resetPassword(
-        { ...acceptDeps, disconnectUser: ctx.disconnectUser },
-        body,
-      );
-      setSessionCookie(ctx.auth, reply, sessionToken);
-      return { sessionToken, user: await loadUser(ctx.db, userId) };
-    }),
-  );
+  // 업데이트하기 전에 열어 둔 재설정 화면 — 새 링크는 `/recover` 다
+  fastify.post("/api/v1/invites/reset", { onRequest: ctx.invitePublicLimit }, async () => {
+    throw inviteNotFound();
+  });
 
   fastify.patch(
     "/api/v1/me",
@@ -223,24 +211,26 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     }),
   );
 
-  // 현재 비밀번호 대입을 로그인과 같은 IP 버킷으로 막는다 — 세션이 새어도 비밀번호까지 얻지 못하게
+  /**
+   * 업데이트하기 전에 열어 둔 화면의 비밀번호 변경. 새 화면은 `/api/auth/change-password` 를 쓴다. 틀린 현재 비밀번호는 401 이 아니라
+   * 400 field "current" — 그 화면은 401 을 「세션 끝남」으로 읽는다
+   */
   fastify.post(
     "/api/v1/me/password",
     { onRequest: ctx.loginLimit, preHandler: requireSession(ctx) },
-    inSection(ctx.db, async (request, reply) => {
-      const me = sessionUser(request);
-      if (me.role === "owner")
-        throw apiError("FORBIDDEN", "소유자의 비밀번호는 로컬 토큰입니다. .env에서 변경하세요");
-      const body = parseBody(ChangePasswordBody, request.body);
-      await changePassword(ctx.auth, me.id, me.sessionId, body, ctx.disconnectSessions);
-      // 본인이 바꿨으면 관리자가 앞서 낸 재설정 링크로 다시 바꾸지 못하게 한다
-      await revokePendingResetLinks(ctx.db, {
-        workspaceId: ctx.workspaceId,
-        targetUserId: me.id,
-        now: now(),
+    async (request, reply) => {
+      refuseScript(request);
+      const { current, next } = parseBody(ChangePasswordBody, request.body);
+      const changed = await callAuth(ctx.auth, request, "/api/auth/change-password", {
+        currentPassword: current,
+        newPassword: next,
+      }).catch((err: unknown) => {
+        if (isProblem(err, "invalid_credentials"))
+          throw apiError("VALIDATION", "현재 비밀번호가 맞지 않습니다", { field: "current" });
+        throw err;
       });
-      ctx.logger.info({ userId: me.id }, "password changed");
+      sendCookies(reply, changed);
       return reply.status(204).send();
-    }),
+    },
   );
 }

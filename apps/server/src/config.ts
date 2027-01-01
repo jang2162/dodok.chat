@@ -14,7 +14,6 @@ import {
   mergeFragments,
   publicConfig,
 } from "@sillplate/config";
-import { Handle } from "@dodok/shared";
 import { dbConfig, type DbValues } from "@sillplate/db";
 import { join } from "node:path";
 import { z } from "zod";
@@ -62,14 +61,6 @@ const service = z.object({
   AUTH_SECRET: env(z.string().min(32), {
     description: "세션 서명 비밀(32자 이상).",
     secret: true,
-  }),
-  LOCAL_AUTH_TOKEN: env(z.string().min(16), {
-    description: "로그인 토큰이자 owner 의 비밀번호(16자 이상). 바꾸면 기존 세션이 끊긴다.",
-    secret: true,
-  }),
-  OWNER_HANDLE: env(Handle.default("owner"), { description: "owner 의 핸들." }),
-  DODOK_WORKSPACE_NAME: env(z.string().min(1).max(80).default("dodok"), {
-    description: "처음 뜰 때 만드는 워크스페이스의 이름.",
   }),
   DODOK_BRIDGE_URL: env(z.url().optional(), {
     description: "플러그인이 붙을 공개 주소. 비우면 `PUBLIC_URL` 에서 만든다(`https:` → `wss:`, `/bridge`).",
@@ -184,6 +175,16 @@ const service = z.object({
 /** 서버가 읽는 변수 전부 — 설정 문서(docs/guides/configuration.md)도 이것에서 만든다 */
 export const configSchema = mergeFragments([core, db, encryptionConfig], service);
 
+/**
+ * 0.22.0 이 그만 읽는 변수. 남아 있어도 뜬다 — 0.21 로 되돌리면 그 버전이 읽어야 해서, 지우라고 하지 않는다
+ */
+const RETIRED = {
+  LOCAL_AUTH_TOKEN:
+    "소유자는 사용자 이름 owner와 이 값으로 로그인한 뒤 비밀번호를 변경합니다. 그 뒤로는 읽지 않지만, 0.21로 되돌릴 수 있는 동안에는 지우지 마세요.",
+  OWNER_HANDLE: "핸들은 첫 설정에서 정한 사용자 이름입니다. 쓰던 서버의 핸들은 그대로입니다.",
+  DODOK_WORKSPACE_NAME: "워크스페이스 이름은 첫 설정에서 정합니다. 쓰던 서버의 이름은 그대로입니다.",
+};
+
 /** compose 와 이미지 빌드만 읽는 이름 — env_file 로 컨테이너에 딸려 온다. 모르는 변수라고 경고하지 않는다 */
 const COMPOSE_ONLY = [
   "POSTGRES_PASSWORD",
@@ -251,6 +252,7 @@ function check(source: Env): CheckResult<typeof service> {
     service,
     env: source,
     ignore: COMPOSE_ONLY,
+    retired: RETIRED,
     // 조직 기능 없이 cloud 로 뜨면 모든 고객의 데이터가 한 조직에 모인다
     selfhostOnly: true,
   });

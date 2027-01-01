@@ -4,7 +4,8 @@ import net from "node:net";
 
 export const ORIGIN = "http://localhost:18231";
 const UP = { host: "127.0.0.1", port: 3000 };
-const TOKEN = "published-check-local-token";
+/** serve.sh 가 만든 계정 */
+const ACCOUNT = { login: "checker", password: "published-check-password" };
 
 /** 페이지가 1초마다 알려 온 것. 마지막이 지금이다 */
 export const seen = [];
@@ -28,10 +29,10 @@ setInterval(async () => {
 }, 1000);`;
 
 async function login() {
-  const reply = await fetch(`http://${UP.host}:${UP.port}/api/v1/auth/local`, {
+  const reply = await fetch(`http://${UP.host}:${UP.port}/api/auth/sign-in`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: ORIGIN },
-    body: JSON.stringify({ token: TOKEN }),
+    body: JSON.stringify(ACCOUNT),
   });
   if (!reply.ok) throw new Error(`로그인 ${reply.status}`);
   return reply.headers

@@ -10,7 +10,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "wire-cli": "tsx scripts/wire-cli.ts",
-    "compat-loop": "node scripts/compat-loop.mts",
+    "compat-loop": "tsx scripts/compat-loop.mts",
     "icons": "tsx scripts/build-icons.ts",
     "captures": "pnpm -F @dodok/web build && pnpm -F @dodok/server exec tsx scripts/captures.ts",
     "prepare": "guideline apply"

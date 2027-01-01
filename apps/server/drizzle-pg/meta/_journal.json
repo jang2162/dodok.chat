@@ -134,6 +134,13 @@
       "when": 1798815877852,
       "tag": "0018_login_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798816576552,
+      "tag": "0019_previous_token",
+      "breakpoints": true
     }
   ]
 }

@@ -11,13 +11,15 @@ import { DEFAULT_ORG_ID } from "../../src/default-org";
 import { localBlobPath } from "../../src/modules/attachments/blob-store";
 import { attachmentsDirOf as orgAttachmentsDir } from "../../src/org-files";
 import { memberships, users } from "../../src/db/schema";
+import { issueInvite } from "../../src/modules/members/invites";
 import type { PushTransport, TransportKind } from "../../src/modules/push/transports/types";
 import type { PushSend } from "../../src/modules/push/transports/webpush";
 import { v7 as uuid } from "uuid";
-import { databaseUrlFor, loose, newDatabaseUrl, rememberDatabase } from "./db";
+import { adminUrlOf, databaseUrlFor, loose, newDatabaseUrl, rememberDatabase } from "./db";
 import { testEnv } from "./env";
 import { insertGateway } from "./gateways";
-import { openSession } from "./session";
+import { seedOwner } from "./owner";
+import { cookieOf, openSession } from "./session";
 
 /**
  * 테스트 앱의 기본 발송기 — 밖(FCM 등)으로 아무것도 보내지 않고 201 을 낸다. 구독을 만든 테스트에서 멘션이 나도
@@ -120,7 +122,15 @@ export async function withDatabase(
   if (env.DATABASE_URL !== testEnv.DATABASE_URL) return env;
   const name = env.DODOK_DB_PATH;
   const url = name === undefined || name === ":memory:" ? await newDatabaseUrl() : await databaseUrlFor(name);
-  return { ...env, DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DB_PATH: ":memory:" };
+  // 첫 설정을 마치기 전의 서버를 재는 시험은 LOCAL_AUTH_TOKEN 을 비운다
+  const admin = adminUrlOf(url);
+  if (admin && env.LOCAL_AUTH_TOKEN)
+    await seedOwner(admin, {
+      token: env.LOCAL_AUTH_TOKEN,
+      ...(env.OWNER_HANDLE ? { handle: env.OWNER_HANDLE } : {}),
+    });
+  const { LOCAL_AUTH_TOKEN: _token, OWNER_HANDLE: _handle, ...rest } = env;
+  return { ...rest, DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DB_PATH: ":memory:" };
 }
 
 /** `createApp` 을 직접 부르는 시험의 설정 — 새 DB 를 준다. 뜬 앱은 `openForTest` 로 연다 */
@@ -159,12 +169,17 @@ export async function userWithRole(
   handle: string,
   role: string,
 ): Promise<{ id: string; token: string }> {
-  const ctx = await app.auth.$context;
   const id = uuid();
-  await ctx.internalAdapter.createUser(
-    { id, email: `${handle}@dodok.local`, name: handle, emailVerified: true },
-    { method: "email-password" },
-  );
+  const { pool } = app.auth.old;
+  // 비밀번호가 없는 계정이라 로그인 화면으로는 못 들어온다. 로그인을 재는 시험은 초대로 가입시킨다
+  for (const text of [
+    `INSERT INTO public."user" (id, name, email, email_verified, created_at, updated_at) VALUES ($1, $2, $1 || '@dodok.local', true, now(), now())`,
+    `INSERT INTO core."user" (id, name, username, email) VALUES ($1, $2, 't-' || right(replace($1, '-', ''), 20), $1 || '@dodok.local')`,
+  ])
+    await pool.query(text.replaceAll("$1", "$1::text").replace("VALUES ($1::text", "VALUES ($1::uuid"), [
+      id,
+      handle,
+    ]);
   await app.db.insert(users).values({
     id,
     workspaceId: app.workspaceId,
@@ -175,4 +190,28 @@ export async function userWithRole(
   });
   await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
   return { id, token: (await openSession(app, id)).token };
+}
+
+export const JOIN_PASSWORD = "correct-horse-battery";
+
+/** 소유자가 초대하고 그 사람이 가입한다. 로그인하는 사람이 필요한 시험이 쓴다 */
+export async function joinMember(
+  app: App,
+  over: { handle?: string; email?: string; password?: string; role?: "admin" | "member" } = {},
+): Promise<{ id: string; email: string; password: string; cookie: string }> {
+  const { handle = "bee", role = "member", password = JOIN_PASSWORD } = over;
+  const email = over.email ?? `${handle}@example.com`;
+  const { token } = await issueInvite(app.db, {
+    workspaceId: app.workspaceId,
+    role,
+    createdBy: app.ownerUserId,
+    now: new Date(),
+  });
+  const res = await app.fastify.inject({
+    method: "POST",
+    url: "/api/v1/invites/accept",
+    payload: { token, handle, displayName: handle, email, password },
+  });
+  if (res.statusCode !== 200) throw new Error(`가입 실패: ${res.statusCode} ${res.body}`);
+  return { id: res.json().user.id, email, password, cookie: cookieOf(res.headers) };
 }

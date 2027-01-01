@@ -1,19 +1,19 @@
 import { LocalLoginBody, type User } from "@dodok/shared";
-import { isAPIError } from "better-auth/api";
-import { fromNodeHeaders } from "better-auth/node";
-import { eq } from "drizzle-orm";
+import type { SignInResult } from "@sillplate/auth";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fastify";
 import { type Db, one } from "../db/client";
-import { session as authSession, users, workspaces } from "../db/schema";
-import { apiError, HttpError } from "../http/errors";
+import { memberships, users, workspaces } from "../db/schema";
+import { apiError } from "../http/errors";
 import type { Logger } from "../logger";
-import { normalizeEmail } from "../modules/members/accept";
 import { readMyStatus } from "../modules/profile/status";
 import { recordRateLimit } from "../modules/ops/http-limits";
 import type { OpsService } from "../modules/ops/service";
-import { type Auth, CLIENT_IP_HEADER, OWNER_EMAIL, SESSION_COOKIE, signSession } from "./index";
-import { setSessionCookie } from "./cookie";
-import { membershipOf, requireRole, requireSession, sessionUser } from "./roles";
+import type { Auth } from "./index";
+import { previousToken } from "./previous-token";
+import { isProblem } from "./problem";
+import { callAuth, sendCookies } from "./request";
+import { requireRole, requireSession, sessionUser } from "./roles";
 import { inSection } from "../http/in-section";
 
 // 라우트 모듈들이 이 경로로 가져온다 — 정의는 auth/roles.ts
@@ -24,20 +24,16 @@ export type AuthRouteContext = {
   db: Db;
   logger: Logger;
   workspaceId: string;
-  /** /api/auth/*(Better Auth) IP 당 분당 상한 — LIMITS.betterAuthPerMin */
-  betterAuthPerMin: number;
   /** /api/v1/auth/local 의 IP 버킷(createIpLimit, LIMITS.localLoginPerMin) — me/password 와 같이 쓴다 */
   loginLimit: onRequestHookHandler;
-  /** 로그인 전 상한에 걸리면 ratelimit 사건을 남긴다 */
-  ops: Pick<OpsService, "record">;
   /** 로그아웃 뒤 그 세션의 열린 wire 소켓을 끊는다(realtime/socket.ts disconnectSessions) */
   disconnectSessions(sessionIds: readonly string[]): void;
 };
 
-/** 이메일 모양 로그인 실패는 까닭(없는 이메일·틀린 비밀번호·owner 이메일·membership 없음)을 가르지 않는다 */
+/** 이메일 모양 로그인 실패는 까닭(없는 이메일·틀린 비밀번호)을 가르지 않는다 */
 const WRONG_LOGIN = "이메일 또는 비밀번호가 맞지 않습니다";
-/** 비밀번호가 맞은 비활성 멤버 — 웹 로그인 화면이 이 문구를 그대로 보인다 */
-const DEACTIVATED_LOGIN = "비활성화된 계정입니다. 관리자에게 문의하세요.";
+/** 업데이트하기 전에 열어 둔 화면에는 새 로그인의 칸이 없다 */
+export const RELOAD_TO_SIGN_IN = "화면이 업데이트되었습니다. 새로고침한 뒤 로그인하세요.";
 
 /**
  * 여러 경로가 같이 쓰는 IP 당 분당 상한 하나 — 로그인(LIMITS.localLoginPerMin)·초대 경로(LIMITS.invitePublicPerMin)가 하나씩 만든다.
@@ -55,56 +51,37 @@ export function createIpLimit(
   });
 }
 
-/**
- * HTTP 로 통과시키는 Better Auth 경로(basePath 뒤). 기본은 닫힘 — 새 Better Auth 버전이 경로를 더해도 여기 없으면 404 다.
- * 웹·스크립트는 Better Auth HTTP 를 부르지 않는다(로그인·로그아웃·세션 확인은 /api/v1/auth/*, 서버 안은 auth.api 직접 호출이라
- * 이 목록과 무관). `/ok` 는 상태만 내는 확인 경로라 남긴다. 목록 밖에서 막는 것: 비밀번호 확인(/verify-password — 현재 비밀번호
- * 대입은 loginLimit 버킷의 me/password 로만)·세션 목록(/list-sessions — 세션 토큰 원문을 낸다) 등. createAuth 의 disabledPaths 는 겹 방어로 둔다
- */
-export const BETTER_AUTH_HTTP_PATHS: ReadonlySet<string> = new Set(["/ok"]);
-
 export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteContext): void {
-  const onExceeded = (request: FastifyRequest) => recordRateLimit(ctx.ops, request);
-  // Better Auth 자체 엔드포인트 — BETTER_AUTH_HTTP_PATHS 만. 목록 밖도 이 라우트의 IP 버킷을 지나고 404 다
-  fastify.route({
-    method: ["GET", "POST"],
-    url: "/api/auth/*",
-    config: { rateLimit: { max: ctx.betterAuthPerMin, timeWindow: "1 minute", onExceeded } },
-    async handler(request, reply) {
-      // 원문 경로(쿼리 뺀)를 정확히 대조한다 — 인코딩·끝 슬래시·`..` 을 풀지 않으므로 변형은 모두 목록 밖이다
-      const path = request.url.split("?", 1)[0] ?? "";
-      if (!path.startsWith("/api/auth/") || !BETTER_AUTH_HTTP_PATHS.has(path.slice("/api/auth".length)))
-        throw apiError("NOT_FOUND", "not found");
-      const headers = betterAuthHeaders(request);
-      headers.delete("content-length"); // 파싱된 본문을 다시 직렬화하므로 원래 길이와 다를 수 있다
-      const hasBody = request.method !== "GET" && request.body !== undefined;
-      const res = await ctx.auth.handler(
-        new Request(new URL(request.url, ctx.auth.options.baseURL), {
-          method: request.method,
-          headers,
-          ...(hasBody ? { body: JSON.stringify(request.body) } : {}),
-        }),
-      );
-      reply.status(res.status);
-      for (const [key, value] of res.headers) {
-        if (key !== "set-cookie") reply.header(key, value);
-      }
-      const cookies = res.headers.getSetCookie();
-      if (cookies.length > 0) reply.header("set-cookie", cookies);
-      return reply.send(await res.text());
-    },
-  });
-
+  /**
+   * 0.21 까지의 로그인 주소. 새 화면은 `/api/auth/sign-in` 을 쓴다.
+   * - `{ email, password }`: 업데이트하기 전에 열어 둔 화면. 로그인은 새 것과 같은 처리기가 한다.
+   * - `{ token }`: 옛 로컬 토큰을 쓰는 스크립트. 쿠키를 주지 않고 `Authorization` 에서만 통하는 값을 준다. 브라우저가 보냈으면 옛 화면의
+   *   「소유자 로컬 토큰으로 로그인」이다 — 이 길로는 웹에 들어올 수 없으니 새로고침하라고 답한다.
+   */
   fastify.post("/api/v1/auth/local", { onRequest: ctx.loginLimit }, async (request, reply) => {
     const body = LocalLoginBody.safeParse(request.body);
     if (!body.success) throw apiError("VALIDATION", "token 또는 email과 password가 필요합니다");
-    const { token, user } =
-      "token" in body.data
-        ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않습니다")
-        : await signInMember(ctx, request, body.data.email, body.data.password);
-    const sessionToken = await signSession(ctx.auth, token);
-    setSessionCookie(ctx.auth, reply, sessionToken);
-    return { sessionToken, user: await ctx.db.section(() => loadUser(ctx.db, user.id)) };
+    if ("token" in body.data) {
+      const until = await previousToken.verify(ctx.db.pg.pool, body.data.token);
+      if (!until) throw apiError("UNAUTHORIZED", "토큰이 맞지 않습니다");
+      if (request.headers["sec-fetch-site"] !== undefined || request.headers.origin !== undefined)
+        throw apiError("CONFLICT", RELOAD_TO_SIGN_IN);
+      const owner = await ctx.db.section(() => ownerIdOf(ctx.db, ctx.workspaceId));
+      if (!owner) throw apiError("UNAUTHORIZED", "토큰이 맞지 않습니다");
+      const session = await ctx.auth.old.openScript(owner, until);
+      reply.header("cache-control", "no-store");
+      return { sessionToken: session.value, user: await ctx.db.section(() => loadUser(ctx.db, owner)) };
+    }
+    const { email, password } = body.data;
+    const signed = await callAuth(ctx.auth, request, "/api/auth/sign-in", { login: email, password }).catch(
+      (err: unknown) => {
+        throw isProblem(err, "invalid_credentials") ? apiError("UNAUTHORIZED", WRONG_LOGIN) : err;
+      },
+    );
+    const result = signed.body as SignInResult;
+    if (result.status !== "signed_in") throw apiError("CONFLICT", RELOAD_TO_SIGN_IN);
+    sendCookies(reply, signed);
+    return { user: await ctx.db.section(() => loadUser(ctx.db, result.user.id)) };
   });
 
   fastify.get(
@@ -122,12 +99,11 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
     })),
   );
 
-  // 같은 쿠키를 쓰는 다른 탭의 소켓도 이 세션이다 — 세션 행을 지운 뒤 그 세션의 소켓을 모두 끊는다
+  // 같은 쿠키를 쓰는 다른 탭의 소켓도 이 세션이다 — 세션을 지운 뒤 그 세션의 소켓을 모두 끊는다
   fastify.post("/api/v1/auth/logout", { preHandler: requireSession(ctx) }, async (request, reply) => {
-    const { sessionId } = sessionUser(request);
-    await ctx.db.login.delete(authSession).where(eq(authSession.id, sessionId));
-    ctx.disconnectSessions([sessionId]);
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    const { sessionId, script } = sessionUser(request);
+    if (script) ctx.disconnectSessions(await ctx.auth.old.end(sessionId));
+    else sendCookies(reply, await callAuth(ctx.auth, request, "/api/auth/sign-out"));
     return { ok: true };
   });
 }
@@ -137,58 +113,15 @@ export function requireOwner(ctx: { auth: Auth; db: Db; workspaceId: string }) {
   return requireRole(ctx, "owner");
 }
 
-/**
- * owner 는 토큰 모양으로만 — 이메일 모양으로 OWNER_EMAIL 을 주면 같은 401. 성공했는데 membership 이 없으면 세션을 지우고 401,
- * 비활성이면 세션을 지우고 403 MEMBER_DEACTIVATED — 비밀번호가 맞은 뒤에만 가르므로 틀린 비밀번호로는 계정이 비활성인지 알 수 없다
- */
-async function signInMember(
-  ctx: AuthRouteContext,
-  request: FastifyRequest,
-  rawEmail: string,
-  password: string,
-): Promise<{ token: string; user: { id: string } }> {
-  const email = normalizeEmail(rawEmail);
-  if (email === OWNER_EMAIL) throw apiError("UNAUTHORIZED", WRONG_LOGIN);
-  const signed = await signIn(ctx, request, email, password, WRONG_LOGIN);
-  const membership = await ctx.db.section(() => membershipOf(ctx.db, ctx.workspaceId, signed.user.id));
-  if (!membership || membership.deactivatedAt !== null) {
-    await (await ctx.auth.$context).internalAdapter.deleteSession(signed.token);
-    if (!membership) throw apiError("UNAUTHORIZED", WRONG_LOGIN);
-    // MEMBER_DEACTIVATED 의 기본 상태는 409(가입) — 로그인은 403 이라 상태를 직접 준다
-    throw new HttpError(403, { code: "MEMBER_DEACTIVATED", message: DEACTIVATED_LOGIN });
-  }
-  return signed;
-}
-
-async function signIn(
-  ctx: AuthRouteContext,
-  request: FastifyRequest,
-  email: string,
-  password: string,
-  wrong: string,
-): Promise<{ token: string; user: { id: string } }> {
-  try {
-    return await ctx.auth.api.signInEmail({
-      body: { email, password },
-      headers: betterAuthHeaders(request),
-      asResponse: false,
-    });
-  } catch (error) {
-    if (isAPIError(error) && error.statusCode === 401) throw apiError("UNAUTHORIZED", wrong);
-    // 자격 불일치가 아닌 실패(DB 등)는 401 로 뭉개지 않는다 — 에러 핸들러가 500 으로 낸다
-    ctx.logger.error({ err: error }, "local login failed");
-    throw error;
-  }
-}
-
-/**
- * Better Auth 로 넘기는 요청 헤더 — 클라이언트 IP 는 서버의 신뢰 프록시 판정(request.ip, TRUST_PROXY)만 CLIENT_IP_HEADER 로 싣는다.
- * 같은 이름으로 들어온 값은 Headers.set 이 덮는다(클라이언트가 그 헤더를 직접 보내도 그 값은 남지 않는다)
- */
-function betterAuthHeaders(request: FastifyRequest): Headers {
-  const headers = fromNodeHeaders(request.headers);
-  headers.set(CLIENT_IP_HEADER, request.ip);
-  return headers;
+/** 이 워크스페이스의 소유자. 첫 설정을 마치기 전이면 없다 */
+export async function ownerIdOf(db: Db, workspaceId: string): Promise<string | undefined> {
+  const row = await one(
+    db
+      .select({ id: memberships.userId })
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, "owner"))),
+  );
+  return row?.id;
 }
 
 export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; name: string }> {
@@ -202,7 +135,7 @@ export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; n
 
 export async function loadUser(db: Db, id: string): Promise<User> {
   const row = await one(db.select().from(users).where(eq(users.id, id)));
-  // Better Auth 세션은 있는데 users 행이 없으면 dodok 사용자가 아니다
+  // 로그인은 했는데 users 행이 없으면 dodok 사용자가 아니다
   if (!row) throw apiError("UNAUTHORIZED", "사용자를 찾을 수 없습니다");
   return {
     id: row.id,

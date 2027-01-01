@@ -82,6 +82,7 @@ const SINCE_PG: ReadonlySet<unknown> = new Set<unknown>([
   pgSchema.surfaceUpdates,
   pgSchema.agentProgramSessions,
   pgSchema.proactiveSessions,
+  pgSchema.previousToken,
 ]);
 
 /** 있던 테이블에 PostgreSQL 로 옮긴 뒤에 더한 열 — 기본값으로 둔다. 여기에 적지 않으면 서버가 뜨지 않는다 */

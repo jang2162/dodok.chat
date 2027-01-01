@@ -1,9 +1,9 @@
-import { filterAsync } from "../../async";
 import { MemberRow, roleAtLeast, TeamRole } from "@dodok/shared";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Auth } from "../../auth";
 import { assertRole, membershipOf, roleOf } from "../../auth/roles";
 import type { Db, DbOrTx } from "../../db/client";
+import { released } from "../../db/section";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { channelMembers, invites, memberships, pushDevices, pushSubscriptions, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
@@ -14,6 +14,7 @@ import { listMembers as listChannelMembers } from "../channels/service";
 import { removeLinksOfUser } from "../documents/links";
 import type { OpsService } from "../ops/service";
 import { revokeAllPersonalTokens } from "../tokens/service";
+import { takeBackResetLinks } from "./invites";
 
 // 멤버 관리(팀 스펙 「멤버 관리」 절). 권한은 여기서도 membership 을 다시 읽어 본다 — 라우트 가드는 최소 역할만 거른다
 
@@ -66,12 +67,11 @@ export async function listMembers(
 
 /**
  * owner 만. owner 를 대상으로 하면(owner 자신 포함) 403, membership 이 없거나 비활성이면 404.
- * admin → member 면 그 사람이 발급한 쓰이지 않은 초대·재설정 링크를 같은 트랜잭션에서 폐기한다 — 발급 권한을 잃었다.
- * member → admin 이면 그 사람을 겨눈 owner 아닌 사람이 발급한 쓰이지 않은 재설정 링크를 폐기한다 — 조회·수락이 지금 역할로
- * 막아도(resetLinkUsable) 다시 member 로 내려가면 되살아나지 않게. owner 가 낸 링크는 admin 에게도 유효라 남긴다
+ * admin → member 면 그 사람이 낸 쓰이지 않은 초대와 재설정 링크를 같은 트랜잭션에서 거둔다 — 발급 권한을 잃었다.
+ * member → admin 이면 소유자가 아닌 사람이 그 사람에게 낸 재설정 링크를 거둔다 — 관리자는 관리자의 비밀번호를 바꿀 수 없다
  */
 export async function changeRole(
-  db: Db,
+  { db, auth }: { db: Db; auth: Pick<Auth, "revokeRecoveryLink"> },
   workspaceId: string,
   actorId: string,
   userId: string,
@@ -86,33 +86,22 @@ export async function changeRole(
       .update(memberships)
       .set({ role })
       .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)));
+    const now = new Date();
     if (current === "admin" && role === "member") {
+      await takeBackResetLinks(tx, auth, (link) => link.createdBy === userId, now);
       await tx
         .update(invites)
-        .set({ revokedAt: new Date() })
+        .set({ revokedAt: now })
         .where(and(eq(invites.createdBy, userId), isNull(invites.usedBy), isNull(invites.revokedAt)));
     }
-    if (current === "member" && role === "admin") {
-      const ids = (
-        await filterAsync(
-          await tx
-            .select({ id: invites.id, createdBy: invites.createdBy })
-            .from(invites)
-            .where(
-              and(
-                eq(invites.workspaceId, workspaceId),
-                eq(invites.kind, "reset"),
-                eq(invites.targetUserId, userId),
-                isNull(invites.usedBy),
-                isNull(invites.revokedAt),
-              ),
-            ),
-          async (r) => (await roleOf(tx, workspaceId, r.createdBy)) !== "owner",
-        )
-      ).map((r) => r.id);
-      if (ids.length > 0)
-        await tx.update(invites).set({ revokedAt: new Date() }).where(inArray(invites.id, ids));
-    }
+    if (current === "member" && role === "admin")
+      await takeBackResetLinks(
+        tx,
+        auth,
+        async (link) =>
+          link.targetUserId === userId && (await roleOf(tx, workspaceId, link.createdBy)) !== "owner",
+        now,
+      );
     const row = (await listMembers(tx, workspaceId)).find((m) => m.id === userId);
     if (!row) throw apiError("NOT_FOUND", "member not found");
     return row;
@@ -136,7 +125,7 @@ export type MemberStateDeps = {
  * 비활성화(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절). admin 은 member 만, owner 는 owner 를 뺀 모두. membership 이 없으면 404,
  * 이미 비활성이면 쓰기 없이 기기와 세션 지우기만 다시 한다(멱등 — 앞선 호출의 세션 지우기가 실패했으면 이어진다).
  * 한 트랜잭션으로 deactivated_at·개인 토큰 폐기·그 사람이 발급했거나 그 사람을 겨눈 쓰이지 않은 링크 폐기를 쓰고, 같은 구역에서 열린 소켓을
- * 끊는다 — 그 순간부터 roleOf 가 undefined 라 REST·핸드셰이크·connection 이 모두 막는다. 그 뒤 푸시 구독과 Better Auth 세션을 지운다(로그인 쪽 테이블이라 트랜잭션이 따로다)(사용자·계정은
+ * 끊는다 — 그 순간부터 roleOf 가 undefined 라 REST·핸드셰이크·connection 이 모두 막는다. 그 뒤 푸시 구독과 로그인 세션을 지운다(로그인 쪽 테이블이라 트랜잭션이 따로다)(사용자·계정은
  * 남긴다 — 다시 활성화하면 예전 비밀번호로 들어온다). 세션 지우기가 실패하면 운영 사건을 남기고 500 — 남은 세션은 비활성이라 쓸 수 없고,
  * 다시 부르거나 다시 활성화하면 지운다. 채널 참여 행은 남기고 읽을 때 거른다(channels/service.ts listMembers). people.changed 는 호출자(라우트)가 낸다
  */
@@ -159,19 +148,16 @@ export async function deactivateMember(
       // 개인 토큰은 다시 활성화해도 되살리지 않는다 — 비활성 중에 새어 나간 토큰이 되살아나지 않게(새로 발급한다)
       await revokeAllPersonalTokens(tx, userId, now);
       await removeLinksOfUser(tx, userId);
+      await takeBackResetLinks(
+        tx,
+        deps.auth,
+        (link) => link.createdBy === userId || link.targetUserId === userId,
+        now,
+      );
       await tx
         .update(invites)
         .set({ revokedAt: now })
-        .where(
-          and(
-            or(
-              and(eq(invites.kind, "reset"), eq(invites.targetUserId, userId)),
-              eq(invites.createdBy, userId),
-            ),
-            isNull(invites.usedBy),
-            isNull(invites.revokedAt),
-          ),
-        );
+        .where(and(eq(invites.createdBy, userId), isNull(invites.usedBy), isNull(invites.revokedAt)));
       return true;
     });
     if (changed) await deps.settleSeats(userId);
@@ -180,7 +166,10 @@ export async function deactivateMember(
     try {
       await db.login.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
       await db.login.delete(pushDevices).where(eq(pushDevices.userId, userId));
-      await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
+      // released 가 먼저 저장한다 — 저장 전에 끊으면 그사이 로그인한 사람의 세션이 남는다
+      await released(() => deps.auth.endSessions(userId));
+      // 명령(`admin reset-link`)으로 낸 링크는 이 앱의 기록에 없다
+      await released(() => deps.auth.revokeRecoveryLink(userId));
     } catch (err) {
       await deps.ops.record({
         kind: "member_deactivate_failed",
@@ -218,7 +207,7 @@ export async function reactivateMember(
     const target = await membershipOf(db, workspaceId, userId);
     assertCanManage(await roleOf(db, workspaceId, actorId), target?.role);
     if (!target || target.deactivatedAt === null) return;
-    await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
+    await released(() => deps.auth.endSessions(userId));
     const changed = await db.tx(async (tx) => {
       // await 사이 역할이 바뀌었거나 같은 요청이 먼저 끝났을 수 있다 — 다시 본다
       const current = await membershipOf(tx, workspaceId, userId);

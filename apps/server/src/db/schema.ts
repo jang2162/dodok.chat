@@ -1586,6 +1586,19 @@ export const approvals = pgTable(
   ],
 );
 
+/** 0.21 까지의 `LOCAL_AUTH_TOKEN` — 한 줄뿐이다(auth/previous-token.ts) */
+export const previousToken = pgTable(
+  "previous_token",
+  {
+    id: boolean("id").primaryKey().default(true),
+    hash: str("hash").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    lastUsedAt: ts("last_used_at"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [check("previous_token_one", sql`${t.id}`)],
+);
+
 /**
  * 웹 푸시 구독. login_session_id 는 구독을 등록한 로그인(core.session) — 그 행이 지워지면(로그아웃·비밀번호 변경·재설정·비활성화)
  * 구독도 함께 지워진다(ON DELETE CASCADE, DB 의 외래 키다). 만료된 세션은 listSubscriptions 가 거른다.

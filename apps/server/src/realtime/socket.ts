@@ -23,13 +23,15 @@ import {
   DEFAULT_ORG_SLUG,
 } from "@dodok/shared";
 import { orgRooms, sessionRoom } from "./rooms";
-import { and, eq, gt, lte } from "drizzle-orm";
 import { z } from "zod";
-import { type Auth, verifySessionToken } from "../auth";
+import { fromIncoming } from "@sillplate/auth";
+import type { IncomingMessage } from "node:http";
+import type { Auth } from "../auth";
+import { isProblem } from "../auth/problem";
 import { roleOf } from "../auth/roles";
-import { session as authSession } from "../db/schema";
-import { type Db, one } from "../db/client";
+import type { Db } from "../db/client";
 import { apiError, HttpError } from "../http/errors";
+import { isAllowedOrigin } from "../http/origins";
 import { parsePayload } from "../http/validate";
 import type { Logger } from "../logger";
 import { approvalJudge } from "../modules/approvals/deciders";
@@ -73,8 +75,7 @@ import {
   threadRootsOf,
 } from "../modules/messages/service";
 import type { ServerBus } from "./bus";
-import { cookieSessionToken } from "./cookie-auth";
-import type { RunsFacade, WireServer } from "./types";
+import type { RunsFacade, WireServer, WireSocket } from "./types";
 
 export type WireContext = {
   auth: Auth;
@@ -147,34 +148,70 @@ export function disconnectSessions(io: WireServer, sessionIds: readonly string[]
   io.in(sessionIds.map(sessionRoom)).disconnectSockets(true);
 }
 
-/** 세션 행이 아직 있고 만료 전인가 — connection 이 방에 든 뒤에 본다 */
-export async function sessionAlive(db: Db, sessionId: string, now: Date = new Date()): Promise<boolean> {
-  return !!(await one(
-    db.login
-      .select({ id: authSession.id })
-      .from(authSession)
-      .where(and(eq(authSession.id, sessionId), gt(authSession.expiresAt, now))),
-  ));
+/** 악수가 확인한 사람. 세션을 늘리지도 옛 쿠키를 바꾸지도 않는다 — 악수의 응답에는 쿠키를 실을 수 없다 */
+type Admitted = { userId: string; sessionId: string; via: "login" | "old" | "script" };
+
+/**
+ * 토큰이 오면 토큰(스크립트), 없으면 쿠키(브라우저). 쿠키는 이 앱의 화면이 연 연결에만 통한다 — 브라우저는 악수에 `Origin` 을 꼭 싣고, 그것이
+ * 포트까지 같아야 한다. 로그인 패키지는 호스트만 견주는데, 쿠키는 같은 호스트의 다른 포트에도 실려 간다
+ */
+async function admit(
+  { auth, appOrigin }: Pick<WireContext, "auth" | "appOrigin">,
+  handshake: IncomingMessage,
+  token: unknown,
+): Promise<Admitted | null> {
+  if (typeof token === "string") {
+    const script = await auth.old.byBearer(token);
+    return script && { userId: script.userId, sessionId: script.id, via: "script" };
+  }
+  const { origin } = handshake.headers;
+  if (origin !== undefined && !isAllowedOrigin({ PUBLIC_URL: appOrigin }, origin)) return null;
+  const request = fromIncoming(handshake);
+  try {
+    const person = await auth.peekSession(request);
+    if (!person) return null;
+    if (person.session) return { userId: person.user.id, sessionId: person.session.id, via: "login" };
+    const old = await auth.old.byCookie(request);
+    return old && { userId: old.userId, sessionId: old.id, via: "old" };
+  } catch (err) {
+    if (isProblem(err)) return null;
+    throw err;
+  }
+}
+
+/** 그 가운데 지금은 통하지 않는 것. 로그인 세션은 질의 하나로 묻는다 */
+async function gone(
+  ctx: Pick<WireContext, "auth" | "appOrigin">,
+  sockets: readonly WireSocket[],
+): Promise<WireSocket[]> {
+  const live = await ctx.auth.liveSessions(
+    sockets.flatMap(({ data }) => (data.via === "login" ? [data.sessionId] : [])),
+  );
+  const checked = await Promise.all(
+    sockets.map(async (socket) => {
+      const { via, sessionId } = socket.data;
+      if (via === "login") return live.has(sessionId) ? [] : [socket];
+      const { token } = (socket.handshake.auth ?? {}) as { token?: unknown };
+      return (await admit(ctx, socket.request, via === "script" ? token : undefined)) ? [] : [socket];
+    }),
+  );
+  return checked.flat();
 }
 
 /**
- * 만료된 세션 행을 지우고 그 세션들의 열린 wire 소켓을 끊는다 — 소켓은 핸드셰이크·connection 에서만 세션을 보므로, REST 없이 wire 만
- * 쓰는 탭은 이것이 없으면 만료 뒤에도 산다. 지운 뒤에 끊는다(connection 은 방에 먼저 들고 확인한다).
- * REST 호출로 늘어난 세션은 expires_at 이 이미 뒤로 가 있어 걸리지 않는다. 앱이 SESSION_SWEEP_INTERVAL_MS 마다 부른다
+ * 끝난 세션의 소켓을 끊는다 — 소켓은 핸드셰이크·connection 에서만 세션을 보므로, REST 없이 wire 만 쓰는 탭은 이것이 없으면 만료 뒤에도
+ * 산다. 명령(`admin sign-in-policy`)처럼 다른 프로세스가 끊은 것도 여기서 드러난다. 만료된 줄도 이때 지운다.
+ * 앱이 SESSION_SWEEP_INTERVAL_MS 마다 부른다. 끊은 수를 돌려준다
  */
-export async function sweepExpiredSessions(
+export async function sweepSessions(
   io: WireServer,
-  db: Db,
-  now: Date = new Date(),
-): Promise<string[]> {
-  const ids = (
-    await db.login
-      .delete(authSession)
-      .where(lte(authSession.expiresAt, now))
-      .returning({ id: authSession.id })
-  ).map((r) => r.id);
-  disconnectSessions(io, ids);
-  return ids;
+  ctx: Pick<WireContext, "auth" | "appOrigin">,
+): Promise<number> {
+  for (const table of ["public.session", "core.session"])
+    await ctx.auth.old.pool.query(`DELETE FROM ${table} WHERE expires_at <= now()`);
+  const ended = await gone(ctx, [...io.sockets.sockets.values()]);
+  for (const socket of ended) socket.disconnect(true);
+  return ended.length;
 }
 
 /** 기본 네임스페이스에 인증 미들웨어와 클라이언트 → 서버 핸들러를 붙인다(계약 스펙 7장). 팬아웃은 events.ts. */
@@ -209,10 +246,10 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     if (protocol !== WIRE_PROTOCOL) {
       return next(connectError("PROTOCOL_MISMATCH", `wire protocol ${String(protocol)} != ${WIRE_PROTOCOL}`));
     }
-    // 토큰이 오면 토큰(wire-cli·테스트), 없으면 같은 출처 쿠키(브라우저 — 토큰을 보관하지 않는다)
-    const sessionToken =
-      typeof token === "string" ? token : cookieSessionToken(socket.handshake.headers, ctx.appOrigin);
-    const user = sessionToken ? await verifySessionToken(ctx.auth, sessionToken) : null;
+    const user = await admit(ctx, socket.request, token).catch((err: unknown) => {
+      ctx.logger.error({ err }, "wire session check failed");
+      return null;
+    });
     if (!user) return next(connectError("UNAUTHORIZED", "invalid session"));
     // membership 이 없거나 비활성인 세션은 REST 처럼 401 이다(roleOf)
     if (!(await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, user.userId))))
@@ -227,6 +264,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     }
     socket.data.userId = user.userId;
     socket.data.sessionId = user.sessionId;
+    socket.data.via = user.via;
     // 모르는 값은 버린다 — 새 웹이 이 서버가 모르는 기능을 알려도 붙는다
     socket.data.features = new Set(
       WIRE_CLIENT_FEATURES.filter((f) => Array.isArray(features) && features.includes(f)),
@@ -242,7 +280,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     const admission = ctx.db.section(async () => {
       try {
         void socket.join([rooms.user(userId), sessionRoom(sessionId)]);
-        if (!(await roleOf(ctx.db, ctx.workspaceId, userId)) || !(await sessionAlive(ctx.db, sessionId))) {
+        if (!(await roleOf(ctx.db, ctx.workspaceId, userId)) || (await gone(ctx, [socket])).length > 0) {
           socket.disconnect(true);
           return false;
         }

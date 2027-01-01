@@ -12,10 +12,15 @@ import type {
 } from "@dodok/shared";
 import type { Server, Socket } from "socket.io";
 
-/** 인증 미들웨어가 채운다. sessionId 는 Better Auth session 행의 id — 토큰 원문은 소켓에 두지 않는다 */
+/** 인증 미들웨어가 채운다. 쿠키와 토큰의 원문은 소켓에 두지 않는다 */
 export type WireSocketData = {
   userId: string;
   sessionId: string;
+  /**
+   * 그 세션이 어디 있는가. `login` 은 core 의 세션, `old` 는 배포하는 순간 열려 있던 탭이 옛 쿠키로 다시 붙은 것, `script` 는 옛 로컬
+   * 토큰으로 받은 값이다. 뒤의 둘은 `public.session` 의 줄이다
+   */
+  via: "login" | "old" | "script";
   /** 핸드셰이크 auth.features 중 서버가 아는 것 — 알리지 않은(옛) 클라이언트는 빈 집합 */
   features: ReadonlySet<WireClientFeature>;
 };

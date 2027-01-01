@@ -207,8 +207,8 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ## 4. `wire-cli`
 
-`pnpm wire-cli <origin> [localToken] <명령> …` — `scripts/wire-cli.ts`. `localToken` 을 빼면 env `DODOK_LOCAL_TOKEN`.
-로그인은 레이트리밋(5회/분)이 있어 세션 토큰을 `data/wire-cli-session.json`(0600)에 오리진별로 캐시하고 `GET /auth/me` 가 401 이면 다시 로그인한다. 토큰류는 출력하지 않는다.
+`pnpm wire-cli <origin> [localToken] <명령> …` — `scripts/wire-cli.ts`. 로그인은 env `DODOK_LOGIN`·`DODOK_PASSWORD`, 없으면 `localToken` 이나 env `DODOK_LOCAL_TOKEN`(0.22 로 올린 뒤 90일까지).
+로그인은 레이트리밋(5회/분)이 있어 세션을 `data/wire-cli-session.json`(0600)에 오리진별로 캐시하고 `GET /auth/me` 가 401 이면 다시 로그인한다. 토큰류는 출력하지 않는다.
 실패는 `{ code, message }` 를 stderr 에 찍고 exit 1.
 
 | 명령 | 하는 일 |
@@ -231,7 +231,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ### `compat-loop`
 
-`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-media] [--no-files] [--gateway-host 이름]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms`, 표와 첨부와 차트(`a2uiMedia`·`a2uiCharts`)를 모르는 서버(0.15.0 이하)에 붙일 때는 `--no-media` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 붙인 파일은 내용이 모델에 닿는지와 앞선 메시지의 것을 `read_attachment` 로 읽는지를 본다 — 그 도구를 모르는 서버(0.14.0 이하)에는 `--no-files` 를 준다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
+`DODOK_LOGIN=<이름> DODOK_PASSWORD=<비밀번호> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-media] [--no-files] [--gateway-host 이름]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다. 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 러너·플러그인을 붙인다. 러너와 플러그인 부분은 문서 도구와 카드 도구도 본다 — 서버와 상대가 모두 알면 문서가 생기고 카드를 보내고 고치고 누르며, 한쪽이 옛것이면 도구가 없을 뿐 실행은 끝난다. 카드(`a2ui`)를 모르는 서버에 붙일 때는 `--no-cards`, 카드는 알고 입력 칸(`a2uiForms`)은 모르는 서버(0.11.0~0.13.0)에 붙일 때는 `--no-forms`, 표와 첨부와 차트(`a2uiMedia`·`a2uiCharts`)를 모르는 서버(0.15.0 이하)에 붙일 때는 `--no-media` 를 준다. 폼은 도구의 설명에 실렸는지와, 보낸 값이 검사되고 기록되는지를 본다. 붙인 파일은 내용이 모델에 닿는지와 앞선 메시지의 것을 `read_attachment` 로 읽는지를 본다 — 그 도구를 모르는 서버(0.14.0 이하)에는 `--no-files` 를 준다. 로그인은 1분에 몇 번으로 막히므로 여섯 개를 넘게 동시에 돌리지 않는다.
 
 | 부분 | 하는 일 |
 | --- | --- |

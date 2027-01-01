@@ -4,17 +4,17 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { memberships, users } from "../src/db/schema";
+import { memberships } from "../src/db/schema";
 import { PLUGIN_BUNDLE_ENTRY } from "../src/modules/setup/plugin-file";
 import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
-import { bootTestApp, login } from "./helpers/app";
+import { bootTestApp, login, userWithRole as personWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
-import { openSession } from "./helpers/session";
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
@@ -36,25 +36,11 @@ function tinyPluginTgz(bundle: Buffer): Buffer {
   return gzipSync(Buffer.concat([header, body, Buffer.alloc(1024)]));
 }
 
-/** 두 번째 사용자 — membership role 을 준다(Phase 4 팀원 대비). role 이 null 이면 membership 행을 만들지 않는다. 세션은 로그인을 거치지 않고 바로 낸다 */
+/** 두 번째 사용자. role 이 null 이면 membership 이 없는 사람이다 */
 async function userWithRole(app: App, handle: string, role: string | null) {
-  const ctx = await app.auth.$context;
-  const id = uuid();
-  await ctx.internalAdapter.createUser(
-    { id, email: `${handle}@dodok.local`, name: handle, emailVerified: true },
-    { method: "email-password" },
-  );
-  await app.db.insert(users).values({
-    id,
-    workspaceId: app.workspaceId,
-    handle,
-    displayName: handle,
-    authProvider: "local",
-    createdAt: new Date(),
-  });
-  if (role !== null)
-    await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
-  return { id, headers: { authorization: `Bearer ${(await openSession(app, id)).token}` } };
+  const { id, token } = await personWithRole(app, handle, role ?? "member");
+  if (role === null) await app.db.delete(memberships).where(eq(memberships.userId, id));
+  return { id, headers: { authorization: `Bearer ${token}` } };
 }
 
 describe("설정 API /api/v1/setup", () => {

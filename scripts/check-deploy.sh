@@ -238,11 +238,8 @@ proxy_checks() {
   forger="$prefix.22"
   origin="https://localhost:$port"
 
-  local local_token
-  local_token="$(rand_b64url 40)"
   cat >"$tmp/check.env" <<EOF
 PUBLIC_URL=$origin
-LOCAL_AUTH_TOKEN=$local_token
 AUTH_SECRET=$(rand_b64url 48)
 SECRET_ENCRYPTION_KEYS=check:$(head -c 32 /dev/urandom | base64)
 POSTGRES_PASSWORD='$(rand_b64url 12)@/:#\$x'
@@ -361,18 +358,28 @@ EOF
 
   app_checks "$container"
 
-  # HTTPS 오리진이면 세션 쿠키에 Secure 가 붙는다(프록시가 X-Forwarded-Proto 를 넘기든 아니든 PUBLIC_URL 으로 정한다)
-  code="$(req /api/v1/auth/local -X POST -H 'Content-Type: application/json' --data-binary "{\"token\":\"$local_token\"}")"
-  local session
-  session="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).sessionToken??"")}catch{}' <"$tmp/b")"
-  if [[ "$code" == 200 && -n "$session" ]] && grep -i '^set-cookie:' "$tmp/h" | grep -qi '; *secure'; then
-    pass "HTTPS 로그인 · 세션 쿠키 Secure"
+  # 옮긴 자료의 비밀번호는 모른다 — 명령으로 링크를 내고 새로 정한다. 비밀번호를 잃은 소유자가 하는 것과 같다
+  local key password session=""
+  key="$(DODOK_ENV_FILE="$tmp/check.env" compose exec -T app dodok-server admin reset-link owner 2>"$tmp/link.err" |
+    sed -nE 's|.*/recover#([^[:space:]]+).*|\1|p' | head -1)"
+  password="$(rand_b64url 24)"
+  code="$(req /api/auth/recover -X POST -H 'Content-Type: application/json' --data-binary "{\"key\":\"$key\",\"password\":\"$password\"}")"
+  if [[ -n "$key" && "$code" == 2* ]]; then
+    pass "admin reset-link 의 링크로 소유자의 비밀번호를 정한다"
   else
-    fail "HTTPS 로그인 · 세션 쿠키 Secure" "→ $code Set-Cookie '$(grep -i '^set-cookie:' "$tmp/h" | cut -c1-40 | tr -d '\r')…'"
+    fail "admin reset-link 의 링크로 소유자의 비밀번호를 정한다" "→ $code $(head -c 200 "$tmp/link.err")"
+  fi
+  # HTTPS 오리진이면 세션 쿠키에 Secure 가 붙는다
+  code="$(req /api/auth/sign-in -X POST -H 'Content-Type: application/json' --data-binary "{\"login\":\"owner\",\"password\":\"$password\"}")"
+  session="$(sed -nE 's/^[Ss]et-[Cc]ookie: ([^;]+);.*/\1/p' "$tmp/h" | paste -sd ';' -)"
+  if [[ "$code" == 200 && "$session" == *session_token=* ]] && ! grep -i '^set-cookie:' "$tmp/h" | grep -qvi '; *secure'; then
+    pass "HTTPS 로그인 · 쿠키 Secure"
+  else
+    fail "HTTPS 로그인 · 쿠키 Secure" "→ $code Set-Cookie '$(grep -i '^set-cookie:' "$tmp/h" | cut -c1-40 | tr -d '\r')…'"
   fi
 
   # 옮긴 자료가 프록시 너머에서 보이는가
-  req /api/v1/channels -H "Authorization: Bearer $session" >/dev/null
+  req /api/v1/channels -H "Cookie: $session" >/dev/null
   if [[ "$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).channels.length))}catch{}' <"$tmp/b")" -gt 0 ]]; then
     pass "옮긴 채널이 보인다"
   else
@@ -389,7 +396,7 @@ EOF
   if [[ -z "$session" ]]; then
     skip "20 MiB 첨부 업로드" "로그인이 안 돼 못 했다"
   else
-    local auth=(-H "Authorization: Bearer $session" -H 'Content-Type: application/json')
+    local auth=(-H "Cookie: $session" -H 'Content-Type: application/json')
     local gateway channel conversation bridge hook
     req /api/v1/gateways -X POST "${auth[@]}" --data-binary '{"name":"check","url":"wss://host.invalid:9","token":"t"}' >/dev/null
     gateway="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).id??"")}catch{}' <"$tmp/b")"

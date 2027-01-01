@@ -261,11 +261,14 @@ src/
 │  │                      역할 정책이 requirePolicy preHandler 에 있는 경로는 preHandler 를 requireSession 으로 바꾸고 핸들러에서 접근 다음에 정책을 부른다. 대화·런 id 로 닿는 자리는
 │  │                      조회 WHERE 에 readableChannelSql 를 붙인 도우미(conversations/store.ts getReadableConversation·runs/store.ts getRunInWorkspace 의 readerId)로 같은 404
 │  │                      ⚠ 채널을 내보내거나 바꾸는 경로를 새로 만들면 이 판정을 지나게 하고 `test/roles.matrix.test.ts` 의 DM_CASES 에 더한다 — 시험은 등록된 경로만 보므로 빠뜨리면 남의 DM 이 그 경로로 오류 없이 샌다.
-│  ├─ index.ts            Better Auth(이메일 로그인·가입·비밀번호 변경·세션 폐기·로그아웃 HTTP 경로 비활성 — disabledPaths, routes.ts 허용 목록 밑의 겹 방어), 세션 값 — 내주는 곳(로그인·가입·재설정)은 signSession 이 `AUTH_SECRET` 으로 서명한 `<token>.<서명>` 을 내고(형 `SessionValue`), 받는 곳은 모두 verifySessionToken 하나를 지난다(서명한 꼴만, 결과는 userId·sessionId). 세션을 늘리는 것은 `extend` 를 준 requireSession 뿐이고 wire 는 확인만 한다
-│  ├─ cookie.ts           로그인 쿠키 굽기. 세션을 늘린 REST 응답이 쿠키도 다시 구워 둘이 함께 끝난다
-│  ├─ owner.ts            부팅 때 owner 보장 — LOCAL_AUTH_TOKEN 이 owner 비밀번호, 바뀌면 기존 세션을 끊는다
+│  ├─ index.ts            createAuth — 사람의 로그인. `@sillplate/auth` 를 이 앱에 맞춘 것 하나를 서버와 명령(`admin …`)이 함께 쓴다. 계정과 세션은 `core` 스키마의 표에 있고, 멤버인지와 역할은 `memberships` 만 정한다.
+│  │                      비활성·멤버 아님은 blockSignIn(비밀번호가 맞은 뒤에만 부른다), 끊긴 세션은 onSessionsEnded 로 그 소켓을 닫는다. `previous` 는 앞 버전으로 되돌릴 서버를 위한 것이다
+│  ├─ request.ts          toAuthRequest(Fastify 요청 → 로그인 패키지의 모양)·callAuth(`/api/auth/*` 의 처리기를 이 앱의 주소에서 부른다)·sendCookies
+│  ├─ problem.ts          toHttpError — 로그인 패키지의 `HttpProblem` → 이 앱의 ApiError. `/api/auth/*` 밖의 주소가 쓴다
+│  ├─ old-session.ts      `public.session` 으로 확인하는 두 가지 — 0.21 까지의 `dodok.session` 쿠키(처음 온 요청이 새 쿠키로 바꾼다)와 스크립트 세션(`Authorization` 에서만 통한다)
+│  ├─ previous-token.ts   옛 `LOCAL_AUTH_TOKEN` — `migrate` 가 해시를 한 번 적고 90일 뒤 끝난다. 이것으로는 스크립트 세션만 받는다
 │  ├─ roles.ts            Phase 4 ② 팀. 역할 검사의 유일한 자리(매트릭스의 정본은 팀 스펙 「역할과 권한」 절 표) — requireSession(세션 + 활성 membership, 없거나 비활성이거나 모르는 역할이면 401,
-│  │                      `request.user` = { id, workspaceId, role, sessionId }, 쿠키로 들어온 세션을 늘렸으면 쿠키도)·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
+│  │                      `request.user` = { id, workspaceId, role, sessionId, script }, 로그인 패키지가 준 쿠키를 응답에 싣는다 — 세션을 늘리고 옛 쿠키를 바꾸는 곳은 여기뿐)·refuseScript(옛 로컬 토큰으로 온 요청을 403)·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
 │  │                      roleOf(비활성 membership 이면 undefined — 비활성은 이 한 함수에서 막힌다: REST·wire 핸드셰이크·connection·재설정 링크·채널에 사람 넣기)·
 │  │                      membershipOf(비활성까지 내는 원시 조회 — 로그인 403·멤버 관리·초대 수락만)·sessionUser·sessionOf(요청이 낸 세션 — 머리말이 먼저, 없으면 쿠키) · 본문 필드로 가르는 목록 둘 MEMBER_EDITABLE_CHANNEL_FIELDS(name·topic — `POST`·`PATCH /channels`)·
 │  │                      MEMBER_EDITABLE_AGENT_MEMBER_FIELDS(memberType·memberId·aliases — 채널 멤버 `POST`·`PATCH`)과 hasFieldOutside(원문 본문 키 — 목록 밖이 하나라도 있으면 admin, 새 필드의 기본은 admin).
@@ -274,20 +277,20 @@ src/
 │  │                      AgentPatch·MemberRemove·Archive·Unarchive·authorizeAgentDiscover·Register·Patch·Archive, 채널 세션 쪽 authorizeConversationCreate(정책 managers 면 그 채널의 세션 관리자와 admin 이상)·
 │  │                      authorizeConversationManage(만든 사람·세션 관리자·admin 이상)·authorizeSessionManagers(세션 관리자 지정·해제 — admin 이상). 본문을 보는 것은 **원래 본문**을 받는다(파싱이 채운 기본값을 세지 않게).
 │  │                      MEMBER_EDITABLE_* 목록·hasFieldOutside·requireAtLeast 도 여기, preHandler 꼴은 roles.ts requirePolicy. 도구 정책을 새로 만들지 않고 이 함수를 부른다
-│  └─ routes.ts           POST /api/v1/auth/local(`{ token }` = owner, `{ email, password }` = 멤버 — 이메일은 소문자로, `OWNER_EMAIL` 이메일 로그인·membership 없는 사용자는 같은 401 한 문구, 비밀번호가 맞은 비활성 멤버는 방금 만든 세션을 지우고 403 `MEMBER_DEACTIVATED`, IP 당 분당 LIMITS.localLoginPerMin)·GET me(role 포함)·POST logout(세션 행을 지우고 disconnectSessions 로 그 세션 소켓을 끊는다),
-│                         `/api/auth/*`(Better Auth, LIMITS.betterAuthPerMin) — 넘으면 429 + 사건 ratelimit, 허용 목록 BETTER_AUTH_HTTP_PATHS(`/ok`)만 통과하고 나머지는 404,
-│                         requireOwner(= roles.ts 의 requireRole(ctx, "owner")) · requireSession·sessionUser 는 roles.ts 에서 다시 내보낸다(Bearer 또는 dodok.session 쿠키 — 사용자를 확인한 뒤 REST 상한 `request.server.restLimits` 를 센다),
+│  └─ routes.ts           화면의 로그인은 `/api/auth/*`(`@sillplate/auth/fastify`, app.ts 가 단다 — 첫 설정·로그인·로그아웃·비밀번호 변경·복구·2단계 인증). 시도 제한도 패키지가 하고 429 는 사건 ratelimit 으로 남는다.
+│                         여기 있는 것은 POST /api/v1/auth/local(업데이트하기 전에 열어 둔 화면의 `{ email, password }` 와 스크립트의 `{ token }`, IP 당 분당 LIMITS.localLoginPerMin)·GET me(role 포함)·POST logout,
+│                         requireOwner(= roles.ts 의 requireRole(ctx, "owner")) · requireSession·sessionUser 는 roles.ts 에서 다시 내보낸다(로그인 쿠키 또는 스크립트의 Bearer — 사용자를 확인한 뒤 REST 상한 `request.server.restLimits` 를 센다),
 │                         createIpLimit — 로그인(`/auth/local`·`me/password`)·초대 경로(lookup·accept·reset)가 하나씩
 ├─ http/
 │  ├─ errors.ts           HttpError·apiError — ApiError { code, message, details? } ↔ HTTP 상태
-│  ├─ origins.ts          allowedOrigins(config)·isAllowedOrigin(config, origin) — 출처 비교의 유일한 자리(지금은 `PUBLIC_URL` 의 오리진 하나). wire 쿠키 인증(realtime/cookie-auth.ts)·Better Auth `trustedOrigins`(auth/index.ts)·Socket.IO CORS(app.ts)가 쓴다 — REST CORS 는 없다(서버는 `@fastify/cors` 를 쓰지 않고 웹이 REST 를 같은 출처로 부른다). 초대·재설정 링크의 대표 출처는 `PUBLIC_URL` 그대로라 이 함수를 쓰지 않는다. 불투명 출처(`new URL("capacitor://…").origin === "null"`)는 목록에서 걸러진다 — 앱 출처를 더할 때 `Origin: null`(샌드박스 iframe·file 페이지)이 쿠키를 읽지 않게
+│  ├─ origins.ts          allowedOrigins(config)·isAllowedOrigin(config, origin) — 출처 비교의 유일한 자리(지금은 `PUBLIC_URL` 의 오리진 하나). wire 쿠키 인증(realtime/socket.ts admit)·Socket.IO CORS(app.ts)가 쓴다 — REST CORS 는 없다(서버는 `@fastify/cors` 를 쓰지 않고 웹이 REST 를 같은 출처로 부른다). 초대 링크의 대표 출처는 `PUBLIC_URL` 그대로라 이 함수를 쓰지 않는다. 불투명 출처(`new URL("capacitor://…").origin === "null"`)는 목록에서 걸러진다 — 앱 출처를 더할 때 `Origin: null`(샌드박스 iframe·file 페이지)이 쿠키를 읽지 않게
 │  ├─ agent-token.ts      requireAgentToken — 브리지·러너 토큰의 HTTP onRequest(`Authorization: Bearer`) 한 함수. 첨부 HTTP(`/bridge/attachments`·`/runner/attachments`)와
 │  │                      토큰으로 받는 설치 파일이 같은 BridgeAuthGuard(브리지 실패 카운터 — 막힌 주소 429)를 지난다. 틀린 토큰은 세고, `accept` 가 거절한 것(꺼진 Gateway)은 세지 않는다
 │  ├─ client-address.ts   parseTrustProxy(TRUST_PROXY — 비었거나 false 면 아무도 안 믿음, IP·CIDR 목록, true·이름 붙은 범위·/0 은 설정 오류)·
 │  │                      fastifyTrustProxy(Fastify trustProxy 값)·clientAddressOf(소켓 핸드셰이크 주소) — REST request.ip 와 소켓이 같은 @fastify/proxy-addr 판정
 │  │                      (믿는 주소에서 온 연결의 X-Forwarded-For 를 오른쪽부터 믿는 주소를 건너뛰어 읽는다, IPv4-mapped 도 같은 IPv4)
-│  │                      레이트리밋·요청 로그·wire·러너 소켓·Better Auth 세션 IP 가 모두 이 판정 하나를 쓴다 — Better Auth 에는 auth/routes.ts betterAuthHeaders 가 들어온 같은 이름을 버리고
-│  │                      내부 헤더 `x-dodok-client-ip`(auth/index.ts CLIENT_IP_HEADER)에 request.ip 만 실어 넘긴다. 클라이언트 IP 를 읽는 자리를 새로 만들면 request.ip·clientAddressOf 를 쓴다 — 헤더를 직접 읽으면 꾸민 X-Forwarded-For 가 통한다.
+│  │                      레이트리밋·요청 로그·wire·러너 소켓이 모두 이 판정 하나를 쓴다. 로그인 패키지에는 바로 앞 상대의 주소와 `TRUST_PROXY` 의 목록을 준다(auth/request.ts) — 판정은 같다.
+│  │                      클라이언트 IP 를 읽는 자리를 새로 만들면 request.ip·clientAddressOf 를 쓴다 — 헤더를 직접 읽으면 꾸민 X-Forwarded-For 가 통한다.
 │  ├─ org-scope.ts        조직 주소(`/api/v1/orgs/:orgSlug/…`)의 문 — 조직 확인(로그인 전 401, `default` 가 아니면 404), 새 오류 모양(application/problem+json, 표는 shared `orgs/`),
 │  │                      같은 처리기를 옛 주소(`/api/v1/…`)에도 거는 훅(`Deprecation`·`Link`, 1.0.0 에서 지운다). 새 라우트는 `config: { orgOnly: true }` 로 조직 주소에만 연다.
 │  │                      이 문서의 `/api/v1/channels` 같은 조직 리소스 주소는 옛 주소로 적혀 있다 — 새 주소는 shared `orgPath` 가 정한다
@@ -589,15 +592,15 @@ src/
 │  │                      account.ts(updateDisplayName · changePassword — 현재 비밀번호 확인(틀리면 400 VALIDATION field current), 이 세션을 뺀 세션 삭제 → 지운 세션만 disconnectSessions) ·
 │  │                      handles.ts(assertHandleFree — 핸들 검사의 유일한 자리: 사람(users — 비활성 멤버 포함)·에이전트(agents) 어느 쪽과 겹쳐도 409 field handle.
 │  │                      가입·에이전트 등록·수정이 부른다) ·
-│  │                      service.ts(listMembers · changeRole(owner — admin → member 면 그 사람이 발급한 쓰이지 않은(`used_by IS NULL`) 링크 폐기) ·
+│  │                      service.ts(listMembers · changeRole(owner — admin → member 면 그 사람이 발급한 쓰이지 않은 링크를 거둔다) ·
 │  │                      deactivateMember — 한 트랜잭션(권한 재검사·deactivated_at·푸시 구독 삭제·그 사람이 발급했거나 겨눈 쓰이지 않은 링크 폐기) → 같은 동기 구간에서 disconnectUser →
-│  │                      Better Auth 세션 삭제(사용자·계정은 남긴다. 실패하면 운영 사건 member_deactivate_failed 뒤 500 — 이미 비활성이면 끊기·세션 삭제만 다시 해 이어진다) ·
+│  │                      로그인 세션 끊기(계정은 남긴다. 실패하면 운영 사건 member_deactivate_failed 뒤 500 — 이미 비활성이면 끊기·세션 삭제만 다시 해 이어진다) ·
 │  │                      reactivateMember — 남은 세션 삭제 → 트랜잭션 재검사·deactivated_at = null(역할·채널 참여 그대로, 폐기된 링크는 폐기된 채). 둘 다 그 사람이 참여한 채널마다 channel.member.changed) ·
 │  │                      people.ts(listPeople — 비활성 멤버 포함(deactivatedAt), membership 이 없으면 role 없음, 이메일은 싣지 않는다 · broadcastPeople — 버스 `people.changed` → 워크스페이스 방) ·
 │  │                      routes.ts(registerMemberRoutes — `POST`·`GET /api/v1/invites`·`DELETE /api/v1/invites/:id`(admin 이상, admin 초대의 발급·폐기는 owner)·
 │  │                      `POST /api/v1/members/:userId/reset-link`(admin 은 member 에게만, owner 는 owner 를 뺀 모두 — 발급 둘은 사용자당 LIMITS.inviteIssuePerMin) ·
-│  │                      `POST /api/v1/invites/lookup`·`accept`·`reset`(로그인 없이, 토큰은 본문으로, 셋이 초대 경로 IP 버킷 LIMITS.invitePublicPerMin — 수락·재설정은 200 { sessionToken, user } + 쿠키) ·
-│  │                      `PATCH /api/v1/me` · `POST /api/v1/me/password`(로그인 IP 버킷, owner 는 403)) ·
+│  │                      `POST /api/v1/invites/lookup`·`accept`(로그인 없이, 토큰은 본문으로, 초대 경로 IP 버킷 LIMITS.invitePublicPerMin — 수락은 200 { user, signIn } + 쿠키. `reset` 은 0.21 까지의 주소라 늘 404) ·
+│  │                      `PATCH /api/v1/me` · `POST /api/v1/me/password`(업데이트하기 전에 열어 둔 화면의 것, 로그인 IP 버킷)) ·
 │  │                      manage.routes.ts(registerMemberManageRoutes — `GET /api/v1/people`(세션) · `GET /api/v1/members`(admin 이상) · `PATCH /api/v1/members/:userId`(owner) ·
 │  │                      `POST /api/v1/members/:userId/deactivate`·`/reactivate`(admin 은 member 만, owner 는 owner 를 뺀 모두, 200 { member } — 비활성 대상의 역할 바꾸기·재설정 링크는 404)).
 │  │                      가입·역할·표시 이름·비활성화·다시 활성화 뒤 broadcastPeople
@@ -611,9 +614,9 @@ src/
 │  └─ josa.ts             받침에 따른 조사(시스템 메시지 병기형). 웹 `lib/josa.ts` 와 두 벌 — 한쪽만 고치면 어긋난다
 └─ realtime/
    ├─ bus.ts              ServerBus — 모듈 → realtime 타입드 이벤트
-   ├─ socket.ts           wire 인증(세션 토큰·프로토콜)·사용자당 동시 소켓 상한(LIMITS.socketsPerUser)·룸(channel:<id> — 그 채널의 모든 세션 이벤트, user:<id>, workspace:<id>, session:<Better Auth session id> — 토큰 원문은 소켓에 두지 않는다)·connection 에서 membership·세션(행과 만료 시각 — sessionAlive)을 다시 본다·
+   ├─ socket.ts           wire 인증(세션 토큰·프로토콜)·사용자당 동시 소켓 상한(LIMITS.socketsPerUser)·룸(channel:<id> — 그 채널의 모든 세션 이벤트, user:<id>, workspace:<id>, session:<로그인 session id> — 토큰 원문은 소켓에 두지 않는다)·connection 에서 membership·세션(행과 만료 시각 — sessionAlive)을 다시 본다·
    │                      disconnectUser(비활성화·재설정 수락)·disconnectSessions(me/password — 지운 세션만, 로그아웃 — 이 세션. 빈 목록이면 아무것도 안 한다: `io.in([])` 는 모든 소켓이다)·
-   │                      sweepExpiredSessions(만료된 세션 행을 지우고 그 세션 소켓을 끊는다 — app.ts 가 부팅 때 한 번, 그 뒤 SESSION_SWEEP_INTERVAL_MS(1분)마다. 소켓은 핸드셰이크·connection 에서만 세션을 보므로 REST 없이 wire 만 쓰는 탭은 이것이 끊는다)·
+   │                      sweepSessions(만료된 세션 행을 지우고, 끝난 세션의 소켓을 끊는다 — 명령처럼 다른 프로세스가 끝낸 것도 — app.ts 가 부팅 때 한 번, 그 뒤 SESSION_SWEEP_INTERVAL_MS(1분)마다. 소켓은 핸드셰이크·connection 에서만 세션을 보므로 REST 없이 wire 만 쓰는 탭은 이것이 끊는다)·
    │                      ⚠ 세션을 지우는 자리를 새로 만들면 세션 행을 먼저 지우고 그 세션 소켓을 끊는다 — 거꾸로 하면 끊긴 클라이언트가 아직 살아 있는 세션으로 곧바로 다시 붙는다(핸드셰이크 틈)·
    │                      소켓마다 토큰 버킷 넷(WIRE_BUCKET — heavy·replay·approval·chatter, 넘으면 ack RATE_LIMITED·ack 없는 이벤트는 버림·사건 ratelimit `wire:<이벤트>`)·
    │                      클라이언트 → 서버 핸들러(subscribe 는 lastSeq 가 없으면 `messages: []`(첫 페이지는 대화 REST), 있으면 lastSeq 이후 그 채널 모든 세션의 루트·답글 ≤200 + 옛 루트 요약 threadRoots,
@@ -623,7 +626,6 @@ src/
    │                      conversation.read(버킷 chatter — 넘으면 ack RATE_LIMITED)는 ConversationRead 로 파싱해 markRead → 버스 conversation.read → ack { lastReadSeq } ·
    │                      reaction.set(버킷 chatter — 넘으면 ack RATE_LIMITED)은 ReactionSet 으로 파싱해 setReaction → ack null(역할을 다시 읽지 않는다 — membership 은 핸드셰이크가 본다) ·
    │                      message.send 가 새 최상위 메시지를 저장하면 ack 뒤에 작성자 읽음을 그 seq 로 올린다 — 스레드 답글·같은 clientMsgId 재전송은 올리지 않고, 실패는 warn 만)
-   ├─ cookie-auth.ts      wire 핸드셰이크의 dodok.session 쿠키 파싱(웹은 토큰을 다루지 않는다) — Origin 이 `isAllowedOrigin`(http/origins.ts)일 때만 쿠키를 읽는다
    ├─ events.ts           bus → 룸 팬아웃(`setup.status` 는 owner, `ops.event` 는 owner·admin 사용자 룸에만 — roleRooms 가 보낼 때마다 membership 을 다시 읽어 역할 변경을 따르고 비활성 membership 은 거른다, `people.changed`·`agents.changed` 는 워크스페이스 룸, 채널 사실(`channel.created`·`channel.updated`·`channel.activity`·`approval.requested`·`approval.resolved`)은 `channelAudience`(일반 채널은 워크스페이스 룸, DM 은 주인의 user 룸 — 페이로드에 채널 행이 없으면 채널을 읽어 고르고 없는 채널이면 보내지 않는다), `system.notice` 는 `userId` 가 있으면 그 사람의 user 룸), 소켓별 미전송 500 초과 시 run.event 버림 + run.state { resync }.
    │                      읽지 않음: message.created 가 kind normal 이고 작성자가 user·agent·automation 이면 본문 없는 `channel.activity` 를 `channelAudience` 로(DM 에이전트의 보통 메시지면 `mentionedUserIds` 가 `[dmOwnerId]`, silent — 늦게 온 정본 — 도 낸다,
    │                      버스 message.created 에 채널 룸 팬아웃과 **따로 등록한** 처리기다 — 하이드레이션 질의가 던져도 읽지 않음 신호는 나간다, 등록 순서가 호출 순서,
@@ -1320,10 +1322,7 @@ OpenClaw Gateway 주소·공유 토큰과 브리지 토큰은 env 가 아니라 
 | `S3_REGION` · `S3_BUCKET` · `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY` | — (`s3` 모드 필수) | 리전·버킷·접근 키. 하나라도 없으면 그 이름만 든 설정 오류(값은 싣지 않는다). 부팅 때 `HeadBucket` 으로 닿는지 보고, 안 닿으면 부팅 실패(`BlobStoreCheckError` — main 이 한 줄로 끝낸다) |
 | `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | AWS 기본 · `""` · `false` | S3 호환 엔드포인트·키 접두사(객체 키 `<DODOK_S3_PREFIX>orgs/<조직 id>/attachments/<sha 앞 2자>/<sha>`)·경로 방식 주소. `dev:fake` 도 셸의 `STORAGE_DRIVER`·`S3_*` 만은 넘겨받는다(손 확인용) |
 | `LOG_LEVEL` | `info` | `fatal`~`trace` (pino, 토큰 키는 redact) |
-| `DODOK_WORKSPACE_NAME` | `dodok` | 부팅 때 워크스페이스가 없으면 이 이름으로 만든다 |
-| `OWNER_HANDLE` | `owner` | owner 핸들 |
-| `LOCAL_AUTH_TOKEN` | (필수, ≥16자) | 로컬 로그인 토큰 = owner 비밀번호. 바꾸면 기존 세션이 끊긴다 |
-| `AUTH_SECRET` | (필수, ≥32자) | Better Auth 서명 비밀 |
+| `AUTH_SECRET` | (필수, ≥32자) | 로그인의 서명 비밀. 바꾸면 모두 다시 로그인한다 |
 | `DODOK_OPENCLAW_FRAME_DUMP_PATH` | — | 진단용 — 어댑터가 받은 Gateway `chat`·`agent`·`session.message` 프레임을 Gateway 마다 `<이 경로>.<Gateway id>` 파일에 JSONL(`{ receivedAt, frame }`)로 append. 본문이 들어가므로 `data/` 아래에. usage 출처 확인용(`docs/adr/0005-usage-values.md`) |
 | `DODOK_BRIDGE_URL` | `PUBLIC_URL` 의 `https:`→`wss:`(`http:`→`ws:`) + `/bridge` | 플러그인 계정 설정 `bridgeUrl` 에 적을 공개 주소 — 설정 → 에이전트와 연결이 보여 주고 발급 결과의 설정 조각에 들어간다(서버는 이 값으로 리슨하지 않는다). 예 `wss://dodok.example.com/bridge` |
 | `DODOK_VAPID_PUBLIC_KEY` · `DODOK_VAPID_PRIVATE_KEY` | — | 웹 푸시 VAPID 키 쌍 — **둘 다** 있어야 쓴다. 없으면 `<DODOK_DATA_DIR>/vapid.json` 을 만들어(0600) 쓴다. 키가 바뀌면 모든 기기의 푸시 구독이 무효가 된다. 비밀 키는 로그에서 가린다 |

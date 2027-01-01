@@ -5,9 +5,11 @@ import { type Db, type DbOrTx, one } from "../db/client";
 import { memberships } from "../db/schema";
 import { bearerOf } from "../http/agent-token";
 import { apiError } from "../http/errors";
-import { setSessionCookie } from "./cookie";
-import { type Auth, SESSION_COOKIE, type VerifiedSession, verifySessionToken } from "./index";
+import { rebindPush } from "../modules/push/rebind";
+import type { Auth } from "./index";
 import { requireAtLeast } from "./policies";
+import { isProblem } from "./problem";
+import { toAuthRequest } from "./request";
 
 // 요청이 누구이고 무엇을 할 수 있는가 — 역할 매트릭스의 정본은 팀 스펙 「역할과 권한」 절 표다.
 // requireSession 도 여기 있는 까닭: 세션 확인이 membership 을 읽고(없으면 401) requireRole 은 그 위에 선다 —
@@ -15,10 +17,14 @@ import { requireAtLeast } from "./policies";
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** requireSession 이 채운다. role 은 이 요청에서 membership 을 읽은 값이다. sessionId 는 Better Auth session 행의 id */
-    user?: { id: string; workspaceId: string; role: TeamRole; sessionId: string };
+    /** requireSession 이 채운다. role 은 이 요청에서 membership 을 읽은 값이다 */
+    user?: RequestUser;
   }
 }
+
+/** `script` 는 옛 로컬 토큰으로 받은 세션이다 — 비밀번호와 보안 설정을 바꾸는 주소는 이것을 받지 않는다(refuseScript) */
+export type SessionRef = { sessionId: string; script: boolean };
+type RequestUser = SessionRef & { id: string; workspaceId: string; role: TeamRole };
 
 type GuardContext = { auth: Auth; db: Db; workspaceId: string };
 
@@ -61,24 +67,19 @@ export async function assertRole(
 }
 
 /**
- * REST 인증 preHandler. `Authorization: Bearer <sessionToken>` 또는 `dodok.session` 쿠키.
- * Better Auth 자체 쿠키는 보지 않는다. membership 이 없거나 비활성인 세션은 401.
- * 사용자를 확인한 뒤 앱의 REST 상한(restLimits)을 지난다 — 넘으면 429.
- * 세션을 늘리는 곳은 여기뿐이다. 쿠키로 들어왔으면 쿠키도 그만큼 다시 굽는다
+ * REST 인증 preHandler. 브라우저는 로그인 쿠키, 스크립트는 `Authorization: Bearer`(auth/old-session.ts). membership 이 없거나 비활성인
+ * 세션은 401. 사용자를 확인한 뒤 앱의 REST 상한(restLimits)을 지난다 — 넘으면 429.
+ * 세션을 늘리고 옛 쿠키를 새 쿠키로 바꾸는 곳은 여기뿐이다. 다른 사이트의 화면이 보낸 쓰기는 로그인 패키지가 403 으로 막는다
  */
 export function requireSession(ctx: GuardContext) {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const session = await sessionOf(ctx.auth, request, { extend: true });
+    const session = await sessionOf(ctx.auth, request, reply);
     if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
-    const role = await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, session.userId));
+    const { userId, ...ref } = session;
+    const role = await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, userId));
     if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아닙니다");
-    request.user = { id: session.userId, workspaceId: ctx.workspaceId, role, sessionId: session.sessionId };
-    if (session.extended && !bearerOf(request)) {
-      setSessionCookie(ctx.auth, reply, session.extended);
-      // 캐시 머리말이 없는 JSON 이 중간 캐시에 쿠키째 남지 않게. 파일 응답은 스스로 private 을 단다
-      reply.header("cache-control", "no-store");
-    }
-    request.server.restLimits?.rest(request, session.userId);
+    request.user = { id: userId, workspaceId: ctx.workspaceId, role, ...ref };
+    request.server.restLimits?.rest(request, userId);
   };
 }
 
@@ -104,22 +105,51 @@ export function requirePolicy(ctx: GuardContext, policy: (role: TeamRole) => voi
 }
 
 /** requireSession 뒤 핸들러에서 쓴다 */
-export function sessionUser(request: FastifyRequest): {
-  id: string;
-  workspaceId: string;
-  role: TeamRole;
-  sessionId: string;
-} {
+export function sessionUser(request: FastifyRequest): RequestUser {
   if (!request.user) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
   return request.user;
 }
 
-/** 요청이 낸 세션 — `Authorization` 머리말이 먼저, 없으면 쿠키. 내지 않았거나 맞지 않으면 null */
+/** 옛 로컬 토큰으로 온 요청을 돌려보낸다 — 토큰 하나로 로그인 수단을 바꿀 수 있으면 2단계 인증을 켠 뜻이 없다 */
+export function refuseScript(request: FastifyRequest): void {
+  if (sessionUser(request).script)
+    throw apiError("FORBIDDEN", "이전 로컬 토큰으로는 할 수 없습니다. 웹에서 로그인한 뒤 변경하세요.");
+}
+
+/** 살아 있는 세션을 냈는가. 세션을 늘리거나 쿠키를 바꾸지 않는다 — 확인은 그 뒤의 requireSession 이 한다 */
+export async function hasSession(auth: Auth, request: FastifyRequest): Promise<boolean> {
+  const bearer = bearerOf(request);
+  if (bearer) return (await auth.old.byBearer(bearer)) !== null;
+  try {
+    return (await auth.peekSession(toAuthRequest(request))) !== null;
+  } catch (err) {
+    // 다른 사이트의 화면이 보냈다 — 받을지는 requireSession 이 정한다
+    if (isProblem(err)) return true;
+    throw err;
+  }
+}
+
+/** 요청이 낸 세션 — `Authorization` 머리말이 먼저, 없으면 쿠키. 내지 않았거나 맞지 않으면 null. 바뀐 쿠키는 응답에 싣는다 */
 export async function sessionOf(
   auth: Auth,
   request: FastifyRequest,
-  opts?: { extend?: boolean },
-): Promise<VerifiedSession | null> {
-  const value = bearerOf(request) || request.cookies[SESSION_COOKIE];
-  return value ? verifySessionToken(auth, value, opts) : null;
+  reply: FastifyReply,
+): Promise<(SessionRef & { userId: string }) | null> {
+  const bearer = bearerOf(request);
+  if (bearer) {
+    const script = await auth.old.byBearer(bearer);
+    return script && { userId: script.userId, sessionId: script.id, script: true };
+  }
+  const asked = toAuthRequest(request);
+  const { value, cookies } = await auth.authenticate(asked);
+  if (!value) return null;
+  if (cookies.length > 0) {
+    // 옛 쿠키를 막 바꿨으면 이 브라우저의 알림 구독도 새 세션으로 옮긴다 — 비밀번호를 바꿔 옛 세션을 지워도 알림이 이어진다
+    const before = await auth.old.byCookie(asked);
+    if (before?.userId === value.user.id) await rebindPush(auth.old.pool, before.id, value.id);
+    // 캐시 머리말이 없는 JSON 이 중간 캐시에 쿠키째 남지 않게. 파일 응답은 스스로 private 을 단다
+    reply.header("cache-control", "no-store");
+    for (const cookie of cookies) reply.header("set-cookie", cookie);
+  }
+  return { userId: value.user.id, sessionId: value.id, script: false };
 }

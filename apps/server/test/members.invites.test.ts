@@ -1,6 +1,6 @@
 import { one } from "../src/db/client";
 import { Invite, IssuedInvite } from "@dodok/shared";
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { invites } from "../src/db/schema";
@@ -9,10 +9,9 @@ import {
   claimInvite,
   findValidInvite,
   issueInvite,
-  issueResetLink,
   listPendingInvites,
+  recordResetLink,
   revokeInvite,
-  unclaimInvite,
 } from "../src/modules/members/invites";
 import { hashToken, newToken } from "../src/modules/members/tokens";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
@@ -66,7 +65,7 @@ describe("invites service", () => {
     expect(await findValidInvite(app.db, "", now)).toBeUndefined();
   });
 
-  it("claim 은 한 번만 — 되돌리면 다시 잡힌다. 폐기·만료된 초대는 잡히지 않는다", async () => {
+  it("claim 은 한 번만. 폐기·만료된 초대는 잡히지 않는다", async () => {
     app = await bootTestApp();
     const now = new Date();
     const input = { workspaceId: app.workspaceId, role: "member" as const, createdBy: app.ownerUserId, now };
@@ -74,9 +73,6 @@ describe("invites service", () => {
     expect(await claimInvite(app.db, invite.id, now)).toBe(true);
     expect(await claimInvite(app.db, invite.id, now)).toBe(false);
     expect(await findValidInvite(app.db, token, now)).toBeUndefined();
-    await unclaimInvite(app.db, invite.id);
-    expect((await findValidInvite(app.db, token, now))?.id).toBe(invite.id);
-    expect(await claimInvite(app.db, invite.id, now)).toBe(true);
 
     const revoked = await issueInvite(app.db, input);
     expect((await revokeInvite(app.db, app.workspaceId, revoked.invite.id, now))?.id).toBe(revoked.invite.id);
@@ -88,24 +84,22 @@ describe("invites service", () => {
     expect(await claimInvite(app.db, old.invite.id, now)).toBe(false);
   });
 
-  it("재설정 링크 — 새로 발급하면 대상의 앞 것은 무효, 24시간 뒤 무효, 대기 초대 목록에 없다", async () => {
+  it("재설정 링크의 기록 — 대상마다 하나만 살아 있고, 대기 초대 목록에 없다", async () => {
     app = await bootTestApp();
     const member = await userWithRole(app, "bee", "member");
     const now = new Date();
     const input = { workspaceId: app.workspaceId, targetUserId: member.id, createdBy: app.ownerUserId, now };
-    const first = await issueResetLink(app.db, input);
-    expect(first.token).toMatch(/^drt_/);
-    expect(first.invite).toMatchObject({ kind: "reset", targetUserId: member.id });
-    expect(first.invite.role).toBeUndefined();
-    const second = await issueResetLink(app.db, input);
-    expect(await findValidInvite(app.db, first.token, now)).toBeUndefined();
-    expect((await findValidInvite(app.db, second.token, now))?.id).toBe(second.invite.id);
-    expect(await findValidInvite(app.db, second.token, new Date(now.getTime() + DAY))).toBeUndefined();
+    const first = await recordResetLink(app.db, input);
+    expect(first).toMatchObject({ kind: "reset", targetUserId: member.id });
+    expect(first.role).toBeUndefined();
+    const second = await recordResetLink(app.db, input);
+    const live = await app.db.select({ id: invites.id }).from(invites).where(isNull(invites.revokedAt));
+    expect(live).toEqual([{ id: second.id }]);
     expect(await listPendingInvites(app.db, app.workspaceId, now)).toEqual([]);
   });
 });
 
-describe("canIssueResetLink — 발급·조회·수락이 함께 쓰는 규칙", () => {
+describe("canIssueResetLink", () => {
   it("owner 는 owner 밖 누구에게나, admin 은 member 에게만, member·역할 없음(비활성 멤버)은 누구에게도 못 낸다", () => {
     const roles = ["owner", "admin", "member", undefined] as const;
     const allowed = roles.flatMap((issuer) =>
@@ -196,8 +190,7 @@ describe("invites REST", () => {
     expect(byOwner.statusCode).toBe(201);
     expect(byOwner.headers["cache-control"]).toBe("no-store");
     const issued = IssuedInvite.parse(byOwner.json());
-    expect(issued.token).toMatch(/^drt_/);
-    expect(issued.url).toBe(`http://localhost:5173/reset/${issued.token}`);
+    expect(issued.url).toBe(`http://localhost:5173/recover#${issued.token}`);
 
     expect((await reset(owner.headers, app.ownerUserId)).statusCode).toBe(403);
     expect((await reset(bearer(admin.token), app.ownerUserId)).statusCode).toBe(403);

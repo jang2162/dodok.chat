@@ -3,7 +3,6 @@ import { RUNNER_ATTACHMENTS_PATH, RunnerTokenRecord, RunnerTokenSelf } from "@do
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { SESSION_COOKIE } from "../src/auth";
 import type { Db } from "../src/db/client";
 import { bridgeTokens, opsEvents, runnerTokens, users } from "../src/db/schema";
 import { HttpError } from "../src/http/errors";
@@ -16,7 +15,8 @@ import {
   verifyRunnerTokenDb,
 } from "../src/modules/runners/tokens";
 import { issueBridgeToken, verifyBridgeTokenDb } from "../src/modules/setup/tokens";
-import { bootTestApp, login } from "./helpers/app";
+import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { signInWeb } from "./helpers/session";
 import { newTestDb, rawSql, inOrg } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { seedWorkspace } from "./helpers/seed";
@@ -231,7 +231,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
   it("401 with only a session cookie", async () => {
     const { token: session } = await login(app);
     const { token: live } = await issueRunnerToken(app.db, app.workspaceId, "live", null);
-    const cookie = { cookie: `${SESSION_COOKIE}=${session}` };
+    const cookie = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
     // 그 쿠키는 세션으로는 통한다 — 이 경로만 세션을 받지 않는다
     expect(
       (await app.fastify.inject({ method: "GET", url: "/api/v1/setup/runner-tokens", headers: cookie }))

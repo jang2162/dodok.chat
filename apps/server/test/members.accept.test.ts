@@ -2,17 +2,16 @@ import { rawSql } from "./helpers/db";
 import type { Db } from "../src/db/client";
 import { one } from "../src/db/client";
 import { IssuedInvite, User } from "@dodok/shared";
-import { and, eq } from "drizzle-orm";
-import pino from "pino";
+import { eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { account as authAccount, session as authSession, user as authUser } from "../src/db/schema";
-import { agents, invites, memberships, opsEvents, users } from "../src/db/schema";
+import { agents, invites, memberships, users } from "../src/db/schema";
+import { createLogger } from "../src/logger";
 import { findValidInvite } from "../src/modules/members/invites";
-import { bootTestApp, login, userWithRole } from "./helpers/app";
-import { openSession } from "./helpers/session";
-import { connectWire } from "./helpers/wire";
+import { bootTestApp, joinMember, login, userWithRole } from "./helpers/app";
+import { oldHash } from "./helpers/owner";
+import { cookieOf, oldCookie, signInWeb } from "./helpers/session";
 
 let app: App | undefined;
 afterEach(async () => {
@@ -21,7 +20,6 @@ afterEach(async () => {
 });
 
 const PASSWORD = "correct-horse-battery";
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 async function issue(a: App, headers: Record<string, string>, role: "admin" | "member" = "member") {
   const res = await a.fastify.inject({ method: "POST", url: "/api/v1/invites", headers, payload: { role } });
@@ -41,14 +39,15 @@ const joinBody = (token: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const me = (a: App, token: string) =>
-  a.fastify.inject({ method: "GET", url: "/api/v1/auth/me", headers: bearer(token) });
+const me = (a: App, headers: Record<string, string>) => a.fastify.inject({ url: "/api/v1/auth/me", headers });
 
 async function counts(a: App) {
+  const logins = async (table: string) => (await a.auth.old.pool.query(`SELECT 1 FROM ${table}`)).rows.length;
   return {
     users: (await a.db.select().from(users)).length,
     memberships: (await a.db.select().from(memberships)).length,
-    authUsers: (await a.db.login.select().from(authUser)).length,
+    logins: await logins('core."user"'),
+    oldLogins: await logins('public."user"'),
   };
 }
 
@@ -68,7 +67,7 @@ async function failOn(db: Db, event: "INSERT" | "UPDATE", table: string, when = 
 }
 
 describe("POST /api/v1/invites/lookup·accept", () => {
-  it("정상 가입 → 쿠키·sessionToken, /auth/me 의 role 이 초대의 역할, 초대는 소비·used_by", async () => {
+  it("정상 가입 → 로그인 쿠키, /auth/me 의 role 이 초대의 역할, 초대는 소비·used_by", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const issued = await issue(app, owner.headers, "admin");
@@ -83,15 +82,12 @@ describe("POST /api/v1/invites/lookup·accept", () => {
 
     const res = await accept(app, joinBody(issued.token));
     expect(res.statusCode).toBe(200);
-    const { sessionToken, user } = res.json() as { sessionToken: string; user: User };
+    const { user, signIn } = res.json() as { user: User; signIn: { status: string } };
+    expect(signIn.status).toBe("signed_in");
     expect(User.parse(user)).toEqual(user);
     expect(user).toMatchObject({ handle: "bee", displayName: "Bee", email: "bee@example.com" });
     expect(user.authProvider).toBe("local");
-    expect(res.cookies.find((c) => c.name === "dodok.session")).toMatchObject({
-      value: sessionToken,
-      httpOnly: true,
-    });
-    const meRes = await me(app, sessionToken);
+    const meRes = await me(app, { cookie: cookieOf(res.headers) });
     expect(meRes.statusCode).toBe(200);
     expect(meRes.json()).toMatchObject({ role: "admin", user: { id: user.id } });
 
@@ -154,7 +150,8 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     expect(await counts(app)).toEqual({
       users: before.users + 1,
       memberships: before.memberships + 1,
-      authUsers: before.authUsers + 1,
+      logins: before.logins + 1,
+      oldLogins: before.oldLogins + 1,
     });
   });
 
@@ -258,65 +255,59 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
   });
 
-  it("우리 행 쓰기가 실패하면 Better Auth 사용자를 지우고 초대를 되돌린다 → 500, 고친 뒤 다시 성공", async () => {
+  it("우리 행 쓰기가 실패하면 계정도 초대의 쓰임도 남지 않는다 → 500, 로그에 이메일과 핸들이 없고 고친 뒤 다시 성공", async () => {
+    const lines: string[] = [];
+    const logger = createLogger("trace", { write: (line: string) => void lines.push(line) });
+    app = await bootTestApp({}, { ...roomy, logger });
+    const owner = await login(app);
+    const issued = await issue(app, owner.headers);
+    const before = await counts(app);
+    for (const table of ["users", "memberships"]) {
+      await failOn(app.db, "INSERT", table);
+      const res = await accept(app, joinBody(issued.token, { handle: "secret-handle" }));
+      expect(res.statusCode, table).toBe(500);
+      expect(await counts(app), table).toEqual(before);
+      expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
+      await rawSql(app.db, `DROP TRIGGER boom ON ${table}`);
+    }
+    const logText = lines.join("\n");
+    expect(logText).toContain("query failed");
+    for (const secret of [issued.token, "bee@example.com", PASSWORD, "secret-handle"])
+      expect(logText, secret.slice(0, 6)).not.toContain(secret);
+    expect((await accept(app, joinBody(issued.token))).statusCode).toBe(200);
+  });
+
+  it("적는 중에 DB 연결이 끊겨도 아무것도 남지 않고, 서버는 다음 가입을 받는다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
     const before = await counts(app);
-    await failOn(app.db, "INSERT", "memberships");
-    const res = await accept(app, joinBody(issued.token));
-    expect(res.statusCode).toBe(500);
-    expect(await counts(app)).toEqual(before);
-    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
-    expect(await app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed"))).toEqual(
-      [],
+    await rawSql(
+      app.db,
+      `CREATE FUNCTION cut() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$`,
     );
-
-    await rawSql(app.db, "DROP TRIGGER boom ON memberships");
+    await rawSql(
+      app.db,
+      "CREATE TRIGGER cut BEFORE INSERT ON memberships FOR EACH ROW EXECUTE FUNCTION cut()",
+    );
+    expect((await accept(app, joinBody(issued.token))).statusCode).toBe(500);
+    expect(await counts(app)).toEqual(before);
+    await rawSql(app.db, "DROP TRIGGER cut ON memberships");
     expect((await accept(app, joinBody(issued.token))).statusCode).toBe(200);
   });
 
-  it("users 쓰기 실패(되돌리기 성공) → 500, 로그에 쿼리 파라미터(이메일·핸들)가 없다", async () => {
-    const lines: string[] = [];
-    const logger = pino({ level: "trace" }, { write: (line: string) => void lines.push(line) });
-    app = await bootTestApp({}, { ...roomy, logger });
+  it("가입이 몰려도 다른 요청이 멈추지 않는다 — 줄을 기다리는 가입이 DB 연결을 다 쥐지 않는다", async () => {
+    app = await bootTestApp({}, { limits: { invitePublicPerMin: 100 } });
     const owner = await login(app);
-    const issued = await issue(app, owner.headers);
-    const before = await counts(app);
-    await failOn(app.db, "INSERT", "users");
-    const res = await accept(app, joinBody(issued.token, { handle: "secret-handle" }));
-    expect(res.statusCode).toBe(500);
-    expect(await counts(app)).toEqual(before);
-    expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
-    const logText = lines.join("\n");
-    expect(logText).toContain("invite accept failed");
-    for (const secret of [issued.token, "bee@example.com", PASSWORD, "secret-handle"]) {
-      expect(logText, secret.slice(0, 6)).not.toContain(secret);
-    }
-  });
-
-  it("되돌리기도 실패하면 운영 사건 invite_accept_failed(원문 없이) 후 500 — 로그에 쿼리 파라미터(이메일·핸들)가 없다", async () => {
-    const lines: string[] = [];
-    const logger = pino({ level: "trace" }, { write: (line: string) => void lines.push(line) });
-    app = await bootTestApp({}, { ...roomy, logger });
-    const owner = await login(app);
-    const issued = await issue(app, owner.headers);
-    // users INSERT 의 파라미터에 이메일·핸들이 실린다 — drizzle 쿼리 오류 문구가 로그로 새지 않는지 본다
-    await failOn(app.db, "INSERT", "users");
-    await failOn(app.db, "UPDATE", "invites", "NEW.used_at IS NULL");
-    const res = await accept(app, joinBody(issued.token));
-    expect(res.statusCode).toBe(500);
-    const events = await app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed"));
-    expect(events).toHaveLength(1);
-    const text = JSON.stringify(events);
-    expect(text).not.toContain(issued.token);
-    expect(text).not.toContain("bee@example.com");
-    expect(text).not.toContain(PASSWORD);
-    const logText = lines.join("\n");
-    expect(logText).toContain("invite accept rollback failed");
-    for (const secret of [issued.token, "bee@example.com", PASSWORD, '"bee"']) {
-      expect(logText, secret.slice(0, 6)).not.toContain(secret);
-    }
+    const links = [];
+    for (let i = 0; i < 12; i++) links.push(await issue(app, owner.headers));
+    const answers = await Promise.all(
+      links.flatMap(({ token }, i) => [
+        accept(app!, joinBody(token, { handle: `bee${i}`, email: `bee${i}@example.com` })),
+        app!.fastify.inject({ url: "/api/v1/orgs/default/people", headers: owner.headers }),
+      ]),
+    );
+    expect(answers.map((r) => r.statusCode)).toEqual(Array(24).fill(200));
   });
 
   it("경합 — 검사 뒤 다른 요청이 같은 핸들을 먼저 커밋하면 409 로 바뀌고 초대가 되돌려진다", async () => {
@@ -324,12 +315,9 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
     const before = await counts(app);
-    const ctx = await app.auth.$context;
-    const createUser = ctx.internalAdapter.createUser.bind(ctx.internalAdapter);
-    // assertHandleFree·claimInvite 는 이미 동기로 지났다 — Better Auth 사용자를 만드는 await 중간에
-    // 다른 요청이 같은 핸들로 먼저 커밋했다고 흉내 낸다. Promise.all 로 두 accept 를 동시에 내면 앞선 요청의 행이
-    // 동기 검사보다 먼저 들어가 이 catch 경로에 닿지 않는다(리뷰 p4m-t3-review.md m1-2) — 그래서 직접 끼워 넣는다
-    ctx.internalAdapter.createUser = (async (...args: Parameters<typeof createUser>) => {
+    const { createAccount } = app.auth;
+    // 첫 검사는 지났고 계정을 만드는 중이다 — 그사이 다른 사람이 같은 핸들을 가져간다
+    app.auth.createAccount = async (...args) => {
       await app!.db.insert(users).values({
         id: uuidv7(),
         workspaceId: app!.workspaceId,
@@ -339,344 +327,173 @@ describe("POST /api/v1/invites/lookup·accept", () => {
         authProvider: "local",
         createdAt: new Date(),
       });
-      return createUser(...args);
-    }) as typeof createUser;
+      return createAccount(...args);
+    };
 
     const res = await accept(app, joinBody(issued.token));
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "handle" } });
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
-    // Better Auth 사용자는 만들어졌다가 되돌리기로 지워진다 — rival 의 users 행 하나만 늘어난다
-    expect(await counts(app)).toEqual({
-      users: before.users + 1,
-      memberships: before.memberships,
-      authUsers: before.authUsers,
-    });
+    expect(await counts(app)).toEqual({ ...before, users: before.users + 1 });
   });
 });
 
-describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음)는 지우고 새로 만든다", () => {
-  /** 수락 도중(Better Auth 생성 뒤·우리 행 앞) 프로세스가 죽은 자리를 흉내 낸다 — 사용자·계정·세션만 있고 users 행이 없다 */
-  async function orphan(a: App, email: string) {
-    const ctx = await a.auth.$context;
-    const id = uuidv7();
-    await ctx.internalAdapter.createUser(
-      { id, email, name: "ghost", emailVerified: true },
-      { method: "email-password" },
-    );
-    await ctx.internalAdapter.linkAccount({
-      userId: id,
-      providerId: "credential",
-      accountId: id,
-      password: await ctx.password.hash("ghost-password-123"),
-    });
-    return { id, sessionToken: (await openSession(a, id)).token };
-  }
-  const authRows = async (a: App, userId: string) => ({
-    user: (await a.db.login.select().from(authUser).where(eq(authUser.id, userId))).length,
-    accounts: (await a.db.login.select().from(authAccount).where(eq(authAccount.userId, userId))).length,
-    sessions: (await a.db.login.select().from(authSession).where(eq(authSession.userId, userId))).length,
-  });
-
-  it("같은 이메일의 고아가 있으면 그 사용자·계정·세션을 지우고 가입한다 — 새 비밀번호로 로그인되고 고아의 것은 안 된다", async () => {
+describe("이미 있는 이메일", () => {
+  it("0.21 에서 가입하다 끊긴 계정(users 행 없음)은 지우고 가입시킨다 — 그 계정의 비밀번호로는 들어오지 못한다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const ghost = await orphan(app, "bee@example.com");
+    const ghost = uuidv7();
+    const { pool } = app.auth.old;
+    await pool.query(
+      `INSERT INTO public."user" (id, name, email, email_verified, created_at, updated_at) VALUES ($1, 'ghost', 'bee@example.com', true, now(), now())`,
+      [ghost],
+    );
+    await pool.query(
+      `INSERT INTO public.account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES ($1, $2::text, 'credential', $2::uuid, $3, now(), now())`,
+      [uuidv7(), ghost, oldHash("ghost-password-123")],
+    );
+    const old = await oldCookie(app, ghost);
+    const res = await accept(
+      app,
+      joinBody((await issue(app, owner.headers)).token, { email: "Bee@Example.com" }),
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await pool.query('SELECT 1 FROM public."user" WHERE id = $1', [ghost])).rows).toEqual([]);
+    expect((await me(app, old)).statusCode).toBe(401);
+    await expect(signInWeb(app, "bee@example.com", "ghost-password-123")).rejects.toThrow("401");
+    await signInWeb(app, "bee@example.com", PASSWORD);
+  });
+
+  it("쓰는 사람이 있으면 409 field:email — 그 사람의 세션과 계정은 그대로이고 초대도 남는다", async () => {
+    app = await bootTestApp({}, roomy);
+    const owner = await login(app);
+    const bee = await joinMember(app);
     const issued = await issue(app, owner.headers);
     const before = await counts(app);
-
-    const res = await accept(app, joinBody(issued.token, { email: "Bee@Example.com" }));
-    expect(res.statusCode).toBe(200);
-    const { user } = res.json() as { user: User };
-    expect(user.id).not.toBe(ghost.id);
-    expect(await authRows(app, ghost.id)).toEqual({ user: 0, accounts: 0, sessions: 0 });
-    expect(await counts(app)).toEqual({
-      users: before.users + 1,
-      memberships: before.memberships + 1,
-      authUsers: before.authUsers,
-    });
-    expect((await me(app, ghost.sessionToken)).statusCode).toBe(401);
-    const signIn = (password: string) =>
-      app!.fastify.inject({
-        method: "POST",
-        url: "/api/v1/auth/local",
-        payload: { email: "bee@example.com", password },
-      });
-    expect((await signIn(PASSWORD)).statusCode).toBe(200);
-    expect((await signIn("ghost-password-123")).statusCode).toBe(401);
-  });
-
-  it("우리 users 행이 있는 사용자는 절대 지우지 않는다 — 409 field:email, 그 사람의 세션·계정 그대로, 초대 미소비", async () => {
-    app = await bootTestApp({}, roomy);
-    const owner = await login(app);
-    const member = await userWithRole(app, "mem", "member");
-    const ctx = await app.auth.$context;
-    await ctx.internalAdapter.linkAccount({
-      userId: member.id,
-      providerId: "credential",
-      accountId: member.id,
-      password: await ctx.password.hash(PASSWORD),
-    });
-    const issued = await issue(app, owner.headers);
-    const before = await authRows(app, member.id);
-
-    const res = await accept(app, joinBody(issued.token, { email: "mem@dodok.local" }));
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect(await authRows(app, member.id)).toEqual(before);
-    expect(before).toEqual({ user: 1, accounts: 1, sessions: 1 });
-    expect((await me(app, member.token)).statusCode).toBe(200);
+    const res = await accept(app, joinBody(issued.token, { handle: "wasp", email: bee.email }));
+    expect([res.statusCode, res.json()]).toEqual([
+      409,
+      expect.objectContaining({ code: "CONFLICT", details: { field: "email" } }),
+    ]);
+    expect(await counts(app)).toEqual(before);
+    expect((await me(app, bee)).statusCode).toBe(200);
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
   });
 
-  it("owner 이메일의 Better Auth 사용자는 users 행이 없어도 지우지 않는다 — 409", async () => {
+  it("같은 이메일로 두 사람이 동시에 가입하면 한 명만 되고, 다른 초대는 쓰이지 않는다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const issued = await issue(app, owner.headers);
-    // owner 부트스트랩 중간(Better Auth 사용자만 있고 users 행 전)을 흉내 낸다 — 다음 부팅이 그 사용자로 users 행을 채운다
-    await app.db.delete(memberships).where(eq(memberships.userId, app.ownerUserId));
-    // 외래 키를 보지 않고 지운다
-    await rawSql(app.db, "SET session_replication_role = replica");
-    await rawSql(app.db, "DELETE FROM users WHERE id = $1", [app.ownerUserId]);
-    await rawSql(app.db, "RESET session_replication_role");
-
-    const res = await accept(app, joinBody(issued.token, { email: "owner@dodok.local" }));
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect((await authRows(app, app.ownerUserId)).user).toBe(1);
-  });
-
-  it("같은 이메일의 수락이 진행 중이면(Better Auth 생성 뒤·우리 행 앞) 그 사용자를 고아로 보지 않는다 — 뒤 요청 409, 앞 요청 성공", async () => {
-    app = await bootTestApp({}, roomy);
-    const owner = await login(app);
-    const first = await issue(app, owner.headers);
-    const second = await issue(app, owner.headers);
-    const ctx = await app.auth.$context;
-    const linkAccount = ctx.internalAdapter.linkAccount.bind(ctx.internalAdapter);
-    let entered!: () => void;
-    const reached = new Promise<void>((resolve) => (entered = resolve));
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    ctx.internalAdapter.linkAccount = (async (...args: Parameters<typeof linkAccount>) => {
-      entered();
-      await gate;
-      return linkAccount(...args);
-    }) as typeof linkAccount;
-
-    const pending = accept(app, joinBody(first.token));
-    await reached;
-    ctx.internalAdapter.linkAccount = linkAccount;
-    const rival = await accept(app, joinBody(second.token, { handle: "wasp" }));
-    expect(rival.statusCode).toBe(409);
-    expect(rival.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect((await findValidInvite(app.db, second.token, new Date()))?.id).toBe(second.invite.id);
-
-    release();
-    const res = await pending;
-    expect(res.statusCode).toBe(200);
-    const { user, sessionToken } = res.json() as { user: User; sessionToken: string };
-    expect(await authRows(app, user.id)).toEqual({ user: 1, accounts: 1, sessions: 1 });
-    expect((await me(app, sessionToken)).statusCode).toBe(200);
+    const [first, second] = [await issue(app, owner.headers), await issue(app, owner.headers)];
+    const [a, b] = await Promise.all([
+      accept(app, joinBody(first.token)),
+      accept(app, joinBody(second.token, { handle: "wasp" })),
+    ]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 409]);
+    const unused = a.statusCode === 200 ? second : first;
+    expect((await findValidInvite(app.db, unused.token, new Date()))?.id).toBe(unused.invite.id);
   });
 });
 
-describe("POST /api/v1/invites/reset", () => {
-  it("재설정 뒤 대상의 옛 세션 401, 새 세션으로 로그인됨, 새 비밀번호로 로그인·옛 비밀번호 401", async () => {
+describe("재설정 링크", () => {
+  const NEXT = "brand-new-password-42";
+  const post = (url: string, payload: object, headers: Record<string, string> = {}) =>
+    app!.fastify.inject({ method: "POST", url, payload, headers });
+  const linkFor = async (userId: string, headers: Record<string, string>) => {
+    const res = await post(`/api/v1/members/${userId}/reset-link`, {}, headers);
+    expect(res.statusCode, res.body).toBe(201);
+    return IssuedInvite.parse(res.json());
+  };
+  const usable = async (key: string) => (await post("/api/auth/recover/check", { key })).statusCode === 200;
+  const setRole = (userId: string, role: string, headers: Record<string, string>) =>
+    app!.fastify.inject({ method: "PATCH", url: `/api/v1/members/${userId}`, payload: { role }, headers });
+
+  it("새 비밀번호를 정하면 그 사람의 세션이 모두 끊긴다. 바로 로그인시키지 않고, 한 번만 쓴다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const joined = await accept(app, joinBody((await issue(app, owner.headers)).token));
-    const oldSession = (joined.json() as { sessionToken: string }).sessionToken;
-    const userId = (joined.json() as { user: User }).user.id;
-
-    const link = await app.fastify.inject({
-      method: "POST",
-      url: `/api/v1/members/${userId}/reset-link`,
-      headers: owner.headers,
-    });
-    const { token } = link.json() as { token: string };
-    const lookup = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/invites/lookup",
-      payload: { token },
-    });
-    expect(lookup.json()).toEqual({ workspaceName: "dodok", kind: "reset" });
-
-    const next = "brand-new-password-42";
-    const res = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/invites/reset",
-      payload: { token, password: next },
-    });
-    expect(res.statusCode).toBe(200);
-    const { sessionToken, user } = res.json() as { sessionToken: string; user: User };
-    expect(user.id).toBe(userId);
-    expect(res.cookies.find((c) => c.name === "dodok.session")?.value).toBe(sessionToken);
-    expect((await me(app, oldSession)).statusCode).toBe(401);
-    expect((await me(app, sessionToken)).statusCode).toBe(200);
-
-    const signIn = (password: string) =>
-      app!.fastify.inject({
-        method: "POST",
-        url: "/api/v1/auth/local",
-        payload: { email: "bee@example.com", password },
-      });
-    expect((await signIn(PASSWORD)).statusCode).toBe(401);
-    expect((await signIn(next)).statusCode).toBe(200);
-
-    const reuse = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/invites/reset",
-      payload: { token, password: "another-password-42" },
-    });
-    expect(reuse.statusCode).toBe(404);
-    // 초대 토큰은 재설정에 못 쓴다
-    const invite = await issue(app, owner.headers);
-    const wrongKind = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/invites/reset",
-      payload: { token: invite.token, password: next },
-    });
-    expect(wrongKind.statusCode).toBe(404);
+    const bee = await joinMember(app);
+    const old = await oldCookie(app, bee.id);
+    const { url, token: key, invite } = await linkFor(bee.id, owner.headers);
+    expect(url).toBe(`http://localhost:5173/recover#${key}`);
+    expect(invite).toMatchObject({ kind: "reset", targetUserId: bee.id });
+    const done = await post("/api/auth/recover", { key, password: NEXT });
+    expect(done.statusCode, done.body).toBeLessThan(300);
+    expect(cookieOf(done.headers)).not.toContain("session_token");
+    for (const headers of [{ cookie: bee.cookie }, { cookie: old.cookie }])
+      expect((await me(app, headers)).statusCode).toBe(401);
+    await expect(signInWeb(app, bee.email, PASSWORD)).rejects.toThrow("401");
+    await signInWeb(app, bee.email, NEXT);
+    expect((await post("/api/auth/recover", { key, password: "another-password-42" })).statusCode).toBe(401);
   });
 
-  it("재설정은 대상의 열린 wire 소켓을 모두 서버가 끊는다 — 옛 세션 재접속은 거절, 새 세션·다른 사람 소켓은 그대로", async () => {
+  it("업데이트하기 전에 낸 링크와 화면의 주소는 더 받지 않는다", async () => {
     app = await bootTestApp({}, roomy);
-    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const owner = await login(app);
-    const joined = await accept(app, joinBody((await issue(app, owner.headers)).token));
-    const first = (joined.json() as { sessionToken: string }).sessionToken;
-    const userId = (joined.json() as { user: User }).user.id;
-    const signedIn = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/auth/local",
-      payload: { email: "bee@example.com", password: PASSWORD },
-    });
-    const second = (signedIn.json() as { sessionToken: string }).sessionToken;
-    const victims = [
-      await connectWire(app, first),
-      await connectWire(app, first),
-      await connectWire(app, second),
-    ];
-    const watcher = await connectWire(app, owner.token);
-    try {
-      const reasons = victims.map((s) => new Promise<string>((resolve) => s.once("disconnect", resolve)));
-      const link = await app.fastify.inject({
-        method: "POST",
-        url: `/api/v1/members/${userId}/reset-link`,
-        headers: owner.headers,
-      });
-      const res = await app.fastify.inject({
-        method: "POST",
-        url: "/api/v1/invites/reset",
-        payload: { token: (link.json() as { token: string }).token, password: "brand-new-password-42" },
-      });
-      expect(res.statusCode).toBe(200);
-      // 클라이언트가 스스로 끊은 게 아니다
-      expect(await Promise.all(reasons)).toEqual(Array(3).fill("io server disconnect"));
-      for (const token of [first, second]) {
-        await expect(connectWire(app, token)).rejects.toMatchObject({ data: { code: "UNAUTHORIZED" } });
-      }
-      const fresh = await connectWire(app, (res.json() as { sessionToken: string }).sessionToken);
-      fresh.close();
-      expect(watcher.connected).toBe(true);
-    } finally {
-      for (const s of [...victims, watcher]) s.close();
+    const bee = await joinMember(app);
+    const { token } = await linkFor(bee.id, owner.headers);
+    expect((await post("/api/v1/invites/lookup", { token })).statusCode).toBe(404);
+    expect((await post("/api/v1/invites/reset", { token, password: NEXT })).statusCode).toBe(404);
+    expect(await usable(token)).toBe(true);
+  });
+
+  it("앞 링크는 새 링크를 내면 무효가 된다", async () => {
+    app = await bootTestApp({}, roomy);
+    const owner = await login(app);
+    const bee = await joinMember(app);
+    const [first, second] = [await linkFor(bee.id, owner.headers), await linkFor(bee.id, owner.headers)];
+    expect([await usable(first.token), await usable(second.token)]).toEqual([false, true]);
+  });
+
+  it("낸 관리자가 강등되거나 비활성이 되면 무효다. 소유자가 다시 낸 것은 남는다", async () => {
+    app = await bootTestApp({}, roomy);
+    const owner = await login(app);
+    const bee = await joinMember(app);
+    for (const take of ["demote", "deactivate"] as const) {
+      const admin = await joinMember(app, { handle: `admin-${take}`, role: "admin" });
+      const lose = () =>
+        take === "demote"
+          ? setRole(admin.id, "member", owner.headers)
+          : post(`/api/v1/members/${admin.id}/deactivate`, {}, owner.headers);
+      const byAdmin = await linkFor(bee.id, { cookie: admin.cookie });
+      const res = await lose();
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await usable(byAdmin.token), take).toBe(false);
     }
+    const admin = await joinMember(app, { handle: "admin3", role: "admin" });
+    await linkFor(bee.id, { cookie: admin.cookie });
+    const byOwner = await linkFor(bee.id, owner.headers);
+    await setRole(admin.id, "member", owner.headers);
+    expect(await usable(byOwner.token)).toBe(true);
   });
 
-  it("대상이 더 이상 멤버가 아니면 404, 링크는 소비되지 않는다", async () => {
+  it("받은 사람이 관리자로 오르면 관리자가 낸 것은 무효, 소유자가 낸 것은 남는다. 비활성이 되면 모두 무효다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const member = await userWithRole(app, "mem", "member");
-    const link = await app.fastify.inject({
-      method: "POST",
-      url: `/api/v1/members/${member.id}/reset-link`,
-      headers: owner.headers,
-    });
-    const { token } = link.json() as { token: string };
-    await app.db
-      .delete(memberships)
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, member.id)));
-    const res = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/invites/reset",
-      payload: { token, password: "brand-new-password-42" },
-    });
-    expect(res.statusCode).toBe(404);
-    expect(await findValidInvite(app.db, token, new Date())).toBeDefined();
+    const admin = await joinMember(app, { handle: "chief", role: "admin" });
+    const bee = await joinMember(app);
+    const byAdmin = await linkFor(bee.id, { cookie: admin.cookie });
+    await setRole(bee.id, "admin", owner.headers);
+    expect(await usable(byAdmin.token)).toBe(false);
+    await setRole(bee.id, "member", owner.headers);
+    expect(await usable(byAdmin.token)).toBe(false);
+    const byOwner = await linkFor(bee.id, owner.headers);
+    await setRole(bee.id, "admin", owner.headers);
+    expect(await usable(byOwner.token)).toBe(true);
+    await post(`/api/v1/members/${bee.id}/deactivate`, {}, owner.headers);
+    expect(await usable(byOwner.token)).toBe(false);
   });
 
-  it("검사 뒤 claim 전(비밀번호 해시 중)에 대상이 멤버에서 빠지면 404, 링크는 소비되지 않고 비밀번호도 그대로", async () => {
+  it("링크를 거두지 못하면 역할도 바뀌지 않는다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const joined = await accept(app, joinBody((await issue(app, owner.headers)).token));
-    const userId = (joined.json() as { user: User }).user.id;
-    const link = await app.fastify.inject({
-      method: "POST",
-      url: `/api/v1/members/${userId}/reset-link`,
-      headers: owner.headers,
-    });
-    const { token } = link.json() as { token: string };
-    // claim 직전의 await 에 끼는 훅 — 첫 검사는 이미 지났다
-    const ctx = await app.auth.$context;
-    const hash = ctx.password.hash;
-    ctx.password.hash = async (password: string) => {
-      await app!.db
-        .delete(memberships)
-        .where(and(eq(memberships.workspaceId, app!.workspaceId), eq(memberships.userId, userId)));
-      return hash(password);
+    const admin = await joinMember(app, { handle: "chief", role: "admin" });
+    const bee = await joinMember(app);
+    await linkFor(bee.id, { cookie: admin.cookie });
+    const { revokeRecoveryLink } = app.auth;
+    app.auth.revokeRecoveryLink = async () => {
+      throw new Error("disk I/O error");
     };
-    try {
-      const res = await app.fastify.inject({
-        method: "POST",
-        url: "/api/v1/invites/reset",
-        payload: { token, password: "brand-new-password-42" },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      ctx.password.hash = hash;
-    }
-    expect(await findValidInvite(app.db, token, new Date())).toBeDefined();
-    const account = await ctx.internalAdapter.findCredentialAccount(userId);
-    expect(await ctx.password.verify({ hash: account!.password!, password: PASSWORD })).toBe(true);
-  });
-
-  it("조회도 — 대상이 더 이상 멤버가 아니면 404", async () => {
-    app = await bootTestApp({}, roomy);
-    const owner = await login(app);
-    const member = await userWithRole(app, "mem", "member");
-    const link = await app.fastify.inject({
-      method: "POST",
-      url: `/api/v1/members/${member.id}/reset-link`,
-      headers: owner.headers,
-    });
-    const { token } = link.json() as { token: string };
-    await app.db
-      .delete(memberships)
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, member.id)));
-    const lookup = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/invites/lookup",
-      payload: { token },
-    });
-    expect(lookup.statusCode).toBe(404);
-    expect(await findValidInvite(app.db, token, new Date())).toBeDefined();
-  });
-
-  it("동시 두 번 제출 — 한 쪽만 성공한다(claim 결과를 본다)", async () => {
-    app = await bootTestApp({}, roomy);
-    const owner = await login(app);
-    const joined = await accept(app, joinBody((await issue(app, owner.headers)).token));
-    const userId = (joined.json() as { user: User }).user.id;
-    const link = await app.fastify.inject({
-      method: "POST",
-      url: `/api/v1/members/${userId}/reset-link`,
-      headers: owner.headers,
-    });
-    const { token } = link.json() as { token: string };
-    const submit = (password: string) =>
-      app!.fastify.inject({ method: "POST", url: "/api/v1/invites/reset", payload: { token, password } });
-    const [a, b] = await Promise.all([submit("first-new-password-1"), submit("second-new-password-2")]);
-    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 404]);
+    expect((await setRole(admin.id, "member", owner.headers)).statusCode).toBe(500);
+    app.auth.revokeRecoveryLink = revokeRecoveryLink;
+    expect((await me(app, admin)).json()).toMatchObject({ role: "admin" });
   });
 });

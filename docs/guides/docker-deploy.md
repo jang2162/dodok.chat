@@ -772,8 +772,8 @@ docker compose logs app | grep '"event":"ops.'
 | 입구 | `LIMITS` 키 | 넘으면 |
 | --- | --- | --- |
 | `POST /api/v1/auth/local`(로그인)·`POST /api/v1/me/password` | `localLoginPerMin`(IP 당 분당, 둘이 한 버킷) | 429 |
-| `POST /api/v1/invites/lookup`·`/accept`·`/reset`(초대·재설정 링크) | `invitePublicPerMin`(IP 당 분당, 셋이 한 버킷 — 로그인과 따로) | 429 |
-| `/api/auth/*`(Better Auth) | `betterAuthPerMin`(IP 당 분당) | 429 |
+| `POST /api/v1/invites/lookup`·`/accept`(초대 링크) | `invitePublicPerMin`(IP 당 분당, 한 버킷 — 로그인과 따로) | 429 |
+| `/api/auth/*`(로그인·첫 설정·복구) | 여기에 없다 — 로그인 패키지가 틀린 시도만 센다. 전에 로그인한 브라우저는 따로 센다 | 429 |
 | `GET /llms.txt`(노드 설치 안내서 — 로그인 없음) | `llmsTxtPerMin`(IP 당 분당) | 429 |
 | `GET /p/<토큰>`·`/p/<토큰>/content`·`/p/<토큰>/print`(링크로 공개한 문서 — 로그인 없음) | `documentPublicPerMin`(IP 당 분당 60, 셋이 한 버킷 — 한 번 여는 데 둘을 쓴다) | 429 |
 | `POST /hooks/<토큰>`(자동화 웹훅 — 로그인 없음) | `webhookPerMin`(토큰마다 분당, 재발급한 토큰은 새 버킷) | 429 |

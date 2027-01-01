@@ -257,14 +257,21 @@ describe("레이트리밋 통합", () => {
     expect((await opsRows(l, "ratelimit")).map((r) => r.key)).toEqual(["rest:/api/v1/attachments"]);
   });
 
-  it("Better Auth /api/auth/* — IP 당 분당 상한을 넘으면 429", async () => {
-    const l = await boot({ limits: { betterAuthPerMin: 3 } });
-    const hit = () => l.app.fastify.inject({ method: "GET", url: "/api/auth/ok" });
-    const statuses = [];
-    for (let i = 0; i < 4; i++) statuses.push((await hit()).statusCode);
-    expect(statuses).toEqual([200, 200, 200, 429]);
-    expect((await hit()).json()).toMatchObject({ code: "RATE_LIMITED" });
-    expect((await opsRows(l, "ratelimit")).map((r) => [r.key, r.count])).toEqual([["rest:/api/auth/*", 2]]);
+  it("로그인 /api/auth/sign-in — 틀린 비밀번호가 쌓여 막히면 429 와 사건 한 줄", async () => {
+    const l = await boot();
+    const attempt = () =>
+      l.app.fastify.inject({
+        method: "POST",
+        url: "/api/auth/sign-in",
+        payload: { login: "owner", password: "wrong-wrong-wrong" },
+      });
+    let limited = await attempt();
+    for (let i = 0; i < 20 && limited.statusCode === 401; i++) limited = await attempt();
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers["retry-after"]).toMatch(/^\d+$/);
+    expect((await opsRows(l, "ratelimit")).map((r) => [r.key, r.count])).toEqual([
+      ["rest:/api/auth/sign-in", 1],
+    ]);
   });
 
   it("로컬 로그인 /api/v1/auth/local — LIMITS.localLoginPerMin 을 넘으면 429 와 사건 한 줄", async () => {

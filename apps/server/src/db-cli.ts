@@ -1,8 +1,11 @@
+import { type AuthCommand, parseAuthCommand, runAuthCommand } from "@sillplate/auth";
 import { ConfigError } from "@sillplate/config";
 import { getDbMode, MigrationError, MigrationPendingError } from "@sillplate/db";
 import { existsSync } from "node:fs";
+import { createAuth } from "./auth";
 import { loadConfig, type ServerConfig, sqliteFileOf } from "./config";
 import { DATA_USAGE, runDataCommand } from "./data-cli";
+import { createOrgDb } from "./db/client";
 import { openPg, type Pg } from "./db/pg";
 import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
 import { useSecretKeys } from "./db/secrets";
@@ -79,6 +82,13 @@ export async function runDbCommand(
       io.out(`권한을 부여했습니다: ${login}`);
       return 0;
     }
+    const auth = parseAuthCommand(argv);
+    if (auth)
+      return await authCommand(
+        loadConfig(env, () => {}),
+        auth,
+        io,
+      );
     return await runDataCommand(argv, env, io);
   } catch (err) {
     // 앞의 다섯은 고치는 법을 담고 비밀은 담지 않는다. 그 밖의 DB 오류에는 넣던 값이 들어 있을 수 있어 코드와 이름만 낸다
@@ -88,6 +98,19 @@ export async function runDbCommand(
     );
     return 1;
   }
+}
+
+/** 첫 설정의 키와 관리자 계정. 도는 서버 옆에서 그 서버의 DB 로그인으로 돈다(`docker compose exec app …`) */
+function authCommand(config: ServerConfig, command: AuthCommand, io: CliIo): Promise<number> {
+  return withPg(config, {}, (pg) => {
+    const db = createOrgDb(pg, DEFAULT_ORG_ID);
+    const auth = createAuth({
+      db,
+      config,
+      logger: { info: () => {}, warn: (m: string) => io.err(m) } as never,
+    });
+    return runAuthCommand(auth, command, { out: io.out, err: io.err });
+  });
 }
 
 function status(config: ServerConfig, io: CliIo): Promise<number> {

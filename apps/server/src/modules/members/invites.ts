@@ -5,7 +5,7 @@
 import type { Invite, TeamRole } from "@dodok/shared";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import { roleOf } from "../../auth/roles";
+import type { Auth } from "../../auth";
 import { type Db, type DbOrTx, one, changed } from "../../db/client";
 import { invites } from "../../db/schema";
 import { hashToken, newToken, sameHash } from "./tokens";
@@ -55,31 +55,21 @@ export async function issueInvite(
   return { invite: toInvite(row), token };
 }
 
-/**
- * 재설정 링크 규칙(팀 스펙 3.2) — owner 계정은 받지 않는다(로컬 토큰이 비밀번호). owner 는 그 밖 누구에게나, admin 은 member 에게만.
- * 발급(POST /members/:userId/reset-link)과 조회·수락(resetLinkUsable)이 이 함수 하나로 본다 — 발급 뒤 대상이 admin 으로 오르면
- * admin 이 낸 링크는 무효다
- */
+/** 재설정 링크 규칙(팀 스펙 3.2) — 소유자는 받지 않는다(명령으로 만든다). owner 는 그 밖 누구에게나, admin 은 member 에게만 */
 export function canIssueResetLink(issuer: TeamRole | undefined, target: TeamRole | undefined): boolean {
   if (!target || target === "owner") return false;
   return issuer === "owner" || (issuer === "admin" && target === "member");
 }
 
-/** 조회·수락 때 — 발급자와 대상의 **지금** 역할로 canIssueResetLink 를 다시 본다. 발급자·대상이 비활성이면 false(roleOf) */
-export async function resetLinkUsable(db: DbOrTx, workspaceId: string, row: InviteRow): Promise<boolean> {
-  if (row.kind !== "reset" || !row.targetUserId) return false;
-  return canIssueResetLink(
-    await roleOf(db, workspaceId, row.createdBy),
-    await roleOf(db, workspaceId, row.targetUserId),
-  );
-}
-
-/** 대상의 앞선(아직 유효한) 재설정 링크는 같은 트랜잭션에서 폐기한다 — 한 사용자에게 살아 있는 링크는 하나 */
-export async function issueResetLink(
+/**
+ * 재설정 링크를 누가 누구에게 냈는지 적는다. 링크(키와 쓰임)는 로그인 패키지가 갖고, 거기에는 낸 사람이 없다 — 낸 사람이 권한을 잃거나
+ * 받을 사람의 역할이 바뀌면 이 기록으로 찾아 거둔다(takeBackResetLinks). `token_hash` 는 아무 키의 것도 아니다
+ */
+export async function recordResetLink(
   db: Db,
   input: { workspaceId: string; targetUserId: string; createdBy: string; now: Date },
-): Promise<{ invite: Invite; token: string }> {
-  const { token, hash, prefix } = newToken("reset");
+): Promise<Invite> {
+  const { hash, prefix } = newToken("reset");
   const row: InviteRow = {
     id: uuidv7(),
     workspaceId: input.workspaceId,
@@ -96,32 +86,32 @@ export async function issueResetLink(
     revokedAt: null,
   };
   await db.tx(async (tx) => {
-    await revokePendingResetLinks(tx, input);
+    // 새 링크가 앞의 것을 무효로 만든다 — 앞의 기록이 남으면 그것을 낸 사람이 강등될 때 새 링크까지 거둔다
+    await tx
+      .update(invites)
+      .set({ revokedAt: input.now })
+      .where(and(eq(invites.kind, "reset"), eq(invites.targetUserId, input.targetUserId), valid(input.now)));
     await tx.insert(invites).values(row);
   });
-  return { invite: toInvite(row), token };
+  return toInvite(row);
 }
 
-/**
- * 대상의 쓰이지 않은(폐기도 안 된) 재설정 링크를 모두 폐기한다 — 새 링크 발급과 본인 비밀번호 변경(POST /me/password)이 부른다.
- * 본인이 비밀번호를 바꾼 뒤에도 관리자가 앞서 낸 링크가 살아 있으면 그 링크로 다시 바꿀 수 있다
- */
-export async function revokePendingResetLinks(
-  db: DbOrTx,
-  input: { workspaceId: string; targetUserId: string; now: Date },
+/** 고른 재설정 링크를 거둔다. 역할을 바꾸는 트랜잭션에서 부른다 — 거두지 못하면 역할도 그대로다 */
+export async function takeBackResetLinks(
+  tx: DbOrTx,
+  auth: Pick<Auth, "revokeRecoveryLink">,
+  which: (link: { createdBy: string; targetUserId: string }) => boolean | Promise<boolean>,
+  now: Date,
 ): Promise<void> {
-  await db
-    .update(invites)
-    .set({ revokedAt: input.now })
-    .where(
-      and(
-        eq(invites.workspaceId, input.workspaceId),
-        eq(invites.kind, "reset"),
-        eq(invites.targetUserId, input.targetUserId),
-        isNull(invites.usedAt),
-        isNull(invites.revokedAt),
-      ),
-    );
+  const live = await tx
+    .select()
+    .from(invites)
+    .where(and(eq(invites.kind, "reset"), valid(now)));
+  for (const { id, createdBy, targetUserId } of live) {
+    if (!targetUserId || !(await which({ createdBy, targetUserId }))) continue;
+    await auth.revokeRecoveryLink(targetUserId);
+    await tx.update(invites).set({ revokedAt: now }).where(eq(invites.id, id));
+  }
 }
 
 /** 대기 중인 초대(kind invite)만 — 재설정 링크는 멤버 줄의 일이라 싣지 않는다 */
@@ -198,8 +188,4 @@ export async function claimInvite(db: DbOrTx, id: string, now: Date): Promise<bo
         .where(and(eq(invites.id, id), valid(now))),
     )) === 1
   );
-}
-
-export async function unclaimInvite(db: DbOrTx, id: string): Promise<void> {
-  await db.update(invites).set({ usedAt: null, usedBy: null }).where(eq(invites.id, id));
 }

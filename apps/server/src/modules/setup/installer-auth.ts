@@ -4,7 +4,7 @@
  */
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Auth } from "../../auth";
-import { sessionOf } from "../../auth/roles";
+import { hasSession } from "../../auth/roles";
 import { requireOwner } from "../../auth/routes";
 import type { Db } from "../../db/client";
 import { bearerOf } from "../../http/agent-token";
@@ -20,7 +20,7 @@ export function requireOwnerOrToken(
 ) {
   const owner = requireOwner(ctx);
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    if (await sessionOf(ctx.auth, request)) return owner(request, reply);
+    if (await hasSession(ctx.auth, request)) return owner(request, reply);
     if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
     await token(request);
   };

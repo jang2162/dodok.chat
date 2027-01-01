@@ -18,7 +18,6 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import * as authSchema from "../src/db/schema";
 import {
   channelMembers,
   conversationReads,
@@ -32,7 +31,7 @@ import {
 } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
-import { claimInvite, findValidInvite, unclaimInvite } from "../src/modules/members/invites";
+import { claimInvite, findValidInvite } from "../src/modules/members/invites";
 import { deactivateMember, reactivateMember } from "../src/modules/members/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { markRead } from "../src/modules/reads/store";
@@ -79,6 +78,8 @@ describe("멤버 비활성화·다시 활성화", () => {
       ...(payload === undefined ? {} : { payload }),
     });
   const open = (url: string, payload: object) => app.fastify.inject({ method: "POST", url, payload });
+  /** 재설정 링크를 지금 쓸 수 있는가 */
+  const usable = async (key: string) => (await open("/api/auth/recover/check", { key })).statusCode === 200;
   const deactivate = (token: string, userId: string) =>
     call(token, "POST", `/api/v1/members/${userId}/deactivate`);
   const reactivate = (token: string, userId: string) =>
@@ -103,8 +104,8 @@ describe("멤버 비활성화·다시 활성화", () => {
       password: PASSWORD,
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { sessionToken: string; user: { id: string } };
-    return { id: body.user.id, token: body.sessionToken, handle, email };
+    const { id } = (res.json() as { user: { id: string } }).user;
+    return { id, token: (await openSession(app, id)).token, handle, email };
   };
   const loginWith = (email: string, password: string) => open("/api/v1/auth/local", { email, password });
   const issueReset = async (token: string, userId: string) => {
@@ -124,8 +125,14 @@ describe("멤버 비활성화·다시 활성화", () => {
     );
   const membership = async (userId: string) =>
     one(app.db.select().from(memberships).where(eq(memberships.userId, userId)));
+  /** 로그인 세션과 스크립트 세션 모두 */
   const sessionsOf = async (userId: string) =>
-    app.db.login.select().from(authSchema.session).where(eq(authSchema.session.userId, userId));
+    (
+      await app.auth.old.pool.query<{ id: string }>(
+        "SELECT id FROM public.session WHERE user_id = $1 UNION ALL SELECT id::text FROM core.session WHERE user_id = $2",
+        [userId, userId],
+      )
+    ).rows;
   const serviceDeps = () => ({
     db: app.db,
     auth: app.auth,
@@ -209,7 +216,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const extra = await openSession(app, target.id);
       await upsertSubscription(
         app.db,
-        { userId: target.id, sessionId: extra.id },
+        { userId: target.id, sessionId: extra.id, script: true },
         { endpoint: `https://push.example/${target.handle}`, keys: { p256dh: "p", auth: "a" } },
       );
       const issued = await call(target.token, "POST", "/api/v1/invites", { role: "member" });
@@ -239,18 +246,18 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(
         await app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, target.id)),
       ).toHaveLength(0);
-      for (const token of [issuedInvite, issuedReset, aimedReset])
-        expect((await open("/api/v1/invites/lookup", { token })).statusCode).toBe(404);
+      expect((await open("/api/v1/invites/lookup", { token: issuedInvite })).statusCode).toBe(404);
+      expect([await usable(issuedReset), await usable(aimedReset)]).toEqual([false, false]);
       expect((await open("/api/v1/invites/lookup", { token: othersInvite })).statusCode).toBe(200);
 
-      // 남는 것 — Better Auth 사용자·계정은 지우지 않는다(다시 활성화하면 예전 비밀번호로)
+      // 남는 것 — 로그인 계정은 지우지 않는다(다시 활성화하면 예전 비밀번호로)
       expect(await membership(target.id)).toMatchObject({ role: "admin", deactivatedAt: expect.any(Date) });
       expect(await one(app.db.select().from(users).where(eq(users.id, target.id)))).toMatchObject({
         handle: target.handle,
         email: emailBefore ?? null,
       });
       expect(
-        await app.db.login.select().from(authSchema.user).where(eq(authSchema.user.id, target.id)),
+        (await app.auth.old.pool.query('SELECT 1 FROM core."user" WHERE id = $1', [target.id])).rows,
       ).toHaveLength(1);
       expect(
         await app.db
@@ -336,7 +343,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const claiming = await issue();
       const claimingRow = await findValidInvite(app.db, claiming, new Date());
       if (!claimingRow) throw new Error("invite not found");
-      // acceptInvite 가 claimInvite 로 used_at 만 찍고 아직 사용자 생성을 못 끝낸 틈을 흉내 낸다
+      // used_at 만 찍힌 줄 — 0.21 이 가입 도중에 꺼지며 남겼을 수 있다
       expect(await claimInvite(app.db, claimingRow.id, new Date())).toBe(true);
       const done = await issue();
       const doneRow = await findValidInvite(app.db, done, new Date());
@@ -358,7 +365,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(
         (await one(app.db.select().from(invites).where(eq(invites.id, doneRow.id))))?.revokedAt,
       ).toBeNull();
-      await unclaimInvite(app.db, claimingRow.id);
+      await app.db.update(invites).set({ usedAt: null }).where(eq(invites.id, claimingRow.id));
       expect((await open("/api/v1/invites/lookup", { token: claiming })).statusCode).toBe(404);
     });
 
@@ -368,22 +375,21 @@ describe("멤버 비활성화·다시 활성화", () => {
       if (!session) throw new Error("session not found");
       await upsertSubscription(
         app.db,
-        { userId: member.id, sessionId: session.id },
+        { userId: member.id, sessionId: session.id, script: true },
         { endpoint: `https://push.example/${member.handle}`, keys: { p256dh: "p", auth: "a" } },
       );
       await upsertDevice(
         app.db,
-        member.id,
-        session.id,
+        { userId: member.id, sessionId: session.id, script: true },
         { platform: "android", token: "fcm-deactivate", appId: "chat.dodok.android" },
         new Date(),
       );
-      const real = (await app.auth.$context).internalAdapter;
-      const failing = Object.create(real) as typeof real;
-      failing.deleteUserSessions = async () => {
-        throw Object.assign(new Error("disk I/O error"), { code: "SQLITE_IOERR" });
+      const auth: App["auth"] = {
+        ...app.auth,
+        endSessions: async () => {
+          throw Object.assign(new Error("disk I/O error"), { code: "SQLITE_IOERR" });
+        },
       };
-      const auth = { $context: Promise.resolve({ internalAdapter: failing }) } as unknown as App["auth"];
       const cut: string[] = [];
 
       await expect(
@@ -675,13 +681,10 @@ describe("멤버 비활성화·다시 활성화", () => {
         clientMsgId: `c${++n}`,
       });
       const reset = await issueReset(ownerToken, member.id);
-      const resetRow = await findValidInvite(app.db, reset, new Date());
-      if (!resetRow) throw new Error("reset link not found");
+      expect(await usable(reset)).toBe(true);
 
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
-      expect(
-        (await one(app.db.select().from(invites).where(eq(invites.id, resetRow.id))))?.revokedAt,
-      ).toBeInstanceOf(Date);
+      expect(await usable(reset)).toBe(false);
       // 비활성 중에는 새 재설정 링크도 못 낸다
       expect((await call(ownerToken, "POST", `/api/v1/members/${member.id}/reset-link`)).statusCode).toBe(
         404,
@@ -690,17 +693,14 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       const back = await loginWith(member.email, PASSWORD);
       expect(back.statusCode).toBe(200);
-      const token = (back.json() as { sessionToken: string }).sessionToken;
+      const { token } = await openSession(app, member.id);
       expect((await call(token, "GET", "/api/v1/auth/me")).json()).toMatchObject({ role: "member" });
       const members = (
         (await call(token, "GET", `/api/v1/channels/${ch.id}/members`)).json() as { members: ChannelMember[] }
       ).members;
       expect(members.some((m) => m.memberId === member.id)).toBe(true);
-      // 옛 링크는 404 그대로, 옛 세션도 죽은 채
-      expect((await open("/api/v1/invites/lookup", { token: reset })).statusCode).toBe(404);
-      expect(
-        (await open("/api/v1/invites/reset", { token: reset, password: "brand-new-password-1" })).statusCode,
-      ).toBe(404);
+      // 옛 링크는 무효 그대로, 옛 세션도 죽은 채
+      expect(await usable(reset)).toBe(false);
       expect((await call(member.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
       // 새 링크는 다시 낼 수 있다
       expect((await call(ownerToken, "POST", `/api/v1/members/${member.id}/reset-link`)).statusCode).toBe(
@@ -735,13 +735,13 @@ describe("멤버 비활성화·다시 활성화", () => {
       const actor = await person("admin");
       const target = await person("member");
       await deactivate(ownerToken, target.id);
-      const real = (await app.auth.$context).internalAdapter;
-      const demoting = Object.create(real) as typeof real;
-      demoting.deleteUserSessions = async (userId: string) => {
-        await real.deleteUserSessions(userId);
-        await app.db.update(memberships).set({ role: "member" }).where(eq(memberships.userId, actor.id));
+      const auth: App["auth"] = {
+        ...app.auth,
+        endSessions: async (userId) => {
+          await app.auth.endSessions(userId);
+          await app.db.update(memberships).set({ role: "member" }).where(eq(memberships.userId, actor.id));
+        },
       };
-      const auth = { $context: Promise.resolve({ internalAdapter: demoting }) } as unknown as App["auth"];
       await expect(reactivateMember({ ...serviceDeps(), auth }, actor.id, target.id)).rejects.toMatchObject({
         status: 403,
       });
@@ -780,7 +780,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       // 비활성화가 세션을 지웠다 — 비밀번호로 다시 로그인한다
       const relogin = await loginWith(target.email, PASSWORD);
       expect(relogin.statusCode).toBe(200);
-      const token = (relogin.json() as { sessionToken: string }).sessionToken;
+      const { token } = await openSession(app, target.id);
       const after = await call(token, "GET", "/api/v1/me/unread");
       expect(pick(after.json())).toEqual(before);
     });

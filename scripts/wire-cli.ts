@@ -3,8 +3,8 @@
  *
  *   pnpm wire-cli <origin> [localToken] <명령> …
  *
- * localToken 을 빼면 env DODOK_LOCAL_TOKEN 을 쓴다. 로그인은 레이트리밋(5회/분)이 걸려 있어서
- * 세션 토큰을 data/wire-cli-session.json(ignored, 0600)에 오리진별로 캐시하고, `GET /auth/me` 가 401 이면 다시 로그인한다.
+ * 로그인은 env DODOK_LOGIN·DODOK_PASSWORD 로 한다. 없으면 localToken 이나 env DODOK_LOCAL_TOKEN 을 쓴다(scripts/sign-in.mts).
+ * 로그인은 레이트리밋이 걸려 있어서 세션을 data/wire-cli-session.json(ignored, 0600)에 오리진별로 캐시하고, `GET /auth/me` 가 401 이면 다시 로그인한다.
  * 토큰류는 어디에도 출력하지 않는다. @dodok/shared 는 루트에서 풀리지 않으므로 이벤트는 받은 JSON 을 그대로 요약해 찍는다.
  * 실패는 `{ code, message }` 를 stderr 에 찍고 exit 1.
  */
@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { io, type Socket } from "socket.io-client";
+import { canSignIn, type Given, givenFrom, headersOf, signIn, wireAuth } from "./sign-in.mjs";
 
 /** packages/shared WIRE_PROTOCOL 과 같은 값 */
 const WIRE_PROTOCOL = 1;
@@ -21,7 +22,7 @@ const SESSION_FILE = resolve(import.meta.dirname, "../data/wire-cli-session.json
 
 type Json = Record<string, any>;
 
-const USAGE = `사용: pnpm wire-cli <origin> [localToken] <명령> …   (localToken 이 없으면 env DODOK_LOCAL_TOKEN)
+const USAGE = `사용: pnpm wire-cli <origin> [localToken] <명령> …   (로그인은 env DODOK_LOGIN·DODOK_PASSWORD, 없으면 localToken 이나 env DODOK_LOCAL_TOKEN)
 
   login                                            세션을 새로 얻고 me 출력
   channels                                         GET /channels
@@ -69,7 +70,7 @@ function fail(code: string, message: string): never {
 
 type Args = {
   origin: string;
-  localToken: string | undefined;
+  given: Given;
   command: string;
   rest: string[];
   watchMs: number;
@@ -114,7 +115,7 @@ function parseArgs(argv: string[]): Args {
   if (!command || !COMMANDS.has(command)) fail("USAGE", `모르는 명령: ${command ?? "(없음)"}`);
   return {
     origin: origin.replace(/\/+$/, ""),
-    localToken: tokenGiven ? second : process.env["DODOK_LOCAL_TOKEN"] || undefined,
+    given: { ...givenFrom(process.env), ...(tokenGiven ? { localToken: second } : {}) },
     command,
     rest: others,
     watchMs,
@@ -139,8 +140,7 @@ async function request(
   path: string,
   opts: { session?: string; body?: unknown } = {},
 ): Promise<RestResult> {
-  const headers: Record<string, string> = {};
-  if (opts.session) headers["authorization"] = `Bearer ${opts.session}`;
+  const headers: Record<string, string> = opts.session ? headersOf(opts.session) : {};
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   let res: Response;
   try {
@@ -188,23 +188,20 @@ function readSessions(): Record<string, string> {
   }
 }
 
-function saveSession(origin: string, token: string): void {
-  const all = { ...readSessions(), [origin]: token };
+function saveSession(origin: string, session: string): void {
+  const all = { ...readSessions(), [origin]: session };
   mkdirSync(dirname(SESSION_FILE), { recursive: true });
   writeFileSync(SESSION_FILE, `${JSON.stringify(all)}\n`, { mode: 0o600 });
   chmodSync(SESSION_FILE, 0o600);
 }
 
 async function login(args: Args): Promise<{ session: string; me: Json }> {
-  if (!args.localToken) fail("USAGE", "로컬 토큰이 없다 — 인자로 주거나 env DODOK_LOCAL_TOKEN");
-  const res = await request(args.origin, "POST", "/auth/local", { body: { token: args.localToken } });
-  const body = ok("POST /auth/local", res) as { sessionToken: string };
-  saveSession(args.origin, body.sessionToken);
-  const me = ok(
-    "GET /auth/me",
-    await request(args.origin, "GET", "/auth/me", { session: body.sessionToken }),
+  if (!canSignIn(args.given)) fail("USAGE", "로그인할 것이 없다 — env DODOK_LOGIN·DODOK_PASSWORD");
+  const session = await signIn(args.origin, args.given).catch((err: Error) =>
+    fail("UNAUTHORIZED", err.message),
   );
-  return { session: body.sessionToken, me };
+  saveSession(args.origin, session);
+  return { session, me: ok("GET /auth/me", await request(args.origin, "GET", "/auth/me", { session })) };
 }
 
 /** 캐시한 세션이 살아 있으면 쓰고, 아니면 로그인한다 */
@@ -222,9 +219,9 @@ async function session(args: Args): Promise<{ session: string; me: Json }> {
 
 type Wire = Socket;
 
-function connectWire(origin: string, sessionToken: string): Promise<Wire> {
+function connectWire(origin: string, session: string): Promise<Wire> {
   const socket = io(origin, {
-    auth: { token: sessionToken, protocol: WIRE_PROTOCOL },
+    ...wireAuth(session, WIRE_PROTOCOL),
     transports: ["websocket"],
     reconnection: false,
     forceNew: true,

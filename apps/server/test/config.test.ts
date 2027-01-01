@@ -6,6 +6,9 @@ import { RENAMED_ENV } from "../src/config-names";
 import { CONFIG_DOCS, configDocs } from "../scripts/gen-config-docs";
 import { testEnv } from "./helpers/env";
 
+/** 헬퍼가 소유자를 넣을 때만 쓰는 옛 변수를 뺀 것 */
+const current = { ...testEnv, LOCAL_AUTH_TOKEN: undefined };
+
 describe("loadConfig", () => {
   it("기본값 — DB 는 DODOK_DATA_DIR/dodok.sqlite, 포트 3000", () => {
     // DODOK_DB_PATH·PORT 를 비워 기본값 경로를 본다
@@ -77,8 +80,16 @@ describe("loadConfig", () => {
     ).toBe("tmp-data/attachments");
     expect(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "/srv/blobs" }).attachmentsDir).toBe("/srv/blobs");
   });
-  it("LOCAL_AUTH_TOKEN 이 16자 미만이면 실패한다", () => {
-    expect(() => loadConfig({ ...testEnv, LOCAL_AUTH_TOKEN: "short" })).toThrow(/LOCAL_AUTH_TOKEN/);
+  it("그만 읽는 변수가 남아 있어도 뜨고, 지우라고 하지 않는다 — 0.21 로 되돌리면 그 버전이 읽는다", () => {
+    const warnings: string[] = [];
+    const retired = { LOCAL_AUTH_TOKEN: "short", OWNER_HANDLE: "소유자!", DODOK_WORKSPACE_NAME: "우리 팀" };
+    expect(loadConfig({ ...testEnv, ...retired }, (m) => void warnings.push(m))).not.toHaveProperty(
+      "LOCAL_AUTH_TOKEN",
+    );
+    expect(warnings).toHaveLength(3);
+    for (const name of Object.keys(retired)) expect(warnings.join("\n")).toContain(name);
+    expect(warnings.join("\n")).toContain("0.21로 되돌릴 수 있는 동안에는 지우지 마세요");
+    expect(warnings.join("\n")).not.toContain("short");
   });
   it("DODOK_RUNNER_DIR 는 선택", () => {
     expect(loadConfig(testEnv).DODOK_RUNNER_DIR).toBeUndefined();
@@ -207,9 +218,9 @@ describe("loadConfig", () => {
   });
 
   it("틀린 값 여럿을 한 번에 알리고 비밀은 싣지 않는다", () => {
-    const { text, exitCode } = configCheck({ ...testEnv, LOCAL_AUTH_TOKEN: "short-secret", PORT: "abc" });
+    const { text, exitCode } = configCheck({ ...testEnv, AUTH_SECRET: "short-secret", PORT: "abc" });
     expect(exitCode).toBe(1);
-    expect(text).toContain("LOCAL_AUTH_TOKEN");
+    expect(text).toContain("AUTH_SECRET");
     expect(text).toContain("PORT");
     expect(text).not.toContain("short-secret");
   });
@@ -237,11 +248,11 @@ describe("loadConfig", () => {
   it("compose 만 읽는 이름은 경고하지 않고, 틀린 이름과 쓰지 않는 이름은 경고한다", () => {
     const warnings: string[] = [];
     const warn = (m: string) => void warnings.push(m);
-    loadConfig({ ...testEnv, DODOK_HTTP_PORT: "3100", DODOK_PROXY_NETWORK: "proxy" }, warn);
+    loadConfig({ ...current, DODOK_HTTP_PORT: "3100", DODOK_PROXY_NETWORK: "proxy" }, warn);
     expect(warnings).toEqual([]);
-    loadConfig({ ...testEnv, DODOK_WORKSPACE_NAM: "x", PUSH_RELAY_URL: "https://relay.example" }, warn);
+    loadConfig({ ...current, DODOK_ATTACHMENTS_DI: "x", PUSH_RELAY_URL: "https://relay.example" }, warn);
     expect(warnings).toHaveLength(2);
-    expect(warnings[0]).toContain("DODOK_WORKSPACE_NAME");
+    expect(warnings[0]).toContain("DODOK_ATTACHMENTS_DIR");
     expect(warnings[1]).toContain("PUSH_RELAY_URL");
   });
   it("compose 가 넘기는 이름을 서버가 모두 안다", () => {
@@ -251,7 +262,7 @@ describe("loadConfig", () => {
     const names = [...block.matchAll(/^ {2}([A-Z0-9_]+):/gm)].map((m) => m[1] as string);
     expect(names.length).toBeGreaterThan(5);
     const warnings: string[] = [];
-    loadConfig({ ...testEnv, PGPASSWORD: "x", POSTGRES_PASSWORD: "x" }, (m) => void warnings.push(m));
+    loadConfig({ ...current, PGPASSWORD: "x", POSTGRES_PASSWORD: "x" }, (m) => void warnings.push(m));
     expect(warnings).toEqual([]);
     // libpq 의 이름이라 스키마에 없다
     for (const name of names.filter((n) => n !== "PGPASSWORD"))

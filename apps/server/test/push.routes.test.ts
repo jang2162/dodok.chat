@@ -10,7 +10,7 @@ import { isLocalVapidSubject, loadConfig } from "../src/config";
 import { session as authSession } from "../src/db/schema";
 import { pushDevices, pushSubscriptions } from "../src/db/schema";
 import { listSubscriptions } from "../src/modules/push/service";
-import { sweepExpiredSessions } from "../src/realtime/socket";
+import { sweepSessions } from "../src/realtime/socket";
 import { bootTestApp, login, noExternalTransport, userWithRole } from "./helpers/app";
 import { testEnv } from "./helpers/env";
 import { openSession } from "./helpers/session";
@@ -169,18 +169,10 @@ describe("푸시 경로 /api/v1/push", () => {
 describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 만료되면 보내지 않는다", () => {
   let app: App;
   let userId: string;
-  const password = "p".repeat(16);
 
   beforeAll(async () => {
     app = await bootTestApp();
     ({ id: userId } = await userWithRole(app, "sess", "member"));
-    const ctx = await app.auth.$context;
-    await ctx.internalAdapter.linkAccount({
-      userId,
-      providerId: "credential",
-      accountId: userId,
-      password: await ctx.password.hash(password),
-    });
   });
   afterAll(async () => {
     await app.close();
@@ -223,26 +215,10 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     expect(await rowOf("https://push.example/logout-2")).toMatchObject({ sessionId: s2.id });
   });
 
-  it("비밀번호를 바꾸면 이 세션의 구독은 남고 끊긴 다른 세션의 구독은 지워진다", async () => {
-    const keep = await newSession();
-    const other = await newSession();
-    await subscribe(keep, "https://push.example/pw-keep");
-    await subscribe(other, "https://push.example/pw-other");
-    const res = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/me/password",
-      headers: keep.headers,
-      payload: { current: password, next: password },
-    });
-    expect(res.statusCode).toBe(204);
-    expect(await rowOf("https://push.example/pw-keep")).toMatchObject({ sessionId: keep.id });
-    expect(await rowOf("https://push.example/pw-other")).toBeUndefined();
-  });
-
-  it("사용자의 세션을 모두 지우면(재설정·비활성화·owner 토큰 교체가 쓰는 deleteUserSessions) 그 사용자의 구독이 모두 지워진다", async () => {
+  it("사용자의 세션을 모두 지우면(재설정·비활성화) 그 사용자의 구독이 모두 지워진다", async () => {
     await subscribe(await newSession(), "https://push.example/all-1");
     await subscribe(await newSession(), "https://push.example/all-2");
-    await (await app.auth.$context).internalAdapter.deleteUserSessions(userId);
+    await app.auth.endSessions(userId);
     expect(
       await app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),
     ).toEqual([]);
@@ -261,7 +237,7 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     expect(await endpoints()).not.toContain("https://push.example/exp-stale");
     expect(await rowOf("https://push.example/exp-stale")).toBeDefined();
 
-    await sweepExpiredSessions(app.io, app.db);
+    await sweepSessions(app.io, { auth: app.auth, appOrigin: testEnv.PUBLIC_URL! });
     expect(await rowOf("https://push.example/exp-stale")).toBeUndefined();
     expect(await rowOf("https://push.example/exp-live")).toMatchObject({ sessionId: live.id });
   });

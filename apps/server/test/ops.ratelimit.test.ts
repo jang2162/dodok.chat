@@ -10,7 +10,6 @@ function clock(start = 0) {
 describe("LIMITS — 스펙 4장 숫자", () => {
   it("스펙 값 그대로다", () => {
     expect(LIMITS).toEqual({
-      betterAuthPerMin: 30,
       localLoginPerMin: 5,
       invitePublicPerMin: 20,
       // 설정 통합 스펙 「`llms.txt`」 절

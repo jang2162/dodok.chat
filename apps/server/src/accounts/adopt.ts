@@ -1,6 +1,7 @@
 import { type AdoptedAccount, adoptAccounts } from "@sillplate/auth";
 import { getDbMode, withSystemClient } from "@sillplate/db";
 import type pg from "pg";
+import { PREVIOUS_TOKEN_DAYS } from "../auth/previous-token";
 import { DEFAULT_ORG_ID } from "../default-org";
 
 /** 소유자가 로그인하는 이름. 핸들(`OWNER_HANDLE`)은 사람마다 다르고 한글일 수도 있다 */
@@ -75,4 +76,25 @@ export async function adoptLogins(pool: pg.Pool, log: (line: string) => void): P
     organizations: orgs.map(({ id, name }) => ({ id, slug: id === DEFAULT_ORG_ID ? "default" : id, name })),
     onWarning: log,
   });
+  // 처음 옮길 때 한 번만 적는다. 첫 설정으로 만든 소유자에게는 옛 토큰이 없다
+  const first = [...accounts.values()].find((a) => a.role === "admin" && a.passwordHash !== null);
+  if (first)
+    await pool.query(
+      `INSERT INTO public.previous_token (id, hash, expires_at) VALUES (true, $1, now() + $2 * interval '1 day')
+       ON CONFLICT DO NOTHING`,
+      [first.passwordHash, PREVIOUS_TOKEN_DAYS],
+    );
+}
+
+/** 옮길 계정이 있는데 한 번도 옮기지 않았는가 — 표만 올리고 꺼진 DB 에서 서버가 뜨면 아무도 들어오지 못한다 */
+export async function loginsPending(pool: pg.Pool): Promise<boolean> {
+  const { rows } = await pool.query<{ ready: boolean }>(
+    "SELECT to_regclass('core.instance') IS NOT NULL AND to_regclass('public.account') IS NOT NULL AS ready",
+  );
+  if (!rows[0]?.ready) return false;
+  const left = await pool.query<{ left: boolean }>(
+    `SELECT EXISTS (SELECT FROM core.instance WHERE setup_completed_at IS NULL)
+        AND EXISTS (SELECT FROM public.account WHERE provider_id = 'credential') AS left`,
+  );
+  return left.rows[0]!.left;
 }

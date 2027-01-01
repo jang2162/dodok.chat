@@ -10,6 +10,7 @@ import {
   type DevFake,
 } from "../scripts/dev-fake";
 import { openclawOf } from "./helpers/openclaw";
+import { signInAt } from "./helpers/session";
 
 /**
  * 시작 때 고정 짝의 가짜 플러그인이 못 붙는 원인 가르기(태스크 7 재리뷰 N1). `corrupt` 가 켜지면 가짜 플러그인이 고정 토큰 끝에 한 글자를
@@ -39,16 +40,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function ownerCookie(url: string): Promise<string> {
-  const res = await fetch(`${url}/api/v1/auth/local`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-  });
-  expect(res.status).toBe(200);
-  const { sessionToken } = (await res.json()) as { sessionToken: string };
-  return `dodok.session=${sessionToken}`;
-}
+const ownerCookie = (url: string) => signInAt(url, "owner", DEV_FAKE_LOCAL_TOKEN);
 
 async function call(url: string, cookie: string, method: string, path: string, body?: unknown) {
   const res = await fetch(`${url}/api/v1${path}`, {

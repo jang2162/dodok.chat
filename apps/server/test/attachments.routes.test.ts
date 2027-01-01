@@ -14,7 +14,6 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type App, createApp, startAttachmentSweeper } from "../src/app";
-import { SESSION_COOKIE } from "../src/auth";
 import { attachments, channels } from "../src/db/schema";
 import { BlobStoreCheckError } from "../src/modules/attachments/blob-store";
 import { createS3BlobStore } from "../src/modules/attachments/s3-store";
@@ -23,7 +22,15 @@ import { registerAttachmentRoutes } from "../src/modules/attachments/routes";
 import { markBound, uploadAttachment } from "../src/modules/attachments/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { issueBridgeToken } from "../src/modules/setup/tokens";
-import { attachmentsDirOf, bootTestApp, orgBlobPath as blobPath, login, testConfig } from "./helpers/app";
+import {
+  attachmentsDirOf,
+  bootTestApp,
+  orgBlobPath as blobPath,
+  login,
+  TEST_LOCAL_TOKEN,
+  testConfig,
+} from "./helpers/app";
+import { signInWeb } from "./helpers/session";
 import { testEnv } from "./helpers/env";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { MEMORY_S3_CONFIG, type MemoryS3, memoryS3 } from "./helpers/memory-s3";
@@ -163,7 +170,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
   });
 
   it("사람: 세션 쿠키로도 올리고 받는다(인증이 onRequest 에 있어도 쿠키는 파싱돼 있다)", async () => {
-    const cookie = `${SESSION_COOKIE}=${sessionToken}`;
+    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
     const up = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/attachments?channelId=${ch}`,

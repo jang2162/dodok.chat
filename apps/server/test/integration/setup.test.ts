@@ -16,18 +16,16 @@ import pino from "pino";
 import { io as connectIo } from "socket.io-client";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { App } from "../../src/app";
-import { bridgeTokens, memberships, users } from "../../src/db/schema";
+import { bridgeTokens } from "../../src/db/schema";
 import { type FakePlugin, startFakePlugin } from "../fakes/fake-plugin";
 import { issueBridgeToken } from "../../src/modules/setup/tokens";
-import { bootTestApp, login } from "../helpers/app";
+import { bootTestApp, login, userWithRole } from "../helpers/app";
 import { FAKE_GATEWAY_ID } from "../helpers/gateways";
 import { bootLiveApp, type LiveApp } from "../helpers/live-app";
 import { makePng } from "../helpers/png";
 import { connectWire, recordEvents, waitFor, type WireClient, type WirePayload } from "../helpers/wire";
 import { openclawOf, soleGateway } from "../helpers/openclaw";
 import { channelConversation } from "../helpers/seed";
-import { openSession } from "../helpers/session";
 
 vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
@@ -35,26 +33,6 @@ function captureLogger() {
   const lines: string[] = [];
   const logger = pino({ level: "debug" }, { write: (line: string) => void lines.push(line) });
   return { logger, lines };
-}
-
-/** membership role 을 준 두 번째 사용자 — 세션 토큰을 바로 낸다 */
-async function userWithRole(app: App, handle: string, role: string): Promise<{ token: string }> {
-  const ctx = await app.auth.$context;
-  const id = uuid();
-  await ctx.internalAdapter.createUser(
-    { id, email: `${handle}@dodok.local`, name: handle, emailVerified: true },
-    { method: "email-password" },
-  );
-  await app.db.insert(users).values({
-    id,
-    workspaceId: app.workspaceId,
-    handle,
-    displayName: handle,
-    authProvider: "local",
-    createdAt: new Date(),
-  });
-  await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
-  return { token: (await openSession(app, id)).token };
 }
 
 /** 같은 연결의 ack 왕복 한 번 — 그 전에 서버가 보낸 이벤트는 이미 도착했다(없는 채널 구독은 NOT_FOUND ack) */

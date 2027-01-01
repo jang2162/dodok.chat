@@ -27,7 +27,7 @@ const STATUS: Record<ErrorCode, number> = {
   INSUFFICIENT_STORAGE: 507,
   PROVIDER_AUTH: 502, // 러너 쪽 Claude 로그인 — 서버 앞의 제공자가 거절했다
   AGENT_ARCHIVED: 409, // 보관한 에이전트 — 같은 자리를 이미 잡고 있다(CONFLICT 와 같은 상태)
-  MEMBER_DEACTIVATED: 409, // 비활성 멤버의 이메일로 가입 — 로그인(auth/routes.ts signInMember)은 403 을 직접 준다
+  MEMBER_DEACTIVATED: 409, // 비활성 멤버의 이메일로 가입 — 로그인은 403 이다(auth/problem.ts)
   CHANNEL_ARCHIVED: 409, // 보관한 채널에 쓰기 — 지금 상태와 맞지 않는 요청(CONFLICT 와 같은 상태)
   CONVERSATION_CLOSED: 409, // 닫힌 세션에 쓰기 — 다시 열면 되는 일(CHANNEL_ARCHIVED 와 같은 상태)
   DM_READ_ONLY: 409, // 읽기 전용 DM 에 쓰기 — 에이전트·허용 범위가 돌아오면 되는 일(CHANNEL_ARCHIVED 와 같은 상태)

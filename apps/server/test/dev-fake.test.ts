@@ -117,6 +117,7 @@ import { DISCONNECT_EVENT_MS } from "../src/modules/ops/health";
 import type { FakeRunnerRun } from "./fakes/fake-runner";
 import type { ScenarioApproval } from "./fakes/scenario";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
+import { cookieOf, signInAt } from "./helpers/session";
 import { makePng } from "./helpers/png";
 import { openclawOf } from "./helpers/openclaw";
 
@@ -1184,7 +1185,7 @@ describe("startDevFake", () => {
     });
     expect(login.status).toBe(200);
     sessionToken = ((await login.json()) as { sessionToken: string }).sessionToken;
-    cookie = `dodok.session=${sessionToken}`;
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
   });
 
   afterAll(async () => {
@@ -1444,7 +1445,7 @@ async function loginOwner(url: string): Promise<{ sessionToken: string; ownerId:
   });
   expect(res.status).toBe(200);
   const { sessionToken, user } = (await res.json()) as { sessionToken: string; user: { id: string } };
-  return { sessionToken, ownerId: user.id, cookie: `dodok.session=${sessionToken}` };
+  return { sessionToken, ownerId: user.id, cookie: await signInAt(url, "owner", DEV_FAKE_LOCAL_TOKEN) };
 }
 
 /** dev:fake 가 시작 때 등록한 에이전트의 id — 핸들로 찾는다 */
@@ -1657,18 +1658,12 @@ describe("startDevFake host", () => {
 describe("startDevFake appOrigin", () => {
   let dir: string;
   let dev: DevFake;
-  let sessionToken: string;
+  let cookie: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-origin-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", appOrigin: "http://localhost:5180" });
-    const login = await fetch(`${dev.url}/api/v1/auth/local`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-    });
-    expect(login.status).toBe(200);
-    sessionToken = ((await login.json()) as { sessionToken: string }).sessionToken;
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
   });
 
   afterAll(async () => {
@@ -1685,7 +1680,7 @@ describe("startDevFake appOrigin", () => {
         forceNew: true,
         auth: { protocol: WIRE_PROTOCOL },
         // Node 전송(ws)은 extraHeaders 를 웹소켓 핸드셰이크 헤더로 싣는다
-        extraHeaders: { origin, cookie: `dodok.session=${sessionToken}` },
+        extraHeaders: { origin, cookie },
       });
       socket.on("connect", () => {
         socket.close();
@@ -1714,13 +1709,7 @@ describe("startDevFake 가짜 플러그인 토큰 바꾸기 — POST /__devfake/
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-token-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
-    const login = await fetch(`${dev.url}/api/v1/auth/local`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-    });
-    expect(login.status).toBe(200);
-    cookie = `dodok.session=${((await login.json()) as { sessionToken: string }).sessionToken}`;
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
   });
 
   afterAll(async () => {
@@ -1835,13 +1824,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-ops-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", disconnectEventMs: DISCONNECT_MS });
-    const login = await fetch(`${dev.url}/api/v1/auth/local`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-    });
-    expect(login.status).toBe(200);
-    cookie = `dodok.session=${((await login.json()) as { sessionToken: string }).sessionToken}`;
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
     memberAuth = `Bearer ${(await userWithRole(dev.app, "member1", "member")).token}`;
   });
 
@@ -2312,14 +2295,9 @@ describe("startDevFake 종료 표지 — 운영 화면 「직전 종료」", () 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   async function previousClean(dev: DevFake): Promise<unknown> {
-    const login = await fetch(`${dev.url}/api/v1/auth/local`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-    });
-    const { sessionToken } = (await login.json()) as { sessionToken: string };
+    const cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
     const res = await fetch(`${dev.url}/api/v1/ops/status`, {
-      headers: { cookie: `dodok.session=${sessionToken}` },
+      headers: { cookie },
     });
     return ((await res.json()) as { server: { previousClean: unknown } }).server.previousClean;
   }
@@ -2909,14 +2887,13 @@ describe("startDevFake 고정 member 계정 — mia", () => {
   it("고정 이메일·비밀번호로 로그인하면 핸들 mia·표시 이름 미아, /auth/me 의 role 은 member", async () => {
     const res = await memberLogin();
     expect(res.status).toBe(200);
-    const { sessionToken, user } = (await res.json()) as {
-      sessionToken: string;
+    const { user } = (await res.json()) as {
       user: { handle: string; displayName: string };
     };
     expect(user.handle).toBe(DEV_FAKE_MEMBER_HANDLE);
     expect(user.displayName).toBe(DEV_FAKE_MEMBER_DISPLAY_NAME);
     const me = await fetch(`${dev.url}/api/v1/auth/me`, {
-      headers: { cookie: `dodok.session=${sessionToken}` },
+      headers: { cookie: cookieOf({ "set-cookie": res.headers.getSetCookie() }) },
     });
     expect(me.status).toBe(200);
     await expect(me.json()).resolves.toMatchObject({ role: "member" });
@@ -2975,8 +2952,9 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
       body: JSON.stringify({ email: DEV_FAKE_MEMBER_EMAIL, password: DEV_FAKE_MEMBER_PASSWORD }),
     });
     expect(res.status).toBe(200);
-    const { sessionToken } = (await res.json()) as { sessionToken: string };
-    return { sessionToken, cookie: `dodok.session=${sessionToken}` };
+    const { user } = (await res.json()) as { user: { id: string } };
+    const { value } = await dev!.app.auth.old.openScript(user.id);
+    return { sessionToken: value, cookie: cookieOf({ "set-cookie": res.headers.getSetCookie() }) };
   };
   type Dms = {
     dms: Array<{ channel: { id: string }; agent: { handle: string }; lastMessageAt: string | null }>;

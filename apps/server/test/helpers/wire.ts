@@ -1,14 +1,42 @@
 import { type ClientToServerEvents, type ServerToClientEvents, WIRE_PROTOCOL } from "@dodok/shared";
 import { io, type Socket } from "socket.io-client";
 import type { DbOrTx } from "../../src/db/client";
+import { testEnv } from "./env";
 
 export type WireClient = Socket<ServerToClientEvents, ClientToServerEvents>;
 export type WirePayload<E extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[E]>[0];
 
 /** listen 중인 대상(App 또는 { url })에 소켓을 연다. 자동 재연결 없음 — connect_error 를 직접 볼 때 쓴다. */
-export function openWire(target: { readonly url: string }, auth: Record<string, unknown>): WireClient {
+export function openWire(
+  target: { readonly url: string },
+  auth: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
+): WireClient {
   if (!target.url) throw new Error("listen 중이 아니다 — app.fastify.listen 을 먼저 부른다");
-  return io(target.url, { auth, transports: ["websocket"], reconnection: false, forceNew: true });
+  return io(target.url, {
+    auth,
+    extraHeaders,
+    transports: ["websocket"],
+    reconnection: false,
+    forceNew: true,
+  });
+}
+
+/** 브라우저처럼 쿠키로 붙는다 */
+export const connectWeb = (
+  target: { readonly url: string },
+  cookie: string,
+  headers: Record<string, string> = { origin: testEnv.PUBLIC_URL! },
+): Promise<WireClient> => connected(openWire(target, { protocol: WIRE_PROTOCOL }, { ...headers, cookie }));
+
+function connected(socket: WireClient): Promise<WireClient> {
+  return new Promise((resolve, reject) => {
+    socket.once("connect", () => resolve(socket));
+    socket.once("connect_error", (err) => {
+      socket.close();
+      reject(err);
+    });
+  });
 }
 
 /** 앱(db 를 가진 대상)에 연 소켓 → 그 앱의 DB — 시나리오 보내기(scenario-steps `sendMessage`)가 보낼 세션을 고른다 */
@@ -22,13 +50,7 @@ export function connectWire(
 ): Promise<WireClient> {
   const socket = openWire(target, { token: sessionToken, protocol: WIRE_PROTOCOL });
   if (target.db) socketDbs.set(socket, target.db);
-  return new Promise((resolve, reject) => {
-    socket.once("connect", () => resolve(socket));
-    socket.once("connect_error", (err) => {
-      socket.close();
-      reject(err);
-    });
-  });
+  return connected(socket);
 }
 
 /** pred 를 만족하는 서버 이벤트 하나를 기다린다. */

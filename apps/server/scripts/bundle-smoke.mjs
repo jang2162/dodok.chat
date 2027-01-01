@@ -200,7 +200,6 @@ function bundleEnv(port, extraEnv) {
     PORT: String(port),
     DODOK_DATA_DIR: dataDir,
     PUBLIC_URL: `http://localhost:${port}`,
-    LOCAL_AUTH_TOKEN: secret(),
     AUTH_SECRET: secret(),
     // OpenClaw Gateway·브리지 토큰 변수는 없다 — Gateway 0개로 뜬다(멀티 Gateway 스펙 「.env」 절)
     DODOK_VAPID_SUBJECT: "mailto:smoke@example.com",
@@ -244,7 +243,7 @@ function startBundle(port, extraEnv) {
   const run = {
     child,
     startedAt: Date.now(),
-    secrets: [env.LOCAL_AUTH_TOKEN, env.AUTH_SECRET, env.SECRET_ENCRYPTION_KEYS, env.PGPASSWORD],
+    secrets: [env.AUTH_SECRET, env.SECRET_ENCRYPTION_KEYS, env.PGPASSWORD],
     exited: false,
     code: null,
     signal: null,
@@ -293,10 +292,8 @@ async function stop(run) {
 async function stage1() {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const localToken = randomBytes(24).toString("hex");
   const run = startBundle(port, {
     ...migrations,
-    LOCAL_AUTH_TOKEN: localToken,
     // 부팅 이정표(Gateway·푸시·플러그인·러너 파일·listening)가 info 에 시각과 함께 찍힌다 — 실패 때만 bootDiagnosis 가 낸다
     LOG_LEVEL: "info",
   });
@@ -321,7 +318,7 @@ async function stage1() {
     await new Promise((r) => setTimeout(r, 300));
     if (run.exited || !(await healthz()))
       failures.push("단계 1: GET /socket.io/socket.io.js 뒤 서버가 죽었다");
-    await mcpLive(base, localToken);
+    await mcpLive(base);
   }
   await stop(run);
   if (ok) {
@@ -332,13 +329,17 @@ async function stage1() {
   }
 }
 
-// 단계 1 의 /mcp — owner 로그인 → 개인 토큰 발급 → 토큰 없이 401 · initialize 200(serverInfo dodok) · tools/call list_channels 성공
-async function mcpLive(base, localToken) {
+// 단계 1 의 /mcp — 명령으로 낸 링크로 owner 의 비밀번호를 정하고 로그인 → 개인 토큰 발급 → 토큰 없이 401 · initialize 200(serverInfo dodok) · tools/call list_channels 성공
+async function mcpLive(base) {
   const json = async (path, init) => {
     const r = await fetch(`${base}${path}`, init).catch((e) => ({
       status: `요청 실패(${e.cause?.code ?? e.message})`,
     }));
-    return { status: r.status, body: typeof r.json === "function" ? await r.json().catch(() => null) : null };
+    return {
+      status: r.status,
+      body: typeof r.json === "function" ? await r.json().catch(() => null) : null,
+      cookie: (r.headers?.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; "),
+    };
   };
   const send = (path, body, headers = {}) =>
     json(path, {
@@ -346,9 +347,20 @@ async function mcpLive(base, localToken) {
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  const login = await send("/api/v1/auth/local", { token: localToken });
-  if (login.status !== 200) return failures.push(`단계 1: /mcp 준비 — 로컬 로그인이 ${login.status}`);
-  const session = { authorization: `Bearer ${login.body.sessionToken}` };
+  // 옮긴 자료의 비밀번호는 모른다
+  const link = await runChild(process.execPath, ["dist/main.js", "admin", "reset-link", "owner"], {
+    cwd: appDir,
+    env: { ...bundleEnv(Number(new URL(base).port), migrations) },
+  });
+  const key = /\/recover#(\S+)/.exec(link.output)?.[1];
+  if (link.code !== 0 || !key)
+    return failures.push(`단계 1: admin reset-link 가 exit ${link.code} — 링크가 없다`);
+  const password = randomBytes(24).toString("hex");
+  const recovered = await send("/api/auth/recover", { key, password });
+  if (recovered.status >= 300) return failures.push(`단계 1: 비밀번호 정하기가 ${recovered.status}`);
+  const login = await send("/api/auth/sign-in", { login: "owner", password });
+  if (login.status !== 200) return failures.push(`단계 1: 로그인이 ${login.status}`);
+  const session = { cookie: login.cookie };
   const issued = await send("/api/v1/me/tokens", { label: "bundle-smoke" }, session);
   if (issued.status !== 201) return failures.push(`단계 1: /mcp 준비 — 개인 토큰 발급이 ${issued.status}`);
   const mcp = (body, token) =>
@@ -440,7 +452,6 @@ async function stage4() {
     PATH: process.env.PATH,
     DODOK_DATA_DIR: untouched,
     PUBLIC_URL: "https://dodok.example.com",
-    LOCAL_AUTH_TOKEN: randomBytes(32).toString("hex"),
     AUTH_SECRET: randomBytes(32).toString("hex"),
     SECRET_ENCRYPTION_KEYS: secretKeys,
     DATABASE_URL: "postgres://u:url-password@127.0.0.1:1/x",
@@ -448,7 +459,7 @@ async function stage4() {
   const ok = await runChild(process.execPath, ["dist/main.js", "config", "check"], { cwd: appDir, env });
   if (ok.code !== 0 || !ok.output.includes("PUBLIC_URL=https://dodok.example.com"))
     failures.push(`단계 4: config check 가 exit ${ok.code ?? ok.signal}`);
-  if ([env.AUTH_SECRET, env.LOCAL_AUTH_TOKEN, secretKeys, "url-password"].some((s) => ok.output.includes(s)))
+  if ([env.AUTH_SECRET, secretKeys, "url-password"].some((s) => ok.output.includes(s)))
     failures.push("단계 4: config check 의 출력에 비밀이 있다");
   const { AUTH_SECRET, ...rest } = env;
   const old = await runChild(process.execPath, ["dist/main.js"], {

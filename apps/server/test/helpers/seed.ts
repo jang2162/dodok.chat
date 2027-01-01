@@ -1,3 +1,4 @@
+import type { PushOwner } from "../../src/modules/push/service";
 import {
   type Agent,
   dodokSessionKey,
@@ -202,14 +203,14 @@ const ownGateway = (workspaceId: string): string =>
   workspaceId === DEFAULT_ORG_ID ? FAKE_GATEWAY_ID : uuid();
 
 /**
- * 푸시 구독의 주인(사용자 + 등록한 세션). 구독은 세션 FK 가 있어야 들어간다 — Better Auth user 행이 없으면 넣고(이메일은 id 로
+ * 푸시 구독의 주인(사용자 + 등록한 세션). 구독은 세션 FK 가 있어야 들어간다 — 옛 로그인의 사람 행이 없으면 넣고(이메일은 id 로
  * 만든 자리값) 세션 행을 새로 만든다. 부를 때마다 새 세션이다
  */
 export async function seedSession(
   db: DbOrTx,
   userId: string,
   expiresAt: Date = new Date(Date.now() + 30 * 24 * 3600_000),
-): Promise<{ userId: string; sessionId: string }> {
+): Promise<PushOwner> {
   const now = new Date();
   await db.login
     .insert(user)
@@ -219,7 +220,7 @@ export async function seedSession(
   await db.login
     .insert(session)
     .values({ id: sessionId, token: uuid(), userId, expiresAt, createdAt: now, updatedAt: now });
-  return { userId, sessionId };
+  return { userId, sessionId, script: true };
 }
 
 /**

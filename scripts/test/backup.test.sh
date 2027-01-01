@@ -15,7 +15,6 @@ want() { if grep -qF -- "$2" <<<"$3"; then ok "$1"; else die "$1 — 「$2」 �
 # 스크립트는 compose.yaml 에만 있다
 cat >"$work/env" <<'ENV'
 PUBLIC_URL=https://dodok.example.com
-LOCAL_AUTH_TOKEN=backup-test-local-token
 AUTH_SECRET=backup-test-auth-secret-0123456789abcdef
 SECRET_ENCRYPTION_KEYS=k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 POSTGRES_PASSWORD=unused
@@ -42,7 +41,7 @@ server() { # 번들로 명령 하나. $1 은 로그인
   local login="$1"
   shift
   env -i PATH="$PATH" HOME="$work" DODOK_DATA_DIR="$work/data" LOG_LEVEL=warn HOST=127.0.0.1 PORT="${http:-3000}" PUBLIC_URL=http://127.0.0.1:3000 \
-    LOCAL_AUTH_TOKEN=backup-test-local-token AUTH_SECRET=backup-test-auth-secret-0123456789abcdef \
+    AUTH_SECRET=backup-test-auth-secret-0123456789abcdef \
     SECRET_ENCRYPTION_KEYS=k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
     DODOK_MIGRATIONS_DIR="$PWD/apps/server/drizzle-pg" DODOK_SQLITE_MIGRATIONS_DIR="$PWD/apps/server/drizzle" \
     DATABASE_URL="postgres://$login@127.0.0.1:$port/dodok" PGPASSWORD="$password" node apps/server/dist/main.js "$@" 2>&1

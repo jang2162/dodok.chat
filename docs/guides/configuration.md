@@ -21,9 +21,6 @@
 | `SECRET_ENCRYPTION_KEYS` | 예 | - | 예 | 아니오 | DB에 저장하는 비밀값을 암호화하는 키 목록(`id:base64 32바이트`, 쉼표 구분, 첫 키로 암호화). 키 만들기: `echo "k1:$(openssl rand -base64 32)"` |
 | `TRUST_PROXY` | 아니오 | - | 아니오 | 아니오 | 믿는 리버스 프록시의 IP·CIDR(쉼표 목록, 프록시 하나면 `/32`). 비우거나 `false` 면 아무도 믿지 않는다. `true` 와 대역 이름은 받지 않는다. |
 | `AUTH_SECRET` | 예 | - | 예 | 아니오 | 세션 서명 비밀(32자 이상). |
-| `LOCAL_AUTH_TOKEN` | 예 | - | 예 | 아니오 | 로그인 토큰이자 owner 의 비밀번호(16자 이상). 바꾸면 기존 세션이 끊긴다. |
-| `OWNER_HANDLE` | 아니오 | `owner` | 아니오 | 아니오 | owner 의 핸들. |
-| `DODOK_WORKSPACE_NAME` | 아니오 | `dodok` | 아니오 | 아니오 | 처음 뜰 때 만드는 워크스페이스의 이름. |
 | `DODOK_BRIDGE_URL` | 아니오 | - | 아니오 | 아니오 | 플러그인이 붙을 공개 주소. 비우면 `PUBLIC_URL` 에서 만든다(`https:` → `wss:`, `/bridge`). |
 | `DODOK_DATA_DIR` | 아니오 | `./data` | 아니오 | 아니오 | 첨부·Gateway 신원을 두는 폴더. 이미지는 `/data` 로 고정한다. |
 | `DODOK_DB_PATH` | 아니오 | - | 아니오 | 아니오 | 0.3.0 앞의 SQLite 파일. `migrate` 가 여기서 가져온다. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`. |

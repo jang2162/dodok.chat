@@ -5,10 +5,8 @@ import { join } from "node:path";
 import { DrizzleQueryError, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createAuth } from "../src/auth";
 import { createOrgDb } from "../src/db/client";
 import { openPg } from "../src/db/pg";
-import { session } from "../src/db/schema";
 import { DEFAULT_ORG_ID } from "../src/default-org";
 import { createLogger } from "../src/logger";
 import { briefOf, withoutValues } from "../src/safe-error";
@@ -136,27 +134,6 @@ it("구역의 질의가 거절당해도, 저장할 때 거절당해도 값이 �
   } finally {
     await pg.close();
   }
-});
-
-it("Better Auth 가 문구로 넘긴 질의 오류에 세션 토큰이 없다", async () => {
-  const pg = openPg({ url: await newDatabaseUrl(), poolMax: 2 });
-  const lines: string[] = [];
-  try {
-    const log = createLogger("trace", { write: (line: string) => void lines.push(line) });
-    const db = createOrgDb(pg, DEFAULT_ORG_ID);
-    const auth = createAuth(db, { AUTH_SECRET: "x".repeat(32), PUBLIC_URL: "http://127.0.0.1:3000" }, log);
-    const err = await failed(() =>
-      db.login
-        .select()
-        .from(session)
-        .where(sql`token = ${SECRET}::int`),
-    );
-    (await auth.$context).logger.error(err.message);
-  } finally {
-    await pg.close();
-  }
-  expect(lines.join("")).toContain("better-auth: Failed query:");
-  expect(lines.join("")).not.toContain("고객");
 });
 
 describe("DB 에 붙지 못한 서버", () => {

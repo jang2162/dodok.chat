@@ -48,8 +48,8 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
     inSection(ctx.db, async (request, reply) => {
       const input = parseBody(PushSubscriptionInput, request.body);
       const userAgent = request.headers["user-agent"]?.slice(0, USER_AGENT_MAX);
-      const { id: userId, sessionId } = sessionUser(request);
-      await upsertSubscription(ctx.db, { userId, sessionId }, input, userAgent);
+      const { id: userId, sessionId, script } = sessionUser(request);
+      await upsertSubscription(ctx.db, { userId, sessionId, script }, input, userAgent);
       return reply.code(204).send();
     }),
   );
@@ -78,8 +78,10 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
       if (!ctx.capabilities()[input.platform]) {
         throw apiError("PUSH_UNAVAILABLE", `${input.platform} push is not configured on this server`);
       }
-      const { id: userId, sessionId } = sessionUser(request);
-      return { id: (await upsertDevice(ctx.db, userId, sessionId, input, new Date())).id };
+      const { id: userId, sessionId, script } = sessionUser(request);
+      return {
+        id: (await upsertDevice(ctx.db, { userId, sessionId, script }, input, new Date())).id,
+      };
     }),
   );
 

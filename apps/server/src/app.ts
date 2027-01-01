@@ -14,8 +14,9 @@ import { Server } from "socket.io";
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
 import { type Auth, createAuth } from "./auth";
-import { bootstrapOwner } from "./auth/owner";
-import { createIpLimit, registerAuthRoutes } from "./auth/routes";
+import { toHttpError } from "./auth/problem";
+import { toAuthRequest } from "./auth/request";
+import { createIpLimit, ownerIdOf, registerAuthRoutes } from "./auth/routes";
 import { isLocalVapidSubject, type ServerConfig } from "./config";
 import { createOrgDb, type Db } from "./db/client";
 import { openPg } from "./db/pg";
@@ -36,6 +37,8 @@ import { apiError, HttpError, httpStatusToErrorCode } from "./http/errors";
 import { isOrgRequest, registerOrgScope, sendProblem } from "./http/org-scope";
 import { allowedOrigins } from "./http/origins";
 import { registerWebStatic } from "./http/web-static";
+import { registerAuth } from "@sillplate/auth/fastify";
+import { HttpProblem } from "@sillplate/http";
 import { fastifyRequestIdOptions, registerCore } from "@sillplate/http/fastify";
 import { createLogger, type Logger, RedactingLogController, requestLogSerializer } from "./logger";
 import { registerAttachmentRoutes } from "./modules/attachments/routes";
@@ -53,7 +56,7 @@ import { getChannel } from "./modules/channels/service";
 import { registerMemberManageRoutes } from "./modules/members/manage.routes";
 import { registerMemberRoutes } from "./modules/members/routes";
 import { createDiskMonitor, type DiskState } from "./modules/ops/health";
-import { createRestLimits } from "./modules/ops/http-limits";
+import { createRestLimits, recordRateLimit } from "./modules/ops/http-limits";
 import { ipPrefix } from "./modules/ops/ip";
 import { LIMITS, type Limits } from "./modules/ops/limits";
 import { monotonicNow, TokenBucket } from "./modules/ops/ratelimit";
@@ -84,7 +87,7 @@ import { bridgePublicUrl } from "./modules/setup/status";
 import { verifyBridgeTokenDb } from "./modules/setup/tokens";
 import { ServerBus } from "./realtime/bus";
 import { sweepAvatars } from "./modules/profile/avatars";
-import { attachWire, disconnectSessions, disconnectUser, sweepExpiredSessions } from "./realtime/socket";
+import { attachWire, disconnectSessions, disconnectUser, sweepSessions } from "./realtime/socket";
 import type { WireServer } from "./realtime/types";
 import { serverVersionLabel } from "./version";
 import { type Services, sessionRecoverTargets } from "./wiring";
@@ -102,7 +105,7 @@ export { PUSH_DRAIN_TIMEOUT_MS, startAttachmentSweeper, watchGatewayReconnecting
 export const APP_CLOSE_TIMEOUT_MS = 10_000;
 /** 첨부 정리 주기(스펙 4.7 — 시작 때 한 번, 그 뒤 한 시간마다) */
 export const ATTACHMENT_SWEEP_INTERVAL_MS = 3600_000;
-/** 만료 세션 청소 주기 — 만료 행을 지우고 그 wire 소켓을 끊는다(socket.ts sweepExpiredSessions). 만료 뒤 소켓은 최대 이만큼 산다 */
+/** 만료 세션 청소 주기 — 만료 행을 지우고 그 wire 소켓을 끊는다(socket.ts sweepSessions). 만료 뒤 소켓은 최대 이만큼 산다 */
 export const SESSION_SWEEP_INTERVAL_MS = 60_000;
 
 export type AppDeps = {
@@ -194,7 +197,7 @@ export type App = {
   orgs: Orgs;
   workspaceId: string;
   auth: Auth;
-  /** 부팅 때 보장한 owner 의 id (= Better Auth user.id = users.id) */
+  /** 뜰 때의 소유자. 첫 설정을 마치기 전에 떴으면 빈 글자다 — 시험과 개발 서버만 읽는다 */
   ownerUserId: string;
   /** 붙은 어댑터들 — 런은 에이전트의 provider 로 고른다 */
   registry: AdapterRegistry;
@@ -221,7 +224,7 @@ export type App = {
 };
 
 /**
- * 스펙 2장 부팅 순서: db → auth·owner → bus → Fastify → Socket.IO → 어댑터 생성(레지스트리) → 서비스 배선 → 라우트·wire →
+ * 스펙 2장 부팅 순서: db → auth → bus → Fastify → Socket.IO → 어댑터 생성(레지스트리) → 서비스 배선 → 라우트·wire →
  * 부팅 정리(recoverOnBoot) → ready → 어댑터마다 connect(). 도중에 실패하면 만든 것을 역순으로 닫고 그 오류를 다시 던진다.
  */
 export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promise<App> {
@@ -258,12 +261,14 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const db = createOrgDb(pg, DEFAULT_ORG_ID);
     undo.push({ step: "sections", run: () => db.idle() }); // 되돌리는 사이 시작된 구역이 닫힌 DB 에 쓰지 않게
     db.onSlow((entered) => logger.warn({ err: entered }, "section held the line too long"));
-    await db.section(() => ensureWorkspace(db, config.DODOK_WORKSPACE_NAME));
+    await db.section(() => ensureWorkspace(db));
     await db.section(() => renewSecrets(db, logger));
     syncKeyFiles(config.DODOK_DATA_DIR, logger);
     const workspaceId = db.orgId;
-    const auth = createAuth(db, config, logger);
-    const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);
+    /** 소켓 서버가 생기면 채운다. 그 전에는 닫을 소켓이 없다 */
+    let closeSockets: (sessionIds: readonly string[]) => void = () => {};
+    const auth = createAuth({ db, config, logger, onSessionsEnded: (ids) => closeSockets(ids) });
+    const ownerUserId = (await db.section(() => ownerIdOf(db, workspaceId))) ?? "";
     // 핸드셰이크와 첨부 HTTP 가 같은 검증을 쓴다 — 토큰 id 와 그 토큰의 Gateway. 꺼진·승인 전 Gateway 의 토큰은 핸드셰이크에서
     // 어댑터가, 첨부 HTTP 에서 acceptBridgeGateway 가 거절한다. DB 오류는 던지고, 부르는 쪽이 거절로 본다
     const verifyBridgeToken = (presented: unknown) => db.section(() => verifyBridgeTokenDb(db, presented));
@@ -323,7 +328,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       isOrgRequest(request)
         ? sendProblem(request, reply, error)
         : reply.status(error.status).send(error.body);
-    fastify.setErrorHandler((error, request, reply) => {
+    fastify.setErrorHandler((thrown, request, reply) => {
+      const error = thrown instanceof HttpProblem ? toHttpError(thrown) : thrown;
+      if (thrown instanceof HttpProblem && thrown.headers) reply.headers(thrown.headers);
       if (error instanceof HttpError) {
         // INTERNAL HttpError(저장값 계약 위반 등)는 서버 버그다 — 원인(cause)과 함께 남긴다
         if (error.body.code === "INTERNAL")
@@ -356,6 +363,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       reply.header("X-Request-Id", request.id);
       done();
     });
+    // 첫 설정을 마치기 전의 새 서버는 화면과 첫 설정 말고 모두 401 이다
+    fastify.addHook("onRequest", async (request) => auth.gate(toAuthRequest(request)));
     // 빌드된 웹·보안 헤더(앱 컨테이너 하나 스펙 3.2). 보안 헤더 훅이 뒤에 붙는 모든 라우트에 걸리게 라우트보다 먼저 둔다
     let llmsTxt = "";
     registerWebStatic(fastify, {
@@ -372,6 +381,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       serveClient: false,
     });
     undo.push({ step: "io", run: () => io.close() });
+    closeSockets = (ids) => db.afterCommit(() => disconnectSessions(io, ids));
 
     // 제어 도구의 주체는 그 연결의 열린 런에서 찾고(스펙 「그 런을 시킨 사람」 절), 없으면 끝난 런의 이름이라 실행하지 않는다
     const controlCall = async (
@@ -673,22 +683,24 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // requireSession·업로드가 request.server.restLimits 로 찾는다(http-limits.ts)
     fastify.decorate("restLimits", createRestLimits({ limits, ops, now: limitClock }));
     // 만료 세션: 지금 한 번, 그 뒤 주기마다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
-    const sweepFailed = (err: unknown) => logger.error({ err }, "session sweep failed");
-    const sweepSessions = async () => {
-      try {
-        const ids = await sweepExpiredSessions(io, db);
-        if (ids.length > 0) logger.info({ count: ids.length }, "expired sessions swept");
-      } catch (err) {
-        logger.error({ err }, "session sweep failed");
-      }
-    };
-    await sweepSessions();
+    let sweeping: Promise<void> | undefined;
+    const sweepOnceMore = () =>
+      (sweeping ??= sweepSessions(io, { auth, appOrigin: config.PUBLIC_URL })
+        .then(
+          (count) => void (count > 0 && logger.info({ count }, "sockets of ended sessions closed")),
+          (err: unknown) => logger.error({ err }, "session sweep failed"),
+        )
+        .finally(() => (sweeping = undefined)));
+    await sweepOnceMore();
     const sessionSweepTimer = setInterval(
-      () => db.later(sweepSessions, sweepFailed),
+      sweepOnceMore,
       deps.sessionSweepIntervalMs ?? SESSION_SWEEP_INTERVAL_MS,
     );
     sessionSweepTimer.unref();
-    const closeSessionSweep = async () => clearInterval(sessionSweepTimer);
+    const closeSessionSweep = async () => {
+      clearInterval(sessionSweepTimer);
+      await sweeping;
+    };
     undo.push({ step: "session-sweep", run: closeSessionSweep });
     // 디스크 여유(운영 보강 스펙 5.4): 지금 한 번, 그 뒤 10분마다. 사건을 남기므로 ops 뒤에 만들고 ops 보다 먼저 닫는다
     const monitor = createDiskMonitor({
@@ -711,9 +723,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       db,
       logger,
       workspaceId,
-      betterAuthPerMin: limits.betterAuthPerMin,
       loginLimit,
-      ops,
       disconnectSessions: (sessionIds) => db.afterCommit(() => disconnectSessions(io, sessionIds)),
     });
     registerMemberRoutes(fastify, {
@@ -728,8 +738,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       invitePublicLimit,
       ops,
       limitNow: limitClock,
-      disconnectUser: (userId) => db.afterCommit(() => disconnectUser(io, workspaceId, userId)),
-      disconnectSessions: (sessionIds) => db.afterCommit(() => disconnectSessions(io, sessionIds)),
     });
     registerMemberManageRoutes(fastify, {
       auth,
@@ -866,7 +874,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 이미 나간 러너·플러그인·데스크톱 앱이 읽는 { code, message } 가 바뀐다
     await fastify.register(async (core) => {
       await registerCore(core, {
-        publicConfig: () => config.publicValues,
+        publicConfig: async () => ({ ...config.publicValues, ...(await auth.publicConfig()) }),
         readiness: [
           {
             name: "database",
@@ -877,6 +885,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
           },
         ],
         notFoundHandler: false,
+      });
+      // 로그인의 주소(`/api/auth/*`)도 새 오류 형식이라 이 안에 둔다
+      await registerAuth(core, auth);
+      core.addHook("onResponse", async (request, reply) => {
+        if (reply.statusCode === 429) recordRateLimit(ops, request);
       });
     });
     // 인증 없이 열려 있다 — 워크스페이스 id·어댑터 상세는 내놓지 않는다(운영 보강 스펙 8장, 상세는 owner 전용 ops/status)
@@ -1006,9 +1019,12 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
   }
 }
 
-/** 이 조직의 행이 없으면 만든다. dev:fake 가 createApp 전에 시드를 넣을 때도 쓴다 */
-export async function ensureWorkspace(db: Db, name: string): Promise<void> {
-  await db.insert(workspaces).values({ id: db.orgId, name, createdAt: new Date() }).onConflictDoNothing();
+/** 이 조직의 행이 없으면 만든다. 이름은 첫 설정이 바꾼다. dev:fake 가 createApp 전에 시드를 넣을 때도 쓴다 */
+export async function ensureWorkspace(db: Db): Promise<void> {
+  await db
+    .insert(workspaces)
+    .values({ id: db.orgId, name: "dodok", createdAt: new Date() })
+    .onConflictDoNothing();
 }
 
 /** /healthz — 상수 대신 실제로 한 번 읽는다(리뷰 sc-t1 이월 6) */

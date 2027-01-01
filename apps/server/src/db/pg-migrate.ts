@@ -14,7 +14,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate as drizzleMigrate } from "drizzle-orm/node-postgres/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
-import { adoptLogins } from "../accounts/adopt";
+import { adoptLogins, loginsPending } from "../accounts/adopt";
 import { migrationsFolder } from "../runtime";
 import { importIfNeeded, importState, assertUsable } from "../sqlite-import/import";
 import type { RelocateFiles } from "../sqlite-import/files";
@@ -51,7 +51,10 @@ async function pendingFiles(pool: pg.Pool, dir: string): Promise<MigrationMeta[]
   return files.filter((f) => f.folderMillis > last);
 }
 
-/** core 다음에 도는 이 앱의 것. 옮기지 않은 SQLite 도 남은 일로 센다 — 그 전에 서버가 뜨면 빈 자료를 지금 것으로 보인다 */
+/**
+ * core 다음에 도는 이 앱의 것. 옮기지 않은 SQLite 와 계정도 남은 일로 센다 — 그 전에 서버가 뜨면 빈 자료를 지금 것으로 보이거나 아무도
+ * 들어오지 못한다
+ */
 function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): ServiceMigrator {
   const dir = opts.dir ?? migrationsFolder();
   return {
@@ -65,7 +68,11 @@ function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): Ser
     },
     async pending({ pool }) {
       const state = await importState(db, opts.sqliteFile);
-      return (await pendingFiles(pool, dir)).length + (state === "pending" || state === "stale" ? 1 : 0);
+      return (
+        (await pendingFiles(pool, dir)).length +
+        (state === "pending" || state === "stale" ? 1 : 0) +
+        ((await loginsPending(pool)) ? 1 : 0)
+      );
     },
   };
 }
@@ -90,9 +97,15 @@ export async function assertMigrated(db: Pg, opts: MigrateOptions): Promise<void
 }
 
 /** 서버가 `withTenant` 밖에서 직접 읽고 쓰는 테이블 — 0.21 까지의 로그인과 알림 받을 기기. 조직의 것이 아니다 */
-const LOGIN_TABLES = ["user", "session", "account", "verification", "push_subscriptions", "push_devices"].map(
-  (name) => `public."${name}"`,
-);
+const LOGIN_TABLES = [
+  "user",
+  "session",
+  "account",
+  "verification",
+  "previous_token",
+  "push_subscriptions",
+  "push_devices",
+].map((name) => `public."${name}"`);
 
 /**
  * 서버(`serve`) 전용 DB 로그인에 필요한 권한만 준다. `migrate` 를 돌린 로그인으로 부르고 몇 번 불러도 같다. `password` 를 주면 로그인이

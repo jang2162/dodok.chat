@@ -1,351 +1,438 @@
-import { one } from "../src/db/client";
+/** 사람의 로그인 — 화면이 쓰는 길, 업데이트하기 전에 열어 둔 화면의 길, 옛 로컬 토큰을 쓰는 스크립트의 길 */
 import { User } from "@dodok/shared";
-import { mkdirSync, rmSync } from "node:fs";
-import { request as httpRequest } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import pino from "pino";
-import { v7 as uuidv7 } from "uuid";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { OWNER_EMAIL, verifySessionToken } from "../src/auth";
-import { account, session, user } from "../src/db/schema";
-import { memberships, users } from "../src/db/schema";
-import { BETTER_AUTH_HTTP_PATHS } from "../src/auth/routes";
-import { bootTestApp, login, TEST_LOCAL_TOKEN, userWithRole } from "./helpers/app";
-import { openSession, rowTokenOf } from "./helpers/session";
+import { DEACTIVATED_LOGIN } from "../src/auth";
+import { verifyOldHash } from "../src/auth/previous-token";
+import { RELOAD_TO_SIGN_IN } from "../src/auth/routes";
+import { memberships, users, workspaces } from "../src/db/schema";
+import { bootTestApp, joinMember, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { cookieOf, signInWeb } from "./helpers/session";
 
-let app: App | undefined;
-let tmpDir: string | undefined;
-afterEach(async () => {
-  await app?.close();
-  if (tmpDir) {
-    rmSync(tmpDir, { recursive: true, force: true });
-  }
-  app = undefined;
-  tmpDir = undefined;
-});
+let app: App;
+afterEach(() => app.close());
 
-const local = (a: App, token: unknown) =>
-  a.fastify.inject({ method: "POST", url: "/api/v1/auth/local", payload: { token } });
+const roomy = { limits: { localLoginPerMin: 100 } };
+type Headers = Record<string, string>;
+const post = (url: string, payload?: object, headers: Headers = {}) =>
+  app.fastify.inject({ method: "POST", url, headers, ...(payload ? { payload } : {}) });
+const signIn = (login: string, password: string) => post("/api/auth/sign-in", { login, password });
+const local = (payload: object, headers?: Headers) => post("/api/v1/auth/local", payload, headers);
+const me = (headers: Headers) => app.fastify.inject({ url: "/api/v1/auth/me", headers });
+const status = async (headers: Headers) => (await me(headers)).statusCode;
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const rows = async <T>(text: string, values: unknown[] = []) =>
+  (await app.auth.old.pool.query(text, values)).rows as T[];
+const oldHashOf = async (userId: string) =>
+  (await rows<{ password: string }>("SELECT password FROM public.account WHERE user_id = $1", [userId]))[0]!
+    .password;
+const setDeactivated = (userId: string, at: Date | null) =>
+  app.db.update(memberships).set({ deactivatedAt: at }).where(eq(memberships.userId, userId));
 
-describe("auth", () => {
-  it("첫 부팅에 owner 가 만들어지고 로컬 토큰으로 로그인하면 sessionToken 이 온다", async () => {
+describe("웹 로그인", () => {
+  it("소유자는 owner 와 옛 토큰 값으로 들어온다. 응답에는 세션 값이 없다", async () => {
     app = await bootTestApp();
-    const bad = await local(app, "wrong-wrong-wrong-1");
-    expect(bad.statusCode).toBe(401);
-    expect(bad.json()).toEqual({ code: "UNAUTHORIZED", message: expect.any(String) });
-
-    const ok = await local(app, TEST_LOCAL_TOKEN);
-    expect(ok.statusCode).toBe(200);
-    const { sessionToken, user: me } = ok.json();
-    expect(User.parse(me)).toEqual(me);
-    expect(me).toMatchObject({ id: app.ownerUserId, workspaceId: app.workspaceId, handle: "owner" });
-    expect(sessionToken).toEqual(expect.any(String));
-    const cookie = ok.cookies.find((c) => c.name === "dodok.session");
-    expect(cookie).toMatchObject({ value: sessionToken, httpOnly: true, path: "/", sameSite: "Lax" });
-    expect(cookie?.secure).toBeFalsy();
-
-    const res = await app.fastify.inject({
-      method: "GET",
-      url: "/api/v1/auth/me",
-      headers: { authorization: `Bearer ${sessionToken}` },
-    });
+    const res = await signIn("owner", TEST_LOCAL_TOKEN);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({
-      user: me,
+    expect(res.json()).toMatchObject({ status: "signed_in", user: { id: app.ownerUserId } });
+    const session = res.cookies.find((c) => c.name === "dodok.session_token");
+    expect(session).toMatchObject({ httpOnly: true, path: "/", sameSite: "Lax" });
+    expect(session?.secure).toBeFalsy();
+    expect(res.body).not.toContain(session!.value.split(".")[0]);
+
+    const mine = await me({ cookie: cookieOf(res.headers) });
+    expect(mine.json()).toEqual({
+      user: expect.objectContaining({ id: app.ownerUserId, handle: "owner" }),
       workspaceId: app.workspaceId,
       workspace: { id: app.workspaceId, name: "dodok" },
       role: "owner",
       status: { mode: "auto", modeUntil: null, message: null, dndAllowApprovals: true },
     });
-    // sessionId 는 세션 행의 id 다 — 토큰 원문이 아니다(wire 소켓이 socket.data 에 둔다)
-    const row = await one(
-      app.db.login
-        .select()
-        .from(session)
-        .where(eq(session.token, rowTokenOf(sessionToken))),
+    expect(User.parse(mine.json().user)).toEqual(mine.json().user);
+  });
+
+  it("멤버는 가입한 이메일로 들어온다 — 대소문자는 가리지 않는다", async () => {
+    app = await bootTestApp();
+    const bee = await joinMember(app);
+    expect((await signIn("BEE@Example.com", bee.password)).json()).toMatchObject({ user: { id: bee.id } });
+    const wrong = await signIn(bee.email, "wrong-wrong-wrong");
+    const nobody = await signIn("nobody@example.com", "wrong-wrong-wrong");
+    expect([wrong.statusCode, nobody.statusCode]).toEqual([401, 401]);
+    const { requestId: _a, instance: _b, ...left } = wrong.json();
+    const { requestId: _c, instance: _d, ...right } = nobody.json();
+    expect(left).toEqual(right);
+  });
+
+  it("PUBLIC_URL 이 https 면 쿠키에 Secure 가 붙고, http 로 온 비밀번호는 받지 않는다", async () => {
+    app = await bootTestApp({ PUBLIC_URL: "https://chat.example.com", TRUST_PROXY: "127.0.0.1/32" });
+    expect((await signIn("owner", TEST_LOCAL_TOKEN)).statusCode).toBe(403);
+    const res = await post(
+      "/api/auth/sign-in",
+      { login: "owner", password: TEST_LOCAL_TOKEN },
+      { "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.5" },
     );
-    expect(await verifySessionToken(app.auth, sessionToken)).toEqual({ userId: me.id, sessionId: row?.id });
-    expect(row?.id).not.toBe(sessionToken);
-    expect(await verifySessionToken(app.auth, "nope")).toBeNull();
-    // 헤더 값이 될 수 없는 입력도 예외가 아니라 null (wire auth.token 은 임의 유니코드)
-    expect(await verifySessionToken(app.auth, "토큰")).toBeNull();
-    expect(await verifySessionToken(app.auth, "a\nb")).toBeNull();
+    expect(res.statusCode).toBe(200);
+    expect(res.cookies.every((c) => c.secure)).toBe(true);
   });
 
-  it("owner 는 Better Auth user·credential account 와 users·memberships(owner) 에 같은 id 로 한 번만 생긴다", async () => {
+  it("로그아웃하면 그 세션만 끝난다", async () => {
     app = await bootTestApp();
-    const id = app.ownerUserId;
-    expect(id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await app.db.login.select().from(user)).toEqual([
-      expect.objectContaining({ id, email: OWNER_EMAIL, name: "owner", emailVerified: true }),
-    ]);
-    const accounts = await app.db.login.select().from(account);
-    expect(accounts).toEqual([
-      expect.objectContaining({ userId: id, providerId: "credential", accountId: id }),
-    ]);
-    expect(accounts[0]?.password).not.toContain(TEST_LOCAL_TOKEN);
-    expect(await app.db.select().from(users)).toEqual([
-      expect.objectContaining({
-        id,
-        workspaceId: app.workspaceId,
-        handle: "owner",
-        displayName: "owner",
-        email: OWNER_EMAIL,
-        authProvider: "local",
-      }),
-    ]);
-    expect(await app.db.select().from(memberships)).toEqual([
-      expect.objectContaining({ workspaceId: app.workspaceId, userId: id, role: "owner" }),
-    ]);
+    const [one, two] = [
+      await signInWeb(app, "owner", TEST_LOCAL_TOKEN),
+      await signInWeb(app, "owner", TEST_LOCAL_TOKEN),
+    ];
+    const out = await post("/api/v1/auth/logout", undefined, one);
+    expect([out.statusCode, out.json()]).toEqual([200, { ok: true }]);
+    expect([await status(one), await status(two)]).toEqual([401, 200]);
+    expect((await post("/api/auth/sign-out", undefined, two)).statusCode).toBeLessThan(300);
+    expect(await status(two)).toBe(401);
   });
 
-  it("인증 없는 REST 는 401 ApiError", async () => {
+  it("비활성 멤버는 비밀번호가 맞을 때만 비활성이라고 듣는다", async () => {
     app = await bootTestApp();
-    const none = await app.fastify.inject({ method: "GET", url: "/api/v1/auth/me" });
-    expect(none.statusCode).toBe(401);
-    expect(none.json()).toEqual({ code: "UNAUTHORIZED", message: expect.any(String) });
-    const wrong = await app.fastify.inject({
-      method: "GET",
-      url: "/api/v1/auth/me",
-      headers: { authorization: "Bearer not-a-session" },
-    });
+    const bee = await joinMember(app);
+    await setDeactivated(bee.id, new Date());
+    const blocked = await signIn(bee.email, bee.password);
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json()).toMatchObject({ reason: "account_blocked", userMessage: DEACTIVATED_LOGIN });
+    expect(blocked.headers["set-cookie"]).toBeUndefined();
+    const wrong = await signIn(bee.email, "wrong-wrong-wrong");
     expect(wrong.statusCode).toBe(401);
-    expect(wrong.json()).toEqual({ code: "UNAUTHORIZED", message: expect.any(String) });
+    expect(wrong.body).not.toContain("비활성");
+    expect(await status(bee)).toBe(401);
+    await setDeactivated(bee.id, null);
+    expect((await signIn(bee.email, bee.password)).statusCode).toBe(200);
   });
 
-  it("dodok.session 쿠키로도 인증되고, 로그아웃하면 그 세션은 더 이상 통하지 않는다", async () => {
+  it("멤버 행이 없는 계정은 들이지 않는다", async () => {
     app = await bootTestApp();
-    const { token } = await login(app);
-    const cookieHeaders = { cookie: `dodok.session=${token}` };
-    const me = await app.fastify.inject({ method: "GET", url: "/api/v1/auth/me", headers: cookieHeaders });
-    expect(me.statusCode).toBe(200);
-    expect(me.json().user.id).toBe(app.ownerUserId);
-
-    const out = await app.fastify.inject({
-      method: "POST",
-      url: "/api/v1/auth/logout",
-      headers: cookieHeaders,
-    });
-    expect(out.statusCode).toBe(200);
-    expect(out.json()).toEqual({ ok: true });
-    expect(out.cookies.find((c) => c.name === "dodok.session")?.value).toBe("");
-
-    expect(await verifySessionToken(app.auth, token)).toBeNull();
-    const after = await app.fastify.inject({
-      method: "GET",
-      url: "/api/v1/auth/me",
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(after.statusCode).toBe(401);
+    const bee = await joinMember(app);
+    await app.db.delete(memberships).where(eq(memberships.userId, bee.id));
+    expect((await signIn(bee.email, bee.password)).statusCode).toBe(403);
   });
+});
 
-  it("토큰이 바뀌면 다음 부팅에서 owner 비밀번호가 갱신되고 기존 세션은 끊긴다", async () => {
-    tmpDir = join(tmpdir(), `dodok-auth-${uuidv7()}`);
-    mkdirSync(tmpDir);
-    const DODOK_DB_PATH = join(tmpDir, "dodok.sqlite");
-
-    const first = await bootTestApp({ DODOK_DB_PATH });
-    const ownerId = first.ownerUserId;
-    const oldSession = (await local(first, TEST_LOCAL_TOKEN)).json().sessionToken as string;
-    expect(await verifySessionToken(first.auth, oldSession)).toMatchObject({ userId: ownerId });
-    await first.close();
-
-    const NEW_TOKEN = "n".repeat(20);
-    app = await bootTestApp({ DODOK_DB_PATH, LOCAL_AUTH_TOKEN: NEW_TOKEN });
-    expect(app.ownerUserId).toBe(ownerId);
-    // 토큰을 바꾼 건 옛 토큰을 버린다는 뜻 — 그 토큰으로 만든 세션도 끊는다
-    expect(await verifySessionToken(app.auth, oldSession)).toBeNull();
-    expect((await local(app, TEST_LOCAL_TOKEN)).statusCode).toBe(401);
-    const ok = await local(app, NEW_TOKEN);
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json().user.id).toBe(ownerId);
-    expect(await app.db.login.select().from(user)).toHaveLength(1);
-    expect(await app.db.select().from(users)).toHaveLength(1);
-    expect(await app.db.select().from(memberships)).toHaveLength(1);
-  });
-
-  it("owner 외에는 가입할 수 없고, Better Auth 의 이메일 사인인은 HTTP 로 열려 있지 않다", async () => {
+describe("비밀번호 변경", () => {
+  it("바꾼 브라우저만 남는다. 옛 표에도 적어 앞 버전으로 되돌려도 새 비밀번호로 들어온다", async () => {
     app = await bootTestApp();
-    const signUp = await app.fastify.inject({
-      method: "POST",
-      url: "/api/auth/sign-up/email",
-      headers: { origin: "http://localhost:5173" },
-      payload: { email: "intruder@example.com", password: "p".repeat(20), name: "intruder" },
-    });
-    expect(signUp.statusCode).toBe(404);
-    expect(await app.db.login.select().from(user)).toHaveLength(1);
-
-    // 레이트리밋이 걸린 /api/v1/auth/local 을 우회해 토큰을 대입하지 못하게
-    const signIn = await app.fastify.inject({
-      method: "POST",
-      url: "/api/auth/sign-in/email",
-      headers: { origin: "http://localhost:5173" },
-      payload: { email: OWNER_EMAIL, password: TEST_LOCAL_TOKEN },
-    });
-    expect(signIn.statusCode).toBe(404);
+    const bee = await joinMember(app);
+    const other = await signInWeb(app, bee.email, bee.password);
+    const next = "a-brand-new-password";
+    const res = await post(
+      "/api/auth/change-password",
+      { currentPassword: bee.password, newPassword: next },
+      { cookie: bee.cookie },
+    );
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    const kept = cookieOf(res.headers) || bee.cookie;
+    expect([await status({ cookie: kept }), await status(other)]).toEqual([200, 401]);
+    const hash = await oldHashOf(bee.id);
+    expect([await verifyOldHash(hash, next), await verifyOldHash(hash, bee.password)]).toEqual([true, false]);
   });
 
-  it("Better Auth 의 비밀번호·프로필 변경 경로는 HTTP 로 열려 있지 않다", async () => {
+  it("소유자의 것은 옛 표에 적지 않는다 — 앞 버전이 뜰 때 토큰으로 되돌린다", async () => {
     app = await bootTestApp();
-    const { headers } = await login(app);
-    for (const url of ["/api/auth/change-password", "/api/auth/update-user"]) {
-      const res = await app.fastify.inject({
-        method: "POST",
-        url,
-        headers: { ...headers, "content-type": "application/json" },
-        payload: { currentPassword: TEST_LOCAL_TOKEN, newPassword: "y".repeat(20), name: "x" },
-      });
-      expect(res.statusCode, url).toBe(404);
-    }
+    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const before = await oldHashOf(app.ownerUserId);
+    const res = await post(
+      "/api/auth/change-password",
+      { currentPassword: TEST_LOCAL_TOKEN, newPassword: "chosen-by-the-boss" },
+      owner,
+    );
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(await oldHashOf(app.ownerUserId)).toBe(before);
+    expect((await signIn("owner", TEST_LOCAL_TOKEN)).statusCode).toBe(401);
   });
-  it("Better Auth 의 세션 폐기·로그아웃 경로는 HTTP 로 열려 있지 않다 — 세션은 우리 경로만 지운다(소켓 끊기와 함께)", async () => {
-    app = await bootTestApp();
-    const { token, headers } = await login(app);
-    const session = await verifySessionToken(app.auth, token);
-    for (const url of [
-      "/api/auth/revoke-session",
-      "/api/auth/revoke-sessions",
-      "/api/auth/revoke-other-sessions",
-      "/api/auth/sign-out",
+
+  it("업데이트하기 전에 열어 둔 화면의 주소도 같은 일을 한다 — 틀린 현재 비밀번호는 400 field current", async () => {
+    app = await bootTestApp({}, roomy);
+    const bee = await joinMember(app);
+    const change = (current: string, next: string) =>
+      post("/api/v1/me/password", { current, next }, { cookie: bee.cookie });
+    const wrong = await change("wrong-wrong-wrong", "a-brand-new-password");
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json()).toMatchObject({ code: "VALIDATION", details: { field: "current" } });
+    expect((await change(bee.password, "a-brand-new-password")).statusCode).toBe(204);
+    expect((await signIn(bee.email, "a-brand-new-password")).statusCode).toBe(200);
+  });
+
+  it("바꾸면 관리자가 앞서 낸 재설정 링크가 무효가 된다", async () => {
+    app = await bootTestApp({}, roomy);
+    const owner = await login(app);
+    const bee = await joinMember(app);
+    const link = await post(`/api/v1/members/${bee.id}/reset-link`, {}, owner.headers);
+    const key = (link.json() as { token: string }).token;
+    expect((await post("/api/auth/recover/check", { key })).statusCode).toBe(200);
+    const changed = await post(
+      "/api/auth/change-password",
+      { currentPassword: bee.password, newPassword: "a-brand-new-password" },
+      { cookie: bee.cookie },
+    );
+    expect(changed.statusCode, changed.body).toBeLessThan(300);
+    expect((await post("/api/auth/recover/check", { key })).statusCode).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("업데이트하기 전에 열어 둔 로그인 화면", () => {
+  it("이메일과 비밀번호는 새 쿠키로 로그인된다. 틀리면 같은 문구로 401", async () => {
+    app = await bootTestApp({}, roomy);
+    const bee = await joinMember(app);
+    const res = await local({ email: bee.email, password: bee.password });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ user: expect.objectContaining({ id: bee.id }) });
+    expect(await status({ cookie: cookieOf(res.headers) })).toBe(200);
+    for (const payload of [
+      { email: bee.email, password: "wrong-wrong-wrong" },
+      { email: "nobody@example.com", password: "wrong-wrong-wrong" },
     ]) {
-      const res = await app.fastify.inject({
-        method: "POST",
-        url,
-        headers: { ...headers, origin: "http://localhost:5173", "content-type": "application/json" },
-        payload: { token },
-      });
-      expect(res.statusCode, url).toBe(404);
+      const wrong = await local(payload);
+      expect([wrong.statusCode, wrong.json()]).toEqual([
+        401,
+        { code: "UNAUTHORIZED", message: "이메일 또는 비밀번호가 맞지 않습니다" },
+      ]);
     }
-    expect(await verifySessionToken(app.auth, token)).toEqual(session);
   });
-  it("Better Auth HTTP 는 허용 목록만 통과한다 — 런타임 auth.api 의 경로 가운데 목록 밖은 GET·POST 모두 404", async () => {
-    // 경로 수 × 두 방법이 /api/auth/* 의 IP 버킷(기본 30/분)을 넘는다
-    app = await bootTestApp({}, { limits: { betterAuthPerMin: 1000 } });
-    const member = await userWithRole(app, "probe", "member");
-    const headers = { authorization: `Bearer ${member.token}` };
-    const paths = Object.values(app.auth.api)
-      .map((endpoint) => (endpoint as { path?: string }).path)
-      .filter((path): path is string => typeof path === "string");
-    // 이 버전의 Better Auth 가 경로를 몇 개 내는지와 무관하게 — 비었다면 목록을 못 읽은 것이다
-    expect(paths.length).toBeGreaterThan(20);
-    expect(paths).toEqual(expect.arrayContaining([...BETTER_AUTH_HTTP_PATHS]));
-    for (const path of paths) {
-      if (BETTER_AUTH_HTTP_PATHS.has(path)) continue;
-      const url = `/api/auth${path.replace(/:[^/]+/g, "x")}`;
+
+  it("비활성 멤버는 403 MEMBER_DEACTIVATED", async () => {
+    app = await bootTestApp();
+    const bee = await joinMember(app);
+    await setDeactivated(bee.id, new Date());
+    const res = await local({ email: bee.email, password: bee.password });
+    expect([res.statusCode, res.json()]).toEqual([
+      403,
+      { code: "MEMBER_DEACTIVATED", message: DEACTIVATED_LOGIN },
+    ]);
+  });
+
+  it("「소유자 로컬 토큰으로 로그인」은 새로고침하라고 답한다 — 세션을 주지 않는다", async () => {
+    app = await bootTestApp({}, roomy);
+    for (const headers of [{ origin: "http://localhost:5173" }, { "sec-fetch-site": "same-origin" }]) {
+      const res = await local({ token: TEST_LOCAL_TOKEN }, headers as unknown as Headers);
+      expect([res.statusCode, res.json().message]).toEqual([409, RELOAD_TO_SIGN_IN]);
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(res.body).not.toContain("sessionToken");
+    }
+  });
+});
+
+describe("옛 로컬 토큰을 쓰는 스크립트", () => {
+  it("쿠키 없이 Authorization 에서만 통하는 값을 받는다", async () => {
+    app = await bootTestApp({}, roomy);
+    const res = await local({ token: TEST_LOCAL_TOKEN });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    const { sessionToken, user } = res.json() as { sessionToken: string; user: User };
+    expect(user.id).toBe(app.ownerUserId);
+    expect(await status(bearer(sessionToken))).toBe(200);
+    for (const name of ["dodok.session", "dodok.session_token"])
+      expect(await status({ cookie: `${name}=${encodeURIComponent(sessionToken)}` }), name).toBe(401);
+    expect((await local({ token: "wrong-wrong-wrong-1" })).statusCode).toBe(401);
+  });
+
+  it("비밀번호와 로그인 수단은 바꾸지 못한다", async () => {
+    app = await bootTestApp({}, roomy);
+    const { headers } = await login(app);
+    const old = { current: TEST_LOCAL_TOKEN, next: "a-brand-new-password" };
+    expect((await post("/api/v1/me/password", old, headers)).statusCode).toBe(403);
+    for (const route of app.auth.routes.filter((r) =>
+      /security|confirm|totp|passkeys$|change/.test(r.path),
+    )) {
+      const res = await app.fastify.inject({
+        method: route.method,
+        url: route.path,
+        headers,
+        ...(route.method === "POST"
+          ? { payload: { currentPassword: TEST_LOCAL_TOKEN, newPassword: "a-brand-new-password" } }
+          : {}),
+      });
+      expect(res.statusCode, route.path).toBe(401);
+    }
+    expect((await signIn("owner", TEST_LOCAL_TOKEN)).statusCode).toBe(200);
+  });
+
+  it("소유자가 비밀번호를 바꿔도 옛 토큰은 남지만, 이미 받은 값은 끊긴다", async () => {
+    app = await bootTestApp({}, roomy);
+    const script = await login(app);
+    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const changed = await post(
+      "/api/auth/change-password",
+      { currentPassword: TEST_LOCAL_TOKEN, newPassword: "chosen-by-the-boss" },
+      owner,
+    );
+    expect(changed.statusCode, changed.body).toBeLessThan(300);
+    expect(await status(script.headers)).toBe(401);
+    expect(await status((await login(app)).headers)).toBe(200);
+  });
+
+  it("기한이 지나거나 폐기하면 통하지 않는다. 받은 값도 토큰의 기한을 넘겨 살지 않는다", async () => {
+    app = await bootTestApp({}, roomy);
+    await rows("UPDATE previous_token SET expires_at = now() + interval '1 hour'");
+    const { headers } = await login(app);
+    const [session] = await rows<{ soon: boolean }>(
+      "SELECT expires_at <= now() + interval '1 hour' AS soon FROM public.session",
+    );
+    expect(session?.soon).toBe(true);
+    expect(await status(headers)).toBe(200);
+    await rows("UPDATE previous_token SET expires_at = now() - interval '1 second'");
+    expect((await local({ token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
+    await rows("UPDATE previous_token SET expires_at = now() + interval '1 day', revoked_at = now()");
+    expect((await local({ token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
+  });
+
+  it("1분에 5회까지다. 6번째는 맞는 토큰도 429", async () => {
+    app = await bootTestApp();
+    for (let i = 0; i < 5; i++)
+      expect((await local({ token: `wrong-token-${i}-xxxx` })).statusCode).toBe(401);
+    const sixth = await local({ token: TEST_LOCAL_TOKEN });
+    expect([sixth.statusCode, sixth.json().code]).toEqual([429, "RATE_LIMITED"]);
+  });
+});
+
+describe("들어올 수 없는 값", () => {
+  it("DB 에 있는 값만으로는 들어오지 못한다 — 어느 표의 어느 칸도, 어느 자리에 넣어도", async () => {
+    app = await bootTestApp({}, roomy);
+    await login(app);
+    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    expect(await status({ cookie })).toBe(200);
+    const stored = await rows<Record<string, unknown>>(
+      `SELECT to_jsonb(s) AS row FROM public.session s UNION ALL SELECT to_jsonb(s) FROM core.session s
+       UNION ALL SELECT to_jsonb(t) FROM previous_token t`,
+    );
+    const values = stored
+      .flatMap(({ row }) => Object.values(row as object))
+      .filter((v) => typeof v === "string");
+    expect(values.length).toBeGreaterThan(8);
+    for (const value of values as string[]) {
+      const text = encodeURIComponent(value);
+      for (const headers of [
+        bearer(text),
+        { cookie: `dodok.session=${text}` },
+        { cookie: `dodok.session_token=${text}` },
+      ])
+        expect(await status(headers as Headers), JSON.stringify(headers)).toBe(401);
+    }
+  });
+
+  it("로그인 쿠키의 값을 Authorization 으로 보내도 들어오지 못한다", async () => {
+    app = await bootTestApp();
+    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const value = decodeURIComponent(/dodok\.session_token=([^;]+)/.exec(cookie)![1]!);
+    expect(await status(bearer(value))).toBe(401);
+  });
+
+  it("다른 사이트의 화면이 보낸 쓰기는 쿠키가 맞아도 403", async () => {
+    app = await bootTestApp();
+    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const write = (origin: string) =>
+      app.fastify.inject({
+        method: "PATCH",
+        url: "/api/v1/me",
+        headers: { cookie, origin },
+        payload: { displayName: "바뀜" },
+      });
+    expect((await write("https://evil.example")).statusCode).toBe(403);
+    expect((await write("http://localhost:5173")).statusCode).toBe(200);
+  });
+
+  it("로그인 패키지가 여는 주소 말고는 /api/auth 아래에 아무것도 없다", async () => {
+    app = await bootTestApp({}, roomy);
+    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    for (const path of [
+      "sign-up/email",
+      "sign-in/email",
+      "list-sessions",
+      "revoke-sessions",
+      "update-user",
+      "verify-password",
+      "delete-user",
+      "ok",
+    ])
       for (const method of ["GET", "POST"] as const) {
         const res = await app.fastify.inject({
           method,
-          url,
-          headers: { ...headers, origin: "http://localhost:5173", "content-type": "application/json" },
+          url: `/api/auth/${path}`,
+          headers: { cookie },
           ...(method === "POST" ? { payload: {} } : {}),
         });
-        expect(res.statusCode, `${method} ${url}`).toBe(404);
+        expect(res.statusCode, `${method} ${path}`).toBe(404);
       }
-    }
-    expect((await app.fastify.inject({ method: "GET", url: "/api/auth/ok" })).statusCode).toBe(200);
   });
 
-  it("비밀번호 확인·세션 목록은 HTTP 로 열려 있지 않다 — 세션 하나로 비밀번호를 맞혀 보거나 다른 세션 토큰을 모으지 못한다", async () => {
-    app = await bootTestApp();
-    const member = await userWithRole(app, "victim", "member");
-    const second = rowTokenOf((await openSession(app, member.id)).token);
-    const headers = {
-      authorization: `Bearer ${member.token}`,
-      origin: "http://localhost:5173",
-      "content-type": "application/json",
-    };
-    const verify = await app.fastify.inject({
-      method: "POST",
-      url: "/api/auth/verify-password",
-      headers,
-      payload: { password: "p".repeat(20) },
-    });
-    expect(verify.statusCode).toBe(404);
-    const list = await app.fastify.inject({ method: "GET", url: "/api/auth/list-sessions", headers });
-    expect(list.statusCode).toBe(404);
-    expect(list.body).not.toContain(second);
-    // 쿼리·끝 슬래시·퍼센트 인코딩·경로 조작을 붙여도 목록 밖이다
-    for (const url of [
-      "/api/auth/list-sessions?x=1",
-      "/api/auth/list-sessions/",
-      "/api/auth/%6cist-sessions",
-      "/api/auth//list-sessions",
-      "/api/auth/ok/../list-sessions",
-    ]) {
-      const res = await app.fastify.inject({ method: "GET", url, headers });
-      expect(res.statusCode, url).toBe(404);
-      expect(res.body, url).not.toContain(second);
-    }
-
-    // inject 는 URL 파싱에서 `..` 세그먼트를 풀어 버려(위 케이스는 실제로 /api/auth/list-sessions 로 간다) 경로 조작을
-    // 시험하지 못한다 — 원문 요청줄을 그대로 보내는 실제 소켓(node:http, path 는 정규화되지 않는다)으로 다시 두드린다
-    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    const { port } = app.fastify.server.address() as { port: number };
-    const rawRequest = (path: string) =>
-      new Promise<{ status: number; body: string }>((resolve, reject) => {
-        const req = httpRequest({ host: "127.0.0.1", port, path, headers, agent: false }, (res) => {
-          const chunks: Buffer[] = [];
-          res.on("data", (chunk: Buffer) => chunks.push(chunk));
-          res.on("end", () =>
-            resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString() }),
-          );
-        });
-        req.on("error", reject);
-        req.end();
-      });
-    for (const path of ["/api/auth/ok/../list-sessions", "/api/auth/ok/%2e%2e/list-sessions"]) {
-      const res = await rawRequest(path);
-      expect(res.status, path).toBe(404);
-      expect(res.body, path).not.toContain(second);
-    }
-  });
-
-  it("/api/v1/auth/local 은 1분에 5회까지, 6번째는 429 RATE_LIMITED", async () => {
-    app = await bootTestApp();
-    for (let i = 0; i < 5; i++) expect((await local(app, `wrong-token-${i}-xxxxxx`)).statusCode).toBe(401);
-    const sixth = await local(app, TEST_LOCAL_TOKEN);
-    expect(sixth.statusCode).toBe(429);
-    expect(sixth.json()).toEqual({ code: "RATE_LIMITED", message: expect.any(String) });
-  });
-
-  it("잘못된 본문은 400 VALIDATION 이고, 실패한 토큰 값은 로그에 남지 않는다", async () => {
+  it("본문이 틀리면 400 이고, 비밀값은 로그에 남지 않는다", async () => {
     const lines: string[] = [];
     const logger = pino({ level: "trace" }, { write: (line: string) => void lines.push(line) });
-    app = await bootTestApp({}, { logger });
-    const missing = await app.fastify.inject({ method: "POST", url: "/api/v1/auth/local", payload: {} });
-    expect(missing.statusCode).toBe(400);
-    expect(missing.json()).toEqual({ code: "VALIDATION", message: expect.any(String) });
+    app = await bootTestApp({}, { ...roomy, logger });
+    expect((await local({})).json()).toEqual({ code: "VALIDATION", message: expect.any(String) });
+    const secret = "leak-check-0123456789";
+    await local({ token: secret });
+    await local({ email: "owner@example.com", password: secret });
+    await signIn("owner", secret);
+    const script = await login(app);
+    const web = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    await me(script.headers);
+    await me(web);
+    const log = lines.join("\n");
+    expect(log).toContain("auth.login_failed");
+    for (const hidden of [secret, TEST_LOCAL_TOKEN, script.token, web.cookie.split("=")[1]!.slice(0, 24)])
+      expect(log).not.toContain(hidden);
+  });
+});
 
-    const secret = "leak-check-token-0123456789";
-    expect((await local(app, secret)).statusCode).toBe(401);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.join("\n")).not.toContain(secret);
+describe("첫 설정을 마치기 전의 새 서버", () => {
+  const SETUP = { username: "min.su", password: "first-owner-password", organizationName: "우리 팀" };
+  const keyOf = async () => {
+    const lines: string[] = [];
+    await app.auth.createSetupKey((line) => void lines.push(line));
+    return /#([^\s]+)/.exec(lines.join("\n"))![1]!;
+  };
+
+  it("모든 API 가 401 이고 상태 확인은 된다. 키로 마치면 소유자와 워크스페이스가 생긴다", async () => {
+    app = await bootTestApp({ LOCAL_AUTH_TOKEN: "" }, roomy, { gateway: false });
+    expect(app.ownerUserId).toBe("");
+    for (const url of ["/api/v1/auth/me", "/api/v1/orgs/default/channels", "/api/v1/setup/status"])
+      expect((await app.fastify.inject({ url })).statusCode, url).toBe(401);
+    expect((await local({ token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
+    expect((await post("/api/v1/invites/lookup", { token: "dit_x" })).statusCode).toBe(401);
+    expect((await app.fastify.inject({ url: "/healthz" })).statusCode).toBe(200);
+
+    const key = await keyOf();
+    expect((await post("/api/auth/setup", { ...SETUP, key: "wrong-key" })).statusCode).toBeGreaterThanOrEqual(
+      400,
+    );
+    const done = await post("/api/auth/setup", { ...SETUP, key, signInPolicy: "password" });
+    expect(done.statusCode, done.body).toBe(200);
+    const mine = await me({ cookie: cookieOf(done.headers) });
+    expect(mine.json()).toMatchObject({
+      role: "owner",
+      // 핸들에는 마침표를 쓸 수 없다
+      user: { handle: "min-su", displayName: "min.su" },
+      workspace: { name: "우리 팀" },
+    });
+    expect(await app.db.select().from(workspaces)).toHaveLength(1);
+    expect(await app.db.select().from(memberships)).toEqual([expect.objectContaining({ role: "owner" })]);
+    expect((await signIn("min.su", SETUP.password)).statusCode).toBe(200);
+    // 옛 토큰은 올린 서버에만 있다
+    expect(await rows("SELECT 1 FROM previous_token")).toEqual([]);
   });
 
-  it("토큰 불일치가 아닌 사인인 실패(DB 등)는 401 로 뭉개지 않고 500 INTERNAL", async () => {
-    app = await bootTestApp();
-    vi.spyOn(app.auth.api, "signInEmail").mockRejectedValueOnce(new Error("disk I/O error"));
-    const res = await local(app, TEST_LOCAL_TOKEN);
-    expect(res.statusCode).toBe(500);
-    expect(res.json()).toEqual({ code: "INTERNAL", message: expect.any(String) });
-  });
-
-  it("GET /auth/me 의 workspace.name 은 설정한 워크스페이스 이름이다", async () => {
-    app = await bootTestApp({ DODOK_WORKSPACE_NAME: "우리 팀" });
-    const { headers } = await login(app);
-    const res = await app.fastify.inject({ method: "GET", url: "/api/v1/auth/me", headers });
-    expect(res.statusCode).toBe(200);
-    expect(res.json().workspace).toEqual({ id: app.workspaceId, name: "우리 팀" });
-  });
-
-  it("PUBLIC_URL 이 https 면 세션 쿠키에 Secure 를 붙인다", async () => {
-    app = await bootTestApp({ PUBLIC_URL: "https://chat.example.com" });
-    const res = await local(app, TEST_LOCAL_TOKEN);
-    expect(res.statusCode).toBe(200);
-    const cookie = res.cookies.find((c) => c.name === "dodok.session");
-    expect(cookie).toMatchObject({ value: res.json().sessionToken, secure: true });
+  it("줄을 넣다 실패하면 계정도 첫 설정도 없던 일이 되고, 같은 키로 다시 된다", async () => {
+    app = await bootTestApp({ LOCAL_AUTH_TOKEN: "" }, roomy, { gateway: false });
+    const key = await keyOf();
+    await app.db.insert(users).values({
+      id: "00000000-0000-7000-8000-000000000001",
+      workspaceId: app.workspaceId,
+      handle: "min-su",
+      displayName: "먼저",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    const body = { ...SETUP, key, signInPolicy: "password" };
+    const failed = await post("/api/auth/setup", body);
+    expect([failed.statusCode, failed.json().reason]).toEqual([409, "username_taken"]);
+    expect(await rows('SELECT 1 FROM core."user"')).toEqual([]);
+    expect(await rows('SELECT 1 FROM public."user"')).toEqual([]);
+    expect((await post("/api/auth/setup", { ...body, username: "sumin" })).statusCode).toBe(200);
   });
 });

@@ -1,124 +1,96 @@
-import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { makeSignature } from "better-auth/crypto";
-import { bearer } from "better-auth/plugins/bearer";
-import * as authSchema from "../db/schema";
+import { type Auth as Logins, createAuth as createLogins } from "@sillplate/auth";
+import { saveAccount, saveOldPassword } from "../accounts/create";
+import type { ServerConfig } from "../config";
 import type { Db } from "../db/client";
-import { allowedOrigins } from "../http/origins";
+import { parseTrustProxy } from "../http/client-address";
 import type { Logger } from "../logger";
+import { withoutValues } from "../safe-error";
+import { createOldSessions, OLD_COOKIE, type OldSessions } from "./old-session";
+import { membershipOf } from "./roles";
 
-export const OWNER_EMAIL = "owner@dodok.local";
-export const SESSION_COOKIE = "dodok.session";
-export const SESSION_MAX_AGE_S = 60 * 60 * 24 * 30;
-
-/**
- * Better Auth 가 클라이언트 IP 를 읽는 유일한 헤더(advanced.ipAddress.ipAddressHeaders). 기본값 X-Forwarded-For 를 그대로 두면
- * TRUST_PROXY 판정을 거치지 않고 클라이언트가 꾸민 값이 세션 ip_address 와 Better Auth 자체 레이트리밋 키가 된다. 서버가 Better Auth
- * 로 넘기는 자리(auth/routes.ts betterAuthHeaders)는 들어온 같은 이름을 버리고 request.ip 만 싣는다
- */
-export const CLIENT_IP_HEADER = "x-dodok-client-ip";
-
-export function createAuth(db: Db, config: { AUTH_SECRET: string; PUBLIC_URL: string }, logger?: Logger) {
-  return betterAuth({
-    secret: config.AUTH_SECRET,
-    baseURL: config.PUBLIC_URL,
-    basePath: "/api/auth",
-    trustedOrigins: allowedOrigins(config),
-    // 넷만 명시한다 — db 의 schema 에는 우리 users 도 있어 모델 이름 추론에 맡기면 안 된다
-    database: drizzleAdapter(db.login, { provider: "pg", schema: authSchema }),
-    // 가입은 막는다. owner 는 bootstrapOwner 가 내부 어댑터로 만든다.
-    emailAndPassword: {
-      enabled: true,
-      disableSignUp: true,
-      minPasswordLength: 16,
-      maxPasswordLength: 256,
-    },
-    // 비밀번호 사인인은 레이트리밋이 걸린 /api/v1/auth/local 로만 — 서버 API(auth.api.signInEmail)는 영향 없음.
-    // 비밀번호·프로필 변경 경로도 닫는다: 「로컬 토큰 = owner 비밀번호」 불변식과 users 행 동기화를 지키기 위해(리뷰 sc-t3 지적 2)
-    // 세션 폐기·로그아웃도 닫는다 — 세션 행은 그 세션의 wire 소켓을 함께 끊는 우리 경로(/api/v1/auth/logout·me/password·재설정·비활성화)만 지운다
-    // HTTP 는 auth/routes.ts BETTER_AUTH_HTTP_PATHS 허용 목록이 먼저 닫는다 — 이 목록은 그 밑의 겹 방어다
-    disabledPaths: [
-      "/sign-in/email",
-      "/change-password",
-      "/set-password",
-      "/update-user",
-      "/change-email",
-      "/delete-user",
-      "/sign-out",
-      "/revoke-session",
-      "/revoke-sessions",
-      "/revoke-other-sessions",
-    ],
-    session: { expiresIn: SESSION_MAX_AGE_S, updateAge: 60 * 60 * 24 },
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
-    plugins: [bearer({ requireSignature: true })],
-    telemetry: { enabled: false },
-    ...(logger
-      ? {
-          logger: {
-            log: (level: "debug" | "info" | "warn" | "error", message: string, ...args: unknown[]) => {
-              const err = args.find((a) => a instanceof Error);
-              // 질의 오류의 문구를 오류 없이 글자로만 넘기는 일이 있다. 그 뒤쪽이 넣던 값(세션 토큰, 이메일)이다
-              const text = message.startsWith("Failed query:") ? message.split("\nparams:")[0] : message;
-              logger[level](err ? { err } : {}, `better-auth: ${text}`);
-            },
-          },
-        }
-      : {}),
-  });
-}
-export type Auth = ReturnType<typeof createAuth>;
-
-declare const signed: unique symbol;
-/** 밖으로 내는 세션 값 — 쿠키와 응답의 sessionToken. `session` 행의 token 과 섞이지 않게 형을 가른다 */
-export type SessionValue = string & { readonly [signed]: true };
-
-/**
- * 세션 행의 token 에 `AUTH_SECRET` 으로 서명한다. 세션을 내주는 곳은 모두 이것을 지난다. 꼴(`<token>.<서명>`)은 Better Auth 의 서명한
- * 쿠키와 같아서 확인을 그쪽에 맡기고, 0.19.0 의 서버도 이 값을 읽는다
- */
-export async function signSession(auth: Auth, token: string): Promise<SessionValue> {
-  return `${token}.${await makeSignature(token, (await auth.$context).secret)}` as SessionValue;
-}
-
-/** 헤더 값이 될 수 있는 토큰만(가시 ASCII). wire 의 auth.token 은 임의 유니코드가 올 수 있다 — Headers 가 던지지 않게 먼저 거른다 */
-const TOKEN_RE = /^[\x21-\x7e]+$/;
-
-export type VerifiedSession = {
-  userId: string;
-  sessionId: string;
-  /** 이번에 세션을 늘렸을 때만 — 쿠키로 들어온 세션이면 이 값을 다시 굽는다(auth/roles.ts requireSession) */
-  extended?: SessionValue;
+export type Auth = Logins & {
+  readonly old: OldSessions;
+  /** 로그인하는 이름 — 한글 핸들인 사람은 핸들과 다르다 */
+  usernameOf(userId: string): Promise<string>;
 };
 
+/** 비밀번호가 맞은 비활성 멤버 — 로그인 화면이 이 문구를 그대로 보인다 */
+export const DEACTIVATED_LOGIN = "비활성화된 계정입니다. 관리자에게 문의하세요.";
+
 /**
- * 받은 세션 값을 확인하는 단 하나의 곳 — REST 의 머리말과 쿠키, 설치 파일, wire 핸드셰이크가 모두 부른다. 서명한 꼴(`signSession`)만
- * 받는다. Better Auth 자체 쿠키는 보지 않는다. sessionId 는 session 행의 id 다 — 그 뒤로 세션은 이것으로 가리킨다(로그아웃, 비밀번호
- * 변경이 남길 세션, wire 소켓의 세션 단위 끊기).
+ * 사람의 로그인. 서버와 명령(`admin …`)이 같은 것을 쓴다. 계정과 세션은 core 의 표에 있고, 누가 멤버인지와 역할은 이 앱의
+ * `memberships` 만 정한다 — core 에도 역할 칸이 있지만 읽지 않는다.
  *
- * `extend` 를 줄 때만 쓴 지 하루가 지난 세션을 늘린다. 쿠키를 다시 구울 수 없는 곳(wire 핸드셰이크)이 늘리면 쿠키만 먼저 끝난다 —
- * 늘리는 것은 하루에 한 번이라, 그날 구울 기회가 사라진다
+ * `previous` 는 0.21 에서 올린 서버와, 그 버전으로 되돌릴 서버를 위한 것이다. 둘 다 그만두는 버전에서 지운다.
  */
-export async function verifySessionToken(
-  auth: Auth,
-  value: string,
-  opts: { extend?: boolean } = {},
-): Promise<VerifiedSession | null> {
-  if (typeof value !== "string" || !TOKEN_RE.test(value)) return null;
-  try {
-    const { headers, response: session } = await auth.api.getSession({
-      headers: new Headers({ authorization: `Bearer ${value}` }),
-      query: { disableRefresh: !opts.extend },
-      returnHeaders: true,
-    });
-    if (!session) return null;
-    const verified = { userId: session.user.id, sessionId: session.session.id };
-    // 늘렸을 때만 Better Auth 가 자기 쿠키를 굽는다. 그 쿠키는 내보내지 않는다
-    return headers.getSetCookie().length > 0
-      ? { ...verified, extended: await signSession(auth, session.session.token) }
-      : verified;
-  } catch {
-    // 무효 토큰은 예외가 아니라 null 이다(리뷰 sc-t3 지적 1)
-    return null;
-  }
+export function createAuth(deps: {
+  db: Db;
+  config: Pick<
+    ServerConfig,
+    "PUBLIC_URL" | "DEPLOYMENT_MODE" | "AUTH_SECRET" | "TRUST_PROXY" | "SECRET_ENCRYPTION_KEYS"
+  >;
+  logger: Pick<Logger, "info" | "warn">;
+  /** 그 세션으로 연 소켓을 닫는다. 이 프로세스가 끊은 것만 온다 — 나머지는 socket.ts 가 1분마다 묻는다 */
+  onSessionsEnded?: (sessionIds: readonly string[]) => void;
+}): Auth {
+  const { db, config, logger } = deps;
+  const { pool } = db.pg;
+  const proxies = parseTrustProxy(config.TRUST_PROXY);
+  const old = createOldSessions(pool, config.AUTH_SECRET);
+  const ended = (ids: string[]) => deps.onSessionsEnded?.(ids);
+  const logins: Logins = createLogins({
+    pool,
+    config: {
+      PUBLIC_URL: config.PUBLIC_URL,
+      DEPLOYMENT_MODE: config.DEPLOYMENT_MODE,
+      AUTH_SECRET: config.AUTH_SECRET,
+      // 「믿지 않음」(`false`)은 이 앱만 아는 값이다
+      ...(proxies.kind === "list" ? { TRUST_PROXY: proxies.entries.join(",") } : {}),
+    },
+    service: { name: "dodok", command: "docker compose exec app dodok-server" },
+    previous: {
+      savePassword: (client, { userId, hash }) => saveOldPassword(client, userId, hash),
+      sessions: {
+        find: async (request) => (await old.byCookie(request))?.userId ?? null,
+        revoke: async (request) => {
+          const session = await old.byCookie(request);
+          if (session) ended(await old.end(session.id));
+          return [`${OLD_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`];
+        },
+        revokeAll: async (client, userId) => ended(await old.endAll(client, userId)),
+      },
+    },
+    blockSignIn: async ({ id }) => {
+      const membership = await db.section(() => membershipOf(db, db.orgId, id));
+      if (!membership) return { userMessage: "이 워크스페이스의 멤버가 아닙니다." };
+      return membership.deactivatedAt === null ? null : { userMessage: DEACTIVATED_LOGIN };
+    },
+    saveAccount: (client, account) => saveAccount(client, account),
+    onSessionsEnded: ended,
+    onEvent: async ({ action, outcome, user, method }) => {
+      logger.info(
+        { action, outcome, ...(user ? { userId: user.id } : {}), ...(method ? { method } : {}) },
+        "login event",
+      );
+      // 본인이 바꿨으면 관리자가 앞서 낸 재설정 링크로 다시 바꾸지 못하게 한다
+      if (action === "auth.password_changed" && user)
+        await logins.revokeRecoveryLink(user.id).catch((err: unknown) => {
+          // 던진 것의 문구는 경고로 로그에 남는다
+          throw err instanceof Error ? withoutValues(err) : err;
+        });
+    },
+    onWarning: (message) => void logger.warn(message),
+  });
+  return {
+    ...logins,
+    old,
+    async usernameOf(userId) {
+      const { rows } = await pool.query<{ username: string }>(
+        'SELECT username FROM core."user" WHERE id = $1',
+        [userId],
+      );
+      if (!rows[0]) throw new Error("로그인할 계정이 없는 멤버입니다");
+      return rows[0].username;
+    },
+  };
 }

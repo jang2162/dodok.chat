@@ -56,6 +56,8 @@ describe("멤버 관리 REST", () => {
     return socket;
   };
   const open = (url: string, payload: object) => app.fastify.inject({ method: "POST", url, payload });
+  /** 재설정 링크를 지금 쓸 수 있는가 */
+  const usable = async (key: string) => (await open("/api/auth/recover/check", { key })).statusCode === 200;
   const PASSWORD = "correct-horse-battery";
   /** 초대 링크를 발급하고 원문 토큰을 낸다 */
   const issueInvite = async (token: string) => {
@@ -172,9 +174,7 @@ describe("멤버 관리 REST", () => {
       ).toBe(200);
 
       expect((await open("/api/v1/invites/accept", joinBody(invite, `dm${++n}`))).statusCode).toBe(404);
-      expect((await open("/api/v1/invites/reset", { token: reset, password: PASSWORD })).statusCode).toBe(
-        404,
-      );
+      expect(await usable(reset)).toBe(false);
       expect((await open("/api/v1/invites/lookup", { token: keptInvite })).statusCode).toBe(200);
       // 이미 수락이 끝난(used_by 있음) 링크는 발급자를 강등해도 폐기되지 않는다
       expect(
@@ -182,12 +182,10 @@ describe("멤버 관리 REST", () => {
       ).toBeNull();
     });
 
-    it("admin 이 member 에게 낸 재설정 링크는 대상이 admin 으로 오르면 조회·수락 모두 404 — 대상의 옛 세션은 살고 링크는 소비되지 않는다", async () => {
+    it("admin 이 member 에게 낸 재설정 링크는 대상이 admin 으로 오르면 쓸 수 없다 — 대상의 세션은 그대로다", async () => {
       const admin = await person("admin");
       const target = await person("member");
       const reset = await issueReset(admin.token, target.id);
-      const row = await findValidInvite(app.db, reset, new Date());
-      if (!row) throw new Error("reset link not found");
 
       expect(
         (await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role: "admin" })).statusCode,
@@ -196,15 +194,8 @@ describe("멤버 관리 REST", () => {
       expect((await call(admin.token, "POST", `/api/v1/members/${target.id}/reset-link`)).statusCode).toBe(
         403,
       );
-      expect((await open("/api/v1/invites/lookup", { token: reset })).statusCode).toBe(404);
-      expect((await open("/api/v1/invites/reset", { token: reset, password: PASSWORD })).statusCode).toBe(
-        404,
-      );
+      expect(await usable(reset)).toBe(false);
       expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
-      expect(await one(app.db.select().from(invites).where(eq(invites.id, row.id)))).toMatchObject({
-        usedAt: null,
-        usedBy: null,
-      });
     });
 
     it("admin 이 낸 재설정 링크는 대상이 admin 으로 오를 때 폐기된다 — 다시 member 로 내려가도 되살아나지 않는다", async () => {
@@ -214,36 +205,26 @@ describe("멤버 관리 REST", () => {
       const ownerReset = await issueReset(ownerToken, (await person("member")).id);
       // 같은 admin 이 다른 member 에게 낸 링크 — owner 거르기에 안 걸려 대상 범위만이 이것을 남긴다
       const otherReset = await issueReset(admin.token, (await person("member")).id);
-      const row = await findValidInvite(app.db, reset, new Date());
-      if (!row) throw new Error("reset link not found");
 
       for (const role of ["admin", "member"] as const) {
         expect((await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role })).statusCode).toBe(
           200,
         );
       }
-      expect(
-        (await one(app.db.select().from(invites).where(eq(invites.id, row.id))))?.revokedAt,
-      ).not.toBeNull();
-      expect((await open("/api/v1/invites/lookup", { token: reset })).statusCode).toBe(404);
-      expect((await open("/api/v1/invites/reset", { token: reset, password: PASSWORD })).statusCode).toBe(
-        404,
-      );
+      expect(await usable(reset)).toBe(false);
       expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
       // 다른 사람을 겨눈 링크는 그대로
-      expect((await open("/api/v1/invites/lookup", { token: otherReset })).statusCode).toBe(200);
-      expect((await open("/api/v1/invites/lookup", { token: ownerReset })).statusCode).toBe(200);
+      expect([await usable(otherReset), await usable(ownerReset)]).toEqual([true, true]);
     });
 
-    it("owner 가 낸 재설정 링크는 대상이 admin 으로 올라도 조회·수락된다", async () => {
+    it("owner 가 낸 재설정 링크는 대상이 admin 으로 올라도 쓸 수 있다", async () => {
       const target = await person("member");
       const reset = await issueReset(ownerToken, target.id);
       expect(
         (await call(ownerToken, "PATCH", `/api/v1/members/${target.id}`, { role: "admin" })).statusCode,
       ).toBe(200);
-      expect((await open("/api/v1/invites/lookup", { token: reset })).statusCode).toBe(200);
-      expect((await open("/api/v1/invites/reset", { token: reset, password: PASSWORD })).statusCode).toBe(
-        200,
+      expect((await open("/api/auth/recover", { key: reset, password: PASSWORD })).statusCode).toBeLessThan(
+        300,
       );
       expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
     });
@@ -253,7 +234,7 @@ describe("멤버 관리 REST", () => {
       const member = await person("member");
       let thrown: unknown;
       try {
-        await changeRole(app.db, app.workspaceId, admin.id, member.id, "admin");
+        await changeRole(app, app.workspaceId, admin.id, member.id, "admin");
       } catch (err) {
         thrown = err;
       }

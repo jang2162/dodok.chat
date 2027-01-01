@@ -84,7 +84,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
       const { userId } = parseParams(MemberParams, request.params);
       const { role } = parseBody(UpdateMemberRoleBody, request.body);
       const actor = sessionUser(request);
-      const member = await changeRole(ctx.db, actor.workspaceId, actor.id, userId, role);
+      const member = await changeRole(ctx, actor.workspaceId, actor.id, userId, role);
       await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
       return { member };
     }),

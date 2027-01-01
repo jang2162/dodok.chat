@@ -34,6 +34,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { io, type Socket } from "socket.io-client";
+import { canSignIn, givenFrom, headersOf, signIn, wireAuth } from "./sign-in.mjs";
 
 type Json = Record<string, any>;
 
@@ -56,10 +57,10 @@ const packageSpec = (name: string, given: string): string =>
   given.endsWith(".tgz") ? resolve(given) : `${name}@${given}`;
 const isVersion = (given: string, actual: unknown): boolean => given.endsWith(".tgz") || actual === given;
 const origin = (positionals[0] ?? "").replace(/\/+$/, "");
-const localToken = process.env.DODOK_LOCAL_TOKEN ?? "";
-if (!origin || !localToken) {
+const given = givenFrom(process.env);
+if (!origin || !canSignIn(given)) {
   console.error(
-    "사용: DODOK_LOCAL_TOKEN=… pnpm compat-loop <서버 오리진> [--runner 판] [--plugin 판] [--only runner|plugin|surface]",
+    "사용: DODOK_LOGIN=… DODOK_PASSWORD=… pnpm compat-loop <서버 오리진> [--runner 판] [--plugin 판] [--only runner|plugin|surface]",
   );
   process.exit(2);
 }
@@ -82,7 +83,7 @@ const cleanEnv = (extra: Record<string, string> = {}): Record<string, string> =>
 const tag = randomBytes(3).toString("hex");
 const run = promisify(execFile);
 const children: { name: string; child: ChildProcess; output: () => string }[] = [];
-const secrets: string[] = [localToken];
+const secrets: string[] = Object.values(given).filter((v) => v !== undefined);
 let failures = 0;
 let passes = 0;
 
@@ -166,6 +167,7 @@ async function until<T>(what: string, ms: number, look: () => Promise<T | undefi
 
 // ── REST·wire ──
 
+/** `signIn` 이 준 머리말 한 줄 */
 let session = "";
 async function http(
   method: string,
@@ -173,11 +175,14 @@ async function http(
   init: { body?: unknown; headers?: Record<string, string>; auth?: string } = {},
 ) {
   const raw = init.body instanceof Uint8Array;
-  const token = init.auth ?? session;
   const res = await fetch(`${origin}${path}`, {
     method,
     headers: {
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(init.auth === undefined
+        ? headersOf(session)
+        : init.auth
+          ? { authorization: `Bearer ${init.auth}` }
+          : {}),
       ...(init.body === undefined || raw ? {} : { "content-type": "application/json" }),
       ...init.headers,
     },
@@ -204,7 +209,7 @@ async function api(method: string, path: string, body?: unknown): Promise<any> {
 let wire: Socket;
 async function openWire(): Promise<void> {
   wire = io(origin, {
-    auth: { token: session, protocol: 1 },
+    ...wireAuth(session, 1),
     transports: ["websocket"],
     reconnection: false,
     forceNew: true,
@@ -1009,11 +1014,8 @@ function finish(code: number): Promise<never> {
 }
 
 try {
-  session =
-    (await http("POST", "/api/v1/auth/local", { body: { token: localToken }, auth: "" })).body
-      ?.sessionToken ?? "";
-  if (!session) throw new Error("로컬 로그인이 되지 않는다");
-  secrets.push(session);
+  session = await signIn(origin, given);
+  secrets.push(...Object.values(headersOf(session)));
   await openWire();
   for (const [name, part] of [
     ["surface", surfacePart],

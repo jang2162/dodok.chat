@@ -798,15 +798,13 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
     await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
     await upsertDevice(
       db,
-      alice,
-      (await seedSession(db, alice)).sessionId,
+      await seedSession(db, alice),
       { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", environment: "sandbox" },
       new Date(),
     );
     await upsertDevice(
       db,
-      alice,
-      (await seedSession(db, alice)).sessionId,
+      await seedSession(db, alice),
       { platform: "android", token: ANDROID_TOKEN, appId: "chat.dodok.android" },
       new Date(),
     );
@@ -918,15 +916,13 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
       await upsertDevice(
         db,
-        alice,
-        (await seedSession(db, alice)).sessionId,
+        await seedSession(db, alice),
         { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", environment: "sandbox" },
         new Date(),
       );
       await upsertDevice(
         db,
-        alice,
-        (await seedSession(db, alice)).sessionId,
+        await seedSession(db, alice),
         { platform: "android", token: ANDROID_TOKEN, appId: "chat.dodok.android" },
         new Date(),
       );

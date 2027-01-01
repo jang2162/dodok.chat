@@ -7,10 +7,11 @@ cd "${REPO:-$(dirname "$0")/../..}"
 mkdir -p "$DATA"
 export HOST=127.0.0.1 PORT=3000 PUBLIC_URL=http://localhost:18231 LOG_LEVEL=warn
 export DODOK_DATA_DIR="$DATA" DODOK_WEB_DIR="$PWD/apps/web/dist"
-export LOCAL_AUTH_TOKEN=published-check-local-token AUTH_SECRET=published-check-auth-secret-0000000000
+export AUTH_SECRET=published-check-auth-secret-0000000000
 SECRET_ENCRYPTION_KEYS="k1:$(head -c 32 /dev/zero | base64)"
 export SECRET_ENCRYPTION_KEYS
 cd apps/server
 DATABASE_URL="$ADMIN_DB" node --import tsx src/main.ts migrate
 DATABASE_URL="$ADMIN_DB" node --import tsx src/main.ts grant-app-login dodok_app
+DATABASE_URL="$APP_DB" node --import tsx src/main.ts admin create checker <<<published-check-password
 DATABASE_URL="$APP_DB" exec node --import tsx src/main.ts

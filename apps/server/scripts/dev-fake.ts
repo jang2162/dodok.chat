@@ -173,6 +173,7 @@ import {
   type ScenarioApproval,
   type ScenarioScript,
 } from "../test/fakes/scenario";
+import { seedOwner } from "../test/helpers/owner";
 import { makePng, PDF_BYTES } from "../test/helpers/png";
 
 const DEFAULT_APP_ORIGIN = "http://localhost:5173";
@@ -3408,7 +3409,7 @@ async function ensureDevFakeMember(app: App): Promise<void> {
   const now = new Date();
   const { token } = await issueInvite(db, { workspaceId, role: "member", createdBy: app.ownerUserId, now });
   await acceptInvite(
-    { db, auth: app.auth, workspaceId, ops: app.ops, logger: app.logger, now: () => now },
+    { db, auth: app.auth, workspaceId, logger: app.logger, now: () => now },
     {
       token,
       handle: DEV_FAKE_MEMBER_HANDLE,
@@ -3447,6 +3448,8 @@ async function prepareDevFakeDatabase(keep: boolean): Promise<string> {
   const handle = openPg({ url: url.href, poolMax: 2 }, { limits: false });
   try {
     await migratePg(handle, { sqliteFile: ":memory:" });
+    // 첫 설정을 마친 서버로 띄운다 — 소유자의 이름은 owner, 비밀번호는 이 값이다
+    await seedOwner(url.href, { token: DEV_FAKE_LOCAL_TOKEN });
   } finally {
     await handle.close();
   }
@@ -3533,7 +3536,6 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       // 실수로 같은 폴더의 옛 SQLite 를 옮기지 않게
       DODOK_DB_PATH: ":memory:",
       LOG_LEVEL: opts.logLevel ?? "info",
-      LOCAL_AUTH_TOKEN: DEV_FAKE_LOCAL_TOKEN,
       AUTH_SECRET: DEV_FAKE_SECRET,
       SECRET_ENCRYPTION_KEYS: DEV_FAKE_SECRET_KEYS,
       ...opts.attachmentsEnv,
@@ -3543,7 +3545,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     const seedPg = openPg(config.database);
     const seedDb = loose(createOrgDb(seedPg, DEFAULT_ORG_ID));
     try {
-      await ensureWorkspace(seedDb, config.DODOK_WORKSPACE_NAME);
+      await ensureWorkspace(seedDb);
       const workspaceId = seedDb.orgId;
       for (const { spec, gateway } of pairs) await seedDevFakeGateway(seedDb, workspaceId, spec, gateway);
     } finally {
