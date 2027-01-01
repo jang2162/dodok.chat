@@ -189,6 +189,18 @@ describe("넓은 화면 — 사이드바 자리의 설정 메뉴", () => {
     expect(await screen.findByRole("link", { name: "대화로 돌아가기" })).toHaveAttribute("href", "/");
   });
 
+  it("데스크톱 앱의 새 버전 줄은 설정에 있는 동안에도 보인다", async () => {
+    stubShell();
+    vi.stubGlobal("__TAURI_INTERNALS__", {
+      invoke: async (cmd: string) => (cmd === "update_state" ? { version: "0.4.0", ready: true } : 0),
+      transformCallback: () => 0,
+    });
+    renderRoute("/settings/account");
+    const menu = await sidebar();
+    expect(await within(menu).findByRole("button", { name: "업데이트 0.4.0" })).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "대화로 돌아가기" })).toBeInTheDocument();
+  });
+
   it("접어 둔 사이드바도 설정에서는 메뉴가 보인다 — 나오면 접힌 그대로다", async () => {
     vi.stubGlobal("innerWidth", 1440);
     layoutStore.setCollapsed(true);

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
+import { DesktopUpdateRow } from "@/desktop/DesktopUpdateRow";
 import { HOVER_ROW } from "@/ui/selected";
 import { cn } from "@/lib/utils";
 import { SettingsNav } from "./SettingsNav";
@@ -29,6 +30,7 @@ export function SettingsSidebar({ from }: { from: Place | undefined }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         <SettingsNav />
       </div>
+      <DesktopUpdateRow />
     </div>
   );
 }
