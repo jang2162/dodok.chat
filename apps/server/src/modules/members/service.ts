@@ -1,3 +1,4 @@
+import { shownEmail } from "../../accounts/owner-email";
 import { MemberRow, roleAtLeast, TeamRole } from "@dodok/shared";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Auth } from "../../auth";
@@ -56,7 +57,7 @@ export async function listMembers(
         displayName: row.displayName,
         role: row.role,
         deactivatedAt: row.deactivatedAt?.toISOString() ?? null,
-        email: row.email ?? undefined,
+        email: shownEmail(row.email),
         avatarUrl: row.avatarUrl ?? undefined,
         createdAt: row.createdAt.toISOString(),
       },

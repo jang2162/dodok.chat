@@ -2,6 +2,7 @@ import { LocalLoginBody, type User } from "@dodok/shared";
 import type { SignInResult } from "@sillplate/auth";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fastify";
+import { shownEmail } from "../accounts/owner-email";
 import { type Db, one } from "../db/client";
 import { memberships, users, workspaces } from "../db/schema";
 import { apiError } from "../http/errors";
@@ -137,12 +138,13 @@ export async function loadUser(db: Db, id: string): Promise<User> {
   const row = await one(db.select().from(users).where(eq(users.id, id)));
   // 로그인은 했는데 users 행이 없으면 dodok 사용자가 아니다
   if (!row) throw apiError("UNAUTHORIZED", "사용자를 찾을 수 없습니다");
+  const email = shownEmail(row.email);
   return {
     id: row.id,
     workspaceId: row.workspaceId,
     handle: row.handle,
     displayName: row.displayName,
-    ...(row.email ? { email: row.email } : {}),
+    ...(email ? { email } : {}),
     authProvider: row.authProvider as User["authProvider"],
     ...(row.avatarUrl ? { avatarUrl: row.avatarUrl } : {}),
     createdAt: row.createdAt.toISOString(),

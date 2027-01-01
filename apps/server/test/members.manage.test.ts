@@ -107,6 +107,10 @@ describe("멤버 관리 REST", () => {
       const rows = (res.json() as { members: MemberRow[] }).members;
       const mine = rows.find((r) => r.id === member.id);
       expect(mine).toMatchObject({ handle: member.handle, role: "member", email: member.email });
+      // 소유자의 이메일은 자리만 채운 값이라 내보내지 않는다 — 그 주소로는 로그인도 연락도 되지 않는다
+      expect(rows.find((r) => r.id === app.ownerUserId)).not.toHaveProperty("email");
+      const me = await call(ownerToken, "GET", "/api/v1/auth/me");
+      expect(me.json().user).not.toHaveProperty("email");
       expect(typeof mine?.createdAt).toBe("string");
       expect(rows.find((r) => r.id === app.ownerUserId)?.role).toBe("owner");
 
