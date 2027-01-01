@@ -26,7 +26,7 @@ import {
  * 그리지 않는다(메시지 목록이 「세션을 찾을 수 없습니다」를 그린다) — 토스트를 끈다(`silent`). 실시간으로는 `conversation.updated` 가
  * 갈아 끼운다(`applyConversation`). 받는 것은 세션 화면(`ChannelPage`)이 맡는다 — 그 아래 자리는 `useConversationView`
  */
-const conversationQuery = (conversationId: string) =>
+export const conversationQuery = (conversationId: string) =>
   queryOptions({
     queryKey: qk.conversation(conversationId),
     queryFn: async () =>

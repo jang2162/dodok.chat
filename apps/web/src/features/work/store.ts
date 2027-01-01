@@ -26,7 +26,7 @@ function forget(channelId: string): void {
 const forgetAll = () => {
   for (const id of starting.keys()) forget(id);
 };
-const idle = (w: Work) => w.agentIds.length === 0 && !w.needsReply;
+export const isIdle = (w: Work) => w.agentIds.length === 0 && !w.needsReply;
 
 /** 채널마다 도는 일 — 서버가 이 사람이 읽을 수 있는 채널의 것만, 「답 필요」는 이 사람이 답할 때만 참으로 보낸다(서버 modules/work/hub.ts) */
 export const useWorkStore = create<WorkState>()((set, get) => {
@@ -40,7 +40,7 @@ export const useWorkStore = create<WorkState>()((set, get) => {
     },
     apply: (work) => {
       const { channelId } = work;
-      if (idle(work)) {
+      if (isIdle(work)) {
         forget(channelId);
         set((s) => {
           if (!(channelId in s.byChannel)) return s;

@@ -13,6 +13,8 @@ import { NEW_CONVERSATION } from "@/features/messages/timeline";
 
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { useConversationUnread } from "@/features/reads/useUnread";
+import { WorkMark } from "@/features/work/RowMarks";
+import { SessionWorkProvider, useSessionWork, useSessionWorkOf } from "@/features/work/sessionWork";
 import { forgetConversations } from "./cache";
 import { DATE_GROUP_LABEL, groupByDate, useToday } from "./dateGroups";
 import { useConversationPermissions } from "./permissions";
@@ -43,6 +45,10 @@ const FULL = new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeStyle: "s
 const ROOM_FOR_BUTTONS =
   "pointer-fine:group-hover/row:pr-18 pointer-fine:group-has-focus-visible/row:pr-18 pointer-fine:group-has-aria-expanded/row:pr-18";
 
+/** 줄의 버튼들이 덮는 동안(마우스 화면) 비킨다 */
+const COVERED =
+  "pointer-fine:group-hover/row:hidden pointer-fine:group-has-focus-visible/row:hidden pointer-fine:group-has-aria-expanded/row:hidden";
+
 /** 마지막 활동 — 오늘이면 시각, 아니면 날짜. covered 면 줄의 단추들이 이 자리를 덮는 동안(마우스 화면) 비킨다 */
 function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
   const d = new Date(iso);
@@ -51,11 +57,7 @@ function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
     <time
       dateTime={iso}
       title={FULL.format(d)}
-      className={cn(
-        "shrink-0 text-xs text-ui-muted",
-        covered &&
-          "pointer-fine:group-hover/row:hidden pointer-fine:group-has-focus-visible/row:hidden pointer-fine:group-has-aria-expanded/row:hidden",
-      )}
+      className={cn("shrink-0 text-xs text-ui-muted", covered && COVERED)}
     >
       {today ? TIME.format(d) : DAY.format(d)}
     </time>
@@ -131,6 +133,7 @@ export function ConversationList({
   };
   const { actions, dialogs } = useSessionActions(conversationId, leaving);
   const hide = useLatest((id: string) => hiding.hide(id, leaving(id)));
+  const work = useSessionWork(channelId, list.conversations);
 
   return (
     <nav
@@ -194,24 +197,26 @@ export function ConversationList({
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-        <ListBody
-          list={list}
-          status={status}
-          searching={q !== ""}
-          channelId={channelId}
-          conversationId={conversationId}
-          onPick={onPick}
-          byDate={byDate}
-          rows={{
-            hideable,
-            hiding: hiding.pending,
-            onHide: hide,
-            register: focus.register,
-            actions,
-            canManage: (c) => !archived && canManage(c),
-          }}
-          folds={folds}
-        />
+        <SessionWorkProvider value={work}>
+          <ListBody
+            list={list}
+            status={status}
+            searching={q !== ""}
+            channelId={channelId}
+            conversationId={conversationId}
+            onPick={onPick}
+            byDate={byDate}
+            rows={{
+              hideable,
+              hiding: hiding.pending,
+              onHide: hide,
+              register: focus.register,
+              actions,
+              canManage: (c) => !archived && canManage(c),
+            }}
+            folds={folds}
+          />
+        </SessionWorkProvider>
       </div>
       {dialogs}
     </nav>
@@ -437,7 +442,13 @@ function SubsessionRows({
         const hasMenu = manage && (c.closedAt === undefined || parentOpen);
         return (
           <li key={c.id} data-subsession={c.id}>
-            <div className="group/row relative flex items-center gap-0.5" onContextMenu={openRowMenu}>
+            <div
+              className={cn(
+                "group/row relative flex items-center gap-0.5 rounded-ui",
+                current && "bg-ui-accent-soft",
+              )}
+              onContextMenu={openRowMenu}
+            >
               {c.subsessionCount !== undefined && <FoldButton conversation={c} folds={folds} />}
               <Link
                 to="/c/$channelId/s/$conversationId"
@@ -453,6 +464,11 @@ function SubsessionRows({
               >
                 {c.subsession && <SubsessionStateDot state={c.subsession.state} />}
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                <SessionWorkMark
+                  id={c.id}
+                  folded={c.subsessionCount !== undefined && !folds.expanded(c.id)}
+                  covered={hasMenu}
+                />
               </Link>
               {hasMenu && (
                 <SessionRowMenu
@@ -480,6 +496,11 @@ function SubsessionRows({
       })}
     </ul>
   );
+}
+
+/** 그 세션에서 도는 일. 접힌 줄은 서브세션의 것까지 모아 보이고, 펼치면 서브세션의 줄에 보인다 */
+function SessionWorkMark({ id, folded, covered }: { id: string; folded: boolean; covered: boolean }) {
+  return <WorkMark work={useSessionWorkOf(id, folded)} className={cn("shrink-0", covered && COVERED)} />;
 }
 
 type ItemProps = {
@@ -512,6 +533,9 @@ function ConversationItem({
   const unread = mark?.unread === true && !current;
   const mentions = mark?.mentions ?? 0;
   const hasChildren = conversation.subsessionCount !== undefined;
+  const folded = hasChildren && !folds.expanded(conversation.id);
+  // 답할 것이 있으면 언제 것인지보다 그것이 먼저다 — 좁은 칸에서 제목이 밀리지 않게 시각 자리에 둔다
+  const { needsReply } = useSessionWorkOf(conversation.id, folded);
   const closed = conversation.closedAt !== undefined;
   const manage = rows.canManage(conversation);
   const hideable = rows.hideable.includes(conversation.id);
@@ -539,7 +563,11 @@ function ConversationItem({
       <div
         data-over={over}
         onContextMenu={openRowMenu}
-        className="group/row relative flex items-center gap-0.5 rounded-ui data-over:ring-1 data-over:ring-ui-focus"
+        // 손가락 화면에서는 「⋯」가 링크 옆에 선다 — 고른 줄의 바탕이 그 앞에서 끊기지 않게
+        className={cn(
+          "group/row relative flex items-center gap-0.5 rounded-ui data-over:ring-1 data-over:ring-ui-focus",
+          current && "bg-ui-accent-soft",
+        )}
       >
         <div {...handle} className="flex min-w-0 flex-1 touch-manipulation items-center gap-0.5">
           {hasChildren && <FoldButton conversation={conversation} folds={folds} />}
@@ -572,7 +600,10 @@ function ConversationItem({
                 <span className="sr-only">읽지 않음</span>
               </span>
             )}
-            <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} covered={hasMenu} />
+            <SessionWorkMark id={conversation.id} folded={folded} covered={hasMenu} />
+            {!needsReply && (
+              <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} covered={hasMenu} />
+            )}
           </Link>
         </div>
         {hasMenu && (
