@@ -1,5 +1,5 @@
 import type { Agent, ChannelMember, Conversation } from "@dodok/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,9 +10,16 @@ import { AGENT, CH, msg, uid, USER } from "../../../test/fixtures";
 import { authorsClient, DEV, ME_USER, renderWithClient } from "../../../test/messages";
 import { channelOf, conversationOf, json } from "../../../test/shellApi";
 import { ClosedNotice } from "./ClosedNotice";
-import { CloseConversationButton, ConversationTitle } from "./ConversationTitle";
+import { ConversationHeader, type HeaderFrame } from "@/app/layout/ConversationHeader";
+import { headerMenuNames, pickInHeader } from "../../../test/headerMenu";
 import { canOpenSubsessionIn, SubsessionOpenContext } from "./OpenSubsessionDialog";
 import { SubsessionHeader } from "./SubsessionHeader";
+
+// 화면 없이 머리만 그린다 — 메뉴 버튼은 지금 주소를 읽는다
+vi.mock("@/app/layout/sidebarSheet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/app/layout/sidebarSheet")>()),
+  OpenSidebarButton: () => null,
+}));
 
 // 서브세션 머리·닫기·열기 대화상자(서브세션 계획 태스크 9). 세션 화면 없이 그 조각만 그리고, 캐시를 미리 채워 REST 는 쓰기만 본다
 
@@ -47,6 +54,29 @@ const agentMember = (agentId: string, n: number): ChannelMember => ({
   aliases: [],
   joinedAt: "2027-01-01T00:00:00.000Z",
 });
+
+/** 대화 머리 — 이름 바꾸기와 닫기는 그 「더 보기」 에 있다 */
+const FRAME: HeaderFrame = {
+  railShown: true,
+  listOpen: true,
+  onToggleList: () => {},
+  listRef: { current: null },
+  panelRef: { current: null },
+  labels: true,
+  tight: false,
+};
+const Header = ({ conversationId }: { conversationId: string }) => (
+  <ConversationHeader
+    testId="channel-header"
+    channelId={CH}
+    conversationId={conversationId}
+    frame={FRAME}
+    title={<h1>채널</h1>}
+    canCreate
+    panels={["files"]}
+  />
+);
+const header = () => screen.getByTestId("channel-header");
 
 type Call = { method: string; url: string; body?: unknown };
 
@@ -242,8 +272,8 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
           })
         : undefined,
     );
-    renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
-    await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
+    renderWithClient(<Header conversationId={PARENT} />, client([parent]));
+    await pickInHeader(header(), "세션 닫기");
     const dialog = await screen.findByRole("dialog", { name: "‘배포 회의’ 세션을 닫을까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("다른 요청과 겹쳤습니다");
@@ -261,8 +291,8 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
           })
         : undefined,
     );
-    renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
-    await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
+    renderWithClient(<Header conversationId={PARENT} />, client([parent]));
+    await pickInHeader(header(), "세션 닫기");
     await screen.findByRole("dialog", { name: "‘배포 회의’ 세션을 닫을까요?" });
     const again = await screen.findByRole("button", { name: "함께 닫기" });
     await waitFor(() => expect(again.matches(":disabled, [aria-disabled=true]")).toBe(false), {
@@ -336,37 +366,33 @@ describe("에이전트가 연 서브세션의 관리 판정", () => {
     const qc = asMember(conversation);
     renderWithClient(
       <>
-        <ConversationTitle channelId={CH} conversationId={SUB} />
-        <CloseConversationButton channelId={CH} conversationId={SUB} />
+        <Header conversationId={SUB} />
         <SubsessionHeader channelId={CH} conversationId={SUB} />
       </>,
       qc,
     );
   }
 
-  it("위임자 런을 시킨 사람 — 「세션 닫기」·「닫기」·제목 바꾸기 단추, 닫힌 뒤엔 「다시 열기」", () => {
+  it("위임자 런을 시킨 사람 — 「세션 닫기」·「닫기」·「세션 이름 바꾸기」, 닫힌 뒤엔 「다시 열기」", async () => {
     stubFetch();
     renderAll(byAgent([OTHER, USER]));
-    expect(screen.getByRole("button", { name: "세션 닫기" })).toBeInTheDocument();
+    expect(await headerMenuNames(header())).toEqual(["세션 이름 바꾸기", "서브세션 ID 복사", "세션 닫기"]);
     expect(
       within(screen.getByTestId("subsession-header")).getByRole("button", { name: "닫기" }),
     ).toBeInTheDocument();
-    // 제목은 바꿀 수 있으면 「이름 바꾸기」 대화상자를 여는 버튼, 아니면 글자(둘 다 같은 testid)
-    expect(screen.getByTestId("conversation-title").tagName).toBe("BUTTON");
 
     const closed = byAgent([USER], { closedAt: "2027-01-15T08:00:00.000Z" });
     renderWithClient(<ClosedNotice channelId={CH} conversation={closed} reopen />, asMember(closed));
     expect(screen.getByRole("button", { name: "다시 열기" })).toBeInTheDocument();
   });
 
-  it("시키지 않은 member — 「세션 닫기」·「닫기」·제목 단추·「다시 열기」가 없다", () => {
+  it("시키지 않은 member — 「세션 닫기」·「닫기」·「세션 이름 바꾸기」·「다시 열기」가 없다", async () => {
     stubFetch();
     renderAll(byAgent([OTHER]));
-    expect(screen.queryByRole("button", { name: "세션 닫기" })).toBeNull();
+    expect(await headerMenuNames(header())).toEqual(["서브세션 ID 복사"]);
     expect(
       within(screen.getByTestId("subsession-header")).queryByRole("button", { name: "닫기" }),
     ).toBeNull();
-    expect(screen.getByTestId("conversation-title").tagName).toBe("SPAN");
 
     const closed = byAgent([OTHER], { closedAt: "2027-01-15T08:00:00.000Z" });
     renderWithClient(<ClosedNotice channelId={CH} conversation={closed} reopen />, asMember(closed));
@@ -390,6 +416,8 @@ describe("서브세션 열기", () => {
       qc,
     );
     const opener = screen.getByRole("button", { name: "서브세션 열기" });
+    // 앞 시험이 키보드로 끝났으면 마우스를 쓰는 중이라는 것부터 알린다
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(opener);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("서브세션 열기");
     await userEvent.click(opener);

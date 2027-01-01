@@ -547,8 +547,6 @@ describe("대화 화면", () => {
     expect(await screen.findByText("메시지가 없습니다")).toBeInTheDocument();
     expect(screen.getByTestId("conversation-pane")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "채널 설정" })).toBeNull();
-    // 세션 제목 칸은 남은 자리만 쓴다 — jsdom 은 폭을 못 재 클래스로 본다(태스크 6 리뷰 L-b, 390px 에서 참여자 이름이 잘리던 것)
-    expect(within(header).getByTestId("direct-session-title")).toHaveClass("min-w-0", "flex-1");
   });
 
   it("한 줄기 direct 도 …/files 로 오면 파일 탭 — 탭 머리는 파일뿐, 머리에 「파일」 단추", async () => {
@@ -567,7 +565,7 @@ describe("대화 화면", () => {
     ).toBeInTheDocument();
   });
 
-  it("세션 direct 도 …/files 로 오면 파일 탭 — 탭 머리는 활동·파일", async () => {
+  it("세션 direct 도 …/files 로 오면 파일 탭 — 탭 머리는 파일·활동", async () => {
     stubServer({
       directs: [{ ...AGROUP_D, lastMessageAt: "2026-11-09T01:00:00.000Z" }],
       conversations: { [AGROUP]: [conv(AGROUP, S1)] },
@@ -580,7 +578,7 @@ describe("대화 화면", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.getAttribute("aria-label") ?? a.textContent),
-    ).toEqual(["활동", "파일"]);
+    ).toEqual(["파일", "활동"]);
   });
 
   it("에이전트가 있는 그룹의 세션 화면 — member 참여자에게 「새 세션」, 설정 주소로 와도 설정 패널은 없다", async () => {
@@ -590,8 +588,8 @@ describe("대화 화면", () => {
       conversations: { [AGROUP]: [conv(AGROUP, S1, { createdBy: { type: "user", id: MIA } })] },
     });
     renderRoute(`/c/${AGROUP}/s/${S1}/settings`);
-    const header = await screen.findByTestId("direct-header");
-    expect(await within(header).findByRole("link", { name: "새 세션" })).toBeInTheDocument();
+    await screen.findByTestId("direct-header");
+    expect(await screen.findByRole("link", { name: "새 세션" })).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 });
@@ -639,7 +637,7 @@ describe("그룹 DM 「에이전트 초대」 [초대 I15]", () => {
 });
 
 describe("좁은 화면 머리(스펙 2026-11-19 U6)", () => {
-  it("그룹 세션 — 제목 두 줄(이름·세션 제목)과 「더 보기」, 메뉴는 데스크톱 단추와 같은 순서·같은 동작", async () => {
+  it("그룹 세션 — 제목 두 줄(이름·세션 제목)과 「더 보기」, 메뉴는 패널이 먼저", async () => {
     stubMedia(true);
     stubServer({
       directs: [{ ...AGROUP_D, lastMessageAt: "2026-11-09T01:00:00.000Z" }],
@@ -648,22 +646,35 @@ describe("좁은 화면 머리(스펙 2026-11-19 U6)", () => {
     const user = userEvent.setup();
     const { router } = renderRoute(`/c/${AGROUP}/s/${S1}`);
     const header = await screen.findByTestId("direct-header");
-    const session = await within(header).findByTestId("direct-session-title");
-    await within(session).findByTestId("conversation-title");
-    // 위 참여자 이름, 아래 세션 제목 — 한 칸 안에 위아래로
-    const titles = session.parentElement as HTMLElement;
-    expect(titles).toHaveClass("flex-col");
-    expect(within(titles).getByRole("button", { name: /^참여자: / })).toBeInTheDocument();
-    const outside = within(header)
-      .getAllByRole("button")
-      .filter((b) => !titles.contains(b))
-      .map((b) => b.getAttribute("aria-label"));
-    expect(outside).toEqual(["채널 목록 열기", "세션 목록", "더 보기"]);
-    expect(within(header).queryAllByRole("link")).toEqual([]);
+    await within(header).findByTestId("conversation-title");
+    // 위 참여자 이름은 참여자 목록을, 아래 세션 제목은 세션 목록을 연다
+    expect(
+      within(header)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual([
+      "채널 목록 열기",
+      expect.stringMatching(/^참여자: /),
+      expect.stringMatching(/^세션 목록, /),
+      "더 보기",
+    ]);
+    expect(
+      within(header)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("aria-label")),
+    ).toEqual(["새 세션"]);
 
     let { more, menu } = await openMore(user, header);
     await waitFor(() =>
-      expect(menuLabels(menu)).toEqual(["참여자", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]),
+      expect(menuLabels(menu)).toEqual([
+        "파일",
+        "활동",
+        "참여자",
+        "에이전트 초대",
+        "세션 이름 바꾸기",
+        "세션 ID 복사",
+        "세션 닫기",
+      ]),
     );
 
     // 「참여자」는 제목 단추와 같은 목록 — 닫으면 초점이 「더 보기」로
@@ -750,7 +761,7 @@ describe("보관한 에이전트가 든 그룹(sessions 참, agents 빔)", () =>
     renderRoute(`/c/${ARCH}/s/${S1}`);
     const header = await screen.findByTestId("direct-header");
     expect(await within(header).findByRole("button", { name: "세션 목록" })).toBeInTheDocument();
-    expect(within(header).getByRole("link", { name: "새 세션" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "새 세션" })).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "활동" })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "참여자: 준" })).toBeInTheDocument();
     expect(within(header).queryByRole("button", { name: "준 프로필" })).toBeNull();

@@ -11,6 +11,14 @@ export const SIDEBAR: Range = { min: 200, max: 420, initial: 260 };
 export const PANEL: Range = { min: 320, max: 720, initial: 384 };
 /** 가운데(머리·세션 목록·대화)가 지키는 최소 폭 — 창이 모자라면 오른쪽 패널부터 줄인다 */
 export const MAIN_MIN = 420;
+/** 펼쳐 둔 세션 목록의 폭 */
+export const RAIL = 240;
+/** 세션 목록을 옆에 두려면 대화 칸이 지켜야 하는 폭 — 모자라면 목록을 접고, 부르면 시트로 연다 */
+export const TALK_MIN = 480;
+/** 대화 칸이 이만큼은 돼야 머리의 패널 버튼에 이름까지 적는다 */
+const LABELS_MIN = 700;
+/** 패널이 열린 채 가운데가 이보다 좁으면 머리의 패널 버튼을 걷는다 — 패널의 탭이 같은 일을 한다 */
+const TOOLS_MIN = 640;
 /** 사이드바를 이보다 좁게 끌면 접는다 — 최솟값에서 손을 조금 더 끌어야 접히게 */
 export const COLLAPSE_AT = SIDEBAR.min - 40;
 /** 키보드 ←/→ 한 번 */
@@ -168,4 +176,28 @@ export function useLayoutWidths(): State & { drawn: { sidebar: number; panel: nu
   const layout = useLayout();
   const viewport = useViewportWidth();
   return { ...layout, drawn: fitWidths(viewport, layout) };
+}
+
+/** 가운데에 세션 목록과 머리의 버튼이 들어가는가 — `rail` 은 사람이 목록을 펼쳐 두었는가 */
+export function fitTalk(
+  viewport: number,
+  {
+    collapsed,
+    panelOpen,
+    drawn,
+  }: Pick<State, "collapsed" | "panelOpen"> & { drawn: { sidebar: number; panel: number } },
+  rail: boolean,
+): { railFits: boolean; labels: boolean; tight: boolean } {
+  const main = viewport - (collapsed ? 0 : drawn.sidebar) - (panelOpen ? drawn.panel : 0);
+  const railFits = main - RAIL >= TALK_MIN;
+  return {
+    railFits,
+    labels: main - (rail && railFits ? RAIL : 0) >= LABELS_MIN,
+    tight: panelOpen && main < TOOLS_MIN,
+  };
+}
+
+export function useTalkFit(rail: boolean): ReturnType<typeof fitTalk> {
+  const layout = useLayoutWidths();
+  return fitTalk(useViewportWidth(), layout, rail);
 }

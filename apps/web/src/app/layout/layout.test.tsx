@@ -495,8 +495,8 @@ describe("AppShell", () => {
     stubChannels();
     renderRoute("/c/a");
     const header = await screen.findByTestId("channel-header");
-    await within(header).findByRole("button", { name: "세션 닫기" });
-    for (const name of ["세션 목록", "새 세션", "세션 닫기", "파일", "채널 설정"]) {
+    await within(header).findByTestId("conversation-title");
+    for (const name of ["세션 목록", "더 보기"]) {
       const target = within(header).getByLabelText(name);
       fireEvent.pointerMove(document.body);
       await userEvent.hover(target);
@@ -631,7 +631,7 @@ describe("AppShell", () => {
     expect(await screen.findByTestId("page-files")).toBeInTheDocument();
   });
 
-  it("패널 탭 머리 — 「파일」은 설정·활동 뒤, 머리의 「파일」 단추가 탭을 여닫는다", async () => {
+  it("패널 탭 머리 — 자주 여는 현황·파일이 앞이고, 머리의 버튼도 같은 차례로 탭을 여닫는다", async () => {
     stubChannels();
     const { router } = renderRoute("/c/a/s/a/files");
     const panel = await screen.findByTestId("page-channel-panel");
@@ -641,8 +641,16 @@ describe("AppShell", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.getAttribute("aria-label") ?? a.textContent),
-    ).toEqual(["설정", "활동", "파일", "현황"]);
-    const toggle = within(screen.getByTestId("channel-header")).getByRole("link", { name: "파일" });
+    ).toEqual(["현황", "파일", "활동", "설정"]);
+    const buttons = within(screen.getByTestId("channel-header")).getByRole("navigation", {
+      name: "패널 열기",
+    });
+    expect(
+      within(buttons)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("aria-label")),
+    ).toEqual(["현황", "파일", "활동", "채널 설정"]);
+    const toggle = within(buttons).getByRole("link", { name: "파일" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(toggle);
     await waitFor(() => expect(router.state.location.pathname).toBe("/c/a/s/a"));

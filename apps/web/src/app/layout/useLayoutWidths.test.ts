@@ -5,6 +5,7 @@ import {
   PANEL,
   SIDEBAR,
   clamp,
+  fitTalk,
   fitWidths,
   layoutStore,
   readLayout,
@@ -126,5 +127,35 @@ describe("fitWidths — 가운데 최소 420px", () => {
   it("clamp 는 반올림해 범위 안으로", () => {
     expect(clamp(260.6, SIDEBAR)).toBe(261);
     expect(clamp(-5, PANEL)).toBe(320);
+  });
+});
+
+describe("fitTalk — 대화 칸을 지킨다", () => {
+  /** 저장한 폭은 처음 값(사이드바 260, 패널 384)이다 */
+  const fit = (viewport: number, { panelOpen = false, collapsed = false, rail = true } = {}) => {
+    const layout = { sidebar: SIDEBAR.initial, panel: PANEL.initial, collapsed, panelOpen };
+    return fitTalk(viewport, { ...layout, drawn: fitWidths(viewport, layout) }, rail);
+  };
+  it.each([
+    // 창, 패널, 목록이 들어가는가, 버튼 이름, 버튼을 걷는가
+    [1440, false, true, true, false],
+    [1440, true, true, false, false],
+    [1280, false, true, true, false],
+    [1280, true, false, false, true],
+    [1100, false, true, false, false],
+    [1100, true, false, false, true],
+    [979, false, false, true, false],
+    [900, false, false, false, false],
+    [900, true, false, false, true],
+  ])("창 %ipx, 패널 %s", (viewport, panelOpen, railFits, labels, tight) => {
+    expect(fit(viewport, { panelOpen })).toEqual({ railFits, labels, tight });
+  });
+
+  it("사이드바를 접으면 그만큼 자리가 난다", () => {
+    expect(fit(1280, { panelOpen: true, collapsed: true }).railFits).toBe(true);
+  });
+
+  it("목록을 접어 두었으면 그 자리까지 버튼이 쓴다", () => {
+    expect(fit(1100, { rail: false }).labels).toBe(true);
   });
 });

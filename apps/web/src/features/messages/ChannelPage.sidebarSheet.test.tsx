@@ -11,6 +11,7 @@ import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
 import { createFakeSocket } from "../../../test/fakeSocket";
 import { CH, msg, uid } from "../../../test/fixtures";
+import { headerMenuNames } from "../../../test/headerMenu";
 import { stubMedia } from "../../../test/media";
 import { conversationOf, json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 import { stubScrollLayout } from "../../../test/scrollLayout";
@@ -82,11 +83,10 @@ it("좁은 화면: 사이드바 시트가 타임라인을 덮고 있으면 새 �
   expect(isViewingAtEnd(CH)).toBe(true);
 });
 
-/** 좁은 화면 머리의 단추 이름 — 세션 제목(이름 바꾸기 단추)은 제목 줄이라 뺀다 */
+/** 좁은 화면 머리의 단추 이름 */
 const headerButtons = (header: HTMLElement) =>
   within(header)
     .getAllByRole("button")
-    .filter((b) => b.dataset.testid !== "conversation-title")
     .map((b) => b.getAttribute("aria-label"));
 
 /** 세션 하나(「이전 대화」 — 열린 세션, owner 가 바꿀 수 있다)와 그 초대 목록(빈)까지 답하는 서버 */
@@ -115,22 +115,29 @@ async function openMore(user: ReturnType<typeof userEvent.setup>, header: HTMLEl
   return { more, menu: await screen.findByRole("menu") };
 }
 
-it("overflow mirrors desktop actions", async () => {
+it("좁은 화면의 머리 — 제목을 누르면 세션 목록, 새 세션은 바로, 패널 넷은 「더 보기」 맨 위에 넓은 화면과 같은 차례로", async () => {
   stubMedia(true);
   stubSessionServer();
   const user = userEvent.setup();
   const { router } = renderRoute(`/c/${CH}/s/${CH}`);
   const header = await screen.findByTestId("channel-header");
-  // 제목 두 줄 — 위 채널 이름, 아래 지금 세션 제목(이름 바꾸기 그대로)
+  // 제목 두 줄 — 위 채널 이름, 아래 지금 세션 제목
   await within(header).findByTestId("conversation-title");
   expect(within(header).getByRole("heading", { level: 1 }).textContent).not.toBe("");
   // 참여자 단추(UI 시안 03)는 좁은 화면에도 남고 시트로 연다 — 이 서버의 채널 멤버는 없다
   await waitFor(() =>
-    expect(headerButtons(header)).toEqual(["채널 목록 열기", "세션 목록", "참여자 0명", "더 보기"]),
+    expect(headerButtons(header)).toEqual([
+      "채널 목록 열기",
+      "세션 목록, 이전 대화",
+      "참여자 0명",
+      "더 보기",
+    ]),
   );
   expect(within(header).getByRole("button", { name: "참여자 0명" })).toHaveClass("min-h-11");
-  expect(within(header).queryAllByRole("link")).toEqual([]);
-  for (const name of ["채널 목록 열기", "세션 목록", "더 보기"])
+  const create = within(header).getByRole("link", { name: "새 세션" });
+  expect(within(header).getAllByRole("link")).toEqual([create]);
+  expect(create).toHaveClass("size-11");
+  for (const name of ["채널 목록 열기", "더 보기"])
     expect(within(header).getByRole("button", { name })).toHaveClass("size-11");
 
   const { menu } = await openMore(user, header);
@@ -139,16 +146,24 @@ it("overflow mirrors desktop actions", async () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["에이전트 초대", "새 세션", "현황", "파일", "채널 설정", "세션 닫기"]),
+    ).toEqual([
+      "현황",
+      "파일",
+      "활동",
+      "채널 설정",
+      "에이전트 초대",
+      "세션 이름 바꾸기",
+      "세션 ID 복사",
+      "세션 닫기",
+    ]),
   );
-  // 되돌릴 수 없는 「세션 닫기」만 구분선 아래 맨 끝
+  // 패널·세션의 일·닫기를 구분선으로 가른다 — 닫기는 맨 끝
   const separators = within(menu).getAllByRole("separator");
-  expect(separators).toHaveLength(1);
-  expect(separators[0]?.nextElementSibling).toHaveTextContent("세션 닫기");
+  expect(separators.map((el) => el.nextElementSibling?.textContent)).toEqual(["에이전트 초대", "세션 닫기"]);
   for (const item of within(menu).getAllByRole("menuitem")) expect(item).toHaveClass("min-h-11");
 
-  // 「새 세션」은 데스크톱 링크와 같은 주소로
-  await user.click(within(menu).getByRole("menuitem", { name: "새 세션" }));
+  await user.keyboard("{Escape}");
+  await user.click(create);
   await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/new`));
 });
 
@@ -187,7 +202,7 @@ it("좁은 화면 「더 보기」 — Esc 로 닫으면 초점이 단추로, �
   await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`));
 });
 
-it("resize while menu open", async () => {
+it("「더 보기」 를 연 채 창이 넓어지면 패널은 머리로 나오고 메뉴에는 세션의 일만 남는다", async () => {
   const media = stubMedia(true);
   stubSessionServer();
   const user = userEvent.setup();
@@ -196,11 +211,22 @@ it("resize while menu open", async () => {
   await within(header).findByTestId("conversation-title");
   await openMore(user, header);
   media.setNarrow(false);
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "파일" })).toBeNull());
+  await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  expect(within(header).queryByRole("button", { name: "더 보기" })).toBeNull();
-  expect(within(header).getByRole("link", { name: "채널 설정" })).toBeInTheDocument();
-  expect(within(header).getByRole("link", { name: "새 세션" })).toBeInTheDocument();
-  expect(within(header).getByRole("button", { name: "세션 닫기" })).toBeInTheDocument();
+  expect(
+    within(within(header).getByRole("navigation", { name: "패널 열기" }))
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("aria-label")),
+  ).toEqual(["현황", "파일", "활동", "채널 설정"]);
+  // 넓어지면 패널은 머리에 나왔으므로 메뉴에는 세션의 일만 남고, 새 세션은 펼쳐진 목록 안에 있다
+  expect(await headerMenuNames(header)).toEqual([
+    "에이전트 초대",
+    "세션 이름 바꾸기",
+    "세션 ID 복사",
+    "세션 닫기",
+  ]);
+  expect(within(header).queryByRole("link", { name: "새 세션" })).toBeNull();
   // 넓은 화면의 「에이전트 초대」는 참여자 팝오버 맨 아래(UI 시안 03)
   await user.click(within(header).getByRole("button", { name: "참여자 0명" }));
   const participants = await screen.findByRole("dialog", { name: "참여자 0" });

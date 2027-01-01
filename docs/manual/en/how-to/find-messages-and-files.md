@@ -24,7 +24,7 @@ Catch up on unread messages, search everything you can read, and collect files. 
 
 ## Find files
 
-- For one conversation, select the folder icon at the top. The **파일** (Files) tab opens.
+- For one conversation, select **파일** (Files) at the top. On a phone, select **더 보기** (More) first.
 - For every conversation you can read, select **파일** (Files) in the sidebar.
 
 Select **다운로드** (Download) to save a file, or **메시지로 이동** (Go to message) to see where it was sent.

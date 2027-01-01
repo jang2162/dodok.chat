@@ -26,6 +26,7 @@ import { stubScrollLayout } from "../../../test/scrollLayout";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
 import { FakeXhr, pngFile, stubObjectUrls } from "../../../test/fakeXhr";
 import { CH, CH2, msg, uid } from "../../../test/fixtures";
+import { headerMenuNames, pickInHeader } from "../../../test/headerMenu";
 import { stubMedia } from "../../../test/media";
 import { ME, channelOf, conversationOf, json, renderRoute, shellGet } from "../../../test/shellApi";
 import {
@@ -91,6 +92,7 @@ function stubServer({
   members = [],
   conversations = [],
   archived = false,
+  topic,
   openSubsessions,
   working = [],
 }: {
@@ -99,6 +101,7 @@ function stubServer({
   members?: ChannelMember[];
   conversations?: Conversation[];
   archived?: boolean;
+  topic?: string;
   /** 닫기 PATCH 가 cascade 없이 오면 서버처럼 409 CONFLICT(details.openSubsessions = 이 수) */
   openSubsessions?: number;
   /** 도는 일이 있는 세션 — `ifIdle` 로 닫으면 409(details.working) */
@@ -116,7 +119,11 @@ function stubServer({
       if (url === "/api/v1/auth/me") return json(200, { ...ME, role });
       if (url === `/api/v1/orgs/default/channels/${CH}` && method === "GET")
         return json(200, {
-          channel: channelOf(CH, { sessionPolicy: state.policy, ...(archived ? { archivedAt: at(0) } : {}) }),
+          channel: channelOf(CH, {
+            sessionPolicy: state.policy,
+            ...(archived ? { archivedAt: at(0) } : {}),
+            ...(topic ? { topic } : {}),
+          }),
         });
       if (url === `/api/v1/orgs/default/channels/${CH}` && method === "PATCH") {
         state.policy = (body as { sessionPolicy: SessionPolicy }).sessionPolicy;
@@ -371,7 +378,7 @@ describe("세션 목록 칸", () => {
   it("[태스크 6 리뷰 L1] 화면이 뜰 때 세션 하나·채널 멤버를 한 번씩만 받는다(머리·목록·작성기가 뒤에 붙어도)", async () => {
     const server = stubServer({ conversations: [conv(A)] });
     renderRoute(`/c/${CH}/s/${A}`);
-    await within(await header()).findByRole("button", { name: "세션-1" });
+    await within(await header()).findByText("세션-1");
     await waitFor(async () => expect(await itemTitles()).toEqual(["세션-1"]));
     await screen.findByRole("textbox", { name: "메시지 입력" });
     expect(server.gets(`/conversations/${A}`)).toBe(1);
@@ -741,11 +748,15 @@ describe("새 세션 — 정책·역할", () => {
   ] as const)("[정책 managers] %s 에게는 「새 세션」이 있다", async (_, role, members) => {
     stubServer({ role, policy: { create: "managers" }, members: [...members], conversations: [conv(A)] });
     renderRoute(`/c/${CH}/s/${A}`);
+    const href = `/c/${CH}/s/${NEW_CONVERSATION}`;
+    expect(await within(await pane()).findByRole("link", { name: /새 세션/ })).toHaveAttribute("href", href);
+    // 목록을 접으면 그 버튼이 함께 사라지므로 머리가 맡는다
+    expect(within(await header()).queryByRole("link", { name: "새 세션" })).toBeNull();
+    await userEvent.click(within(await header()).getByRole("button", { name: "세션 목록" }));
     expect(await within(await header()).findByRole("link", { name: "새 세션" })).toHaveAttribute(
       "href",
-      `/c/${CH}/s/${NEW_CONVERSATION}`,
+      href,
     );
-    expect(await within(await pane()).findByRole("link", { name: /새 세션/ })).toBeInTheDocument();
   });
 
   it("[정책 managers] 채널 멤버이지만 세션 관리자가 아닌 member 에게도 「새 세션」이 없다", async () => {
@@ -761,16 +772,15 @@ describe("새 세션 — 정책·역할", () => {
     expect(within(await pane()).queryByRole("link", { name: /새 세션/ })).toBeNull();
   });
 
-  it("보관한 채널에는 owner 에게도 「새 세션」이 없고 제목은 버튼이 아니다(서버가 409)", async () => {
+  it("보관한 채널에는 owner 에게도 「새 세션」이 없고 이름을 바꾸거나 닫지 못한다(서버가 409)", async () => {
     stubServer({ archived: true, conversations: [conv(A, { title: "보관 전" })] });
     renderRoute(`/c/${CH}/s/${A}`);
     const title = await within(await header()).findByTestId("conversation-title");
     expect(title).toHaveTextContent("보관 전");
-    expect(title.tagName).not.toBe("BUTTON");
     await waitFor(async () => expect(await itemTitles()).toEqual(["보관 전"]));
     expect(within(await header()).queryByRole("link", { name: "새 세션" })).toBeNull();
     expect(within(await pane()).queryByRole("link", { name: /새 세션/ })).toBeNull();
-    expect(within(await header()).queryByRole("button", { name: "세션 닫기" })).toBeNull();
+    expect(await headerMenuNames(await header())).toEqual(["세션 ID 복사"]);
   });
 
   it("[태스크 5 리뷰 ②] 정책 managers 의 member 가 새 세션 창에 오면 작성기 대신 안내", async () => {
@@ -893,7 +903,7 @@ describe("채널 설정 「세션」 칸", () => {
 });
 
 describe("머리의 세션 제목", () => {
-  it("member 는 남의 세션 제목을 못 바꾼다 — 제목이 버튼이 아니다, 닫기 단추도 없다", async () => {
+  it("member 는 남의 세션의 이름을 바꾸거나 닫지 못한다 — 메뉴에 그 줄이 없다", async () => {
     stubServer({
       role: "member",
       conversations: [conv(A, { title: "남의 것", createdBy: { type: "user", id: OTHER } })],
@@ -901,15 +911,14 @@ describe("머리의 세션 제목", () => {
     renderRoute(`/c/${CH}/s/${A}`);
     const title = await within(await header()).findByTestId("conversation-title");
     expect(title).toHaveTextContent("남의 것");
-    expect(title.tagName).not.toBe("BUTTON");
-    expect(within(await header()).queryByRole("button", { name: "세션 닫기" })).toBeNull();
+    expect(await headerMenuNames(await header())).toEqual(["에이전트 초대", "세션 ID 복사"]);
   });
 
-  it("만든 member 는 제목을 눌러 이름을 바꾼다 — PATCH {title}, 머리가 바뀌고 닫으면 초점이 제목으로", async () => {
+  it("만든 member 는 「더 보기」 에서 이름을 바꾼다 — PATCH {title}, 머리가 바뀌고 닫으면 초점이 「더 보기」 로", async () => {
     const server = stubServer({ role: "member", conversations: [conv(A, { title: "처음" })] });
     renderRoute(`/c/${CH}/s/${A}`);
-    const button = await within(await header()).findByRole("button", { name: "처음" });
-    await userEvent.click(button);
+    await within(await header()).findByText("처음");
+    await pickInHeader(await header(), "세션 이름 바꾸기");
     const dialog = await screen.findByRole("dialog", { name: "세션 이름 바꾸기" });
     const input = within(dialog).getByRole("textbox", { name: "세션 제목" });
     await userEvent.clear(input);
@@ -919,15 +928,17 @@ describe("머리의 세션 제목", () => {
     expect(server.writes()).toEqual([
       { method: "PATCH", url: `/api/v1/orgs/default/conversations/${A}`, body: { title: "배포 준비" } },
     ]);
-    const renamed = await within(await header()).findByRole("button", { name: "배포 준비" });
-    await waitFor(() => expect(renamed).toHaveFocus());
+    await within(await header()).findByText("배포 준비");
+    const more = within(await header()).getByRole("button", { name: "더 보기" });
+    await waitFor(() => expect(more).toHaveFocus());
     await waitFor(async () => expect(await itemTitles()).toEqual(["배포 준비"]));
   });
 
   it("빈 제목은 보내지 않고 칸 아래에 알린다", async () => {
     const server = stubServer({ conversations: [conv(A, { title: "처음" })] });
     renderRoute(`/c/${CH}/s/${A}`);
-    await userEvent.click(await within(await header()).findByRole("button", { name: "처음" }));
+    await within(await header()).findByText("처음");
+    await pickInHeader(await header(), "세션 이름 바꾸기");
     const dialog = await screen.findByRole("dialog");
     await userEvent.clear(within(dialog).getByRole("textbox", { name: "세션 제목" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -937,10 +948,11 @@ describe("머리의 세션 제목", () => {
 });
 
 describe("닫기·다시 열기", () => {
-  it("머리의 「세션 닫기」 → 멈출 일이 없으면 묻지 않고 PATCH {closed:true, ifIdle:true}, 작성기 자리가 「닫힌 세션입니다」·「다시 열기」, 초점은 안내로", async () => {
+  it("머리의 「세션 닫기」 → 멈출 일이 없으면 묻지 않고 PATCH {closed:true, ifIdle:true}, 작성기 자리가 「닫힌 세션입니다」·「다시 열기」, 초점은 누른 「더 보기」 에 남는다", async () => {
     const server = stubServer({ conversations: [conv(A)] });
     renderRoute(`/c/${CH}/s/${A}`);
-    await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
+    await within(await header()).findByText("세션-1");
+    await pickInHeader(await header(), "세션 닫기");
     const notice = await screen.findByTestId("conversation-closed");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.writes()).toEqual([
@@ -951,7 +963,7 @@ describe("닫기·다시 열기", () => {
       },
     ]);
     expect(notice).toHaveTextContent("닫힌 세션입니다");
-    await waitFor(() => expect(within(notice).getByText("닫힌 세션입니다")).toHaveFocus());
+    expect(within(await header()).getByRole("button", { name: "더 보기" })).toHaveFocus();
     expect(screen.queryByRole("textbox", { name: "메시지 입력" })).toBeNull();
     expect(within(await header()).getByText("닫힘")).toBeInTheDocument();
 
@@ -968,7 +980,8 @@ describe("닫기·다시 열기", () => {
   it("[서브세션] 열린 서브세션이 있는 세션 닫기 — 409 면 「열린 서브세션 n개도 함께 닫습니다」로 한 번 더 묻고 cascade:true 로 다시", async () => {
     const server = stubServer({ conversations: [conv(A)], openSubsessions: 2 });
     renderRoute(`/c/${CH}/s/${A}`);
-    await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
+    await within(await header()).findByText("세션-1");
+    await pickInHeader(await header(), "세션 닫기");
     await screen.findByRole("dialog", { name: `‘세션-${A.slice(-1)}’ 세션을 닫을까요?` });
     await screen.findByText(/열린 서브세션 2개도 결과 없이 함께 닫힙니다/);
     // 첫 확인의 두 번째 누름이 번지지 않게 잠깐 잠긴다(ConfirmDialog escalated)
@@ -1233,7 +1246,7 @@ describe("[태스크 6 리뷰 M1] 닫힘·다시 열기를 이벤트로 놓쳤�
     live.emit("connect");
     expect(await screen.findByRole("textbox", { name: "메시지 입력" })).toBeInTheDocument();
     expect(screen.queryByTestId("conversation-closed")).toBeNull();
-    expect(await within(await header()).findByRole("button", { name: "다시 연 것" })).toBeInTheDocument();
+    expect(await within(await header()).findByText("다시 연 것")).toBeInTheDocument();
     await waitFor(async () => expect(await itemTitles()).toEqual(["다시 연 것", "세션-2"]));
     live.detach();
   });
@@ -1390,12 +1403,12 @@ describe("주소·세션 전환", () => {
 });
 
 describe("좁은 화면(390px)", () => {
-  it("세션 목록은 시트로 열리고, 고르거나 닫으면 초점이 머리의 「세션 목록」으로 돌아온다", async () => {
+  it("세션 목록은 머리의 제목을 누르면 시트로 열리고, 고르거나 닫으면 초점이 제목으로 돌아온다", async () => {
     stubMedia(true);
     stubServer({ conversations: [conv(A), conv(B, { lastMessageAt: at(9) })] });
     const { history } = renderRoute(`/c/${CH}/s/${A}`);
     expect(screen.queryByRole("navigation", { name: "세션 목록" })).toBeNull();
-    const opener = await within(await header()).findByRole("button", { name: "세션 목록" });
+    const opener = await within(await header()).findByRole("button", { name: "세션 목록, 세션-1" });
     expect(opener).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(opener);
     const sheet = await screen.findByRole("dialog", { name: "세션 목록" });
@@ -1415,7 +1428,7 @@ describe("좁은 화면(390px)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() =>
       expect(
-        within(screen.getByTestId("channel-header")).getByRole("button", { name: "세션 목록" }),
+        within(screen.getByTestId("channel-header")).getByRole("button", { name: "세션 목록, 세션-2" }),
       ).toHaveFocus(),
     );
   });
@@ -1432,6 +1445,86 @@ describe("좁은 화면(390px)", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
     expect(await pane()).toBeInTheDocument();
+  });
+});
+
+describe("좁은 창(1100px)", () => {
+  const nav = () => screen.queryByRole("navigation", { name: "세션 목록" });
+  async function openPanel() {
+    vi.stubGlobal("innerWidth", 1100);
+    stubServer({ conversations: [conv(A), conv(B, { lastMessageAt: at(9) })] });
+    const view = renderRoute(`/c/${CH}/s/${A}`);
+    await pane();
+    await userEvent.click(await within(await header()).findByRole("link", { name: "파일" }));
+    await screen.findByTestId("page-channel-panel");
+    return view;
+  }
+
+  it("오른쪽 패널을 열면 세션 목록이 저절로 접히고, 부르면 시트로 열린다 — 닫으면 연 버튼으로 돌아온다", async () => {
+    await openPanel();
+    await waitFor(() => expect(nav()).toBeNull());
+    const opener = within(await header()).getByRole("button", { name: "세션 목록" });
+    expect(opener).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(opener);
+    await screen.findByRole("dialog", { name: "세션 목록" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(opener).toHaveFocus());
+    // 제목을 눌러도 같은 목록이 열린다. 고르면 그 세션으로 가며 패널이 닫히고, 자리가 나서 목록이 옆으로 돌아온다
+    await userEvent.click(within(await header()).getByRole("button", { name: "세션 목록, 세션-1" }));
+    const sheet = await screen.findByRole("dialog", { name: "세션 목록" });
+    await userEvent.click(await within(sheet).findByRole("link", { name: /세션-2/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await pane()).toBeInTheDocument();
+    await within(await header()).findByText("세션-2");
+  });
+
+  it("패널이 열린 동안 머리의 패널 버튼을 걷고, 닫으면 목록과 버튼이 돌아오며 초점은 연 버튼으로 간다", async () => {
+    await openPanel();
+    const inHeader = async () => within(await header()).queryByRole("navigation", { name: "패널 열기" });
+    await waitFor(async () => expect(await inHeader()).toBeNull());
+    await userEvent.click(screen.getByRole("link", { name: "파일 닫기" }));
+    await pane();
+    await waitFor(async () =>
+      expect(within(await header()).getByRole("link", { name: "파일" })).toHaveFocus(),
+    );
+  });
+
+  it("패널을 연 주소로 바로 열면 목록은 접힌 채고 초점을 옮기지 않는다 — 주제도 접힌 동안은 제목에 자리를 내준다", async () => {
+    vi.stubGlobal("innerWidth", 1100);
+    stubServer({ conversations: [conv(A)], topic: "주문과 배송" });
+    renderRoute(`/c/${CH}/s/${A}/files`);
+    await screen.findByTestId("page-channel-panel");
+    await within(await header()).findByRole("button", { name: "세션 목록, 세션-1" });
+    await waitFor(() => expect(nav()).toBeNull());
+    expect(within(await header()).getByRole("button", { name: "세션 목록" })).not.toHaveFocus();
+    expect(within(await header()).queryByText("주문과 배송")).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "파일 닫기" }));
+    await within(await header()).findByText("주문과 배송");
+  });
+
+  it("목록 안에 초점이 있는 채 창이 좁아져 접히면 여닫기 버튼이 초점을 받는다", async () => {
+    vi.stubGlobal("innerWidth", 1440);
+    stubServer({ conversations: [conv(A)] });
+    renderRoute(`/c/${CH}/s/${A}/files`);
+    const list = await pane();
+    (await within(list).findByRole("link", { name: /세션-1/ })).focus();
+    vi.stubGlobal("innerWidth", 1100);
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(nav()).toBeNull();
+    expect(within(await header()).getByRole("button", { name: "세션 목록" })).toHaveFocus();
+  });
+
+  it("사람이 접어 둔 목록은 자리가 나도 펼치지 않는다", async () => {
+    vi.stubGlobal("innerWidth", 1100);
+    stubServer({ conversations: [conv(A)] });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await pane();
+    await userEvent.click(within(await header()).getByRole("button", { name: "세션 목록" }));
+    expect(nav()).toBeNull();
+    await userEvent.click(await within(await header()).findByRole("link", { name: "파일" }));
+    await userEvent.click(await screen.findByRole("link", { name: "파일 닫기" }));
+    await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).toBeNull());
+    expect(nav()).toBeNull();
   });
 });
 
@@ -1520,8 +1613,7 @@ describe("창은 연 세션의 것이다", () => {
     return { server, live, goTo };
   }
   const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
-  const closeInHeader = async () =>
-    userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
+  const closeInHeader = async () => pickInHeader(await header(), "세션 닫기");
   const confirmClose = async (id: string) => {
     const dialog = await screen.findByRole("dialog", { name: `‘${nameOf(id)}’ 세션을 닫을까요?` });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
@@ -1538,7 +1630,7 @@ describe("창은 연 세션의 것이다", () => {
       await confirmClose(id);
       expect(await itemTitles()).not.toContain(nameOf(id));
       await userEvent.click(within(await pane()).getByRole("link", { name: new RegExp(nameOf(next)) }));
-      await within(await header()).findByRole("button", { name: nameOf(next) });
+      await within(await header()).findByText(nameOf(next));
       await settle();
       expect(screen.queryByRole("dialog")).toBeNull();
       await settle();
@@ -1552,7 +1644,7 @@ describe("창은 연 세션의 것이다", () => {
     await closeInHeader();
     await confirmClose(A);
     await userEvent.click(screen.getByRole("button", { name: "다시 열기" }));
-    await within(await header()).findByRole("button", { name: "세션 닫기" });
+    await waitFor(() => expect(screen.queryByTestId("conversation-closed")).toBeNull());
     await settle();
     expect(screen.queryByRole("dialog")).toBeNull();
     live.detach();
@@ -1573,12 +1665,12 @@ describe("창은 연 세션의 것이다", () => {
 
   it("이름 바꾸기 창을 띄운 채 옮기면 창이 닫힌다 — 쓰던 이름이 다른 세션에 저장되지 않는다", async () => {
     const { goTo, live } = await openSession([conv(A), conv(B)]);
-    await userEvent.click(await within(await header()).findByRole("button", { name: nameOf(A) }));
+    await pickInHeader(await header(), "세션 이름 바꾸기");
     const dialog = await screen.findByRole("dialog", { name: "세션 이름 바꾸기" });
     await userEvent.type(within(dialog).getByRole("textbox"), " 고침");
     await goTo(B);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await userEvent.click(await within(await header()).findByRole("button", { name: nameOf(B) }));
+    await pickInHeader(await header(), "세션 이름 바꾸기");
     expect(await screen.findByRole("textbox", { name: "세션 제목" })).toHaveValue(nameOf(B));
     live.detach();
   });
@@ -1586,17 +1678,12 @@ describe("창은 연 세션의 것이다", () => {
   it("좁은 화면 「더 보기」 — 닫은 뒤 다른 세션에서 창이 뜨지 않고, 「에이전트 초대」 창도 넘어가지 않는다", async () => {
     stubMedia(true);
     const { goTo, live } = await openSession([conv(A), conv(B), conv(C)]);
-    const pick = async (name: string) => {
-      const more = await within(await header()).findByRole("button", { name: "더 보기" });
-      more.focus();
-      await userEvent.keyboard("{Enter}");
-      await userEvent.click(await screen.findByRole("menuitem", { name }));
-    };
-    await within(await header()).findByRole("button", { name: nameOf(A) });
+    const pick = async (name: string) => pickInHeader(await header(), name);
+    await within(await header()).findByText(nameOf(A));
     await pick("세션 닫기");
     await confirmClose(A);
     await goTo(B);
-    await within(await header()).findByRole("button", { name: nameOf(B) });
+    await within(await header()).findByText(nameOf(B));
     await settle();
     expect(screen.queryByRole("dialog")).toBeNull();
 

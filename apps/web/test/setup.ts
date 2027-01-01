@@ -26,6 +26,10 @@ if (typeof window.matchMedia !== "function") {
   });
 }
 
+// jsdom 의 창은 1024px 이라 오른쪽 패널을 열면 세션 목록과 머리의 버튼이 접힌다(`fitTalk`). 넓은 화면의 시험은 넓은 창에서 본다 — 좁은 창을 보는
+// 시험은 `vi.stubGlobal("innerWidth", …)` 로 바꾼다
+window.innerWidth = 1440;
+
 // jsdom 의 scrollTo 는 「Not implemented」만 찍는다 — 라우터의 스크롤 복원이 이동마다 부른다.
 // 요소의 scrollTo 는 아예 없다 — 라우터가 이동마다 페이지 스크롤 상자(AppShell `PAGE_SCROLL_ID`)에 부르고, 테스트가 그 호출을 엿본다
 window.scrollTo = () => {};

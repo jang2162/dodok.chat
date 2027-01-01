@@ -1,49 +1,29 @@
 import { Button, IconButton, Textarea } from "@develma/ui";
-import { LinkIconButton } from "@/ui/link-button";
 import { type Agent, type Channel, RUNNER_PROGRAM_NAME } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useMatchRoute, useNavigate } from "@tanstack/react-router";
-import {
-  ActivityIcon,
-  CircleSlashIcon,
-  FolderIcon,
-  ListIcon,
-  NotebookPenIcon,
-  SquarePenIcon,
-  UserIcon,
-} from "lucide-react";
+import { NotebookPenIcon, UserIcon } from "lucide-react";
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useAgents } from "@/api/queries";
-import { HeaderOverflow, type OverflowItem } from "@/app/layout/HeaderOverflow";
-import { FilesTabLink } from "@/app/layout/PanelTabs";
-import { OpenSidebarButton } from "@/app/layout/sidebarSheet";
+import { ConversationHeader, type HeaderFrame } from "@/app/layout/ConversationHeader";
+import type { OverflowItem } from "@/app/layout/HeaderOverflow";
+import type { HeaderPanel } from "@/app/layout/PanelTabs";
 import { providerName } from "@/features/agents/providerLabels";
-import {
-  CloseConversationButton,
-  CloseConversationDialog,
-  ConversationTitle,
-  useCanCloseConversation,
-} from "@/features/conversations/ConversationTitle";
-import { useCloseSession } from "@/features/conversations/useCloseSession";
 import { InviteAgentDialog } from "@/features/conversations/InviteAgentDialog";
 import {
   SessionInvitePills,
   useCanInviteHere,
   useSessionInviteOverflow,
 } from "@/features/conversations/SessionInvites";
-import { NEW_CONVERSATION } from "@/features/messages/timeline";
-import { useIsNarrow } from "@/hooks/useIsNarrow";
-import { useOpenFor } from "@/hooks/useOpenFor";
-import { cn } from "@/lib/utils";
+import { useOpenProfile } from "@/features/profile/openProfile";
 import { usePatchChannel } from "@/features/settings/mutations";
 import { PROMPT_MAX, PROMPT_SAVED_NOTICE } from "@/features/settings/PromptSection";
-
+import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { useOpenFor } from "@/hooks/useOpenFor";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 import { IconTooltip } from "@/ui/icon-tooltip";
-import { useOpenProfile } from "@/features/profile/openProfile";
 import { DmAgentAvatar } from "./DmSection";
 import { DM_READ_ONLY_TEXT, invalidateDms, useDm } from "./queries";
-import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** DM 지시 칸 이름(에이전트 DM 계획 Global Constraints — 글자 그대로) */
 export const DM_INSTRUCTION_LABEL = "이 DM의 지시";
@@ -67,27 +47,21 @@ export function dmProviderLine(agent: Agent): string {
     .join(" · ");
 }
 
+/** 에이전트 DM 에는 채널 설정과 현황이 없다(계획 판정 PD2) */
+const PANELS: readonly HeaderPanel[] = ["files", "activity"];
+
 /**
- * DM 머리(에이전트 DM 스펙 3.2): 에이전트 아바타·이름·제공자 줄(`dmProviderLine`), 지금 세션 제목(바꾸기·닫기는 채널과 같은 것), 「이 DM의 지시」,
- * 「새 세션」, 「활동」 패널 여닫기. 채널 머리의 참여 에이전트 묶음·채널 설정은 없다 — DM 에서는 채널 관리를 하지 않는다(서버 VALIDATION, 계획 판정 PD9).
- * `activityRef` 는 「활동」 링크 — 패널을 닫으면 초점이 여기로 돌아온다(채널 머리의 설정 링크 자리). 읽기 전용이면 「새 세션」을 두지 않고
- * 지시는 읽기만 한다. 「에이전트 초대」와 이 세션에만 초대한 에이전트의 알약(세션 에이전트 초대 I14 — 새 세션 창에서도)이 지시 단추 앞에 있다. 좁은 화면은 `[채널 목록 열기] [세션 목록] [이름·세션 제목 두 줄] [더 보기]` — 아바타(프로필)·제공자 줄은 숨기고
- * 프로필·지시·새 세션·파일·활동·세션 닫기는 「더 보기」 메뉴로(스펙 2026-11-19 U6)
+ * 에이전트 DM 의 머리 — 에이전트 얼굴(누르면 프로필)·이름·제공자, 초대한 에이전트, 「이 DM의 지시」. 나머지는 `ConversationHeader` 다.
+ * 좁은 화면은 이름과 세션 제목 두 줄이고 프로필·지시·초대는 「더 보기」 로 간다
  */
 export function DmHeader({
   channel,
   conversationId,
-  activityRef,
-  listOpen,
-  onToggleList,
-  listRef,
+  frame,
 }: {
   channel: Channel;
   conversationId: string;
-  activityRef?: RefObject<HTMLAnchorElement | null>;
-  listOpen: boolean;
-  onToggleList: () => void;
-  listRef?: RefObject<HTMLButtonElement | null>;
+  frame: HeaderFrame;
 }) {
   const dm = useDm(channel.id);
   const agents = useAgents();
@@ -95,103 +69,46 @@ export function DmHeader({
   const agent: Agent | undefined = agents.data?.find((a) => a.id === channel.dmAgentId) ?? dm?.agent;
   const readOnly = dm?.readOnlyReason ?? null;
   const openProfile = useOpenProfile();
-  const matchRoute = useMatchRoute();
-  const params = { channelId: channel.id, conversationId };
-  const activityOpen = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/activity", params }));
-  const filesOpen = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/files", params }));
   const narrow = useIsNarrow();
-  const navigate = useNavigate();
   const [instructionOpen, setInstructionOpen] = useOpenFor(channel.id);
-  // 「더 보기」 단추 — 메뉴에서 연 확인 대화상자가 닫히면 초점이 여기로
   const moreRef = useRef<HTMLElement | null>(null);
-  const canClose = useCanCloseConversation(channel.id, conversationId);
-  const closing = useCloseSession(conversationId, canClose && narrow, moreRef);
-  const canNew = readOnly === null && conversationId !== NEW_CONVERSATION;
   // 이 세션에만 초대(세션 에이전트 초대 I14) — 주인이 DM 을 열 수 있는 에이전트를. 새 세션 창이면 첫 글과 함께 간다
   const canInvite = useCanInviteHere(conversationId, readOnly === null);
   const [inviteOpen, setInviteOpen] = useOpenFor(conversationId, canInvite);
   const inviteOverflow = useSessionInviteOverflow(channel.id, conversationId, canInvite, () =>
     setInviteOpen(true),
   );
-  const overflow: OverflowItem[] = [
-    ...(agent && openProfile
-      ? [
-          {
-            key: "profile",
-            label: `${agent.name} 프로필`,
-            icon: <UserIcon />,
-            onSelect: () => openProfile({ kind: "agent", id: agent.id }),
-          },
-        ]
-      : []),
-    {
-      key: "instruction",
-      label: DM_INSTRUCTION_LABEL,
-      icon: <NotebookPenIcon />,
-      onSelect: () => setInstructionOpen(true),
-    },
-    ...inviteOverflow,
-    ...(canNew
-      ? [
-          {
-            key: "new",
-            label: "새 세션",
-            icon: <SquarePenIcon />,
-            onSelect: () =>
-              void navigate({
-                to: "/c/$channelId/s/$conversationId",
-                params: { channelId: channel.id, conversationId: NEW_CONVERSATION },
-              }),
-          },
-        ]
-      : []),
-    {
-      key: "files",
-      label: "파일",
-      icon: <FolderIcon />,
-      onSelect: () =>
-        void navigate({
-          to: filesOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/files",
-          params,
-        }),
-    },
-    {
-      key: "activity",
-      label: "활동",
-      icon: <ActivityIcon />,
-      onSelect: () =>
-        void navigate({
-          to: activityOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/activity",
-          params,
-        }),
-    },
-    ...(canClose
-      ? [
-          {
-            key: "close",
-            label: "세션 닫기",
-            icon: <CircleSlashIcon />,
-            destructive: true,
-            separatorBefore: true,
-            onSelect: closing.close,
-          },
-        ]
-      : []),
-  ];
+  // 넓은 화면에서는 아바타·지시 버튼·초대 알약이 머리에 있다
+  const menu: OverflowItem[] = narrow
+    ? [
+        ...(agent && openProfile
+          ? [
+              {
+                key: "profile",
+                label: `${agent.name} 프로필`,
+                icon: <UserIcon />,
+                onSelect: () => openProfile({ kind: "agent", id: agent.id }),
+              },
+            ]
+          : []),
+        {
+          key: "instruction",
+          label: DM_INSTRUCTION_LABEL,
+          icon: <NotebookPenIcon />,
+          onSelect: () => setInstructionOpen(true),
+        },
+        ...inviteOverflow,
+      ]
+    : [];
 
   return (
-    <header data-testid="dm-header" className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-      <OpenSidebarButton />
-      <IconButton
-        label="세션 목록"
-        size="sm"
-        icon={<ListIcon />}
-        ref={listRef}
-        aria-expanded={listOpen}
-        onClick={onToggleList}
-        className={cn(narrow && "size-11")}
-      />
-      {!narrow &&
+    <ConversationHeader
+      testId="dm-header"
+      channelId={channel.id}
+      conversationId={conversationId}
+      frame={frame}
+      stretch
+      leading={
         agent &&
         (openProfile ? (
           <IconTooltip label={`${agent.name} 프로필`}>
@@ -206,8 +123,9 @@ export function DmHeader({
           </IconTooltip>
         ) : (
           <DmAgentAvatar agent={agent} size="default" />
-        ))}
-      <div className="min-w-0 flex-1">
+        ))
+      }
+      title={
         <h1 className="flex items-baseline gap-2 text-base font-semibold">
           <span className="truncate">{agent?.name ?? "DM"}</span>
           {!narrow && agent && (
@@ -217,70 +135,45 @@ export function DmHeader({
             </span>
           )}
         </h1>
-        <div className="flex min-w-0 items-center gap-1 text-xs">
-          <ConversationTitle channelId={channel.id} conversationId={conversationId} />
-        </div>
-      </div>
-      {!narrow && (
-        <SessionInvitePills
-          channelId={channel.id}
-          conversationId={conversationId}
-          canInvite={canInvite}
-          onInvite={() => setInviteOpen(true)}
-        />
-      )}
-      {canInvite && (
-        <InviteAgentDialog
-          key={conversationId}
-          channelId={channel.id}
-          conversationId={conversationId}
-          open={inviteOpen}
-          onOpenChange={setInviteOpen}
-          trigger={false}
-          dmOnly
-          {...(narrow ? { returnFocus: moreRef } : {})}
-        />
-      )}
-      <DmInstructionDialog
-        key={channel.id}
-        channel={channel}
-        readOnly={readOnly !== null}
-        open={instructionOpen}
-        onOpenChange={setInstructionOpen}
-        trigger={!narrow}
-        returnFocus={narrow ? moreRef : undefined}
-      />
-      {narrow && (
+      }
+      canCreate={readOnly === null}
+      panels={PANELS}
+      menu={menu}
+      moreRef={moreRef}
+      tools={
         <>
-          <HeaderOverflow items={overflow} triggerRefs={[activityRef, moreRef]} />
-          {canClose && <CloseConversationDialog {...closing.dialog} />}
-        </>
-      )}
-      {!narrow && canNew && (
-        <LinkIconButton
-          label="새 세션"
-          size="sm"
-          icon={<SquarePenIcon />}
-          to="/c/$channelId/s/$conversationId"
-          params={{ channelId: channel.id, conversationId: NEW_CONVERSATION }}
-        />
-      )}
-      {!narrow && (
-        <>
-          <CloseConversationButton channelId={channel.id} conversationId={conversationId} />
-          <FilesTabLink channelId={channel.id} conversationId={conversationId} />
-          <LinkIconButton
-            label="활동"
-            size="sm"
-            icon={<ActivityIcon />}
-            ref={activityRef}
-            to={activityOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/activity"}
-            params={params}
-            aria-expanded={activityOpen}
+          {!narrow && (
+            <SessionInvitePills
+              channelId={channel.id}
+              conversationId={conversationId}
+              canInvite={canInvite}
+              onInvite={() => setInviteOpen(true)}
+            />
+          )}
+          {canInvite && (
+            <InviteAgentDialog
+              key={conversationId}
+              channelId={channel.id}
+              conversationId={conversationId}
+              open={inviteOpen}
+              onOpenChange={setInviteOpen}
+              trigger={false}
+              dmOnly
+              {...(narrow ? { returnFocus: moreRef } : {})}
+            />
+          )}
+          <DmInstructionDialog
+            key={channel.id}
+            channel={channel}
+            readOnly={readOnly !== null}
+            open={instructionOpen}
+            onOpenChange={setInstructionOpen}
+            trigger={!narrow}
+            returnFocus={narrow ? moreRef : undefined}
           />
         </>
-      )}
-    </header>
+      }
+    />
   );
 }
 

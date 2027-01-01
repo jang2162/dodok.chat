@@ -3,12 +3,14 @@ import { LinkButton } from "@/ui/link-button";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMyTurnCount } from "@/features/board/parts";
 import { Outlet, useMatch, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { type FocusEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FocusEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { useChannel } from "@/api/queries";
 import { ChannelHeader } from "@/app/layout/ChannelHeader";
+import type { HeaderFrame } from "@/app/layout/ConversationHeader";
 import { PanelTabs, type ThreadMain, usePanelTab } from "@/app/layout/PanelTabs";
 import { useSidebarSheetOpen } from "@/app/layout/sidebarSheet";
+import { useTalkFit } from "@/app/layout/useLayoutWidths";
 import { selectPendingCount, useApprovalStore } from "@/features/approvals/approvalStore";
 import { DROP_BLOCKED, FileDropZone } from "@/features/attachments/FileDropZone";
 import { ArchivedNotice } from "@/features/channels/ArchivedNotice";
@@ -53,6 +55,67 @@ import { SubsessionParentContext } from "./SubsessionAnchor";
 import { type PendingActions, PendingActionsContext } from "./pendingActions";
 import { NEW_CONVERSATION, type Timeline } from "./timeline";
 import { timelineQuery, useTimelineState } from "./useTimeline";
+
+/**
+ * 세션 목록을 어디에 둘지 — 넓은 화면은 옆 칸(처음엔 펼침), 휴대폰은 시트(처음엔 닫힘). 넓은 화면이라도 옆 칸을 두면 대화가 `TALK_MIN` 보다
+ * 좁아지는 동안은(오른쪽 패널을 열었거나 창이 좁다) 저절로 접고, 부르면 시트로 연다. 사람이 펼쳐 둔 것은 기억하므로 자리가 나면 돌아온다
+ */
+function useSessionList(sessions: boolean, panelRef: RefObject<HTMLAnchorElement | null>) {
+  const narrow = useIsNarrow();
+  const [wanted, setWanted] = useState(true);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const { railFits, labels, tight } = useTalkFit(wanted && sessions);
+  const inSheet = narrow || !railFits;
+  // 자리가 나면 시트는 닫아 둔다 — 다시 좁아졌을 때 저절로 열려 있지 않게
+  const [wasSheet, setWasSheet] = useState(inSheet);
+  if (wasSheet !== inSheet) {
+    setWasSheet(inSheet);
+    setSheetOpen(false);
+  }
+  const railShown = sessions && wanted && !inSheet;
+  const open = inSheet && sheetOpen;
+  const opener = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLButtonElement>(null);
+  const onToggleList = useCallback(
+    (el: HTMLElement) => {
+      opener.current = el;
+      if (inSheet) setSheetOpen((v) => !v);
+      else setWanted((v) => !v);
+    },
+    [inSheet],
+  );
+  // 목록 안에 있던 초점은 목록이 접히며 떨어진다 — 여닫기 버튼이 받는다. 화면에서 떼어 낸 요소는 React 에 blur 를 알리지 않으므로 표시가 남아 있다
+  const focusInRail = useRef(false);
+  useEffect(() => {
+    if (railShown || !focusInRail.current) return;
+    focusInRail.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) listRef.current?.focus();
+  }, [railShown]);
+  const frame: HeaderFrame = {
+    railShown,
+    listOpen: railShown || open,
+    onToggleList,
+    listRef,
+    panelRef,
+    labels,
+    tight,
+  };
+  return {
+    frame,
+    railShown,
+    railFocus: {
+      onFocus: () => void (focusInRail.current = true),
+      onBlur: () => void (focusInRail.current = false),
+    },
+    sheet: {
+      used: inSheet && sessions,
+      open,
+      setOpen: setSheetOpen,
+      onClosed: () => (opener.current?.isConnected ? opener.current : listRef.current)?.focus(),
+    },
+  };
+}
 
 /**
  * 세션 화면(`/c/<채널>/s/<대화>` — 채널 세션 계획 판정 PS6): 헤더 · 세션 목록(넓은 화면은 왼쪽 접히는 칸, 좁은 화면은 시트) · 그 세션의
@@ -176,12 +239,7 @@ export function ChannelPage() {
     () => ({ zone: focusZone, seenOpen: seenOpen === conversationId }),
     [seenOpen, conversationId],
   );
-  // 세션 목록 — 넓은 화면은 칸(처음엔 펼침), 좁은 화면은 시트(처음엔 닫힘). 닫으면 초점을 헤더의 「세션 목록」으로 돌려준다
-  const narrow = useIsNarrow();
-  const [listWide, setListWide] = useState(true);
-  const [listSheet, setListSheet] = useState(false);
-  const listRef = useRef<HTMLButtonElement>(null);
-  const toggleList = useCallback(() => (narrow ? setListSheet((v) => !v) : setListWide((v) => !v)), [narrow]);
+  const { frame, railShown, railFocus, sheet } = useSessionList(sessions, settingsRef);
   const composerSlot = useRef<HTMLDivElement>(null);
   const focusComposer = useCallback(() => {
     requestAnimationFrame(() =>
@@ -379,34 +437,22 @@ export function ChannelPage() {
                             channel={directChannel}
                             direct={direct}
                             conversationId={conversationId}
-                            activityRef={settingsRef}
-                            listOpen={narrow ? listSheet : listWide}
-                            onToggleList={toggleList}
-                            listRef={listRef}
+                            frame={frame}
                           />
                         ) : dmChannel ? (
-                          <DmHeader
-                            channel={dmChannel}
-                            conversationId={conversationId}
-                            activityRef={settingsRef}
-                            listOpen={narrow ? listSheet : listWide}
-                            onToggleList={toggleList}
-                            listRef={listRef}
-                          />
+                          <DmHeader channel={dmChannel} conversationId={conversationId} frame={frame} />
                         ) : (
                           <ChannelHeader
                             channelId={channelId}
                             conversationId={conversationId}
-                            settingsRef={settingsRef}
-                            listOpen={narrow ? listSheet : listWide}
-                            onToggleList={toggleList}
-                            listRef={listRef}
+                            frame={frame}
                           />
                         )}
                         <div className="flex min-h-0 flex-1">
-                          {!narrow && listWide && sessions && (
+                          {railShown && (
                             <div
                               data-testid="conversation-pane"
+                              {...railFocus}
                               className="flex w-60 shrink-0 flex-col border-r"
                             >
                               {list()}
@@ -429,7 +475,7 @@ export function ChannelPage() {
                                 <MessageList
                                   channelId={channelId}
                                   conversationId={conversationId}
-                                  covered={covered || (narrow && listSheet)}
+                                  covered={covered || sheet.open}
                                   entryReadSeq={entryReadSeq}
                                   threads={threads}
                                   bubbleRunIds={bubbleRunIds}
@@ -452,17 +498,17 @@ export function ChannelPage() {
                       </section>
                     </ThreadOpenerContext.Provider>
                   </PendingActionsContext.Provider>
-                  {narrow && (
+                  {sheet.used && (
                     <Sheet
-                      open={listSheet}
-                      onOpenChange={setListSheet}
+                      open={sheet.open}
+                      onOpenChange={sheet.setOpen}
                       side="left"
                       title="세션 목록"
                       className="w-80 max-w-[85vw]"
-                      // 트리거 없이 연 시트다 — 헤더의 「세션 목록」으로(패널 시트와 같은 수법, D14)
-                      onClosed={() => listRef.current?.focus()}
+                      // 트리거 없이 연 시트다 — 연 버튼으로(패널 시트와 같은 수법, D14)
+                      onClosed={sheet.onClosed}
                     >
-                      {list(() => setListSheet(false))}
+                      {list(() => sheet.setOpen(false))}
                     </Sheet>
                   )}
                   {tab && (

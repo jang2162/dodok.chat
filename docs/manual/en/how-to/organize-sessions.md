@@ -8,14 +8,14 @@ A channel holds many sessions. Each session has its own messages, and each agent
 
 ## Start a session
 
-1. Select **새 세션** (New session) at the top of the channel.
+1. Select **새 세션** (New session) above the session list. If the list is hidden, or on a phone, it is at the top of the channel.
 2. Send a message.
 
-The session is created when you send the first message, and its name comes from that message. To rename it, select the name at the top, or select **이름 바꾸기…** (Rename) under **⋯** in the list.
+The session is created when you send the first message, and its name comes from that message. To rename it, select **더 보기** (More) → **세션 이름 바꾸기** (Rename session) at the top of the channel, or select **이름 바꾸기…** (Rename) under **⋯** in the list.
 
 ## Find and reopen a session
 
-1. Select **세션 목록** (Session list).
+1. Select **세션 목록** (Session list). On a phone, select the session name at the top.
 2. Choose **열림** (Open) or **닫힘** (Closed), or search by title.
 
 A bold name means new messages. A number means messages that mention you.
@@ -38,7 +38,7 @@ You can also drag a session to the pinned area, to a group, or back to **기타*
 
 ## Close a session
 
-Point at a session in the list and select **세션 닫기** (Close session). On a phone, it is under **⋯**. You can also close the session you are in from the top of the channel.
+Point at a session in the list and select **세션 닫기** (Close session). On a phone, it is under **⋯**. You can also close the session you are in from **더 보기** (More) at the top of the channel.
 
 The session closes at once and becomes read-only. If you closed the wrong one, select **되돌리기** (Undo) in the notification. On a keyboard, press F6 to go to the notification. To continue later, select **다시 열기** (Reopen) in the **닫힘** (Closed) list or in the session.
 

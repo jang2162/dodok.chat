@@ -32,9 +32,9 @@ import { keepSubagentOpener, takeSubagentOpener } from "@/features/activity/Suba
 import { otherModalOpen } from "@/features/search/openSearch";
 import type { ThreadOpener } from "@/features/threads/threadOpener";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
-import { useMyTurnCount } from "@/features/board/parts";
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
+import { Closed } from "@/ui/closed";
 import { Sheet } from "@/ui/sheet";
 import { ResizeHandle } from "./ResizeHandle";
 import { OpenSidebarButton } from "./sidebarSheet";
@@ -51,18 +51,27 @@ export type PanelTab =
   | "subagent";
 
 /**
- * 오른쪽 패널의 탭(설계 5.1). 순서가 화면 순서다.
+ * 오른쪽 패널의 탭(설계 5.1). 순서가 화면 순서다 — 자주 여는 것이 앞이고, 대화 머리의 패널 버튼도 이 차례다.
  * `scroll` 은 틀이 세로 스크롤을 맡는가 — 활동·스레드 탭은 제 스크롤 영역을 따로 가진다(런 목록·타임라인, 메시지 목록).
  * 스레드 탭은 스레드를 연 동안에만 머리에 있다 — 어느 스레드인지(`rootId`)는 주소에서 온다(스레드·검색 스펙 4.2)
  */
 const TABS = [
   {
-    id: "settings",
-    label: "설정",
-    title: "채널 설정",
-    to: "/c/$channelId/s/$conversationId/settings",
+    id: "board",
+    label: "현황",
+    title: "현황",
+    to: "/c/$channelId/s/$conversationId/board",
     scroll: true,
-    icon: SlidersHorizontalIcon,
+    icon: ListTodoIcon,
+    badge: "내 차례",
+  },
+  {
+    id: "files",
+    label: "파일",
+    title: "파일",
+    to: "/c/$channelId/s/$conversationId/files",
+    scroll: true,
+    icon: FolderIcon,
     badge: "새 항목",
   },
   {
@@ -75,22 +84,13 @@ const TABS = [
     badge: "승인 대기",
   },
   {
-    id: "files",
-    label: "파일",
-    title: "파일",
-    to: "/c/$channelId/s/$conversationId/files",
+    id: "settings",
+    label: "설정",
+    title: "채널 설정",
+    to: "/c/$channelId/s/$conversationId/settings",
     scroll: true,
-    icon: FolderIcon,
+    icon: SlidersHorizontalIcon,
     badge: "새 항목",
-  },
-  {
-    id: "board",
-    label: "현황",
-    title: "현황",
-    to: "/c/$channelId/s/$conversationId/board",
-    scroll: true,
-    icon: ListTodoIcon,
-    badge: "내 차례",
   },
   // 문서도 연 동안에만 — 어느 것인지(`documentId`)는 주소에서 온다. 목록은 「파일」 탭에 있다
   {
@@ -143,6 +143,11 @@ const TABS = [
 }>;
 
 const tabOf = (id: PanelTab) => TABS.find((t) => t.id === id) ?? TABS[0];
+
+/** 대화 머리에서 여는 탭 — 나머지는 글이나 이름을 눌러 연다 */
+export type HeaderPanel = "board" | "files" | "activity" | "settings";
+export const panelTabOf = (id: HeaderPanel) =>
+  TABS.find((t): t is Extract<(typeof TABS)[number], { id: HeaderPanel }> => t.id === id)!;
 
 /**
  * 지금 열려 있는 패널 탭 — 없으면 패널을 그리지 않는다. 라우트가 아니라 **부모**(ChannelPage)가 틀을 그려야
@@ -325,6 +330,8 @@ export function PanelTabs({
     if (threadOpenerRef) threadOpenerRef.current = null;
     return t?.el.isConnected ? t.el : openerRef?.current;
   };
+  // 좁은 창에서는 패널이 열린 동안 머리의 버튼을 걷는다(`fitTalk` 의 `tight`) — 닫고 나서야 생기므로 그때 준다
+  const returnLater = useRef(false);
   const bodyClass = cn("min-h-0 flex-1", tab.scroll ? "overflow-y-auto" : "flex flex-col overflow-hidden");
 
   if (narrow) {
@@ -489,11 +496,19 @@ export function PanelTabs({
             params={{ channelId, conversationId }}
             onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-              returnTarget()?.focus();
+              const target = returnTarget();
+              if (target) target.focus();
+              else returnLater.current = true;
             }}
           />
         </div>
         <div ref={slot} className={bodyClass} />
+        <Closed
+          run={() => {
+            if (returnLater.current) openerRef?.current?.focus();
+            returnLater.current = false;
+          }}
+        />
       </aside>
     </>
   );
@@ -584,63 +599,6 @@ function TabBar({
         );
       })}
     </nav>
-  );
-}
-
-/**
- * 머리의 「파일」 단추(파일함 스펙 「어디서 여나」) — 파일 탭을 여닫는다. 채널·에이전트 DM·사람 DM 머리가 같이 쓴다. `ref` 는 한 줄기
- * direct 처럼 머리에 설정·활동 단추가 없을 때 패널을 닫으면 초점이 돌아올 자리로 쓴다
- */
-export function FilesTabLink({
-  channelId,
-  conversationId,
-  ref,
-}: {
-  channelId: string;
-  conversationId: string;
-  ref?: RefObject<HTMLAnchorElement | null>;
-}) {
-  const matchRoute = useMatchRoute();
-  const params = { channelId, conversationId };
-  const open = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/files", params }));
-  return (
-    <LinkIconButton
-      label="파일"
-      size="sm"
-      icon={<FolderIcon />}
-      ref={ref}
-      to={open ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/files"}
-      params={params}
-      aria-expanded={open}
-    />
-  );
-}
-
-/** 머리의 「현황」 버튼 — 숫자는 내 차례인 항목 */
-export function BoardTabLink({ channelId, conversationId }: { channelId: string; conversationId: string }) {
-  const matchRoute = useMatchRoute();
-  const params = { channelId, conversationId };
-  const open = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/board", params, fuzzy: true }));
-  const count = useMyTurnCount(channelId);
-  return (
-    <span className="relative inline-flex">
-      <LinkIconButton
-        label={count > 0 ? `현황, 내 차례 ${count}` : "현황"}
-        size="sm"
-        icon={<ListTodoIcon />}
-        to={open ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/board"}
-        params={params}
-        aria-expanded={open}
-      />
-      {count > 0 && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-1 -right-1 min-w-4 rounded-full bg-ui-warn-soft px-1 text-center text-xs leading-4 text-ui-fg tabular-nums"
-        >
-          {count}
-        </span>
-      )}
-    </span>
   );
 }
 

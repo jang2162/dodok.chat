@@ -1,8 +1,6 @@
-import { Button as AriaButton } from "react-aria-components";
-import { Button, IconButton, TextInput } from "@develma/ui";
+import { Button, TextInput } from "@develma/ui";
 import { type CloseBlocked, type Conversation, ConversationTitle as TitleSchema } from "@dodok/shared";
-import { CircleSlashIcon } from "lucide-react";
-import { type FormEvent, type ReactElement, type RefObject, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useChannelArchived } from "@/features/channels/archived";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
@@ -13,39 +11,22 @@ import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { openSubsessionsOf, usePatchConversation } from "./mutations";
 import { useConversationPermissions } from "./permissions";
 import { useConversationView } from "./queries";
-import { useCloseSession } from "./useCloseSession";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 새 세션 창의 머리 — 첫 보내기가 세션을 만들기 전이다(채널 세션 스펙 결정 7) */
 export const NEW_SESSION_TITLE = "새 세션";
 
-/**
- * 세션 머리의 지금 세션 제목(채널 세션 스펙 「웹」 장). 바꿀 권한이 있으면(만든 사람·세션 관리자·admin 이상) 제목이 「이름 바꾸기」
- * 대화상자를 여는 버튼이고, 없으면 글자일 뿐이다(보관한 채널도 — 서버가 409). 닫힌 세션은 「닫힘」 표를 단다. 아직 못 받았으면 아무것도
- * 그리지 않는다
- */
-export function ConversationTitle({
-  channelId,
-  conversationId,
-}: {
-  channelId: string;
-  conversationId: string;
-}) {
+/** 세션 머리의 지금 세션 제목. 닫힌 세션은 「닫힘」 표를 단다. 아직 못 받았으면 아무것도 그리지 않는다 */
+export function ConversationTitle({ conversationId }: { conversationId: string }) {
   const conversation = useConversationView(conversationId).data;
-  const { canManage } = useConversationPermissions(channelId);
-  const archived = useChannelArchived();
   if (conversationId === NEW_CONVERSATION)
     return <span className="truncate text-ui-muted">{NEW_SESSION_TITLE}</span>;
   if (!conversation) return null;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      {canManage(conversation) && !archived ? (
-        <RenameTitle key={conversation.id} conversation={conversation} />
-      ) : (
-        <span data-testid="conversation-title" className="truncate">
-          {conversation.title}
-        </span>
-      )}
+      <span data-testid="conversation-title" className="truncate">
+        {conversation.title}
+      </span>
       {conversation.closedAt !== undefined && (
         <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-xs font-normal text-ui-muted">
           닫힘
@@ -55,39 +36,16 @@ export function ConversationTitle({
   );
 }
 
-/** 제목 버튼 + 「이름 바꾸기」 대화상자. 트리거라 닫으면 ui 가 초점을 제목 버튼으로 돌려준다 */
-function RenameTitle({ conversation }: { conversation: Conversation }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <RenameDialog
-      conversation={conversation}
-      open={open}
-      onOpenChange={setOpen}
-      trigger={
-        <AriaButton
-          render={(props) => <button {...props} title="세션 이름 바꾸기" />}
-          data-testid="conversation-title"
-          className="min-w-0 truncate rounded-ui-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
-        >
-          {conversation.title}
-        </AriaButton>
-      }
-    />
-  );
-}
-
-/** 「세션 이름 바꾸기」 — 머리의 제목 버튼(`trigger`)과 세션 목록 줄의 메뉴(`returnFocus`)가 함께 쓴다 */
+/** 「세션 이름 바꾸기」 — 머리의 「더 보기」 와 세션 목록 줄의 메뉴가 함께 쓴다. 닫으면 초점이 `returnFocus` 로 간다 */
 export function RenameDialog({
   conversation,
   open,
   onOpenChange: setOpen,
-  trigger,
   returnFocus,
 }: {
   conversation: Conversation;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  trigger?: ReactElement;
   returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const [draft, setDraft] = useState(conversation.title);
@@ -126,13 +84,7 @@ export function RenameDialog({
   }
 
   return (
-    <AppDialog
-      open={open}
-      onOpenChange={change}
-      {...(trigger ? { trigger } : {})}
-      returnFocus={returnFocus}
-      title="세션 이름 바꾸기"
-    >
+    <AppDialog open={open} onOpenChange={change} returnFocus={returnFocus} title="세션 이름 바꾸기">
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <Field label="세션 제목" errorMessage={error} isInvalid={error !== undefined}>
           <TextInput
@@ -155,29 +107,6 @@ export function RenameDialog({
         </DialogActions>
       </form>
     </AppDialog>
-  );
-}
-
-/**
- * 머리의 「세션 닫기」 — 바꿀 권한이 있고 열린 세션일 때만(보관한 채널은 아니다). 멈출 일이 없으면 바로 닫고 「되돌리기」, 있으면 한 번
- * 묻는다(`useCloseNow`). 닫히면 이 단추와 대화상자가 함께 사라진다 — 초점은 작성기 자리의 안내(`ClosedNotice`)가 받는다
- */
-export function CloseConversationButton({
-  channelId,
-  conversationId,
-}: {
-  channelId: string;
-  conversationId: string;
-}) {
-  const canClose = useCanCloseConversation(channelId, conversationId);
-  const opener = useRef<HTMLButtonElement>(null);
-  const { close, dialog } = useCloseSession(conversationId, canClose, opener);
-  if (!canClose) return null;
-  return (
-    <>
-      <IconButton label="세션 닫기" size="sm" icon={<CircleSlashIcon />} ref={opener} onClick={close} />
-      <CloseConversationDialog {...dialog} />
-    </>
   );
 }
 

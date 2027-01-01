@@ -532,10 +532,9 @@ it("「활동 닫기」는 채널 화면으로 돌아간다", async () => {
 
 /**
  * 넓은 화면의 닫기 링크는 누르면 패널과 함께 언마운트돼 초점이 `<body>` 로 떨어졌다(p2-t14 걱정 6, D3·D13·D14 와 같은 부류).
- * 활동 탭에는 헤더에 여는 자리가 따로 없고 탭 머리는 패널과 함께 사라진다 — 좁은 화면 시트(D14)와 같은 자리,
- * 헤더의 「채널 설정」 링크로 돌려준다
+ * 마지막으로 열었던 패널의 버튼으로 돌려준다
  */
-it("넓은 화면에서 「활동 닫기」를 누르면 초점이 헤더의 「채널 설정」 링크로 간다 — <body> 가 아니다", async () => {
+it("넓은 화면에서 「활동 닫기」를 누르면 초점이 머리의 「활동」 으로 간다 — <body> 가 아니다", async () => {
   stubMedia(false);
   stubServer({ runs: [] });
   const { router } = renderRoute(`/c/${CH}/s/${CH}/activity`);
@@ -546,7 +545,7 @@ it("넓은 화면에서 「활동 닫기」를 누르면 초점이 헤더의 「
 
   await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}`));
   await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).not.toBeInTheDocument());
-  const opener = within(screen.getByTestId("channel-header")).getByRole("link", { name: "채널 설정" });
+  const opener = within(screen.getByTestId("channel-header")).getByRole("link", { name: "활동" });
   expect(document.activeElement).not.toBe(document.body);
   expect(opener).toHaveFocus();
 });
@@ -937,7 +936,7 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     });
   });
 
-  it("타임라인 줄에서 연 패널을 닫으면 그 줄은 이미 없으니 헤더의 「채널 설정」으로", async () => {
+  it("타임라인 줄에서 연 패널을 닫으면 그 줄은 이미 없으니 머리의 「활동」 으로", async () => {
     stubServer({ runs: [runOf(RUN)], events: EVENTS });
     renderRoute(`/c/${CH}/s/${CH}/activity`);
     const aside = await panel();
@@ -946,9 +945,7 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     );
     await userEvent.click(within(aside).getByRole("link", { name: "패널로 열기" }));
     await userEvent.click(await screen.findByRole("link", { name: "서브에이전트 닫기" }));
-    expect(
-      within(screen.getByTestId("channel-header")).getByRole("link", { name: "채널 설정" }),
-    ).toHaveFocus();
+    expect(within(screen.getByTestId("channel-header")).getByRole("link", { name: "활동" })).toHaveFocus();
   });
 });
 
@@ -1948,7 +1945,7 @@ it("좁은 화면에서 시트를 열면 초점이 탭 머리에서 시작한다
   // 링크 차례는 그대로다 — 초점만 옮긴다
   expect(
     [...sheet.querySelectorAll("[data-tab-id]")].map((el) => el.getAttribute("aria-label") ?? el.textContent),
-  ).toEqual(["설정", "활동", "파일", "현황"]);
+  ).toEqual(["현황", "파일", "활동", "설정"]);
 });
 
 it("넓은 화면 패널은 초점을 옮기지 않는다 — 링크 차례도 그대로다(D14)", async () => {
@@ -1962,7 +1959,7 @@ it("넓은 화면 패널은 초점을 옮기지 않는다 — 링크 차례도 �
   expect(document.activeElement).toBe(document.body);
   expect(
     [...aside.querySelectorAll("[data-tab-id]")].map((el) => el.getAttribute("aria-label") ?? el.textContent),
-  ).toEqual(["설정", "활동", "파일", "현황"]);
+  ).toEqual(["현황", "파일", "활동", "설정"]);
 });
 
 // 좁은 화면 머리의 「채널 설정」은 「더 보기」 메뉴 줄이라(스펙 2026-11-19 U6) 초점은 그 메뉴를 여는 단추가 받는다

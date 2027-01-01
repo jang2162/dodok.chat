@@ -355,7 +355,8 @@ export function ParticipantsButton({
       )}
     >
       <span className="flex [&>*:nth-last-child(n+2)]:-me-1.5" aria-hidden>
-        {faces.map((r) => (
+        {/* 좁은 화면은 제목의 자리를 남기려 하나만 */}
+        {(narrow ? faces.slice(0, 1) : faces).map((r) => (
           <IdentityAvatar
             key={r.key}
             kind={r.kind === "agent" ? "agent" : "person"}

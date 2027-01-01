@@ -472,7 +472,7 @@ describe("DM 화면", () => {
     expect(await screen.findByRole("menuitem", { name: "세션 닫기" })).toBeInTheDocument();
   });
 
-  it("좁은 화면 — 제목 두 줄(이름·세션 제목)과 「더 보기」, 메뉴는 데스크톱 단추와 같은 순서·같은 동작(스펙 2026-11-19 U6)", async () => {
+  it("좁은 화면 — 제목 두 줄(이름·세션 제목)과 「더 보기」, 메뉴는 패널이 먼저", async () => {
     stubMedia(true);
     stubServer();
     const user = userEvent.setup();
@@ -483,12 +483,16 @@ describe("DM 화면", () => {
     expect(heading).not.toHaveTextContent("OpenClaw");
     const title = await within(header).findByTestId("conversation-title");
     expect(heading.parentElement).toContainElement(title);
-    const outside = within(header)
-      .getAllByRole("button")
-      .filter((b) => b !== title)
-      .map((b) => b.getAttribute("aria-label"));
-    expect(outside).toEqual(["채널 목록 열기", "세션 목록", "더 보기"]);
-    expect(within(header).queryAllByRole("link")).toEqual([]);
+    expect(
+      within(header)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["채널 목록 열기", expect.stringMatching(/^세션 목록, /), "더 보기"]);
+    expect(
+      within(header)
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("aria-label")),
+    ).toEqual(["새 세션"]);
 
     const more = within(header).getByRole("button", { name: "더 보기" });
     const open = async () => {
@@ -501,7 +505,16 @@ describe("DM 화면", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["Dev 봇 프로필", "이 DM의 지시", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]);
+    ).toEqual([
+      "파일",
+      "활동",
+      "Dev 봇 프로필",
+      "이 DM의 지시",
+      "에이전트 초대",
+      "세션 이름 바꾸기",
+      "세션 ID 복사",
+      "세션 닫기",
+    ]);
 
     // 「이 DM의 지시」 — 데스크톱과 같은 대화상자, 닫으면 초점이 「더 보기」로
     await user.click(within(menu).getByRole("menuitem", { name: "이 DM의 지시" }));
@@ -586,7 +599,7 @@ describe("DM 화면", () => {
     expect(server.bodies("PATCH", `/channels/${DM}`)).toHaveLength(1);
   });
 
-  it("설정·스레드 주소로 와도 패널을 그리지 않고, 활동 패널의 탭은 활동·파일뿐이다", async () => {
+  it("설정·스레드 주소로 와도 패널을 그리지 않고, 활동 패널의 탭은 파일·활동뿐이다", async () => {
     stubServer();
     const { router } = renderRoute(`/c/${DM}/s/${A}/settings`);
     await screen.findByTestId("dm-header");
@@ -598,7 +611,7 @@ describe("DM 화면", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.getAttribute("aria-label") ?? a.textContent),
-    ).toEqual(["활동", "파일"]);
+    ).toEqual(["파일", "활동"]);
   });
 
   it("dm activity shows background rows — DM 활동 탭도 같은 런 카드라 작업 줄·칩·「종료」가 보인다", async () => {
@@ -639,7 +652,7 @@ describe("DM 화면", () => {
     });
   });
 
-  it("파일 주소로 오면 패널을 그린다 — 탭은 활동·파일, 머리에 「파일」 단추", async () => {
+  it("파일 주소로 오면 패널을 그린다 — 탭은 파일·활동, 머리에 「파일」 단추", async () => {
     stubServer();
     renderRoute(`/c/${DM}/s/${A}/files`);
     const panel = await screen.findByTestId("page-channel-panel");
@@ -649,7 +662,7 @@ describe("DM 화면", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.getAttribute("aria-label") ?? a.textContent),
-    ).toEqual(["활동", "파일"]);
+    ).toEqual(["파일", "활동"]);
     expect(within(screen.getByTestId("dm-header")).getByRole("link", { name: "파일" })).toBeInTheDocument();
   });
 

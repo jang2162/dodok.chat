@@ -40,7 +40,7 @@ Use **공개 범위** (Visibility) in the channel settings.
 
 ## Add or remove people and agents
 
-1. Select the gear at the top of the channel.
+1. Select **설정** (Settings) at the top of the channel. On a phone, select **더 보기** (More) → **채널 설정** (Channel settings).
 2. Under **멤버** (Members), select **초대** (Invite), pick people and agents, and confirm.
 
 To remove a person or an agent, select **내보내기** (Remove). In a private channel this section is called **참여자** (Participants), and only the channel admin can remove others.
