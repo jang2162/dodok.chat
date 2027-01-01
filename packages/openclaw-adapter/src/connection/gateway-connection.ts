@@ -57,6 +57,7 @@ import {
   type RecoverTarget,
 } from "../gateway/connection-manager";
 import { createGatewayEventMapper, frameRunId } from "../gateway/events";
+import { type OpenDeviceFile, plainDeviceFile } from "../gateway/device-file";
 import { parseSessionMessages } from "../gateway/sessions";
 import { type FrameDump, openFrameDump } from "../gateway/frame-dump";
 
@@ -125,6 +126,8 @@ export type GatewayConnectionDeps = {
   config: GatewayConnectionConfig;
   /** 디바이스 아이덴티티·토큰 디렉터리 `DODOK_DATA_DIR/gateways/<id>/` */
   deviceDir: string;
+  /** 그 안의 두 파일을 여는 법. 없으면 파일 그대로 */
+  openDeviceFile?: OpenDeviceFile;
   bridge: BridgeHandle;
   connector: GatewayConnector;
   /** 이 연결의 모든 줄(WS 루프의 재접속·페어링, 전달·플러그인 hello·브리지 상태)이 쓰는 로거 — Gateway id 가 붙는다 */
@@ -231,6 +234,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
         token: config.token,
         deviceIdentityPath: join(deps.deviceDir, DEVICE_IDENTITY_FILE),
         deviceTokenStorePath: join(deps.deviceDir, DEVICE_TOKENS_FILE),
+        ...(deps.openDeviceFile ? { openDeviceFile: deps.openDeviceFile } : {}),
       },
       connector: deps.connector,
       logger: deps.gatewayLogger,
@@ -688,7 +692,7 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
         // 못 지워도 새 주소로 붙는다 — 남은 토큰은 새 Gateway 가 거절하고 클라이언트가 지운다(던지면 연결이 down 에 멈춘다, 리뷰 M1)
         if (addressChanged) {
           try {
-            rmSync(join(deps.deviceDir, DEVICE_TOKENS_FILE), { force: true });
+            (deps.openDeviceFile ?? plainDeviceFile)(join(deps.deviceDir, DEVICE_TOKENS_FILE)).remove();
           } catch (error) {
             logger.warn({ err: error }, "gateway device token removal failed");
           }

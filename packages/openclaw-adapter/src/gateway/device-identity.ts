@@ -8,8 +8,7 @@
  * `deviceId` 는 raw 공개키 32바이트의 sha256 hex.
  */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { type DeviceFile, plainDeviceFile } from "./device-file";
 
 const ED25519_RAW_KEY_LENGTH = 32;
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -117,35 +116,37 @@ function parseStoredDeviceIdentity(raw: string, filePath: string): StoredDeviceI
   return { createdAtMs, deviceId, privateKeyPem, publicKeyPem };
 }
 
-function writeStoredDeviceIdentity(filePath: string, stored: StoredDeviceIdentity): void {
-  const directory = dirname(filePath);
-  mkdirSync(directory, { mode: 0o700, recursive: true });
-  // 같은 디렉터리에 쓰고 rename 해야 부분 기록된 키 파일이 남지 않는다.
-  const temporaryPath = join(directory, `.${Date.now()}-${process.pid}.tmp`);
-  writeFileSync(temporaryPath, `${JSON.stringify(stored, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  renameSync(temporaryPath, filePath);
-  chmodSync(filePath, 0o600);
+/** 쓸 수 있는 아이덴티티가 든 글인가 */
+export function isDeviceIdentityText(text: string): boolean {
+  try {
+    parseStoredDeviceIdentity(text, "");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * 파일이 있으면 검증해 그대로 읽고, 없으면 새 Ed25519 키를 만들어 저장한 뒤 돌려준다.
  * 같은 경로로 다시 부르면 같은 키가 나온다 — 그래야 Gateway 페어링 승인이 유지된다.
  */
-export function loadOrCreateDeviceIdentity(filePath: string, nowMs: number = Date.now()): DeviceIdentity {
+export function loadOrCreateDeviceIdentity(
+  filePath: string,
+  nowMs: number = Date.now(),
+  file: DeviceFile = plainDeviceFile(filePath),
+): DeviceIdentity {
   let raw: string | undefined;
   try {
-    raw = readFileSync(filePath, "utf8");
+    raw = file.read();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw new DeviceIdentityError(`디바이스 아이덴티티 파일을 읽지 못했다: ${filePath}`, { cause: error });
-    }
+    throw new DeviceIdentityError(`디바이스 아이덴티티 파일을 읽지 못했다: ${filePath}`, { cause: error });
   }
   if (raw !== undefined) {
     const { createdAtMs: _createdAtMs, ...identity } = parseStoredDeviceIdentity(raw, filePath);
     return identity;
   }
   const created = generateDeviceIdentity(nowMs);
-  writeStoredDeviceIdentity(filePath, created);
+  file.write(`${JSON.stringify(created, null, 2)}\n`);
   const { createdAtMs: _createdAtMs, ...identity } = created;
   return identity;
 }

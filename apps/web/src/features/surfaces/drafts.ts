@@ -61,12 +61,12 @@ const parsed = (raw: string | null): FormDraft | undefined => {
 };
 
 /** 조건에 맞는 초안을 지운다. 읽을 수 없는 것(옛 모양)도 함께 */
-function dropWhere(match: (draft: FormDraft) => boolean): void {
+function dropWhere(match: (draft: FormDraft, name: string) => boolean): void {
   guarded(() => {
     for (const name of Object.keys(sessionStorage)) {
       if (!name.startsWith(PREFIX)) continue;
       const draft = parsed(sessionStorage.getItem(name));
-      if (!draft || match(draft)) sessionStorage.removeItem(name);
+      if (!draft || match(draft, name)) sessionStorage.removeItem(name);
     }
   });
 }
@@ -95,9 +95,13 @@ export const writeDraft = (key: DraftKey, draft: FormDraft): void => {
 };
 export const dropDraft = (key: DraftKey): void => void guarded(() => sessionStorage.removeItem(nameOf(key)));
 
-/** 로그아웃·401 은 모두, 볼 수 없게 된 채널은 그 채널의 것만 */
+/** 세션이 끝나면 모두, 볼 수 없게 된 채널은 그 채널의 것만 */
 export const dropDrafts = (channelIds?: ReadonlySet<string>): void =>
   dropWhere((d) => channelIds === undefined || channelIds.has(d.channelId));
+
+/** 이 탭에서 앞 사람이 쓰던 것 — 그 사람의 세션이 만료된 채로 다른 사람이 로그인했다 */
+export const dropDraftsOfOthers = (userId: string): void =>
+  dropWhere((_, name) => name.slice(PREFIX.length).split(".")[1] !== userId);
 
 /** 글에서 카드가 없어졌다(에이전트가 없앰, 글 삭제). 보고 있지 않은 글도 이것으로 안다 */
 export const dropDraftsOf = (messageId: string): void => dropWhere((d) => d.messageId === messageId);

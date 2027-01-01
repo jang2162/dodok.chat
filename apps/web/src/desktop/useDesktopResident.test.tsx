@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
+import { resetClientState } from "@/app/session";
 import { useUnread } from "@/features/reads/useUnread";
 import { NotificationsPage } from "@/features/settings-shell/NotificationsPage";
 import { WireProvider } from "@/realtime/WireProvider";
@@ -86,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function Tree({ children, resident = true }: { children?: ReactNode; resident?: boolean }) {
@@ -140,6 +142,40 @@ describe("알림", () => {
     expect(router.navigate).toHaveBeenLastCalledWith({ href: "/" });
     act(() => tauri.emit("desktop://navigate", null));
     expect(router.navigate).toHaveBeenLastCalledWith({ href: "/" });
+  });
+});
+
+describe("세션이 만료되면", () => {
+  const signedIn = async () => {
+    const tauri = stubTauri();
+    render(<Tree />);
+    await waitFor(() => expect(createdSockets).toHaveLength(1));
+    return tauri;
+  };
+
+  it("「다시 로그인하세요」 를 한 번 알린다 — 401 이 겹쳐 와도", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const tauri = await signedIn();
+    act(() => resetClientState(queryClient, "expired"));
+    act(() => resetClientState(queryClient, "expired"));
+    expect(tauri.argsOf("notify")).toEqual([
+      {
+        title: "다시 로그인하세요",
+        body: "로그인이 만료되어 알림을 받을 수 없습니다.",
+        url: "/",
+        tag: "signed-out",
+      },
+    ]);
+  });
+
+  it("로그아웃했거나 앱을 보고 있으면 알리지 않는다", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const tauri = await signedIn();
+    act(() => resetClientState(queryClient, "left"));
+    await waitFor(() => expect(createdSockets).toHaveLength(2));
+    focus.mockReturnValue(true);
+    act(() => resetClientState(queryClient, "expired"));
+    expect(tauri.argsOf("notify")).toEqual([]);
   });
 });
 

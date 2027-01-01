@@ -16,7 +16,8 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
-import { loadUser, loadWorkspace, setSessionCookie } from "../../auth/routes";
+import { setSessionCookie } from "../../auth/cookie";
+import { loadUser, loadWorkspace } from "../../auth/routes";
 import { requireRole, requireSession, roleOf, sessionUser } from "../../auth/roles";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
@@ -52,7 +53,6 @@ export type MemberRouteContext = {
   workspaceId: string;
   /** 링크 url 의 앞부분(`<PUBLIC_URL>/join/<token>`) */
   appOrigin: string;
-  secureCookie: boolean;
   limits: Pick<Limits, "inviteIssuePerMin">;
   /** 로그인과 같이 쓰는 IP 버킷(auth/routes.ts createIpLimit, LIMITS.localLoginPerMin) — me/password 가 지난다 */
   loginLimit: onRequestHookHandler;
@@ -192,7 +192,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const body = parseBody(AcceptInviteBody, request.body);
       const { userId, sessionToken } = await acceptInvite(acceptDeps, body);
       await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-      setSessionCookie(reply, sessionToken, ctx.secureCookie);
+      setSessionCookie(ctx.auth, reply, sessionToken);
       return { sessionToken, user: await loadUser(ctx.db, userId) };
     }),
   );
@@ -206,7 +206,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
         { ...acceptDeps, disconnectUser: ctx.disconnectUser },
         body,
       );
-      setSessionCookie(reply, sessionToken, ctx.secureCookie);
+      setSessionCookie(ctx.auth, reply, sessionToken);
       return { sessionToken, user: await loadUser(ctx.db, userId) };
     }),
   );

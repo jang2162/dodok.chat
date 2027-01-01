@@ -2,10 +2,12 @@ import { ConfigError } from "@sillplate/config";
 import { getDbMode, MigrationError, MigrationPendingError } from "@sillplate/db";
 import { existsSync } from "node:fs";
 import { loadConfig, type ServerConfig, sqliteFileOf } from "./config";
+import { DATA_USAGE, runDataCommand } from "./data-cli";
 import { openPg, type Pg } from "./db/pg";
 import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
 import { useSecretKeys } from "./db/secrets";
 import { DEFAULT_ORG_ID } from "./default-org";
+import { OldDataError } from "./old-data";
 import { briefOf } from "./safe-error";
 import { SqliteImportError } from "./sqlite-import/error";
 import { createRelocator } from "./sqlite-import/files";
@@ -21,7 +23,8 @@ export const DB_USAGE = `  migrate       PostgreSQL을 최신 스키마로 올�
   sqlite check  이전 버전의 SQLite 데이터를 가져올 수 있는지 검사합니다. 아무것도 저장하지 않습니다
   grant-app-login <로그인>
                 서버 전용 DB 로그인에 필요한 권한을 부여합니다. migrate와 같은 DB 계정으로 실행하세요.
-                DATABASE_URL에 비밀번호가 없으면 로그인을 만들고 비밀번호를 PGPASSWORD로 맞춥니다`;
+                DATABASE_URL에 비밀번호가 없으면 로그인을 만들고 비밀번호를 PGPASSWORD로 맞춥니다
+${DATA_USAGE}`;
 
 const IMPORT_STATE: Record<ImportState, string> = {
   none: "가져올 데이터 없음",
@@ -45,7 +48,7 @@ async function withPg<T>(
   }
 }
 
-/** DB 를 다루는 명령이면 종료 코드를, 아니면 undefined */
+/** DB 나 데이터 폴더를 다루는 명령이면 종료 코드를, 아니면 undefined */
 export async function runDbCommand(
   argv: readonly string[],
   env: Env,
@@ -76,15 +79,15 @@ export async function runDbCommand(
       io.out(`권한을 부여했습니다: ${login}`);
       return 0;
     }
+    return await runDataCommand(argv, env, io);
   } catch (err) {
-    // 앞의 넷은 고치는 법을 담고 비밀은 담지 않는다. 그 밖의 DB 오류에는 넣던 값이 들어 있을 수 있어 코드와 이름만 낸다
-    const known = [ConfigError, MigrationError, MigrationPendingError, SqliteImportError];
+    // 앞의 다섯은 고치는 법을 담고 비밀은 담지 않는다. 그 밖의 DB 오류에는 넣던 값이 들어 있을 수 있어 코드와 이름만 낸다
+    const known = [ConfigError, MigrationError, MigrationPendingError, SqliteImportError, OldDataError];
     io.err(
       known.some((type) => err instanceof type) ? (err as Error).message : `실패했습니다: ${briefOf(err)}`,
     );
     return 1;
   }
-  return undefined;
 }
 
 function status(config: ServerConfig, io: CliIo): Promise<number> {

@@ -1,9 +1,11 @@
 import { createPublicKey, verify } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DeviceIdentityError,
+  isDeviceIdentityText,
   loadOrCreateDeviceIdentity,
   publicKeyRawBase64UrlFromPem,
   signDevicePayload,
@@ -42,6 +44,29 @@ describe("device-identity", () => {
     const second = loadOrCreateDeviceIdentity(identityPath);
 
     expect(second).toEqual(first);
+  });
+
+  it("보관하는 곳을 서버가 정하면 그리로만 읽고 쓴다", () => {
+    let held: string | undefined;
+    const file = { read: () => held, write: (text: string) => void (held = text), remove: () => {} };
+    const first = loadOrCreateDeviceIdentity(identityPath, 1, file);
+    expect(isDeviceIdentityText(held!)).toBe(true);
+    expect(loadOrCreateDeviceIdentity(identityPath, 2, file)).toEqual(first);
+    expect(existsSync(identityPath)).toBe(false);
+  });
+
+  it("있는데 읽지 못하면 새 키를 만들지 않고 던진다", () => {
+    const write = vi.fn();
+    const file = {
+      read: () => {
+        throw new Error("locked");
+      },
+      write,
+      remove: () => {},
+    };
+    expect(() => loadOrCreateDeviceIdentity(identityPath, 1, file)).toThrow(DeviceIdentityError);
+    expect(write).not.toHaveBeenCalled();
+    expect(existsSync(identityPath)).toBe(false);
   });
 
   it("공개키는 raw 32바이트 base64url 이다", () => {

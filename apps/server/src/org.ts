@@ -123,6 +123,7 @@ export type OrgServer = {
   startedAt: Date;
   previousClean: () => boolean | null;
   disk: () => DiskState;
+  oldData: OpsStatusContext["oldData"];
   /** 그 연결(Gateway·러너 토큰)이 어느 조직의 것인가 — 어댑터는 조직들이 함께 쓴다 */
   ownerOfConnection: (connectionId: string) => string;
   /** 부팅이 실패하면 거꾸로 되돌릴 일 */
@@ -345,6 +346,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
     adapter: openclaw,
     ops,
     disk: server.disk,
+    oldData: server.oldData,
     serverVersion,
     startedAt,
     previousClean: server.previousClean,

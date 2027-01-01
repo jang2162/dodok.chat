@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # compose.yaml 의 backup 서비스가 도는 스크립트의 시험 — 운영과 같은 이미지(postgres:17)에서 0.1.0 의 표본을 옮긴 뒤 백업하고, 자료를
-# 망가뜨리고, 되돌리고, 빈 서버에도 되돌린다. 먼저 `pnpm -F @dodok/server build`. 컨테이너는 하나씩만 띄우고 만든 것만 지운다
+# 망가뜨리고, 되돌리고, 빈 서버에도 되돌린다. 키 파일은 잠근 사본이 생기기 전과 뒤의 백업을 모두 본다. 먼저 `pnpm -F @dodok/server build`. 컨테이너는 하나씩만 띄우고 만든 것만 지운다
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work="$(mktemp -d)"
@@ -47,8 +47,28 @@ server() { # 번들로 명령 하나. $1 은 로그인
     DODOK_MIGRATIONS_DIR="$PWD/apps/server/drizzle-pg" DODOK_SQLITE_MIGRATIONS_DIR="$PWD/apps/server/drizzle" \
     DATABASE_URL="postgres://$login@127.0.0.1:$port/dodok" PGPASSWORD="$password" node apps/server/dist/main.js "$@" 2>&1
 }
+serve() { # 서버를 띄워 /ready 까지 보고 끈다
+  http=$((6100 + RANDOM % 800))
+  rm -f "$work/ready"
+  server dodok_app >"$work/serve.log" &
+  for _ in $(seq 40); do curl -sf "http://127.0.0.1:$http/ready" >"$work/ready" && break; sleep 0.5; done
+  pkill -TERM -f "^node apps/server/dist/main.js\$" -P "$!" 2>/dev/null || true
+  wait 2>/dev/null || true
+  [ -s "$work/ready" ] || die "서버가 뜨지 않는다: $(grep -v "^    at" "$work/serve.log" | tail -12)"
+}
+# 키 파일마다 이름과 지문. $1 은 데이터 폴더
+keys() { (cd "$1" && find vapid.json orgs -type f \( -name vapid.json -o -name 'device*.json' \) -exec shasum -a 256 {} + | sort -k2); }
+# 키의 글자(개인 키, 토큰)가 그 폴더 어디에도 없다
+no_keys() {
+  node -e 'const fs=require("fs"),path=require("path");const walk=(d)=>fs.readdirSync(d,{withFileTypes:true}).flatMap((e)=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);
+    const texts=(v)=>typeof v==="string"?(v.length>=20?[v]:[]):v&&typeof v==="object"?Object.values(v).flatMap(texts):[];
+    const [data,dir]=process.argv.slice(1);const secrets=walk(data).filter((f)=>!f.startsWith(path.join(data,"backups"))&&/(vapid|device|device-tokens)\.json$/.test(f)).flatMap((f)=>texts(JSON.parse(fs.readFileSync(f,"utf8"))).map((t)=>t.replace(/-----[A-Z ]+-----/g,"").trim().split("\n")[0]));
+    if(secrets.length<2){console.error("볼 키가 없다");process.exit(2)}
+    const bad=walk(dir).filter((f)=>{const b=fs.readFileSync(f);return secrets.some((s)=>b.includes(s))});if(bad.length){console.error(bad.join("\n"));process.exit(1)}' "$1" "$2"
+}
 # DB 전체를 글자로 — 매번 달라지는 \restrict 줄은 뺀다
 whole() { docker exec "$name" pg_dump -U postgres "${1:-dodok}" | grep -v '^\\\(un\)\?restrict' | shasum -a 256; }
+named() { sed -n 's|^백업 완료: .*/\([^ ]*\) .*|\1|p'; } # 백업이 낸 말에서 이름만
 backups() { docker exec "$name" sh -c 'ls -1A /data/backups' | grep -c -- "$1" || true; }
 
 mkdir "$work/data" && cp -R apps/server/test/fixtures/0.1.0/clean/. "$work/data/"
@@ -58,6 +78,11 @@ server postgres migrate >"$work/migrate.log" || die "migrate: $(cat "$work/migra
 server postgres grant-app-login dodok_app >/dev/null
 # 옮긴 파일까지 컨테이너로. 사람이 둔 것과 0.2.x 의 백업도 섞어 둔다
 (cd apps/server && node -e 'process.stdout.write(JSON.stringify(require("web-push").generateVAPIDKeys()))') >"$work/data/vapid.json"
+# 표본의 기기 키는 이름뿐이다. 진짜 꼴로 바꾸고 토큰도 둔다
+node -e 'const fs=require("fs"),c=require("crypto");for(const dir of process.argv.slice(1)){const k=c.generateKeyPairSync("ed25519",{publicKeyEncoding:{type:"spki",format:"pem"},privateKeyEncoding:{type:"pkcs8",format:"pem"}});
+  const raw=c.createPublicKey(k.publicKey).export({type:"spki",format:"der"}).subarray(-32);
+  fs.writeFileSync(dir+"/device.json",JSON.stringify({createdAtMs:1,deviceId:c.createHash("sha256").update(raw).digest("hex"),privateKeyPem:k.privateKey,publicKeyPem:k.publicKey}));
+  fs.writeFileSync(dir+"/device-tokens.json",JSON.stringify({operator:{token:c.randomBytes(24).toString("base64url")}}))}' "$work"/data/orgs/*/gateways/*
 mkdir -p "$work/data/backups/2026-01-01T00-00-00-000Z" "$work/data/backups/오래 둘 것"
 touch "$work/data/backups/2026-01-01T00-00-00-000Z/dodok.sqlite"
 docker exec "$name" rm -rf /data && docker cp -q "$work/data" "$name:/data" && docker exec "$name" chown -R 1000:1000 /data
@@ -78,9 +103,10 @@ ok '배포 전에 DB 에 닿지 못하면 새 설치로 읽지 않고 멈춘다'
 [ "$(backups partial)" = 0 ] && [ "$(backups '^20')" = 3 ] && ok '실패한 백업은 아무것도 남기지 않는다' || die '실패한 백업이 남았다'
 
 line="$(run now)"
-backup="$(basename "$(sed 's/^백업 완료: \([^ ]*\) .*/\1/' <<<"$line")")"
+backup="$(named <<<"$line")"
 inside="$(docker exec "$name" sh -c "cd '/data/backups/$backup' && find . -type f -printf '%m %u %p\n' | sort -k3")"
 want '백업에 DB, 푸시 키, Gateway 신원, 사진이 든다' 'dodok.dump' "$inside"
+want '잠근 사본이 아직 없으면 그대로 담고 잠그는 법을 말한다' 'dodok-server backups seal' "$line"
 grep -q vapid.json <<<"$inside" && grep -q gateways/ <<<"$inside" && grep -q avatars/ <<<"$inside" || die "$inside"
 if grep -q attachments <<<"$inside"; then die '첨부가 백업에 들었다'; fi
 if grep -v '^600 ' <<<"$inside" | grep -q .; then die "남이 읽을 수 있는 파일: $inside"; fi
@@ -109,12 +135,32 @@ want '빈 서버에 복원' '복원 완료' "$(run restore "$backup")"
 rm -rf "$work/data" && docker cp -q "$name:/data" "$work/data"
 [ -f "$work/data/vapid.json" ] && ok '없던 푸시 키를 되돌린다' || die '푸시 키가 없다'
 server postgres migrate >/dev/null && server postgres grant-app-login dodok_app >/dev/null
-http=$((6100 + RANDOM % 800))
-server dodok_app >"$work/serve.log" &
-for _ in $(seq 40); do curl -sf "http://127.0.0.1:$http/ready" >"$work/ready" && break; sleep 0.5; done
-pkill -TERM -f "^node apps/server/dist/main.js\$" -P "$!" 2>/dev/null || true
-wait 2>/dev/null || true
-[ -s "$work/ready" ] && ok '되돌린 서버가 뜬다' || die "서버가 뜨지 않는다: $(grep -v "^    at" "$work/serve.log" | tail -12)"
+first="$(keys "$work/data")"
+serve
+ok '되돌린 서버가 뜬다'
+[ "$(keys "$work/data")" = "$first" ] && ok '키 파일은 그대로다' || die "키가 바뀌었다: $(keys "$work/data")"
+
+# 이제 키마다 잠근 사본이 있다
+if no_keys "$work/data" "$work/data/backups" 2>/dev/null; then die '잠그기 전인데 키의 글자가 없다 — 이 검사가 아무것도 보지 않는다'; fi
+want '있던 백업을 잠근다' "$backup: 키 파일" "$(server dodok_app backups seal)"
+no_keys "$work/data" "$work/data/backups" && ok '잠근 백업에는 키의 글자가 없다' || die '잠근 백업에 키의 글자가 있다'
+want '다시 불러도 된다' '잠글 파일이 없습니다' "$(server dodok_app backups seal)"
+docker exec "$name" rm -rf /data && docker cp -q "$work/data" "$name:/data" && docker exec "$name" chown -R 1000:1000 /data
+line="$(run now)"
+sealed="$(named <<<"$line")"
+if grep -q '주의' <<<"$line"; then die "$line"; fi
+rm -rf "$work/new" && mkdir -p "$work/new/backups"
+docker cp -q "$name:/data/backups/$sealed" "$work/new/backups/$sealed"
+no_keys "$work/data" "$work/new" && ok '새 백업에는 키의 글자가 없다' || die '새 백업에 키의 글자가 있다'
+docker cp -q "$name:/data/backups/$backup" "$work/new/backups/$backup"
+for from in "$sealed" "$backup"; do
+  start "$work/new"
+  run restore "$from" >/dev/null || die "복원: $from"
+  rm -rf "$work/data" && docker cp -q "$name:/data" "$work/data"
+  server postgres migrate >/dev/null && server postgres grant-app-login dodok_app >/dev/null
+  serve
+  [ "$(keys "$work/data")" = "$first" ] && ok "잠긴 백업만으로 같은 키가 돌아온다: $from" || die "키가 다르다: $(keys "$work/data")"
+done
 
 if out="$(node apps/server/dist/backup.js 2>&1)"; then die '옛 백업 명령이 성공했다'; fi
 want '옛 백업 명령은 새 명령을 말하고 실패한다' 'docker compose run --rm backup now' "$out"

@@ -3,7 +3,8 @@ import { act, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
-import { CH } from "../../test/fixtures";
+import { draftsOf } from "@/features/composer/drafts";
+import { CH, uid } from "../../test/fixtures";
 import { json, ME, shellGet } from "../../test/shellApi";
 import { App } from "./App";
 import { createApp } from "./createApp";
@@ -80,6 +81,45 @@ it("notify.onLocationChange 는 경로가 바뀔 때마다 부르고, 해제하�
  * 세션 만료 401 — 로그아웃(features/auth `leaveToLoginThenReset`)과 같은 순서: `/login?next=` 로 옮기고, 화면을 바꾸는 그 커밋에서
  * 비운다(web-ui 보고 「:626·:628 측정」 — 먼저 비우면 아직 마운트된 셸이 빈 캐시로 다시 받아 401 이 13건 났다)
  */
+describe("다른 탭에서 로그인이 바뀌면", () => {
+  const at = (path: string) => {
+    const app = createApp(createMemoryHistory({ initialEntries: [path] }));
+    app.queryClient.setQueryData(qk.me, ME);
+    const ends: string[] = [];
+    unregisters.push(registerSessionReset((how) => ends.push(how)));
+    return { app, ends };
+  };
+
+  it("로그아웃이나 다른 사람의 로그인이면 이 탭도 비우고 로그인 화면으로 간다", async () => {
+    for (const userId of [null, uid(77)]) {
+      const { app, ends } = at("/agents");
+      app.onSignedInElsewhere(userId);
+      await vi.waitFor(() => expect(app.queryClient.getQueryData(qk.me)).toBeUndefined());
+      expect(ends).toEqual(["left"]);
+      expect(app.router.latestLocation.pathname).toBe("/login");
+      for (const unregister of unregisters.splice(0)) unregister();
+    }
+  });
+
+  it("같은 사람이면 그대로 둔다", () => {
+    const { app, ends } = at("/agents");
+    app.onSignedInElsewhere(ME.user.id);
+    expect(ends).toEqual([]);
+    expect(app.router.latestLocation.pathname).toBe("/agents");
+  });
+
+  it("만료로 로그인 화면에 가는 중에 로그아웃을 들으면 쓰던 글을 쥐지 않는다", async () => {
+    const { app, ends } = at("/agents");
+    const drafts = draftsOf(app.queryClient);
+    app.onUnauthorized();
+    app.onSignedInElsewhere(null);
+    drafts.set("자리", { doc: {} });
+    await vi.waitFor(() => expect(ends).toEqual(["left", "expired"]));
+    app.queryClient.setQueryData(qk.me, ME);
+    expect(draftsOf(app.queryClient).size).toBe(0);
+  });
+});
+
 describe("onUnauthorized(세션 만료 401)", () => {
   /** 정리가 불릴 때마다 그때 라우터가 보던 경로를 남긴다 */
   function watchReset(app: ReturnType<typeof createApp>) {

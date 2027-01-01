@@ -227,6 +227,39 @@ it("로그아웃하면 초안을 버린다 — 그 뒤에 내려가는 작성기
   expect([...draftsOf(qc).keys()]).toEqual([]);
 });
 
+describe("세션이 만료된 뒤", () => {
+  /** 만료로 작성기가 내려간다 — 마지막 글은 비운 뒤에 내려가면서 적는다 */
+  const expire = (text: string) => {
+    const { editor, qc } = renderComposer(CH);
+    setDoc(editor, doc(p(t(text))));
+    act(() => resetClientState(qc, "expired"));
+    // 401 은 겹쳐 온다
+    act(() => resetClientState(qc, "expired"));
+    cleanup();
+  };
+  /** 다시 로그인해 같은 채널을 연다 */
+  const signInAs = (id: string) => renderComposer(CH, { ...ME, user: { ...ME.user, id } });
+  afterEach(() => resetClientState(new QueryClient()));
+
+  it("같은 사람이 다시 로그인하면 쓰던 글이 그대로 있다", () => {
+    expire("쓰던 글");
+    expect(signInAs(ME.user.id).editor.getText()).toBe("쓰던 글");
+  });
+
+  it("다른 사람이 로그인하면 보이지 않고, 뒤이어 그 사람이 돌아와도 없다", () => {
+    expire("앞사람 글");
+    expect(signInAs(uid(77)).editor.isEmpty).toBe(true);
+    cleanup();
+    expect(signInAs(ME.user.id).editor.isEmpty).toBe(true);
+  });
+
+  it("만료된 뒤 로그아웃하면 버린다", () => {
+    expire("쓰던 글");
+    resetClientState(new QueryClient());
+    expect(signInAs(ME.user.id).editor.isEmpty).toBe(true);
+  });
+});
+
 it("입력 상자 안 도구 줄 — 첨부·보내기 버튼과 입력이 한 상자에, 러너가 없으면 에이전트 칸 없음", () => {
   renderComposer();
   const toolbar = screen.getByTestId("composer-toolbar");

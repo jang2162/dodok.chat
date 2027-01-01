@@ -21,9 +21,9 @@ describe("loadVapidKeys", () => {
     const dir = await mkdtemp(join(tmpdir(), "vapid-"));
     dirs.push(dir);
     const k = loadVapidKeys({ dataDir: dir, publicKey: "PUB" });
-    expect(k.publicKey).not.toBe("PUB");
+    expect(k?.publicKey).not.toBe("PUB");
     const k2 = loadVapidKeys({ dataDir: dir, privateKey: "PRIV" });
-    expect(k2.privateKey).not.toBe("PRIV");
+    expect(k2?.privateKey).not.toBe("PRIV");
     expect(k2).toEqual(k);
   });
   it("파일이 없으면 만들고(0600) 다음에는 같은 키를 읽는다", async () => {
@@ -32,7 +32,7 @@ describe("loadVapidKeys", () => {
     const a = loadVapidKeys({ dataDir: dir });
     expect((await stat(join(dir, "vapid.json"))).mode & 0o777).toBe(0o600);
     expect(loadVapidKeys({ dataDir: dir })).toEqual(a);
-    expect(a.publicKey).toMatch(/^[A-Za-z0-9_-]{80,100}$/);
+    expect(a?.publicKey).toMatch(/^[A-Za-z0-9_-]{80,100}$/);
   });
   it("파일이 망가졌으면 던진다(조용히 덮어써 모든 구독을 무효로 만들지 않는다)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "vapid-"));

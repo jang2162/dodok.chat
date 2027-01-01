@@ -2,7 +2,7 @@ import { LocalLoginBody, type User } from "@dodok/shared";
 import { isAPIError } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { eq } from "drizzle-orm";
-import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
+import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fastify";
 import { type Db, one } from "../db/client";
 import { session as authSession, users, workspaces } from "../db/schema";
 import { apiError, HttpError } from "../http/errors";
@@ -11,15 +11,8 @@ import { normalizeEmail } from "../modules/members/accept";
 import { readMyStatus } from "../modules/profile/status";
 import { recordRateLimit } from "../modules/ops/http-limits";
 import type { OpsService } from "../modules/ops/service";
-import {
-  type Auth,
-  CLIENT_IP_HEADER,
-  OWNER_EMAIL,
-  SESSION_COOKIE,
-  SESSION_MAX_AGE_S,
-  type SessionValue,
-  signSession,
-} from "./index";
+import { type Auth, CLIENT_IP_HEADER, OWNER_EMAIL, SESSION_COOKIE, signSession } from "./index";
+import { setSessionCookie } from "./cookie";
 import { membershipOf, requireRole, requireSession, sessionUser } from "./roles";
 import { inSection } from "../http/in-section";
 
@@ -31,8 +24,6 @@ export type AuthRouteContext = {
   db: Db;
   logger: Logger;
   workspaceId: string;
-  /** PUBLIC_URL 이 https 일 때 true — 세션 쿠키에 Secure */
-  secureCookie: boolean;
   /** /api/auth/*(Better Auth) IP 당 분당 상한 — LIMITS.betterAuthPerMin */
   betterAuthPerMin: number;
   /** /api/v1/auth/local 의 IP 버킷(createIpLimit, LIMITS.localLoginPerMin) — me/password 와 같이 쓴다 */
@@ -112,7 +103,7 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
         ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않습니다")
         : await signInMember(ctx, request, body.data.email, body.data.password);
     const sessionToken = await signSession(ctx.auth, token);
-    setSessionCookie(reply, sessionToken, ctx.secureCookie);
+    setSessionCookie(ctx.auth, reply, sessionToken);
     return { sessionToken, user: await ctx.db.section(() => loadUser(ctx.db, user.id)) };
   });
 
@@ -198,16 +189,6 @@ function betterAuthHeaders(request: FastifyRequest): Headers {
   const headers = fromNodeHeaders(request.headers);
   headers.set(CLIENT_IP_HEADER, request.ip);
   return headers;
-}
-
-export function setSessionCookie(reply: FastifyReply, value: SessionValue, secure: boolean): void {
-  reply.setCookie(SESSION_COOKIE, value, {
-    path: "/",
-    httpOnly: true,
-    sameSite: "lax",
-    secure,
-    maxAge: SESSION_MAX_AGE_S,
-  });
 }
 
 export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; name: string }> {

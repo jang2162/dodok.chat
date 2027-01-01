@@ -36,6 +36,7 @@ RLS 는 조직만 가른다. **조직 안에서 누가 무엇을 읽는지는 `a
 | 실시간 룸 | `org:<조직 id>:…`. 이름은 `realtime/rooms.ts` 만 만든다. 서버 전체로 보내는 `io.emit` 은 쓰지 않는다 |
 | 서비스와 타이머, 메모리의 상태 | 조직마다 하나(`src/org.ts`) |
 | Gateway 토큰, 봇의 MCP 비밀값 | DB 에 암호문(`db/secrets.ts`). 새 비밀값 열은 `schema.ts` 의 같은 형을 쓴다 |
+| 파일로 갖는 키 | `src/key-files.ts` 의 keyFile 로만 읽고 쓴다. 백업(`compose.yaml`)은 아는 이름만 담으므로 새 키 파일을 더하면 거기도 더한다 |
 | 서버의 것 | `vapid.json`, `apns/`, `fcm/`, `backups/`, 요청 한도, 로그인 세션 |
 
 ## 주소

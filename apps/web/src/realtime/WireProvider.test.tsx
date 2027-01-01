@@ -490,32 +490,51 @@ describe("기기 푸시 구독", () => {
     expect(push.syncPushSubscription).toHaveBeenCalledWith(USER);
   });
 
-  it("[Review Focus 1] 세션 정리(401)는 기기 구독을 해지한다 — 서버 해지는 세션이 없어 못 한다", async () => {
+  it("[Review Focus 1] 로그아웃은 기기 구독을 해지하고, 만료(401)는 둔다 — 같은 사람이 다시 로그인하면 이어 쓴다", async () => {
     stubMe();
     render(<Tree />);
     await waitFor(() => expect(createdSockets).toHaveLength(1));
+    act(() => resetClientState(queryClient, "expired"));
     expect(push.dropLocalPush).not.toHaveBeenCalled();
-    act(() => resetClientState(queryClient));
+    await waitFor(() => expect(createdSockets).toHaveLength(2));
+    act(() => resetClientState(queryClient, "left"));
     expect(push.dropLocalPush).toHaveBeenCalledTimes(1);
   });
 
-  it("세션 없이 앱을 열면(me 401, 사본 없음) 기기 구독을 해지하고 플래그를 지운다", async () => {
+  it("wire UNAUTHORIZED 로 안 만료도 구독을 둔다", async () => {
+    stubMe();
+    render(<Tree />);
+    await waitFor(() => expect(createdSockets).toHaveLength(1));
+    stubMe(401);
+    createdSockets[0]?.serverEmit(
+      "connect_error",
+      Object.assign(new Error("UNAUTHORIZED"), { data: { code: "UNAUTHORIZED", message: "x" } }),
+    );
+    await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1));
+    expect(push.dropLocalPush).not.toHaveBeenCalled();
+  });
+
+  it("만료된 채로 앱을 열어도 구독을 두고, 다른 사람이 로그인하면 해지한다", async () => {
     const actual = await vi.importActual<typeof import("@/pwa/push")>("@/pwa/push");
-    vi.mocked(push.dropLocalPush).mockImplementation(actual.dropLocalPush);
+    vi.mocked(push.syncPushSubscription).mockImplementation(actual.syncPushSubscription);
     const sub = fakeSubscription();
     const device = stubPush({ permission: "granted", subscription: sub });
     try {
       localStorage.setItem("dodok.push", "userA");
       stubMe(401);
       render(<Tree />);
+      await waitFor(() => expect(queryClient.getQueryState(qk.me)?.status).toBe("error"));
+      expect(push.dropLocalPush).not.toHaveBeenCalled();
+      expect(sub.unsubscribed).toBe(false);
+      stubMe();
+      await queryClient.refetchQueries({ queryKey: qk.me });
       await waitFor(() => expect(sub.unsubscribed).toBe(true));
-      expect(push.dropLocalPush).toHaveBeenCalledTimes(1);
       expect(pushStub.current).toBeNull();
       expect(localStorage.getItem("dodok.push")).toBeNull();
     } finally {
       device.restore();
       localStorage.clear();
-      vi.mocked(push.dropLocalPush).mockImplementation(async () => {});
+      vi.mocked(push.syncPushSubscription).mockImplementation(async () => {});
     }
   });
 

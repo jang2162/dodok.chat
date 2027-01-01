@@ -5,7 +5,9 @@ import { createSecretBox, parseKeyring, type SecretBox } from "@sillplate/config
  * (schema.ts 의 `secret`·`botDefinition`)이 저장할 때 잠그고 읽을 때 푼다. 그래서 쓰는 쪽이 잠그는 것을 빠뜨릴 수 없다.
  * 푼 값을 싣는 자리(API 응답·로그·사건·wire)는 지금까지처럼 따로 막는다
  */
-export type SecretField = "gateways.token" | "agents.runner_bot" | "document_links.token";
+export type SecretField = "gateways.token" | "agents.runner_bot" | "document_links.token" | KeyFileField;
+/** 키 파일(key-files.ts)의 자리. 잠글 때 함께 묶여, 다른 자리로 옮긴 것은 풀리지 않는다 */
+export type KeyFileField = "vapid.json" | `gateways/${string}/${string}`;
 
 let box: SecretBox | undefined;
 
@@ -26,10 +28,15 @@ export const seal = (plain: string, field: SecretField): string => current().enc
  * 못 푸는지는 부팅 때 알린다(renewSecrets)
  */
 export function unseal(stored: string, field: SecretField): string {
+  return open(stored, field) ?? "";
+}
+
+/** 풀지 못하면 undefined — 없는 것과 못 푼 것을 가려야 하는 자리가 쓴다 */
+export function open(stored: string, field: SecretField): string | undefined {
   try {
     return current().decrypt(stored, field);
   } catch {
-    return "";
+    return undefined;
   }
 }
 

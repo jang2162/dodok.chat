@@ -11,6 +11,7 @@ import {
 } from "../adapter-types";
 import type { BridgeHandle } from "../bridge/server";
 import type { GatewayConnector, RecoverTarget } from "../gateway/connection-manager";
+import type { OpenDeviceFile } from "../gateway/device-file";
 import {
   createGatewayConnection,
   type GatewayConnection,
@@ -19,6 +20,7 @@ import {
 
 export type GatewayManagerOptions = {
   gatewaysDir: string;
+  openDeviceFile?: OpenDeviceFile;
   bridge: BridgeHandle;
   connector: GatewayConnector;
   logger: AdapterLogger;
@@ -77,6 +79,7 @@ export function createGatewayManager(opts: GatewayManagerOptions): GatewayManage
     return createGatewayConnection({
       config,
       deviceDir: join(opts.gatewaysDir, id),
+      ...(opts.openDeviceFile ? { openDeviceFile: opts.openDeviceFile } : {}),
       bridge: opts.bridge,
       connector: opts.connector,
       gatewayLogger: withGateway(opts.logger, id),
