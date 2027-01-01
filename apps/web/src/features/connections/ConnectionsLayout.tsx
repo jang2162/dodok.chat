@@ -12,6 +12,7 @@ import { CONNECTION_DETAIL_SCROLL_ID, ConnectionsContext, type ConnectionsCtx } 
 import { DetailPending } from "./NotFoundDetail";
 import { UpdatesLink } from "./UpdatesPage";
 import { useConnectionTree } from "./useConnectionTree";
+import { SETTINGS_PAGE } from "@/features/settings-shell/page";
 
 const BASE = "/settings/connection";
 
@@ -85,7 +86,7 @@ export function ConnectionsLayout() {
             id={CONNECTION_DETAIL_SCROLL_ID}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
           >
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+            <div className={SETTINGS_PAGE}>
               <Outlet />
             </div>
           </div>

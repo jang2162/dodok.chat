@@ -17,6 +17,7 @@ import {
   pushPermission,
   pushStateOf,
 } from "@/pwa/push";
+import { SETTINGS_PAGE } from "./page";
 
 /** 상태별 안내 한 줄(스펙 6장 표). 꺼짐은 버튼이 곧 안내다 */
 const MESSAGE = {
@@ -37,10 +38,7 @@ export function NotificationsPage() {
 
 function DesktopNotifications() {
   return (
-    <section
-      data-testid="page-notifications"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6"
-    >
+    <section data-testid="page-notifications" className={SETTINGS_PAGE}>
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">알림</h1>
       </header>
@@ -110,10 +108,7 @@ function BrowserNotifications() {
   }
 
   return (
-    <section
-      data-testid="page-notifications"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6"
-    >
+    <section data-testid="page-notifications" className={SETTINGS_PAGE}>
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">알림</h1>
       </header>

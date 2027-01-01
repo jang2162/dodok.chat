@@ -344,7 +344,7 @@ function SettingsLine({
           {chips}
           {alert}
         </div>
-        <span className="ml-auto">
+        <span className="ml-auto empty:hidden">
           <ContextGauge percent={row.contextPercent} context={row.context} label />
         </span>
       </div>
@@ -362,7 +362,7 @@ function SettingsLine({
           {chips}
         </div>
         {alert}
-        <span className="flex [&>button]:h-11">
+        <span className="flex empty:hidden [&>button]:h-11">
           <ContextGauge percent={row.contextPercent} context={row.context} label />
         </span>
       </div>
@@ -373,7 +373,10 @@ function SettingsLine({
     <div className="contents" data-testid={`agent-settings-${agent.handle}`}>
       <span className="flex min-w-0 items-center gap-1.5">{name}</span>
       {chips}
-      <ContextGauge percent={row.contextPercent} context={row.context} />
+      {/* 값이 없어도 칸은 남긴다 — 빠지면 다음 줄이 이 칸으로 올라온다 */}
+      <span className="flex">
+        <ContextGauge percent={row.contextPercent} context={row.context} />
+      </span>
       {alert && <span className="col-span-full">{alert}</span>}
     </div>
   );

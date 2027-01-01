@@ -12,12 +12,18 @@ export function RowAction({
   icon,
   slot,
   className,
+  quiet = false,
+  compact = false,
   ...props
-}: Omit<IconButtonProps, "label" | "icon" | "size"> & {
+}: Omit<IconButtonProps, "label" | "icon" | "size" | "buttonStyle"> & {
   label: string;
   icon: ReactNode;
   slot: string;
   className?: string | undefined;
+  /** 글마다 늘 보이는 자리(좁은 화면) — 테두리 없이 흐리게 둔다 */
+  quiet?: boolean | undefined;
+  /** 머리 줄이 없는 이어진 메시지 — 행이 한 줄(27px)이라 버튼도 그만큼만 차지한다. 크면 위아래 행의 것과 겹쳐 엉뚱한 글의 메뉴가 열린다 */
+  compact?: boolean | undefined;
 }) {
   return (
     <RevealButton
@@ -25,10 +31,12 @@ export function RowAction({
       label={label}
       icon={icon}
       size="sm"
-      buttonStyle="outline"
+      buttonStyle={quiet ? "plain" : "outline"}
       data-slot={slot}
+      buttonClassName={cn("flex", quiet && "text-ui-muted", compact && "h-[1.6875rem] min-h-0")}
       className={cn(
-        "absolute top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 [@media(hover:none)]:opacity-100",
+        "absolute opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 [@media(hover:none)]:opacity-100",
+        compact ? "top-0" : "top-1",
         className,
       )}
     />

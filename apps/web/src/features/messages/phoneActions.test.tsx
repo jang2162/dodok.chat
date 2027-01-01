@@ -41,10 +41,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const show = () =>
+const show = (head = true) =>
   renderWithClient(
     <SubsessionOpenContext.Provider value>
-      <MessageItem message={ROOT} head />
+      <MessageItem message={ROOT} head={head} />
     </SubsessionOpenContext.Provider>,
     authorsClient([DEV], [OWNER_PERSON]),
   );
@@ -75,6 +75,13 @@ describe("좁은 화면의 메시지 동작", () => {
       "수정",
       "삭제",
     ]);
+  });
+
+  // 이어진 글은 한 줄(27px)이라 40px 버튼은 위아래 글의 것과 겹쳤다. 겹치지 않는지는 실제 브라우저로 잰다
+  it("머리 줄이 없는 이어진 글의 「더 보기」 는 그 줄 안에 든다", () => {
+    show(false);
+    expect(more()).toHaveClass("h-[1.6875rem]");
+    expect(more().parentElement).toHaveClass("top-0");
   });
 
   it("「스레드에서 답하기」 는 그 스레드로 간다", async () => {

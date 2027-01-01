@@ -56,9 +56,9 @@ describe("사이드바 하단", () => {
     for (const name of ["내 계정", "로그아웃", "알림"]) {
       expect(within(await sidebar()).queryByRole("button", { name })).toBeNull();
     }
-    // 연결 상태 단추는 그대로 — wire 없이 띄우므로 「상태 확인 불가」
+    // 연결 상태 — wire 없이 띄우므로 「상태 확인 불가」
     expect(
-      within(await sidebar()).getByRole("button", {
+      within(await sidebar()).getByRole("link", {
         name: "상태 확인 불가. Gateway: Gateway 상태 확인 불가, 플러그인: 플러그인 상태 확인 불가",
       }),
     ).toHaveTextContent("상태 확인 불가");

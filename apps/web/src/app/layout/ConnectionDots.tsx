@@ -1,10 +1,11 @@
 import { Tooltip } from "@develma/ui";
 import type { OpenClawGatewayStatus } from "@dodok/shared";
+import { Link } from "@tanstack/react-router";
 import { TriangleAlertIcon } from "lucide-react";
 import { useAdapterStatus } from "@/api/queries";
 import { cn } from "@/lib/utils";
 import { useWireStatus } from "@/realtime/wire";
-import { Button as AriaButton } from "react-aria-components";
+import { Focusable } from "react-aria-components";
 
 type Tone = "ok" | "warn" | "down" | "unknown";
 export type DotState = { label: string; tone: Tone; hint: string; lines?: string[] };
@@ -91,13 +92,13 @@ export function connectionSummary(
 }
 
 /**
- * 사이드바 하단 연결 상태 단추 하나(UI 점검 스펙 U1, 옛 점 두 개 — 스펙 6.5) — OpenClaw Gateway 와 그 안의 dodok 채널 플러그인을
- * 각각 Gateway 들로 모은 값을 한 줄로 보이고, 마우스를 올리거나 초점을 주면 둘의 Gateway 별 상태를 한 툴팁에 위아래로 보인다.
+ * 사이드바 하단 연결 상태 링크 하나(UI 점검 스펙 U1, 옛 점 두 개 — 스펙 6.5) — OpenClaw Gateway 와 그 안의 dodok 채널 플러그인을
+ * 각각 Gateway 들로 모은 값을 한 줄로 보이고, 누르면 설정의 연결 화면으로 간다. 마우스를 올리거나 초점을 주면 둘의 Gateway 별 상태를 한 툴팁에 위아래로 보인다(툴팁이 없는 터치 화면에서는 연결 화면이 그 자리다).
  * 접근 이름은 보이는 글로 시작하고 두 라벨을 잇는다(`<보이는 글> — Gateway: <라벨>, 플러그인: <라벨>` — 말로 부르는 이름이 화면 글과 맞게, WCAG 2.5.3). 값은 `["adapter"]` 캐시(REST 로 불러오고 wire `adapter.status` 가 고친다).
  * wire 가 끊기면 `adapter.status` 가 더는 오지 않아 마지막 값이 남는다 — 초록으로 두면 틀린 정보라
  * 「알 수 없음」(회색)으로 바꾼다(브라우저 검증 결함 6). 살아 있는 값의 유일한 출처가 wire 이므로 기준도 wire 다
  */
-export function ConnectionDots() {
+export function ConnectionDots({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
   const { data: adapter } = useAdapterStatus();
   // 연결 상태는 OpenClaw 어댑터의 것 — 캐시에는 그 상태만 담긴다(handlers.ts)
   const data = adapter?.provider === "openclaw" ? adapter : undefined;
@@ -122,21 +123,25 @@ export function ConnectionDots() {
         </div>
       }
     >
-      <AriaButton
-        aria-label={`${text}. Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
-        className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-ui px-1.5 py-1 text-xs text-ui-fg/80 outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
-      >
-        {tone === "ok" || tone === "unknown" ? (
-          <span
-            data-slot="status-dot"
-            aria-hidden
-            className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])}
-          />
-        ) : (
-          <TriangleAlertIcon aria-hidden className={cn("size-3.5 shrink-0", ICON_TONE[tone])} />
-        )}
-        <span className="truncate">{text}</span>
-      </AriaButton>
+      <Focusable>
+        <Link
+          to="/settings/connection"
+          onClick={onNavigate}
+          aria-label={`${text}. Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
+          className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-ui px-1.5 py-1 text-xs text-ui-fg/80 outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
+        >
+          {tone === "ok" || tone === "unknown" ? (
+            <span
+              data-slot="status-dot"
+              aria-hidden
+              className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])}
+            />
+          ) : (
+            <TriangleAlertIcon aria-hidden className={cn("size-3.5 shrink-0", ICON_TONE[tone])} />
+          )}
+          <span className="truncate">{text}</span>
+        </Link>
+      </Focusable>
     </Tooltip>
   );
 }

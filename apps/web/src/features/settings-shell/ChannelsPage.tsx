@@ -8,6 +8,7 @@ import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideBut
 import { useHide } from "@/features/hide/useHide";
 import { ChannelIcon, isPrivateChannel } from "@/features/channels/private";
 import { AbandonedChannels, MarkedChannels } from "@/features/channels/PrivateLists";
+import { SETTINGS_PAGE } from "./page";
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 
@@ -39,7 +40,7 @@ export function ChannelsPage() {
   });
   const ids = rows?.map((c) => c.id) ?? [];
   return (
-    <section data-testid="page-channels" className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+    <section data-testid="page-channels" className={SETTINGS_PAGE}>
       <header className="flex flex-col gap-1">
         <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
           채널

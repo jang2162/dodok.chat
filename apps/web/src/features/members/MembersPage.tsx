@@ -14,6 +14,7 @@ import { MemberRowActions, canActOn } from "./MemberRowActions";
 import { useChangeRole, useRevokeInvite, useSetMemberActive } from "./mutations";
 import { useInvites, useTeamMembers } from "./queries";
 import { ROLE_LABEL } from "./roleLabel";
+import { SETTINGS_PAGE } from "@/features/settings-shell/page";
 
 const DATE = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 const dateOf = (iso: string) => DATE.format(new Date(iso));
@@ -28,7 +29,7 @@ export function MembersPage() {
   const inviteButton = useRef<HTMLButtonElement>(null);
   const manager = role === "owner" || role === "admin" ? role : undefined;
   return (
-    <section data-testid="page-members" className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6">
+    <section data-testid="page-members" className={SETTINGS_PAGE}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
           멤버

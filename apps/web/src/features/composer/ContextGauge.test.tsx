@@ -37,12 +37,9 @@ describe("formatTokens", () => {
 });
 
 describe("ContextGauge [작성기 칩 스펙 5.4·C8]", () => {
-  it("shows — without runs", async () => {
-    render(<ContextGauge percent={null} context={null} />);
-    const trigger = screen.getByRole("button", { name: "컨텍스트 —" });
-    expect(trigger).toHaveTextContent("—");
-    const tip = await focusGauge("컨텍스트 —");
-    expect(tip).toHaveTextContent("컨텍스트 —");
+  it("실행이 없으면 그리지 않는다", () => {
+    const { container } = render(<ContextGauge percent={null} context={null} label />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("label 이면 보이는 글이 「컨텍스트 31%」, 접근 이름은 「컨텍스트 31%」 그대로", () => {

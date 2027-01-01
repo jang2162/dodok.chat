@@ -7,6 +7,7 @@ Catch up on unread messages, search everything you can read, and collect files. 
 - A bold channel has new messages. A red number counts messages that mention you.
 - A spinning circle means an agent is working in that channel or direct message. The number before it is how many agents are working.
 - **답 필요** (Reply needed) means an agent is waiting for your approval or answer. Only people who can answer see it.
+- Open the channel to see which session is waiting or working. The session list shows the same marks.
 - An unread session opens at the **새 메시지** (New messages) line. It becomes read when you reach the end.
 - Reading on one device marks the session as read on your other devices.
 

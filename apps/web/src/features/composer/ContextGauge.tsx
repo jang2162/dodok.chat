@@ -57,7 +57,7 @@ export function GaugeRing({ percent, className }: { percent: number | null; clas
 }
 
 /**
- * 컨텍스트 게이지(작성기 칩 스펙 5.4) — 원(지름 16px)과 퍼센트, 실행이 없으면 「—」. 호버·키보드 초점에 세부: `사용/창` 토큰,
+ * 컨텍스트 게이지(작성기 칩 스펙 5.4) — 원(지름 16px)과 퍼센트. 실행이 없으면 보일 값이 없어 그리지 않는다. 호버·키보드 초점에 세부: `사용/창` 토큰,
  * 창 안 줄(used·free·buffer)은 창 비율, 창 밖(deferred)은 「호출할 때만」 아래 토큰 수, 0 토큰 줄은 숨김. 세부가 없으면(옛 러너)
  * 퍼센트 한 줄. 옛 러너 런은 서버가 항목 없는 세부(그 런의 사용·창)를 채워 `사용/창` 한 줄만(C4). 퍼센트는 서버가 세부의
  * percentage 로 낸 값이라 팝오버의 합계와 같은 수다. `label` 이면 보이는 글 앞에 「컨텍스트」(러너 에이전트 1명일 때 — 작성기 도구 줄 스펙 T2)
@@ -71,7 +71,8 @@ export function ContextGauge({
   context: RunnerContextBreakdown | null;
   label?: boolean;
 }) {
-  const shown = percent === null ? "—" : `${percent}%`;
+  if (percent === null) return null;
+  const shown = `${percent}%`;
   const inWindow = context?.categories.filter((c) => c.kind !== "deferred" && c.tokens > 0) ?? [];
   const deferred = context?.categories.filter((c) => c.kind === "deferred" && c.tokens > 0) ?? [];
   const share = (tokens: number) => `${((tokens / (context?.maxTokens ?? 1)) * 100).toFixed(1)}%`;

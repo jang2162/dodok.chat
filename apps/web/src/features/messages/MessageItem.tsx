@@ -323,6 +323,7 @@ function MessageMenu({
   onEdit,
   className,
   trigger: given,
+  phone,
   children,
 }: {
   message: Message;
@@ -332,6 +333,8 @@ function MessageMenu({
   onEdit: () => void;
   className?: string;
   trigger?: RefObject<HTMLButtonElement | null>;
+  /** 좁은 화면의 것 — `head` 는 머리 줄이 있는 글인가 */
+  phone?: { head: boolean };
   /** 맨 앞에 더 둘 항목(좁은 화면 — `PhoneActions`) */
   children?: ReactNode;
 }) {
@@ -354,6 +357,8 @@ function MessageMenu({
             icon={<EllipsisIcon />}
             slot="message-menu"
             className={className}
+            quiet={phone !== undefined}
+            compact={phone?.head === false}
           />
         }
       >
@@ -421,12 +426,14 @@ function MessageMenu({
  */
 function PhoneActions({
   message,
+  head,
   replyable,
   onReact,
   subsessionable,
   ...menu
 }: {
   message: Message;
+  head: boolean;
   replyable: boolean;
   onReact: ((emoji: ReactionEmoji) => void) | undefined;
   subsessionable: boolean;
@@ -463,7 +470,7 @@ function PhoneActions({
           }}
         />
       )}
-      <MessageMenu {...menu} message={message} trigger={trigger} className={ACTION_SLOT[0]}>
+      <MessageMenu {...menu} message={message} trigger={trigger} phone={{ head }} className={ACTION_SLOT[0]}>
         {replyable && (
           <AppMenuItem returnFocus={false} onSelect={reply}>
             스레드에서 답하기
@@ -691,6 +698,7 @@ export function MessageItem({
       {settled && !editing && compact && (
         <PhoneActions
           message={message}
+          head={head}
           replyable={replyable}
           onReact={pickable ? (e) => setReaction(message.id, e, true) : undefined}
           subsessionable={subsessionable}

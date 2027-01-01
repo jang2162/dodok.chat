@@ -2,7 +2,8 @@ import { Badge, Button } from "@develma/ui";
 import { LinkButton } from "@/ui/link-button";
 import { type Agent, type DmAccess, RUNNER_PROGRAM_NAME } from "@dodok/shared";
 import { useAgents, useCachedMe, useCanManage, usePeople } from "@/api/queries";
-import { AgentAvatarField } from "@/features/agents/AgentRow";
+import { useAvatarPicker } from "@/features/account/AvatarPicker";
+import { useAgentAvatar } from "@/features/agents/mutations";
 import { isArchived } from "@/features/agents/archived";
 import { canOpenDm } from "@/features/dms/queries";
 import { DeactivatedTag } from "@/features/members/DeactivatedTag";
@@ -10,6 +11,7 @@ import { isDeactivated } from "@/features/members/deactivated";
 import { PRESENCE_LABEL, WithPresence } from "@/features/presence/PresenceDot";
 import { usePresence } from "@/features/presence/store";
 
+import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { requestMention } from "./openProfile";
 import { Field, NotFound } from "./ProfileParts";
@@ -46,25 +48,7 @@ export function AgentProfile({ agentId }: { agentId: string }) {
 
   return (
     <div className="flex flex-col gap-4 p-4" data-testid="profile-agent">
-      <div className="flex items-center gap-3">
-        <WithPresence kind="agent" id={agent.id} size="lg">
-          <IdentityAvatar
-            kind="agent"
-            id={agent.id}
-            name={agent.name}
-            handle={agent.handle}
-            avatarUrl={agent.avatarUrl}
-            size={64}
-          />
-        </WithPresence>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-lg font-semibold">{agent.name}</h3>
-            <Badge>에이전트</Badge>
-          </div>
-          <p className="text-sm text-ui-muted">@{agent.handle}</p>
-        </div>
-      </div>
+      <ProfileHead key={agent.id} agent={agent} editable={canManage && !archived} />
       <div className="flex flex-wrap gap-1">
         {!agent.enabled && !archived && <Badge>꺼짐</Badge>}
         {archived && <Badge>보관됨</Badge>}
@@ -93,7 +77,6 @@ export function AgentProfile({ agentId }: { agentId: string }) {
           </>
         )}
       </dl>
-      {canManage && !archived && <AgentAvatarField agent={agent} />}
       {canManage && agent.basePrompt && (
         <details className="text-sm">
           <summary className="cursor-pointer text-xs text-ui-muted">기본 프롬프트</summary>
@@ -126,6 +109,82 @@ export function AgentProfile({ agentId }: { agentId: string }) {
           </LinkButton>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 사진·이름과 「사진 변경」. 사진이 있으면 그 버튼이 메뉴를 열어 새로 고르거나 지우고, 고른 뒤에는 저장하거나 그만둔다. 미리보기는 머리의 사진
+ * 자리에 보인다
+ */
+function ProfileHead({ agent, editable }: { agent: Agent; editable: boolean }) {
+  const avatar = useAgentAvatar(agent.id);
+  const picker = useAvatarPicker({
+    currentUrl: agent.avatarUrl,
+    upload: (image) => avatar.upload.mutateAsync(image),
+    remove: () => avatar.remove.mutateAsync(),
+  });
+  const { busy } = picker;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <WithPresence kind="agent" id={agent.id} size="lg">
+          <IdentityAvatar
+            kind="agent"
+            id={agent.id}
+            name={agent.name}
+            handle={agent.handle}
+            avatarUrl={picker.shownUrl}
+            imageAlt={picker.drafting ? "새 사진 미리보기" : ""}
+            size={64}
+          />
+        </WithPresence>
+        <div className="min-w-0 flex-1 basis-32">
+          <div className="flex items-center gap-2">
+            <h3 className="truncate text-lg font-semibold">{agent.name}</h3>
+            <Badge>에이전트</Badge>
+          </div>
+          <p className="truncate text-sm text-ui-muted">@{agent.handle}</p>
+        </div>
+        {editable && (
+          <div className="flex shrink-0 gap-2">
+            {picker.field}
+            {picker.drafting ? (
+              <>
+                <Button size="sm" color="neutral" disabled={busy} onClick={picker.cancel}>
+                  취소
+                </Button>
+                <Button size="sm" disabled={busy} onClick={picker.save}>
+                  사진 저장
+                </Button>
+              </>
+            ) : picker.hasPhoto ? (
+              <AppMenu
+                trigger={
+                  <Button size="sm" color="neutral" disabled={busy}>
+                    사진 변경
+                  </Button>
+                }
+              >
+                {/* 누른 그 자리에서 — 브라우저가 누름 안에서만 파일 창을 연다 */}
+                <AppMenuItem onAction={picker.choose}>사진 선택</AppMenuItem>
+                <AppMenuItem color="danger" onSelect={picker.remove}>
+                  사진 삭제
+                </AppMenuItem>
+              </AppMenu>
+            ) : (
+              <Button size="sm" color="neutral" disabled={busy} onClick={picker.choose}>
+                사진 변경
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {picker.error && (
+        <p role="alert" className="text-sm text-ui-danger-text">
+          {picker.error}
+        </p>
+      )}
     </div>
   );
 }

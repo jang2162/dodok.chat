@@ -26,6 +26,7 @@ import {
   ConversationClosedContext,
 } from "@/features/conversations/closed";
 import { ConversationList } from "@/features/conversations/ConversationList";
+import { NewSessionGuide } from "@/features/conversations/NewSessionGuide";
 import { useConversationPermissions } from "@/features/conversations/permissions";
 import { useConversation, useSessionChannelGuard } from "@/features/conversations/queries";
 import { DirectHeader } from "@/features/directs/DirectHeader";
@@ -338,6 +339,10 @@ export function ChannelPage() {
   ) : cannotCreate ? (
     <CannotCreateNotice />
   ) : undefined;
+  const guide =
+    conversationId === NEW_CONVERSATION && dmView === null && notice === undefined ? (
+      <NewSessionGuide channelId={channelId} />
+    ) : undefined;
   const dropLabel =
     conversationId === NEW_CONVERSATION
       ? "새 세션에 첨부"
@@ -428,6 +433,7 @@ export function ChannelPage() {
                                   entryReadSeq={entryReadSeq}
                                   threads={threads}
                                   bubbleRunIds={bubbleRunIds}
+                                  emptyView={guide}
                                   bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
                                 />
                                 <SubagentPill channelId={channelId} conversationId={conversationId} />

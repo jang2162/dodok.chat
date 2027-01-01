@@ -89,7 +89,8 @@ export const MoveToSectionMenu = memo(function MoveToSectionMenu({
 });
 
 /**
- * 사이드바 한 줄 틀 — 링크 옆에 「⋯」, 줄 전체가 끌린다(키보드는 링크에서 스페이스). 기본 두 절(`container` null)과 섹션이 함께 쓴다
+ * 사이드바 한 줄 틀 — 링크 옆에 「⋯」, 줄 전체가 끌린다(키보드는 링크에서 스페이스). 기본 두 절(`container` null)과 섹션이 함께 쓴다.
+ * 고른 줄과 올린 줄의 바탕은 링크가 아니라 여기서 칠한다 — 링크에 칠하면 「⋯」 자리 앞에서 끊긴다
  */
 export function SidebarRow({
   itemId,
@@ -109,7 +110,7 @@ export function SidebarRow({
     <div
       ref={dnd.rowRef}
       {...dnd.rowProps}
-      className="group/row relative flex touch-manipulation items-center gap-0.5 rounded-ui data-dragging:opacity-40 data-over:ring-1 data-over:ring-ui-focus"
+      className="group/row relative flex touch-manipulation items-center gap-0.5 rounded-ui hover:not-has-aria-[current=page]:bg-ui-hover has-aria-[current=page]:bg-ui-accent-soft data-dragging:opacity-40 data-over:ring-1 data-over:ring-ui-focus"
     >
       <div className="min-w-0 flex-1">{children}</div>
       <MoveToSectionMenu itemId={itemId} label={label} kind={kind} />

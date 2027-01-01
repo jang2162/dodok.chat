@@ -308,7 +308,7 @@ describe("에이전트 칩 — 세션에 초대한 러너 에이전트 [세션 �
 });
 
 describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성기 칩 스펙 5.4]", () => {
-  it("러너 에이전트마다 한 줄 — 칩·「기본」·게이지 %·「—」, OpenClaw agents get no chips", async () => {
+  it("러너 에이전트마다 한 줄 — 칩·「기본」·게이지 %(실행이 없으면 없다), OpenClaw agents get no chips", async () => {
     serve({
       settings: {
         [CONV]: [
@@ -325,7 +325,7 @@ describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성
     expect(within(lineOf("coder")).getByRole("button", { name: "컨텍스트 42%" })).toBeInTheDocument();
     expect(chip("reviewer", "모델")).toHaveAccessibleName("@reviewer 모델: Claude Code 기본");
     expect(chip("reviewer", "권한")).toHaveTextContent("권한 기본");
-    expect(within(lineOf("reviewer")).getByRole("button", { name: "컨텍스트 —" })).toBeInTheDocument();
+    expect(within(lineOf("reviewer")).queryByRole("button", { name: /컨텍스트/ })).toBeNull();
     expect(screen.queryByText("@dev")).toBeNull();
     expect(screen.queryByTestId("agent-settings-dev")).toBeNull();
     expect(screen.queryByTestId("agent-pill-dev")).toBeNull();
@@ -340,14 +340,14 @@ describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성
 });
 
 describe("도구 줄 — 1명 [작성기 도구 줄 스펙 T1·T2]", () => {
-  it("1명이면 칩을 도구 줄에 펼치고 게이지는 「컨텍스트 —」", async () => {
+  it("1명이면 칩을 도구 줄에 펼친다 — 실행이 없으면 게이지는 없다", async () => {
     serve({ settings: { [CONV]: [row(CODER)] } });
     renderAt(CONV, { agents: [CODER, OPENCLAW] });
     const line = await waitFor(() =>
       within(screen.getByTestId("composer-toolbar")).getByTestId("agent-settings-coder"),
     );
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("기본"));
-    expect(within(line).getByRole("button", { name: "컨텍스트 —" }).textContent).toBe("컨텍스트 —");
+    expect(line).not.toHaveTextContent(/컨텍스트|—/);
   });
 });
 
@@ -450,7 +450,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     setDoc(editorOf(), doc(p(mention(`a:${REVIEWER.id}`, "reviewer"), t(" 봐 줘"))));
     await waitFor(() =>
       expect(screen.getByTestId("agent-pill-reviewer")).toHaveAccessibleName(
-        "@reviewer 설정, 모델 기본, 컨텍스트 —, 이 메시지에서 멘션",
+        "@reviewer 설정, 모델 기본, 이 메시지에서 멘션",
       ),
     );
     expect(pills()).toEqual(["agent-pill-reviewer"]);
@@ -1055,7 +1055,7 @@ describe("새 세션 창 [S11]", () => {
 });
 
 describe("스레드 작성기 [S9 · Review Focus 5]", () => {
-  it("값은 대화의 것, 컨텍스트 % 는 그 스레드 세션의 것 — 스레드에 실행이 없으면 「—」", async () => {
+  it("값은 대화의 것, 컨텍스트 % 는 그 스레드 세션의 것 — 스레드에 실행이 없으면 없다", async () => {
     serve({
       settings: {
         [CONV]: [row(CODER, { model: "opus", contextPercent: 42 })],
@@ -1064,7 +1064,7 @@ describe("스레드 작성기 [S9 · Review Focus 5]", () => {
     });
     renderAt(CONV, { agents: [CODER], threadRootId: ROOT });
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("opus"));
-    expect(within(lineOf("coder")).getByRole("button", { name: "컨텍스트 —" })).toBeInTheDocument();
+    expect(within(lineOf("coder")).queryByRole("button", { name: /컨텍스트/ })).toBeNull();
     expect(calls.map((c) => c.url)).toContain(
       `/api/v1/orgs/default/conversations/${CONV}/agent-settings?threadRootId=${ROOT}`,
     );

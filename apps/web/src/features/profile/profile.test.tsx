@@ -13,6 +13,12 @@ import { stubScrollLayout } from "../../../test/scrollLayout";
 import { agentOf } from "../../../test/settingsServer";
 import { json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 
+// jsdom 은 그림을 자르지 못한다
+vi.mock("@/features/account/avatarImage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/account/avatarImage")>()),
+  cropToSquare: async () => new Blob(["x"], { type: "image/png" }),
+}));
+
 // 프로필 패널(프로필 스펙 3.1) — 세션 화면 오른쪽 패널의 탭 하나. member 에게 admin 칸이 보이지 않는다
 
 const CH = "abc";
@@ -113,7 +119,7 @@ describe("에이전트 프로필", () => {
     // DM 허용이 admin 이상이라 member 는 열 수 없다
     expect(p.queryByRole("link", { name: "DM 보내기" })).toBeNull();
     expect(p.queryByRole("link", { name: "에이전트 설정" })).toBeNull();
-    expect(p.queryByLabelText("사진 선택")).toBeNull();
+    expect(p.queryByRole("button", { name: "사진 변경" })).toBeNull();
     expect(p.getByRole("button", { name: "멘션" })).toBeInTheDocument();
   });
 
@@ -131,8 +137,32 @@ describe("에이전트 프로필", () => {
       `/settings/connection/agent/${CODER.id}`,
     );
     expect(p.getByRole("link", { name: "DM 보내기" })).toBeInTheDocument();
-    // admin 이상은 패널에서 사진을 바꾼다
-    expect(p.getByLabelText("사진 선택")).toBeInTheDocument();
+  });
+
+  it("admin 이상은 사진을 머리에서 바꾼다 — 사진은 한 번만 보이고, 고른 것을 그 자리에서 보고 저장하거나 그만둔다", async () => {
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => {} });
+    try {
+      serve("owner");
+      open("a", CODER.id);
+      const p = await panel();
+      const change = await p.findByRole("button", { name: "사진 변경" });
+      expect(p.getByTestId("profile-agent").querySelectorAll("[data-slot=avatar]")).toHaveLength(1);
+      const pick = () =>
+        userEvent.upload(p.getByLabelText("사진 선택"), new File(["png"], "a.png", { type: "image/png" }));
+      await pick();
+      expect(await p.findByRole("img", { name: "새 사진 미리보기" })).toBeInTheDocument();
+      expect(change).not.toBeInTheDocument();
+      await userEvent.click(p.getByRole("button", { name: "취소" }));
+      expect(p.queryByRole("img", { name: "새 사진 미리보기" })).toBeNull();
+      await pick();
+      await userEvent.click(await p.findByRole("button", { name: "사진 저장" }));
+      expect(
+        vi.mocked(globalThis.fetch).mock.calls.map(([url, init]) => `${init?.method} ${String(url)}`),
+      ).toContain(`PUT /api/v1/orgs/default/agents/${CODER.id}/avatar`);
+    } finally {
+      Object.assign(URL, { createObjectURL: original.create, revokeObjectURL: original.revoke });
+    }
   });
 
   it("소유자 기록이 없으면 「기록 없음」, OpenClaw 에도 모델 줄이 없다", async () => {

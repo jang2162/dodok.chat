@@ -41,7 +41,14 @@ export const SHEET_COLUMNS = "repeat(4, auto)";
 /** 시트(좁은 화면)의 줄 높이 — 손가락 44px 이상(T5) */
 const SHEET_ROWS = "minmax(2.75rem, auto)";
 
-const percentText = (percent: number | null) => (percent === null ? "—" : `${percent}%`);
+function Percent({ value }: { value: number }) {
+  return (
+    <>
+      <GaugeRing percent={value} className="size-3.5" />
+      <span className="tabular-nums">{value}%</span>
+    </>
+  );
+}
 
 /** 컨텍스트가 주의 구간(70%) 이상인가 — 도구 줄에 알약으로 남는 까닭 하나(다른 하나는 초안의 멘션) */
 export const contextWarn = (row: ConversationAgentSettings): boolean =>
@@ -144,12 +151,7 @@ export function AgentPills({
       <span className={cn("font-medium whitespace-nowrap", only && "truncate", folded && "max-w-20")}>
         {only ? `@${only.handle}` : `에이전트 ${items.length}`}
       </span>
-      {compact && (
-        <>
-          <GaugeRing percent={top} className="size-3.5" />
-          <span className="tabular-nums">{percentText(top)}</span>
-        </>
-      )}
+      {compact && top !== null && <Percent value={top} />}
       {!folded && <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden />}
     </>
   );
@@ -189,7 +191,7 @@ export function AgentPills({
         key={agent.id}
         className={cn(PILL, called && HIGHLIGHT)}
         data-testid={`agent-pill-${agent.handle}`}
-        aria-label={`@${agent.handle} 설정, 모델 ${model}, 컨텍스트 ${percentText(row.contextPercent)}${called ? MENTIONED_TAIL : ""}`}
+        aria-label={`@${agent.handle} 설정, 모델 ${model}${row.contextPercent === null ? "" : `, 컨텍스트 ${row.contextPercent}%`}${called ? MENTIONED_TAIL : ""}`}
       >
         <span
           className="size-2 shrink-0 rounded-full"
@@ -198,8 +200,7 @@ export function AgentPills({
         />
         <span className="max-w-32 truncate font-medium">@{agent.handle}</span>
         <span className="max-w-24 truncate text-ui-muted">{model}</span>
-        <GaugeRing percent={row.contextPercent} className="size-3.5" />
-        <span className="tabular-nums">{percentText(row.contextPercent)}</span>
+        {row.contextPercent !== null && <Percent value={row.contextPercent} />}
       </AriaButton>,
     ];
   });

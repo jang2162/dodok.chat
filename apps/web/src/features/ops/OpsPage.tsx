@@ -7,6 +7,7 @@ import { useOpsStatus } from "./queries";
 import { RunsTable } from "./RunsTable";
 import { StatusCard } from "./StatusCard";
 import { TimeZoneForm } from "./TimeZoneForm";
+import { SETTINGS_PAGE } from "@/features/settings-shell/page";
 
 function ManagerContent() {
   const status = useOpsStatus({ poll: true });
@@ -45,10 +46,7 @@ function ManagerContent() {
 export function OpsPage() {
   const manager = useCanManage();
   return (
-    <section
-      data-testid="page-operations"
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6"
-    >
+    <section data-testid="page-operations" className={SETTINGS_PAGE}>
       <header className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-semibold">운영</h1>

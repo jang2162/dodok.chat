@@ -91,14 +91,14 @@ function renderWithAdapter(ui: ReactNode, gateways: OpenClawGatewayStatus[]) {
 
 describe("ConnectionDots", () => {
   const NAME = /\. Gateway: .+, 플러그인: /;
-  /** 사이드바 아래 연결 상태 단추 하나 — 보이는 글·아이콘·접근 이름을 한 번에 본다 */
-  const status = () => screen.findByRole("button", { name: NAME });
+  /** 사이드바 아래 연결 상태 링크 하나 — 보이는 글·아이콘·접근 이름을 한 번에 본다 */
+  const status = () => screen.findByRole("link", { name: NAME });
   const icon = (button: HTMLElement) => button.querySelector("svg");
   const dot = (button: HTMLElement) => button.querySelector("[data-slot=status-dot]");
 
   it("모두 연결이면 「연결됨」, 접근 이름은 보이는 글 뒤에 두 라벨을 잇는다", async () => {
     renderWithAdapter(<ConnectionDots />, [gw(), HOME()]);
-    const button = await screen.findByRole("button", {
+    const button = await screen.findByRole("link", {
       name: "연결됨. Gateway: Gateway 연결됨, 플러그인: 플러그인 연결됨",
     });
     expect(button).toHaveTextContent(/^연결됨$/);
@@ -108,9 +108,18 @@ describe("ConnectionDots", () => {
     expect(screen.queryByRole("img")).toBeNull();
   });
 
+  it("누르면 연결 화면으로 가고, 시트를 닫으라고 알린다 — 툴팁이 없는 터치 화면에서도 자세한 것을 볼 길이 있다", async () => {
+    const onNavigate = vi.fn();
+    renderWithAdapter(<ConnectionDots onNavigate={onNavigate} />, [gw()]);
+    const link = await status();
+    expect(link).toHaveAttribute("href", "/settings/connection");
+    await userEvent.click(link);
+    expect(onNavigate).toHaveBeenCalledOnce();
+  });
+
   it("켜진 Gateway 하나만 끊기면 「<이름> 끊김」과 경고 아이콘", async () => {
     const { push } = renderWithAdapter(<ConnectionDots />, [gw(), HOME({ gateway: "down", bridge: "down" })]);
-    let button = await screen.findByRole("button", {
+    let button = await screen.findByRole("link", {
       name: "집 연결 끊김. Gateway: Gateway 일부 연결 끊김, 플러그인: 플러그인 일부 연결 끊김",
     });
     expect(button).toHaveTextContent(/^집 연결 끊김$/);
@@ -189,7 +198,7 @@ describe("ConnectionDots", () => {
     await waitFor(async () => expect(await status()).toHaveTextContent(/^연결됨$/));
 
     act(() => useWireStatus.getState().setStatus("reconnecting"));
-    const button = await screen.findByRole("button", {
+    const button = await screen.findByRole("link", {
       name: "상태 확인 불가. Gateway: Gateway 상태 확인 불가, 플러그인: 플러그인 상태 확인 불가",
     });
     expect(button).toHaveTextContent(/^상태 확인 불가$/);
@@ -246,7 +255,7 @@ describe("ConnectionDots", () => {
     expect(tip).toHaveTextContent("플러그인 연결 끊김");
     expect(bridge).toHaveTextContent("사무실: 연결 끊김");
     expect(bridge).toHaveTextContent("창고: 꺼짐");
-    // 단추는 하나 — 탭을 한 번 더 누르면 밖으로 나간다
+    // 초점이 서는 곳은 하나 — 탭을 한 번 더 누르면 밖으로 나간다
     await userEvent.tab();
     expect(button).not.toHaveFocus();
   });

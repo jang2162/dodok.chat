@@ -10,6 +10,7 @@ import { AutomationDialog } from "./AutomationDialog";
 import { STATUS_LABEL, describeSchedule, describeSession, formatAt, warningText } from "./copy";
 import { useDeleteAutomation, useRunAutomation, useUpdateAutomation } from "./mutations";
 import { useAutomations, useMayOpenAutomations } from "./queries";
+import { SETTINGS_PAGE } from "@/features/settings-shell/page";
 
 /**
  * 자동화(`/settings/automations`, 자동화 스펙 「웹」 장): 목록·「지금 실행」·켜기/끄기·수정·삭제와 만들기. admin 이상만 본다 — 아니면
@@ -22,10 +23,7 @@ export function AutomationsPage() {
   const manager = admin || mine !== undefined;
   const createButton = useRef<HTMLButtonElement>(null);
   return (
-    <section
-      data-testid="page-automations"
-      className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6"
-    >
+    <section data-testid="page-automations" className={SETTINGS_PAGE}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">자동화</h1>
         {manager && (

@@ -16,6 +16,7 @@ import {
   passwordProblem,
 } from "@/features/auth/fields";
 import { useLogout } from "@/features/auth/mutations";
+import { SETTINGS_PAGE } from "./page";
 
 /**
  * 설정 「내 계정」 탭(`/settings/account`, 팀 스펙 3.5·6장) — 프로필(사진·표시 이름·상태, 프로필 스펙 3.8), 비밀번호 바꾸기, MCP 토큰(제어 MCP 스펙 「웹」 장), 로그아웃. owner 는 비밀번호 칸 대신 안내만:
@@ -25,7 +26,7 @@ export function AccountPage() {
   const me = useMe().data;
   const logout = useLogout();
   return (
-    <section data-testid="page-account" className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
+    <section data-testid="page-account" className={SETTINGS_PAGE}>
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">내 계정</h1>
         <p className="text-sm break-all text-ui-muted">

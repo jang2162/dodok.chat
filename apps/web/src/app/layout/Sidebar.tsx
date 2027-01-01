@@ -85,7 +85,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <DesktopUpdateRow />
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-t pr-2 pl-4">
-        <ConnectionDots />
+        <ConnectionDots onNavigate={onNavigate} />
         <Link
           to="/settings"
           onClick={onNavigate}

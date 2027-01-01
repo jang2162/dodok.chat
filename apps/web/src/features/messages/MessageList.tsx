@@ -105,6 +105,8 @@ export type MessageListProps = {
   initialRect?: { width: number; height: number };
   /** 메시지가 없을 때의 문구 — 없으면 채널의 것(멘션을 권한다). DM 은 멘션이 없어 따로 준다(첫 안내 등) */
   emptyText?: string;
+  /** 빈 목록에 안내 대신 그릴 것(새 세션 창) */
+  emptyView?: ReactNode;
 };
 
 /**
@@ -168,6 +170,7 @@ function ChannelMessages({
   threads,
   initialRect,
   emptyText,
+  emptyView,
 }: MessageListProps) {
   const { timeline, ready } = useTimelineState(channelId, conversationId, threadRootId);
   const archived = useChannelArchived();
@@ -1288,7 +1291,8 @@ function ChannelMessages({
                 );
               })}
             </div>
-            {rows.length === 0 && (
+            {rows.length === 0 && emptyView}
+            {rows.length === 0 && !emptyView && (
               <p className="p-6 text-center text-sm text-ui-muted">
                 {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
                 {archived ? "메시지가 없습니다" : (emptyText ?? "메시지가 없습니다")}
