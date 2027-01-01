@@ -3,8 +3,10 @@ import { and, eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { type Db, type DbOrTx, one } from "../db/client";
 import { memberships } from "../db/schema";
+import { bearerOf } from "../http/agent-token";
 import { apiError } from "../http/errors";
-import { type Auth, SESSION_COOKIE, verifySessionToken } from "./index";
+import { setSessionCookie } from "./cookie";
+import { type Auth, SESSION_COOKIE, type VerifiedSession, verifySessionToken } from "./index";
 import { requireAtLeast } from "./policies";
 
 // 요청이 누구이고 무엇을 할 수 있는가 — 역할 매트릭스의 정본은 팀 스펙 「역할과 권한」 절 표다.
@@ -61,15 +63,21 @@ export async function assertRole(
 /**
  * REST 인증 preHandler. `Authorization: Bearer <sessionToken>` 또는 `dodok.session` 쿠키.
  * Better Auth 자체 쿠키는 보지 않는다. membership 이 없거나 비활성인 세션은 401.
- * 사용자를 확인한 뒤 앱의 REST 상한(restLimits)을 지난다 — 넘으면 429
+ * 사용자를 확인한 뒤 앱의 REST 상한(restLimits)을 지난다 — 넘으면 429.
+ * 세션을 늘리는 곳은 여기뿐이다. 쿠키로 들어왔으면 쿠키도 그만큼 다시 굽는다
  */
 export function requireSession(ctx: GuardContext) {
-  return async (request: FastifyRequest, _reply: FastifyReply): Promise<void> => {
-    const session = await sessionOf(ctx.auth, request);
+  return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const session = await sessionOf(ctx.auth, request, { extend: true });
     if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요합니다");
     const role = await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, session.userId));
     if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아닙니다");
     request.user = { id: session.userId, workspaceId: ctx.workspaceId, role, sessionId: session.sessionId };
+    if (session.extended && !bearerOf(request)) {
+      setSessionCookie(ctx.auth, reply, session.extended);
+      // 캐시 머리말이 없는 JSON 이 중간 캐시에 쿠키째 남지 않게. 파일 응답은 스스로 private 을 단다
+      reply.header("cache-control", "no-store");
+    }
     request.server.restLimits?.rest(request, session.userId);
   };
 }
@@ -107,9 +115,11 @@ export function sessionUser(request: FastifyRequest): {
 }
 
 /** 요청이 낸 세션 — `Authorization` 머리말이 먼저, 없으면 쿠키. 내지 않았거나 맞지 않으면 null */
-export async function sessionOf(auth: Auth, request: FastifyRequest): ReturnType<typeof verifySessionToken> {
-  const header = request.headers.authorization;
-  const bearer = header?.slice(0, 7).toLowerCase() === "bearer " ? header.slice(7).trim() : "";
-  const value = bearer || request.cookies[SESSION_COOKIE];
-  return value ? verifySessionToken(auth, value) : null;
+export async function sessionOf(
+  auth: Auth,
+  request: FastifyRequest,
+  opts?: { extend?: boolean },
+): Promise<VerifiedSession | null> {
+  const value = bearerOf(request) || request.cookies[SESSION_COOKIE];
+  return value ? verifySessionToken(auth, value, opts) : null;
 }

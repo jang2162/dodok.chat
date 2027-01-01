@@ -84,21 +84,39 @@ export async function signSession(auth: Auth, token: string): Promise<SessionVal
 /** 헤더 값이 될 수 있는 토큰만(가시 ASCII). wire 의 auth.token 은 임의 유니코드가 올 수 있다 — Headers 가 던지지 않게 먼저 거른다 */
 const TOKEN_RE = /^[\x21-\x7e]+$/;
 
+export type VerifiedSession = {
+  userId: string;
+  sessionId: string;
+  /** 이번에 세션을 늘렸을 때만 — 쿠키로 들어온 세션이면 이 값을 다시 굽는다(auth/roles.ts requireSession) */
+  extended?: SessionValue;
+};
+
 /**
  * 받은 세션 값을 확인하는 단 하나의 곳 — REST 의 머리말과 쿠키, 설치 파일, wire 핸드셰이크가 모두 부른다. 서명한 꼴(`signSession`)만
  * 받는다. Better Auth 자체 쿠키는 보지 않는다. sessionId 는 session 행의 id 다 — 그 뒤로 세션은 이것으로 가리킨다(로그아웃, 비밀번호
- * 변경이 남길 세션, wire 소켓의 세션 단위 끊기)
+ * 변경이 남길 세션, wire 소켓의 세션 단위 끊기).
+ *
+ * `extend` 를 줄 때만 쓴 지 하루가 지난 세션을 늘린다. 쿠키를 다시 구울 수 없는 곳(wire 핸드셰이크)이 늘리면 쿠키만 먼저 끝난다 —
+ * 늘리는 것은 하루에 한 번이라, 그날 구울 기회가 사라진다
  */
 export async function verifySessionToken(
   auth: Auth,
   value: string,
-): Promise<{ userId: string; sessionId: string } | null> {
+  opts: { extend?: boolean } = {},
+): Promise<VerifiedSession | null> {
   if (typeof value !== "string" || !TOKEN_RE.test(value)) return null;
   try {
-    const session = await auth.api.getSession({
+    const { headers, response: session } = await auth.api.getSession({
       headers: new Headers({ authorization: `Bearer ${value}` }),
+      query: { disableRefresh: !opts.extend },
+      returnHeaders: true,
     });
-    return session ? { userId: session.user.id, sessionId: session.session.id } : null;
+    if (!session) return null;
+    const verified = { userId: session.user.id, sessionId: session.session.id };
+    // 늘렸을 때만 Better Auth 가 자기 쿠키를 굽는다. 그 쿠키는 내보내지 않는다
+    return headers.getSetCookie().length > 0
+      ? { ...verified, extended: await signSession(auth, session.session.token) }
+      : verified;
   } catch {
     // 무효 토큰은 예외가 아니라 null 이다(리뷰 sc-t3 지적 1)
     return null;

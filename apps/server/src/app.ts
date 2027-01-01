@@ -692,7 +692,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
 
     // 라우트보다 먼저 — 이 뒤에 등록하는 조직 주소에 조직 확인과 옛 주소가 붙는다
     registerOrgScope(fastify, { auth, db, workspaceId });
-    const secureCookie = new URL(config.PUBLIC_URL).protocol === "https:";
     // 로그인·me/password(비밀번호 추측)와 초대 조회·수락·재설정(폭주)은 버킷이 따로다 — 한쪽이 차도 다른 쪽은 된다
     const loginLimit = createIpLimit(fastify, { perMin: limits.localLoginPerMin, ops });
     const invitePublicLimit = createIpLimit(fastify, { perMin: limits.invitePublicPerMin, ops });
@@ -701,7 +700,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       db,
       logger,
       workspaceId,
-      secureCookie,
       betterAuthPerMin: limits.betterAuthPerMin,
       loginLimit,
       ops,
@@ -714,7 +712,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       workspaceId,
       appOrigin: config.PUBLIC_URL,
-      secureCookie,
       limits,
       loginLimit,
       invitePublicLimit,
