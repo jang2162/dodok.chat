@@ -52,7 +52,7 @@ dodok.chat/
 │  └─ hooks/orca-worker-check.sh   # 미정리 워커·워크트리 현황을 세션에 알림
 ├─ orca.yaml                 # Orca 워크트리 셋업(mise·pnpm install·guideline apply·.env 복사·codegraph init, wait-for-setup) — 커밋된 것만 돈다
 ├─ .worktrees/dodok.chat/     # Orca 워크트리 자리 — git 제외 (docs/guides/worktree-workflow.md)
-├─ data/                      # 런타임 데이터 (조직의 파일 orgs/<조직 id>/{attachments,avatars,gateways}, VAPID 키 vapid.json) — git 제외
+├─ data/                      # 런타임 데이터 (조직의 파일 orgs/<조직 id>/{attachments,avatars,gateways}, VAPID 키 vapid.json, 키 파일마다 사본 .sealed) — git 제외
 ├─ README.md                  # 저장소 첫 화면 — 영어 원본(번역본 README.ko.md) — 소개·기능·설치·빠른 시작·문서 링크
 ├─ .ruler/                    # 에이전트 지침 소스 — AGENTS.md(이 프로젝트 고유)·ruler.project.toml 만 커밋, <스택>/·skills/·ruler.toml 은 guideline apply 생성물 (7장)
 ├─ AGENTS.md                  # ruler 생성물 — git 제외 (pnpm exec guideline apply)
@@ -206,6 +206,10 @@ src/
 ├─ runtime.ts             실행 모드: isBundled(esbuild define __DODOK_BUNDLED__)·migrationsFolder(DODOK_MIGRATIONS_DIR, 없으면 apps/server/drizzle-pg)·
 │                         unwritableDataPath·dataDirErrorMessage(비루트 컨테이너 + 다른 UID 볼륨 → chown 명령이 든 한 줄)
 ├─ db-cli.ts              DB 를 다루는 명령 — migrate·migrate status·sqlite check·grant-app-login. 오류에는 넣던 값을 싣지 않는다
+├─ data-cli.ts            데이터 폴더를 다루는 명령 — backups seal(backup-keys.ts), old-data check·remove(old-data.ts). db-cli.ts 가 부르고 오류를 낸다
+├─ key-files.ts           서버가 파일로 갖는 키(Gateway 마다의 기기 키와 토큰, VAPID)와 옆의 잠근 사본 `<이름>.sealed`. 읽고 쓰는 것은 모두 keyFile 을 지난다. **파일이 정본이고 사본은 거기서 만든다.**
+│                         사본만 있는데 풀지 못하면 KeyFileLockedError — 없는 것으로 치고 새 키를 만들지 않는다 · key-files-sync.ts 부팅 때 둘을 맞춘다 · durable-file.ts fsync 까지 하는 쓰기와 지우기
+├─ old-data.ts            0.3.0 앞의 서버가 남긴 파일 — 알리기(watchOldData → 로그, `GET /ops/status` 의 oldData)와 지우기. 지우는 순서와 까닭은 removeOldData 의 주석
 ├─ backup-main.ts         옛 백업 명령의 자리(dist/backup.js) — 새 명령을 알리고 실패한다. 백업과 복원은 루트 `compose.yaml` 의 `backup` 서비스(시험 `scripts/test/backup.test.sh`)
 ├─ org.ts · orgs.ts       조직 하나의 서비스 묶음과 그 목록 · org-files.ts 조직의 파일이 놓이는 자리 — 「조직과 자료의 격리」 는 docs/guides/tenancy.md
 ├─ app.ts                 createApp: 부팅 순서(DB → 워크스페이스 → 인증·owner → Fastify → Socket.IO → 어댑터 → 서비스 → 라우트 → wire → 부팅 정리 → adapter.connect),
@@ -245,7 +249,7 @@ src/
 │  ├─ tenant-tx.ts        core 의 `withTenantClient` 로 조직의 트랜잭션을 연다 — 이 앱은 `SET ROLE` 도 `app.org_id` 도 직접 쓰지 않는다
 │  ├─ server-lock.ts      한 DB 에 서버 하나(자문 잠금). DB 가 재시작하면 다시 잡고, 남이 잡았으면 스스로 내려간다
 │  ├─ storable.ts         PostgreSQL 이 받지 않는 글자(NUL·짝 없는 서로게이트)를 U+FFFD 로 바꾼다
-│  ├─ secrets.ts          비밀값(Gateway 토큰, 봇의 MCP 헤더·환경 변수)을 잠그고 푼다. 열의 형이 부른다. 키를 바꾸면 `renew-secrets.ts` 가 부팅 때 다시 잠근다
+│  ├─ secrets.ts          비밀값(Gateway 토큰, 봇의 MCP 헤더·환경 변수)을 잠그고 푼다. 열의 형과 key-files.ts 가 부른다. 키를 바꾸면 `renew-secrets.ts` 가 부팅 때 다시 잠근다
 │  ├─ pg.ts               풀과 제한 시간
 │  └─ pg-migrate.ts       migrate·migrate status·grant-app-login 의 속
 ├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. S3 의 첨부는 서버가 뜬 뒤 `adopt-blobs.ts` 가 새 키로 복사한다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
@@ -256,10 +260,11 @@ src/
 │  │                      역할 정책이 requirePolicy preHandler 에 있는 경로는 preHandler 를 requireSession 으로 바꾸고 핸들러에서 접근 다음에 정책을 부른다. 대화·런 id 로 닿는 자리는
 │  │                      조회 WHERE 에 readableChannelSql 를 붙인 도우미(conversations/store.ts getReadableConversation·runs/store.ts getRunInWorkspace 의 readerId)로 같은 404
 │  │                      ⚠ 채널을 내보내거나 바꾸는 경로를 새로 만들면 이 판정을 지나게 하고 `test/roles.matrix.test.ts` 의 DM_CASES 에 더한다 — 시험은 등록된 경로만 보므로 빠뜨리면 남의 DM 이 그 경로로 오류 없이 샌다.
-│  ├─ index.ts            Better Auth(이메일 로그인·가입·비밀번호 변경·세션 폐기·로그아웃 HTTP 경로 비활성 — disabledPaths, routes.ts 허용 목록 밑의 겹 방어), 세션 값 — 내주는 곳(로그인·가입·재설정)은 signSession 이 `AUTH_SECRET` 으로 서명한 `<token>.<서명>` 을 내고(형 `SessionValue`), 받는 곳은 모두 verifySessionToken 하나를 지난다(서명한 꼴만, 결과는 userId·sessionId)
+│  ├─ index.ts            Better Auth(이메일 로그인·가입·비밀번호 변경·세션 폐기·로그아웃 HTTP 경로 비활성 — disabledPaths, routes.ts 허용 목록 밑의 겹 방어), 세션 값 — 내주는 곳(로그인·가입·재설정)은 signSession 이 `AUTH_SECRET` 으로 서명한 `<token>.<서명>` 을 내고(형 `SessionValue`), 받는 곳은 모두 verifySessionToken 하나를 지난다(서명한 꼴만, 결과는 userId·sessionId). 세션을 늘리는 것은 `extend` 를 준 requireSession 뿐이고 wire 는 확인만 한다
+│  ├─ cookie.ts           로그인 쿠키 굽기. 세션을 늘린 REST 응답이 쿠키도 다시 구워 둘이 함께 끝난다
 │  ├─ owner.ts            부팅 때 owner 보장 — LOCAL_AUTH_TOKEN 이 owner 비밀번호, 바뀌면 기존 세션을 끊는다
 │  ├─ roles.ts            Phase 4 ② 팀. 역할 검사의 유일한 자리(매트릭스의 정본은 팀 스펙 「역할과 권한」 절 표) — requireSession(세션 + 활성 membership, 없거나 비활성이거나 모르는 역할이면 401,
-│  │                      `request.user` = { id, workspaceId, role, sessionId })·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
+│  │                      `request.user` = { id, workspaceId, role, sessionId }, 쿠키로 들어온 세션을 늘렸으면 쿠키도)·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
 │  │                      roleOf(비활성 membership 이면 undefined — 비활성은 이 한 함수에서 막힌다: REST·wire 핸드셰이크·connection·재설정 링크·채널에 사람 넣기)·
 │  │                      membershipOf(비활성까지 내는 원시 조회 — 로그인 403·멤버 관리·초대 수락만)·sessionUser·sessionOf(요청이 낸 세션 — 머리말이 먼저, 없으면 쿠키) · 본문 필드로 가르는 목록 둘 MEMBER_EDITABLE_CHANNEL_FIELDS(name·topic — `POST`·`PATCH /channels`)·
 │  │                      MEMBER_EDITABLE_AGENT_MEMBER_FIELDS(memberType·memberId·aliases — 채널 멤버 `POST`·`PATCH`)과 hasFieldOutside(원문 본문 키 — 목록 밖이 하나라도 있으면 admin, 새 필드의 기본은 admin).
@@ -453,8 +458,8 @@ src/
 │  │                      검사(트랜잭션 밖) → 관문 check(막히면 RUN_LIMIT, 소비 안 함) → 트랜잭션 안 재검사·저장·소비 → 관문 enqueue.
 │  │                      retry_run: 원래 런이 error 이고 트리거 메시지가 있을 때만, 같은 트리거·rootMessageId·relayDepth 로 parentRunId 를 단 새 런 — relay 런이면 쌍(트리거를 쓴 에이전트 → 대상)을
 │  │                      지금 allowPairs 로 다시 본다(턴 상한·반복은 안 본다))
-│  ├─ push/               Phase 2 ④. vapid.ts(키: DODOK_VAPID_PUBLIC_KEY·DODOK_VAPID_PRIVATE_KEY 둘 다 있으면 그것, 아니면 `<DODOK_DATA_DIR>/vapid.json`(없으면 만들고 0600,
-│  │                      망가졌으면 덮어쓰지 않고 던진다)) · presence.ts(소켓별 「보이는가·보는 채널·세션」, 메모리뿐 — isWatching 은 세션 단위: 같은 채널의 다른 세션을 보고 있으면 보낸다) ·
+│  ├─ push/               Phase 2 ④. vapid.ts(키: DODOK_VAPID_PUBLIC_KEY·DODOK_VAPID_PRIVATE_KEY 둘 다 있으면 그것, 아니면 `<DODOK_DATA_DIR>/vapid.json`(key-files.ts. 둘 다 없으면 만들고,
+│  │                      망가졌으면 덮어쓰지 않고 던진다. 사본만 있는데 풀지 못하면 null — 웹 푸시만 꺼진다)) · presence.ts(소켓별 「보이는가·보는 채널·세션」, 메모리뿐 — isWatching 은 세션 단위: 같은 채널의 다른 세션을 보고 있으면 보낸다) ·
 │  │                      triggers.ts(순수: message.created·approval.requested → 받을 사람·알림 내용 — 멘션(자기 멘션은 작성자가 사람일 때만 뺀다)·승인 요청(워크스페이스의 활성 owner·admin 전원 — `TriggerLookups.admins`, DM 이면 그 DM 의 주인만)·relay_limit·DM(에이전트의 최상위 보통 정본과 run_error → 주인, 제목 `@<핸들><이/가> 답했습니다`·본문 「DM」·tag `dm:<conversationId>` — 발송 직전 거름 `attachPushTriggers` 도 DM 을 겨눈 알림을 주인 말고 걷는다),
 │  │                      제목 늘 `dodok`, 본문은 누가·어디·무엇만. url 은 세션 `/c/<채널>/s/<세션>`(승인은 `…/activity`), 받는 사람마다의 PushTarget.conversationId 는 거르기에만(페이로드에 없다). 멘션 tag `mention:<conversationId>`, 릴레이 한도 tag `relay:<conversationId>`. 스레드 멘션은 「@dev가 #채널 스레드에서 불렀습니다」·url `/c/<채널>/s/<세션>/t/<rootId>`·tag `mention:t:<rootId>`
 │  │                      (`mention:<id>:<rootId>` 는 81자로 상한 80 을 넘는다), 스레드 안 relay_limit 은 tag 는 세션 그대로·문구와 링크만 스레드.
@@ -757,7 +762,7 @@ src/
 │  │                      대상 세션별 sessions.messages.subscribe → chat.history, 커서 reset 이면 꼬리 페이지 다시).
 │  │                      subscribeSession: 접속 뒤 새로 생긴 세션은 send 전에 연결당 한 번 구독 — 실물 Gateway 는 구독한 세션의 이벤트만 보낸다(실연에서 발견 — `docs/superpowers/reports/2026-09-15-server-core-live-smoke-report.md` 「5.4 틀린 것·고칠 것」).
 │  │                      세션 구독에 includeApprovals: true — 켜야 session.approval 과 응답의 approvalReplay(재접속 되감기)가 온다
-│  ├─ device-identity.ts  Ed25519 아이덴티티 생성·저장(0600)·서명 (스파이크 1에서 확정)
+│  ├─ device-identity.ts  Ed25519 아이덴티티 생성·저장·서명 (스파이크 1에서 확정) · device-file.ts 읽고 쓰는 창구 DeviceFile — 서버가 `openDeviceFile` 로 자기 것을 넣는다(서버의 key-files.ts)
 │  ├─ events.ts           chat(delta/final/error/aborted)·agent(lifecycle·stream:"tool")·session.message(usage) → RunEvent + RunSignal. usage 가 오지 않은 런은 connection 이 `sessions.get` 으로 한 번 묻는다(ADR 0005).
 │  │                      우리 런(runId = 우리 런 uuid, ADR 0002 4.3)만. deltaText → TEXT_MESSAGE_CONTENT(replace 면 TEXT_MESSAGE_REPLACE), final 스냅샷은 정본 대체용
 │  ├─ frame-dump.ts       DODOK_OPENCLAW_FRAME_DUMP_PATH — 받은 chat·agent·session.message·session.approval·plugin|exec.approval.requested/resolved 프레임 JSONL append(연결마다 `<path>.<id>`)
@@ -907,7 +912,8 @@ src/
 │  │                       403 FORBIDDEN 은 「권한이 없습니다」(토스트 id `forbidden` 하나) + `silent` 와 무관하게 me 를 다시 받아 관리 화면을 잠근다(역할이 내려간 직후 남은 버튼).
 │  │                       409 CHANNEL_ARCHIVED 는 「보관된 채널입니다」(토스트 id `channel-archived` 하나) + 채널 상세·사이드바 목록을 다시 받는다(보관을 놓친 탭이 읽기 전용으로).
 │  │                       me 는 토스트하지 않고, 값이 없는 me 의 401(첫 가드)은 가드에 맡기며, 값을 가진 me 의 401(사본으로 뜬 뒤 세션 만료)은 onUnauthorized
-│  ├─ session.ts           로그아웃·401 정리(resetClientState — 등록된 정리 훅: 오프라인 사본 지우기·dropLocalPush)와 Query 밖 REST 401 통지
+│  ├─ session.ts           세션이 끝날 때의 정리 resetClientState(qc, how) — `left`(로그아웃)는 모두 지우고 푸시를 해지하며, `expired`(401)는 쓰던 글을 30분 쥐고 푸시를 둔다. 돌려주기는 returnWork(WireProvider 가 로그인 뒤에),
+│  │                       다른 탭의 로그인·로그아웃은 joinTabs·tellTabs(BroadcastChannel, 듣는 것은 boot.tsx 가 건다). Query 밖 REST 401 통지도 여기
 │  ├─ fileDrop.ts          파일 끌어 놓기를 창 한 곳에서 다룬다 — 끌고 있는 칸 정하기·끄기, 칸 밖에서는 브라우저가 파일을 열지 않게 막기, 폴더 거르기. 칸은 features/attachments/FileDropZone.tsx(표시와 문구), 받는 것은 작성기의 `useFileDropTarget`
 │  ├─ NotFound.tsx         없는 경로(defaultNotFoundComponent)
 │  ├─ RouteError.tsx       라우트 오류 화면(연결 문제 ↔ 코드 오류를 가른다)
@@ -1299,7 +1305,7 @@ OpenClaw Gateway 주소·공유 토큰과 브리지 토큰은 env 가 아니라 
 | `TZ` | 프로세스 기본(컨테이너는 UTC) | 「하루」의 경계 — 일일 런 상한이 이 시간대의 자정에 풀리고 운영 화면 「오늘」·「7일」 집계도 그 자정을 따른다(`docs/guides/docker-deploy.md` 「설정 — `.env`」). `.env.example` 에는 없다 — Node 가 읽는 표준 변수라 config.ts 가 검증하지 않는다 |
 | `DATABASE_URL` | (필수) | PostgreSQL 접속 주소. 서버는 권한이 좁은 로그인으로 붙는다(`grant-app-login`). 비밀번호는 `PGPASSWORD` 로 따로 줄 수 있다 |
 | `SECRET_ENCRYPTION_KEYS` | (필수) | 비밀값을 잠그는 키 `이름:base64(32바이트)` 의 쉼표 목록. 첫 키로 잠근다(`db/secrets.ts`) |
-| `DODOK_DATA_DIR` | `./data` | 조직의 파일 `orgs/<조직 id>/`(첨부 `attachments/`, 사진 `avatars/`, Gateway 마다 Ed25519 디바이스 아이덴티티와 디바이스 토큰 `gateways/<Gateway id>/`)과 VAPID 키 `vapid.json` |
+| `DODOK_DATA_DIR` | `./data` | 조직의 파일 `orgs/<조직 id>/`(첨부 `attachments/`, 사진 `avatars/`, Gateway 마다 Ed25519 디바이스 아이덴티티와 디바이스 토큰 `gateways/<Gateway id>/`)과 VAPID 키 `vapid.json`. 키 파일마다 옆에 사본 `.sealed` |
 | `DODOK_DB_PATH` | `<DODOK_DATA_DIR>/dodok.sqlite` | 0.3.0 앞의 SQLite 파일 — `migrate` 가 여기서 가져온다 |
 | `DODOK_ATTACHMENTS_DIR` | `<DODOK_DATA_DIR>` | 첨부를 다른 디스크에 둘 때 그 폴더. 이 아래 `orgs/<조직 id>/attachments/` 에 쌓인다. `fs` 모드에서만 쓴다. 한 서버 프로세스만 쓴다 — sha 잠금이 프로세스 안에서만 맞다 |
 | `STORAGE_DRIVER` | `fs` | 첨부 블롭 저장소 `fs`\|`s3`(`modules/attachments/blob-store.ts`·`s3-store.ts`). 바꿔도 이미 있는 블롭은 옮기지 않는다. 배포 절차는 `docs/guides/docker-deploy.md` 「S3 저장소」 |
