@@ -11,7 +11,7 @@ import {
 } from "react";
 import { ApiRequestError } from "@/api/http";
 import { type MeResponse, qk, useMe } from "@/api/queries";
-import { registerSessionReset, resetClientState } from "@/app/session";
+import { awaitReturn, registerSessionReset, resetClientState, returnWork } from "@/app/session";
 import { isDesktop } from "@/desktop/bridge";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
@@ -77,12 +77,12 @@ export function WireProvider({
   const me = useMe(); // 가드·로그인 화면과 같은 me 쿼리 — 없으면 불러 둔다
   const signedIn = useSignedIn(qc);
   const [runtime, setRuntime] = useState<WireRuntime>(NONE);
-  // 세션 없이 앱을 열었다(만료 뒤 사본 없이 로그인 화면) — 값이 없는 me 의 401 은 세션 정리로 오지 않으므로 여기서
-  // 기기 구독을 해지한다(사본이 있는 경로와 같게). 401 만 — 네트워크 오류·5xx·오프라인은 일시적일 수 있다
+  // 세션 없이 앱을 열었다(만료 뒤 사본 없이 로그인 화면) — 값이 없는 me 의 401 은 세션 정리로 오지 않으므로, 이 탭에 남은 카드 양식을
+  // 여기서부터 기다린다. 401 만 — 네트워크 오류·5xx·오프라인은 일시적일 수 있다
   const sessionGone = !signedIn && me.error instanceof ApiRequestError && me.error.status === 401;
 
   useEffect(() => {
-    if (sessionGone) void dropLocalPush();
+    if (sessionGone) awaitReturn();
   }, [sessionGone]);
 
   useEffect(() => {
@@ -95,16 +95,17 @@ export function WireProvider({
       notify,
       // 겹쳐 불려도 멱등이다 — onUnauthorized(createApp)도 resetClientState 를 부른다
       onUnauthorized: () => {
-        resetClientState(qc);
+        resetClientState(qc, "expired");
         onUnauthorized();
       },
     });
     const detachPresence = attachPresence(socket, notify);
     const readSender = createReadSender((p) => emitAck(socket, "conversation.read", p));
-    const unregister = registerSessionReset(() => {
-      // 세션이 끝났다(로그아웃은 그 전에 서버 해지까지 마쳤다 — useLogout). 401 이면 서버에 물을 수 없으니 기기 구독만
-      // 해지한다 — 다음에 이 브라우저를 쓰는 사람에게 앞 사람의 알림이 오지 않게(Review Focus 1)
-      void dropLocalPush();
+    const unregister = registerSessionReset((how) => {
+      // 사람이 떠났다(로그아웃은 그 전에 서버 해지까지 마쳤다 — useLogout) — 다음에 이 브라우저를 쓰는 사람에게 앞 사람의 알림이 오지
+      // 않게(Review Focus 1). 만료면 구독을 둔다: 서버는 끝난 세션의 구독으로 보내지 않고, 다시 로그인한 사람이 그 사람이면 이어
+      // 쓰고 아니면 해지한다(아래 syncPushSubscription)
+      if (how === "left") void dropLocalPush();
       socket.disconnect();
       useRunStore.getState().reset();
       useApprovalStore.getState().reset();
@@ -124,6 +125,7 @@ export function WireProvider({
     // 앱을 열 때(로그인 상태) 한 번 — 이 사람이 켠 구독이면 다시 등록한다(스펙 5.1). 데스크톱 앱 안에서는 건너뛴다 — 웹뷰에 웹 푸시가
     // 없고, 알림은 wire `me.notify` 를 네이티브로 넘긴다(데스크톱 스펙 6.5)
     const me = qc.getQueryData<MeResponse>(qk.me);
+    if (me) returnWork(qc, me.user.id);
     if (me && !isDesktop()) void syncPushSubscription(me.user.id);
     return () => {
       detachPresence();

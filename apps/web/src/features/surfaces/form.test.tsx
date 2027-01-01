@@ -801,7 +801,7 @@ describe("쓰던 값", () => {
     await waitFor(() => expect(fake!.sent).toHaveLength(1));
   });
 
-  it("로그아웃과 401 은 모두, 볼 수 없게 된 채널은 그 채널의 것만 지운다", async () => {
+  it("로그아웃은 모두, 볼 수 없게 된 채널은 그 채널의 것만 지운다", async () => {
     const user = userEvent.setup();
     const first = render(book());
     await user.type(titleBox(), "가");

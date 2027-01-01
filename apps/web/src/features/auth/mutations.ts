@@ -3,8 +3,10 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import { useRouter } from "@tanstack/react-router";
 import { api } from "@/api/http";
 import { qk } from "@/api/queries";
-import { resetClientState } from "@/app/session";
+import { resetClientState, type SessionEnd, tellTabs } from "@/app/session";
 import { disablePush } from "@/pwa/push";
+
+type SignedInBody = { user: { id: string } };
 
 /** 로그아웃 앞 푸시 해지를 기다리는 최대 시간 — 서버가 답하지 않아도 로그아웃은 막히지 않는다 */
 const PUSH_OFF_WAIT_MS = 3000;
@@ -18,9 +20,10 @@ const PUSH_OFF_WAIT_MS = 3000;
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    // 본문({ sessionToken, user })은 버린다 — 세션 자격이 뮤테이션 state.data 에 실리지 않게
+    // 본문({ sessionToken, user })은 누구인지만 쓰고 버린다 — 세션 자격이 뮤테이션 state.data 에 실리지 않게
     mutationFn: async (body: LocalLoginBody) => {
-      await api<unknown>("POST", "/auth/local", body);
+      const { user } = await api<SignedInBody>("POST", "/auth/local", body);
+      tellTabs(user.id);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.me }),
     gcTime: 0,
@@ -35,7 +38,8 @@ export function useLogin() {
 function useInviteMutation<B extends { token: string }>(path: "/invites/accept" | "/invites/reset") {
   return useMutation({
     mutationFn: async (body: B) => {
-      await api<unknown>("POST", path, body);
+      const { user } = await api<SignedInBody>("POST", path, body);
+      tellTabs(user.id);
     },
     gcTime: 0,
     meta: { silent: true },
@@ -80,12 +84,13 @@ export function useLogout() {
     },
     meta: { silent: true },
     onSettled: () => {
+      tellTabs(null);
       // 401(이미 끊긴 세션)이면 onUnauthorized 가 먼저 비우고 로그인으로 보냈다 — 두 번 가지 않는다
       if (router.latestLocation.pathname === "/login") {
         resetClientState(qc);
         return;
       }
-      void leaveToLoginThenReset(qc, router);
+      void leaveToLoginThenReset(qc, router, { how: "left" });
     },
   });
 }
@@ -101,7 +106,7 @@ export function useLogout() {
 export function leaveToLoginThenReset(
   qc: QueryClient,
   router: ReturnType<typeof useRouter>,
-  next?: string,
+  { how, next }: { how: SessionEnd; next?: string },
 ): Promise<void> {
   void qc.cancelQueries();
   let done = false;
@@ -109,7 +114,7 @@ export function leaveToLoginThenReset(
     if (done) return;
     done = true;
     off();
-    resetClientState(qc);
+    resetClientState(qc, how);
   };
   const off = router.subscribe("onBeforeRouteMount", (e) => {
     if (e.toLocation.pathname === "/login") reset();

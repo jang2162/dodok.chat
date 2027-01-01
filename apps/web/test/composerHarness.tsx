@@ -68,7 +68,7 @@ function DropPage({ children }: { children: ReactNode }) {
 /** 캐시를 채운 채 띄운다(조회 없음). 편집기는 ProseMirror 요소에 붙은 Tiptap 인스턴스 */
 export function renderComposer(
   channelId = CH,
-  me: { role?: string } = ME,
+  me: { role?: string; user?: { id: string } } = ME,
   /** 작성기 바깥에 씌울 컨텍스트(DM 보기 등) */
   wrap: (children: ReactNode) => ReactNode = (children) => children,
 ) {

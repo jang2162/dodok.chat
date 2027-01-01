@@ -4,14 +4,17 @@ import { leaveToLoginThenReset } from "@/features/auth/mutations";
 import { captureInstallPrompt } from "@/pwa/install";
 import { safeNotificationUrl } from "@/pwa/sw-logic";
 import type { AppNotifyTarget } from "@/realtime/WireProvider";
+import { type MeResponse, qk } from "@/api/queries";
 import { createQueryClient } from "./queryClient";
 import { type AppRouter, channelIdOf, conversationIdOf, createAppRouter, isPublicPath } from "./router";
-import { resetClientState } from "./session";
+import { keepWorkOf, resetClientState, type SessionEnd } from "./session";
 
 export type AppClient = {
   queryClient: QueryClient;
   router: AppRouter;
   onUnauthorized: () => void;
+  /** 다른 탭에서 로그인이 바뀌었다(session.ts `joinTabs`) */
+  onSignedInElsewhere: (userId: string | null) => void;
   notify: AppNotifyTarget;
 };
 
@@ -30,14 +33,26 @@ export function createApp(history?: RouterHistory): AppClient {
    * 어차피 사라진다.
    * 로그인 없이 여는 화면(`/join`·`/reset` — 오프라인 사본의 옛 me 로 소켓이 붙은 채 연 링크)이면 상태만 비우고 머문다
    */
-  function onUnauthorized() {
+  const onUnauthorized = () => endSession("expired");
+
+  function endSession(how: SessionEnd) {
     const { pathname, href } = router.latestLocation;
     if (pathname === "/login") return;
     if (isPublicPath(pathname)) {
-      resetClientState(queryClient);
+      resetClientState(queryClient, how);
       return;
     }
-    void leaveToLoginThenReset(queryClient, router, href);
+    void leaveToLoginThenReset(queryClient, router, { how, next: href });
+  }
+
+  /** 이 탭이 다른 사람의 화면이면 비우고 로그인 화면으로 — 거기서 새 쿠키로 다시 들어간다 */
+  function onSignedInElsewhere(userId: string | null) {
+    const mine = queryClient.getQueryData<MeResponse>(qk.me)?.user.id;
+    if (mine === undefined) return keepWorkOf(userId);
+    if (mine === userId) return;
+    // 만료로 비우러 가는 중이었으면 쓰던 글을 쥐기 전에 지금 비운다
+    if (router.latestLocation.pathname === "/login") resetClientState(queryClient, "left");
+    else endSession("left");
   }
 
   /**
@@ -68,5 +83,5 @@ export function createApp(history?: RouterHistory): AppClient {
   // 「앱 설치」 — beforeinstallprompt 는 패널이 열리기 전에 올 수 있어 앱 시작 때부터 받아 둔다
   captureInstallPrompt();
 
-  return { queryClient, router, onUnauthorized, notify };
+  return { queryClient, router, onUnauthorized, onSignedInElsewhere, notify };
 }
