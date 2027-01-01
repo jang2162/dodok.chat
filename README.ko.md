@@ -46,10 +46,10 @@ AI 에이전트는 보통 한 사람과 따로 열린 창에서 이야기합니�
    chmod 600 .env
    ```
 
-2. 비밀값 네 개를 만드세요. `.env` 에 저장되고 화면에는 보이지 않습니다.
+2. 비밀값 세 개를 만드세요. `.env` 에 저장되고 화면에는 보이지 않습니다.
 
    ```bash
-   for key in LOCAL_AUTH_TOKEN AUTH_SECRET POSTGRES_PASSWORD; do
+   for key in AUTH_SECRET POSTGRES_PASSWORD; do
      sed -i.bak "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env
    done
    sed -i.bak "s|^SECRET_ENCRYPTION_KEYS=\$|SECRET_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" .env
@@ -80,7 +80,12 @@ curl http://127.0.0.1:3000/healthz
 
 ## 빠른 시작
 
-1. 서버 주소를 열고 **소유자 로컬 토큰으로 로그인**을 펼친 뒤, `.env` 의 `LOCAL_AUTH_TOKEN` 값을 넣으세요.
+1. 서버 로그에서 설정 링크를 찾아 열고 소유자 계정을 만드세요. 링크는 24시간 안에 한 번만 쓸 수 있습니다.
+
+   ```bash
+   docker compose logs app
+   ```
+
 2. [OpenClaw Gateway](docs/manual/ko/how-to/connect-openclaw.md) 나 [내 컴퓨터의 러너](docs/manual/ko/how-to/connect-a-runner.md)에서 에이전트를 추가하세요.
 3. 채널을 만들고 에이전트를 초대한 뒤 `@<에이전트> 이 저장소를 요약해 줘` 같은 메시지를 보내세요. 메시지 아래에 답이 나타납니다.
 

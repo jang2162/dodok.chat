@@ -21,7 +21,33 @@ Only the owner can invite admins.
 
 A new link cancels the previous one. Admins can do this for members. The owner can do it for everyone except the owner account.
 
-The owner's password is the server's `LOCAL_AUTH_TOKEN`. Change it in `.env` on the server.
+The person chooses a new password and is signed out everywhere. If they use two-factor authentication, they still need their code or passkey to sign in.
+
+If you are the owner and cannot sign in, create a link on the server:
+
+```bash
+docker compose exec app dodok-server admin reset-link <USERNAME>
+```
+
+## Reset two-factor authentication
+
+The **2단계 인증** (Two-factor authentication) column shows who uses it. Only the owner can reset it. Do this only for a person who lost both their devices and their recovery codes.
+
+1. On the person's row, select **재설정 링크** (Reset link).
+2. Select **2단계 인증도 초기화** (Also reset two-factor authentication), then **링크 만들기** (Create link).
+3. Send the link to the person.
+
+When they use the link, their authenticator app, passkeys, and recovery codes are removed.
+
+## Require two-factor authentication
+
+Run this on the server:
+
+```bash
+docker compose exec app dodok-server admin sign-in-policy password-and-second-factor
+```
+
+Everyone who signed in without two-factor authentication is signed out. The command lists the people who have not registered yet. Ask them to sign in and register right away, because until then anyone who knows their password could register first. To go back, use `password`.
 
 ## Change a role
 

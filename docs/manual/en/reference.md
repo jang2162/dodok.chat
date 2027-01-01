@@ -24,7 +24,7 @@ A workspace has one owner, and any number of admins and members. "Admins" below 
 | Allow public links to documents | No | Yes | Yes |
 | Publish a document with a link, delete a document | Documents they asked for | Yes | Yes |
 | Invite, reset, and deactivate members | No | Yes | Yes |
-| Invite and deactivate admins, change roles | No | No | Yes |
+| Invite and deactivate admins, change roles, reset two-factor authentication | No | No | Yes |
 
 Three exceptions do not depend on the role. In a private channel, participants who can send the agent a direct message approve tools, along with the admins in the channel. In a direct message with an agent, its person approves tools. In a group, the person who started the run does. Session managers can manage every session in their channel.
 

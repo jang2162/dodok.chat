@@ -46,7 +46,9 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | **서버에 다시 연결하는 중…** (Reconnecting) | The browser lost the server | Wait. It reconnects by itself |
 | **실시간으로 연결하지 못했습니다.** (Live connection refused) | The address in the browser differs from the server's `PUBLIC_URL` | Open the exact address your admin gave you |
 | **새 버전이 있습니다.** (The server has a new version) | The server was updated | Select **새로고침** (Refresh) |
-| **로그인 시도가 너무 많습니다. 1분 뒤 다시 시도하세요.** (Try again later) | More than five sign-in attempts in a minute | Wait one minute |
+| **시도 횟수를 초과했습니다. N분 뒤에 다시 시도하세요.** (Too many attempts. Try again in N minutes) | The password or code was wrong several times | Wait for the time shown |
+| **코드가 올바르지 않거나 이미 사용한 코드입니다.** (The code is wrong or already used) | The code from the authenticator app expired, or you just used it | Wait for the next code. If it keeps failing, check that your phone sets its clock automatically |
+| **만료되었거나 이미 사용한 링크입니다.** (The link expired or was already used) | The password reset link was used, or 24 hours passed | Ask an admin for a new link |
 | **만료되었거나 이미 사용한 초대입니다.** (The invite expired or was used) | The link was used, expired, or revoked | Ask for a new link |
 | **비활성화된 계정입니다.** (This account is deactivated) | An admin deactivated the account | Ask an admin to reactivate it |
 

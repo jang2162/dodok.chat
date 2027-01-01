@@ -12,7 +12,7 @@ To install a server first, see [Installation](../../../README.md#installation) i
 - The address of your dodok server, for example `https://chat.example.com`.
 - One of these:
   - an invite link from an admin (`…/join/dit_…`), or
-  - the server's `LOCAL_AUTH_TOKEN`, if you are the owner.
+  - access to the server's log, if you are setting up the server.
 
 ## 1. Sign in
 
@@ -20,13 +20,17 @@ To install a server first, see [Installation](../../../README.md#installation) i
 
 1. Open the link. It works once, within 7 days.
 2. Fill in your handle, display name, email, and a password of at least 12 characters. The handle is the name people type after `@`.
-3. Select **가입** (Join).
+3. Select **가입** (Join). If the server requires two-factor authentication, register an authenticator app or a passkey next.
 
-**If you are the owner**
+From then on, sign in with your email and password.
 
-1. Open the server address.
-2. Expand **소유자 로컬 토큰으로 로그인** (Sign in with the owner's local token).
-3. Enter the value of `LOCAL_AUTH_TOKEN` and select **토큰으로 로그인** (Sign in with token).
+**If you are setting up the server**
+
+1. Run `docker compose logs app` on the server and open the setup link. It works once, within 24 hours. To get a new one, run `docker compose exec app dodok-server setup key`.
+2. Enter the workspace name, choose how people sign in, and create the owner account.
+3. Select **설정 완료** (Finish setup).
+
+Anyone who opens this link first becomes the owner, so finish this step before you share the address.
 
 You see the sidebar on the left. The bottom of the sidebar shows **연결됨** (Connected) when an OpenClaw Gateway and its plugin are connected.
 

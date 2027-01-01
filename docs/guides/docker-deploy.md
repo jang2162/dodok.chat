@@ -39,7 +39,7 @@ dodok 은 **앱 컨테이너 하나와 PostgreSQL** 이다 — 서버가 웹 화
 
 ```bash
 cp .env.example .env && chmod 600 .env
-for k in LOCAL_AUTH_TOKEN AUTH_SECRET POSTGRES_PASSWORD; do
+for k in AUTH_SECRET POSTGRES_PASSWORD; do
   sed -i.bak "s/^$k=\$/$k=$(openssl rand -hex 32)/" .env; done
 sed -i.bak "s|^SECRET_ENCRYPTION_KEYS=\$|SECRET_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" .env; rm .env.bak
 ${EDITOR:-vi} .env      # 아래 표의 나머지 값
@@ -50,16 +50,16 @@ OpenClaw Gateway 의 주소·공유 토큰과 브리지 토큰은 `.env` 에 두
 | 값 | 배포에서 | 뜻 |
 | --- | --- | --- |
 | `PUBLIC_URL` | **필수** | `https://<도메인>` — 슬래시 없이 정확히. 쿠키(`Secure`)·wire 핸드셰이크 `Origin` 검사·HSTS 의 기준이라 브라우저 주소와 다르면 웹이 「실시간 연결이 거부되었습니다 — …」 배너로 막힌다 |
-| `LOCAL_AUTH_TOKEN` | **필수**(≥16자) | 로그인 토큰 = owner 비밀번호. 바꾸면 기존 세션이 끊긴다 |
 | `AUTH_SECRET` | **필수**(≥32자) | 세션 서명 비밀 |
 | `POSTGRES_PASSWORD` | **필수** | DB 비밀번호. 이 하나를 관리자와 서버의 로그인이 함께 쓴다. **첫 기동 때 DB 에 새겨지므로 나중에 여기만 바꾸면 접속하지 못한다**(「DB 비밀번호 바꾸기」). `$` 나 `#` 이 들어가면 작은따옴표로 감싼다 |
-| `SECRET_ENCRYPTION_KEYS` | **필수** | Gateway 토큰과 봇의 MCP 비밀값을 암호화하는 키. `이름:base64(32바이트)` 꼴. **DB 백업과 다른 곳에도 보관한다.** 잃으면 그 값들을 다시 넣어야 한다(대화는 잃지 않는다) |
+| `SECRET_ENCRYPTION_KEYS` | **필수** | Gateway 토큰, 봇의 MCP 비밀값, 인증 앱의 비밀값을 암호화하는 키. `이름:base64(32바이트)` 꼴. **DB 백업과 다른 곳에도 보관한다.** 잃으면 그 값들을 다시 넣고, 인증 앱을 켠 사람은 복구 코드로 들어와 다시 등록해야 한다(대화는 잃지 않는다) |
 | `TRUST_PROXY` | **프록시 뒤면 필수** | 믿는 프록시 주소 — IP·CIDR 쉼표 목록, 프록시 하나면 그 주소 `/32`. 비우거나 `false` 면 아무도 믿지 않는다(모든 요청이 연결 주소로 — 프록시 뒤면 모두가 프록시 주소 하나로 묶인다). `true` 는 받지 않는다(부팅 때 설정 오류). 정하는 법은 「신뢰 주소 — `TRUST_PROXY`」 |
 | `DODOK_PROXY_NETWORK` | 프록시가 컨테이너면 필수 | 프록시와 함께 쓰는 Docker 네트워크 이름 — 「컨테이너 프록시」의 덮어쓰기 파일이 읽는다 |
 | `DODOK_HTTP_PORT` | 선택(기본 `3000`) | 호스트 루프백 포트(compose 치환만 — 컨테이너는 늘 3000). 호스트에 깐 프록시가 다른 포트로 보낼 때 |
 | `DODOK_BRIDGE_URL` | 선택 | `wss://<도메인>/bridge`. 비우면 `PUBLIC_URL` 의 `https:` → `wss:` + `/bridge` 로 같은 값이 된다. 「설정 → 에이전트와 연결」이 보여 주고, 발급한 설정 조각의 `bridgeUrl` 에 들어간다(서버는 이 값으로 리슨하지 않는다). 모든 Gateway 의 플러그인이 이 한 주소로 붙고, 서버는 토큰으로 어느 Gateway 의 플러그인인지 가른다 |
 | `DODOK_VAPID_SUBJECT` | **필수**(실제 연락처) | `mailto:<실제 주소>` 또는 `https://…`. 로컬 자리값(`localhost`·`*.local`)이면 Apple Push 가 `403 BadJwtToken` 으로 거부한다 — 폰 푸시가 안 온다 |
-| `LOG_LEVEL` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 선택 | 기본 `info` · `owner` · `dodok` |
+| `LOG_LEVEL` | 선택 | 기본 `info` |
+| `LOCAL_AUTH_TOKEN` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 쓰지 않는다(0.22.0 부터) | 소유자의 이름과 비밀번호, 워크스페이스 이름은 첫 설정에서 정한다. **0.21 이하에서 올린 서버는 지우지 않는다** — 되돌리면 그 판이 읽는다. 남아 있으면 로그에 경고가 한 줄씩 나온다 |
 | `TZ` | 선택(IANA 이름, 예 `Asia/Seoul`) | 「하루」의 경계다 — 일일 런 상한(워크스페이스·채널)이 서버 현지 자정에 풀리고, 한도 문구 「내일 0시에 풀립니다」와 운영 화면의 「오늘」 집계도 그 자정을 따른다. 비우면 이미지 기본인 UTC 라 한국에서는 오전 9시에 하루가 바뀐다. 이미지가 시간대 데이터를 품고 있어 값만 주면 된다(`docker run --rm -e TZ=Asia/Seoul node:24.21.0-bookworm-slim node -e 'console.log(new Date(0).getHours())'` → `9`) |
 | `DODOK_VAPID_PUBLIC_KEY` · `DODOK_VAPID_PRIVATE_KEY` | 선택 | 비우면 서버가 `/data/vapid.json` 을 만들어 쓴다(볼륨에 남는다). 키가 바뀌면 모든 기기의 푸시 구독이 무효가 된다 |
 | `DODOK_APNS_KEY_PATH` · `DODOK_APNS_KEY_ID` · `DODOK_APNS_TEAM_ID` | 선택(iOS 앱 푸시) | APNs 인증 키(.p8)의 **컨테이너 안 경로**·키 id·팀 id. 비우면 `/data/apns/key.p8`·`/data/apns/config.json`(`{ "keyId": …, "teamId": … }`)을 본다 — 둘 다 없으면 iOS 통로는 꺼진다. 절차는 아래 「네이티브 푸시 자격 증명」 |
@@ -75,7 +75,7 @@ compose 가 `.env` 와 상관없이 더 고정하는 것 — 로그 로테이션
 
 `DODOK_WEB_BUILD_ID` 는 `.env` 에 두지 않는다 — 넘기지 않으면 이미지 빌드가 웹 입력의 내용 해시로 정한다(아래 「기동」). `.env` 에 고정하면 웹이 바뀌어도 ID 가 그대로라 클라이언트가 옛 오프라인 사본을 버리지 않는다. `DODOK_ENV_FILE` 도 운영에서는 두지 않는다 — `compose.yaml` 이 `.env` 대신 읽을 파일을 정하는 손잡이로, 로컬 검사(`scripts/check-deploy.sh`)가 개발용 `.env` 와 부딪히지 않게 쓴다(변수 치환도 같은 파일을 읽게 `--env-file` 과 함께).
 
-`PUBLIC_URL`·`LOCAL_AUTH_TOKEN`·`AUTH_SECRET`·`POSTGRES_PASSWORD`·`SECRET_ENCRYPTION_KEYS` 가 비어 있으면 `docker compose` 가 빌드 전에 `.env에 …이 없습니다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
+`PUBLIC_URL`·`AUTH_SECRET`·`POSTGRES_PASSWORD`·`SECRET_ENCRYPTION_KEYS` 가 비어 있으면 `docker compose` 가 빌드 전에 `.env에 …이 없습니다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
 전체 변수 목록과 기본값은 [설정 문서](configuration.md), 형식은 `.env.example`. 0.2.0 전에 만든 `.env` 는 이름을 바꿔야 한다(「0.2.0 에서 바꿀 이름」).
 
 ## 체크리스트 — 처음 배포
@@ -109,11 +109,26 @@ bash scripts/check-deploy.sh app https://<도메인> "$(docker compose ps -q app
   - 해시는 빌드 컨텍스트의 파일로 잰다 — 호스트에서 웹 입력 파일을 손으로 고쳐 빌드하면 그 변경도 ID 를 바꾼다(커밋 여부와 상관없다).
 - `check-deploy.sh app` 을 1분 안에 다섯 번 넘게 돌리면 `/bridge/attachments`·`/runner/attachments` 두 줄이 429 로 FAIL 한다 — 그 두 확인이 토큰 없는 요청을 보내 브리지 실패 카운터(`LIMITS.bridgeFail`)에 쌓인다. 1분 기다리거나 `docker compose restart app`. 이 스크립트가 보지 않는 것은 아래 「확인 — `scripts/check-deploy.sh`」.
 
+### 첫 설정 — 소유자 만들기
+
+처음 뜬 서버는 아무도 들이지 않는다. 서버 로그에 나온 링크로 소유자를 만든다.
+
+```bash
+docker compose logs app | grep -A 6 '초기 설정이 필요합니다'
+```
+
+1. 로그의 링크(`<PUBLIC_URL>/setup#…`)를 연다. **24시간 안에 한 번만** 쓸 수 있다. 지났으면 `docker compose exec app dodok-server setup key` 로 새로 만든다(앞의 것은 무효가 된다).
+2. 워크스페이스 이름, 로그인 방식, 소유자의 사용자 이름과 비밀번호를 정한다. 사용자 이름은 `@멘션` 에도 쓴다.
+   - **비밀번호와 2단계 인증** 을 고르면 모든 멤버가 인증 앱이나 패스키를 등록해야 로그인된다. 나중에 바꿀 수 있다(「멤버 초대·비밀번호 재설정·비활성화」 의 「로그인 방식」).
+3. 「설정 완료」 를 누르면 로그인된다.
+
+**이 링크를 본 사람이 서버의 주인이 된다.** 로그를 볼 수 있는 사람은 누구나 쓸 수 있으니, 바깥에 열기 전이나 연 직후에 마친다. 설정을 마치기 전에는 화면과 상태 확인 말고 모든 주소가 닫혀 있다.
+
 ### 3. [웹] Gateway 추가·페어링 확인
 
 Gateway 는 dodok 웹의 **설정 → 에이전트와 연결**(`https://<도메인>/settings/connection`)에서 붙인다. 개발 PC 는 필요 없다. Gateway 가 여럿이면 Gateway 마다 이 단계와 4·5 를 되풀이한다.
 
-**「에이전트와 연결」 탭 열기** — 브라우저로 `https://<도메인>` 에 로그인(로그인 화면 아래 「소유자 로컬 토큰으로 로그인」을 펼쳐 `LOCAL_AUTH_TOKEN`)하고 사이드바 하단 「설정」 → 「에이전트와 연결」 탭. 탭은 누구나 보고 연결도 누구나 더한다 — 연결을 만든 사람이 그 연결의 주인이고, Gateway·토큰을 다루는 것은 그 연결의 주인과 admin 이상이다(남의 Gateway 상세에는 이름·상태·주인·에이전트만 보인다). **member 가 더한 Gateway 는 admin 이 그 상세의 「승인」을 누를 때까지 서버가 접속하지 않는다** — 승인 대기 동안에도 브리지 토큰 발급·플러그인 설치는 된다. 승인된 Gateway 의 주소를 member 가 바꾸면 다시 승인 대기다. owner 가 처음 배포하며 더하는 Gateway 는 만들 때 승인된다(규칙은 `docs/guides/web-behavior.md` 「연결의 주인과 승인」). 연결이 하나도 없으면 목록에 「연결이 없습니다」. OpenClaw 가 끊겼다는 배너의 「연결 설정 보기」는 그 Gateway 상세(여럿이면 「에이전트와 연결」 탭)로 간다.
+**「에이전트와 연결」 탭 열기** — 브라우저로 `https://<도메인>` 에 로그인하고 사이드바 하단 「설정」 → 「에이전트와 연결」 탭. 탭은 누구나 보고 연결도 누구나 더한다 — 연결을 만든 사람이 그 연결의 주인이고, Gateway·토큰을 다루는 것은 그 연결의 주인과 admin 이상이다(남의 Gateway 상세에는 이름·상태·주인·에이전트만 보인다). **member 가 더한 Gateway 는 admin 이 그 상세의 「승인」을 누를 때까지 서버가 접속하지 않는다** — 승인 대기 동안에도 브리지 토큰 발급·플러그인 설치는 된다. 승인된 Gateway 의 주소를 member 가 바꾸면 다시 승인 대기다. owner 가 처음 배포하며 더하는 Gateway 는 만들 때 승인된다(규칙은 `docs/guides/web-behavior.md` 「연결의 주인과 승인」). 연결이 하나도 없으면 목록에 「연결이 없습니다」. OpenClaw 가 끊겼다는 배너의 「연결 설정 보기」는 그 Gateway 상세(여럿이면 「에이전트와 연결」 탭)로 간다.
 
 **Gateway 추가** — 「＋ 연결 추가」 → 「OpenClaw Gateway」 → 이름·주소·토큰 → 「추가」. 저장하면 그 Gateway 상세로 간다.
 
@@ -203,7 +218,7 @@ docker compose logs app | grep -E 'bridge plugin hello|bridge connection rejecte
 
 ### 6. [폰] 로그인·설치·푸시
 
-1. `https://<도메인>` → 로그인(owner 는 「소유자 로컬 토큰으로 로그인」 → `LOCAL_AUTH_TOKEN` — 폰에 옮길 때는 비밀번호 관리자처럼 화면에 남지 않는 길로. 초대로 가입한 멤버는 이메일·비밀번호 — 아래 「멤버 초대·비밀번호 재설정·비활성화」).
+1. `https://<도메인>` → 로그인(owner 는 첫 설정에서 정한 사용자 이름, 초대로 가입한 멤버는 이메일 — 아래 「멤버 초대·비밀번호 재설정·비활성화」).
 2. iOS(16.4+): Safari 공유 → 「홈 화면에 추가」 → **그 아이콘으로 연다**(iOS 는 홈 화면 PWA 에서만 푸시가 된다). 안드로이드: Chrome 에서 연다(설치는 선택).
 3. 사이드바 하단 「설정」 → 「알림」 탭(`/settings/notifications`)에서 「푸시 알림 켜기」 → OS 권한 허용.
 4. [PC] 브라우저에서 에이전트에게 사람을 부르는 답을 내게 한다(예: 「@<핸들> 불러 줘」 류) — 또는 승인 요청.
@@ -348,7 +363,7 @@ server {
 
 ### 프록시 접근 로그
 
-⚠ 앱은 웹훅 토큰(`/hooks/whk_…`), 링크로 공개한 문서의 주소(`/p/…` — 아는 것만으로 열린다), 쿼리에 잘못 실린 개인 토큰(`?token=dpt_…`), 초대·재설정 링크 토큰(웹 페이지 `/join/dit_…`·`/reset/drt_…` — 서버가 웹도 내므로 그 페이지를 여는 요청도 로그에 남는다)을 **자기 로그에서** 가리지만(「자동화 웹훅」·「제어 MCP」 절), **프록시의 로그는 모른다.** 접근 로그가 켜진 프록시는 그 URL 을 원문으로 남긴다 — 로그를 읽는 사람이 그 주소로 글을 올려 런 비용을 만들 수 있고, 수락 전의 초대·재설정 링크로는 계정을 만들거나 비밀번호를 바꿀 수 있다. Caddy 는 접근 로그가 꺼져 있어도 앱이 내려간 동안의 502 같은 오류 로그(`http.log.error`)에 요청 URI 를 남긴다.
+⚠ 앱은 웹훅 토큰(`/hooks/whk_…`), 링크로 공개한 문서의 주소(`/p/…` — 아는 것만으로 열린다), 쿼리에 잘못 실린 개인 토큰(`?token=dpt_…`), 초대 링크 토큰(웹 페이지 `/join/dit_…` — 서버가 웹도 내므로 그 페이지를 여는 요청도 로그에 남는다. 첫 설정과 재설정 링크의 키는 `#` 뒤에 있어 서버로 오지 않는다)을 **자기 로그에서** 가리지만(「자동화 웹훅」·「제어 MCP」 절), **프록시의 로그는 모른다.** 접근 로그가 켜진 프록시는 그 URL 을 원문으로 남긴다 — 로그를 읽는 사람이 그 주소로 글을 올려 런 비용을 만들 수 있고, 수락 전의 초대·재설정 링크로는 계정을 만들거나 비밀번호를 바꿀 수 있다. Caddy 는 접근 로그가 꺼져 있어도 앱이 내려간 동안의 502 같은 오류 로그(`http.log.error`)에 요청 URI 를 남긴다.
 
 - **Caddy** — 전역 옵션에 오류 로그 필터를, 사이트에 접근 로그를 켰다면 그 로그에도 같은 필터를 둔다. 꼴은 서버의 `redactUrl`(`apps/server/src/logger.ts`)과 같다 — `/hooks/` 다음 조각(대소문자 무관)은 앞 10자, 그 밖 어디든 `whk_`·`dpt_` 토큰 꼴은 접두 + 6자 뒤를, `dit_`·`drt_` 토큰 꼴은 접두 + 4자(목록의 접두 8자) 뒤를, `/p/` 다음 조각(공개한 문서의 주소)은 앞 6자 뒤를 `…` 로. 필드 하나에 필터 하나라 네 규칙을 교대로 합쳤다(맞지 않은 쪽 그룹은 빈 글).
   ```caddyfile
@@ -361,7 +376,7 @@ server {
   }
   ```
   `log_credentials` 는 켜지 않는다 — 켜면 오류 로그에 `Authorization` 머리(개인 토큰 `dpt_`·브리지 토큰)가 원문으로 남는다.
-- **nginx** — `/hooks/` 와 `/p/` 의 `access_log off`(위 조각). 쿼리의 `dpt_` 는 경로로 고를 수 없으니 `/mcp` 접근 로그도 끄거나 `$uri`(쿼리 없음)만 싣는 `log_format` 을 쓴다. 초대·재설정 링크는 웹 페이지 경로라 `location /join/ { access_log off; … }`·`location /reset/ { access_log off; … }` 로 끈다(`…` 는 `location /` 와 같은 `proxy_pass`·머리 설정).
+- **nginx** — `/hooks/` 와 `/p/` 의 `access_log off`(위 조각). 쿼리의 `dpt_` 는 경로로 고를 수 없으니 `/mcp` 접근 로그도 끄거나 `$uri`(쿼리 없음)만 싣는 `log_format` 을 쓴다. 초대 링크는 웹 페이지 경로라 `location /join/ { access_log off; … }` 로 끈다(`…` 는 `location /` 와 같은 `proxy_pass`·머리 설정).
 - **러너 둘러보기의 `relPath`** — 「에이전트와 연결」 탭 러너 상세의 「프로젝트 추가」 둘러보기(`GET /api/v1/orgs/default/runners/:id/fs?rootId=…&relPath=…`, 0.2.0 전의 주소는 `/api/v1/runners/…`)의 `relPath` 는 러너 머신의 디렉터리 구조다. 서버 로그는 그 값을 `…` 로 가리지만 **프록시 접근 로그에는 원문이 남는다.** 두 경로(`/api/v1/orgs/default/runners/` 와 `/api/v1/runners/`)의 접근 로그를 모두 끄거나(nginx `location ~ ^/api/v1/(orgs/[^/]+/)?runners/ { access_log off; … }`) Caddy 필터에 `relPath` 쿼리를 더한다 — 서버는 쿼리 키를 퍼센트 디코드해서 보므로(`rel%50ath=` 도 같은 키) 문자열 필터는 그런 요청을 놓친다. 끄는 쪽이 확실하다.
 - 확인은 개수만 세는 꼴로: 프록시 로그에서 `grep -c 'whk_[A-Za-z0-9_-]\{7,\}'`·`grep -c 'dpt_[A-Za-z0-9_-]\{7,\}'` 가 0 이어야 한다(가린 줄은 접두 뒤 6자 + `…`). 초대·재설정은 `grep -cE 'd(it|rt)_[A-Za-z0-9_-]{5,}'` 가 0(접두 뒤 4자 + `…`).
 
@@ -631,7 +646,7 @@ journalctl --user -u dodok-runner -f
 
 ## 멤버 초대·비밀번호 재설정·비활성화
 
-사람은 초대 링크로 들인다 — 공개 가입은 없고 메일도 보내지 않는다. 역할은 셋이다: **owner**(한 명 — `LOCAL_AUTH_TOKEN` 으로 로그인하는 계정), **admin**(에이전트 동작·비용 설정·채널의 세션 정책·세션 관리자·도구 승인·에이전트 등록·member 관리·운영 화면), **member**(채널에서 대화하기·채널 만들기·이름·설명·에이전트 넣기·빼기). 무엇을 누가 하는지의 표는 팀 스펙 `docs/superpowers/specs/2026-09-26-team-members-design.md` 「역할과 권한」 절이고, 서버가 요청마다 막는다(화면에서 숨기는 것은 편의다). 화면은 사이드바 하단 「설정」 → 「멤버」 탭(`/settings/members`, owner·admin).
+사람은 초대 링크로 들인다 — 공개 가입은 없고 메일도 보내지 않는다. 역할은 셋이다: **owner**(한 명 — 첫 설정에서 만든 계정), **admin**(에이전트 동작·비용 설정·채널의 세션 정책·세션 관리자·도구 승인·에이전트 등록·member 관리·운영 화면), **member**(채널에서 대화하기·채널 만들기·이름·설명·에이전트 넣기·빼기). 무엇을 누가 하는지의 표는 팀 스펙 `docs/superpowers/specs/2026-09-26-team-members-design.md` 「역할과 권한」 절이고, 서버가 요청마다 막는다(화면에서 숨기는 것은 편의다). 화면은 사이드바 하단 「설정」 → 「멤버」 탭(`/settings/members`, owner·admin).
 
 **초대**
 
@@ -639,18 +654,39 @@ journalctl --user -u dodok-runner -f
 2. 링크 `<PUBLIC_URL>/join/dit_…` 가 **한 번만** 보인다 — 서버는 해시만 저장해 다시 보여 줄 수 없다. 「복사」 → 메신저로 그 사람에게 건넨다 → 「복사했습니다」로 닫는다. 잃었으면 대기 중인 초대에서 「폐기」하고 새로 만든다.
    - 링크의 앞부분은 `.env` 의 `PUBLIC_URL` 이다. 실제 도메인(`https://<도메인>`)이 아니면 받은 사람이 엉뚱한 주소를 연다 — 틀렸으면 `.env` 를 고치고 `docker compose up -d` 뒤 새 링크를 만든다.
    - 링크는 **1회용·7일**이다. 대기 중인 초대(역할·만료)는 같은 화면 아래에 있고 「폐기」로 무효로 만든다(admin 은 관리자 초대를 폐기하지 못한다).
-3. 받은 사람이 링크를 열어 핸들·표시 이름·이메일·비밀번호(12자 이상)를 넣으면 곧바로 로그인돼 첫 채널로 간다. 핸들은 사람과 에이전트를 통틀어 겹칠 수 없다(비활성 멤버의 핸들도 그 사람 몫이다). 이미 다른 계정으로 로그인된 브라우저에서 열면 폼 위에 「지금 @<핸들> 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다」가 뜬다.
+3. 받은 사람이 링크를 열어 핸들·표시 이름·이메일·비밀번호(12자 이상. 흔한 것과 핸들이 든 것은 거절한다)를 넣으면 곧바로 로그인돼 첫 채널로 간다. 2단계 인증이 필수인 서버면 그 전에 인증 앱이나 패스키를 등록한다. 핸들은 사람과 에이전트를 통틀어 겹칠 수 없다(비활성 멤버의 핸들도 그 사람 몫이다). 이미 다른 계정으로 로그인된 브라우저에서 열면 폼 위에 「지금 @<핸들> 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다」가 뜬다.
 4. 「초대가 만료되었거나 이미 사용되었습니다」가 뜨면 쓰였거나·만료됐거나·폐기된 링크다(까닭을 가르지 않는다) — 새 링크를 만든다. 「잠시 뒤 다시 시도하세요」는 한 주소(같은 사무실 NAT 포함)에서 초대 조회·가입·재설정이 1분에 20번을 넘은 것이다(위 「운영 화면」의 레이트리밋 표).
 
-가입한 사람은 이메일·비밀번호로 로그인한다. 채널은 워크스페이스 전원이 본다(에이전트와의 다이렉트 메시지는 주인만 — `docs/guides/web-behavior.md` 「다이렉트 메시지」 절) — 그 채널에 처음 쓰거나 멘션받으면 저절로 채널에 참여하고, 그때부터 에이전트가 받는 「참여자:」 줄에 실린다(`docs/guides/agent-guide.md` 「매 턴의 인바운드」 절).
+가입한 사람은 이메일과 비밀번호로 로그인한다(핸들이 영문 소문자와 숫자로 3자 이상이면 이메일 대신 핸들로도 된다). 채널은 워크스페이스 전원이 본다(에이전트와의 다이렉트 메시지는 주인만 — `docs/guides/web-behavior.md` 「다이렉트 메시지」 절) — 그 채널에 처음 쓰거나 멘션받으면 저절로 채널에 참여하고, 그때부터 에이전트가 받는 「참여자:」 줄에 실린다(`docs/guides/agent-guide.md` 「매 턴의 인바운드」 절).
 
 **비밀번호 재설정** — 메일이 없으므로 관리자가 링크를 만든다.
 
-1. 멤버 줄의 「재설정 링크」 → 확인(앞서 만든 그 사람의 재설정 링크는 쓸 수 없게 된다) → 링크 `<PUBLIC_URL>/reset/drt_…` 가 한 번만 보인다 → 메신저로 건넨다. admin 은 member 에게만, owner 는 owner 를 뺀 누구에게나 만든다 — 링크를 쓸 때도 같은 규칙을 지금 역할로 다시 보고, admin 이 만든 링크는 대상이 admin 으로 오를 때 폐기돼 다시 member 로 내려가도 쓸 수 없다. **1회용·24시간.**
-2. 받은 사람이 새 비밀번호를 넣으면 곧바로 로그인되고, **그 사람의 다른 로그인(다른 기기·탭의 세션과 열린 연결)은 모두 끊긴다.**
-3. 본인이 비밀번호를 알면 「설정」 → 「내 계정」 탭(`/settings/account`)에서 바꾼다 — 이 기기는 남고 다른 기기의 로그인은 끊긴다.
+1. 멤버 줄의 「재설정 링크」 → 확인(앞서 만든 그 사람의 재설정 링크는 쓸 수 없게 된다) → 링크 `<PUBLIC_URL>/recover#…` 가 한 번만 보인다 → 메신저로 건넨다. admin 은 member 에게만, owner 는 owner 를 뺀 누구에게나 만든다 — 링크를 쓸 때도 같은 규칙을 지금 역할로 다시 보고, admin 이 만든 링크는 대상이 admin 으로 오를 때 폐기돼 다시 member 로 내려가도 쓸 수 없다. **1회용·24시간.**
+2. 받은 사람이 새 비밀번호를 정하고 로그인한다. **그 사람의 로그인(모든 기기의 세션과 열린 연결)은 모두 끊긴다.** 2단계 인증을 켠 사람은 로그인할 때 여전히 코드나 패스키가 필요하다.
+3. 본인이 비밀번호를 알면 「설정」 → 「보안」 탭(`/settings/security`)에서 바꾼다 — 이 기기는 남고 다른 기기의 로그인은 끊긴다.
 
-**owner 비밀번호는 `LOCAL_AUTH_TOKEN`** 이다 — 재설정 링크도 「내 계정」의 비밀번호 칸도 없다. 바꾸려면 `.env` 의 `LOCAL_AUTH_TOKEN` 을 고치고 `docker compose up -d` — owner 의 기존 세션이 끊긴다. owner 는 이메일·비밀번호 폼으로 로그인할 수 없다(「소유자 로컬 토큰으로 로그인」만).
+**2단계 인증** — 누구나 「설정」 → 「보안」 에서 인증 앱과 패스키를 등록하고 복구 코드를 받는다. 멤버 표에 켰는지가 보인다.
+
+- **기기와 복구 코드를 모두 잃은 멤버** — **owner 만** 풀 수 있다. 그 줄의 「재설정 링크」 에서 「2단계 인증도 초기화」 를 고르고 링크를 건넨다. 받은 사람이 그 링크로 비밀번호를 새로 정할 때 인증 앱, 패스키, 복구 코드가 모두 지워진다.
+- **패스키는 `PUBLIC_URL` 의 도메인에 묶인다.** 도메인을 바꾸면 등록한 패스키를 쓸 수 없다. 그 전에 인증 앱이나 복구 코드를 준비하게 한다.
+
+**로그인 방식** — 서버에서 본다. 바꾸면 다시 켜지 않아도 로그인에는 바로, 이미 로그인한 사람에게는 10초 안에 적용된다.
+
+```bash
+docker compose exec app dodok-server admin sign-in-policy                                # 지금 방식
+docker compose exec app dodok-server admin sign-in-policy password-and-second-factor     # 모두에게 2단계 인증을 요구한다
+docker compose exec app dodok-server admin sign-in-policy password                       # 비밀번호만으로도 된다. 이미 켠 사람은 켜진 채다
+```
+
+필수로 바꾸면 2단계 인증을 거치지 않은 로그인이 모두 끊긴다. 명령이 아직 등록하지 않은 사람을 보여 주니 **바로 로그인해 등록하게 한다.** 그 전에는 비밀번호를 아는 사람이 먼저 등록할 수 있다.
+
+**owner 가 들어오지 못할 때** — 서버에서 링크를 만든다. 24시간 안에 한 번만 쓸 수 있다.
+
+```bash
+docker compose exec app dodok-server admin list                                          # 사용자 이름
+docker compose exec app dodok-server admin reset-link <사용자 이름>                        # 비밀번호를 잊었다
+docker compose exec app dodok-server admin reset-link <사용자 이름> --reset-2fa            # 기기와 복구 코드도 잃었다
+```
 
 **역할 바꾸기** — owner 만, 멤버 표의 역할 칸(관리자 ↔ 멤버). 바꾸는 즉시 적용된다(확인 대화상자가 없다). 관리자를 멤버로 내리면 그 사람이 만들어 두고 아직 쓰이지 않은 초대·재설정 링크가 모두 폐기된다 — 다시 올려도 살아나지 않는다.
 
@@ -763,7 +799,7 @@ docker compose logs app | grep '"event":"ops.'
 
 **`/healthz`** — 인증 없이 열려 있고 본문은 `{"ok":true,"db":"ok"}`(DB 를 못 읽으면 503 `{"ok":false,"db":"error"}`)뿐이다. 워크스페이스 id·어댑터 상세는 admin 이상만 읽는 `GET /api/v1/ops/status`(운영 화면이 읽는 것)에만 있다.
 
-**`/ready`·`/health`·`/api/config`** — 역시 인증 없이 열려 있다. `/ready` 는 요청을 받을 수 있는지(`{"status":"ready","checks":{"database":"ok"}}`, 아니면 503), `/health` 는 프로세스가 살아 있는지만, `/api/config` 는 배포 형태와 공개 주소 둘만 낸다. `/healthz` 는 그대로 남아 있어 지금 쓰는 감시를 바꿀 것이 없다.
+**`/ready`·`/health`·`/api/config`** — 역시 인증 없이 열려 있다. `/ready` 는 요청을 받을 수 있는지(`{"status":"ready","checks":{"database":"ok"}}`, 아니면 503), `/health` 는 프로세스가 살아 있는지만, `/api/config` 는 배포 형태, 공개 주소, 로그인 화면이 그릴 것(로그인 수단, 첫 설정이 필요한지)만 낸다. `/healthz` 는 그대로 남아 있어 지금 쓰는 감시를 바꿀 것이 없다.
 
 **디스크 여유** — 부팅 때와 10분마다 `DODOK_DATA_DIR` 이 든 파일 시스템을 잰다. 여유가 1 GiB 미만 **또는** 5% 미만이면 사건 「디스크 여유 부족」(주의), **256 MiB 미만이면 오류이고 첨부 업로드(사람·에이전트 업로드 모두)를 507 `INSUFFICIENT_STORAGE` 로 거절한다** — SQLite 가 쓸 자리를 남긴다. 웹 칩은 「서버 디스크 여유가 부족해 업로드하지 못했습니다」. 공간을 비우면 다음 측정(최대 10분 뒤, 또는 `restart app`)부터 다시 받는다. 재지 못하면(`statfs` 실패, 또는 한 번의 측정이 5초를 넘김 — 네트워크 파일 시스템이 멈췄을 때, 로그 `disk check failed` 의 `code: "timeout"`) 「알 수 없음」이고 업로드는 막지 않는다. 멈춘 측정이 끝날 때까지는 다시 재지 않는다.
 
@@ -771,7 +807,7 @@ docker compose logs app | grep '"event":"ops.'
 
 | 입구 | `LIMITS` 키 | 넘으면 |
 | --- | --- | --- |
-| `POST /api/v1/auth/local`(로그인)·`POST /api/v1/me/password` | `localLoginPerMin`(IP 당 분당, 둘이 한 버킷) | 429 |
+| `POST /api/v1/auth/local`(0.21 까지의 로그인 주소)·`POST /api/v1/me/password` | `localLoginPerMin`(IP 당 분당, 둘이 한 버킷) | 429 |
 | `POST /api/v1/invites/lookup`·`/accept`(초대 링크) | `invitePublicPerMin`(IP 당 분당, 한 버킷 — 로그인과 따로) | 429 |
 | `/api/auth/*`(로그인·첫 설정·복구) | 여기에 없다 — 로그인 패키지가 틀린 시도만 센다. 전에 로그인한 브라우저는 따로 센다 | 429 |
 | `GET /llms.txt`(노드 설치 안내서 — 로그인 없음) | `llmsTxtPerMin`(IP 당 분당) | 429 |
@@ -906,7 +942,16 @@ docker compose up -d
 
 ### 암호화 키 바꾸기
 
-새 키를 **앞에** 더한다: `SECRET_ENCRYPTION_KEYS=k2:<새 키>,k1:<옛 키>`. `docker compose up -d` 로 뜰 때 모두 새 키로 다시 잠근다(로그 `secrets re-encrypted with the first key`, 키 파일의 사본은 `key files synced with their sealed copies`). 그 뒤에 옛 키를 뺀다. 옛 백업을 되돌릴 일이 있으면 옛 키도 보관한다.
+1. 새 키를 **앞에** 더한다: `SECRET_ENCRYPTION_KEYS=k2:<새 키>,k1:<옛 키>`.
+2. `docker compose up -d` 로 다시 시작한다. **`docker compose restart` 는 바뀐 `.env` 를 읽지 않는다.** 뜰 때 Gateway 토큰과 키 파일을 새 키로 다시 잠근다(로그 `secrets re-encrypted with the first key`, 키 파일의 사본은 `key files synced with their sealed copies`).
+3. 인증 앱의 비밀값을 다시 잠근다. **이것을 빼고 옛 키를 지우면 인증 앱의 코드가 모두 틀리게 된다.**
+
+   ```bash
+   docker compose exec app dodok-server secrets renew
+   ```
+
+   `첫 키(k2)로 다시 암호화했습니다` 처럼 **새 키의 이름** 이 나오는지 본다. 키가 하나뿐이라는 말과 함께 실패하면 2번을 다시 한다. 몇 번 돌려도 된다.
+4. 옛 키를 빼고 `docker compose up -d` 를 다시 한다. 옛 백업을 되돌릴 일이 있으면 옛 키도 보관한다.
 
 ## 복원
 
@@ -1001,6 +1046,34 @@ Gateway 가 꺼진 채 남던 까닭 — 둘 다 옛 플러그인(0.6.0 까지)�
 - **공식 컨테이너 이미지 2026.12.23**(같은 파일).
 - **npm 으로 깐 것**: macOS 와 Ubuntu 의 서비스(`plugin-update-check.yml`), 시작을 거부하는 Gateway 와 도중에 끊긴 OpenClaw 업데이트(`plugin-update-repro.yml`).
 - **못 본 것**: 컴퓨터를 실제로 다시 시작하는 것, macOS 27, 이름 있는 프로필, OpenClaw 의 Windows·Linux 데스크톱 앱.
+
+### 0.22.0 으로 올리기
+
+사람의 로그인이 바뀌는 판이다. 소유자도 사용자 이름과 비밀번호로 로그인하고, 누구나 2단계 인증(인증 앱, 패스키)을 켤 수 있다. **`.env` 에 더할 값도 지울 값도 없다.** 위 「업데이트」 대로 서버만 올린다. 0.19.1 이나 그 앞에서 바로 올리면 아래 「0.20.0 으로 올리기」 의 「올린 뒤 한 번」 도 한다(0.19.0 이나 그 앞이면 「0.19.1 로 올리기」 의 준비까지).
+
+- **다시 로그인하지 않는다.** 멤버의 이메일과 비밀번호, 푸시 구독, 러너, 플러그인, 데스크톱 앱, 개인 토큰, 초대 링크가 그대로다. 쓰이지 않은 재설정 링크만 무효가 되니 새로 만든다.
+- **올린 뒤 소유자가 한 번** — 「설정」 → 「보안」 → 비밀번호 「변경」. 「현재 비밀번호」 는 `.env` 의 `LOCAL_AUTH_TOKEN` 값이다. 로그아웃된 기기에서는 사용자 이름 `owner` 와 그 값으로 로그인한다.
+- **`LOCAL_AUTH_TOKEN` 을 `.env` 에서 지우지 않는다.** 0.22.0 은 읽지 않지만, 없으면 0.21.0 으로 되돌릴 때 `docker compose` 가 멈춘다.
+- **그 토큰을 쓰는 스크립트** — 올린 때부터 90일 동안 그대로 된다. 웹 로그인, 관리자 초대, 역할 바꾸기, 재설정 링크는 그 토큰으로 할 수 없다. 쓰는 곳이 없으면 「보안」 의 「이전 로컬 토큰」 에서 먼저 「폐기」 한다.
+- **이메일이 겹치는 계정** — 대소문자만 다른 이메일이 둘이면 먼저 만든 사람만 이메일로 로그인한다. 나머지는 사용자 이름으로 로그인한다. 누구이고 그 이름이 무엇인지 `docker compose logs migrate` 에 나온다.
+- **열어 둔 화면** — 새로고침할 때까지 그대로 동작한다. 옛 화면의 「소유자 로컬 토큰으로 로그인」 만 새로고침하라고 답한다.
+- **모두에게 2단계 인증을 요구하려면** 위 「멤버 초대·비밀번호 재설정·비활성화」 의 「로그인 방식」.
+
+**되돌리기**
+
+⚠ **2단계 인증을 켠 사람도 0.21.0 에서는 비밀번호만으로 들어온다.** 소유자는 `LOCAL_AUTH_TOKEN` 만으로 들어온다. 그 판에는 2단계 인증이 없다. 멤버의 것을 막으려면 **되돌리기 직전에, 아직 0.22.0 이 떠 있을 때** 잠근다.
+
+```bash
+docker compose exec app dodok-server admin lock-for-rollback     # 선택. 2단계 인증을 켠 멤버를 0.21.0 에서 로그인하지 못하게 한다
+```
+
+- 잠근 멤버는 0.21.0 에서 로그인할 수 없다. 급하면 0.21.0 에서 재설정 링크를 만들어 준다. 다시 올리면 저절로 풀린다.
+- 소유자는 잠그지 않는다. 0.21.0 이 뜰 때마다 소유자의 비밀번호를 `LOCAL_AUTH_TOKEN` 으로 맞추기 때문이고, 그래서 모두 잠겨도 소유자는 들어온다.
+
+그다음 0.21.0 의 커밋으로 가서 `docker compose up -d --build` 만 한다. **백업을 복원하지 않는다.**
+
+- **다시 로그인한다.** 0.21.0 은 새 로그인을 모른다. 멤버는 0.22.0 에서 바꾼 비밀번호와 거기서 가입한 계정으로도 이메일로 들어온다. 소유자는 `LOCAL_AUTH_TOKEN` 이다. 로그인한 뒤 앱을 열면 그 기기의 푸시가 다시 온다.
+- **다시 올린 뒤** — 소유자의 새 비밀번호, 인증 앱, 패스키, 복구 코드가 그대로다. 되돌린 동안 바꾼 비밀번호와 가입한 사람, 그때의 로그인과 푸시도 이어진다.
 
 ### 0.21.0 으로 올리기
 
@@ -1323,7 +1396,7 @@ docker compose run --rm --no-deps app dodok-server config check   # 비밀은 �
 
 부팅에 실패하면(`app` 이 unhealthy·재시작 반복 — `docker compose logs app`):
 
-**0.3.0 에서 0.2.x 로** 되돌리는 것은 위 「0.3.0 으로 올리기」의 「되돌리기」다. **0.21.0 에서 0.20.0 으로**, **0.20.0 에서 0.19.1 로**, **0.19.1 에서 0.19.0 으로**, **0.19.0 에서 0.18.0 으로**, **0.18.0 에서 0.17.1 로**, **0.17.1 에서 0.17.0 으로**, **0.17.0 에서 0.16.0 으로**, **0.16.0 에서 0.15.0 으로**, **0.15.0 에서 0.14.0 으로**, **0.14.0 에서 0.13.0 으로**, **0.13.0 에서 0.12.0 으로**, **0.12.0 에서 0.11.0 으로**, **0.11.0 에서 0.10.0 으로**, **0.10.0 에서 0.9.0 으로**, **0.9.0 에서 0.8.0 으로**, **0.8.0 에서 0.7.0 으로**, **0.7.0 에서 0.6.0 으로**, **0.6.0 에서 0.5.0 으로**, **0.5.0 에서 0.4.0 으로**, **0.4.0 에서 0.3.0 으로** 는 「0.21.0 으로 올리기」, 「0.20.0 으로 올리기」, 「0.19.1 로 올리기」, 「0.19.0 으로 올리기」, 「0.18.0 으로 올리기」, 「0.17.1 으로 올리기」, 「0.17.0 으로 올리기」, 「0.16.0 으로 올리기」, 「0.15.0 으로 올리기」, 「0.14.0 으로 올리기」, 「비공개 채널이 있는 버전으로 올리기」, 「0.12.0 으로 올리기」, 「0.11.0 으로 올리기」, 「0.10.0 으로 올리기」, 「0.9.0 으로 올리기」, 「0.8.0 으로 올리기」, 「0.7.0 으로 올리기」, 「0.6.0 으로 올리기」, 「0.5.0 으로 올리기」, 「0.4.0 으로 올리기」의 「되돌리기」다(복원하지 않는다). 아래는 그 밖의 순서다.
+**0.3.0 에서 0.2.x 로** 되돌리는 것은 위 「0.3.0 으로 올리기」의 「되돌리기」다. **0.22.0 에서 0.21.0 으로**, **0.21.0 에서 0.20.0 으로**, **0.20.0 에서 0.19.1 로**, **0.19.1 에서 0.19.0 으로**, **0.19.0 에서 0.18.0 으로**, **0.18.0 에서 0.17.1 로**, **0.17.1 에서 0.17.0 으로**, **0.17.0 에서 0.16.0 으로**, **0.16.0 에서 0.15.0 으로**, **0.15.0 에서 0.14.0 으로**, **0.14.0 에서 0.13.0 으로**, **0.13.0 에서 0.12.0 으로**, **0.12.0 에서 0.11.0 으로**, **0.11.0 에서 0.10.0 으로**, **0.10.0 에서 0.9.0 으로**, **0.9.0 에서 0.8.0 으로**, **0.8.0 에서 0.7.0 으로**, **0.7.0 에서 0.6.0 으로**, **0.6.0 에서 0.5.0 으로**, **0.5.0 에서 0.4.0 으로**, **0.4.0 에서 0.3.0 으로** 는 「0.22.0 으로 올리기」, 「0.21.0 으로 올리기」, 「0.20.0 으로 올리기」, 「0.19.1 로 올리기」, 「0.19.0 으로 올리기」, 「0.18.0 으로 올리기」, 「0.17.1 으로 올리기」, 「0.17.0 으로 올리기」, 「0.16.0 으로 올리기」, 「0.15.0 으로 올리기」, 「0.14.0 으로 올리기」, 「비공개 채널이 있는 버전으로 올리기」, 「0.12.0 으로 올리기」, 「0.11.0 으로 올리기」, 「0.10.0 으로 올리기」, 「0.9.0 으로 올리기」, 「0.8.0 으로 올리기」, 「0.7.0 으로 올리기」, 「0.6.0 으로 올리기」, 「0.5.0 으로 올리기」, 「0.4.0 으로 올리기」의 「되돌리기」다(복원하지 않는다). 아래는 그 밖의 순서다.
 
 순서가 중요하다 — **서버를 멈춘 채 옛 커밋으로 가서 DB 를 되돌리고, 그 뒤에 띄운다.** 새 커밋인 채로 `up` 을 하면 새 코드가 되돌린 DB 에 마이그레이션을 다시 올려 되돌리기가 조용히 무효가 된다.
 
@@ -1415,7 +1488,7 @@ docker compose ps     # app (healthy)
 - HSTS(`PUBLIC_URL` 이 `https:` 일 때)·`nosniff`·`Referrer-Policy`·**CSP(강제)** 는 서버가 모든 응답에 붙인다. CSP 는 스크립트를 이 오리진의 파일만 허용하고(인라인·eval 없음), 스타일은 인라인까지(라이브러리가 런타임에 `<style>` 을 꽂는다), 이미지는 이 오리진·`data:`·`blob:`(작성기 미리보기)·`https:`(components media 블록의 외부 이미지), 연결은 이 오리진(wss 포함), 워커는 `/sw.js`, 다른 사이트의 틀 안에는 못 넣는다(`frame-ancestors 'none'`). 정책 글과 각 허용의 까닭은 `apps/server/src/http/web-static.ts` 의 `SECURITY_HEADERS` 주석, `check-deploy.sh` 는 헤더가 강제이고 `script-src 'self'` 만인지를 본다. 정책을 넓히거나 좁혔으면 로그인·채널·스트리밍·첨부 이미지·코드 하이라이트·서비스 워커를 돌며 콘솔의 CSP 위반이 0 인지 본다 — 독립 Playwright Chromium 으로 `securitypolicyviolation` 이벤트를 `addInitScript` 로 모은다(`docs/guides/browser-verification.md` 「배포 이미지(앱 컨테이너)를 볼 때」). 웹은 zod 를 jitless 로 둔다(`apps/web/src/lib/zodJitless.ts`) — 아니면 zod 의 `Function("")` 탐지가 페이지마다 위반 보고를 낸다(막혀도 앱은 돈다).
 - **자동화 웹훅은 로그인 없는 공개 경로다**(`POST /hooks/<토큰>`, 위 「자동화 웹훅」) — 256비트 토큰이 유일한 열쇠이고, 서버 로그는 그 토큰을 가린다(프록시 로그는 「프록시 접근 로그」). 본문은 글자로만 다룬다 — 실행하거나 템플릿으로 풀지 않고, 본문 속 `@핸들`·멘션 토큰은 아무도 부르지 않는다. 서명 검증(GitHub `X-Hub-Signature-256` 등)은 없다.
 - **`X-Forwarded-For` 를 위조해도 레이트리밋·실패 카운터는 우회되지 않는다** — 앱이 `TRUST_PROXY` 의 주소에서 온 연결의 XFF 만, 오른쪽부터 믿는 주소를 건너뛰어 읽는다(위 「신뢰 주소 — `TRUST_PROXY`」). 프록시가 클라이언트의 XFF 뒤에 덧붙이는 꼴(nginx `$proxy_add_x_forwarded_for`)이어도 앱이 고르는 것은 프록시가 붙인 진짜 주소다. `scripts/check-deploy.sh proxy` 가 덧붙이는 프록시로 잰다 — 프록시를 거친 위조 6회와 프록시가 아닌 이웃 컨테이너가 앱에 직접 보낸 위조 6회 모두 6번째가 429, 같은 프록시 뒤 다른 클라이언트의 첫 요청은 401.
-- **서버 로그에는 IP 전체를 싣지 않는다.** 요청 로그(`incoming request` 줄의 `req.remoteAddress`)와 브리지·러너 핸드셰이크 거절 로그(`bridge connection rejected` 의 `reason`, `runner connection rejected` 의 `address`)는 운영 사건과 같이 IPv4 /24·IPv6 /48 로 줄인 값이다(`apps/server/src/modules/ops/ip.ts` 의 `ipPrefix`). 레이트리밋·인증 실패 카운터는 전체 IP 로 센다 — 로그만 줄인다. 이 가림은 로그뿐이다: DB 의 Better Auth 세션 행(`session.ip_address`)에는 로그인한 IP 전체가 남는다(`docs/guides/plan.md` 8장 이월).
+- **서버 로그에는 IP 전체를 싣지 않는다.** 요청 로그(`incoming request` 줄의 `req.remoteAddress`)와 브리지·러너 핸드셰이크 거절 로그(`bridge connection rejected` 의 `reason`, `runner connection rejected` 의 `address`)는 운영 사건과 같이 IPv4 /24·IPv6 /48 로 줄인 값이다(`apps/server/src/modules/ops/ip.ts` 의 `ipPrefix`). 레이트리밋·인증 실패 카운터는 전체 IP 로 센다 — 로그만 줄인다. 이 가림은 로그뿐이다: DB 의 로그인 세션 행(`core.session.ip_address`)에는 로그인한 IP 전체가 남는다(`docs/guides/plan.md` 8장 이월).
 
 ## Docker 정리 규칙
 
@@ -1436,7 +1509,7 @@ docker compose ps     # app (healthy)
 - **`proxy`** — 이 머신에서 프록시 뒤 꼴을 흉내 낸다. 0.1.0 의 자료가 든 볼륨 위에 올려 `migrate` 가 옮기는지, 떠 있는 채로 백업되는지도 본다. 임시 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS, 받은 XFF 뒤에 덧붙이게 둠)·앱(`-f compose.yaml` + 「컨테이너 프록시」 꼴의 임시 덮어쓰기 파일, `TRUST_PROXY=<Caddy IP>/32`)을 만들고 `app` 모드 검사에 더해 `config` 에 호스트 포트가 없는지, HTTPS 로그인 쿠키 `Secure`, WebSocket 업그레이드 101, 20 MiB 첨부 업로드(Gateway·채널·브리지 토큰을 만들어 `/bridge/attachments` 로), XFF 위조(위 「보안」)를 잰 뒤 만든 것만 지운다. 개발용 `.env` 와 부딪히지 않게 임시 env 파일을 `DODOK_ENV_FILE` 과 `--env-file` 로 준다. 호스트 포트 `127.0.0.1:8443`(이미 쓰이면 `DODOK_CHECK_HTTPS_PORT`) 하나를 쓰고, 이미지를 빌드하므로 처음이면 몇 분 걸린다.
 - **로컬에서 운영 이미지를 띄워 볼 때** — 개발용 `.env`(`PUBLIC_URL` 이 Vite 5173)와 부딪히지 않게 임시 env 파일과 프로젝트 이름을 따로 준다:
   ```bash
-  cp .env.example /tmp/dodok-local.env      # PUBLIC_URL=http://localhost:3000 · LOCAL_AUTH_TOKEN · AUTH_SECRET · POSTGRES_PASSWORD · SECRET_ENCRYPTION_KEYS · DODOK_VAPID_SUBJECT 를 채운다
+  cp .env.example /tmp/dodok-local.env      # PUBLIC_URL=http://localhost:3000 · AUTH_SECRET · POSTGRES_PASSWORD · SECRET_ENCRYPTION_KEYS · DODOK_VAPID_SUBJECT 를 채운다
   DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml up -d --build --wait
   bash scripts/check-deploy.sh app http://localhost:3000 "$(docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml ps -q app)"
   DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml down -v && docker image rm dodok-local-app:local
@@ -1525,7 +1598,6 @@ Komodo 가 위 `.env` 로 쓴다 — compose 변수 치환과 앱의 `env_file` 
 | 키 | 필수 | 꼴 |
 | --- | --- | --- |
 | `PUBLIC_URL` | 필수 | `https://<도메인>` |
-| `LOCAL_AUTH_TOKEN` | 필수(비밀) | `[[DODOK_LOCAL_AUTH_TOKEN]]` |
 | `AUTH_SECRET` | 필수(비밀) | `[[DODOK_BETTER_AUTH_SECRET]]` |
 | `POSTGRES_PASSWORD` | 필수(비밀, 0.3.0 부터) | `[[DODOK_POSTGRES_PASSWORD]]` — 첫 Deploy 뒤에는 여기만 바꾸지 않는다(본문 「DB 비밀번호 바꾸기」) |
 | `SECRET_ENCRYPTION_KEYS` | 필수(비밀, 0.3.0 부터) | `[[DODOK_SECRET_ENCRYPTION_KEYS]]` — 다른 곳에도 보관한다 |
@@ -1534,7 +1606,8 @@ Komodo 가 위 `.env` 로 쓴다 — compose 변수 치환과 앱의 `env_file` 
 | `DODOK_PROXY_NETWORK` | 컨테이너 프록시면 필수 | 공유 네트워크 이름(본문 「컨테이너 프록시」) — 덮어쓰기 파일이 읽는다 |
 | `DODOK_HTTP_PORT` | 선택 | 호스트 루프백 포트(기본 `3000`) |
 | `TZ` | 선택 | 예 `Asia/Seoul` |
-| `DODOK_BRIDGE_URL` · `LOG_LEVEL` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 선택 | 본문 표 |
+| `DODOK_BRIDGE_URL` · `LOG_LEVEL` | 선택 | 본문 표 |
+| `LOCAL_AUTH_TOKEN` · `OWNER_HANDLE` · `DODOK_WORKSPACE_NAME` | 쓰지 않는다 | 0.21 이하에서 올린 서버는 있던 그대로 둔다(되돌릴 때 쓴다) |
 | `DODOK_VAPID_PUBLIC_KEY` · `DODOK_VAPID_PRIVATE_KEY` | 선택(비밀) | 비우면 서버가 볼륨에 만든다. 주면 `[[DODOK_VAPID_PRIVATE_KEY]]` |
 | `DODOK_APNS_KEY_PATH` · `DODOK_APNS_KEY_ID` · `DODOK_APNS_TEAM_ID` · `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 선택 | 본문 「네이티브 푸시 자격 증명」 |
 

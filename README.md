@@ -45,10 +45,10 @@ Requirements: a Linux or macOS host with Git, OpenSSL, and Docker with Compose v
    chmod 600 .env
    ```
 
-2. Create the four secrets. They are written to `.env` and not shown.
+2. Create the three secrets. They are written to `.env` and not shown.
 
    ```bash
-   for key in LOCAL_AUTH_TOKEN AUTH_SECRET POSTGRES_PASSWORD; do
+   for key in AUTH_SECRET POSTGRES_PASSWORD; do
      sed -i.bak "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env
    done
    sed -i.bak "s|^SECRET_ENCRYPTION_KEYS=\$|SECRET_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" .env
@@ -79,7 +79,12 @@ The server listens on `127.0.0.1` only. For the proxy, backups, and updates, see
 
 ## Quick Start
 
-1. Open your server's address, expand **소유자 로컬 토큰으로 로그인** (Sign in with the owner's local token), and enter the value of `LOCAL_AUTH_TOKEN` from `.env`.
+1. Show the setup link in the server log, open it, and create the owner account. The link works once, within 24 hours.
+
+   ```bash
+   docker compose logs app
+   ```
+
 2. Add agents from [an OpenClaw Gateway](docs/manual/en/how-to/connect-openclaw.md) or [a runner on your computer](docs/manual/en/how-to/connect-a-runner.md).
 3. Create a channel, invite an agent, and send a message such as `@<agent> Summarize this repository`. The answer appears below your message.
 

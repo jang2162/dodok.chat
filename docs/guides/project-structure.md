@@ -1016,13 +1016,15 @@ src/
 │  │                       readText.ts(글자표 — BOM → UTF-8 → EUC-KR, 글자가 아니면 NotText) · TextView.tsx(마크다운·코드·글) · pdf.ts(PDF.js 를 감싼 것, 워커를 직접 띄운다) · PdfView.tsx(화면 근처의 쪽만 canvas) ·
 │  │                       MessageAttachments.tsx(본문 아래 이미지 격자 + 파일 카드, 카드가 가리킨 첨부는 뺀다) ·
 │  │                       upload.ts(XHR 업로드·진행·취소, 크기 검사와 문구 — 빈 파일 「빈 파일은 보낼 수 없습니다」, 이미지 MIME 이면 「5 MB 를 넘습니다」, 그 밖 「20 MB 를 넘습니다」(형식은 막지 않는다, 413 은 늘 20 MB 문구), 507 이면 본문과 무관하게 「서버 디스크 여유가 부족해 올리지 못했습니다」, 409 CHANNEL_ARCHIVED 면 「보관된 채널입니다」) · useComposerAttachments.ts(작성기 칩 상태 — 넣는 즉시 올리고, 빼면 끊고, 채널이 바뀌면 모두 비운다. 10개 상한 「첨부는 한 번에 10개까지 보낼 수 있습니다」). 이름은 displayAttachmentName + `<bdi>` 로 그린다(FileCard·ImageViewer·AttachmentImage·칩)
-│  ├─ auth/                AuthCard(로그인·가입·재설정의 카드 하나 — 마크·「dodok」·한 줄 소개 위에 제목과 폼) · LoginPage(이메일·비밀번호가 기본, 접힌 「owner 로컬 토큰으로 로그인」, 403 MEMBER_DEACTIVATED 는 서버 문구가 아니라 코드로 「비활성화된 계정입니다. 관리자에게 문의하세요.」) · JoinPage(`/join/<token>`)·ResetPage(`/reset/<token>`) — invite.tsx 의 InviteGate 가
+│  ├─ auth/                AuthCard(로그인·가입·재설정·첫 설정의 카드 하나) · client.ts(`/api/auth/*` 의 요청 — `@sillplate/auth/react`. 데스크톱 앱은 패스키를 없는 것으로 본다) · LoginPage · SecondStep(코드·패스키·복구 코드) ·
+│  │                       Enrollment(인증 앱·패스키 등록. 로그인 도중과 「보안」이 같이 쓴다) · RecoveryCodes · QrCode(동적 import) · SetupPage(`/setup#<키>`) · RecoverPage(`/recover#<키>`) · ResetPage(0.21 까지의 `/reset/<token>` — 무효라고만 알린다) ·
+│  │                       JoinPage(`/join/<token>`) — invite.tsx 의 InviteGate 가
 │  │                       `POST /invites/lookup` 을 본문 토큰으로 부른 뒤 폼(무효·다른 종류 링크는 한 문구, 초대 경로 IP 버킷이라 `retry: false`, 쿼리 키에 토큰 원문 대신 `useId` — 토큰이 바뀌면 `key={token}` 으로 다시 마운트), 409 는 `details.field` 칸 아래, 수락 404 는 무효 화면.
-│  │                       성공하면 `useFinishInvite` 가 클라이언트 상태를 비우고 `/` 로 replace(주소창의 토큰을 걷는다). 로그인된 채 열면 폼 위에 「지금 @<핸들> 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다」 ·
-│  │                       fields.tsx(AuthField·비밀번호 규칙·로그인 전 경로 공통 문구 authErrorText — 429 는 버킷을 따른다: 로그인 「(1분 5회)」, 초대 경로는 숫자 없이 ·
-│  │                       fieldErrorText — 알려진 칸 오류(핸들·이메일 409, 비활성 멤버의 이메일 409 MEMBER_DEACTIVATED — 이메일 칸 「비활성 멤버의 이메일입니다 — 관리자에게 다시 활성화를 요청하세요」, 핸들 400, 현재 비밀번호 400)는 서버 문구 대신 고정 문구(합쇼체), 칸 오류가 나면 그 칸으로 초점) ·
-│  │                       mutations(useLogin(`{ token }`·`{ email, password }`)·useAcceptInvite·useResetPassword·useLogout — 응답 `sessionToken` 은 쓰지 않는다, gcTime 0. 로그아웃은 disablePush 를 최대 3초 기다린 뒤 POST /auth/logout)
-│  ├─ account/             mutations(표시 이름 `PATCH /me`(me 캐시의 user 를 고친다), 비밀번호 바꾸기 `POST /me/password`(틀린 현재 비밀번호는 400 `field: "current"` → 그 칸 아래)) —
+│  │                       가입하면 `useEnterAsNew` 가 클라이언트 상태를 비우고 홈으로 간다(주소창의 토큰을 걷는다). 로그인된 채 열면 폼 위에 「지금 @<핸들> 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다」 ·
+│  │                       fields.tsx(칸 셋 — 비밀번호 규칙, 코드, 복구 코드. 초대 경로의 문구 authErrorText·fieldErrorText) ·
+│  │                       mutations(useAcceptInvite·useEnterAsNew·useToLogin·useLogout·leaveToLoginThenReset. 로그아웃은 disablePush 를 최대 3초 기다린 뒤 POST /auth/logout)
+│  ├─ security/            「보안」(`/settings/security`) — SecurityPage(비밀번호·인증 앱·복구 코드·패스키·이전 로컬 토큰) · ConfirmIdentity(본인 확인) · PasswordDialog · localToken.ts(`GET`·`DELETE /local-token`)
+│  ├─ account/             mutations(표시 이름 `PATCH /me` — me 캐시의 user 를 고친다) —
 │  │                       화면은 settings-shell 의 AccountPage
 │  │                       McpTokensSection.tsx(「MCP 토큰」 절 — 목록·발급 대화상자(원문은 대화상자 상태에만 — useIssueToken·useLeaveGuard, 「복사했습니다」로만 닫힌다)·폐기 확인. 목록 키 `["personalTokens"]`) ·
 │  │                       tokens.ts(`mcpAddCommand` — 페이지 오리진 + `/mcp`, 끝 슬래시 뗌)
@@ -1225,7 +1227,7 @@ src/
 │  │                       tabs.ts(SETTINGS_GROUPS — 묶음 셋과 그 안의 경로·이름·아이콘·역할별 보임. 숨은 탭은 직접 주소로 가도 목록에 없다 —
 │  │                       내용 자리가 「권한이 없습니다」) · SettingsNav.tsx(`nav aria-label="설정"`, 지금 탭 `aria-current="page"`, 묶음은 `role="group"`) · OpsBadge.tsx(사이드바 「설정」과 운영 탭이 같이 쓴다) · UpdatesMark.tsx(「업데이트」 탭의 수와 진행) ·
 │  │                       focus.ts(설정 안의 이동 — 메뉴·「← 설정」 — 뒤에만 초점을 내용 h1 로. 판정은 라우터 matches 의 그려진 화면, 제목이 늦게 붙으면 기다린다) ·
-│  │                       AccountPage.tsx(표시 이름·비밀번호 바꾸기 — owner 는 비밀번호 칸 대신 `.env` 의 LOCAL_AUTH_TOKEN 안내·「로그아웃」) ·
+│  │                       AccountPage.tsx(프로필·MCP 토큰·「로그아웃」) ·
 │  │                       ChannelsPage.tsx(「설정 → 보관한 채널」 `/settings/channels` — 보관한 채널 목록(최근 보관 순, `#이름` 링크·보관한 날), 없으면 「보관된 채널이 없습니다」, admin 이상은 줄마다 「보관 해제」) ·
 │  │                       NotificationsPage.tsx(이 기기의 푸시 상태 다섯(미지원·설치 필요(iOS)·거절됨·꺼짐·켜짐)·「푸시 알림 켜기」·「끄기」·실패 이유(role=alert)·「앱 설치」.
 │  │                       푸시가 없는 브라우저(iOS 아님)에서 권한이 default 면 「탭이 열려 있을 때만 알림 켜기」)

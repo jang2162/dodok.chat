@@ -144,24 +144,26 @@ PUBLIC_URL=http://localhost:5173
 PORT=$PORT
 DODOK_BRIDGE_URL=ws://127.0.0.1:$PORT/bridge
 DODOK_DB_PATH=data/live-smoke.sqlite
-LOCAL_AUTH_TOKEN=$(openssl rand -hex 24)
 AUTH_SECRET=$(openssl rand -hex 32)
 LOG_LEVEL=debug
 EOF
 (set -a; . data/live-smoke.env; set +a; nohup pnpm -F @dodok/server dev >> data/phase1-live-$(date +%Y%m%d).log 2>&1 < /dev/null & echo $! > data/live-smoke-server.pid)
+# 서버가 뜬 뒤 소유자를 만든다. 비밀번호는 화면에 찍지 않는다
+printf 'DODOK_LOGIN=owner\nDODOK_PASSWORD=%s\n' "$(openssl rand -hex 24)" > data/live-smoke.login
+(set -a; . data/live-smoke.env; . data/live-smoke.login; set +a; cd apps/server && printf '%s' "$DODOK_PASSWORD" | node --import tsx src/main.ts admin create owner)
 ```
 
 - `DODOK_BRIDGE_URL` 은 발급 조각의 `bridgeUrl` 이 된다 — 비우면 `PUBLIC_URL`(웹 5173)에서 만들어져, (e) 에서 조각을 patch 하면 플러그인이 Vite 포트로 붙으려다 실패한다.
 - 첫 부팅 로그에 `"url":"http://127.0.0.1:<PORT>"` 와, Gateway 가 아직 없으면 `no OpenClaw gateway configured — add one in the connection page` 한 줄.
 - 디바이스 아이덴티티·디바이스 토큰은 Gateway 마다 `data/orgs/<조직 id>/gateways/<Gateway id>/` 에 생긴다(`device.json`, Gateway 가 디바이스 토큰을 내주면 `device-tokens.json`) — 환경 변수로 옮기지 않는다. dev Gateway 와 원격 Gateway 는 서로 다른 Gateway 행이라 페어링이 섞이지 않는다. 실연 DB 를 새로 만들면 Gateway 행도 새로 생기므로 그 Gateway 와 처음부터 다시 페어링한다.
-- 스크래치 `DODOK_DATA_DIR` 로 서버를 새로 띄울 때(사람의 `data/`·`.env` 를 건드리지 않을 때)는 소스 실행 `node --import tsx src/main.ts`(`apps/server`)에 **설정 키를 전부 환경으로** 준다 — 빈 값은 「설정 안 함」이고 루트 `.env` 가 덮지 못한다. 로컬 로그인 토큰·`AUTH_SECRET` 은 스크래치에서 새로 만든 0600 파일에서 읽는다. 러너를 붙일 거면 기동 전에 `pnpm -F @dodok/runner pack:runner`, 서버가 내려줄 플러그인을 쓸 거면 `pnpm -F @dodok/openclaw-plugin run pack:plugin`.
+- 스크래치 `DODOK_DATA_DIR` 로 서버를 새로 띄울 때(사람의 `data/`·`.env` 를 건드리지 않을 때)는 소스 실행 `node --import tsx src/main.ts`(`apps/server`)에 **설정 키를 전부 환경으로** 준다 — 빈 값은 「설정 안 함」이고 루트 `.env` 가 덮지 못한다. `AUTH_SECRET` 과 소유자의 비밀번호는 스크래치에서 새로 만든 0600 파일에서 읽는다. 러너를 붙일 거면 기동 전에 `pnpm -F @dodok/runner pack:runner`, 서버가 내려줄 플러그인을 쓸 거면 `pnpm -F @dodok/openclaw-plugin run pack:plugin`.
 
 ### (e) Gateway 추가·브리지 토큰·연결 확인
 
 화면으로 해도 된다 — 설정 → 에이전트와 연결(`http://localhost:5173/settings/connection`)의 「＋ 연결 추가」 → 「OpenClaw Gateway」(주소 `ws://127.0.0.1:19001`, 토큰은 `data/dev-gateway.token` 의 값) → 그 Gateway 상세의 「새 토큰 발급」 → 설정 조각을 패치 파일로. 아래는 같은 일을 값을 화면에 찍지 않고 하는 꼴이다.
 
 ```bash
-W() { (set -a; . data/live-smoke.env; set +a; export DODOK_LOCAL_TOKEN="$LOCAL_AUTH_TOKEN"; pnpm -s wire-cli http://127.0.0.1:$PORT "$@"); }
+W() { (set -a; . data/live-smoke.env; . data/live-smoke.login; set +a; pnpm -s wire-cli http://127.0.0.1:$PORT "$@"); }
 W login >/dev/null
 T=$(jq -r '."http://127.0.0.1:'$PORT'"' data/wire-cli-session.json)   # 출력하지 않는다
 GW=$(jq -n --rawfile t data/dev-gateway.token '{name: "dev", url: "ws://127.0.0.1:19001", token: ($t | rtrimstr("\n"))}' \
@@ -279,16 +281,16 @@ DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev      # 5173, stri
   재연결을 멈춘 뒤 「실시간 연결이 거부되었습니다 — 이 주소(http://127.0.0.1:5173)가 서버의 PUBLIC_URL 과 다릅니다」 배너를 띄운다(설계대로다 — 헷갈리지 말 것).
   Vite 기본값(`localhost`)은 macOS 에서 `::1` 에만 열려 `127.0.0.1:5173` 은 그 전에 연결 거부(`ERR_CONNECTION_REFUSED`)다 — 배너를 일부러 보려면 웹을 `--host 127.0.0.1` 로 띄운다.
 - 포트를 바꿔 띄울 때(5173 을 다른 프로젝트가 쓰고 있을 때 — `strictPort` 라 겹치면 안 뜬다)는 `PUBLIC_URL`·브라우저 주소·`--port` 셋을 같이 바꾼다: `DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev --port 5180` — pnpm 11 은 스크립트 뒤 인자를 그대로 `vite` 에 넘긴다.
-- **로그인 토큰을 화면·전사에 남기지 않고 넣는 법.** 토큰은 `data/live-smoke.env` 의 `LOCAL_AUTH_TOKEN`(실연 전용으로 새로 뽑은 값 — `.env` 의 것이 아니다)이다.
+- **비밀번호를 화면·전사에 남기지 않고 넣는 법.** 실연 전용으로 새로 뽑아 `data/live-smoke.login` 에 둔 `DODOK_PASSWORD` 다.
   Vite dev 서버는 워크스페이스 안 파일을 `/@fs<절대경로>` 로 **같은 출처**에 서빙하므로, 페이지 안에서
 
   ```js
-  const env = await (await fetch('/@fs' + REPO + '/data/live-smoke.env')).text();
-  const tok = env.match(/^LOCAL_AUTH_TOKEN=(.+)$/m)[1].trim();   // 입력칸에 넣고 제출
+  const env = await (await fetch('/@fs' + REPO + '/data/live-smoke.login')).text();
+  const pw = env.match(/^DODOK_PASSWORD=(.+)$/m)[1].trim();   // 입력칸에 넣고 제출
   ```
 
-  하면 값이 셸 출력·도구 전사 어디에도 남지 않는다. Vite 기본 `server.fs.deny` 는 `.env`·`.env.*` 라 `live-smoke.env` 는 걸리지 않는다.
-  **토큰을 다른 파일로 복사하지 않는다**(`data/` 밖으로 나가고, 에이전트 도구가 「자격 증명 복제」로 막기도 한다). Vite 를 내리면 이 경로도 닫힌다.
+  하면 값이 셸 출력·도구 전사 어디에도 남지 않는다. Vite 기본 `server.fs.deny` 는 `.env`·`.env.*` 라 `live-smoke.login` 은 걸리지 않는다.
+  **다른 파일로 복사하지 않는다**(`data/` 밖으로 나가고, 에이전트 도구가 「자격 증명 복제」로 막기도 한다). Vite 를 내리면 이 경로도 닫힌다.
   입력칸은 제어 컴포넌트라 `value` 를 그냥 넣으면 React 가 되돌린다 — `HTMLInputElement.prototype` 의 네이티브 setter 로 넣고 `input` 이벤트를 쏜다.
 - **프레임 원본은 늘 남긴다.** `data/live-smoke.env` 에 `DODOK_OPENCLAW_FRAME_DUMP_PATH=data/frames-<날짜>.jsonl` 을 더한다(파일은 Gateway 연결마다 `<경로>.<연결 id>` — `.env` 의 Gateway 는 `data/frames-<날짜>.jsonl.env`). usage 출처는 이 덤프로 가른다 — `docs/adr/0005-usage-values.md`.
 - 「절차」 절 (a) 가 `Config path not found: channels.dodok.channels. Nothing was changed.` 를 찍으면 **이미 깨끗하다는 뜻**이다(정상 — 오류가 아니다).
@@ -459,7 +461,7 @@ DOM 사실은 이미 확인돼 있다: 확정·만료 안내는 **텍스트를 �
 oc() { env -u OPENCLAW_GATEWAY_URL -u OPENCLAW_GATEWAY_TOKEN PATH="$OCBIN:$PATH" openclaw "$@"; }
 oc --version                                   # 적는다
 # 「절차」 절 (a) 채널 설정 지우기 · (b) pack:plugin + plugins install --force(설치본 sha = 빌드본 sha) · (c) Gateway · (d) data/live-smoke.env + 서버 · (e) adapter/status connected
-W() { (set -a; . data/live-smoke.env; set +a; export DODOK_LOCAL_TOKEN="$LOCAL_AUTH_TOKEN"; pnpm -s wire-cli http://127.0.0.1:$PORT "$@"); }
+W() { (set -a; . data/live-smoke.env; . data/live-smoke.login; set +a; pnpm -s wire-cli http://127.0.0.1:$PORT "$@"); }
 W create-channel harness-$(date +%m%d%H%M); W channels | tail -n +2      # 첫 줄은 `HTTP 200 GET …` — 새 채널 id 를 CH 에
 W add-agent $CH dev dev
 W send $CH "하네스 준비" --new-session --watch-ms 3000     # 멘션 없는 글 — 런 없이 대화만 생긴다. ack 줄의 conversation= 을 CV 에
@@ -813,7 +815,7 @@ sqlite3 "$A" "select w.session_key, count(*), sum(instr(e.event_json,'ALPHA')>0)
 - 옛 플러그인(새 capability 가 없는 것)을 재려면 새 플러그인을 설치하기 전에 잰다 — 그 이전 커밋에서 `pack:plugin` 한 tgz 를 「절차」 절 (b) 대로 설치한다. 설치 전 설치본은 `~/.openclaw-dev/extensions/dodok` 을 `package/` 아래로 묶어 tgz 로 남겨 둘 수 있다.
 
 **사람이 여럿인 채널**
-- `wire-cli` 는 로컬 토큰 owner 하나만 안다. 사람 여럿(초대·수락·멤버 로그인·사람마다 소켓)이 필요하면 `data/`(ignored)에 드라이버를 두고 `pnpm -s exec tsx data/<파일>.ts <명령>` 으로 돌린다 — `socket.io-client` 로 `auth: {token: <세션>, protocol: 1}`, `channel.subscribe` → 이벤트를 받은 시각과 함께 jsonl 로, `disconnect` 면 이유를 적는다. 원문·비밀번호·세션 토큰은 출력하지 않고 스크래치 0600 파일에만 둔다. 끝나면 지운다.
+- `wire-cli` 는 한 사람으로만 로그인한다. 사람 여럿(초대·수락·멤버 로그인·사람마다 소켓)이 필요하면 `data/`(ignored)에 드라이버를 두고 `pnpm -s exec tsx data/<파일>.ts <명령>` 으로 돌린다 — `socket.io-client` 로 `auth: {token: <세션>, protocol: 1}`, `channel.subscribe` → 이벤트를 받은 시각과 함께 jsonl 로, `disconnect` 면 이유를 적는다. 원문·비밀번호·세션 토큰은 출력하지 않고 스크래치 0600 파일에만 둔다. 끝나면 지운다.
 - 에이전트 헤더(「참여자:」 등)는 가짜 CLI 기록의 `prompt` 로 판정한다. 서버의 `GET /channels/<CH>/members` 는 사람을 id 로만 준다.
 
 **로컬 푸시 받이**(누가 푸시 대상인지 실제 서비스 없이) — 구독 `endpoint` 는 `https://` 만 받는다(shared `PushSubscriptionInput`). 스크래치에 자체 서명 인증서(`openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1`)를 만들고, `https.createServer` 로 `127.0.0.1:19443` 에서 POST 의 **경로·바이트 수·`Urgency`·`Topic` 헤더만** 적고 201 을 돌려준다(본문은 암호문이라 안 적는다). 서버는 `NODE_EXTRA_CA_CERTS=<그 인증서>` 로 띄운다(`data/live-smoke.env` 에 한 줄) — TLS 검사를 끄지 않는다.
@@ -913,7 +915,7 @@ chmod +x <스크래치>/bin/claude
 
 ### 앱에서 프로젝트·러너 에이전트 만들기
 
-`api` 는 세션 토큰을 `-K -` 로 싣는 `curl`(「시크릿 규칙」)이다 — `T` 는 「절차」 절 (e) 처럼 `wire-cli login` 뒤 세션 캐시에서 읽는다(`dev:fake` 면 로컬 토큰 `dev-fake-local-token`).
+`api` 는 세션 토큰을 `-K -` 로 싣는 `curl`(「시크릿 규칙」)이다 — `T` 는 「절차」 절 (e) 처럼 `wire-cli login` 뒤 세션 캐시에서 읽는다(`dev:fake` 면 `DODOK_LOGIN=owner`, `DODOK_PASSWORD=dev-fake-local-token`).
 
 ```bash
 api() {  # api <METHOD> <경로> [json]

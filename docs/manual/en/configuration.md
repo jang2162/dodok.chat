@@ -16,10 +16,9 @@ Connections to OpenClaw Gateways and runners are not set here. Add them in the a
 | Key | Type | Description |
 | --- | --- | --- |
 | `PUBLIC_URL` | URL | The exact address people open in the browser, for example `https://chat.example.com`. No slash at the end |
-| `LOCAL_AUTH_TOKEN` | Text, 16 characters or more | The owner's sign-in token. Changing it signs the owner out |
 | `AUTH_SECRET` | Text, 32 characters or more | The secret that signs sessions |
 | `POSTGRES_PASSWORD` | Text | The database password. It is stored in the database on the first start, so changing it here alone locks the server out. Put it in single quotes if it contains `$` or `#` |
-| `SECRET_ENCRYPTION_KEYS` | `name:base64` of 32 bytes | The key that encrypts Gateway tokens and MCP secrets. Keep a copy outside the server. Without it you have to enter those values again |
+| `SECRET_ENCRYPTION_KEYS` | `name:base64` of 32 bytes | The key that encrypts Gateway tokens, MCP secrets, and authenticator app secrets. Keep a copy outside the server. Without it you have to enter those values again, and people who use an authenticator app need a recovery code to sign in |
 
 ## Network
 
@@ -34,8 +33,6 @@ Connections to OpenClaw Gateways and runners are not set here. Add them in the a
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DODOK_WORKSPACE_NAME` | Text | `dodok` | The workspace name, used when the database is first created |
-| `OWNER_HANDLE` | Text, 2 to 32 characters | `owner` | The owner's handle |
 | `TZ` | IANA time zone | `UTC` | Decides when a day starts for daily run limits, for example `Asia/Seoul` |
 | `LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` | How much the server logs |
 

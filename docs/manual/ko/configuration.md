@@ -1,4 +1,4 @@
-<!-- source: docs/manual/en/configuration.md @ 2026-12-20 -->
+<!-- source: docs/manual/en/configuration.md @ 2027-01-02 -->
 # 설정
 
 서버 설정값을 찾아봅니다. dodok 서버를 설치하고 운영하는 사람을 위한 문서입니다.
@@ -17,10 +17,9 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 | 항목 | 타입 | 설명 |
 | --- | --- | --- |
 | `PUBLIC_URL` | URL | 사람들이 브라우저에서 여는 정확한 주소. 예: `https://chat.example.com`. 끝에 슬래시를 붙이지 않습니다 |
-| `LOCAL_AUTH_TOKEN` | 16자 이상의 글자 | 소유자의 로그인 토큰. 바꾸면 소유자가 로그아웃됩니다 |
 | `AUTH_SECRET` | 32자 이상의 글자 | 로그인 세션에 서명하는 비밀값 |
 | `POSTGRES_PASSWORD` | 글자 | DB 비밀번호. 처음 시작할 때 DB 에 저장되므로, 여기만 바꾸면 서버가 접속하지 못합니다. `$` 나 `#` 이 들어가면 작은따옴표로 감싸세요 |
-| `SECRET_ENCRYPTION_KEYS` | `이름:base64`(32바이트) | Gateway 토큰과 MCP 비밀값을 암호화하는 키. 서버 밖에도 보관하세요. 잃으면 그 값들을 다시 넣어야 합니다 |
+| `SECRET_ENCRYPTION_KEYS` | `이름:base64`(32바이트) | Gateway 토큰, MCP 비밀값, 인증 앱의 비밀값을 암호화하는 키. 서버 밖에도 보관하세요. 잃으면 그 값들을 다시 넣어야 하고, 인증 앱을 쓰는 사람은 복구 코드로 로그인해야 합니다 |
 
 ## 네트워크
 
@@ -35,8 +34,6 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 
 | 항목 | 타입 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `DODOK_WORKSPACE_NAME` | 글자 | `dodok` | 워크스페이스 이름. 데이터베이스를 처음 만들 때 씁니다 |
-| `OWNER_HANDLE` | 2~32자의 글자 | `owner` | 소유자의 핸들 |
 | `TZ` | IANA 시간대 | `UTC` | 일일 실행 한도에서 하루가 시작되는 때를 정합니다. 예: `Asia/Seoul` |
 | `LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` | 서버가 남기는 로그의 양 |
 
