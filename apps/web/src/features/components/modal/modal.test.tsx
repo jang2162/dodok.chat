@@ -344,10 +344,13 @@ describe("모달 — 제출", () => {
   it("칸의 오류는 화면 읽기에도 알린다 — 초점이 「제출」에 있어도 읽히게", async () => {
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    const region = document.querySelector("[data-live-announcer]");
-    expect(region).toHaveAttribute("aria-live", "polite");
+    // 비어 있을 때부터 있던 자리가 채워져야 읽힌다. 같은 글을 두 자리에 두면 두 번 읽는다
+    const regions = [...dialog.querySelectorAll('[aria-live="polite"]')];
     await submit(dialog);
-    await waitFor(() => expect(region).toHaveTextContent("필수 항목입니다"));
+    await waitFor(() =>
+      expect(regions.filter((r) => r.isConnected && r.textContent === "필수 항목입니다")).toHaveLength(1),
+    );
+    expect(document.querySelector("[data-live-announcer]")).toBeNull();
   });
 
   it("범위를 벗어난 number 는 보내지 않고 칸 아래에 까닭을 보인다", async () => {

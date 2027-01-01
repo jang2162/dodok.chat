@@ -1,11 +1,10 @@
 import { type Board, BoardScan, BoardSelfAdd, type BoardSettings, type BoardView } from "@dodok/shared";
-import { Alert, Button, Checkbox, Select, SelectItem } from "@develma/ui";
+import { Alert, Button, Checkbox, Field, Select, SelectItem } from "@develma/ui";
 import { useState } from "react";
 import { useAgents, useMembers } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
 import { josa } from "@/lib/josa";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
-import { Field } from "@/ui/field";
 import type { Common } from "./dialogs";
 import { useNames } from "./parts";
 import { prErrorText } from "./Projects";

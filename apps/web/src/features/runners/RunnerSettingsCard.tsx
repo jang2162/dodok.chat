@@ -1,5 +1,4 @@
-import { Button, Checkbox, NativeSelect, Switch, TextInput } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Button, Checkbox, Field, NativeSelect, Switch, TextInput } from "@develma/ui";
 import {
   type AppMcpMode,
   RUNNER_PERMISSION_MODES,

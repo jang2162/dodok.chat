@@ -1,5 +1,4 @@
-import { Alert, Button, Checkbox, IconButton, Switch, TextInput } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Alert, Button, Checkbox, Field, IconButton, Switch, TextInput } from "@develma/ui";
 import type { Agent, Channel } from "@dodok/shared";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";

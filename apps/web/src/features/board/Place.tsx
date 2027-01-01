@@ -1,7 +1,6 @@
 import type { BoardItemBrief, BoardTreeUnavailable } from "@dodok/shared";
 import { BOARD_TREES_MAX } from "@dodok/shared";
-import { Alert, Radio, RadioGroup } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Alert, Field, Radio, RadioGroup } from "@develma/ui";
 
 type Place = BoardItemBrief["places"][number];
 export type Where = "project" | "worktree";

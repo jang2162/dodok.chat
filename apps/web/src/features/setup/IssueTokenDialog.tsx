@@ -1,5 +1,4 @@
-import { Button, TextInput } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Button, Field, TextInput } from "@develma/ui";
 import type { IssueBridgeTokenResult } from "@dodok/shared";
 import type { QueryKey } from "@tanstack/react-query";
 import { KeyRoundIcon } from "lucide-react";

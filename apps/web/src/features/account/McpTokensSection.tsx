@@ -1,5 +1,4 @@
-import { Button, TextInput } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Button, Field, TextInput } from "@develma/ui";
 import {
   PERSONAL_TOKENS_MAX,
   PersonalTokenCreate,

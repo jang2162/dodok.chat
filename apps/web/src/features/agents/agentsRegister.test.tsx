@@ -352,15 +352,16 @@ describe("직접 입력", () => {
 
     await userEvent.type(id, "2");
     const handle = within(dialog).getByRole("textbox", { name: "핸들" });
-    // 오류는 화면 읽기에도 알린다
-    const live = document.querySelector("[data-live-announcer]");
-    expect(live).toHaveAttribute("aria-live", "polite");
+    // 오류는 화면 읽기에도 알린다 — 비어 있을 때부터 있던 자리가 채워진다
+    const regions = [...dialog.querySelectorAll('[aria-live="polite"]')];
     await userEvent.clear(handle);
     await userEvent.type(handle, "Bad Handle");
     expect(handle).toHaveAccessibleDescription(
       expect.stringContaining("영문 소문자, 한글, 숫자, _, -로 2~32자"),
     );
-    expect(live).toHaveTextContent("영문 소문자, 한글, 숫자, _, -로 2~32자");
+    expect(
+      regions.filter((r) => r.textContent?.includes("영문 소문자, 한글, 숫자, _, -로 2~32자")),
+    ).toHaveLength(1);
     expect(submit).toBeDisabled();
     await userEvent.click(submit);
     expect(server.bodies("POST")).toEqual([]);

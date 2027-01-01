@@ -1,6 +1,5 @@
-import { Button, Radio, RadioGroup, TextInput } from "@develma/ui";
+import { Button, Field, Radio, RadioGroup, TextInput } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
-import { Field } from "@/ui/field";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { formError as serverFormError, validationField } from "@/api/formErrors";

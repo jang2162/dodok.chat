@@ -1,6 +1,5 @@
 import { useSeat } from "@/features/channels/private";
-import { Alert, Button, NativeSelect, Segment, SegmentedControl } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Alert, Button, Field, NativeSelect, Segment, SegmentedControl } from "@develma/ui";
 import type { Channel, ChannelMember, Person, SessionPolicy } from "@dodok/shared";
 import { type FormEvent, useState } from "react";
 import { formError } from "@/api/formErrors";

@@ -1,5 +1,4 @@
-import { Button, PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Button, Field, PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
 import {
   type GatewaySetup,
   type GatewaySummary,

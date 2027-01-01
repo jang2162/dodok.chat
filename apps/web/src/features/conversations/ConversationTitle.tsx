@@ -1,11 +1,10 @@
-import { Button, TextInput } from "@develma/ui";
+import { Button, Field, TextInput } from "@develma/ui";
 import { type CloseBlocked, type Conversation, ConversationTitle as TitleSchema } from "@dodok/shared";
 import { type FormEvent, type RefObject, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useChannelArchived } from "@/features/channels/archived";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
-import { Field } from "@/ui/field";
 
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { openSubsessionsOf, usePatchConversation } from "./mutations";

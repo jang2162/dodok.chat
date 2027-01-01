@@ -1,5 +1,4 @@
-import { Button, NativeSelect, Radio, RadioGroup, TextInput } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Button, Field, NativeSelect, Radio, RadioGroup, TextInput } from "@develma/ui";
 import {
   type AutomationKind,
   type AutomationSchedule,

@@ -1,5 +1,4 @@
-import { PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Field, PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
 import { Password } from "@dodok/shared";
 import { ApiRequestError, NetworkError } from "@/api/http";
 

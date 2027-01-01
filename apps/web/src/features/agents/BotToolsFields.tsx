@@ -1,5 +1,4 @@
-import { Checkbox, NativeSelect, TextInput, Textarea } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Checkbox, Field, NativeSelect, Textarea, TextInput } from "@develma/ui";
 import {
   appMcpBlockText,
   appMcpCeilingOf,

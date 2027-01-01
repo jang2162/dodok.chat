@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, CheckboxGroup, TextInput, Textarea } from "@develma/ui";
+import { Alert, Button, Checkbox, CheckboxGroup, Field, Textarea, TextInput } from "@develma/ui";
 import {
   type Agent,
   type Conversation,
@@ -14,8 +14,6 @@ import { toast } from "@/ui/toast";
 import { formError } from "@/api/formErrors";
 import { useAgents, useMembers } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
-
-import { Field } from "@/ui/field";
 
 import { useAuthors } from "@/features/messages/useAuthors";
 import { messageText } from "@/features/messages/copyText";

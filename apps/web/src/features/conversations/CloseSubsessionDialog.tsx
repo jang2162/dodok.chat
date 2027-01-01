@@ -1,11 +1,10 @@
-import { Button, Textarea } from "@develma/ui";
+import { Button, Field, Textarea } from "@develma/ui";
 import { type Conversation, SUBSESSION_RESULT_MAX } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type RefObject, useEffect, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useAgents } from "@/api/queries";
 import { getTimeline } from "@/realtime/timelineCache";
-import { Field } from "@/ui/field";
 
 import { openSubsessionsOf, useCloseSubsession } from "./mutations";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";

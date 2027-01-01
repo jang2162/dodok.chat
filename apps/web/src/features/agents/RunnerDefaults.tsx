@@ -1,4 +1,4 @@
-import { NativeSelect } from "@develma/ui";
+import { Field, NativeSelect } from "@develma/ui";
 import {
   type Agent,
   permissionModeRank,
@@ -16,7 +16,6 @@ import { asSessionPrograms } from "@/features/programs/programState";
 import { refreshModels } from "@/features/programs/refresh";
 import { permissionModeText } from "@/features/runners/copy";
 import { useRunners } from "@/features/runners/queries";
-import { Field } from "@/ui/field";
 import { usePatchAgent } from "./mutations";
 import { CEILING_REFUSED } from "./RunnerAgentForm";
 

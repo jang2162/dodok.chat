@@ -1,6 +1,5 @@
-import { Button, MenuSeparator, TextInput } from "@develma/ui";
+import { Button, Field, MenuSeparator, TextInput } from "@develma/ui";
 import { RevealButton } from "@/ui/reveal-button";
-import { Field } from "@/ui/field";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";

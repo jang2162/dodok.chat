@@ -1,5 +1,4 @@
-import { Alert, Switch } from "@develma/ui";
-import { Field } from "@/ui/field";
+import { Alert, Field, Switch } from "@develma/ui";
 import type { OpsStatus } from "@dodok/shared";
 import { useState } from "react";
 import { ApiRequestError } from "@/api/http";

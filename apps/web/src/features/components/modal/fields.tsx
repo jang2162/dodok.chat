@@ -1,6 +1,5 @@
-import { Checkbox, DatePicker, TextInput, Textarea } from "@develma/ui";
+import { Checkbox, DatePicker, Field, Textarea, TextInput } from "@develma/ui";
 import { type CalendarDate, parseDate } from "@internationalized/date";
-import { Field } from "@/ui/field";
 import type { Field as ModalFieldSpec } from "@dodok/shared";
 import { useEffect, useRef } from "react";
 
