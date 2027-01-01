@@ -375,7 +375,8 @@ async function main(): Promise<void> {
     const pid = parent?.split(/\s+/)[0];
     return { pid, children: rows.filter((row) => row.split(/\s+/)[1] === pid) };
   };
-  const old = plugin()?.version;
+  /** 지금과 다른 판 — 6 은 새 파일을 놓기 전에도 뒤에도 죽을 수 있어, 그 뒤의 판이 정해져 있지 않다 */
+  const other = () => (plugin()?.version === NEW_A.version ? NEW_B : NEW_A);
 
   log("6. 내린 직후 스크립트가 SIGKILL 로 죽는다 — 지킴이가 켠다");
   previous = plugin()?.lastUpdate?.at;
@@ -401,9 +402,10 @@ async function main(): Promise<void> {
 
   log("7. 설치가 멈춘다 — 상한 뒤에 옛 플러그인으로 켠다");
   await noLease();
+  const old = plugin()?.version;
   previous = plugin()?.lastUpdate?.at;
   installMark = readLog().split("openclaw plugins install").length;
-  await update(NEW_A.tgz);
+  await update(other().tgz);
   await until("설치 시작", () => readLog().split("openclaw plugins install").length > installs(), 90_000);
   // 잠금을 쥔 채 멈추게 한다 — Gateway 는 내려가 있으니 쥔 것은 이 설치다
   const lease = await until("설치가 잠금을 쥠", heldLease, 60_000);
@@ -430,7 +432,7 @@ async function main(): Promise<void> {
   const pidBefore = await gatewayPid();
   putLease(lease);
   previous = plugin()?.lastUpdate?.at;
-  await update(NEW_A.tgz);
+  await update(other().tgz);
   await until("거절", () => fresh(previous));
   check(
     "잠금을 알린다",
@@ -442,8 +444,9 @@ async function main(): Promise<void> {
   dropLease();
 
   log("8. 그 뒤에도 업데이트된다 — 그리고 사람이 끈 Gateway 는 켜지 않는다");
-  await update(NEW_A.tgz);
-  await until(`플러그인 ${NEW_A.version}`, () => plugin()?.version === NEW_A.version);
+  const last = other();
+  await update(last.tgz);
+  await until(`플러그인 ${last.version}`, () => plugin()?.version === last.version);
   left = await settled();
   check("작업과 파일이 남지 않는다", isClean(left), left);
   await openclaw("gateway", "stop", "--force");
