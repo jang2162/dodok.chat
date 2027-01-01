@@ -267,6 +267,23 @@ describe("모으지 못했거나 모을 것이 없을 때", () => {
     expect(await screen.findByText("할 일이 없습니다")).toBeInTheDocument();
   });
 
+  it("받아 둔 뒤 다시 받지 못했을 때도 할 일이 없다고 하지 않는다", async () => {
+    const { queryClient } = renderRoute("/");
+    expect(await screen.findByText("할 일이 없습니다")).toBeInTheDocument();
+    for (const [path, said] of [
+      ["/home/approvals", /승인 요청을 불러오지 못했습니다/],
+      ["/board-items/overview", /현황을 불러오지 못했습니다/],
+    ] as const) {
+      broken = [path];
+      void queryClient.invalidateQueries();
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      expect(screen.queryByText("할 일이 없습니다")).toBeNull();
+      broken = [];
+      void queryClient.invalidateQueries();
+      expect(await screen.findByText("할 일이 없습니다")).toBeInTheDocument();
+    }
+  });
+
   it("현황을 불러오지 못해도 승인에는 답할 수 있다", async () => {
     broken = ["/board-items/overview"];
     approvals = [ask(1)];

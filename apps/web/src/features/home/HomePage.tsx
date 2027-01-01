@@ -23,7 +23,8 @@ export function HomePage() {
   const rest = groups.filter((g) => g.group !== "mine");
   const shown = useShownApprovals(approvals.data?.data);
   const loading = approvals.isPending || overview.isPending;
-  const nothing = approvals.data && overview.data && shown.length === 0 && groups.length === 0;
+  // 다시 받지 못하면 앞서 받은 것이 남아 있다 — 그것만 보고 할 일이 없다고 하지 않는다
+  const nothing = approvals.isSuccess && overview.isSuccess && shown.length === 0 && groups.length === 0;
 
   return (
     <div data-testid="page-home" className="flex min-h-0 flex-1 flex-col">
