@@ -795,14 +795,18 @@ describe("게시할 세션", () => {
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
-  it("숫자 칸의 화살표는 고른 것을 옮기지 않는다", async () => {
+  it.each(["숫자", "단위"])("%s 칸의 화살표는 고른 것을 옮기지 않고, Esc 는 창을 닫는다", async (which) => {
     stubAutomationsServer();
     renderRoute(PATH);
     const dialog = await openCreate();
     await user().selectOptions(unit(dialog), "month");
-    await user().click(number(dialog));
-    await user().keyboard("{ArrowDown}{ArrowUp}{ArrowRight}");
+    const box = which === "숫자" ? number(dialog) : unit(dialog);
+    box.focus();
+    await user().keyboard("{ArrowDown}{ArrowUp}{ArrowLeft}{ArrowRight}");
     expect(group(dialog).getByRole("radio", { name: /^기간마다 새 세션/ })).toBeChecked();
+    expect(box).toHaveFocus();
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("저장된 기간은 고른 때부터 센 지금의 제목을 보이고, 고치면 지금부터 센다", async () => {

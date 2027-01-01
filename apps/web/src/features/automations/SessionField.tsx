@@ -91,8 +91,11 @@ export function SessionField({
                   : "기간마다 하나 만듭니다."}
               </Option>
             </Radio>
-            {/* 라디오 묶음은 화살표 키로 고른 것을 옮긴다 — 숫자를 올리거나 단위를 고르는 키까지 가져가지 않게 */}
-            <div className="flex items-center gap-2 pl-7 text-sm" onKeyDown={(e) => e.stopPropagation()}>
+            {/* 라디오 묶음은 화살표 키로 고른 것을 옮긴다 — 숫자를 올리거나 단위를 고르는 키까지 가져가지 않게. 창을 닫는 Esc 는 지나가야 한다 */}
+            <div
+              className="flex items-center gap-2 pl-7 text-sm"
+              onKeyDown={(e) => e.key.startsWith("Arrow") && e.stopPropagation()}
+            >
               <TextInput
                 type="number"
                 min={1}
