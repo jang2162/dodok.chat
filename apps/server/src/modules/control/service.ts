@@ -305,7 +305,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         return;
       case "denied": {
         const who = (await userHandle(db, p.userId)) ?? "알 수 없음";
-        throw apiError("FORBIDDEN", `@${who} ${josa(who, "이", "가")} 거절했습니다`);
+        throw apiError("FORBIDDEN", `@${who} ${josa(who, "이", "가")} 거부했습니다`);
       }
       case "expired":
         throw apiError(

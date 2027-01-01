@@ -248,11 +248,11 @@ describe("확인 카드", () => {
     );
     expect(call.settled()).toBe(false);
 
-    // 본인의 거절 → 호출은 FORBIDDEN 「@owner 가 거절했습니다」, 아무것도 안 바뀐다
+    // 본인의 거부 → 호출은 FORBIDDEN 「@owner 가 거부했습니다」, 아무것도 안 바뀐다
     expect(await decide(ownerToken, card.id, "deny")).toMatchObject({ ok: true });
     expect(errorOf(await call.result)).toEqual({
       code: "FORBIDDEN",
-      message: `@${ownerHandle} ${josa(ownerHandle, "이", "가")} 거절했습니다`,
+      message: `@${ownerHandle} ${josa(ownerHandle, "이", "가")} 거부했습니다`,
     });
     expect((await getChannel(app.db, channel.id))?.name).toBe(channel.name);
     expect(await one(app.db.select().from(approvals).where(eq(approvals.id, card.id)))).toMatchObject({
