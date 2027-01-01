@@ -70,7 +70,7 @@ A stop shows on the board about two minutes after it happens.
 
 The people who were asked and admins can answer. Only the first set of answers counts. The agent then continues with the permissions of the person who answered. You can answer days later.
 
-Items from all your channels are gathered under **현황** (Board) in the sidebar. What needs you comes first.
+Items from all your channels are gathered on **홈** (Home), the screen you see when you open the app. What needs you comes first.
 
 ## Put an item on hold
 

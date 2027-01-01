@@ -127,7 +127,7 @@ export const documentRoute = createRoute({
 export const indexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
-  component: lazyPage(() => import("@/features/channels/HomeRedirect"), "HomeRedirect"),
+  component: lazyPage(() => import("@/features/home/HomePage"), "HomePage"),
 });
 /**
  * 채널 주소를 세션으로 넘긴다(채널 세션 스펙 「웹」 장) — 열린 세션 가운데 최근 활동한 것(목록 REST 는 최근 활동순), 열린 세션이 없으면
@@ -340,11 +340,13 @@ export const legacyChannelThreadRoute = createRoute({
     });
   },
 });
-/** 여러 채널의 현황 — 사이드바 「현황」이 연다 */
+/** 홈이 되기 전의 「현황」 주소 — 북마크와 옛 링크를 홈으로 보낸다 */
 export const overviewRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/board",
-  component: lazyPage(() => import("@/features/board/OverviewPage"), "OverviewPage"),
+  beforeLoad: () => {
+    throw redirect({ to: "/", replace: true });
+  },
 });
 /** 파일 전체 화면(파일함 스펙 「어디서 여나」) — 내가 읽을 수 있는 모든 대화의 사진·파일. 사이드바 「파일」이 연다 */
 export const filesRoute = createRoute({

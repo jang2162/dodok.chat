@@ -926,7 +926,7 @@ src/
 │     │                    스크롤해 사이드바·배너는 제자리에 있다(채널 화면은 그 높이에 맞추고 목록이 스스로 스크롤). 768px 미만은 사이드바를 왼쪽 시트로, 닫히면 초점 복귀. 검색 대화상자(`⌘K`/`Ctrl+K` — 다른 대화상자가 열려 있으면 무시,
 │     │                    `preventDefault`)와 그것을 여는 컨텍스트 `OpenSearchContext`. DM 목록(`features/dms` 의 useDms)을 늘 들고 있다 — 좁은 화면은 사이드바를 시트를 열 때만 그리는데
 │     │                    실시간 처리기가 그 캐시로 DM 의 승인 알림·읽지 않음 항목을 정한다
-│     ├─ Sidebar.tsx       워크스페이스 이름·검색 칸(누르면 검색 대화상자, `⌘K` 표시)·「파일」(`/files` 전체 화면)·채널 목록·「채널 만들기」·하단 연결 상태와 「설정」(lucide 톱니 + 글자 — `/settings`).
+│     ├─ Sidebar.tsx       워크스페이스 이름·검색 칸(누르면 찾기 창, `⌘K` 표시)·「홈」(`/`, 옆에 내가 할 것의 수)·「파일」(`/files` 전체 화면)·채널 목록·「채널 만들기」·하단 연결 상태와 「설정」(lucide 톱니 + 글자 — `/settings`).
 │     │                    admin 이상이면 「설정」에 확인 안 한 운영 사건 배지(features/settings-shell OpsBadge — ops/status 의 unacked warn + error, 0 이면 없음, 100 이상 「99+」,
 │     │                    sr-only 「(확인 안 한 사건 n건)」, `ops.event` 로 실시간, 주기 재조회는 없다). 에이전트·멤버·연결·운영·알림·내 계정·로그아웃은 설정 탭에 있다
 │     │                    `/settings` 가 그려져 있는 동안 넓은 화면의 사이드바는 설정 메뉴(features/settings-shell SettingsSidebar)로 바뀐다 — 들어오기 전 자리를 기억해 「대화로 돌아가기」 에 준다
@@ -1001,7 +1001,8 @@ src/
 │  │                       이 기기에 푸시가 켜져 있으면(`pushOnThisDevice`) 쉰다 — 푸시가 대신 울린다(PWA 스펙 결정 8).
 │  │                       이미 답한 승인은 `handlers.ts` 가 `apply` **뒤** 들어온 페이로드의 `status` 로 거른다. `tag` 는 `approval:<id>`)
 │  │                       decider.ts(canDecideApproval — 카드 버튼과 탭 안 알림(realtime/handlers)이 같이 본다: dodok_control 은 requestedBy 가 있고 나와 같을 때만(역할 무관), 다른 종류는 admin 이상).
-│  │                       확인 카드(dodok_control)는 ApprovalCard 안의 갈래 — 버튼 「허용」「거절」, 남에게 「@<핸들> 의 확인을 기다립니다」, 결정자 줄 「선택: 허용 · @mia」는 이 종류에만
+│  │                       확인 카드(dodok_control)는 ApprovalCard 안의 갈래 — 버튼 「허용」「거부」, 남에게 「@<핸들> 의 확인을 기다립니다」, 결정자 줄 「선택: 허용 · @mia」는 이 종류에만
+│  │                       useResolve.ts(답하는 한 길 — 대화의 카드와 홈이 함께 쓴다) · labels.ts(결정과 까닭의 글)
 │  ├─ attachments/         Phase 2 ③. 메시지 첨부와 작성기 올리기. url.ts(`artifact://<id>` → `/api/v1/attachments/<id>[?download=1]`) ·
 │  │                       resolve.ts(순수: 카드의 `artifact://<ref>` → **그 메시지의** 첨부. 이름 후보를 우선순위로 — 그대로 → 디코드 → 관대한 디코드 → 저장 규칙으로 다듬은 것,
 │  │                       마지막에 id. `https://` 는 그대로, 그 밖은 blocked — 스펙 11장 Ruling 5) · format.ts(크기 문구) ·
@@ -1049,8 +1050,10 @@ src/
 │  │                       FileBlock — 첨부면 FileCard, https 면 이름·크기 + 「열기」 · artifact.tsx — 못 푼 값의 문구 둘 「첨부를 찾을 수 없습니다」·「열 수 없는 링크입니다」, 셋이 `resolveRef` 와 같이 쓴다) ·
 │  │                       modal/(ComponentModal — `triggerLabel` 버튼 + Dialog + 제출, ack 오류는 대화상자 안 · fields.tsx — 필드 7종 → 위젯, 못 읽는 입력은
 │  │                       제출 때 `validity.badInput` · validate.ts — 순수 화면 검사(서버 `fieldSchema` 와 같은 경계, 코드 포인트로 센다), 칸 id 로 찾는 객체는 프로토타입 없이)
+│  ├─ home/                홈(`/`). HomePage(답할 승인, 최근 대화, 여러 채널의 현황 묶음) · ApprovalRows(ui `ApprovalRequest`. 일부만 온 명령은 허용을 두지 않는다 — shared `wholeRequest`) ·
+│  │                       kept.ts(순수: 홈에 있는 동안 줄의 차례를 지킨다) · RecentList · FirstSteps(채널이 없을 때) · HomeLink(사이드바의 줄과 수) · queries(승인과 현황판 밖의 것은 여기서 받고, 실시간은 `homeApprovalsChanged`·`recentConversationsChanged`)
 │  ├─ channels/            ChannelList(보관한 채널은 없다. 읽지 않음 — 굵게는 이름 span 의 `font-semibold` + 숨긴 글 「(안 읽음)」, 멘션 배지는 보이는 수 `aria-hidden` + 숨긴 글
-│  │                       「(멘션 N개)」·「(멘션 99개 이상)」(보이는 「99+」), 보고 있는 채널(`aria-current` 와 같은 앞머리 일치)은 굵게 하지 않고 배지는 남긴다, 현황이 `ready` 가 아니면 둘 다 없다) · CreateChannelDialog(만들면 설정으로) · HomeRedirect(`/` → 첫 채널, 들어올 때 받은 목록으로만 판단) ·
+│  │                       「(멘션 N개)」·「(멘션 99개 이상)」(보이는 「99+」), 보고 있는 채널(`aria-current` 와 같은 앞머리 일치)은 굵게 하지 않고 배지는 남긴다, 현황이 `ready` 가 아니면 둘 다 없다) · CreateChannelDialog(만들면 설정으로) ·
 │  │                       mutations(useArchiveChannel·useUnarchiveChannel — 둘째 클릭은 버리고 실패만 푼다) · archived.ts(isChannelArchived(`Boolean(archivedAt)`) · applyChannel(상세·사이드바 목록·보관 목록
 │  │                       캐시 셋을 한곳에서 — wire channel.updated 와 보관·해제 응답) · refreshArchivedChannel(409 CHANNEL_ARCHIVED 뒤 다시 받기) · ChannelArchivedContext — 채널 화면이 아래(메시지 목록·카드·
 │  │                       오른쪽 패널)에 보관 여부를 내려 준다) · ArchivedNotice.tsx(보관한 채널의 작성기 자리 「보관된 채널입니다.」 + admin 이상 「보관 해제」 — 「보관 해제」 단추는 이 자리 하나)

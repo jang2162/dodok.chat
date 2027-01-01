@@ -23,6 +23,7 @@ The same thing has the same name on every page. Check this table before you writ
 | Document | 문서 | A web-style page made by an agent or a person. An attached file is not a document |
 | Effort | 추론 강도 | How hard a model thinks before it answers |
 | Handle | 핸들 | The name after `@` |
+| Home | 홈 | The screen you see when you open the app. It gathers what needs you |
 | Item | 항목 | One result or decision on the board |
 | Mention | 멘션 | Calling someone with `@` |
 | OpenClaw Gateway | OpenClaw Gateway | The program that runs OpenClaw agents |

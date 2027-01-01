@@ -82,6 +82,10 @@ describe("shouldPersist", () => {
     expect(yes(qk.teamMembers)).toBe(false);
     expect(yes(qk.invites)).toBe(false);
   });
+  it("홈은 최근 대화만 — 오프라인으로 열어도 갈 곳이 있게. 지나간 승인은 담지 않는다", () => {
+    expect(yes(["home", "conversations"])).toBe(true);
+    expect(yes(["home", "approvals"])).toBe(false);
+  });
   it("채널·멤버는 최근 목록에 있는 채널만", () => {
     for (const head of ["channel", "members"]) {
       expect(yes([head, CH])).toBe(true);

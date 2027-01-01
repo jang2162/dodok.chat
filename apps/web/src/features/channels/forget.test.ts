@@ -142,6 +142,21 @@ describe("앱을 닫은 사이 빠진 채널", () => {
   });
 });
 
+describe("홈의 최근 대화에만 있던 채널", () => {
+  it("열어 본 적이 없어도 사본에서 세션의 이름을 지운다", async () => {
+    const storage = memoryStorage();
+    const { qc } = await open(storage);
+    qc.setQueryData(qk.me, ME);
+    qc.setQueryData(
+      ["home", "conversations"],
+      [{ id: uid(51), channelId: CH, title: SECRET, lastMessageAt: "2027-01-01T00:00:00.000Z" }],
+    );
+    await vi.waitFor(() => expect(storage.map.get(PERSIST_KEY)).toContain(SECRET));
+    attach(qc).serverEmit("connect");
+    await vi.waitFor(() => expect(storage.map.get(PERSIST_KEY)).not.toContain(SECRET));
+  });
+});
+
 describe("끊긴 사이 빠진 채널", () => {
   /** 다시 붙는다 — 처음 붙을 때는 아는 것이 없다 */
   function reconnect(qc: QueryClient, seed: () => void) {

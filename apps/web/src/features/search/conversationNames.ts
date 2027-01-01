@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useArchivedChannels, useChannels } from "@/api/queries";
-import { directTitle, isLoneGroup, useDirects } from "@/features/directs/queries";
+import { directTitle, isLoneGroup, isOneStream, useDirects } from "@/features/directs/queries";
 import { useDms } from "@/features/dms/queries";
 
 /**
@@ -29,4 +29,22 @@ export function useConversationNames(
     [channels, archived, dms, directs],
   );
   return useCallback((channelId: string) => names.get(channelId), [names]);
+}
+
+/**
+ * 여러 곳의 대화를 한 줄기로 늘어놓을 때의 이름 둘 — 그 대화의 제목과 있는 곳. 세션이 없는 사람 DM 은 제목이 없어(서버는 늘 「DM」 을 준다)
+ * 상대의 이름이 제목이다
+ */
+export function useConversationPlace(): (c: { channelId: string; title: string }) => {
+  title: string;
+  place: string;
+} {
+  const nameOf = useConversationNames();
+  const directs = useDirects().data;
+  return ({ channelId, title }) => {
+    const direct = directs?.find((d) => d.channel.id === channelId);
+    return direct && isOneStream(direct)
+      ? { title: `${directTitle(direct)}${isLoneGroup(direct) ? " (그룹)" : ""}`, place: "DM" }
+      : { title, place: nameOf(channelId) ?? "#알 수 없는 채널" };
+  };
 }

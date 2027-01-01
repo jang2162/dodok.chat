@@ -1491,6 +1491,63 @@ describe("승인 이벤트", () => {
   });
 });
 
+describe("홈", () => {
+  const stale = (qc: QueryClient, key: readonly string[]) => qc.getQueryState(key)?.isInvalidated === true;
+  const held = () => {
+    const s = setup();
+    for (const key of [APPROVALS, RECENT]) s.queryClient.setQueryData(key, []);
+    return s;
+  };
+  const APPROVALS = ["home", "approvals"];
+  const RECENT = ["home", "conversations"];
+
+  it.each([
+    ["승인이 생겼다", "approval.requested", { approval: approval() }],
+    ["승인이 끝났다", "approval.resolved", { approval: approval({ status: "expired" }) }],
+    ["답할 차례가 바뀌었다", "channel.work", { channelId: CH, agentIds: [], needsReply: true }],
+    ["누구의 역할이 바뀌었다", "people.changed", { people: [] }],
+    ["에이전트의 DM 허용이 바뀌었다", "agents.changed", {}],
+    ["비공개 채널의 참여자가 바뀌었다", "channel.member.changed", { channelId: CH, members: [] }],
+  ])("%s — 답할 승인을 다시 받는다", (_why, event, payload) => {
+    const { fake, queryClient } = held();
+    fake.serverEmit(event, payload);
+    expect(stale(queryClient, APPROVALS)).toBe(true);
+  });
+
+  it("일을 시작하고 끝내는 것만으로는 다시 받지 않는다", () => {
+    const { fake, queryClient } = held();
+    fake.serverEmit("channel.work", { channelId: CH, agentIds: [AGENT], needsReply: false });
+    expect(stale(queryClient, APPROVALS)).toBe(false);
+  });
+
+  it("어느 대화에 글이 오면 최근 대화를 다시 받는다 — 줄지어 와도 곧바로 한 번, 그 뒤로는 모아서", () => {
+    vi.useFakeTimers();
+    try {
+      const { fake, queryClient } = held();
+      const fresh = () => queryClient.setQueryData(RECENT, []);
+      const say = () =>
+        fake.serverEmit("channel.activity", {
+          channelId: CH,
+          conversationId: CH,
+          seq: 1,
+          authorType: "agent",
+          authorId: AGENT,
+          mentions: [],
+        });
+      say();
+      expect(stale(queryClient, RECENT)).toBe(true);
+      fresh();
+      say();
+      say();
+      expect(stale(queryClient, RECENT)).toBe(false);
+      vi.advanceTimersByTime(3_000);
+      expect(stale(queryClient, RECENT)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("승인 알림", () => {
   let stub: ReturnType<typeof stubNotification>;
   /** 알림이 뜰 수 있는 판 — 권한 있음, 에이전트·채널 이름은 캐시에 */

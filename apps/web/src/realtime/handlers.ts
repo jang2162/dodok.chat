@@ -20,6 +20,7 @@ import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
 import { forgetApproval, notifyApproval } from "@/features/approvals/notify";
+import { HOME, homeApprovalsChanged, recentConversationsChanged } from "@/features/home/queries";
 import { applyChannel, isChannelArchived } from "@/features/channels/archived";
 import { dropLostChannels, forgetChannels } from "@/features/channels/forget";
 import { clearLost } from "@/features/channels/private";
@@ -336,6 +337,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      */
     "approval.requested": ({ approval }) => {
       useApprovalStore.getState().apply(approval);
+      homeApprovalsChanged(qc);
       // 이미 답한 승인은 알리지 않는다 — 재접속 되감기·늦게 온 프레임이 확정 뒤에 올 수 있다
       if (approval.status !== "pending") return;
       // 결정할 수 있는 사람에게만 — 카드 버튼과 같은 규칙(`canDecideApproval`). 다른 사람은 카드만 본다
@@ -364,6 +366,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     },
     "approval.resolved": ({ approval }) => {
       useApprovalStore.getState().apply(approval);
+      homeApprovalsChanged(qc);
       forgetApproval(approval.id);
     },
     /**
@@ -399,6 +402,9 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 워크스페이스 방으로 온다 — 구독하지 않은 채널도. 보관하면 사이드바에서 빠지고 열린 화면은 상세 캐시로 읽기 전용이 된다(`applyChannel`)
      */
     "channel.updated": ({ channel }) => {
+      // 보관하면 홈에서 빠지고 보관 해제하면 돌아온다
+      homeApprovalsChanged(qc);
+      recentConversationsChanged(qc);
       // DM(「이 DM의 지시」)은 상세만 바꾸고 DM 목록을 다시 받는다 — 채널 목록·보관 목록에 넣지 않는다. DM 에는 보관이 없다
       if (isDmChannel(channel)) {
         qc.setQueryData<Channel>(qk.channel(channel.id), channel);
@@ -421,7 +427,11 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다
      */
     "channel.hidden": ({ channelIds }) => forgetChannels(qc, channelIds),
-    "channel.member.changed": ({ channelId, members }) => qc.setQueryData(qk.members(channelId), members),
+    "channel.member.changed": ({ channelId, members }) => {
+      qc.setQueryData(qk.members(channelId), members);
+      homeApprovalsChanged(qc);
+      recentConversationsChanged(qc);
+    },
     /**
      * 세션이 생겼다·바뀌었다(제목·닫기·다시 열기 — 채널 룸, 계획 판정 PS12). 세션 캐시와 그 채널의 목록 칸에 반영한다 — 다른 탭·다른
      * 사람이 만든 세션이 목록 맨 위에 들고, 보던 세션이 닫히면 작성기 자리가 안내로 바뀐다(Review Focus 2)
@@ -429,6 +439,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     "conversation.created": ({ conversation }) => applyConversation(qc, conversation),
     "conversation.updated": ({ conversation }) => {
       applyConversation(qc, conversation);
+      recentConversationsChanged(qc);
       // 항목 상세의 연결 줄이 서브세션의 상태를 보인다
       const item = conversation.subsession?.boardItem;
       if (item) boardChanged(qc, { channelId: conversation.channelId, itemId: item.id });
@@ -450,6 +461,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 고르는 중인 등록 대화상자를 다시 부르지 않게(adapter.status 와 같은 까닭)
      */
     "agents.changed": () => {
+      homeApprovalsChanged(qc);
       void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
       void qc.invalidateQueries({ queryKey: qk.membersAll });
       // DM 의 읽기 전용 사유(보관·꺼짐·허용 범위)는 에이전트를 따른다 — 작성기 자리가 사유 줄로 바뀌게(계획 Review Focus 4)
@@ -462,7 +474,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     "presence.changed": ({ entries }) => usePresenceStore.getState().applyChanged(entries),
     // 채널마다 도는 일 — 스냅숏은 연결마다 통째로, 변화는 그 채널의 지금 값
     "channel.work.snapshot": ({ channels }) => useWorkStore.getState().applySnapshot(channels),
-    "channel.work": (work) => useWorkStore.getState().apply(work),
+    "channel.work": (work) => {
+      // 내가 답할 차례가 생겼거나 없어졌다 — 시간이 지난 승인은 이것으로만 온다
+      if ((useWorkStore.getState().byChannel[work.channelId]?.needsReply ?? false) !== work.needsReply)
+        homeApprovalsChanged(qc);
+      useWorkStore.getState().apply(work);
+    },
     // 본인 상태 — 다른 탭·기기에서 바꾼 것을 「내 계정」·내 패널이 맞춘다
     "me.status": ({ status }) => {
       qc.setQueryData<MeResponse>(qk.me, (prev) => prev && { ...prev, status });
@@ -483,6 +500,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 멤버 표·대기 초대(가입은 초대를 쓰고, 강등·비활성화는 링크를 폐기한다)는 낡은 것으로 둔다 — 보고 있는 화면만 다시 부른다
      */
     "people.changed": ({ people }) => {
+      homeApprovalsChanged(qc);
       qc.setQueryData(qk.people, people);
       // 마침 받는 중이던 목록은 이 변화 전의 응답일 수 있다 — 늦게 와 위 값을 덮지 않게 새로 받는다
       void qc.invalidateQueries({
@@ -569,6 +587,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 보이면 더하지 않는다(읽음 전송이 맡는다) — 같은 채널의 다른 세션 글은 더한다
      */
     "channel.activity": (activity) => {
+      recentConversationsChanged(qc);
       // DM 이면 사이드바 DM 줄을 최근 활동순 맨 위로(모르는 채널이면 DM 목록을 다시 받는다 — 다른 기기에서 처음 쓴 DM)
       if (!knownChannel(activity.channelId)) void invalidateDms(qc);
       else {
@@ -634,6 +653,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void qc.invalidateQueries({ queryKey: ["files"] });
       // 문서도 document.changed 로만 온다
       void qc.invalidateQueries({ queryKey: ["documents"] });
+      void qc.invalidateQueries({ queryKey: HOME });
       // 현황도 board.changed 로만 온다
       void qc.invalidateQueries({ queryKey: ["board"] });
       // 개인 섹션은 me.sidebar 로만 고친다 — 끊긴 사이 다른 탭의 저장을 메운다

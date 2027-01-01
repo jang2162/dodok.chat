@@ -135,8 +135,11 @@ export function shellGet(input: RequestInfo | URL, init?: RequestInit): Response
   // 채널 주소(`/c/<id>`)가 최근 세션으로 넘길 때 — 기본은 채널마다 「이전 대화」 하나
   const sessions = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)\/conversations(\?|$)/.exec(url);
   if (sessions?.[1]) return json(200, { conversations: [conversationOf(sessions[1])] });
-  // 사이드바 「현황」의 숫자 — 기본은 할 것 없음
+  // 홈과 사이드바 「홈」의 숫자 — 기본은 답할 승인도, 할 것도, 최근 대화도 없음
   if (url === "/api/v1/orgs/default/board-items/my-turn") return json(200, { total: 0 });
+  if (url === "/api/v1/orgs/default/board-items/overview") return json(200, { groups: [] });
+  if (url === "/api/v1/orgs/default/home/approvals") return json(200, { data: [], total: 0 });
+  if (url === "/api/v1/orgs/default/home/conversations") return json(200, { data: [] });
   const m = /^\/api\/v1\/orgs\/default\/channels\/([^/]+)(\/members)?$/.exec(url);
   if (m?.[1]) return m[2] ? json(200, { members: [] }) : json(200, { channel: channelOf(m[1]) });
   return undefined;

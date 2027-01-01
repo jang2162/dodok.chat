@@ -23,7 +23,7 @@ const OLD_USER = { id: "u1", handle: "alice", displayName: "앨리스" };
 
 /**
  * lookup·accept 를 가르는 가짜 서버. accept 가 2xx 면 그 뒤 me 는 새 사용자(쿠키가 구워진 것처럼),
- * 셸이 부르는 채널 목록은 `ch1` 하나 — 첫 채널로 가는지 본다
+ * 셸이 부르는 채널 목록은 `ch1` 하나 — 홈으로 가는지 본다
  */
 function stubServer({
   lookup = () => json(200, LOOKUP),
@@ -338,7 +338,7 @@ describe("JoinPage", () => {
     const { history } = renderRoute(`/join/${TOKEN}`);
     await fillForm({ 이메일: "  mia@example.com  " });
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
-    await waitFor(() => expect(history.location.pathname).toBe("/c/ch1/s/ch1"));
+    await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(JSON.parse(String(callsTo(fetch, "/invites/accept")[0]?.[1]?.body))).toMatchObject({
       email: "mia@example.com",
     });
@@ -364,13 +364,13 @@ describe("JoinPage", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("5회");
   });
 
-  it("성공하면 주소에서 토큰이 사라지고(replace) 로그인된 채로 첫 채널로 간다", async () => {
+  it("성공하면 주소에서 토큰이 사라지고(replace) 로그인된 채로 홈으로 간다", async () => {
     const fetch = stubServer();
     const { router, history, queryClient } = renderRoute(`/join/${TOKEN}`);
     await fillForm();
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
 
-    await waitFor(() => expect(history.location.pathname).toBe("/c/ch1/s/ch1"));
+    await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(history.location.href).not.toContain(TOKEN);
     // 가입 화면 항목을 갈아 끼웠다 — 뒤로 가기로 토큰 주소에 돌아가지 않는다
     expect(router.history.canGoBack()).toBe(false);
@@ -399,7 +399,7 @@ describe("JoinPage", () => {
     await fillForm();
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
 
-    await waitFor(() => expect(history.location.pathname).toBe("/c/ch1/s/ch1"));
+    await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(reset).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData<{ user: { id: string } }>(qk.me)?.user.id).toBe("u2");
   });

@@ -30,6 +30,7 @@ import {
 import { z } from "zod";
 import { api, ApiRequestError, NetworkError } from "@/api/http";
 import { useChannel } from "@/api/queries";
+import { refetchEvery } from "@/api/refetchEvery";
 
 const VIEW = (channelId: string) => ["board", "view", channelId] as const;
 const ITEM = (id: string) => ["board", "item", id] as const;
@@ -139,23 +140,8 @@ export const useBrief = (id: string) =>
     meta: { silent: true },
   });
 
-const OVERVIEW_EVERY_MS = 3_000;
-const waiting = new WeakMap<QueryClient, { again: boolean }>();
-/** 읽을 수 있는 모든 채널의 변경이 여기로 온다. 에이전트가 바쁘면 줄지어 와서, 곧바로 한 번 받고 그 뒤로는 3초에 한 번까지만 받는다 */
-function overviewChanged(qc: QueryClient): void {
-  const held = waiting.get(qc);
-  if (held) {
-    held.again = true;
-    return;
-  }
-  const mine = { again: false };
-  waiting.set(qc, mine);
-  void qc.invalidateQueries({ queryKey: OVERVIEW });
-  setTimeout(() => {
-    waiting.delete(qc);
-    if (mine.again) overviewChanged(qc);
-  }, OVERVIEW_EVERY_MS);
-}
+/** 읽을 수 있는 모든 채널의 변경이 여기로 온다 */
+const overviewChanged = refetchEvery(OVERVIEW, 3_000);
 
 /** 실시간 — 바뀌었다는 것만 온다. 보고 있는 것만 다시 받는다 */
 export function boardChanged(qc: QueryClient, p: { channelId: string; itemId?: string | undefined }): void {

@@ -112,13 +112,12 @@ describe("ResetPage", () => {
     expect(await screen.findByText("잠시 뒤 다시 시도하세요")).toBeInTheDocument();
   });
 
-  it("성공하면 토큰을 주소에서 걷고 첫 채널로 간다", async () => {
+  it("성공하면 토큰을 주소에서 걷고 홈으로 간다", async () => {
     const fetch = stubServer();
     const { router, history } = renderRoute(`/reset/${TOKEN}`);
     await fillPasswords("correct-horse-battery");
     await userEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
-    // 첫 채널 주소는 곧바로 그 채널의 최근 세션으로 넘어간다(app/router toLatestSession) — 기다리는 사이 지나칠 수 있어 둘 다 받는다
-    await waitFor(() => expect(history.location.pathname).toMatch(/^\/c\/ch1(\/s\/ch1)?$/));
+    await waitFor(() => expect(history.location.pathname).toBe("/"));
     expect(history.location.href).not.toContain(TOKEN);
     expect(router.history.canGoBack()).toBe(false);
     expect(JSON.parse(String(callsTo(fetch, "/invites/reset")[0]?.[1]?.body))).toEqual({

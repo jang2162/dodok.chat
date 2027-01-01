@@ -1404,15 +1404,15 @@ describe("여러 채널의 현황", () => {
         ],
       }),
     );
-    renderRoute("/board");
-    const page = await screen.findByTestId("page-board");
+    renderRoute("/");
+    const page = await screen.findByTestId("page-home");
     const link = await within(page).findByRole("link", { name: /항목 1/ });
     expect(link).toHaveTextContent(`#${channelOf(CH).name}`);
     expect(link).toHaveAttribute("href", `/c/${CH}/board/${mine.id}`);
     expect(within(page).queryByRole("link", { name: /항목 2/ })).toBeNull();
     await click(/다른 사람이 할 것/, "button", page);
     expect(within(page).getByRole("link", { name: /항목 2/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^현황.*1.*내가 할 것/ })).toHaveAttribute("href", "/board");
+    expect(screen.getByRole("link", { name: /^홈.*1.*내가 할 것/ })).toHaveAttribute("href", "/");
   });
   it("다른 채널의 변경이 줄지어 와도 숫자는 곧바로 한 번, 그 뒤 한 번만 새로 받는다", async () => {
     let asked = 0;
@@ -1426,14 +1426,14 @@ describe("여러 채널의 현황", () => {
     }
     await waitFor(() => expect(asked).toBe(2));
     await waitFor(() => expect(asked).toBe(3), { timeout: 5000 });
-    expect(await screen.findByRole("link", { name: /^현황.*3/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^홈.*3/ })).toBeInTheDocument();
   });
   it("없으면 비었다고, 실패하면 다시 시도하게 한다", async () => {
     let ok = false;
     answer.set("GET /board-items/overview", () =>
       ok ? json(200, { groups: [] }) : failure("VALIDATION", {}, 400),
     );
-    renderRoute("/board");
+    renderRoute("/");
     await screen.findByText(/현황을 불러오지 못했습니다/, {}, { timeout: 5000 });
     ok = true;
     await click("다시 시도");

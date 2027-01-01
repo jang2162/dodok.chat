@@ -51,7 +51,7 @@ export const useResetPassword = () => useInviteMutation<ResetPasswordBody>("/inv
 /**
  * 수락이 끝난 뒤 — 새 사용자로 바뀌었으니 앞 사용자의 클라이언트 상태를 비우고(다른 계정으로 로그인해 있던 브라우저),
  * `/` 로 **바꿔** 간다. 라우터의 replace 이동은 `history.replaceState` 라 토큰 든 주소가 주소창·뒤로 가기에서 사라진다(스펙 7장).
- * me 는 앱 가드가 새 쿠키로 다시 받고, `/` 는 첫 채널로 보낸다
+ * me 는 앱 가드가 새 쿠키로 다시 받고, `/` 는 홈이다
  */
 export function useFinishInvite() {
   const qc = useQueryClient();

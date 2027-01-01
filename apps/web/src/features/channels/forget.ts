@@ -1,10 +1,11 @@
-import type { Channel, DirectSummary, DmSummary } from "@dodok/shared";
+import type { Channel, DirectSummary, DmSummary, RecentConversation } from "@dodok/shared";
 import type { Query, QueryClient } from "@tanstack/react-query";
 import { api, ApiRequestError } from "@/api/http";
 import { qk, refetchLatest } from "@/api/queries";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { draftsOf } from "@/features/composer/drafts";
+import { RECENT } from "@/features/home/queries";
 import { useUnread } from "@/features/reads/useUnread";
 import { useRunStore } from "@/features/runs/runStore";
 import { dropDrafts } from "@/features/surfaces/drafts";
@@ -103,6 +104,8 @@ function knownChannels(qc: QueryClient): Set<string> {
   return new Set([
     ...lists.map((c) => c.id),
     ...(qc.getQueryData<string[]>(qk.recentChannels) ?? []),
+    // 열어 본 적 없는 채널도 홈의 최근 대화에는 세션의 이름이 있다
+    ...(qc.getQueryData<RecentConversation[]>(RECENT) ?? []).map((c) => c.channelId),
     ...maps,
     ...cached,
   ]);

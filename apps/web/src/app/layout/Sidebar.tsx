@@ -11,11 +11,11 @@ import { OpsBadge } from "@/features/settings-shell/OpsBadge";
 import { useBaseZone } from "@/features/grouping/dnd";
 import { SidebarDndProvider } from "@/features/sidebar/dnd";
 import { CreateSectionButton, SidebarSections } from "@/features/sidebar/SidebarSections";
-import { OverviewLink } from "@/features/board/OverviewPage";
+import { HomeLink } from "@/features/home/HomeLink";
 import { ConnectionDots } from "./ConnectionDots";
 
 /**
- * 왼쪽 사이드바(스펙 2.4): 워크스페이스 이름, 검색 칸(검색 대화상자를 연다 — 스레드·검색 스펙 5.4)과 「파일」(전체 화면), 채널 목록·「채널 만들기」,
+ * 왼쪽 사이드바(스펙 2.4): 워크스페이스 이름, 검색 칸(검색 대화상자를 연다 — 스레드·검색 스펙 5.4)과 「홈」, 「파일」(전체 화면), 채널 목록·「채널 만들기」,
  * 「다이렉트 메시지」 절(에이전트 DM 스펙 3.1 — 채널 목록과 같은 스크롤 상자). 개인 섹션(사이드바 섹션 스펙)은 두 절 위에, 「섹션 만들기」는
  * 두 절 아래에,
  * 하단은 연결 상태와 「설정」 하나(설정 통합 스펙 「사이드바」 절 — 에이전트·멤버·연결·운영·알림·내 계정·로그아웃은 `/settings` 의 탭).
@@ -49,7 +49,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             ⌘K
           </kbd>
         </button>
-        <OverviewLink onNavigate={onNavigate} />
+        <HomeLink onNavigate={onNavigate} />
         {/* 내가 읽을 수 있는 모든 대화의 파일(파일함 스펙 「어디서 여나」) */}
         <Link
           to="/files"

@@ -76,7 +76,9 @@ Some cards have input fields on the card itself. Fill in the fields marked with 
 When an agent needs approval for a tool, the run waits and an approval card appears inside that agent's answer. If the card is off the screen, a bar above the message box shows who is waiting. Select **보기** (View) to go to the card.
 
 1. Read the tool name and its input. Select **전체 보기** (View all) to see the full input.
-2. Select **이번만 허용** (Allow once), **항상 허용** (Always allow), or **거절** (Deny).
+2. Select **이번만 허용** (Allow once), **항상 허용** (Always allow), or **거부** (Deny).
+
+Requests that you can answer are also gathered on **홈** (Home), so you can answer them without opening the conversation. If only part of a long command arrived, select **대화에서 보기** (View in conversation) and answer there.
 
 Who can decide depends on where the run started:
 
@@ -91,7 +93,7 @@ A request that nobody answers expires and counts as denied. For runner agents, t
 
 ## Confirm a settings change
 
-An agent can ask to change channel or agent settings for you. The confirmation card shows what changes and who asked. Only the person who asked can select **허용** (Allow) or **거절** (Deny).
+An agent can ask to change channel or agent settings for you. The confirmation card shows what changes and who asked. Only the person who asked can select **허용** (Allow) or **거부** (Deny).
 
 ## Stop or retry a run
 

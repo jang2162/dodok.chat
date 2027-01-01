@@ -10,6 +10,7 @@ import type { DehydratedState, QueryClient } from "@tanstack/react-query";
 import { del, get, set } from "idb-keyval";
 import { qk } from "@/api/queries";
 import type { Timeline } from "@/features/messages/timeline";
+import { RECENT } from "@/features/home/queries";
 import { withholdSent } from "@/features/surfaces/sent";
 import type { RecentThreads } from "@/features/threads/queries";
 
@@ -71,6 +72,8 @@ export function shouldPersist(
     head === "recentThreads"
   )
     return query.queryKey.length === 1;
+  // 홈의 최근 대화 — 오프라인으로 연 앱에도 갈 곳이 있게. 답할 승인은 지나간 값이라 담지 않는다
+  if (head === RECENT[0]) return query.queryKey.length === 2 && id === RECENT[1];
   const recentChannel = typeof id === "string" && recent.includes(id);
   if (head === "channel" || head === "members") return query.queryKey.length === 2 && recentChannel;
   // 세션: 그 채널의 마지막으로 본 세션만 — 새 세션 창은 대화가 아니라 담지 않는다(그 이름은 기록에 남지 않는다)

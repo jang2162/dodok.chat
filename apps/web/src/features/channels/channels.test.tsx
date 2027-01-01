@@ -76,7 +76,7 @@ describe("ChannelList", () => {
 
 describe("ChannelList 읽지 않음", () => {
   const C = channelOf("c", { name: "dev" });
-  /** 열어 둘 채널 — 「/」 는 첫 채널로 넘어가 그 채널이 보고 있는 채널이 된다 */
+  /** 열어 둘 채널 */
   const D = channelOf("d", { name: "lobby" });
   /** 채널마다 세션 하나(따로 주지 않으면) — 사이드바 한 줄은 그 채널 세션들의 합이다 */
   const unreadRow = (channelId: string, over: Partial<ConversationUnread> = {}): ConversationUnread => ({
@@ -276,59 +276,5 @@ describe("CreateChannelDialog", () => {
     expect(toastError).toHaveBeenCalledTimes(1);
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "만들기" })).toBeEnabled();
-  });
-});
-
-describe("HomeRedirect", () => {
-  it("채널이 있으면 첫 채널로 replace 이동한다 — 채널 주소는 그 채널의 최근 세션으로 다시 replace", async () => {
-    stubServer({ channels: [A, B] });
-    const { router, history } = renderRoute("/");
-    const actions: string[] = [];
-    history.subscribe(({ action }) => actions.push(action.type));
-    expect(await screen.findByTestId("page-channel")).toBeInTheDocument();
-    await waitFor(() => expect(router.state.location.pathname).toBe("/c/a/s/a"));
-    expect(actions.every((a) => a === "REPLACE")).toBe(true);
-    expect(history.length).toBe(1);
-  });
-
-  it("빈 상태에서 만들면 /c/<id>/settings 에 도착해 머문다(첫 채널로 가는 이동이 덮지 않는다)", async () => {
-    stubServer();
-    const { router, history } = renderRoute("/");
-    const moves: string[] = [];
-    history.subscribe(({ location, action }) => moves.push(`${action.type} ${location.pathname}`));
-    const home = await screen.findByTestId("page-home");
-    await userEvent.click(await within(home).findByRole("button", { name: "채널 만들기" }));
-    const dialog = await screen.findByRole("dialog", { name: "채널 만들기" });
-    await userEvent.type(within(dialog).getByLabelText("이름"), "general{Enter}");
-
-    expect(await screen.findByTestId("page-channel-panel")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/c/new-1/s/new/settings");
-    expect(moves).toEqual(["PUSH /c/new-1/s/new/settings"]);
-  });
-
-  it("머무는 동안 목록에 채널이 생겨도 이동하지 않는다 — 「만들기」가 보낸 /settings 를 덮지 않게", async () => {
-    stubServer();
-    const { router, queryClient, history } = renderRoute("/");
-    const moves: string[] = [];
-    history.subscribe(({ location, action }) => moves.push(`${action.type} ${location.pathname}`));
-    await within(await screen.findByTestId("page-home")).findByText("채널이 없습니다");
-
-    // 만들기 mutation·다른 탭의 wire 갱신이 하는 일과 같다 — 목록 캐시에 새 채널이 들어온다
-    act(() => {
-      queryClient.setQueryData<Channel[]>(qk.channels, [channelOf("new-1", { name: "general" })]);
-    });
-    await waitFor(() => expect(screen.getByRole("link", { name: /general/ })).toBeInTheDocument());
-    expect(screen.getByTestId("page-home")).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/");
-    expect(moves).toEqual([]);
-  });
-
-  it("채널이 없으면 「채널이 없습니다」와 「채널 만들기」 — 누르면 대화상자", async () => {
-    stubServer();
-    renderRoute("/");
-    const home = await screen.findByTestId("page-home");
-    expect(await within(home).findByText("채널이 없습니다")).toBeInTheDocument();
-    await userEvent.click(within(home).getByRole("button", { name: "채널 만들기" }));
-    expect(await screen.findByRole("dialog", { name: "채널 만들기" })).toBeInTheDocument();
   });
 });
