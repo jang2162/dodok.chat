@@ -31,12 +31,12 @@ export function enterSourceRoot(
   if (existsSync(env)) proc.loadEnvFile(env);
 }
 
-const USAGE = `사용법: dodok-server [명령]
+export const USAGE = `사용법: dodok-server [명령]
   serve         서버를 시작합니다(기본)
   config check  설정을 검사하고, 비밀을 가린 최종 값을 보여 줍니다. 서버를 시작하거나 데이터를 열지 않습니다
   storage check 첨부 저장소(S3)에 연결되는지 확인합니다. 아무것도 저장하지 않습니다
 ${DB_USAGE}
-${authUsage}`;
+${authUsage.join("\n")}`;
 
 /** 컨테이너의 `dodok-server` 이고 `node dist/main.js` 와 같다. 모르는 명령은 서버를 띄우지 않고 2 로 끝난다 */
 async function run(argv: readonly string[]): Promise<void> {

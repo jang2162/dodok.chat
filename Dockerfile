@@ -9,7 +9,7 @@
 #   runtime 운영 이미지 — 번들 + 그 배치 + 마이그레이션 + 플러그인·러너 tgz + 웹, 비루트
 FROM node:24.21.0-bookworm AS source
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-# 메모리가 작은 곳에서 빌드할 때 Node 의 힙을 묶는다(--build-arg NODE_OPTIONS=--max-old-space-size=1024). 이 단계를 잇는 빌드 단계에만
+# 메모리가 작은 곳에서 빌드할 때 Node 의 힙을 묶는다(--build-arg NODE_OPTIONS=--max-old-space-size=1536). 이 단계를 잇는 빌드 단계에만
 # 닿는다 — runtime 은 다른 베이스라 자기 ENV 를 쓴다
 ARG NODE_OPTIONS=
 WORKDIR /repo

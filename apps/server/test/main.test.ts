@@ -38,7 +38,7 @@ vi.mock("../src/modules/ops/health", () => ({
 }));
 vi.mock("../src/process-handlers", () => ({ installProcessHandlers: fake.installProcessHandlers }));
 
-const { enterSourceRoot } = await import("../src/main");
+const { enterSourceRoot, USAGE } = await import("../src/main");
 
 describe("main 진입점", () => {
   it("직전 종료 표지(startRunState 의 previousClean)를 앱에 넘기고 listen 한다(ops/status 의 previousClean)", () => {
@@ -50,6 +50,15 @@ describe("main 진입점", () => {
       fake.listen.mock.invocationCallOrder[0]!,
     );
   });
+});
+
+it("도움말은 명령마다 한 줄이다", () => {
+  const lines = USAGE.split("\n");
+  for (const name of ["serve", "migrate", "backups seal", "setup key", "admin reset-link", "secrets renew"])
+    expect(
+      lines.filter((l) => l.startsWith(`  ${name}`)),
+      name,
+    ).not.toHaveLength(0);
 });
 
 describe("main 진입점 — S3 모드 부팅 확인(S3 스펙 S3)", () => {

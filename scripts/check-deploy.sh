@@ -179,8 +179,8 @@ app_checks() {
 # ── proxy 모드 ──────────────────────────────────────────────────────────────────────────────────────────────
 name="dodok-check-$$"
 net="$name-net"
-# 빌드 안의 Node 힙 상한(MB)
-build_node_options="--max-old-space-size=${DODOK_CHECK_BUILD_HEAP_MB:-1024}"
+# 빌드 안의 Node 힙 상한(MB). 웹 빌드는 1024 로는 죽고 1280 이면 된다(0.21.0 에서 잼)
+build_node_options="--max-old-space-size=${DODOK_CHECK_BUILD_HEAP_MB:-1536}"
 compose() { docker compose --env-file "$tmp/check.env" -p "$name" --project-directory "$here" -f "$here/compose.yaml" -f "$tmp/override.yaml" "$@"; }
 cleanup() {
   if [[ "$mode" == proxy ]]; then
