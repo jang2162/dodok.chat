@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, IsoDateTime } from "../common";
+import { DocumentSummary } from "../documents";
 import { ConversationTitle } from "../domain";
 
 // GET /api/v1/search (스레드·검색 스펙 5.2)
@@ -50,3 +51,29 @@ export type SearchResult = z.infer<typeof SearchResult>;
 // 본문에 이 문자가 이미 들어 있으면 웹이 가짜 강조를 그리므로 스니펫을 만드는 쪽이 먼저 걷는다
 export const SEARCH_SNIPPET_OPEN = "\u0002";
 export const SEARCH_SNIPPET_CLOSE = "\u0003";
+
+// GET /search/titles — 세션과 문서를 이름으로. 채널과 사람은 화면이 이미 받은 목록에서 찾는다
+
+/** 갈래마다 싣는 수. 더 있으면 `more` 가 참이다 — 읽을 수 없는 것이 더 있다는 것은 말하지 않는다 */
+export const TITLE_SEARCH_LIMIT = 6;
+
+export const TitleSearchQuery = z.object({ q: z.string().trim().min(1).max(200) });
+export type TitleSearchQuery = z.infer<typeof TitleSearchQuery>;
+
+export const FoundConversation = z.object({
+  id: Id,
+  channelId: Id,
+  title: ConversationTitle,
+  /** 마지막 글이 온 때, 글이 없으면 만든 때 */
+  activeAt: IsoDateTime,
+  closed: z.boolean(),
+  subsession: z.boolean(),
+  channelArchived: z.boolean(),
+});
+export type FoundConversation = z.infer<typeof FoundConversation>;
+
+export const TitleSearchResult = z.object({
+  conversations: z.object({ data: z.array(FoundConversation), more: z.boolean() }),
+  documents: z.object({ data: z.array(DocumentSummary), more: z.boolean() }),
+});
+export type TitleSearchResult = z.infer<typeof TitleSearchResult>;

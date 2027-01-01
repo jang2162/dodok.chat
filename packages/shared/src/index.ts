@@ -27,6 +27,7 @@ export * from "./connections";
 export * from "./ops";
 export * from "./orgs";
 export * from "./search";
+export * from "./home";
 export * from "./reads";
 export * from "./work";
 export * from "./reactions";

@@ -1589,6 +1589,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
     const ONLY_ORG: { name: string; min: TeamRole; request: Case["request"] }[] = [
       { name: "GET /board-items/overview", min: "member", request: get("/board-items/overview") },
       { name: "GET /board-items/my-turn", min: "member", request: get("/board-items/my-turn") },
+      { name: "GET /home/approvals", min: "member", request: get("/home/approvals") },
+      { name: "GET /home/conversations", min: "member", request: get("/home/conversations") },
+      { name: "GET /search/titles", min: "member", request: get("/search/titles?q=x") },
       { name: "GET /board-items/overview/:group", min: "member", request: get("/board-items/overview/mine") },
       {
         name: "POST /board-items/:id/tree/refresh",
@@ -2730,6 +2733,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
       }
       const own = await search(mia.token);
       expect((own.json() as SearchResult).hits.map((h) => h.channelId)).toEqual([fx.channelId]);
+    });
+
+    it("GET /home/approvals·/home/conversations·/search/titles — 그 DM 의 것은 주인에게만", async () => {
+      const fx = await dmApproval();
+      const title = `dmtitle${++n}`;
+      await app.db
+        .update(conversations)
+        .set({ title, lastMessageAt: new Date() })
+        .where(eq(conversations.id, fx.conversationId));
+      const read = async (token: string) => {
+        const get = async (path: string) =>
+          (await dmCall(token, { method: "GET", url: `/api/v1/orgs/default${path}` })).body;
+        return [
+          await get("/home/approvals"),
+          await get("/home/conversations"),
+          await get(`/search/titles?q=${title}`),
+        ].map((body) => body.includes(fx.channelId));
+      };
+      for (const role of ROLES) expect(await read(tokens[role]), role).toEqual([false, false, false]);
+      expect(await read(mia.token)).toEqual([true, true, true]);
     });
 
     it("GET /me/unread — 그 DM 의 대화·채널은 주인의 스냅숏에만", async () => {

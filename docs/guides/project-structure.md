@@ -152,6 +152,7 @@ src/
 │                 ConversationReadUpdate({ conversationId, channelId, lastReadSeq } — 서버 → 그 사용자의 user 룸)·
 │                 ChannelActivity({ channelId, conversationId, seq, threadRootId?, authorType user|agent|automation(자동화면 authorId 는 자동화 id), authorId, mentionedUserIds } — 본문 없음, workspace 룸). 이벤트 이름은 `wire/` 에.
 │                 공용 `Channel` 에는 읽음 값을 넣지 않는다 — `channel.updated` 는 워크스페이스 전원(DM 이면 주인)에게 가서 사람마다 다른 값을 실을 수 없다
+├─ home/          홈 — HomeApprovals(지금 내가 결정할 수 있는 승인과 그 세션의 제목, `total`)·RecentConversations(최근에 글이 온 열린 세션)
 ├─ work/          ChannelWork(channelId·agentIds·needsReply) — 채널에서 도는 일. 받는 사람마다 다르다
 ├─ sidebar/       사이드바 개인 섹션 — SidebarSection(id 클라이언트 UUID·name trim 1~40·collapsed·items 채널 id ≤1000)·SidebarLayout({ sections ≤50 } — 섹션 id·항목 id 는
 │                 섹션 사이에서도 겹치면 거절)·EMPTY_SIDEBAR_LAYOUT·SIDEBAR_LIMITS. wire server→client `me.sidebar`({ layout } — user 룸)는 `wire/` 에
@@ -399,7 +400,8 @@ src/
 │  │                      모르면 「@알 수 없음」, 마크다운 표시 걷음, 글자마다 원문 범위)에서 앞뒤 64 글자 — 일치는 원문에서 찾고 강조는 그 범위를 낳은 글자에, 보이지 않는 자리(링크 주소 등)의
 │  │                      일치는 건너뛰어 강조를 그릴 수 있는 첫 일치를, 강조가 길면 문맥을 줄여 400 안. 변환은 일치 주변 창만(readableWindow — 앞뒤 2048, 강조·링크 짝 찾기가 한 줄 안에서
 │  │                      길이의 제곱이라). 본문에 없으면 첨부 이름, 그래도 없으면 본문 머리 128자, 본문의 STX·ETX 는 먼저 걷는다) ·
-│  │                      routes.ts(`GET /api/v1/search` — requireSession 뒤 REST 상한 위에 검색 전용 사용자당 분당 LIMITS.searchPerMin(60), 넘으면 429 + 사건 ratelimit)
+│  │                      routes.ts(`GET /api/v1/search` — requireSession 뒤 REST 상한 위에 검색 전용 사용자당 분당 LIMITS.searchPerMin(60), 넘으면 429 + 사건 ratelimit ·
+│  │                      `GET /search/titles` — 같은 상한을 따로 센다) · titles.ts(세션과 문서를 이름으로 — conversations `findConversations`, documents `listDocuments` 의 읽기 범위 그대로)
 │  ├─ reads/              읽지 않음 — 읽음 위치는 사용자 × 대화(`conversation_reads`, 0028). store.ts(markRead — seq 를 그 대화의 last_seq 로 깎아 upsert, last_read_seq = max(옛 값, 새 값)을 한 문장
 │  │                      (ON CONFLICT … RETURNING)으로, 대화가 없거나 다른 워크스페이스면 NOT_FOUND, 보관한 채널·닫힌 대화도 받는다(읽기는 막지 않는다) · unreadFor — 질의 하나가 보관하지 않은 채널의
 │  │                      대화(닫힌 것 포함)마다 한 줄: 굵게 = R 뒤 남이 쓴 최상위 normal 메시지가 있는가, 배지 = R 뒤 나를 멘션한 남의 normal 메시지 수(스레드 답글 포함, 안쪽 LIMIT 99),
@@ -409,6 +411,8 @@ src/
 │  ├─ connections/        「연결」 이 함께 쓰는 것 — owner.ts(주인) · remote-updates.ts(원격 업데이트의 진행 — 다시 붙은 hello 로 끝을 가른다) ·
 │  │                      update-queue.ts(업데이트의 줄 — 러너와 플러그인이 하나씩, 하던 실행이 끝난 뒤에. 붙드는 연결은 오케스트레이터의 `held` 가 묻는다) ·
 │  │                      updates.routes.ts(`/updates` — 관리하는 연결만 모아 보고 한 번에 줄에 둔다)
+│  ├─ home/               홈. service.ts(decidableApprovals — 읽는 범위는 `readableChannelSql`, 결정할 수 있는가는 approvals/deciders.ts `approvalJudge` 그대로라 못 결정하는 것은
+│  │                      개수에도 없다. 결정 자체는 wire `approval.resolve` 하나다 · recentConversations) · routes.ts(`GET /home/approvals`·`/home/conversations`)
 │  ├─ work/               채널마다 도는 일(사이드바의 「작업 중」·「답 필요」). hub.ts createWorkHub — run.state·승인·board.changed·보관·참여자·역할이 바뀔 때 그 채널만 DB 에서 다시
 │  │                      읽고, 앞에 낸 값과 다르면 버스 `channel.work` 를 낸다. 답할 사람만 바뀌면 그 사람에게만. 받는 사람은 realtime/events.ts 가 channelAudience 로 정하고
 │  │                      `needsReply` 를 사람마다 가른다. 연결 직후의 `channel.work.snapshot` 은 snapshotFor

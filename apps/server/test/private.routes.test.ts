@@ -92,6 +92,9 @@ const ROUTES: Record<string, Case> = {
   "POST /setup/runner-tokens/:id/hide": { none: CONNECTION },
   "POST /setup/runner-tokens/:id/reissue": { none: CONNECTION },
   "GET /search": { list: "/search?q=MARK", shows: true },
+  "GET /search/titles": { list: "/search/titles?q=MARK", shows: true },
+  "GET /home/approvals": { list: "/home/approvals", shows: true },
+  "GET /home/conversations": { list: "/home/conversations", shows: true },
   "GET /sidebar": { list: "/sidebar" },
   "PUT /sidebar": {
     at: () => "/sidebar",

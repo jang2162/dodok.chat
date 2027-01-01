@@ -4,13 +4,15 @@ import {
   type ConversationList,
   SUBSESSION_MAX_DEPTH,
   type TeamRole,
+  type FoundConversation,
 } from "@dodok/shared";
 import { isTreeGone } from "../board/trees";
 import { and, asc, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { readableChannelSql } from "../../auth/channel-access";
 import { authorizeConversationCreate } from "../../auth/policies";
 import { type Db, type DbOrTx, one } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { conversations, messages, users } from "../../db/schema";
+import { channels, conversations, messages, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
@@ -470,6 +472,48 @@ const activity = sql<Date>`coalesce(${conversations.lastMessageAt}, ${conversati
   conversations.createdAt,
 );
 
+const titleLike = (needle: string): SQL =>
+  sql`${conversations.title} ILIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`;
+
+/**
+ * 읽을 수 있는 모든 채널에서 제목으로 — 최근 활동순. 닫은 세션과 서브세션, 보관한 채널의 것도 찾는다. 목록에서 지운 세션은 여기에도 없다.
+ * 거르는 것은 모두 질의 안에서 한다 — 뽑은 뒤에 거르면 `more` 가 읽을 수 없는 것이 있다고 말한다
+ */
+export async function findConversations(
+  db: DbOrTx,
+  userId: string,
+  needle: string,
+  limit: number,
+): Promise<{ data: FoundConversation[]; more: boolean }> {
+  const rows = await db
+    .select({
+      id: conversations.id,
+      channelId: conversations.channelId,
+      title: conversations.title,
+      activity,
+      closedAt: conversations.closedAt,
+      parentId: conversations.parentConversationId,
+      archivedAt: channels.archivedAt,
+    })
+    .from(conversations)
+    .innerJoin(channels, eq(channels.id, conversations.channelId))
+    .where(and(readableChannelSql(userId), isNull(conversations.hiddenAt), titleLike(needle)))
+    .orderBy(desc(activity), desc(conversations.id))
+    .limit(limit + 1);
+  return {
+    data: rows.slice(0, limit).map((r) => ({
+      id: r.id,
+      channelId: r.channelId,
+      title: r.title,
+      activeAt: r.activity.toISOString(),
+      closed: r.closedAt !== null,
+      subsession: r.parentId !== null,
+      channelArchived: r.archivedAt !== null,
+    })),
+    more: rows.length > limit,
+  };
+}
+
 /**
  * 세션 목록 — 최근 활동(last_message_at, 없으면 created_at)순 20개 한 쪽. q 는 제목 부분 일치(ILIKE — ASCII 만 대소문자를 가리지
  * 않는다, 한글은 대소문자가 없다). nextCursor 는 그 쪽 마지막 행의 (활동 시각, id) — 다음 쪽은 그보다 오래된 것만이라 겹치지 않는다
@@ -496,10 +540,7 @@ export async function listConversations(
         ? isNotNull(conversations.closedAt)
         : undefined;
   const needle = q.q?.trim();
-  const titleMatch =
-    needle === undefined || needle === ""
-      ? undefined
-      : sql`${conversations.title} ILIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`;
+  const titleMatch = needle === undefined || needle === "" ? undefined : titleLike(needle);
   const rows = await db
     .select({ row: conversations, activity })
     .from(conversations)

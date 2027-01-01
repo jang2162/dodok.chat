@@ -67,6 +67,7 @@ import { readRunnerFile } from "./modules/runners/runner-file";
 import { registerModelRefreshRoutes } from "./modules/runners/models.routes";
 import { registerRunRoutes } from "./modules/runs/routes";
 import { registerReadRoutes } from "./modules/reads/routes";
+import { registerHomeRoutes } from "./modules/home/routes";
 import { registerSearchRoutes } from "./modules/search/routes";
 import { registerSessionLayoutRoutes } from "./modules/session-layout/routes";
 import { registerSidebarRoutes } from "./modules/sidebar/routes";
@@ -550,6 +551,7 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
       registerRunRoutes(scope, routeContext);
       registerAdapterRoutes(scope, routeContext);
       registerSearchRoutes(scope, { auth, db, workspaceId, limits, ops, now: limitClock });
+      registerHomeRoutes(scope, { auth, db, workspaceId });
       registerReadRoutes(scope, { auth, db, workspaceId });
       registerGatewayRoutes(scope, {
         auth,
