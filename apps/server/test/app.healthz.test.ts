@@ -60,7 +60,6 @@ describe("createApp", () => {
         secondFactors: ["totp", "passkey"],
         setup: { required: false },
         singleAccount: false,
-        localToken: true,
       },
     });
   });

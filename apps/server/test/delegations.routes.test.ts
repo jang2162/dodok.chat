@@ -16,8 +16,8 @@ import { createDirectChannelForTest, seedConversation } from "./helpers/seed";
 describe("POST /api/v1/delegations/:id/gather-now", () => {
   let app: App;
   let owner: string;
-  const member = { id: "", token: "" };
-  const outsider = { id: "", token: "" };
+  const member = { id: "", cookie: "" };
+  const outsider = { id: "", cookie: "" };
   let agentId = "";
   let n = 0;
 
@@ -106,7 +106,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
 
   it("쓸 수 있는 사람이면 200 — 누른 사람을 남기고 요약을 돌려준다", async () => {
     const { id } = await inChannel();
-    const res = await post(member.token, id);
+    const res = await post(member.cookie, id);
     expect(res.statusCode).toBe(200);
     const body = res.json() as { delegation: MessageDelegation };
     expect(body.delegation.gatheredByPerson).toBe(true);
@@ -118,7 +118,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
   });
 
   it("없는 위임은 404", async () => {
-    expect((await post(member.token, uuid())).statusCode).toBe(404);
+    expect((await post(member.cookie, uuid())).statusCode).toBe(404);
   });
 
   it("그룹 DM 의 위임은 비참여자에게 404, 참여자는 200", async () => {
@@ -130,9 +130,9 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     });
     const conversationId = await seedConversation(app.db, direct.id, { createdBy: app.ownerUserId });
     const id = await delegationIn(direct.id, conversationId);
-    expect((await post(outsider.token, id)).statusCode).toBe(404);
+    expect((await post(outsider.cookie, id)).statusCode).toBe(404);
     expect((await getDelegation(app.db, id))?.gatheredBy).toBeNull();
-    expect((await post(member.token, id)).statusCode).toBe(200);
+    expect((await post(member.cookie, id)).statusCode).toBe(200);
   });
 
   it("닫힌 대화의 위임은 409 CONVERSATION_CLOSED", async () => {
@@ -141,7 +141,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       .update(conversations)
       .set({ closedAt: new Date(), closedBy: app.ownerUserId })
       .where(eq(conversations.id, conversationId));
-    const res = await post(member.token, id);
+    const res = await post(member.cookie, id);
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONVERSATION_CLOSED" });
     expect((await getDelegation(app.db, id))?.status).toBe("gathering");

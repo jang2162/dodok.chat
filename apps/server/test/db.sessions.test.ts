@@ -31,7 +31,7 @@ describe("agent_sessions", () => {
     ).rejects.toMatchObject({ cause: { code: "23505" } });
   });
 
-  it("Better Auth 테이블이 마이그레이션에 포함된다", async () => {
+  it("0.21 까지의 로그인 표는 남지 않는다", async () => {
     const db = await newTestDb();
     const names = (
       await rawSql<{ name: string }>(
@@ -39,9 +39,9 @@ describe("agent_sessions", () => {
         "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'",
       )
     ).map((r) => r.name);
-    expect(names).toEqual(
-      expect.arrayContaining(["user", "session", "account", "verification", "agent_sessions"]),
-    );
+    expect(names).toContain("agent_sessions");
+    for (const gone of ["user", "session", "account", "verification", "previous_token"])
+      expect(names).not.toContain(gone);
   });
 });
 

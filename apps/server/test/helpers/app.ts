@@ -19,7 +19,7 @@ import { adminUrlOf, databaseUrlFor, loose, newDatabaseUrl, rememberDatabase } f
 import { testEnv } from "./env";
 import { insertGateway } from "./gateways";
 import { seedOwner } from "./owner";
-import { cookieOf, openSession } from "./session";
+import { cookieOf, markHttps, openSession } from "./session";
 
 /**
  * 테스트 앱의 기본 발송기 — 밖(FCM 등)으로 아무것도 보내지 않고 201 을 낸다. 구독을 만든 테스트에서 멘션이 나도
@@ -103,6 +103,7 @@ export async function bootTestApp(
     throw err;
   }
   openForTest(app);
+  if (overrides.PUBLIC_URL?.startsWith("https:")) markHttps(app);
   if (opts.gateway !== false) await seedAppGateway(app);
   attachmentsDirs.set(app, dir);
   avatarsDirs.set(app, avatarsDir);

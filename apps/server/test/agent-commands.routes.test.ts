@@ -18,8 +18,8 @@ import { createDmChannelForTest, createRunnerAgentForTest, seedConversation } fr
 describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   let app: App;
   let owner: string;
-  const mia = { id: "", token: "" };
-  const noah = { id: "", token: "" };
+  const mia = { id: "", cookie: "" };
+  const noah = { id: "", cookie: "" };
   const fakes: FakeRunner[] = [];
   const adapter = new FakeAdapter();
   let n = 0;
@@ -102,11 +102,11 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       runnerTokenId: tokenId,
     });
     const { channel, conversationId } = await channelWith([agent.id]);
-    const first = await listOf(mia.token, `/api/v1/conversations/${conversationId}/agent-commands`);
+    const first = await listOf(mia.cookie, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(first).toEqual([
       { agentId: agent.id, supported: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) },
     ]);
-    await listOf(mia.token, `/api/v1/channels/${channel.id}/agent-commands`);
+    await listOf(mia.cookie, `/api/v1/channels/${channel.id}/agent-commands`);
     expect(fake.commandsRequests).toEqual([{ project: { rootId: "src", relPath: agent.handle } }]);
   });
 
@@ -120,11 +120,11 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       bot: def,
     });
     const { channel, conversationId } = await channelWith([agent.id]);
-    const first = await listOf(mia.token, `/api/v1/conversations/${conversationId}/agent-commands`);
+    const first = await listOf(mia.cookie, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(first).toEqual([
       { agentId: agent.id, supported: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) },
     ]);
-    await listOf(mia.token, `/api/v1/channels/${channel.id}/agent-commands`);
+    await listOf(mia.cookie, `/api/v1/channels/${channel.id}/agent-commands`);
     expect(fake.commandsRequests).toEqual([{ bot: { id: agent.providerAgentId } }]);
 
     const old = await connect([...fakeRunnerHello().capabilities, "commands"]);
@@ -135,7 +135,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       bot: def,
     });
     const other = await channelWith([oldBot.id]);
-    expect(await listOf(mia.token, `/api/v1/conversations/${other.conversationId}/agent-commands`)).toEqual([
+    expect(await listOf(mia.cookie, `/api/v1/conversations/${other.conversationId}/agent-commands`)).toEqual([
       { agentId: oldBot.id, supported: false, commands: [] },
     ]);
     expect(old.fake.commandsRequests).toEqual([]);
@@ -226,11 +226,13 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       agentId: agent.id,
     });
     const conversationId = await seedConversation(app.db, dm.id);
-    expect((await get(noah.token, `/api/v1/conversations/${conversationId}/agent-commands`)).statusCode).toBe(
-      404,
+    expect(
+      (await get(noah.cookie, `/api/v1/conversations/${conversationId}/agent-commands`)).statusCode,
+    ).toBe(404);
+    expect((await get(noah.cookie, `/api/v1/channels/${dm.id}/agent-commands`)).statusCode).toBe(404);
+    expect(await listOf(mia.cookie, `/api/v1/conversations/${conversationId}/agent-commands`)).toHaveLength(
+      1,
     );
-    expect((await get(noah.token, `/api/v1/channels/${dm.id}/agent-commands`)).statusCode).toBe(404);
-    expect(await listOf(mia.token, `/api/v1/conversations/${conversationId}/agent-commands`)).toHaveLength(1);
   });
 
   it("러너 목록 묻기가 실패하면 listFailed — 지원은 하고 목록은 비어 있다(재리뷰 N3)", async () => {

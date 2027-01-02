@@ -4,6 +4,10 @@ import type { App } from "../../src/app";
 import { testEnv } from "./env";
 
 const COOKIE = "dodok.session_token";
+const httpsApps = new WeakSet<object>();
+
+/** 공개 주소가 https 인 앱이라고 적어 둔다 — 쿠키 이름 앞에 `__Secure-` 가 붙는다 */
+export const markHttps = (app: object): void => void httpsApps.add(app);
 
 /** 로그인을 거치지 않고 그 사람의 세션을 연다 — 로그인 패키지가 굽는 것과 같은 쿠키다. 2단계 인증을 켠 사람의 것은 통하지 않는다 */
 export async function openSession(
@@ -16,7 +20,10 @@ export async function openSession(
     [id, userId, token],
   );
   const signature = createHmac("sha256", testEnv.AUTH_SECRET!).update(token).digest("base64");
-  return { id, cookie: `${COOKIE}=${encodeURIComponent(`${token}.${signature}`)}` };
+  return {
+    id,
+    cookie: `${httpsApps.has(app) ? "__Secure-" : ""}${COOKIE}=${encodeURIComponent(`${token}.${signature}`)}`,
+  };
 }
 
 /** 응답의 `Set-Cookie` 를 다음 요청에 실을 모양으로. 지우는 것은 뺀다 */

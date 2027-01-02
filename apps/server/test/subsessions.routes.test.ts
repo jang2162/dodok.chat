@@ -18,7 +18,7 @@ import { eq } from "drizzle-orm";
 describe("서브세션 REST", () => {
   let app: App;
   let owner: string;
-  const mia = { id: "", token: "" };
+  const mia = { id: "", cookie: "" };
 
   beforeAll(async () => {
     app = await bootTestApp();
@@ -82,7 +82,7 @@ describe("서브세션 REST", () => {
       .update(channelsTable)
       .set({ sessionPolicy: { create: "managers" } })
       .where(eq(channelsTable.id, channel.id));
-    expect((await open(mia.token, conversationId, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(403);
+    expect((await open(mia.cookie, conversationId, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(403);
 
     const group = await createDirectChannelForTest(app.db, {
       workspaceId: app.workspaceId,
@@ -91,7 +91,7 @@ describe("서브세션 REST", () => {
       agentIds: [a.id],
     });
     const groupSession = await seedConversation(app.db, group.id);
-    expect((await open(mia.token, groupSession, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(404);
+    expect((await open(mia.cookie, groupSession, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(404);
   });
 
   it("a person closes with a result — stored, closed, hydrated", async () => {
@@ -139,7 +139,7 @@ describe("서브세션 REST", () => {
       (await call(noah.cookie, "POST", `/api/v1/conversations/${sub}/close-subsession`, {})).statusCode,
     ).toBe(403);
     expect(
-      (await call(mia.token, "POST", `/api/v1/conversations/${sub}/close-subsession`, {})).statusCode,
+      (await call(mia.cookie, "POST", `/api/v1/conversations/${sub}/close-subsession`, {})).statusCode,
     ).toBe(200);
   });
 

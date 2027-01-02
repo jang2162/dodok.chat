@@ -20,7 +20,7 @@ const layoutOf = (pinned: string[], groups: string[][] = []): SessionLayout => (
 describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   let app: App;
   let token: string;
-  const mia = { id: "", token: "" };
+  const mia = { id: "", cookie: "" };
   const sockets: WireClient[] = [];
 
   beforeAll(async () => {
@@ -136,13 +136,13 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     const mine = layoutOf([a]);
     await put(one, mine);
     expect((await view(two)).layout).toEqual({ pinned: [], groups: [] });
-    expect(await view(one, mia.token)).toEqual({ layout: { pinned: [], groups: [] }, conversations: [] });
+    expect(await view(one, mia.cookie)).toEqual({ layout: { pinned: [], groups: [] }, conversations: [] });
     const hers = layoutOf([], [[a]]);
     const other = layoutOf([b]);
-    expect((await put(one, hers, mia.token)).statusCode).toBe(200);
+    expect((await put(one, hers, mia.cookie)).statusCode).toBe(200);
     expect((await put(two, other)).statusCode).toBe(200);
     expect((await view(one)).layout).toEqual(mine);
-    expect((await view(one, mia.token)).layout).toEqual(hers);
+    expect((await view(one, mia.cookie)).layout).toEqual(hers);
     expect((await view(two)).layout).toEqual(other);
   });
 
@@ -160,7 +160,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     expect((await put(dm, layoutOf([session]))).statusCode).toBe(404);
     expect(await rowsOf(dm)).toHaveLength(0);
     expect((await get(uuid())).statusCode).toBe(404);
-    expect((await put(dm, layoutOf([session]), mia.token)).statusCode).toBe(200);
+    expect((await put(dm, layoutOf([session]), mia.cookie)).statusCode).toBe(200);
     expect((await rowsOf(dm)).map((r) => r.userId)).toEqual([mia.id]);
   });
 
@@ -180,7 +180,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     const [one, two, theirs] = [
       await connectWire(app, token),
       await connectWire(app, token),
-      await connectWire(app, mia.token),
+      await connectWire(app, mia.cookie),
     ];
     sockets.push(one, two, theirs);
     const theirsSeen = recordEvents(theirs, ["me.sessionLayout"]);
@@ -191,7 +191,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     // 그 사람이 다른 배치를 저장해 그것이 올 때까지 기다린다 — 앞의 것이 갔다면 그보다 먼저 와 있다
     const hers = { channelId: ch, layout: layoutOf([]) };
     const arrivedHers = waitFor(theirs, "me.sessionLayout", (p) => p.layout.pinned.length === 0);
-    await put(ch, hers.layout, mia.token);
+    await put(ch, hers.layout, mia.cookie);
     await arrivedHers;
     expect(theirsSeen).toEqual([{ event: "me.sessionLayout", payload: hers }]);
   });

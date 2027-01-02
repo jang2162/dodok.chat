@@ -181,8 +181,8 @@ describe("푸시 기기 저장소", () => {
     const s2 = await newSession(a.id);
     await upsertDevice(app.db, { userId: a.id, sessionId: s1 }, { ...ANDROID, token: "tok-S1" }, new Date(1));
     await upsertDevice(app.db, { userId: a.id, sessionId: s2 }, { ...ANDROID, token: "tok-S2" }, new Date(2));
-    expect(await rowOf("tok-S1")).toMatchObject({ userId: a.id, sessionId: s1 });
-    expect(await rowOf("tok-S2")).toMatchObject({ userId: a.id, sessionId: s2 });
+    expect(await rowOf("tok-S1")).toMatchObject({ userId: a.id, loginSessionId: s1 });
+    expect(await rowOf("tok-S2")).toMatchObject({ userId: a.id, loginSessionId: s2 });
     expect((await listDevices(app.db, a.id)).map((d) => d.token)).toEqual(
       expect.arrayContaining(["tok-S1", "tok-S2"]),
     );
@@ -205,7 +205,7 @@ describe("푸시 기기 저장소", () => {
         new Date(2),
       ),
     ).rejects.toThrow();
-    expect(await rowOf("tok-keep")).toMatchObject({ userId: a.id, sessionId: sid });
+    expect(await rowOf("tok-keep")).toMatchObject({ userId: a.id, loginSessionId: sid });
     expect(await rowOf("tok-fail")).toBeUndefined();
   });
 });

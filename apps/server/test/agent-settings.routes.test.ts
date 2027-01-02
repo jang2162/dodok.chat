@@ -29,9 +29,9 @@ import { connectWire, waitFor, type WireClient } from "./helpers/wire";
 describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
   let app: App;
   let owner: string;
-  const admin = { id: "", token: "" };
-  const mia = { id: "", token: "" };
-  const noah = { id: "", token: "" };
+  const admin = { id: "", cookie: "" };
+  const mia = { id: "", cookie: "" };
+  const noah = { id: "", cookie: "" };
   const fakeRunners: FakeRunner[] = [];
   const sockets: WireClient[] = [];
   /**
@@ -137,26 +137,26 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       [{ model: null, effort: null }],
     ])("member 가 %j 를 저장한다 — 200", async (body) => {
       const { conversationId, agent } = await setup();
-      const res = await patch(mia.token, conversationId, agent.id, body);
+      const res = await patch(mia.cookie, conversationId, agent.id, body);
       expect(res.statusCode, res.body).toBe(200);
       expect(res.json()).toMatchObject({ agentId: agent.id, ...body, contextPercent: null });
     });
 
     it("member 의 acceptEdits 는 403 — 러너 주인 member·admin·owner 는 200", async () => {
       const open = await setup();
-      const refused = await patch(mia.token, open.conversationId, open.agent.id, {
+      const refused = await patch(mia.cookie, open.conversationId, open.agent.id, {
         permissionMode: "acceptEdits",
       });
       expect(refused.statusCode).toBe(403);
       expect(refused.json()).toMatchObject({ code: "FORBIDDEN" });
-      expect((await settingsOf(mia.token, open.conversationId))[0]?.permissionMode).toBeNull();
+      expect((await settingsOf(mia.cookie, open.conversationId))[0]?.permissionMode).toBeNull();
       const mine = await setup(runner.mine);
       expect(
-        (await patch(mia.token, mine.conversationId, mine.agent.id, { permissionMode: "acceptEdits" }))
+        (await patch(mia.cookie, mine.conversationId, mine.agent.id, { permissionMode: "acceptEdits" }))
           .statusCode,
       ).toBe(200);
       expect(
-        (await patch(admin.token, open.conversationId, open.agent.id, { permissionMode: "acceptEdits" }))
+        (await patch(admin.cookie, open.conversationId, open.agent.id, { permissionMode: "acceptEdits" }))
           .statusCode,
       ).toBe(200);
       expect(
@@ -168,16 +168,16 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it("지금 값이 acceptEdits 여도 member 는 default 이하로 내린다 — 비교 기준은 default", async () => {
       const { conversationId, agent } = await setup();
       expect(
-        (await patch(admin.token, conversationId, agent.id, { permissionMode: "acceptEdits" })).statusCode,
+        (await patch(admin.cookie, conversationId, agent.id, { permissionMode: "acceptEdits" })).statusCode,
       ).toBe(200);
-      expect((await patch(mia.token, conversationId, agent.id, { permissionMode: "plan" })).statusCode).toBe(
+      expect((await patch(mia.cookie, conversationId, agent.id, { permissionMode: "plan" })).statusCode).toBe(
         200,
       );
     });
 
     it("러너 상한(default) 위는 admin 도 400(VALIDATION permissionMode)", async () => {
       const { conversationId, agent } = await setup(runner.low);
-      const res = await patch(admin.token, conversationId, agent.id, { permissionMode: "acceptEdits" });
+      const res = await patch(admin.cookie, conversationId, agent.id, { permissionMode: "acceptEdits" });
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ code: "VALIDATION", details: { field: "permissionMode" } });
     });
@@ -202,15 +202,15 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       "%s — 상한을 연 러너에서 member 는 403, 러너 주인 member·admin·owner 는 200",
       async (permissionMode) => {
         const wide = await setup(runner.wide);
-        const refused = await patch(mia.token, wide.conversationId, wide.agent.id, { permissionMode });
+        const refused = await patch(mia.cookie, wide.conversationId, wide.agent.id, { permissionMode });
         expect(refused.statusCode).toBe(403);
         expect(refused.json()).toMatchObject({ code: "FORBIDDEN" });
         const mine = await setup(runner.wideMine);
         expect(
-          (await patch(mia.token, mine.conversationId, mine.agent.id, { permissionMode })).statusCode,
+          (await patch(mia.cookie, mine.conversationId, mine.agent.id, { permissionMode })).statusCode,
         ).toBe(200);
         expect(
-          (await patch(admin.token, wide.conversationId, wide.agent.id, { permissionMode })).statusCode,
+          (await patch(admin.cookie, wide.conversationId, wide.agent.id, { permissionMode })).statusCode,
         ).toBe(200);
         const saved = await patch(owner, wide.conversationId, wide.agent.id, { permissionMode });
         expect(saved.statusCode).toBe(200);
@@ -246,14 +246,14 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         agentId: agent.id,
       });
       const conversationId = await seedConversation(app.db, dm.id, { createdBy: mia.id });
-      for (const token of [noah.token, owner]) {
+      for (const token of [noah.cookie, owner]) {
         expect(
           (await call(token, "GET", `/api/v1/conversations/${conversationId}/agent-settings`)).statusCode,
         ).toBe(404);
         expect((await patch(token, conversationId, agent.id, { model: "opus" })).statusCode).toBe(404);
       }
-      expect((await settingsOf(mia.token, conversationId)).map((s) => s.agentId)).toEqual([agent.id]);
-      expect((await patch(mia.token, conversationId, agent.id, { model: "opus" })).statusCode).toBe(200);
+      expect((await settingsOf(mia.cookie, conversationId)).map((s) => s.agentId)).toEqual([agent.id]);
+      expect((await patch(mia.cookie, conversationId, agent.id, { model: "opus" })).statusCode).toBe(200);
     });
   });
 
@@ -285,13 +285,15 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         { agentId: off.id, ceiling: null },
       ];
       expect(
-        (await settingsOf(noah.token, conversationId)).map((s) => ({
+        (await settingsOf(noah.cookie, conversationId)).map((s) => ({
           agentId: s.agentId,
           ceiling: s.ceiling,
         })),
       ).toEqual(want);
-      expect(await ceilingsOf(noah.token, channel.id)).toMatchObject(want.map((w) => ({ ...w, models: [] })));
-      const saved = await patch(noah.token, conversationId, agent.id, { model: "opus" });
+      expect(await ceilingsOf(noah.cookie, channel.id)).toMatchObject(
+        want.map((w) => ({ ...w, models: [] })),
+      );
+      const saved = await patch(noah.cookie, conversationId, agent.id, { model: "opus" });
       expect(saved.json()).toMatchObject({ agentId: agent.id, ceiling: "default" });
     });
 
@@ -306,9 +308,9 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         ownerId: mia.id,
         agentId: agent.id,
       });
-      for (const token of [noah.token, owner])
+      for (const token of [noah.cookie, owner])
         expect((await call(token, "GET", `/api/v1/channels/${dm.id}/agent-ceilings`)).statusCode).toBe(404);
-      expect(await ceilingsOf(mia.token, dm.id)).toMatchObject([
+      expect(await ceilingsOf(mia.cookie, dm.id)).toMatchObject([
         { agentId: agent.id, ceiling: "acceptEdits", models: [] },
       ]);
     });
@@ -332,14 +334,14 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("초대한 세션의 설정 목록에 오르고 PATCH 가 된다 — 다른 세션에는 없고 PATCH 는 404", async () => {
       const t = await invitedSetup();
-      expect((await settingsOf(mia.token, t.conversationId)).map((s) => s.agentId)).toEqual([
+      expect((await settingsOf(mia.cookie, t.conversationId)).map((s) => s.agentId)).toEqual([
         t.agent.id,
         t.guest.id,
       ]);
-      expect((await settingsOf(mia.token, t.sessionB)).map((s) => s.agentId)).toEqual([t.agent.id]);
-      const saved = await patch(mia.token, t.conversationId, t.guest.id, { model: "opus" });
+      expect((await settingsOf(mia.cookie, t.sessionB)).map((s) => s.agentId)).toEqual([t.agent.id]);
+      const saved = await patch(mia.cookie, t.conversationId, t.guest.id, { model: "opus" });
       expect(saved.statusCode, saved.body).toBe(200);
-      expect((await patch(mia.token, t.sessionB, t.guest.id, { model: "opus" })).statusCode).toBe(404);
+      expect((await patch(mia.cookie, t.sessionB, t.guest.id, { model: "opus" })).statusCode).toBe(404);
     });
 
     it("저장한 값이 그 세션 실행의 run.start.agent 에 실린다", async () => {
@@ -395,7 +397,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     const seen: unknown[] = [];
     socket.on("conversation.agent_settings", (p) => seen.push(p));
     const got = waitFor(socket, "conversation.agent_settings");
-    expect((await patch(mia.token, conversationId, agent.id, { model: "opus" })).statusCode).toBe(200);
+    expect((await patch(mia.cookie, conversationId, agent.id, { model: "opus" })).statusCode).toBe(200);
     expect(await got).toMatchObject({
       channelId: channel.id,
       conversationId,
@@ -519,16 +521,16 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("member gets models of another owner's runner", async () => {
       const fx = await setup(runner.models);
-      expect((await settingsOf(noah.token, fx.conversationId))[0]?.models).toEqual(MODELS);
-      expect(await ceilingsOf(noah.token, fx.channel.id)).toMatchObject([
+      expect((await settingsOf(noah.cookie, fx.conversationId))[0]?.models).toEqual(MODELS);
+      expect(await ceilingsOf(noah.cookie, fx.channel.id)).toMatchObject([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: MODELS },
       ]);
     });
 
     it("default 줄의 resolvedLabel 을 그대로 싣고, 그 필드가 없는 옛 러너의 목록도 그대로 [채널 UI·권한 모드 스펙 2장]", async () => {
       const fx = await setup(runner.labeled);
-      expect((await settingsOf(noah.token, fx.conversationId))[0]?.models).toEqual(LABELED);
-      expect(await ceilingsOf(noah.token, fx.channel.id)).toMatchObject([
+      expect((await settingsOf(noah.cookie, fx.conversationId))[0]?.models).toEqual(LABELED);
+      expect(await ceilingsOf(noah.cookie, fx.channel.id)).toMatchObject([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: LABELED },
       ]);
       const old = await setup(runner.models);
@@ -591,7 +593,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("대화와 설정 행이 같이 생긴다 — 응답 세션의 GET 이 그 값", async () => {
       const { channel, agent } = await setup();
-      const socket = await wire(mia.token, channel.id);
+      const socket = await wire(mia.cookie, channel.id);
       const res = await first(socket, channel.id, [
         { agentId: agent.id, model: "opus", permissionMode: "plan" },
       ]);
@@ -606,7 +608,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
           updatedBy: mia.id,
         },
       ]);
-      expect((await settingsOf(mia.token, conversation.id))[0]).toMatchObject({
+      expect((await settingsOf(mia.cookie, conversation.id))[0]).toMatchObject({
         model: "opus",
         permissionMode: "plan",
       });
@@ -614,7 +616,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("첫 글이 부른 실행의 run.start.agent 가 그 글의 agentSettings 값이다 [리뷰 건 3]", async () => {
       const { channel, agent } = await setup();
-      const socket = await wire(mia.token, channel.id);
+      const socket = await wire(mia.cookie, channel.id);
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,
         clientMsgId: `run-${++n}`,
@@ -635,7 +637,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("member 의 acceptEdits 는 글 전체를 거절한다 — 대화도 메시지도 설정 행도 없다 [Review Focus 1]", async () => {
       const { channel, agent } = await setup();
-      const socket = await wire(mia.token, channel.id);
+      const socket = await wire(mia.cookie, channel.id);
       const before = (await conversationsOf(channel.id)).length;
       const res = await first(socket, channel.id, [{ agentId: agent.id, permissionMode: "acceptEdits" }]);
       expect(res).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
@@ -651,7 +653,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         runnerTokenId: runner.low,
       });
       await addMember(app.db, channel.id, { memberType: "agent", memberId: low.id }, app.logger);
-      const socket = await wire(admin.token, channel.id);
+      const socket = await wire(admin.cookie, channel.id);
       const res = await first(socket, channel.id, [
         { agentId: agent.id, model: "opus" },
         { agentId: low.id, permissionMode: "acceptEdits" },
@@ -663,7 +665,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("같은 clientMsgId 재전송에 다른 값을 실어도 첫 전송의 값이 남는다 [Review Focus 2]", async () => {
       const { channel, agent } = await setup();
-      const socket = await wire(mia.token, channel.id);
+      const socket = await wire(mia.cookie, channel.id);
       const a = await first(socket, channel.id, [{ agentId: agent.id, model: "opus" }], `re-${++n}`);
       const b = await first(
         socket,
@@ -679,7 +681,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it("채널 멤버가 아닌 에이전트 id 는 VALIDATION — 대화가 생기지 않는다", async () => {
       const { channel } = await setup();
       const outside = (await setup()).agent;
-      const socket = await wire(mia.token, channel.id);
+      const socket = await wire(mia.cookie, channel.id);
       const before = (await conversationsOf(channel.id)).length;
       const res = await first(socket, channel.id, [{ agentId: outside.id, model: "opus" }]);
       expect(res).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
@@ -694,7 +696,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("conversationId 와 함께 오면 계약이 거절한다(VALIDATION)", async () => {
       const { channel, agent, conversationId } = await setup();
-      const socket = await wire(mia.token, channel.id);
+      const socket = await wire(mia.cookie, channel.id);
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,
         clientMsgId: `c-${++n}`,

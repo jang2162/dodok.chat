@@ -1815,7 +1815,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-ops-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", disconnectEventMs: DISCONNECT_MS });
     cookie = await signInAt(dev.url, "owner", DEV_FAKE_OWNER_PASSWORD);
-    memberCookie = (await userWithRole(dev.app, "member1", "member")).cookie;
+    memberCookie = await signInAt(dev.url, DEV_FAKE_MEMBER_EMAIL, DEV_FAKE_MEMBER_PASSWORD);
   });
 
   afterAll(async () => {

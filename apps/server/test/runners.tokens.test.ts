@@ -258,7 +258,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
     const issued = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/setup/runner-tokens",
-      headers: bearer(session),
+      headers: { cookie: session },
       payload: { label: "mac" },
     });
     const { token } = issued.json() as { token: string };

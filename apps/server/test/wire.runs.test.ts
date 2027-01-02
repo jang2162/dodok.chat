@@ -377,11 +377,11 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
 
   it("소속 붙은 이벤트는 subagentAttribution 을 알린 클라이언트에게만 간다 — 실시간·재생·REST", async () => {
     const plain = await connect();
-    const aware = openWire(app, {
-      token,
-      protocol: WIRE_PROTOCOL,
-      features: ["subagentAttribution", "모르는 기능", 3],
-    });
+    const aware = openWire(
+      app,
+      { protocol: WIRE_PROTOCOL, features: ["subagentAttribution", "모르는 기능", 3] },
+      { cookie: token },
+    );
     // features 가 배열이 아니어도 접속은 된다 — 모르는 것으로 다룬다
     const odd = openWire(
       app,
