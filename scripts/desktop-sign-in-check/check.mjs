@@ -185,18 +185,12 @@ try {
       .map((line) => line.split("#")[1])
       .filter(Boolean),
   );
-  const system = run("log", [
-    "show",
-    "--last",
-    "15m",
-    "--style",
-    "compact",
-    "--predicate",
-    'process == "dodok"',
-  ]);
+  const show = ["show", "--last", "15m", "--style", "compact", "--predicate", 'process == "dodok"'];
+  const system = execFileSync("log", show, { encoding: "utf8", timeout: 60_000, maxBuffer: 1 << 28 });
   const left = (text) => secrets.filter((secret) => text.includes(secret)).length;
   check("앱의 기록에 요청과 숫자가 없다", left(existsSync(log) ? readFileSync(log, "utf8") : "") === 0);
-  check("macOS 의 앱 기록에 요청과 숫자가 없다", left(system) === 0);
+  const lines = system.split("\n").length;
+  check(`macOS 의 앱 기록(${lines}줄)에 요청과 숫자가 없다`, lines > 20 && left(system) === 0, left(system));
   const server = readFileSync(SERVER_LOG, "utf8");
   check("서버의 기록에 요청과 숫자가 없다", server.includes(FINISH) && left(server) === 0);
 
