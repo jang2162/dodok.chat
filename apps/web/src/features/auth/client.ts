@@ -14,9 +14,15 @@ const client = createAuthClient({
 
 /**
  * 로그인, 첫 설정, 비밀번호 재설정, 보안 설정의 요청(`/api/auth/*`). 인증은 httpOnly 쿠키다. 오류의 `message` 는 그대로 보인다.
- * 데스크톱 앱의 웹뷰는 패스키가 있는 것처럼 답하지만 누르면 되지 않는다 — 없는 것으로 본다
+ * 데스크톱 앱의 웹뷰는 패스키가 있는 것처럼 답하지만 누르면 되지 않는다 — 없는 것으로 본다. 앱에서 패스키로 로그인하는 길은 `passkeyWay.ts`
  */
 export const authClient: AuthClient = {
   ...client,
   supportsPasskeys: () => !isDesktop() && client.supportsPasskeys(),
+};
+
+/** 로그인의 둘째 단계 — 앱에서도 서버가 말한 수단에서 패스키를 빼지 않는다. 브라우저로 가거나, 앱을 업데이트하라고 알려야 한다 */
+export const signInClient: AuthClient = {
+  ...client,
+  supportsPasskeys: () => isDesktop() || client.supportsPasskeys(),
 };

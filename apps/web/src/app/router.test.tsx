@@ -335,10 +335,20 @@ it("channelIdOf 는 채널 경로와 그 아래 탭에서만 채널 id 를 준�
   }
 });
 
-it("isPublicPath 는 가입·재설정 링크(/join/…·/reset/…)만 로그인 없이 여는 화면으로 본다", () => {
-  expect(isPublicPath("/join/dit_x")).toBe(true);
-  expect(isPublicPath("/reset/drt_x")).toBe(true);
-  for (const other of ["/login", "/", "/c/abc", "/joiner/x", "/c/join/x", "/join", "/reset"])
+it("isPublicPath 는 로그인 없이 여는 링크의 화면만 참이다", () => {
+  for (const open of ["/join/dit_x", "/reset/drt_x", "/recover", "/setup", "/sign-in/app"])
+    expect(isPublicPath(open)).toBe(true);
+  for (const other of [
+    "/login",
+    "/",
+    "/c/abc",
+    "/joiner/x",
+    "/c/join/x",
+    "/join",
+    "/reset",
+    "/sign-in",
+    "/sign-in/app/x",
+  ])
     expect(isPublicPath(other)).toBe(false);
 });
 

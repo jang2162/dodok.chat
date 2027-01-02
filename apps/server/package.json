@@ -24,7 +24,7 @@
     "@fastify/proxy-addr": "5.1.0",
     "@fastify/rate-limit": "11.3.1",
     "@modelcontextprotocol/sdk": "1.32.3",
-    "@sillplate/auth": "0.3.1",
+    "@sillplate/auth": "0.4.0",
     "@sillplate/config": "0.3.2",
     "@sillplate/db": "0.2.3",
     "@sillplate/http": "0.3.0",

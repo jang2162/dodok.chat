@@ -51,6 +51,8 @@ export function createAuth(deps: {
     },
     service: { name: "dodok", command: "docker compose exec app dodok-server" },
     secondFactor: { encryptionKeys: config.SECRET_ENCRYPTION_KEYS },
+    // 데스크톱 앱의 웹뷰는 패스키를 쓸 수 없다 — 브라우저에서 확인하고 앱으로 돌아온다
+    appSignIn: true,
     previous: {
       savePassword: (client, { userId, hash }) => saveOldPassword(client, userId, hash),
       sessions: {
@@ -70,9 +72,15 @@ export function createAuth(deps: {
     },
     saveAccount: (client, account) => saveAccount(client, account),
     onSessionsEnded: ended,
-    onEvent: async ({ action, outcome, user, method }) => {
+    onEvent: async ({ action, outcome, user, method, throughBrowser }) => {
       logger.info(
-        { action, outcome, ...(user ? { userId: user.id } : {}), ...(method ? { method } : {}) },
+        {
+          action,
+          outcome,
+          ...(user ? { userId: user.id } : {}),
+          ...(method ? { method } : {}),
+          ...(throughBrowser ? { throughBrowser } : {}),
+        },
         "login event",
       );
       // 본인이 바꿨으면 관리자가 앞서 낸 재설정 링크로 다시 바꾸지 못하게 한다

@@ -9,14 +9,17 @@ import {
 } from "@sillplate/auth/react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useMe } from "@/api/queries";
+import { desktopInvoke } from "@/desktop/bridge";
 import { notifyUnauthorized } from "@/app/session";
 import { authClient } from "@/features/auth/client";
+import { useMachineInfo } from "@/features/desktop-runner/firstRun";
 import { TotpForm } from "@/features/auth/Enrollment";
 import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { SETTINGS_PAGE } from "@/features/settings-shell/page";
 import { when } from "@/features/setup/TokenList";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
+import { toast } from "@/ui/toast";
 import { ConfirmIdentity } from "./ConfirmIdentity";
 import { useLocalToken, useRevokeLocalToken } from "./localToken";
 import { PasswordDialog } from "./PasswordDialog";
@@ -100,6 +103,9 @@ function Settings({
   });
 
   const { totp, passkeys, enabled, required, recoveryCodesLeft, addable } = overview;
+  // 데스크톱 앱의 웹뷰는 패스키를 만들 수 없다 — 그 일을 아는 앱이면 브라우저에서 하게 한다
+  const inBrowser = useMachineInfo().info?.openSignIn === true;
+  const addsPasskey = addable.includes("passkey") && (authClient.supportsPasskeys() || inBrowser);
   const ways = passkeys.length + (totp ? 1 : 0);
   // 필수인 서버에서는 마지막 수단을 뺄 수 없다
   const keepsLast = required && ways <= 1;
@@ -216,7 +222,7 @@ function Settings({
           </ListItem>
         )}
       </Rows>
-      {(passkeys.length > 0 || (addable.includes("passkey") && authClient.supportsPasskeys())) && (
+      {(passkeys.length > 0 || addsPasskey) && (
         <>
           <Divider />
           <Rows title="패스키">
@@ -237,10 +243,14 @@ function Settings({
                   : `${day(passkey.createdAt)} 등록`}
               </ListItem>
             ))}
-            {addable.includes("passkey") && authClient.supportsPasskeys() && (
+            {addsPasskey && (
               <ListItem
                 title={passkeys.length > 0 ? "다른 기기" : "이 기기"}
-                action={small("패스키 추가", () => void enrollment.addPasskey())}
+                action={
+                  inBrowser
+                    ? small("브라우저에서 추가", openSecurity, { name: "브라우저에서 패스키 추가" })
+                    : small("패스키 추가", () => void enrollment.addPasskey())
+                }
               >
                 {passkeys.length > 0 ? undefined : "지문이나 얼굴, 화면 잠금으로 로그인합니다."}
               </ListItem>
@@ -251,7 +261,11 @@ function Settings({
 
       {/* 창 위에 창을 겹치지 않는다 — 본인 확인이 먼저다 */}
       {confirmation.asking ? (
-        <ConfirmIdentity confirmation={confirmation} overview={overview} />
+        <ConfirmIdentity
+          confirmation={confirmation}
+          overview={overview}
+          openInBrowser={inBrowser ? openSecurity : undefined}
+        />
       ) : changing ? (
         <PasswordDialog
           onClose={() => setChanging(false)}
@@ -298,6 +312,12 @@ function Settings({
     </>
   );
 }
+
+/** 이 서버의 보안 설정을 브라우저로 연다. 주소는 앱이 짓는다 */
+const openSecurity = () =>
+  void desktopInvoke("open_security").catch(() =>
+    toast.error("브라우저를 열지 못했습니다. 다시 시도하세요.", { id: "open-security" }),
+  );
 
 function Rows({ title, note, children }: { title: string; note?: string | undefined; children: ReactNode }) {
   const id = useId();

@@ -86,8 +86,8 @@ importers:
         specifier: 1.32.3
         version: 1.32.3(zod@4.6.7)
       '@sillplate/auth':
-        specifier: 0.3.1
-        version: 0.3.1(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(fastify@5.12.10)(hono@4.13.28)(react@19.3.0)
+        specifier: 0.4.0
+        version: 0.4.0(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(fastify@5.12.10)(hono@4.13.28)(react@19.3.0)
       '@sillplate/config':
         specifier: 0.3.2
         version: 0.3.2
@@ -207,8 +207,8 @@ importers:
         specifier: 3.12.4
         version: 3.12.4
       '@sillplate/auth':
-        specifier: 0.3.1
-        version: 0.3.1(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(fastify@5.12.10)(hono@4.13.28)(react@19.3.0)
+        specifier: 0.4.0
+        version: 0.4.0(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(fastify@5.12.10)(hono@4.13.28)(react@19.3.0)
       '@streamdown/cjk':
         specifier: 1.0.3
         version: 1.0.3(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(react@19.3.0)(unified@11.0.5)
@@ -3147,8 +3147,8 @@ packages:
   '@shikijs/vscode-textmate@10.0.2':
     resolution: {integrity: sha512-83yeghZ2xxin3Nj8z1NMd/NCuca+gsYXswywDy5bHvwlWL8tpTQmzGeUuHd9FC3E/SBEMvzJRwWEOz5gGes9Qg==}
 
-  '@sillplate/auth@0.3.1':
-    resolution: {integrity: sha512-zYaVST65s21BDYkXKM0u6ftaHw3shnEp+GykD+u8BYc+C3ZlEtKuaJZv6VoBrjiIpnNuFQYlsVq7MxDcox/CRQ==}
+  '@sillplate/auth@0.4.0':
+    resolution: {integrity: sha512-bVffuM7VWy0j8DW/G4wpH0nmmcEPVkC1ml8jqNA3HyK/VeVfYyJW22YJGzp+fD0hUKdbf+dBb5PFQo1qHGL2QA==}
     engines: {node: '>=24'}
     peerDependencies:
       fastify: ^5.0.0
@@ -10298,7 +10298,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.0.2': {}
 
-  '@sillplate/auth@0.3.1(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(fastify@5.12.10)(hono@4.13.28)(react@19.3.0)':
+  '@sillplate/auth@0.4.0(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.2(@opentelemetry/api@1.10.0)(@prisma/client@5.22.0)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.0.3)(kysely@0.29.9)(pg@8.23.1))(fastify@5.12.10)(hono@4.13.28)(react@19.3.0)':
     dependencies:
       '@sillplate/config': 0.3.2
       '@sillplate/db': 0.2.3

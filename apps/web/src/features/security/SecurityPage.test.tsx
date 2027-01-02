@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authClient } from "@/features/auth/client";
+import { NEW_APP, OLD_APP, desktopApp } from "../../../test/desktopApp";
 import { CODES, OVERVIEW, TOTP, USER, loginServer, problem, signedIn } from "../../../test/loginServer";
 import { ME, json, renderRoute } from "../../../test/shellApi";
 
@@ -271,5 +272,72 @@ describe("SecurityPage — 패스키", () => {
   it("쓸 수 없고 등록한 것도 없으면 그 묶음이 없다", async () => {
     await open();
     expect(screen.queryByRole("region", { name: "패스키" })).toBeNull();
+  });
+});
+
+describe("SecurityPage — 데스크톱 앱", () => {
+  const passkeys = () => screen.getByRole("region", { name: "패스키" });
+
+  it("패스키는 브라우저에서 추가한다. 주소는 앱이 짓는다", async () => {
+    const app = desktopApp(NEW_APP);
+    await open();
+    await userEvent.click(
+      await within(await screen.findByRole("region", { name: "패스키" })).findByRole("button", {
+        name: "브라우저에서 패스키 추가",
+      }),
+    );
+    expect(app.sent("open_security")).toEqual([{}]);
+    expect(within(passkeys()).queryByRole("button", { name: "패스키 추가" })).toBeNull();
+  });
+
+  it("브라우저를 열지 못하면 알린다", async () => {
+    desktopApp(NEW_APP, {
+      open_security: () => {
+        throw new Error("no browser");
+      },
+    });
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: "브라우저에서 패스키 추가" }));
+    expect(await screen.findByText("브라우저를 열지 못했습니다. 다시 시도하세요.")).toBeInTheDocument();
+  });
+
+  it("그 일을 모르는 옛 앱에는 추가가 없다", async () => {
+    desktopApp(OLD_APP);
+    await open({ passkeys: [KEY] });
+    expect(within(passkeys()).queryByRole("button", { name: /추가/ })).toBeNull();
+  });
+
+  /** 수단이 패스키뿐이고 복구 코드도 다 쓴 사람이 본인 확인을 받아야 할 때 */
+  async function stuck() {
+    await open(
+      { enabled: true, passkeys: [KEY], recoveryCodesLeft: 0 },
+      { answers: { "POST passkeys/remove": () => problem(403, "confirmation_required") } },
+    );
+    await press("Mac 패스키 삭제");
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "삭제" }),
+    );
+    return within(await screen.findByRole("dialog", { name: "본인 확인" }));
+  }
+
+  it("앱 안에서 본인을 확인할 수 없는 사람은 브라우저로 보낸다", async () => {
+    const app = desktopApp(NEW_APP);
+    const dialog = await stuck();
+    expect(
+      dialog.getByText("이 앱에서는 패스키로 확인할 수 없습니다. 브라우저에서 보안 설정을 변경하세요."),
+    ).toBeInTheDocument();
+    expect(dialog.queryByLabelText("비밀번호")).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "브라우저에서 열기" }));
+    expect(app.sent("open_security")).toEqual([{}]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("브라우저를 열 줄 모르는 옛 앱이면 버튼 없이 알리기만 한다", async () => {
+    desktopApp(OLD_APP);
+    const dialog = await stuck();
+    expect(dialog.getByText(/브라우저에서 보안 설정을 변경하세요/)).toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "브라우저에서 열기" })).toBeNull();
+    await userEvent.click(dialog.getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

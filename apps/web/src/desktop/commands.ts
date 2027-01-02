@@ -14,6 +14,8 @@ export type MachineInfo = {
   openDocument?: boolean;
   /** `open_app_settings` 를 아는 앱인가 — 옛 앱은 이 칸이 없다 */
   openSettings?: boolean;
+  /** `open_sign_in`·`open_security` 를 알고 `dodok://sign-in` 링크를 넘겨주는 앱인가 — 옛 앱은 이 칸이 없다 */
+  openSignIn?: boolean;
 };
 
 /** 앱의 새 버전. ready 는 받아서 서명까지 확인했다 — 그때만 `update_ask` 가 물어본다 */
@@ -67,6 +69,10 @@ export type DesktopCommands = {
   notify: { args: { title: string; body: string; url: string; tag: string }; result: void };
   /** 이 서버의 문서를 시스템 브라우저로 연다. 주소가 아니라 문서 id 를 주고, 주소는 앱이 짓는다 */
   open_document: { args: { id: string; version?: number }; result: void };
+  /** 패스키로 확인하는 화면을 시스템 브라우저로 연다. 서버가 만든 요청만 주고, 주소는 앱이 저장된 서버로 짓는다 */
+  open_sign_in: { args: { request: string }; result: void };
+  /** 이 서버의 보안 설정을 시스템 브라우저로 연다. 패스키는 거기서만 등록한다 */
+  open_security: { args: undefined; result: void };
   /** 옛 앱은 이 둘을 모른다(거절) */
   update_state: { args: undefined; result: UpdateState | null };
   /** 앱의 확인 창을 열어 달라고 한다. 버전도 주소도 넘기지 않고, 설치는 그 창에서 사람이 정한다. 답은 창이 열려 있는가뿐이다 */
@@ -99,4 +105,6 @@ export const DESKTOP_EVENT = {
   navigate: "desktop://navigate",
   /** 앱의 새 버전이 바뀌었다 — 페이로드 `UpdateState` 나 null */
   updateChanged: "desktop://update-changed",
+  /** 브라우저에서 패스키로 확인하고 돌아왔다 — 페이로드 `{ request, code }`. 이 서버의 링크만 온다 */
+  signInReturned: "desktop://sign-in-returned",
 } as const;

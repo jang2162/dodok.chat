@@ -19,7 +19,7 @@ use tauri::{AppHandle, Manager, Runtime, Webview, WebviewWindow};
 use crate::channel::Channel;
 use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
-use crate::{notify as notifications, page_update, server, tray, update};
+use crate::{notify as notifications, page_update, server, sign_in, tray, update};
 use types::{
     CommandError, ConnectResult, DesktopOs, MachineInfo, NotifyArgs, RunnerCheck,
     RunnerServiceResult, ServiceAction, ServiceState, UpdateInfo, UpdateState,
@@ -309,6 +309,7 @@ pub fn machine_info<R: Runtime>(app: AppHandle<R>) -> MachineInfo {
         runner_supported: cfg!(unix),
         open_document: true,
         open_settings: true,
+        open_sign_in: true,
     }
 }
 
@@ -341,6 +342,35 @@ pub fn open_document<R: Runtime>(
     let origin = ensure_server_origin(&webview)?;
     let url = document_url(&origin, &id, version)
         .ok_or_else(|| CommandError::invalid_input("not a document id"))?;
+    window::open_external(&app, &url);
+    Ok(())
+}
+
+/// Opens the page that confirms a passkey sign-in in the system browser. The page gives the
+/// request the server made, never an address.
+#[tauri::command]
+pub fn open_sign_in<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    request: String,
+) -> Result<(), CommandError> {
+    let origin = ensure_server_origin(&webview)?;
+    let url = sign_in::page_url(&origin, &request)
+        .ok_or_else(|| CommandError::invalid_input("not a sign-in request"))?;
+    window::open_external(&app, &url);
+    Ok(())
+}
+
+/// Opens the security settings of the saved server in the system browser: a passkey can be added
+/// only there. Takes nothing from the page.
+#[tauri::command]
+pub fn open_security<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<(), CommandError> {
+    let origin = ensure_server_origin(&webview)?;
+    let mut url = tauri::Url::parse(&origin).map_err(|_| CommandError::origin_mismatch())?;
+    url.set_path("/settings/security");
     window::open_external(&app, &url);
     Ok(())
 }
@@ -611,7 +641,9 @@ mod tests {
                 runner_check,
                 runner_connect,
                 runner_service,
-                open_document
+                open_document,
+                open_sign_in,
+                open_security
             ])
             .build(crate::context())
             .unwrap();
@@ -658,6 +690,14 @@ mod tests {
             ),
             Err("origin_mismatch".into())
         );
+        assert_eq!(
+            call("open_sign_in", serde_json::json!({ "request": "abc.def" })),
+            Err("origin_mismatch".into())
+        );
+        assert_eq!(
+            call("open_security", serde_json::json!({})),
+            Err("origin_mismatch".into())
+        );
 
         main.navigate(format!("{server}/c/1").parse().unwrap())
             .unwrap();
@@ -688,9 +728,17 @@ mod tests {
             ),
             Err("invalid_input".into())
         );
+        assert_eq!(
+            call(
+                "open_sign_in",
+                serde_json::json!({ "request": "https://evil.example.com/" })
+            ),
+            Err("invalid_input".into())
+        );
         let info = call("machine_info", serde_json::json!({})).unwrap();
         assert_eq!(info["openDocument"], serde_json::json!(true));
         assert_eq!(info["openSettings"], serde_json::json!(true));
+        assert_eq!(info["openSignIn"], serde_json::json!(true));
         assert_eq!(info["runnerSupported"], serde_json::json!(cfg!(unix)));
         assert!(info["hostname"].as_str().is_some_and(|h| !h.is_empty()));
     }

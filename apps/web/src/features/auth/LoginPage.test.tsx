@@ -6,7 +6,7 @@ import { createQueryClient } from "@/app/queryClient";
 import { toast } from "@/ui/toast";
 import { CODES, TOTP, loginServer, problem, signedIn } from "../../../test/loginServer";
 import { json, renderRoute } from "../../../test/shellApi";
-import { authClient } from "./client";
+import { authClient, signInClient } from "./client";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -299,7 +299,7 @@ describe("LoginPage — 패스키", () => {
 
   it("등록한 사람이 있는 서버이고 이 브라우저에서 되면 버튼이 있다", async () => {
     vi.spyOn(authClient, "supportsPasskeys").mockReturnValue(true);
-    const signIn = vi.spyOn(authClient, "signInWithPasskey").mockResolvedValue({
+    const signIn = vi.spyOn(signInClient, "signInWithPasskey").mockResolvedValue({
       status: "signed_in",
       user: { id: "u", username: "mia", name: "미아", email: null, role: "user" },
     });
@@ -311,7 +311,7 @@ describe("LoginPage — 패스키", () => {
     expect(server.sent.filter((s) => s.to === "GET /api/v1/auth/me")).toHaveLength(2);
   });
 
-  it("데스크톱 앱 안에서는 브라우저가 된다고 해도 숨긴다", async () => {
+  it("데스크톱 앱의 웹뷰는 된다고 답해도 믿지 않는다", () => {
     vi.stubGlobal("isSecureContext", true);
     vi.stubGlobal("PublicKeyCredential", class {});
     Object.defineProperty(navigator, "credentials", {
@@ -322,10 +322,6 @@ describe("LoginPage — 패스키", () => {
       expect(authClient.supportsPasskeys()).toBe(true);
       vi.stubGlobal("__TAURI_INTERNALS__", { invoke: async () => null });
       expect(authClient.supportsPasskeys()).toBe(false);
-      loginServer(withPasskeys);
-      renderRoute("/login");
-      await screen.findByLabelText(NAME);
-      expect(screen.queryByRole("button", { name: "패스키로 로그인" })).toBeNull();
     } finally {
       Reflect.deleteProperty(navigator, "credentials");
     }

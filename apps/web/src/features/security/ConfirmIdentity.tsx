@@ -1,6 +1,7 @@
 import { Button } from "@develma/ui";
 import type { ConfirmationState, SecurityOverview } from "@sillplate/auth/react";
 import { type FormEvent, useState } from "react";
+import { isDesktop } from "@/desktop/bridge";
 import { authClient } from "@/features/auth/client";
 import { AuthField, CodeField, FormError, RecoveryCodeField } from "@/features/auth/fields";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
@@ -26,15 +27,58 @@ function waysOf(overview: SecurityOverview): Way[] {
 }
 
 /** 보안 설정을 바꾸기 전의 본인 확인 — 확인한 지 10분이 지났을 때만 나온다. 확인하면 하던 일이 이어진다 */
-export function ConfirmIdentity({
-  confirmation,
-  overview,
-}: {
+export function ConfirmIdentity(props: {
   confirmation: ConfirmationState;
   overview: SecurityOverview;
+  /** 이 서버의 보안 설정을 브라우저로 연다 — 그 일을 아는 데스크톱 앱에만 있다 */
+  openInBrowser?: (() => void) | undefined;
 }) {
-  const ways = waysOf(overview);
-  const [way, setWay] = useState<Way>(ways[0] ?? "password");
+  const ways = waysOf(props.overview);
+  return ways.length > 0 ? <Confirm {...props} ways={ways} /> : <NoWay {...props} />;
+}
+
+/** 수단이 패스키뿐이고 복구 코드도 남지 않은 사람이 패스키를 쓸 수 없는 곳(데스크톱 앱)에 있다 */
+function NoWay({
+  confirmation: { cancel },
+  openInBrowser,
+}: {
+  confirmation: ConfirmationState;
+  openInBrowser?: (() => void) | undefined;
+}) {
+  return (
+    <AppDialog
+      open
+      title="본인 확인"
+      description={
+        isDesktop()
+          ? "이 앱에서는 패스키로 확인할 수 없습니다. 브라우저에서 보안 설정을 변경하세요."
+          : "이 브라우저에서는 패스키로 확인할 수 없습니다. 다른 브라우저에서 보안 설정을 변경하세요."
+      }
+      onOpenChange={(open) => {
+        if (!open) cancel();
+      }}
+    >
+      <DialogActions>
+        <Button color="neutral" onClick={cancel}>
+          취소
+        </Button>
+        {openInBrowser && (
+          <Button
+            onClick={() => {
+              openInBrowser();
+              cancel();
+            }}
+          >
+            브라우저에서 열기
+          </Button>
+        )}
+      </DialogActions>
+    </AppDialog>
+  );
+}
+
+function Confirm({ confirmation, ways }: { confirmation: ConfirmationState; ways: Way[] }) {
+  const [way, setWay] = useState<Way>(ways[0]!);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");

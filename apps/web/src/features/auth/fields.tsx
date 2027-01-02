@@ -1,5 +1,8 @@
 import { Alert, Divider, Field, PasswordInput, PinInput, TextInput, type TextInputProps } from "@develma/ui";
+import { ChevronDownIcon } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
+import { cn } from "@/lib/utils";
 
 /**
  * 로그인 전 폼(로그인·가입·재설정)과 「내 계정」의 칸 하나 — 라벨·입력·오류·안내(`hint`). 이름과 설명은 ui 의 `Field` 가 잇는다
@@ -44,6 +47,34 @@ export function OrDivider() {
       <Divider className="flex-1" />
       또는
       <Divider className="flex-1" />
+    </div>
+  );
+}
+
+/** 카드 맨 아래의 접힌 줄 — 대부분은 펴지 않아도 되는 것 */
+export function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-3 border-t pt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1 self-start rounded-ui-sm text-sm text-ui-muted outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-4 transition-transform", open ? "rotate-0" : "-rotate-90")}
+        />
+        {label}
+      </button>
+      {open && (
+        <div id={id} className="flex flex-col gap-3">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

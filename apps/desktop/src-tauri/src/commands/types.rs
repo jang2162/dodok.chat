@@ -39,6 +39,9 @@ pub struct MachineInfo {
     /// This app has the `open_app_settings` command. Without the field the web says where the
     /// settings are.
     pub open_settings: bool,
+    /// This app has `open_sign_in` and `open_security`, and passes `dodok://sign-in` links on.
+    /// Without the field the web hides the passkey button and asks for an update.
+    pub open_sign_in: bool,
 }
 
 /// A newer version of the app. `ready`: downloaded and its signature checked, so `update_ask`
@@ -404,9 +407,10 @@ mod tests {
                 runner_supported: true,
                 open_document: true,
                 open_settings: true,
+                open_sign_in: true,
             })
             .unwrap(),
-            json!({ "hostname": "mac", "os": "macos", "appVersion": "0.1.0", "runnerSupported": true, "openDocument": true, "openSettings": true })
+            json!({ "hostname": "mac", "os": "macos", "appVersion": "0.1.0", "runnerSupported": true, "openDocument": true, "openSettings": true, "openSignIn": true })
         );
         assert_eq!(
             serde_json::to_value(CommandError::origin_mismatch()).unwrap(),

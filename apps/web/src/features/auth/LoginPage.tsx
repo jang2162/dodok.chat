@@ -1,18 +1,19 @@
 import { Alert, Button } from "@develma/ui";
-import { AuthError, type SessionUser, useSignIn } from "@sillplate/auth/react";
+import { AuthError, type SessionUser, type SignedIn, useAppSignIn, useSignIn } from "@sillplate/auth/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, type RegisteredRouter, getRouteApi, useRouterState } from "@tanstack/react-router";
-import { ChevronDownIcon } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { qk, useMe } from "@/api/queries";
 import { tellTabs } from "@/app/session";
-import { cn } from "@/lib/utils";
+import { trayName } from "@/desktop/AppSettings";
 
+import { AppSignInWait } from "./AppSignInWait";
 import { AuthCard } from "./AuthCard";
 import { AuthGate, type LoginConfig } from "./AuthGate";
-import { authClient } from "./client";
+import { authClient, signInClient } from "./client";
 import { EnrollPage } from "./Enrollment";
-import { AuthField, FormError, OrDivider } from "./fields";
+import { AuthField, Disclosure, FormError, OrDivider } from "./fields";
+import { openSignIn, type PasskeyWay, usePasskeyWay, useReturnedSignIn } from "./passkeyWay";
 import { RecoveryCodes } from "./RecoveryCodes";
 import { SecondStep } from "./SecondStep";
 
@@ -31,6 +32,8 @@ export function LoginPage() {
   const me = useMe();
   const qc = useQueryClient();
   const [entered, setEntered] = useState(false);
+  /** 브라우저에서 확인하고 돌아왔다 — 화면이 넘어갈 때까지 기다리는 화면을 그대로 둔다 */
+  const [returned, setReturned] = useState(false);
 
   function enter(user: SessionUser) {
     setEntered(true);
@@ -38,16 +41,32 @@ export function LoginPage() {
     void qc.invalidateQueries({ queryKey: qk.me }).then(() => {
       if (qc.getQueryState(qk.me)?.status === "success") return;
       setEntered(false);
+      setReturned(false);
       startOver(new AuthError("unexpected", NO_SESSION));
     });
   }
-  const signIn = useSignIn({ client: authClient, onDone: enter });
+  const signIn = useSignIn({ client: signInClient, onDone: enter });
+  const app = useAppSignIn({
+    client: authClient,
+    open: openSignIn,
+    onDone: (result: SignedIn) => {
+      setReturned(true);
+      void signIn.continueWith(result);
+    },
+  });
+  useReturnedSignIn(app.accept);
   const { step, startOver } = signIn;
   const keeps = !entered && (step === "enroll" || step === "recovery_codes");
 
   // next 는 검색 문자열까지 담은 앱 안 경로라 `to` 가 아니라 `href` 로 간다(제네릭은 `to` 를 선택으로 만든다)
   if (me.isSuccess && !keeps)
     return <Navigate<RegisteredRouter, string, string> href={next ?? "/"} replace />;
+
+  const busy = signIn.busy || app.busy || entered;
+  // 기다리는 화면이 아직 아닌데 나는 앱의 오류 — 서버가 답하지 않았다
+  const error = signIn.error ?? app.error;
+  const withPasskey = (way: PasskeyWay) =>
+    void (way === "browser" ? app.start() : signIn.signInWithPasskey());
 
   return (
     <AuthGate title={TITLE}>
@@ -69,14 +88,22 @@ export function LoginPage() {
               <Button onClick={signIn.finish}>완료</Button>
             </AuthCard>
           );
-        if (step !== "password") return <SecondStep signIn={{ ...signIn, busy: signIn.busy || entered }} />;
+        if (app.step !== "idle" || returned) return <AppSignInWait app={app} entering={returned} />;
+        if (step !== "password")
+          return (
+            <SecondStep
+              signIn={{ ...signIn, busy, error }}
+              publicUrl={config.publicUrl}
+              onPasskey={withPasskey}
+            />
+          );
         return (
           <PasswordStep
             config={config}
-            busy={signIn.busy || entered}
-            error={signIn.error}
+            busy={busy}
+            error={error}
             onSubmit={(input) => void signIn.submitPassword(input)}
-            onPasskey={() => void signIn.signInWithPasskey()}
+            onPasskey={withPasskey}
           />
         );
       }}
@@ -95,8 +122,9 @@ function PasswordStep({
   busy: boolean;
   error: AuthError | null;
   onSubmit: (input: { login: string; password: string }) => void;
-  onPasskey: () => void;
+  onPasskey: (way: PasskeyWay) => void;
 }) {
+  const { way, info } = usePasskeyWay(config.publicUrl);
   const notice = useRouterState({ select: (s) => s.location.state.loginNotice });
   const [login, setLogin] = useState(notice?.login ?? "");
   const [password, setPassword] = useState("");
@@ -150,13 +178,18 @@ function PasswordStep({
         </Button>
       </form>
       {/* 이 서버에 패스키를 등록한 사람이 있을 때만 온다 */}
-      {config.methods.includes("passkey") && authClient.supportsPasskeys() && (
+      {config.methods.includes("passkey") && (way === "here" || way === "browser") && (
         <>
           <OrDivider />
-          <Button color="neutral" disabled={busy} onClick={onPasskey}>
+          <Button color="neutral" disabled={busy} onClick={() => onPasskey(way)}>
             패스키로 로그인
           </Button>
         </>
+      )}
+      {config.methods.includes("passkey") && way === "update" && (
+        <p className="text-sm text-ui-muted">
+          패스키로 로그인하려면 {trayName(info)}의 dodok 아이콘에서 앱을 업데이트하세요.
+        </p>
       )}
       {config.localToken && <LocalTokenHint />}
     </AuthCard>
@@ -165,28 +198,12 @@ function PasswordStep({
 
 /** 늘 누르던 자리에서 바뀐 방법을 알린다. 로컬 토큰을 쓰던 서버에만 있다 — 다음 버전에서 지운다 */
 function LocalTokenHint() {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col gap-3 border-t pt-4">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? "login-token-hint" : undefined}
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1 self-start rounded-ui-sm text-sm text-ui-muted outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
-      >
-        <ChevronDownIcon
-          aria-hidden
-          className={cn("size-4 transition-transform", open ? "rotate-0" : "-rotate-90")}
-        />
-        소유자 로컬 토큰으로 로그인
-      </button>
-      {open && (
-        <p id="login-token-hint" className="text-sm text-ui-muted">
-          위의 칸에 입력하세요. 사용자 이름은 <b className="font-medium text-ui-fg">owner</b>, 비밀번호는 로컬
-          토큰입니다.
-        </p>
-      )}
-    </div>
+    <Disclosure label="소유자 로컬 토큰으로 로그인">
+      <p className="text-sm text-ui-muted">
+        위의 칸에 입력하세요. 사용자 이름은 <b className="font-medium text-ui-fg">owner</b>, 비밀번호는 로컬
+        토큰입니다.
+      </p>
+    </Disclosure>
   );
 }

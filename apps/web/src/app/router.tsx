@@ -92,12 +92,19 @@ export const setupRoute = createRoute({
   component: lazyPage(() => import("@/features/auth/SetupPage"), "SetupPage"),
 });
 
+/** 데스크톱 앱이 연 브라우저의 화면 — 패스키로 확인하고 앱으로 돌아간다. 요청은 `#` 뒤에 있다 */
+export const appSignInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/sign-in/app",
+  component: lazyPage(() => import("@/features/auth/AppApprovalPage"), "AppApprovalPage"),
+});
+
 /**
  * 로그인 없이 여는 화면인가 — 위의 것들. 끊긴 세션의 401(createApp `onUnauthorized`)은 이 화면에서 로그인으로 보내지 않는다: 계정이 없는
  * 사람을 쫓아내고, 경로의 토큰을 `next` 로 옮기게 된다
  */
 export const isPublicPath = (pathname: string): boolean =>
-  /^\/(?:(?:join|reset)\/|(?:recover|setup)\/?$)/.test(pathname);
+  /^\/(?:(?:join|reset)\/|(?:recover|setup|sign-in\/app)\/?$)/.test(pathname);
 
 /** 로그인 가드 레이아웃. me 의 401 은 `/login?next=`, 그 밖의 실패(네트워크·5xx)는 오류 화면 */
 const appRoute = createRoute({
@@ -513,6 +520,7 @@ const routeTree = rootRoute.addChildren([
   resetRoute,
   recoverRoute,
   setupRoute,
+  appSignInRoute,
   appRoute.addChildren([
     indexRoute,
     channelRoute.addChildren([

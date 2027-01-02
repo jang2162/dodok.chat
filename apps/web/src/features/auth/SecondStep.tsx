@@ -1,12 +1,28 @@
 import { Alert, Button } from "@develma/ui";
 import type { SignInState } from "@sillplate/auth/react";
 import { type FormEvent, useState } from "react";
+import { trayName } from "@/desktop/AppSettings";
 import { AuthCard } from "./AuthCard";
 import { CODE_MISSING, CodeField, FormError, OrDivider, RecoveryCodeField, isShortCode } from "./fields";
+import { type PasskeyWay, usePasskeyWay } from "./passkeyWay";
 
 /** 비밀번호를 맞힌 뒤의 둘째 단계 — 켜 둔 수단만 보인다. 마치지 않으면 로그인한 것이 아니다 */
-export function SecondStep({ signIn }: { signIn: SignInState }) {
-  const { step, methods, busy, error } = signIn;
+export function SecondStep({
+  signIn,
+  publicUrl,
+  onPasskey,
+}: {
+  signIn: SignInState;
+  publicUrl: string | null;
+  onPasskey: (way: PasskeyWay) => void;
+}) {
+  const { way, info } = usePasskeyWay(publicUrl);
+  const { step, busy, error } = signIn;
+  // 브라우저가 패스키를 모르면 이미 빠져 있다. 공개 주소가 아닌 주소로 연결한 앱에서는 여기서 뺀다
+  const methods =
+    way === "none" && signIn.methods.length > 1
+      ? signIn.methods.filter((m) => m !== "passkey")
+      : signIn.methods;
   const [code, setCode] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const [missing, setMissing] = useState(false);
@@ -20,7 +36,7 @@ export function SecondStep({ signIn }: { signIn: SignInState }) {
   const wrong = error?.kind === "second_factor_invalid" ? error.message : undefined;
   const other = <FormError error={wrong === undefined ? error?.message : undefined} />;
   const passkey = (color: "primary" | "neutral") => (
-    <Button color={color} loading={busy} onClick={() => void signIn.signInWithPasskey()}>
+    <Button color={color} loading={busy} onClick={() => onPasskey(way)}>
       패스키로 로그인
     </Button>
   );
@@ -39,6 +55,23 @@ export function SecondStep({ signIn }: { signIn: SignInState }) {
           사용할 수 있는 인증 방법이 없습니다. 소유자에게 2단계 인증 초기화를 요청하세요.
         </Alert>
         {leave}
+      </AuthCard>
+    );
+
+  // 패스키밖에 없는 사람이 그것을 모르는 옛 앱으로 들어왔다 — 업데이트할 때까지 복구 코드로 들어온다
+  if (way === "update" && !has("totp") && has("passkey") && step !== "recovery_code")
+    return (
+      <AuthCard title="2단계 인증">
+        <Alert color="info">
+          이 버전의 앱에서는 패스키를 사용할 수 없습니다. {trayName(info)}의 dodok 아이콘에서 앱을
+          업데이트하세요.
+        </Alert>
+        {has("recovery_code") && (
+          <Button color="neutral" onClick={() => show("recovery_code")}>
+            복구 코드로 로그인
+          </Button>
+        )}
+        {plain("처음으로", () => signIn.startOver())}
       </AuthCard>
     );
 
@@ -64,7 +97,7 @@ export function SecondStep({ signIn }: { signIn: SignInState }) {
           </Button>
           {has("totp")
             ? plain("인증 앱의 코드로 로그인", () => show("second_factor"))
-            : has("passkey")
+            : has("passkey") && way !== "update"
               ? plain("패스키로 로그인", () => show("second_factor"))
               : leave}
         </form>
@@ -102,7 +135,7 @@ export function SecondStep({ signIn }: { signIn: SignInState }) {
         <Button type="submit" loading={busy}>
           로그인
         </Button>
-        {has("passkey") && (
+        {has("passkey") && way !== "update" && (
           <>
             <OrDivider />
             {passkey("neutral")}
