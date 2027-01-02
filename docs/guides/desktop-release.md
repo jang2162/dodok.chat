@@ -166,7 +166,7 @@ git push origin desktop-v<판>
 
 ### GitHub 의 macOS 에서 패스키 로그인을 끝까지 보기
 
-`src/sign_in.rs` 나 로그인 화면을 고쳤으면 Actions → **desktop-sign-in-check** → **Run workflow** 로 돌린다. `apps/desktop` 이나 `apps/web/src/features/auth` 가 바뀐 PR 에서는 저절로 돈다. 디버그 앱과 이 저장소의 서버로, 앱이 여는 주소, 크롬에서 확인하고 macOS 가 `dodok://` 링크를 앱에 넘겨 로그인되는 것, 남의 링크를 버리는 것, 꺼져 있던 앱이 링크로 켜졌을 때, 앱과 macOS 와 서버의 기록에 숫자가 남지 않는 것을 본다. 이어서 공개된 옛 앱(워크플로의 `OLD_VERSIONS`)을 같은 서버에 붙여 업데이트 안내가 보이는지 본다. 지문은 크롬의 가상 인증기다 — 진짜 지문은 시험 버전으로 본다. 그림은 Artifacts 의 `sign-in-check` 에 남는다.
+`src/sign_in.rs` 나 로그인 화면을 고쳤으면 Actions → **desktop-sign-in-check** → **Run workflow** 로 돌린다. `apps/desktop` 이나 `apps/web/src/features/auth` 가 바뀐 PR 에서는 저절로 돈다. 디버그 앱과 이 저장소의 서버로, 앱이 여는 주소, 크로미움에서 확인하고 macOS 가 `dodok://` 링크를 앱에 넘겨 로그인되는 것, 남의 링크를 버리는 것, 꺼져 있던 앱이 링크로 켜졌을 때, 앱과 macOS 와 서버의 기록에 숫자가 남지 않는 것을 본다. 이어서 공개된 옛 앱(워크플로의 `OLD_VERSIONS`)을 같은 서버에 붙여 업데이트 안내가 보이는지 본다. 지문은 크로미움의 가상 인증기다 — 진짜 지문은 시험 버전으로 본다. 그림은 Artifacts 의 `sign-in-check` 에 남는다.
 
 ### 공개된 앞 버전에서 새 버전이 보이는지 보기
 

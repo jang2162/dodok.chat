@@ -84,6 +84,8 @@ jobs:
             ditto "$RUNNER_TEMP/dmg-$version/dodok.app" "$RUNNER_TEMP/old/$version/dodok.app"
           done
 
+      - run: pnpm -F @dodok/server exec playwright-core install --only-shell chromium
+
       - name: Sign in through the browser
         run: |
           APP_SRC="$RUNNER_TEMP/dodok.app" OLD_APPS="$RUNNER_TEMP/old" SERVER_LOG="$RUNNER_TEMP/server.log" \

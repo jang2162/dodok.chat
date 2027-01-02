@@ -63,7 +63,7 @@ export async function startProxy({ signedIn = true } = {}) {
     asked.push(req.url);
     const headers = { ...req.headers, ...forced, "accept-encoding": "identity" };
     const up = http.request({ ...UP, method: req.method, path: req.url, headers }, (reply) => {
-      // 앱의 웹뷰가 아니라 크롬이면 그대로 둔다 — 앱이 보는 것만 읽는다
+      // 앱의 웹뷰가 아니라 크로미움이면 그대로 둔다 — 앱이 보는 것만 읽는다
       const chrome = req.headers["user-agent"]?.includes("Chrome/");
       if (chrome || !String(reply.headers["content-type"]).startsWith("text/html")) {
         res.writeHead(reply.statusCode, reply.headers);
