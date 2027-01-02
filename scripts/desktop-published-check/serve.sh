@@ -5,7 +5,7 @@ set -euo pipefail
 : "${ADMIN_DB:?}" "${APP_DB:?}" "${DATA:?}"
 cd "${REPO:-$(dirname "$0")/../..}"
 mkdir -p "$DATA"
-export HOST=127.0.0.1 PORT=3000 PUBLIC_URL=http://localhost:18231 LOG_LEVEL=warn
+export HOST=127.0.0.1 PORT=3000 PUBLIC_URL=http://localhost:18231 LOG_LEVEL=${LOG_LEVEL:-warn}
 export DODOK_DATA_DIR="$DATA" DODOK_WEB_DIR="$PWD/apps/web/dist"
 export AUTH_SECRET=published-check-auth-secret-0000000000
 SECRET_ENCRYPTION_KEYS="k1:$(head -c 32 /dev/zero | base64)"

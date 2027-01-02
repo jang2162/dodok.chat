@@ -1,24 +1,27 @@
-// 앱과 서버 사이(18231 → 3000). 로그인 쿠키를 넣고, 페이지에 읽는 스크립트 하나를 더한다. 나머지는 서버의 것 그대로다
+// 앱과 서버 사이(18231 → 3000). 로그인 쿠키를 넣고, 앱의 페이지에 읽는 스크립트 하나를 더한다. 나머지는 서버의 것 그대로다
 import http from "node:http";
 import net from "node:net";
 
 export const ORIGIN = "http://localhost:18231";
 const UP = { host: "127.0.0.1", port: 3000 };
 /** serve.sh 가 만든 계정 */
-const ACCOUNT = { login: "checker", password: "published-check-password" };
+export const ACCOUNT = { login: "checker", password: "published-check-password" };
 
 /** 페이지가 1초마다 알려 온 것. 마지막이 지금이다 */
 export const seen = [];
+/** 앱과 브라우저가 보낸 요청의 주소 */
+export const asked = [];
 let todo; // 페이지에서 한 번 할 것
 
-/** 페이지에서 식 하나를 돌린다 */
-export const inPage = (expression) => (todo = expression);
+/** 페이지에서 한 번 할 것 — `{ path }` 옮기기, `{ click }` 선택자 누르기, `{ press }` 그 글의 버튼 누르기, `{ signOut }` 로그아웃 */
+export const inPage = (what) => (todo = what);
 
 const SCRIPT = `
 const text = (selector) => document.querySelector(selector)?.innerText.replace(/\\s+/g, " ").trim() ?? null;
 setInterval(async () => {
   const report = {
     path: location.pathname,
+    page: document.body.innerText,
     update: text("[data-testid=desktop-update]"),
     settings: text('nav[aria-label="설정"] li:last-child'),
     toast: text("[role=region] [role=status], [data-sonner-toast]"),
@@ -26,6 +29,8 @@ setInterval(async () => {
   const next = await fetch("/__check", { method: "POST", body: JSON.stringify(report) }).then((r) => r.json()).catch(() => null);
   if (next?.path) location.href = next.path;
   if (next?.click) document.querySelector(next.click)?.click();
+  if (next?.press) [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === next.press)?.click();
+  if (next?.signOut) fetch("/api/auth/sign-out", { method: "POST" }).then(() => (location.href = "/login"));
 }, 1000);`;
 
 async function login() {
@@ -41,8 +46,9 @@ async function login() {
     .join("; ");
 }
 
-export async function startProxy() {
-  const cookie = await login();
+/** `signedIn: false` 면 쿠키를 넣지 않는다 — 앱과 브라우저가 저마다 자기 것을 쓴다 */
+export async function startProxy({ signedIn = true } = {}) {
+  const forced = signedIn ? { cookie: await login() } : {};
   const server = http.createServer((req, res) => {
     if (req.url === "/__check.js") return res.setHeader("content-type", "text/javascript").end(SCRIPT);
     if (req.url === "/__check") {
@@ -54,9 +60,12 @@ export async function startProxy() {
         todo = undefined;
       });
     }
-    const headers = { ...req.headers, cookie, "accept-encoding": "identity" };
+    asked.push(req.url);
+    const headers = { ...req.headers, ...forced, "accept-encoding": "identity" };
     const up = http.request({ ...UP, method: req.method, path: req.url, headers }, (reply) => {
-      if (!String(reply.headers["content-type"]).startsWith("text/html")) {
+      // 앱의 웹뷰가 아니라 크롬이면 그대로 둔다 — 앱이 보는 것만 읽는다
+      const chrome = req.headers["user-agent"]?.includes("Chrome/");
+      if (chrome || !String(reply.headers["content-type"]).startsWith("text/html")) {
         res.writeHead(reply.statusCode, reply.headers);
         return reply.pipe(res);
       }
@@ -74,7 +83,9 @@ export async function startProxy() {
   });
   server.on("upgrade", (req, socket, head) => {
     const up = net.connect(UP.port, UP.host, () => {
-      const headers = Object.entries({ ...req.headers, cookie }).map(([name, value]) => `${name}: ${value}`);
+      const headers = Object.entries({ ...req.headers, ...forced }).map(
+        ([name, value]) => `${name}: ${value}`,
+      );
       up.write(`${req.method} ${req.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
       up.write(head);
       socket.pipe(up).pipe(socket);
