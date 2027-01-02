@@ -1,5 +1,5 @@
 // 데스크톱 앱의 업데이트를 끝까지 본다 — 진짜 앱, 진짜 확인 창, 진짜 설치와 다시 시작. 앱에는 시험을 위한 길이 없다: 페이지는
-// 서버의 웹과 똑같이 update_state, update_ask, open_app_settings 만 부르고, 확인 창과 앱 설정 창의 버튼은 System Events 로 누른다.
+// 서버의 웹과 똑같이 update_state, update_ask, open_app_settings 만 부르고, 확인 창의 버튼은 System Events 로, 앱 설정 창의 것은 screen.js 로 누른다.
 // /Applications 를 고치고 창을 띄우므로 GitHub 의 컴퓨터에서만 돌린다
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,6 +27,8 @@ const QUESTION = `새 버전 ${NEW}을 설치하고 다시 시작할까요?`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const run = (file, args) => execFileSync(file, args, { encoding: "utf8", timeout: 20_000 }).trim();
 const ui = (...args) => run("osascript", [join(HERE, "dialog.applescript"), ...args]);
+/** 앱 설정 창에 보이는 것. `settings("press", 이름)` 은 그 버튼을 누른다 */
+const settings = (...args) => run("osascript", ["-l", "JavaScript", join(HERE, "screen.js"), ...args]);
 // 트레이 아이콘은 mouseDown 때만 메뉴를 붙이므로(tray-icon) 접근성의 click 으로는 열리지 않는다. 진짜 마우스 사건을 보낸다
 const CLICK = `ObjC.import("Cocoa");
 function run([x, y]) {
@@ -185,11 +187,14 @@ async function start(name, settings = {}) {
   await until("앱이 서버의 페이지를 연다", () => loads > 0);
   return () => (existsSync(log) ? readFileSync(log, "utf8") : "");
 }
-/** 앱 설정 창에 바라는 글이 보일 때까지. 그때 보이는 것 전부를 돌려준다 */
+/**
+ * 앱 설정 창에 바라는 글이 보이고 확인이 끝날 때까지. 그때 보이는 것 전부를 돌려준다. 창을 열면 앱이 다시 확인하는데, 그동안 글은 앞의
+ * 확인이 남긴 그대로이고 버튼만 「확인 중…」으로 바뀌어 잠긴다
+ */
 const screenShows = (words) =>
   until(`앱 설정 창에 「${words}」`, () => {
-    const text = ui("screen");
-    return text.includes(words) && text.split("\n").filter(Boolean);
+    const text = settings();
+    return text.includes(words) && !text.includes("[확인 중…") && text.split("\n").filter(Boolean);
   });
 /** 업데이트 묶음의 버튼 — 「업데이트 채널」 앞까지다 */
 const updateButtons = (screen) =>
@@ -243,7 +248,7 @@ async function goodUpdate() {
   check("앞에 있지 않으면 묻지 않는다", [await invoke("update_ask"), ui("list")], [{ value: false }, ""]);
   check(
     "앞에 있지 않으면 앱 설정 창도 열지 않는다",
-    [await invoke("open_app_settings"), ui("screen")],
+    [await invoke("open_app_settings"), settings()],
     [{ value: false }, ""],
   );
 
@@ -257,10 +262,10 @@ async function goodUpdate() {
   );
   await pictures("ready");
   ui("screen-close");
-  await until("창이 닫힌다", () => ui("screen") === "");
+  await until("창이 닫힌다", () => settings() === "");
   check(
     "닫자마자 다시 불러도 열지 않는다",
-    [await invoke("open_app_settings"), ui("screen")],
+    [await invoke("open_app_settings"), settings()],
     [{ value: false }, ""],
   );
   await toFront();
@@ -326,7 +331,7 @@ async function refused(name, what, bad) {
     "[지금 확인]",
     "[새 버전에서 바뀐 점]",
   ]);
-  ui("screen-press", "다운로드");
+  settings("press", "다운로드");
   await until("한 번 더 받는다", () => served >= 2);
   await sleep(2_000);
   await screenShows("서명이 맞지 않아 설치하지 않았습니다");
@@ -350,12 +355,12 @@ async function everyState() {
   );
   await pictures("preview-on-stable");
   ui("screen-close");
-  await until("창이 닫힌다", () => ui("screen") === "");
+  await until("창이 닫힌다", () => settings() === "");
   ui("app-menu", "앱 설정…");
   await screenShows("새 정식 버전이 없습니다");
 
   slow = true;
-  ui("screen-press", "시험 채널로 바꾸기");
+  settings("press", "시험 채널로 바꾸기");
   const loading = await screenShows("새 버전을 다운로드하는 중…");
   check("받는 동안은 누를 것이 없다", updateButtons(loading), ["[새 버전에서 바뀐 점]"]);
   await sleep(3_000);
@@ -375,7 +380,7 @@ async function everyState() {
   check("자동 확인이 꺼져 있다고 말한다", updateButtons(off), ["[지금 확인]"]);
   await pictures("off");
   broken = true;
-  ui("screen-press", "지금 확인");
+  settings("press", "지금 확인");
   const failed = await screenShows("업데이트를 확인하지 못했습니다");
   check(
     "확인하지 못한 까닭과 다시 하는 버튼",
@@ -384,7 +389,7 @@ async function everyState() {
   );
   await pictures("failed");
   broken = false;
-  ui("screen-press", "다시 시도");
+  settings("press", "다시 시도");
   const found = await screenShows("새 버전이 있습니다");
   check(
     "자동 확인을 껐으면 받지 않고 알린다",
@@ -392,10 +397,10 @@ async function everyState() {
     [["[다운로드]", "[지금 확인]", "[새 버전에서 바뀐 점]"], 0],
   );
   await pictures("found");
-  ui("screen-press", "다운로드");
+  settings("press", "다운로드");
   await screenShows("업데이트를 설치할 수 있습니다");
   loads = 0;
-  ui("screen-press", "설치하고 다시 시작");
+  settings("press", "설치하고 다시 시작");
   await until("새 앱이 페이지를 연다", () => loads > 0, 60_000);
   await sleep(2_000);
   check("창에서 눌러 새 버전이 됐다", [installedVersion(), ui("list")], [NEW, ""]);

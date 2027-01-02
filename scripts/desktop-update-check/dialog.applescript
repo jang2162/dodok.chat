@@ -6,9 +6,7 @@
 --   activate <앱>   그 앱을 앞으로
 --   windows <앱>    그 앱의 창 수
 --   app-menu <글>   dodok 의 앱 메뉴(메뉴 막대)에서 그 글의 항목을 누른다
---   screen          앱 설정 창에 보이는 것: 글은 그대로, 버튼은 [이름], 잠긴 버튼은 [이름 -]. 창이 없으면 빈 글
---   screen-press <버튼>  앱 설정 창의 버튼을 누른다. 없으면 실패한다
---   screen-at       그 창의 자리와 크기: x,y,w,h
+--   screen-at       앱 설정 창의 자리와 크기: x,y,w,h. 안에 보이는 것은 screen.js 가 읽는다
 --   screen-close    그 창을 닫는다
 --   tray-at         dodok 의 트레이 아이콘 가운데 자리: x,y
 --   tray-items      열린 트레이 메뉴의 항목들. 열려 있지 않으면 빈 글
@@ -28,46 +26,15 @@ on run argv
 		end if
 		if verb starts with "screen" then
 			tell process "dodok"
-				if not (exists window "dodok 설정") then
-					if verb is "screen" then return ""
-					error "앱 설정 창이 없다"
-				end if
+				if not (exists window "dodok 설정") then error "앱 설정 창이 없다"
 				set w to window "dodok 설정"
 				if verb is "screen-at" then
 					set {x, y} to position of w
 					set {cx, cy} to size of w
 					return (x as text) & "," & (y as text) & "," & (cx as text) & "," & (cy as text)
 				end if
-				if verb is "screen-close" then
-					click (first button of w whose subrole is "AXCloseButton")
-					return ""
-				end if
-				set out to ""
-				set found to entire contents of w
-				repeat with i from 1 to count of found
-					set e to item i of found
-					set r to role of e
-					if r is "AXStaticText" then
-						if verb is "screen" then set out to out & (value of e as text) & linefeed
-					else if r is "AXButton" then
-						set n to ""
-						try
-							set n to title of e as text
-						end try
-						if n is "" or n is "missing value" then set n to description of e as text
-						if verb is "screen-press" and n is (item 2 of argv) then
-							perform action "AXPress" of e
-							return ""
-						end if
-						if enabled of e then
-							set out to out & "[" & n & "]" & linefeed
-						else
-							set out to out & "[" & n & " -]" & linefeed
-						end if
-					end if
-				end repeat
-				if verb is "screen-press" then error "버튼이 없다: " & (item 2 of argv)
-				return out
+				click (first button of w whose subrole is "AXCloseButton")
+				return ""
 			end tell
 		end if
 		if verb starts with "tray" then
