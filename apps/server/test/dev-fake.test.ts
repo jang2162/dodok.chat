@@ -116,7 +116,7 @@ import { normalizeEmail } from "../src/modules/members/accept";
 import { DISCONNECT_EVENT_MS } from "../src/modules/ops/health";
 import type { FakeRunnerRun } from "./fakes/fake-runner";
 import type { ScenarioApproval } from "./fakes/scenario";
-import { bootTestApp, login, userWithRole } from "./helpers/app";
+import { bootTestApp, login } from "./helpers/app";
 import { cookieOf, signInAt } from "./helpers/session";
 import { makePng } from "./helpers/png";
 import { openclawOf } from "./helpers/openclaw";
