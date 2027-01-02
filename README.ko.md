@@ -116,7 +116,7 @@ pnpm -F @dodok/server dev:fake
 pnpm -F @dodok/web dev
 ```
 
-`http://localhost:5173` 을 열고 토큰 `dev-fake-local-token` 으로 로그인하세요. 에이전트가 이미 등록되어 있고, 채널 `세션` 을 바로 쓸 수 있습니다.
+`http://localhost:5173` 을 열고 사용자 이름 `owner`, 비밀번호 `dev-fake-owner-password` 로 로그인하세요. 에이전트가 이미 등록되어 있고, 채널 `세션` 을 바로 쓸 수 있습니다.
 
 개발 문서는 한국어입니다. [프로젝트 구성](docs/guides/project-structure.md)부터 읽으세요. 다른 문서의 목록이 거기에 있습니다.
 

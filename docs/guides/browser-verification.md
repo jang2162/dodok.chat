@@ -22,9 +22,9 @@
 - ⚠ **neo MCP 가 `no link to the browser yet` 를 되풀이하면 neo 설정의 `ports.cdp`, `~/Library/Application Support/BrowserClaw/DevToolsActivePort` 의 첫 줄(포트),
   실제 neo 프로세스의 `--remote-debugging-port`(`ps -ax -o args | grep -o -- '--remote-debugging-port=[0-9][0-9]*'`) 셋을 비교한다** — 셋이 모두 다를 수 있다(2026-12-17 메시지 수정·삭제 배치 C 에서 9122·9222·9223).
   다르면 neo 를 다시 띄우는 것은 사람 몫이다(다른 워커가 쓰는 중일 수 있다). 그동안의 확인은 독립 Chromium(`playwright-core` 의 `chromium.launch`)에서
-  웹 오리진으로 `POST /api/v1/auth/local` 을 보내 쿠키를 얻어 보고, 그 사실을 보고에 적는다.
+  웹 오리진으로 `POST /api/auth/sign-in` 을 보내 쿠키를 얻어 보고, 그 사실을 보고에 적는다.
 - **저장소에 `playwright-core` 가 없으면(지금 그렇다) 독립 브라우저 확인은 Playwright MCP(`plugin:playwright`)의 `browser_run_code_unsafe` 로 한다** —
-  그 안에서 `page` 를 그대로 쓰고, 둘째 계정은 같은 브라우저에서 `page.context().browser().newContext()` 로 띄운다. 로그인은 위와 같이 웹 오리진의 `POST /api/v1/auth/local`.
+  그 안에서 `page` 를 그대로 쓰고, 둘째 계정은 같은 브라우저에서 `page.context().browser().newContext()` 로 띄운다. 로그인은 위와 같이 웹 오리진의 `POST /api/auth/sign-in`.
   끝나면 `browser_close` 로 닫고, 작업 디렉터리에 생긴 `.playwright-mcp/` 로그 폴더를 지운다.
 - **CSP 가 붙은 빌드본을 `dev:fake` 데이터로 보려면** 웹을 빌드한 뒤 `startDevFake`(`apps/server/scripts/dev-fake.ts`)의 `attachmentsEnv` 에 `DODOK_WEB_DIR`(= `apps/web/dist` 의 절대 경로)를 넘기는 짧은 스크립트로 띄운다.
   `dev:fake` 명령은 그 값을 넘기지 않고 `vite preview` 에는 CSP 가 없다. 다이어그램(Mermaid)처럼 CSP 에 기대는 것은 이렇게 본다.
@@ -68,7 +68,7 @@
 
 - ⚠ **`connectOverCDP` 로 스크립트마다 붙었다 떼면 `setViewportSize` 가 연결과 함께 풀린다** — 창 실제 크기(headless 면 대개 756×413)로 돌아가, 390px 검증이 조용히 넓은 화면으로 찍힌다. 붙을 때마다 다시 준다.
 - 붙을 때마다 다시 주는 대신, `launchPersistentContext` 를 띄운 Node 프로세스 하나가 127.0.0.1 포트로 스크립트 본문을 받아 같은 컨텍스트에서 실행하게 하면 페이지·뷰포트·리스너가 호출 사이에 남는다. 그 포트도 끝에 LISTEN 0 을 확인한다.
-- ⚠ **auto 모드에서는 권한 분류기가 포트로 스크립트 본문을 받아 실행하는 드라이버(위)를 막는다**(「Create RCE Surface」). 그때는 항목마다 독립 스크립트(launch → 컨텍스트 → 닫기)로 돌고, 로컬 로그인 분당 5 를 넘지 않게 세션 토큰을 API(`POST /api/v1/auth/local`)로 한 번 받아 `context.addCookies` 로 `dodok.session` 을 싣는다. 상태는 서버 DB 에 남으므로 항목 사이에 이어진다.
+- ⚠ **auto 모드에서는 권한 분류기가 포트로 스크립트 본문을 받아 실행하는 드라이버(위)를 막는다**(「Create RCE Surface」). 그때는 항목마다 독립 스크립트(launch → 컨텍스트 → 닫기)로 돌고, 로그인을 되풀이하지 않게 쿠키를 API(`POST /api/auth/sign-in`)로 한 번 받아 `context.addCookies` 로 `dodok.session_token` 을 싣는다. 상태는 서버 DB 에 남으므로 항목 사이에 이어진다.
 - **서버 쪽 wire 끊김은 `page.routeWebSocket` 으로 흉내 낸다** — `page.routeWebSocket(u => u.pathname.includes("socket.io"), ws => { if (block) ws.close(); else ws.connectToServer(); })` 를 페이지를 열기 전에 건다. `context.setOffline` 은 브라우저 온라인 이벤트로 React Query 가 쿼리를 다시 받아 **재접속 뒤 캐시가 낡는 결함을 가린다.** 이 `ws.close()` 는 「업그레이드는 됐는데 핸드셰이크 전에 깨끗이 닫힌」 시도라, 진짜 서버 중단(연결 거부 — 브라우저가 `error` 를 먼저 낸다)과 다른 길을 탄다 — 웹은 그 길을 `realtime/wire.ts` 의 `WireManager` 로 실패로 친다. 서버가 죽은 경우를 재려면 서버 프로세스를 내렸다 올린다.
 - **화면 캐시가 낡은 상태(끊긴 러너를 붙은 줄로 아는 폼 등)는 wire 이벤트만 막아 만든다** — `page.routeWebSocket` 에서 `const server = ws.connectToServer(); server.onMessage(m => { if (!freeze) ws.send(m); }); ws.onMessage(m => server.send(m));` 로 서버 프레임만 버린다. 연결은 살아 있어 재접속·재구독이 일어나지 않는다(위 `ws.close()` 는 재접속을 일으켜 캐시를 다시 받는다).
 - **새 글을 몰아 넣는 확인(두 탭·가상 목록 밀어내기 등)은 wire `message.send` 레이트리밋에 걸린다** — 소켓당 분당 30·버스트 10(`apps/server/src/modules/ops/limits.ts` 의 `wire.heavy`, `component.interact`·`surface.action`·`run.abort` 와 같은 버킷)이라 버스트 10건 뒤로는 2.1초 간격으로 보낸다. 걸리면 `RATE_LIMITED` 이고 서버 로그에 `ops.ratelimit key=wire:message.send` 가 남는다.

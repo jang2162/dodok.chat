@@ -11,7 +11,7 @@ pnpm -F @dodok/web dev             # 웹 — 포트 5173
 
 - 브라우저는 **`http://localhost:5173`** 으로 연다. `127.0.0.1` 이면 wire 핸드셰이크 Origin 이 `PUBLIC_URL` 과 달라 거부된다(「실시간 연결이 거부되었습니다 — …」 배너). Vite 기본값은 macOS 에서 `::1` 에만 열려 `127.0.0.1` 은 그 전에 연결 거부다 — 배너를 일부러 보려면 웹을 `--host 127.0.0.1` 로 띄운다.
 - 포트를 바꿔 병행하려면 `PORT`·`PUBLIC_URL`·`DODOK_API_ORIGIN`·`--port` 를 함께 맞춘다.
-- owner 는 사용자 이름 `owner` 와 비밀번호 `dev-fake-local-token` 으로 들어간다. 0.21 에서 올린 서버처럼 그 값은 옛 로컬 토큰으로도 통한다. member 는 고정 계정 `member@dodok.local` · `dev-fake-member-password`(핸들 `mia`)다.
+- owner 는 사용자 이름 `owner` 와 비밀번호 `dev-fake-owner-password` 로 들어간다. member 는 고정 계정 `member@dodok.local` · `dev-fake-member-password`(핸들 `mia`)다.
 - DB 는 시험용 PostgreSQL 의 `dodok_dev_fake` 다. 먼저 저장소 루트에서 `bash scripts/test-db.sh` 로 띄운다. 어느 체크아웃에서 띄워도 같은 DB 이니 둘을 함께 띄우지 않는다. 시작마다 새로 만들고, `--keep` 이면 유지한다.
 - 로그아웃 단추는 「내 계정」(`/settings/account`)에만 있다. 채널·활동 탭을 연 채 로그아웃을 재려면 앱 안 이동(`history.pushState` + `popstate`)으로 그 화면에 가서 누른다. 활동 패널이 열린 채 세션이 끝나는 길은 같은 쿠키로 `POST /api/v1/auth/logout` 을 따로 보내 만든다(401·wire `UNAUTHORIZED` → `onUnauthorized`).
 

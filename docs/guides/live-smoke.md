@@ -167,15 +167,15 @@ W() { (set -a; . data/live-smoke.env; . data/live-smoke.login; set +a; pnpm -s w
 W login >/dev/null
 T=$(jq -r '."http://127.0.0.1:'$PORT'"' data/wire-cli-session.json)   # 출력하지 않는다
 GW=$(jq -n --rawfile t data/dev-gateway.token '{name: "dev", url: "ws://127.0.0.1:19001", token: ($t | rtrimstr("\n"))}' \
-  | curl -s -H "authorization: Bearer $T" -H 'content-type: application/json' -d @- http://127.0.0.1:$PORT/api/v1/gateways \
+  | curl -s -H "cookie: $T" -H 'content-type: application/json' -d @- http://127.0.0.1:$PORT/api/v1/gateways \
   | jq -r .id)
 # 목록에 이 Gateway 가 있는지 — 없으면(POST 가 실패해 GW=null 등) jq -e 가 0 이 아닌 값으로 끝나 경고가 찍힌다(tokenSet 은 늘 true 라 보지 않는다)
-curl -s -H "authorization: Bearer $T" http://127.0.0.1:$PORT/api/v1/gateways \
+curl -s -H "cookie: $T" http://127.0.0.1:$PORT/api/v1/gateways \
   | jq -e --arg id "$GW" '.[] | select(.id == $id) | {id, name, url}' || echo "Gateway '$GW' 가 목록에 없다 — 위 POST 응답을 다시 본다"
-( umask 077; curl -s -H "authorization: Bearer $T" -H 'content-type: application/json' -d '{"label":"live-smoke"}' \
+( umask 077; curl -s -H "cookie: $T" -H 'content-type: application/json' -d '{"label":"live-smoke"}' \
     http://127.0.0.1:$PORT/api/v1/gateways/$GW/bridge-tokens | jq .pluginConfig > data/bridge-token.patch.json )
 OPENCLAW_GATEWAY_TOKEN="$(cat data/dev-gateway.token)" oc --dev config patch --file data/bridge-token.patch.json && rm data/bridge-token.patch.json   # 재기동 없이 dodok 채널만 다시 띄운다(핫 리로드). 11.10·12.1 은 떠 있는 Gateway 에 RPC 로 보내므로 토큰이 있어야 한다
-curl -s -H "authorization: Bearer $T" http://127.0.0.1:$PORT/api/v1/adapter/status
+curl -s -H "cookie: $T" http://127.0.0.1:$PORT/api/v1/adapter/status
 # {"statuses":[{"provider":"openclaw","gateways":[{"id":"…","name":"dev","enabled":true,"gateway":"connected","bridge":"connected"}]},{"provider":"runner","runners":{…}}],…}
 ```
 
@@ -209,8 +209,8 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 
 ## 4. `wire-cli`
 
-`pnpm wire-cli <origin> [localToken] <명령> …` — `scripts/wire-cli.ts`. 로그인은 env `DODOK_LOGIN`·`DODOK_PASSWORD`, 없으면 `localToken` 이나 env `DODOK_LOCAL_TOKEN`(0.22 로 올린 뒤 90일까지).
-로그인은 레이트리밋(5회/분)이 있어 세션을 `data/wire-cli-session.json`(0600)에 오리진별로 캐시하고 `GET /auth/me` 가 401 이면 다시 로그인한다. 토큰류는 출력하지 않는다.
+`pnpm wire-cli <origin> <명령> …` — `scripts/wire-cli.ts`. 로그인은 env `DODOK_LOGIN`·`DODOK_PASSWORD`.
+로그인은 레이트리밋(5회/분)이 있어 세션의 쿠키를 `data/wire-cli-session.json`(0600)에 오리진별로 캐시하고 `GET /auth/me` 가 401 이면 다시 로그인한다. 토큰류는 출력하지 않는다.
 실패는 `{ code, message }` 를 stderr 에 찍고 exit 1.
 
 | 명령 | 하는 일 |
@@ -815,7 +815,7 @@ sqlite3 "$A" "select w.session_key, count(*), sum(instr(e.event_json,'ALPHA')>0)
 - 옛 플러그인(새 capability 가 없는 것)을 재려면 새 플러그인을 설치하기 전에 잰다 — 그 이전 커밋에서 `pack:plugin` 한 tgz 를 「절차」 절 (b) 대로 설치한다. 설치 전 설치본은 `~/.openclaw-dev/extensions/dodok` 을 `package/` 아래로 묶어 tgz 로 남겨 둘 수 있다.
 
 **사람이 여럿인 채널**
-- `wire-cli` 는 한 사람으로만 로그인한다. 사람 여럿(초대·수락·멤버 로그인·사람마다 소켓)이 필요하면 `data/`(ignored)에 드라이버를 두고 `pnpm -s exec tsx data/<파일>.ts <명령>` 으로 돌린다 — `socket.io-client` 로 `auth: {token: <세션>, protocol: 1}`, `channel.subscribe` → 이벤트를 받은 시각과 함께 jsonl 로, `disconnect` 면 이유를 적는다. 원문·비밀번호·세션 토큰은 출력하지 않고 스크래치 0600 파일에만 둔다. 끝나면 지운다.
+- `wire-cli` 는 한 사람으로만 로그인한다. 사람 여럿(초대·수락·멤버 로그인·사람마다 소켓)이 필요하면 `data/`(ignored)에 드라이버를 두고 `pnpm -s exec tsx data/<파일>.ts <명령>` 으로 돌린다 — `socket.io-client` 로 `auth: {protocol: 1}`, `extraHeaders: {cookie: <세션의 쿠키>}`, `channel.subscribe` → 이벤트를 받은 시각과 함께 jsonl 로, `disconnect` 면 이유를 적는다. 원문·비밀번호·세션 토큰은 출력하지 않고 스크래치 0600 파일에만 둔다. 끝나면 지운다.
 - 에이전트 헤더(「참여자:」 등)는 가짜 CLI 기록의 `prompt` 로 판정한다. 서버의 `GET /channels/<CH>/members` 는 사람을 id 로만 준다.
 
 **로컬 푸시 받이**(누가 푸시 대상인지 실제 서비스 없이) — 구독 `endpoint` 는 `https://` 만 받는다(shared `PushSubscriptionInput`). 스크래치에 자체 서명 인증서(`openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1`)를 만들고, `https.createServer` 로 `127.0.0.1:19443` 에서 POST 의 **경로·바이트 수·`Urgency`·`Topic` 헤더만** 적고 201 을 돌려준다(본문은 암호문이라 안 적는다). 서버는 `NODE_EXTRA_CA_CERTS=<그 인증서>` 로 띄운다(`data/live-smoke.env` 에 한 줄) — TLS 검사를 끄지 않는다.
@@ -869,7 +869,7 @@ gw config patch --file $SP/base.patch.json5          # 위 「새 상태의 Gate
 | 항목 | 값 |
 | --- | --- |
 | 서버 | 기동 전에 `pnpm -F @dodok/runner pack:runner` — 서버는 부팅 때 `packages/claude-runner/dist` 의 tgz 를 잰다. `PORT=<포트> PUBLIC_URL=http://localhost:<웹 포트> LOG_LEVEL=debug pnpm -F @dodok/server dev:fake`(웹은 띄우지 않아도 된다) — dev:fake 의 가짜 러너 둘은 `POST /__devfake/runner {"connected":false}`·`{"connected":false,"runner":"limited"}` 로 내린다. 또는 스크래치 `DODOK_DATA_DIR` 의 소스 실행 서버(「절차」 절 (d) 끝 줄) |
-| 러너 | owner 로 `POST /api/v1/setup/runner-tokens` → 원문은 스크래치 `home/.dodok-runner/token`(0600)에만, 응답의 토큰 id 가 러너 id 다 → `GET /api/v1/setup/runner.tgz`(tgz 는 `api` 가 아니라 `printf 'header = "authorization: Bearer %s"\n' "$T" | curl -s -K - -o <스크래치>/runner.tgz http://127.0.0.1:$PORT/api/v1/setup/runner.tgz` 로 받는다 — `api` 의 셋째 인자는 본문이라 curl 옵션을 넘기면 tgz 를 터미널에 쏟는다) → `npm install -g --prefix <스크래치>/runner <받은 tgz>` → 아래 감싸개 → `env -i PATH=<스크래치>/runner/bin:<node bin>:/usr/bin:/bin HOME=<스크래치>/home LANG=en_US.UTF-8 TMPDIR=<스크래치>/tmp SHELL=/bin/bash USER=$USER dodok-runner --config <스크래치>/runner-config.json`. 첫 줄 `dodok-runner <판> · Claude Agent SDK <판> · 내장 Claude Code <판> · 루트 src(smoke-src) · 프로그램 claude · 동시 1`, 이어서 `dodok-runner: Claude Code 설치본 <감싸개가 감싼 claude 의 판>`(설정 `executable` 이 감싸개다) |
+| 러너 | owner 로 `POST /api/v1/setup/runner-tokens` → 원문은 스크래치 `home/.dodok-runner/token`(0600)에만, 응답의 토큰 id 가 러너 id 다 → `GET /api/v1/setup/runner.tgz`(tgz 는 `api` 가 아니라 `printf 'header = "cookie: %s"\n' "$T" | curl -s -K - -o <스크래치>/runner.tgz http://127.0.0.1:$PORT/api/v1/setup/runner.tgz` 로 받는다 — `api` 의 셋째 인자는 본문이라 curl 옵션을 넘기면 tgz 를 터미널에 쏟는다) → `npm install -g --prefix <스크래치>/runner <받은 tgz>` → 아래 감싸개 → `env -i PATH=<스크래치>/runner/bin:<node bin>:/usr/bin:/bin HOME=<스크래치>/home LANG=en_US.UTF-8 TMPDIR=<스크래치>/tmp SHELL=/bin/bash USER=$USER dodok-runner --config <스크래치>/runner-config.json`. 첫 줄 `dodok-runner <판> · Claude Agent SDK <판> · 내장 Claude Code <판> · 루트 src(smoke-src) · 프로그램 claude · 동시 1`, 이어서 `dodok-runner: Claude Code 설치본 <감싸개가 감싼 claude 의 판>`(설정 `executable` 이 감싸개다) |
 | 러너 설정 | 아래 JSON. `serverUrl` 은 서버 오리진을 직접 적는다 — 발급 응답의 `runnerConfig.serverUrl` 은 공개 주소(`DODOK_BRIDGE_URL`)에서, 없으면 `PUBLIC_URL`(dev 에서는 웹 오리진)에서 만든다. `tokenFile` 은 스크래치 `HOME` 기준 |
 | 비대화식 설정(앱의 길) | 데스크톱 앱처럼 묻지 않고 만들려면 토큰을 설정 옆 `token`(0600)에 먼저 두고 `env -i … HOME=<스크래치>/home dodok-runner setup --non-interactive --server http://127.0.0.1:<서버 포트> [--config <경로>] [--replace]` — `serverUrl`·`tokenFile` 만 든 설정을 0600 으로 쓰고 0, 설정이 이미 있는데 `--replace` 가 없거나 토큰 파일이 없거나 비었으면 한 줄 stderr 와 1. 천장(루트·`maxPermissionMode`)은 위 JSON 처럼 손으로 더한다. 서비스 상태는 `dodok-runner service status --json [--config <경로>]` 한 줄(실제 launchd·systemd 를 읽는다 — 하네스에서는 부르지 않는다) |
 | 루트·작업 파일 | 루트 `<스크래치>/roots/src` 안에 `proj-a`(커밋 하나 있는 git 저장소)·`proj-b`(일반 디렉터리), 루트 밖 `<스크래치>/outside/elsewhere`. `proj-a` 안 `hx-out.txt`, 루트 밖 `<스크래치>/hx-outside.txt`, 사람 이미지 8×8 PNG |
@@ -915,12 +915,12 @@ chmod +x <스크래치>/bin/claude
 
 ### 앱에서 프로젝트·러너 에이전트 만들기
 
-`api` 는 세션 토큰을 `-K -` 로 싣는 `curl`(「시크릿 규칙」)이다 — `T` 는 「절차」 절 (e) 처럼 `wire-cli login` 뒤 세션 캐시에서 읽는다(`dev:fake` 면 `DODOK_LOGIN=owner`, `DODOK_PASSWORD=dev-fake-local-token`).
+`api` 는 세션의 쿠키를 `-K -` 로 싣는 `curl`(「시크릿 규칙」)이다 — `T` 는 「절차」 절 (e) 처럼 `wire-cli login` 뒤 세션 캐시에서 읽는다(`dev:fake` 면 `DODOK_LOGIN=owner`, `DODOK_PASSWORD=dev-fake-owner-password`).
 
 ```bash
 api() {  # api <METHOD> <경로> [json]
-  if [ -n "$3" ]; then printf 'header = "authorization: Bearer %s"\n' "$T" | curl -s -K - -X "$1" -H 'content-type: application/json' --data-binary "$3" "http://127.0.0.1:$PORT$2"
-  else printf 'header = "authorization: Bearer %s"\n' "$T" | curl -s -K - -X "$1" "http://127.0.0.1:$PORT$2"; fi
+  if [ -n "$3" ]; then printf 'header = "cookie: %s"\n' "$T" | curl -s -K - -X "$1" -H 'content-type: application/json' --data-binary "$3" "http://127.0.0.1:$PORT$2"
+  else printf 'header = "cookie: %s"\n' "$T" | curl -s -K - -X "$1" "http://127.0.0.1:$PORT$2"; fi
 }
 api GET /api/v1/runners | jq -c '.runners[] | {id, name}'                              # 러너 id(= 러너 토큰 id) — 러너가 붙어 있어야 둘러보기·프로젝트 더하기가 된다
 api POST /api/v1/runners/$RID/projects '{"rootId":"src","relPath":"proj-a"}'           # → 프로젝트 id. 루트 밖은 400 outside_root, 없는 곳은 400 not_found
@@ -935,11 +935,11 @@ api POST /api/v1/channels/$CH/members '{"memberType":"agent","memberId":"<에이
 
 **러너 설정을 바꿔 띄우기** — 「머신 주인이 설정을 바꿈」은 설정 파일 사본을 `jq` 로 만들고 러너를 SIGTERM 으로 내린 뒤 그 사본으로 다시 띄운다: `.programs.claude.maxPermissionMode="default"`(상한 낮춤)·`.roots[0].id="src2"`(루트 id 바꿈)·`.programs={}`(프로그램 끔)·`. + {agents:[…]}`(옛 설정). 루트 밖은 저장한 프로젝트 디렉터리를 루트 밖을 가리키는 링크로 바꿔 만든다(되돌린 뒤 「다시 실행」).
 
-**드라이버.** 사람 쪽(REST·wire)은 `wire-cli` 가 못 하는 것(승인 결정·중지·러너 토큰 첨부 GET)이 있어 워크트리 `data/`(ignored)에 드라이버를 두고 `pnpm -s exec tsx data/<파일>.mts <명령>` 으로 돌린다(끝나고 지운다). `socket.io-client` 로 `auth: {token: <세션>, protocol: 1}`, 이벤트는 스크래치 `wire.jsonl` 에 받은 시각과 함께. 멘션·「다시 실행」만이면 `wire-cli send`·`interact … retry_run` 으로 된다.
+**드라이버.** 사람 쪽(REST·wire)은 `wire-cli` 가 못 하는 것(승인 결정·중지·러너 토큰 첨부 GET)이 있어 워크트리 `data/`(ignored)에 드라이버를 두고 `pnpm -s exec tsx data/<파일>.mts <명령>` 으로 돌린다(끝나고 지운다). `socket.io-client` 로 `auth: {protocol: 1}`, `extraHeaders: {cookie: <세션의 쿠키>}`, 이벤트는 스크래치 `wire.jsonl` 에 받은 시각과 함께. 멘션·「다시 실행」만이면 `wire-cli send`·`interact … retry_run` 으로 된다.
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `setup` | owner 로그인(`POST /api/v1/auth/local`) → 가짜 러너 끄기 → 러너 토큰 발급(원문은 토큰 파일에만) → tgz 받기 → 채널 둘(`hx-lab`·`hx-other`) |
+| `setup` | owner 로그인(`POST /api/auth/sign-in`) → 가짜 러너 끄기 → 러너 토큰 발급(원문은 토큰 파일에만) → tgz 받기 → 채널 둘(`hx-lab`·`hx-other`) |
 | `register` | 위 「앱에서 프로젝트·러너 에이전트 만들기」 — 프로젝트 → 러너 에이전트 → `hx-lab` 에 넣기 |
 | `send <본문> [--conversation <id>] [--attach <id>] [--approve allow-once\|allow-always\|deny] [--abort-after <n>] [--kill-pid <pid> --kill-after <n> --kill-signal <신호>]` | 구독 → `message.send` → 런이 끝날 때까지 기록. `approval.requested` 가 오면 0.5초 뒤 `approval.resolve`, `TEXT_MESSAGE_CONTENT` 가 n개 오면 `run.abort` 또는 러너 PID 에 신호. 런이 모두 `done`·`error`·`aborted` 가 된 뒤 1.5초 더 받고 닫는다 — 중지·죽이기 뒤에 늦게 오는 메시지를 보려고 |
 | `interact <messageId> <componentId> <itemId>` | `component.interact {messageId, componentId, itemId, values: {}}`(「다시 실행」) 뒤 같은 기록 |
@@ -1048,7 +1048,7 @@ api POST /api/v1/channels/$CH/members '{"memberType":"agent","memberId":"<에이
 **띄우기** — 5173 은 이 머신의 다른 프로젝트라 웹은 5180, API 는 3100 이다.
 
 ```bash
-# 서버: 실제 web-push 발송기(구독하고 트리거를 일으키면 실제 푸시 서비스로 나간다). 로그인 토큰 dev-fake-local-token
+# 서버: 실제 web-push 발송기(구독하고 트리거를 일으키면 실제 푸시 서비스로 나간다). 로그인 owner / dev-fake-owner-password
 PORT=3100 PUBLIC_URL=http://localhost:5180 pnpm -F @dodok/server dev:fake
 # 웹: 빌드본 preview — 프록시는 vite.config.ts 의 server.proxy 를 그대로 따른다
 pnpm -F @dodok/web build
@@ -1176,7 +1176,7 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 
 `GET /llms.txt` 의 두 절(「OpenClaw Gateway 호스트」·「러너 머신」)을 노드 자리에서 **명령 그대로** 돌려 안내서가 맞는지 본다 — 모델 런 금지면 실제 AI 에게 건네지 않고 실연자가 AI 가 할 일을 손으로 대신한다. 사람의 dev 상태와 `.env` 를 건드리지 않게 Gateway 상태(「Gateway 를 여럿 띄울 때」)·노드 홈·서버 DB 를 스크래치에 새로 만든다.
 
-1. **토큰** — owner 로그인(`POST /api/v1/auth/local`, 본문은 `jq --arg` 로) → `POST /api/v1/gateways`(본문은 Gateway 토큰 파일에서 `jq --rawfile`) → `POST /api/v1/gateways/<id>/bridge-tokens` → 원문을 `jq -r .token` 으로 0600 파일에만. 러너 토큰(`POST /api/v1/setup/runner-tokens`)도 같게. owner 세션 토큰은 `curl -K -` 로만 싣는다(「시크릿 규칙」).
+1. **토큰** — owner 로그인(`POST /api/auth/sign-in {login, password}`, 본문은 `jq --arg` 로) → `POST /api/v1/gateways`(본문은 Gateway 토큰 파일에서 `jq --rawfile`) → `POST /api/v1/gateways/<id>/bridge-tokens` → 원문을 `jq -r .token` 으로 0600 파일에만. 러너 토큰(`POST /api/v1/setup/runner-tokens`)도 같게. owner 세션 토큰은 `curl -K -` 로만 싣는다(「시크릿 규칙」).
 2. **「AI에게 설치 요청」 한 줄** — 웹의 `llmsHandoffLine`(토큰 자리만 바꿔 실행)이 만드는 줄은 `<오리진>/llms.txt 문서를 읽고 ‘OpenClaw Gateway 호스트’ 절에 따라 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: <원문>`(러너는 「러너 머신」·「러너 토큰:」)이다 — 안내서 주소의 오리진은 연결 상태 `bridge.publicUrl` 의 오리진이다.
 3. **두 절** — 각 bash 블록을 글자 그대로 `bash -c` 로 돌린다. 토큰 한 줄은 첫 블록의 표준 입력으로만 넣는다. 사람 몫인 「Gateway 를 내린다·올린다」는 그 호스트의 방식(LISTEN 하는 PID 에 `kill`, 「Gateway 를 여럿 띄울 때」 꼴의 `nohup … gateway run`)으로 한다. 러너 절의 전경 명령은 뒤에서 띄우고 출력의 `연결됨` 을 기다린다. 블록을 꺼내고 노드 자리에서 돌리는 꼴:
    ```bash
@@ -1214,25 +1214,25 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 
 **절차**
 
-1. 로그인해 세션 토큰을 변수로 받는다(출력하지 않는다) — 「`wire-cli`」 절의 `W login` 뒤 `data/wire-cli-session.json` 에서 읽는 「절차」 절 (e) 의 꼴 그대로:
+1. 로그인해 세션의 쿠키를 변수로 받는다(출력하지 않는다) — 「`wire-cli`」 절의 `W login` 뒤 `data/wire-cli-session.json` 에서 읽는 「절차」 절 (e) 의 꼴 그대로:
    ```bash
    T=$(jq -r '."http://127.0.0.1:'$PORT'"' data/wire-cli-session.json)
    ```
-2. 켜진 통로를 본다 — `curl -s -H "authorization: Bearer $T" http://127.0.0.1:$PORT/api/v1/push/capabilities | jq .` → `{ "webpush": true, "ios": …, "android": … }`. 쓸 플랫폼이 `true` 여야 한다.
+2. 켜진 통로를 본다 — `curl -s -H "cookie: $T" http://127.0.0.1:$PORT/api/v1/push/capabilities | jq .` → `{ "webpush": true, "ios": …, "android": … }`. 쓸 플랫폼이 `true` 여야 한다.
 3. 기기를 등록한다(토큰은 셸 변수에 두고 화면에 찍지 않는다):
    ```bash
    # iOS
-   curl -s -H "authorization: Bearer $T" -H 'content-type: application/json' \
+   curl -s -H "cookie: $T" -H 'content-type: application/json' \
      -d '{"platform":"ios","token":"'"$IOS_TOKEN"'","appId":"<번들 id>","environment":"sandbox"}' http://127.0.0.1:$PORT/api/v1/push/devices
    # Android
-   curl -s -H "authorization: Bearer $T" -H 'content-type: application/json' \
+   curl -s -H "cookie: $T" -H 'content-type: application/json' \
      -d '{"platform":"android","token":"'"$FCM_TOKEN"'","appId":"<패키지명>"}' http://127.0.0.1:$PORT/api/v1/push/devices
    ```
    성공은 `200 {"id":"…"}`. 꼴이 틀리면 `400 VALIDATION`(iOS 토큰은 64자 hex — 대문자는 소문자로 모인다, `appId` 는 영숫자로 시작하고 영숫자·`.`·`_`·`-` 만 200자까지), 그 통로가 꺼져 있으면 `503 PUSH_UNAVAILABLE`. **한 세션에는 기기 한 행만 남는다** — 같은 세션이 다른 토큰을 등록하면 앞의 것이 지워지니, 두 기기를 한꺼번에 시험하려면 세션(로그인)을 따로 쓴다.
 4. 그 사용자가 **그 채널을 보고 있지 않게** 한다 — 웹이 그 채널을 보는 탭이 열려 있으면 서버가 알림을 거른다(`push skipped — watching`). 브라우저 탭을 닫거나 다른 채널로 옮긴다.
 5. **다른 계정**이 그 사용자를 멘션하게 한다 — 웹에서 member 계정(또는 다른 브라우저 프로필의 다른 사람)으로 그 채널에 `@<받는 사람 핸들>` 을 쓴다. 에이전트가 도구 승인을 요청하게 해도 된다(승인 알림은 owner·admin 에게 간다). `wire-cli send` 는 1번과 같은 세션이라 쓰지 않는다 — 자기 글은 자기에게 알림이 가지 않는다(작성자 제외). 그 채널을 구독하는 소켓이라 「보고 있음」으로도 걸러진다. 알림 제목은 `dodok`, 본문은 「누가·어디」뿐이다.
 6. 기기에서 알림이 뜨는지·누르면 앱이 열리는지 본다. 서버 쪽은 `docker compose … logs app | grep 'push '`(또는 소스 실행이면 서버 로그)에서 `push sent`(`debug`, `transport`·`result: ok`)를 본다.
-7. 정리 — 시험이 끝나면 기기를 해제한다: `curl -s -X DELETE -H "authorization: Bearer $T" -H 'content-type: application/json' -d '{"token":"'"$IOS_TOKEN"'"}' …/api/v1/push/devices` → `204`(없는 토큰도 204).
+7. 정리 — 시험이 끝나면 기기를 해제한다: `curl -s -X DELETE -H "cookie: $T" -H 'content-type: application/json' -d '{"token":"'"$IOS_TOKEN"'"}' …/api/v1/push/devices` → `204`(없는 토큰도 204).
 
 **결과를 가르는 법**
 
@@ -1266,7 +1266,7 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 
 **걸리는 곳**
 - **`direct` 의 글·런 이벤트는 그 채널을 `channel.subscribe` 한 소켓에만 온다.** 참여자의 user 룸으로 오는 것은 `channel.created`·`channel.activity`·승인뿐이다 — 둘째 사람의 드라이버가 구독을 빠뜨리면 「글이 안 온다」로 오판한다.
-- **멤버 비활성화는 그 사람의 세션을 끊는다**(소켓 `io server disconnect`, 그 토큰은 401). 되살려도 옛 세션은 돌아오지 않는다 — 비활성화 뒤 그 사람으로 더 재려면 `POST /api/v1/auth/local {email, password}` 로 다시 로그인한다. 1:1 의 상대를 비활성화하면 1:1 만 읽기 전용(`DM_READ_ONLY` `peer_deactivated`)이고 같은 사람이 든 그룹은 그대로 쓴다.
+- **멤버 비활성화는 그 사람의 세션을 끊는다**(소켓 `io server disconnect`, 그 토큰은 401). 되살려도 옛 세션은 돌아오지 않는다 — 비활성화 뒤 그 사람으로 더 재려면 `POST /api/auth/sign-in {login, password}` 로 다시 로그인한다. 1:1 의 상대를 비활성화하면 1:1 만 읽기 전용(`DM_READ_ONLY` `peer_deactivated`)이고 같은 사람이 든 그룹은 그대로 쓴다.
 - `dev:fake` 의 그룹 DM 씨앗(새 DB)은 인바운드 로그 줄 `dev:fake inbound reactions` 에 `groupDm`(헤더 그룹 DM 줄)을 싣는다 — 실물 없이 헤더 줄만 볼 때는 이것으로 된다.
 
 ## 18. 데스크톱 앱 스모크

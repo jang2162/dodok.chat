@@ -42,7 +42,7 @@ dodok.chat/
 │                            # desktop-sign-in-check.yml(손으로 또는 데스크톱·로그인 화면이 바뀐 PR — 앱의 패스키 로그인을 끝까지, 공개된 옛 앱까지)
 ├─ scripts/
 │  ├─ orca-worker.sh          # Orca 워커 수명주기 (spawn/attach/wait/status/reap/stop/keep/sync-config)
-│  ├─ preflight.sh            # 배포 전 검사 — 옛 서버를 켜 둔 채 백업·빌드·설정·옛 자료·디스크를 본다. Komodo 의 Pre Deploy 가 부른다(시험 `scripts/test/preflight.test.sh`)
+│  ├─ preflight.sh            # 배포 전 검사 — 옛 서버를 켜 둔 채 백업·빌드·설정·옛 자료·디스크와, 이 판으로 바로 올릴 수 있는 DB 인지를 본다. Komodo 의 Pre Deploy 가 부른다(시험 `scripts/test/preflight.test.sh`)
 │  ├─ check-deploy.sh         # 배포 검사(curl) — `app <origin> [컨테이너]`(정적·폴백·캐시·보안 헤더·백엔드 경로·로그 토큰 가림) ·
 │  │                          # `proxy`(임시 네트워크·Caddy·덮어쓰기로 프록시 꼴 — Secure 쿠키·WebSocket·20 MiB 첨부·XFF 위조, 만든 것은 이름으로 지운다)
 │  ├─ npm-release-check.sh    # npm 게시 워크플로가 올리기 전에 부르는 검사 — `unpublished`(그 판이 npm 에 이미 있나)·`tarball`(이름·판·workspace:)
@@ -254,7 +254,8 @@ src/
 │  ├─ secrets.ts          비밀값(Gateway 토큰, 봇의 MCP 헤더·환경 변수)을 잠그고 푼다. 열의 형과 key-files.ts 가 부른다. 키를 바꾸면 `renew-secrets.ts` 가 부팅 때 다시 잠근다
 │  ├─ pg.ts               풀과 제한 시간
 │  └─ pg-migrate.ts       migrate·migrate status·grant-app-login 의 속
-├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. S3 의 첨부는 서버가 뜬 뒤 `adopt-blobs.ts` 가 새 키로 복사한다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
+├─ accounts/              create.ts(첫 설정과 `admin create` 로 만든 계정을 이 앱의 사람과 멤버로 적는다) · old-logins.ts(0.22.0 을 거치지 않은 DB 면 `migrate` 와 서버를 세운다 — 같은 조건이 마이그레이션 0020 에도 있다)
+├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. 계정이 든 것은 거절한다(0.22.0 이 옮긴다). S3 의 첨부는 서버가 뜬 뒤 `adopt-blobs.ts` 가 새 키로 복사한다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
 ├─ auth/
 │  ├─ channel-access.ts   에이전트 DM. 채널 접근 판정의 유일한 자리 — canReadChannel(행 하나: DM 이면 주인만)·readableChannelSql(목록 WHERE 에 and — 결과를 뽑은 뒤 거르면
 │  │                      페이지·커서·개수가 남의 DM 을 센다)·assertChannelReadable(못 읽으면 없는 채널과 같은 404)·readableChannelSqlFor(제어 도구 주체 — 바깥 MCP 는 사람과 같은 범위,
@@ -263,15 +264,13 @@ src/
 │  │                      조회 WHERE 에 readableChannelSql 를 붙인 도우미(conversations/store.ts getReadableConversation·runs/store.ts getRunInWorkspace 의 readerId)로 같은 404
 │  │                      ⚠ 채널을 내보내거나 바꾸는 경로를 새로 만들면 이 판정을 지나게 하고 `test/roles.matrix.test.ts` 의 DM_CASES 에 더한다 — 시험은 등록된 경로만 보므로 빠뜨리면 남의 DM 이 그 경로로 오류 없이 샌다.
 │  ├─ index.ts            createAuth — 사람의 로그인. `@sillplate/auth` 를 이 앱에 맞춘 것 하나를 서버와 명령(`admin …`)이 함께 쓴다. 계정과 세션은 `core` 스키마의 표에 있고, 멤버인지와 역할은 `memberships` 만 정한다.
-│  │                      비활성·멤버 아님은 blockSignIn(비밀번호가 맞은 뒤에만 부른다), 끊긴 세션은 onSessionsEnded 로 그 소켓을 닫는다. `previous` 는 앞 버전으로 되돌릴 서버를 위한 것이다
+│  │                      비활성·멤버 아님은 blockSignIn(비밀번호가 맞은 뒤에만 부른다), 끊긴 세션은 onSessionsEnded 로 그 소켓을 닫는다.
 │  ├─ request.ts          toAuthRequest(Fastify 요청 → 로그인 패키지의 모양)·callAuth(`/api/auth/*` 의 처리기를 이 앱의 주소에서 부른다)·sendCookies
 │  ├─ problem.ts          toHttpError — 로그인 패키지의 `HttpProblem` → 이 앱의 ApiError. `/api/auth/*` 밖의 주소가 쓴다
-│  ├─ old-session.ts      `public.session` 으로 확인하는 두 가지 — 0.21 까지의 `dodok.session` 쿠키(처음 온 요청이 새 쿠키로 바꾼다)와 스크립트 세션(`Authorization` 에서만 통한다)
-│  ├─ previous-token.ts   옛 `LOCAL_AUTH_TOKEN` — `migrate` 가 해시를 한 번 적고 90일 뒤 끝난다. 이것으로는 스크립트 세션만 받는다
 │  ├─ roles.ts            Phase 4 ② 팀. 역할 검사의 유일한 자리(매트릭스의 정본은 팀 스펙 「역할과 권한」 절 표) — requireSession(세션 + 활성 membership, 없거나 비활성이거나 모르는 역할이면 401,
-│  │                      `request.user` = { id, workspaceId, role, sessionId, script }, 로그인 패키지가 준 쿠키를 응답에 싣는다 — 세션을 늘리고 옛 쿠키를 바꾸는 곳은 여기뿐)·refuseScript(옛 로컬 토큰으로 온 요청을 403)·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
+│  │                      `request.user` = { id, workspaceId, role, sessionId }, 로그인 패키지가 준 쿠키를 응답에 싣는다 — 세션을 늘리는 곳은 여기뿐)·requireRole(ctx, min — 요청마다 membership 을 읽는다, 모자라면 403 FORBIDDEN)·assertRole(핸들러 안에서 다시 읽기)·
 │  │                      roleOf(비활성 membership 이면 undefined — 비활성은 이 한 함수에서 막힌다: REST·wire 핸드셰이크·connection·재설정 링크·채널에 사람 넣기)·
-│  │                      membershipOf(비활성까지 내는 원시 조회 — 로그인 403·멤버 관리·초대 수락만)·sessionUser·sessionOf(요청이 낸 세션 — 머리말이 먼저, 없으면 쿠키) · 본문 필드로 가르는 목록 둘 MEMBER_EDITABLE_CHANNEL_FIELDS(name·topic — `POST`·`PATCH /channels`)·
+│  │                      membershipOf(비활성까지 내는 원시 조회 — 로그인 403·멤버 관리·초대 수락만)·sessionUser·sessionOf(요청이 낸 쿠키의 세션) · 본문 필드로 가르는 목록 둘 MEMBER_EDITABLE_CHANNEL_FIELDS(name·topic — `POST`·`PATCH /channels`)·
 │  │                      MEMBER_EDITABLE_AGENT_MEMBER_FIELDS(memberType·memberId·aliases — 채널 멤버 `POST`·`PATCH`)과 hasFieldOutside(원문 본문 키 — 목록 밖이 하나라도 있으면 admin, 새 필드의 기본은 admin).
 │  │                      requireSession 이 여기 있는 까닭: routes.ts 와 나누면 서로를 import 한다
 │  ├─ policies.ts         제어 MCP. REST 경로와 제어 도구가 같이 부르는 역할 판정 authorize<Action>(role, body?) — authorizeRead·authorizeOpsRead·authorizeChannelCreate·Patch·MemberAdd·
@@ -279,8 +278,8 @@ src/
 │  │                      authorizeConversationManage(만든 사람·세션 관리자·admin 이상)·authorizeSessionManagers(세션 관리자 지정·해제 — admin 이상). 본문을 보는 것은 **원래 본문**을 받는다(파싱이 채운 기본값을 세지 않게).
 │  │                      MEMBER_EDITABLE_* 목록·hasFieldOutside·requireAtLeast 도 여기, preHandler 꼴은 roles.ts requirePolicy. 도구 정책을 새로 만들지 않고 이 함수를 부른다
 │  └─ routes.ts           화면의 로그인은 `/api/auth/*`(`@sillplate/auth/fastify`, app.ts 가 단다 — 첫 설정·로그인·로그아웃·비밀번호 변경·복구·2단계 인증). 시도 제한도 패키지가 하고 429 는 사건 ratelimit 으로 남는다.
-│                         여기 있는 것은 POST /api/v1/auth/local(업데이트하기 전에 열어 둔 화면의 `{ email, password }` 와 스크립트의 `{ token }`, IP 당 분당 LIMITS.localLoginPerMin)·GET me(role 포함)·POST logout,
-│                         requireOwner(= roles.ts 의 requireRole(ctx, "owner")) · requireSession·sessionUser 는 roles.ts 에서 다시 내보낸다(로그인 쿠키 또는 스크립트의 Bearer — 사용자를 확인한 뒤 REST 상한 `request.server.restLimits` 를 센다),
+│                         여기 있는 것은 POST /api/v1/auth/local(0.21 까지의 화면을 여태 다시 열지 않은 기기의 `{ email, password }`, IP 당 분당 LIMITS.localLoginPerMin)·GET me(role 포함)·POST logout,
+│                         requireOwner(= roles.ts 의 requireRole(ctx, "owner")) · requireSession·sessionUser 는 roles.ts 에서 다시 내보낸다(로그인 쿠키 — 사용자를 확인한 뒤 REST 상한 `request.server.restLimits` 를 센다),
 │                         createIpLimit — 로그인(`/auth/local`·`me/password`)·초대 경로(lookup·accept·reset)가 하나씩
 ├─ http/
 │  ├─ errors.ts           HttpError·apiError — ApiError { code, message, details? } ↔ HTTP 상태
@@ -701,13 +700,13 @@ Gateway 를 고르는 훅(`plugin-token`·`plugin-capabilities`·`gateway`)은 �
 - `POST /__devfake/runner { connected: boolean, token?: string, runner?: "main" | "limited", maxPermissionMode?, roots? }`(`DEV_FAKE_RUNNER_PATH`) — false 면 그 가짜 러너(`runner` 기본 `main`)를 끊고 어댑터의 붙은 러너 수가 줄 때까지(5초) 기다린다, true 면 다시 붙는다(`token` 을 주면 그 러너 토큰으로 — 설정 → 에이전트와 연결에서 발급·다시 발급한 토큰). `roots`(그 러너의 고정 루트 id 가운데 알릴 것 — 밖이면 400)·`maxPermissionMode`(Claude Code 상한)는 `connected: true` 와만(아니면 400) — 그 hello 로 다시 붙고 다음 바꿈까지 남는다(머신 주인이 설정을 바꾼 흉내 — 루트를 빼면 그 프로젝트가 「루트 없음」). 가짜 러너는 스스로 다시 붙지 않는다(토큰 폐기 뒤 포함). 200 `{ ok: true, status }` 또는 `{ ok: false, reason }`.
   가짜 러너는 둘(`DEV_FAKE_RUNNERS`, 고정 토큰 행 id 로 찾는다 — 「다시 발급」으로 해시가 바뀐 행은 시작 때 고정 토큰으로 되돌리고 warn, 폐기한 행은 되살리지 않는다): 「dev-fake」(`dev-fake-runner-token`, 루트 `src` 「내 저장소들」·`work` 「회사」, 둘러보기 켬, Claude Code 설치본 2.1.322(`cli: "installed"`)·상한 `acceptEdits`·쓸 수 있는 Codex 0.180.0(상한 `auto`), 고정 나무 `devFakeRunnerTree()` — git 저장소·하위 600개 `src/many`·특수 문자 이름·숨김·루트 밖 링크·파일)와 「dev-fake 제한」(`dev-fake-runner-token-limited`, 루트 `sandbox`·`src`, 둘러보기 끔, Claude Code 내장(`cli: "bundled"`)·상한 `plan`·허용 도구 상한 `Read`·`Grep`·`Glob`·`available: false` 인 Codex 「설치되지 않음」, 처음 만들 때 프로젝트 `sandbox/demo`). 둘 다 실제 러너처럼 런마다 천장을 본다(`test/fakes/fake-runner.ts` 의 `tree` 옵션). 에이전트 `coder`(provider runner·program claude)는 새 DB 에서 「dev-fake」의 프로젝트 `src/dodok` 로 만든다. 대본 키워드 「천장」은 `RUNNER_CEILING(permissionMode)` 카드.
 
-여섯 훅 공통: owner 세션(쿠키 또는 Bearer) — 판정은 같은 헤더로 앱의 `GET /api/v1/setup/status` 를 inject 해 그 401·403 을 그대로 돌려준다, 본문은 판정 뒤에 읽는다, `content-type` 이 `application/json` 이 아니면 415(단순 요청으로 못 부르게), 경로는 쿼리 앞까지 정확히 일치(아니면 원래 리스너 → 앱 404), 본문 16 KB 상한, 모양이 틀리면 400 `VALIDATION`.
+여섯 훅 공통: owner 세션(쿠키) — 판정은 같은 헤더로 앱의 `GET /api/v1/setup/status` 를 inject 해 그 401·403 을 그대로 돌려준다, 본문은 판정 뒤에 읽는다, `content-type` 이 `application/json` 이 아니면 415(단순 요청으로 못 부르게), 경로는 쿼리 앞까지 정확히 일치(아니면 원래 리스너 → 앱 404), 본문 16 KB 상한, 모양이 틀리면 400 `VALIDATION`.
 서버 오리진으로 직접 부른다 — 웹 페이지 안 `fetch` 는 CORS 와 415 에 걸린다. Playwright 면 `context.cookies()` 의 `dodok.session` 을 `request.post(…, { headers: { cookie }, data })` 로 싣는다.
 ⚠ 쿠키는 **웹 오리진**(PUBLIC_URL, 예 `http://localhost:5180`) 기준으로 읽는다 — Vite 가 `/api` 를 프록시해 브라우저는 API 오리진(`127.0.0.1:3100`)에 직접 요청하지 않으므로 세션 쿠키는 웹 오리진에 저장된다.
 API 오리진으로 `context.cookies(…)` 를 거르면 공유 프로필에 이전 dev:fake 실행에서 남은 낡은 `dodok.session`(같은 127.0.0.1:포트 조합을 다시 쓴 적이 있으면)을 집어 훅 호출이 조용히 401 `UNAUTHORIZED` 로 실패한다.
 ```bash
 O=http://127.0.0.1:3100; J=<스크래치>/jar     # dev:fake 를 PORT=3100 으로 띄웠을 때
-curl -s -c $J -o /dev/null -X POST $O/api/v1/auth/local -H 'content-type: application/json' -d '{"token":"dev-fake-local-token"}'
+curl -s -c $J -o /dev/null -X POST $O/api/auth/sign-in -H 'content-type: application/json' -d '{"login":"owner","password":"dev-fake-owner-password"}'
 curl -s -b $J -X POST $O/__devfake/ops/event -H 'content-type: application/json' -d '{"kind":"ratelimit","key":"wire:message.send","severity":"warn"}'
 curl -s -b $J -X POST $O/__devfake/gateway   -H 'content-type: application/json' -d '{"gatewayId":"00000000-0000-4000-8000-00000000def2","state":"down"}'
 curl -s -b $J -X POST $O/__devfake/disk      -H 'content-type: application/json' -d '{"freeBytes":104857600,"totalBytes":10737418240}'
@@ -1024,7 +1023,7 @@ src/
 │  │                       가입하면 `useEnterAsNew` 가 클라이언트 상태를 비우고 홈으로 간다(주소창의 토큰을 걷는다). 로그인된 채 열면 폼 위에 「지금 @<핸들> 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다」 ·
 │  │                       fields.tsx(칸 셋 — 비밀번호 규칙, 코드, 복구 코드. 초대 경로의 문구 authErrorText·fieldErrorText) ·
 │  │                       mutations(useAcceptInvite·useEnterAsNew·useToLogin·useLogout·leaveToLoginThenReset. 로그아웃은 disablePush 를 최대 3초 기다린 뒤 POST /auth/logout)
-│  ├─ security/            「보안」(`/settings/security`) — SecurityPage(비밀번호·인증 앱·복구 코드·패스키·이전 로컬 토큰) · ConfirmIdentity(본인 확인) · PasswordDialog · localToken.ts(`GET`·`DELETE /local-token`)
+│  ├─ security/            「보안」(`/settings/security`) — SecurityPage(비밀번호·인증 앱·복구 코드·패스키) · ConfirmIdentity(본인 확인) · PasswordDialog
 │  ├─ account/             mutations(표시 이름 `PATCH /me` — me 캐시의 user 를 고친다) —
 │  │                       화면은 settings-shell 의 AccountPage
 │  │                       McpTokensSection.tsx(「MCP 토큰」 절 — 목록·발급 대화상자(원문은 대화상자 상태에만 — useIssueToken·useLeaveGuard, 「복사했습니다」로만 닫힌다)·폐기 확인. 목록 키 `["personalTokens"]`) ·
@@ -1274,7 +1273,7 @@ src/
 운영 번들 스크립트(`apps/server/scripts/`, Phase 3 ① — 정본은 각 파일 머리 주석):
 - `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(옛 명령의 자리)(ESM, 소스맵). external 은 `better-sqlite3` 하나, `@sillplate/db` 와 `@sillplate/auth` 의 마이그레이션은 `dist/core-migrations/`, `dist/auth-migrations/` 에 담는다, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
 - `prune-runtime-deps.mjs` — `pnpm deploy --prod` 산출물에서 `runtime-deps.json` 이름들의 닫힘(dependencies·optional·peer)만 평평한 `node_modules` 로 옮긴다. 루트 `Dockerfile` 의 `deploy` 단계와 `bundle-smoke` 가 같은 명령으로 쓴다.
-- `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤, 시험용 PostgreSQL 이 떠 있어야 한다) — 저장소 밖 임시 디렉터리에 이미지와 같은 배치를 만들어 0.1.0 의 표본을 `migrate` 로 옮기고, `grant-app-login` 한 로그인으로 띄워 `/healthz`·`/mcp`·정상 종료를 본다. 자세한 단계는 그 파일의 머리 주석.
+- `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤, 시험용 PostgreSQL 이 떠 있어야 한다) — 저장소 밖 임시 디렉터리에 이미지와 같은 배치를 만들어 0.1.0 의 표본에서 계정을 뺀 것(`drop-logins.mjs`)을 `migrate` 로 옮기고, `grant-app-login` 한 로그인으로 띄워 `/healthz`·`/mcp`·정상 종료를 본다. 자세한 단계는 그 파일의 머리 주석.
 - `precompress-web.mjs <dir>` — 빌드된 웹의 텍스트 파일(1 KiB 이상, `.js .mjs .css .html .svg .json .webmanifest .txt .map`) 옆에 `.br`·`.gz` 를 쓴다(원본보다 작을 때만). 루트 `Dockerfile` 의 web 단계가 부르고, 서버(`http/web-static.ts`)는 요청마다 압축하지 않고 이 형제 파일을 고른다.
 - dev:fake 는 `DEV_FAKE_HOST`(기본 `127.0.0.1`)로 리슨 주소를 받는다 — 로컬 검증의 `devfake` 컨테이너가 `0.0.0.0` 을 준다.
 

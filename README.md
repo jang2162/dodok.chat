@@ -115,7 +115,7 @@ pnpm -F @dodok/server dev:fake
 pnpm -F @dodok/web dev
 ```
 
-Open `http://localhost:5173` and sign in with the token `dev-fake-local-token`. Agents are already registered, and the channel `세션` is ready to use.
+Open `http://localhost:5173` and sign in as `owner` with the password `dev-fake-owner-password`. Agents are already registered, and the channel `세션` is ready to use.
 
 Developer documents are in Korean. Start with the [project structure](docs/guides/project-structure.md), which lists the others.
 
