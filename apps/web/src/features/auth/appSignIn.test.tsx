@@ -199,9 +199,14 @@ describe("앱의 로그인 화면", () => {
 });
 
 describe("업데이트하지 않은 앱", () => {
-  it("버튼을 숨기고 어디서 업데이트하는지 알린다", async () => {
+  // 공개된 앱이 저마다 답하는 그대로
+  it.each([
+    { ...OLD_APP, appVersion: "0.1.0" },
+    OLD_APP,
+    { ...OLD_APP, appVersion: "0.3.0-preview.3", openDocument: true, openSettings: true },
+  ])("$appVersion: 버튼을 숨기고 어디서 업데이트하는지 알린다", async (info) => {
     server();
-    desktopApp(OLD_APP);
+    desktopApp(info);
     renderRoute("/login");
     expect(await screen.findByText(UPDATE)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "패스키로 로그인" })).toBeNull();

@@ -4,7 +4,9 @@
 //!
 //! The link proves nothing by itself: the page holds the secret of the request and drops every
 //! link that is not its own. The app only makes sure that the page is the server's the link names.
-//! Nothing here is logged: the link carries the number.
+//! Nothing here is logged: the link carries the number. Others can still see it: the deep-link
+//! plugin also sends every link to the page as `deep-link://new-url`, and on Windows and Linux it
+//! is the argument of a second launch. Without the secret it is worth nothing.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url};

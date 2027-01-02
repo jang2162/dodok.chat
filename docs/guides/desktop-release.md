@@ -164,6 +164,10 @@ git push origin desktop-v<판>
 
 `apps/desktop` 의 업데이트 코드를 고쳤으면 Actions → **desktop-update-check** → **Run workflow** 로 돌린다(약 14분). `apps/desktop` 이 바뀐 PR 에서는 저절로 돈다. 일회용 키로 시험 버전 둘을 빌드해, 채널의 처음 값, 조용히 받기, 확인 창과 「나중에」, 앱 설정 창의 상태마다 보이는 글과 버튼, 그 창으로 가는 길, 설치하고 다시 시작, 한 바이트를 바꾼 묶음과 판을 속인 묶음의 거절을 진짜 앱으로 본다. 창의 그림은 두 테마로 Artifacts 의 `update-check` 에 남는다. 비밀을 쓰지 않아 Developer ID 서명, 공증, 권한이 이어지는지는 보지 못한다 — 시험 버전으로 본다. 스크립트는 `scripts/desktop-update-check/` 이고 `/Applications` 를 고치므로 GitHub 밖에서는 돌지 않는다.
 
+### GitHub 의 macOS 에서 패스키 로그인을 끝까지 보기
+
+`src/sign_in.rs` 나 로그인 화면을 고쳤으면 Actions → **desktop-sign-in-check** → **Run workflow** 로 돌린다. `apps/desktop` 이나 `apps/web/src/features/auth` 가 바뀐 PR 에서는 저절로 돈다. 디버그 앱과 이 저장소의 서버로, 앱이 여는 주소, 크롬에서 확인하고 macOS 가 `dodok://` 링크를 앱에 넘겨 로그인되는 것, 남의 링크를 버리는 것, 꺼져 있던 앱이 링크로 켜졌을 때, 앱과 macOS 와 서버의 기록에 숫자가 남지 않는 것을 본다. 이어서 공개된 옛 앱(워크플로의 `OLD_VERSIONS`)을 같은 서버에 붙여 업데이트 안내가 보이는지 본다. 지문은 크롬의 가상 인증기다 — 진짜 지문은 시험 버전으로 본다. 그림은 Artifacts 의 `sign-in-check` 에 남는다.
+
 ### 공개된 앞 버전에서 새 버전이 보이는지 보기
 
 새 버전을 공개한 뒤 Actions → **desktop-published-check** → **Run workflow** 에 앞 버전(예: `0.3.0-preview.2`)을 적어 돌린다(약 10분). 공개된 앞 버전을 「시험」 채널로 깔고, 이 저장소의 서버와 웹, 진짜 GitHub 릴리스 목록으로 사이드바에 새 버전이 저절로 보이는지, 눌러 설치되는지, 설치된 앱을 macOS 가 받아들이는지 본다. `desktop-update-check` 가 보지 못하는 채널의 진짜 주소, 공개된 서명, 웹의 줄을 본다. 사이드바의 줄이 없던 0.2.0 이하에서는 돌리지 않는다. GitHub 가 목록을 주지 않으면(로그인 없는 요청의 한도) 조금 뒤 다시 돌린다.
