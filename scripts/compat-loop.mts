@@ -455,9 +455,18 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
       existsSync(join(project, "hx-note.txt")),
     `${talked(bash)} ${bash.events.join(",")}`,
   );
+  const bundle = join(prefix, "node_modules/@dodok/runner/dist");
+  const refuses = bundleHas(bundle, LONG_COMMAND_MARK);
+  const long = await talk(channel.id, agent.id, "HX-LONG-BASH");
+  check(
+    refuses ? "다 보일 수 없는 명령은 묻지 않고 거부한다" : "옛 러너면 끝이 잘린 명령도 묻는다",
+    long.run.status === "done" &&
+      long.events.includes("approval.requested") === !refuses &&
+      existsSync(join(project, "hx-long.txt")) === !refuses,
+    `${talked(long)} ${long.events.join(",")}`,
+  );
   await documentPart("HX-DOC", channel.id, agent.id, (line.capabilities as string[]).includes("documents"));
   await cardPart("HX-CARD", channel.id, agent.id, (line.capabilities as string[]).includes("a2ui"));
-  const bundle = join(prefix, "node_modules/@dodok/runner/dist");
   await formPart(channel.id, agent.id, bundleHas(bundle, FORMS_MARK));
   await mediaPart(channel.id, agent.id, bundleHas(bundle, MEDIA_MARK));
   await filePart(channel.id, agent.id, bundleHas(bundle, FILES_MARK), (mark) =>
@@ -470,6 +479,8 @@ exec /usr/bin/env ANTHROPIC_BASE_URL=http://127.0.0.1:${fakePort} ANTHROPIC_API_
 const bundleHas = (dir: string, mark: string): boolean =>
   readdirSync(dir).some((f) => f.endsWith(".js") && readFileSync(join(dir, f), "utf8").includes(mark));
 
+/** 다 보일 수 없는 명령을 거부하는 러너에만 있는 글(claude-runner `approval-text.ts`) */
+const LONG_COMMAND_MARK = "no one was asked and it did not run";
 /** 붙인 파일의 내용을 전하는 러너와 플러그인에만 있는 글(shared `control/attachment-tool.ts`). 번들은 한글을 이스케이프하므로 영문으로 찾는다 */
 const FILES_MARK = "Read a file attached to an earlier message";
 /**

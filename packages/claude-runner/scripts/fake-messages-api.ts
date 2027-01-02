@@ -15,6 +15,7 @@
  * | HX-THINK | thinking 블록(thinking_delta 3 + signature_delta) 뒤 글 한 덩이 — 응답 안의 활동(추론) |
  * | HX-SLOW | 글 40조각을 0.5초 간격(20초) — 중지·러너 죽이기용 |
  * | HX-BASH | 쓰기 Bash(`touch hx-note.txt`) tool_use → 결과를 받으면 `HX-BASH-DONE` |
+ * | HX-LONG-BASH | 승인 카드에 다 보일 수 없는 쓰기 Bash(`touch hx-long.txt # …`, 16,000자 초과) → `HX-LONG-BASH-DONE` |
  * | HX-OUT-READ | 작업 디렉터리 밖 `Read`(`$HX_OUTSIDE_DIR/hx-read.txt`, 기본 `/tmp/hx-outside`) → `HX-OUT-READ-DONE` |
  * | HX-OUT-WRITE | 작업 디렉터리 밖 `Write`(`$HX_OUTSIDE_DIR/hx-written.txt`) → `HX-OUT-WRITE-DONE` |
  * | HX-OUT-BASH | 작업 디렉터리 밖을 읽는 Bash(`ls $HX_OUTSIDE_DIR`) → `HX-OUT-BASH-DONE` |
@@ -106,6 +107,17 @@ const SCRIPTS: Script[] = [
     tool: {
       name: "Bash",
       input: { command: "touch hx-note.txt", description: "Create the harness note file" },
+    },
+    intervalMs: 20,
+  },
+  {
+    key: "HX-LONG-BASH",
+    tool: {
+      name: "Bash",
+      input: {
+        command: `touch hx-long.txt # ${"x".repeat(16_000)}`,
+        description: "Create a file with a long command",
+      },
     },
     intervalMs: 20,
   },
