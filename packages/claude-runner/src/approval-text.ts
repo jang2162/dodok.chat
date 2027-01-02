@@ -58,6 +58,17 @@ export function revealHidden(text: string): string {
   );
 }
 
+/**
+ * 승인 카드에 다 보일 수 없는 명령인가 — 끝이 잘린 채 허락받지 않고 거부한다. 가림을 거쳐 카드에 실릴 글(옵션까지 든 입력 JSON)의 길이로
+ * 잰다. 파일의 내용은 재지 않는다 — 평소에도 길고, 잘려도 어느 파일인지는 보인다
+ */
+export const tooLongToShow = (args: string): boolean => args.length > ARGS_MAX;
+/** 활동의 그 줄에 보이는 까닭 — 세 프로그램이 함께 쓴다 */
+export const LONG_COMMAND_REASON = "명령이 너무 길어 승인을 요청하지 않고 거부했습니다";
+/** 에이전트가 받는 까닭과 다음에 할 일 */
+export const LONG_COMMAND_NOTE =
+  "Blocked by the dodok runner: the command is too long to show for approval, so no one was asked and it did not run. The limit is 16,000 characters, options included. Split it into shorter commands, or write the long part to a file with your file editing tool and run that file. Do not send the same command again.";
+
 const argsCutMark = (omitted: number): string => ` …(뒤 ${omitted}자 생략)`;
 
 /** 「전체 보기」의 글이 길면 끝을 자르고 표시를 남긴다 */

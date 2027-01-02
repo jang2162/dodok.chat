@@ -451,7 +451,7 @@ export function buildQueryOptions(
                 ...(decision === "deny"
                   ? {
                       permissionDecisionReason:
-                        "이 권한 모드에서는 묻지 않고 거절합니다(명령·스킬의 allowed-tools 는 쓰지 않습니다)",
+                        "이 권한 모드에서는 묻지 않고 거부합니다(명령·스킬의 allowed-tools 는 쓰지 않습니다)",
                     }
                   : {}),
               });
@@ -827,6 +827,10 @@ function bindingFor(spec: ClaudeRunSpec, ctx: RunContext, alwaysAllowed: AlwaysA
         emit: (p) => ctx.sink.requestApproval(p),
         withdraw: (id) => ctx.sink.withdrawApproval(id),
         waitDecision: (id, signal) => ctx.sink.waitDecision(id, signal),
+        onRefused: (reason) =>
+          ctx.log?.(
+            `dodok-runner: 실행 ${start.deliver.runId} ${CLAUDE_CODE_LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`,
+          ),
         signal: ctx.signal,
         alwaysAllowed,
       }),

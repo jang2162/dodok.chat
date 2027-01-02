@@ -8,7 +8,7 @@ import {
 import type { SubagentOut } from "../../driver";
 import type { PathMasker } from "../../mask";
 import type { SdkMessage } from "./sdk";
-import { SUBAGENT_ERROR_MAX, TOOL_RESULT_MAX, toolResultText } from "./stream-map";
+import { shownResult, SUBAGENT_ERROR_MAX } from "./stream-map";
 
 // SDK 의 서브에이전트 메시지 → 소속 칸(subagentRunId)이 붙은 RunEvent(서브에이전트 보기 스펙 5.2). 세션 프로세스 하나에 하나 —
 // 백그라운드 서브에이전트는 띄운 런(stream-map 의 매퍼)보다 오래 산다.
@@ -188,7 +188,7 @@ export function createSubagentMapper(o: {
         type: "TOOL_CALL_RESULT",
         runId: s.originRunId,
         toolCallId: b.tool_use_id,
-        content: toolResultText(b.content, o.mask).slice(0, TOOL_RESULT_MAX),
+        content: shownResult(b, o.mask),
         ok: !b.is_error,
         ...(at === undefined ? {} : { durationMs: Math.max(0, Math.round(o.now() - at)) }),
         subagentRunId: s.id,

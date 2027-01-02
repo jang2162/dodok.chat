@@ -6,6 +6,7 @@ import {
   type RunEventBody,
 } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
+import { LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../src/approval-text";
 import type { SdkMessage } from "../src/drivers/claude/sdk";
 import { TOOL_RESULT_MAX } from "../src/drivers/claude/stream-map";
 import { createSubagentMapper } from "../src/drivers/claude/subagents";
@@ -106,6 +107,9 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
         subagentRunId: S(1),
       },
     ]);
+    // 러너가 막은 명령은 본 답의 활동과 같은 까닭을 보인다
+    const blocked = { ...script.toolResult("x2", LONG_COMMAND_NOTE, true), parent_tool_use_id: "tu1" };
+    expect(events(blocked as SdkMessage)).toMatchObject([{ ok: false, content: LONG_COMMAND_REASON }]);
     const text = events(subAssistant("tu1", [{ type: "text", text: "확인했어요" }], "msg_a"));
     expect(text.map((e) => e.type)).toEqual([
       "TEXT_MESSAGE_START",

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ErrorCode, RunEventBody } from "@dodok/shared";
+import { LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../../approval-text";
 import { NO_MASK, type PathMasker } from "../../mask";
 import { ABORTED_STOP_REASON } from "../../sink";
 import type { SdkMessage } from "./sdk";
@@ -102,6 +103,12 @@ export function toolResultText(content: unknown, mask: PathMasker): string {
       b?.type === "text" ? mask(b.text ?? "") : `[${b?.type ?? "?"}]`,
     )
     .join("\n");
+}
+
+/** 활동의 그 줄에 보일 결과. 러너가 막은 명령은 에이전트에게 준 글이 결과로 오므로 사람이 읽을 까닭으로 바꾼다 */
+export function shownResult(b: { content?: unknown; is_error?: boolean }, mask: PathMasker): string {
+  const text = toolResultText(b.content, mask);
+  return b.is_error && text === LONG_COMMAND_NOTE ? LONG_COMMAND_REASON : text.slice(0, TOOL_RESULT_MAX);
 }
 
 // result.usage 는 그 턴 API 호출의 합(ADR 0007 4.8) — 입력은 캐시 쓰기·읽기까지 더한 처리량
@@ -312,7 +319,7 @@ export function createStreamMapper(
           type: "TOOL_CALL_RESULT",
           runId,
           toolCallId: b.tool_use_id,
-          content: toolResultText(b.content, mask).slice(0, TOOL_RESULT_MAX),
+          content: shownResult(b, mask),
           ok: !b.is_error,
           ...(started === undefined ? {} : { durationMs: Math.max(0, Math.round(now() - started)) }),
         },
