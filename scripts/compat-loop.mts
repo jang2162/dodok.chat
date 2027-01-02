@@ -266,13 +266,15 @@ async function talk(channelId: string, agentId: string, text: string, more: Json
         (r) => r.conversationId === conversationId && ["done", "error", "aborted"].includes(r.status),
       );
     });
-    // 정본이 런 종료보다 조금 늦게 올 수 있다
+    const answers = () =>
+      messages.filter((m) => m.conversationId === conversationId && m.authorType === "agent");
+    // 정본이 런 종료보다 조금 늦게 올 수 있다. 카드나 파일은 도구가 도중에 보낸 글이라, 그것이 왔다고 답이 온 것은 아니다
     await until("에이전트의 답", 5_000, async () =>
-      messages.some((m) => m.conversationId === conversationId && m.authorType === "agent"),
+      answers().some((m) => !m.surface && !m.attachments?.length),
     ).catch(() => undefined);
     return {
       run: done,
-      answers: messages.filter((m) => m.conversationId === conversationId && m.authorType === "agent"),
+      answers: answers(),
       events,
       messageId: sent.message.id,
     };
