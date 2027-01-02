@@ -75,7 +75,7 @@ export async function adoptLogins(pool: pg.Pool, log: (line: string) => void): P
       organizations: [membership],
     });
   }
-  await keepOldBinding(pool);
+  if (accounts.size > 0) await keepOldBinding(pool);
   await adoptAccounts(pool, {
     accounts: [...accounts.values()],
     organizations: orgs.map(({ id, name }) => ({ id, slug: id === DEFAULT_ORG_ID ? "default" : id, name })),
