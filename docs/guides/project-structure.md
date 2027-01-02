@@ -614,7 +614,7 @@ src/
 │  └─ josa.ts             받침에 따른 조사(시스템 메시지 병기형). 웹 `lib/josa.ts` 와 두 벌 — 한쪽만 고치면 어긋난다
 └─ realtime/
    ├─ bus.ts              ServerBus — 모듈 → realtime 타입드 이벤트
-   ├─ socket.ts           wire 인증(세션 토큰·프로토콜)·사용자당 동시 소켓 상한(LIMITS.socketsPerUser)·룸(channel:<id> — 그 채널의 모든 세션 이벤트, user:<id>, workspace:<id>, session:<로그인 session id> — 토큰 원문은 소켓에 두지 않는다)·connection 에서 membership·세션(행과 만료 시각 — sessionAlive)을 다시 본다·
+   ├─ socket.ts           wire 인증(로그인 쿠키·프로토콜)·사용자당 동시 소켓 상한(LIMITS.socketsPerUser)·룸(channel:<id> — 그 채널의 모든 세션 이벤트, user:<id>, workspace:<id>, session:<로그인 session id> — 쿠키 원문은 소켓에 두지 않는다)·connection 에서 membership·세션(행과 만료 시각 — sessionAlive)을 다시 본다·
    │                      disconnectUser(비활성화·재설정 수락)·disconnectSessions(me/password — 지운 세션만, 로그아웃 — 이 세션. 빈 목록이면 아무것도 안 한다: `io.in([])` 는 모든 소켓이다)·
    │                      sweepSessions(만료된 세션 행을 지우고, 끝난 세션의 소켓을 끊는다 — 명령처럼 다른 프로세스가 끝낸 것도 — app.ts 가 부팅 때 한 번, 그 뒤 SESSION_SWEEP_INTERVAL_MS(1분)마다. 소켓은 핸드셰이크·connection 에서만 세션을 보므로 REST 없이 wire 만 쓰는 탭은 이것이 끊는다)·
    │                      ⚠ 세션을 지우는 자리를 새로 만들면 세션 행을 먼저 지우고 그 세션 소켓을 끊는다 — 거꾸로 하면 끊긴 클라이언트가 아직 살아 있는 세션으로 곧바로 다시 붙는다(핸드셰이크 틈)·
