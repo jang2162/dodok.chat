@@ -326,6 +326,10 @@ const OUTSIDE: Record<string, string> = {
       "POST passkeys/remove",
       "POST passkeys/sign-in",
       "POST passkeys/sign-in/options",
+      "POST app-sign-in/start",
+      "POST app-sign-in/options",
+      "POST app-sign-in/approve",
+      "POST app-sign-in/finish",
     ].map((r) => [r.replace(" ", " /api/auth/"), "사람의 로그인 — 채널의 것을 싣지 않는다"]),
   ),
 };
