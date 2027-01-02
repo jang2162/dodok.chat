@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { LONG_COMMAND_NOTE } from "../src/approval-text";
 import { CODEX_BIN, type CodexLab, createCodexLab } from "./helpers/codex-lab";
 import type { FakeResponses } from "./helpers/fake-responses";
 import { runStart } from "./helpers/fixtures";
@@ -326,6 +327,11 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 안전 조건", { timeout: 60_000 
       for (const part of ["가".repeat(3000), "echo one", "\\u{202E}rm -rf", lab.out, "echo last"])
         expect(args).toContain(part);
       expect(lab.logs.join()).toContain("명령이 너무 길어");
+      // Codex 는 거부를 「rejected by user」 로만 전한다. 까닭이 그 바로 뒤에 온다
+      const [refusal, note] = lab.api.requests.at(-1)!.input.slice(-2);
+      expect(JSON.stringify(refusal)).toContain("rejected by user");
+      expect(note).toMatchObject({ role: "developer", content: [{ text: LONG_COMMAND_NOTE }] });
+      expect(lab.api.requests).toHaveLength(3);
       expect(readdirSync(lab.out)).toEqual(["secret.txt"]);
     });
 

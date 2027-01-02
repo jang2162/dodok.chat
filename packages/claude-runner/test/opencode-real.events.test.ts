@@ -97,7 +97,7 @@ describeOpenCode("진짜 OpenCode — 활동 %s", { timeout: 60_000 }, (bin) => 
     expect(tools.denied).toMatchObject({ ok: false, content: "승인되지 않아 실행하지 않았습니다" });
     expect(tools.outside).toMatchObject({
       ok: false,
-      content: "작업 디렉터리 밖을 읽으려고 해 거절했습니다",
+      content: "작업 디렉터리 밖을 읽으려고 해 거부했습니다",
     });
     expect(tools.post).toMatchObject({ name: "mcp__dodok__post", ok: true });
     expect(r.askedIds).toEqual(["fail", "denied"]);

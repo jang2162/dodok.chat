@@ -88,7 +88,7 @@ describe.skipIf(!CODEX_BIN)("진짜 Codex — 활동과 세션", { timeout: 60_0
           name: "Write",
           args: { file_path: "<작업 디렉터리 밖>", content: "x\n" },
           ok: false,
-          content: "작업 디렉터리 밖의 파일을 변경하려고 해 거절했습니다",
+          content: "작업 디렉터리 밖의 파일을 변경하려고 해 거부했습니다",
         },
         {
           name: "Shell",

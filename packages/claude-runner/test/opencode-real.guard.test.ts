@@ -7,6 +7,7 @@ import { HELPER } from "../src/drivers/opencode/permissions";
 import { SUB_MARK } from "./helpers/fake-chat";
 import { runStart } from "./helpers/fixtures";
 import { placeOfFile, receivedFiles } from "./helpers/received-files";
+import { LONG_COMMAND_NOTE } from "../src/approval-text";
 import { createOpenCodeLab, describeOpenCode, type OpenCodeLab } from "./helpers/opencode-lab";
 
 // 진짜 OpenCode 와 가짜 모델 API — 표(opencode-real.matrix) 밖의 안전 조건. 돌리는 법은 그 파일에 있다
@@ -308,6 +309,7 @@ describeOpenCode("진짜 OpenCode — 안전 조건 %s", { timeout: 60_000 }, (b
       ],
     });
     expect(r.askedIds).not.toContain("long");
+    expect(lab.api.requests.some((q) => JSON.stringify(q.messages).includes(LONG_COMMAND_NOTE))).toBe(true);
     const [shell, edit] = r.asked;
     expect(shell!.summary).toContain("echo hi⏎touch second\\u{202E}");
     expect(shell!.args).toContain(`"cwd":"${lab.out}"`);

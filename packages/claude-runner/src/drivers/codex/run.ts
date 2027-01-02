@@ -36,6 +36,7 @@ const record = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
 /** 중지한 뒤 턴이 끝나기를 기다리는 시간 — 지나면 프로세스를 끈다 */
 const INTERRUPT_GRACE_MS = 3_000;
+const TELL_TIMEOUT_MS = 3_000;
 
 export type CodexRunContext = {
   executable: string;
@@ -162,6 +163,11 @@ export async function runCodex(
     onRefused: (itemId, reason) => {
       refusals.set(itemId, reason);
       ctx.log?.(`dodok-runner: 실행 ${deliver.runId} ${LABEL} 승인을 묻지 않고 거절했습니다: ${reason}`);
+    },
+    // 사람의 글(`turn/steer`)로 넣으면 모델이 사람의 말로 읽고, 돌던 스크립트도 끊긴다
+    tell: async (threadId, text) => {
+      const items = [{ type: "message", role: "developer", content: [{ type: "input_text", text }] }];
+      await rpc.request("thread/inject_items", { threadId, items }, TELL_TIMEOUT_MS);
     },
   });
   // 다른 앱이 임시 폴더에 둔 것이 묻지 않고 읽히지 않게 빈 폴더를 준다. 승인한 명령은 여기에 쓴다
