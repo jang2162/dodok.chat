@@ -1,7 +1,14 @@
 import { isAbsolute, resolve } from "node:path";
 import { APPROVAL_NOTICES, type RunnerApprovalRequested } from "@dodok/shared";
 import { createApprovalCards } from "../../approval-cards";
-import { ARGS_MAX, cutArgs, revealHidden } from "../../approval-text";
+import {
+  ARGS_MAX,
+  cutArgs,
+  LONG_COMMAND_NOTE,
+  LONG_COMMAND_REASON,
+  revealHidden,
+  tooLongToShow,
+} from "../../approval-text";
 import { isInside } from "../../ceiling";
 import { finalPath, placeOf } from "../../edit-places";
 import { filesPlace, patternBase, type SessionFiles } from "../../inbound-files";
@@ -81,10 +88,9 @@ export function createOpenCodeApprovals(deps: OpenCodeApprovalsDeps): {
     if (cwd === undefined || folder.startsWith("~")) return blocked("the working directory does not exist");
     const { command: _, workdir: __, description: ___, ...options } = call;
     const args = revealHidden(deps.openMask.json(JSON.stringify({ command: line, cwd, ...options })));
-    // 끝이 잘린 채 허락받지 않는다
-    if (args.length > ARGS_MAX) {
-      deps.onRefused?.(itemId, "명령이 너무 길어 승인 카드에 다 표시할 수 없습니다");
-      return blocked("the command is too long to show for approval");
+    if (tooLongToShow(args)) {
+      deps.onRefused?.(itemId, LONG_COMMAND_REASON);
+      return { decision: "reject", message: LONG_COMMAND_NOTE };
     }
     const ok = await ask({
       itemId,
@@ -109,7 +115,7 @@ export function createOpenCodeApprovals(deps: OpenCodeApprovalsDeps): {
     const places = paths.map((p) => placeOf(p, deps.workdir));
     const outside = places.includes("outside");
     if (outside && !deps.allowOutside) {
-      deps.onRefused?.(itemId, "작업 디렉터리 밖의 파일을 변경하려고 해 거절했습니다");
+      deps.onRefused?.(itemId, "작업 디렉터리 밖의 파일을 변경하려고 해 거부했습니다");
       return blocked("the file is outside the working directory");
     }
     const guarded = places.includes("protected");
@@ -170,11 +176,11 @@ export function createOpenCodeApprovals(deps: OpenCodeApprovalsDeps): {
         : filesPlace(path, deps.workdir, deps.files, search);
     const inside = (ok: boolean, places: ReturnType<typeof received>[] = []): Reply => {
       if (places.includes("other")) {
-        deps.onRefused?.(callId, "다른 대화의 첨부 파일을 읽으려고 해 거절했습니다");
+        deps.onRefused?.(callId, "다른 대화의 첨부 파일을 읽으려고 해 거부했습니다");
         return blocked("the path holds files from other conversations");
       }
       if (ok || deps.allowOutside || (places.length > 0 && places.every((p) => p === "own"))) return ONCE;
-      deps.onRefused?.(callId, "작업 디렉터리 밖을 읽으려고 해 거절했습니다");
+      deps.onRefused?.(callId, "작업 디렉터리 밖을 읽으려고 해 거부했습니다");
       return blocked("the path is outside the working directory");
     };
     switch (data.action) {

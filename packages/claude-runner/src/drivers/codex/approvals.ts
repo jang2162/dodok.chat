@@ -1,7 +1,14 @@
 import { resolve } from "node:path";
 import { APPROVAL_NOTICES, type RunnerApprovalRequested } from "@dodok/shared";
 import { createApprovalCards } from "../../approval-cards";
-import { ARGS_MAX, cutArgs, revealHidden } from "../../approval-text";
+import {
+  ARGS_MAX,
+  cutArgs,
+  LONG_COMMAND_NOTE,
+  LONG_COMMAND_REASON,
+  revealHidden,
+  tooLongToShow,
+} from "../../approval-text";
 import { finalPath, placeOf } from "../../edit-places";
 import type { PathMasker } from "../../mask";
 import type { ApprovalOutcome } from "../../sink";
@@ -54,6 +61,8 @@ export type CodexApprovalsDeps = {
   signal: AbortSignal;
   /** 묻지 않고 거절한 까닭 — 활동의 그 줄에 보인다 */
   onRefused?: (itemId: string, reason: string) => void;
+  /** 그 까닭을 에이전트에게 알린다. Codex 의 거절에는 글을 실을 칸이 없어 모델은 사람이 거절한 것으로 안다 */
+  tell?: (threadId: string, note: string) => Promise<void>;
 };
 
 export function createCodexApprovals(deps: CodexApprovalsDeps): {
@@ -78,9 +87,10 @@ export function createCodexApprovals(deps: CodexApprovalsDeps): {
         : { additionalPermissions: params.additionalPermissions }),
     };
     const args = revealHidden(deps.openMask.json(JSON.stringify(input)));
-    // 끝이 잘린 채 허락받지 않는다
-    if (args.length > ARGS_MAX) {
-      deps.onRefused?.(text(params.itemId) ?? "", "명령이 너무 길어 승인 카드에 다 표시할 수 없습니다");
+    if (tooLongToShow(args)) {
+      deps.onRefused?.(text(params.itemId) ?? "", LONG_COMMAND_REASON);
+      // 거절보다 먼저 넣어야 모델의 다음 차례에 함께 간다
+      await deps.tell?.(text(params.threadId) ?? "", LONG_COMMAND_NOTE).catch(() => {});
       return DECLINE;
     }
     const ok = await ask({
@@ -107,7 +117,7 @@ export function createCodexApprovals(deps: CodexApprovalsDeps): {
     const places = paths.map((p) => placeOf(p, deps.workdir));
     const outside = places.includes("outside");
     if (outside && !deps.allowOutside) {
-      deps.onRefused?.(itemId, "작업 디렉터리 밖의 파일을 변경하려고 해 거절했습니다");
+      deps.onRefused?.(itemId, "작업 디렉터리 밖의 파일을 변경하려고 해 거부했습니다");
       return DECLINE;
     }
     const guarded = places.includes("protected");

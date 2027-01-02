@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ARGS_MAX, LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../src/approval-text";
 import { type CodexApprovalsDeps, createCodexApprovals } from "../src/drivers/codex/approvals";
 import { placeOf } from "../src/edit-places";
 import { appServerArgs, dodokServerName, namedOverrides, parseFeatures } from "../src/drivers/codex/lockdown";
@@ -317,6 +318,31 @@ describe("승인", () => {
     await confined.command({ command: "ls" });
     expect(confined.asked[0]!.summary.startsWith(APPROVAL_NOTICES.confined)).toBe(true);
     expect(APPROVAL_NOTICES.confined.length).toBeLessThan(200);
+  });
+
+  it("명령 — 16,000자까지는 묻고, 넘으면 묻지 않고 거부한 까닭을 먼저 알린다", async () => {
+    const steps: string[] = [];
+    const a = approvals({
+      onRefused: (_, reason) => void steps.push(reason),
+      tell: async (threadId, note) => {
+        await Promise.resolve();
+        steps.push(`${threadId} ${note}`);
+      },
+    });
+    const sized = (length: number) => "x".repeat(length - JSON.stringify({ command: "" }).length);
+    expect(await a.command({ threadId: "t", command: sized(ARGS_MAX) })).toEqual(YES);
+    expect(a.asked[0]!.args).toHaveLength(ARGS_MAX);
+    expect(steps).toEqual([]);
+    const answer = a.command({ threadId: "t", command: sized(ARGS_MAX + 1) });
+    expect(await answer.finally(() => steps.push("답"))).toEqual(NO);
+    expect(steps).toEqual([LONG_COMMAND_REASON, `t ${LONG_COMMAND_NOTE}`, "답"]);
+    expect(a.asked).toHaveLength(1);
+  });
+
+  it("명령 — 까닭을 알리지 못해도 거부한다", async () => {
+    const a = approvals({ tell: () => Promise.reject(new Error("끊김")) });
+    expect(await a.command({ threadId: "t", command: "x".repeat(ARGS_MAX) })).toEqual(NO);
+    expect(a.asked).toEqual([]);
   });
 
   it("명령 — 모르는 물음은 거절한다", async () => {

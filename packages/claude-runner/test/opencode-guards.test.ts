@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ARGS_MAX, LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../src/approval-text";
 import type { DodokMcpHttp } from "../src/dodok-mcp-http";
 import { createOpenCodeDriver } from "../src/drivers/opencode";
 import {
@@ -179,6 +180,22 @@ describe("승인 판정", () => {
       expect(readable(path, work)).toBe(true);
     for (const path of ["..", "../out/x", "link", "link/x", "broken", "~/x", "/etc/passwd", `${work}2/x`])
       expect(readable(path, work), path).toBe(false);
+  });
+
+  it("셸 — 16,000자까지는 묻고, 넘으면 묻지 않고 까닭과 할 일을 함께 준다", async () => {
+    const refused: string[] = [];
+    const shown: number[] = [];
+    const { ask, replies } = approvals(
+      { onRefused: (_, reason) => void refused.push(reason), emit: (r) => void shown.push(r.args!.length) },
+      "allow-once",
+    );
+    const shell = (command: string) => ask("shell", [command], { tool: "shell", input: { command } });
+    await shell("");
+    const room = ARGS_MAX - shown[0]!;
+    expect(await shell("x".repeat(room))).toBe("once");
+    expect(await shell("x".repeat(room + 1))).toBe("reject");
+    expect(replies.at(-1)![1]).toEqual({ decision: "reject", message: LONG_COMMAND_NOTE });
+    expect([shown.slice(1), refused]).toEqual([[ARGS_MAX], [LONG_COMMAND_REASON]]);
   });
 
   it("찾기 — 폴더와 무늬 어느 쪽으로도 나가지 못한다", async () => {
