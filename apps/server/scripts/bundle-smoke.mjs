@@ -61,8 +61,9 @@ const adminUrl = process.env.TEST_DATABASE_URL ?? "postgres://postgres:dodok-tes
 const dbName = `bundle_smoke_${randomBytes(5).toString("hex")}`;
 const appLogin = `${dbName}_app`;
 const appPassword = randomBytes(16).toString("hex");
-async function admin(...statements) {
-  const client = new pg.Client({ connectionString: adminUrl });
+const admin = (...statements) => query(adminUrl, ...statements);
+async function query(connectionString, ...statements) {
+  const client = new pg.Client({ connectionString });
   await client.connect();
   try {
     for (const sql of statements) await client.query(sql);
@@ -232,6 +233,8 @@ async function prepareDb() {
   const migrated = await migrate();
   if (migrated.code !== 0 || !migrated.output.includes("SQLite 데이터를 모두 가져왔습니다"))
     throw new Error(`migrate 가 exit ${migrated.code ?? migrated.signal} — ${migrated.output.slice(-600)}`);
+  // 표본의 소유자는 계정을 뺀 채 남아 있다. 첫 설정이 만들 소유자와 이메일의 자리가 겹친다
+  await query(dbUrl(), "UPDATE users SET email = NULL");
   await admin(`CREATE ROLE ${appLogin} LOGIN PASSWORD '${appPassword}'`);
   const granted = await runChild(process.execPath, ["dist/main.js", "grant-app-login", appLogin], {
     cwd: appDir,

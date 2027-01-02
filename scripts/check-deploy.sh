@@ -207,7 +207,7 @@ from_neighbor() {
         const res = await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${10 + i}` },
-          body: JSON.stringify({ email: "nobody@example.com", password: "wrong-wrong-wrong" }),
+          body: "{}",
         });
         codes.push(res.status);
       }
@@ -341,8 +341,7 @@ EOF
     sleep 1
   done
 
-  app_checks "$container"
-
+  # 첫 설정을 마치기 전에는 없는 주소도 401 이라 먼저 한다
   local key password session=""
   key="$(DODOK_ENV_FILE="$tmp/check.env" compose exec -T app dodok-server setup key 2>"$tmp/link.err" |
     sed -nE 's|.*/setup#([^[:space:]]+).*|\1|p' | head -1)"
@@ -354,6 +353,9 @@ EOF
   else
     fail "setup key 의 키로 첫 설정을 마친다" "→ $code $(head -c 200 "$tmp/link.err")"
   fi
+
+  app_checks "$container"
+
   # HTTPS 오리진이면 세션 쿠키에 Secure 가 붙는다
   code="$(req /api/auth/sign-in -X POST -H 'Content-Type: application/json' --data-binary "{\"login\":\"owner\",\"password\":\"$password\"}")"
   session="$(sed -nE 's/^[Ss]et-[Cc]ookie: ([^;]+);.*/\1/p' "$tmp/h" | paste -sd ';' -)"
@@ -412,27 +414,28 @@ EOF
     fi
   fi
 
-  # 클라이언트 IP 위조 — 로컬 로그인 상한(분당 5)을 XFF 로 돌려 피하지 못한다
+  # 클라이언트 IP 위조 — 로그인 상한(분당 5)을 XFF 로 돌려 피하지 못한다. 상한은 본문보다 먼저 본다. 평문으로 보낸 비밀번호는 서버가 403 으로
+  # 막으므로 빈 본문을 보낸다
   local codes
   codes="$(from_neighbor "$forger" "http://$caddy_ip/api/v1/auth/local" 6)"
-  if [[ "$codes" == "401 401 401 401 401 429" ]]; then
+  if [[ "$codes" == "400 400 400 400 400 429" ]]; then
     pass "프록시를 거친 XFF 위조로 로그인 상한을 못 넘는다($codes)"
   else
-    fail "프록시를 거친 XFF 위조로 로그인 상한을 못 넘는다" "응답 '$codes'(기대 401×5 → 429)"
+    fail "프록시를 거친 XFF 위조로 로그인 상한을 못 넘는다" "응답 '$codes'(기대 400×5 → 429)"
   fi
   # 앱이 프록시의 XFF 를 믿기는 하는가 — 다 무시하면 모든 요청이 Caddy 주소 하나로 묶여 방금 막힌 버킷에 걸린다(429)
   codes="$(from_neighbor "$neighbor_via" "http://$caddy_ip/api/v1/auth/local" 1)"
-  if [[ "$codes" == "401" ]]; then
+  if [[ "$codes" == "400" ]]; then
     pass "프록시 뒤 다른 클라이언트는 따로 센다($codes)"
   else
-    fail "프록시 뒤 다른 클라이언트는 따로 센다" "응답 '$codes'(기대 401)"
+    fail "프록시 뒤 다른 클라이언트는 따로 센다" "응답 '$codes'(기대 400)"
   fi
   # 프록시가 아닌 같은 네트워크 컨테이너가 앱에 직접 보낸 XFF 는 무시된다 — 그 컨테이너 주소로 센다
   codes="$(from_neighbor "$neighbor_direct" "http://$name-app:3000/api/v1/auth/local" 6)"
-  if [[ "$codes" == "401 401 401 401 401 429" ]]; then
+  if [[ "$codes" == "400 400 400 400 400 429" ]]; then
     pass "믿지 않는 이웃이 앱에 직접 보낸 XFF 는 무시된다($codes)"
   else
-    fail "믿지 않는 이웃이 앱에 직접 보낸 XFF 는 무시된다" "응답 '$codes'(기대 401×5 → 429)"
+    fail "믿지 않는 이웃이 앱에 직접 보낸 XFF 는 무시된다" "응답 '$codes'(기대 400×5 → 429)"
   fi
 }
 
