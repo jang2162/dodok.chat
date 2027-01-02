@@ -546,7 +546,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     ]);
 
     // member kai 가 시키면 dev(dmAccess admins)는 런 없이 시스템 메시지, 같은 대화는 계속 쓴다
-    const kaiSocket = await connectWire(live.app, kai.token);
+    const kaiSocket = await connectWire(live.app, kai.cookie);
     sockets.push(kaiSocket);
     await sendMessage(kaiSocket, group.id, "@dev 저도요", { conversationId: human.conversationId });
     const blocked = await log.until(

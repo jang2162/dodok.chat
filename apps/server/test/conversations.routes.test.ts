@@ -21,7 +21,7 @@ describe("세션 REST·wire", () => {
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = (await login(app)).token;
+    owner = (await login(app)).cookie;
     Object.assign(member, await userWithRole(app, "mia", "member"));
     Object.assign(other, await userWithRole(app, "noah", "member"));
   });
@@ -41,7 +41,7 @@ describe("세션 REST·wire", () => {
     app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
   const newChannel = async () =>

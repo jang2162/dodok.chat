@@ -20,7 +20,7 @@ import { LIMITS } from "../src/modules/ops/limits";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
 import {
-  bearer,
+  signedIn,
   blurred,
   ghostOf,
   leaks,
@@ -118,7 +118,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
   let sockets: WireClient[] = [];
   type Seen = { event: string; text: string }[];
   const listen = async (user: User): Promise<{ socket: WireClient; seen: Seen }> => {
-    const socket = await connectWire(app, user.token);
+    const socket = await connectWire(app, user.cookie);
     sockets.push(socket);
     const seen: Seen = [];
     socket.onAny((event: string, payload: unknown) => {
@@ -144,7 +144,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
       },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     mia = await userWithRole(app, "mia", "member");
     kai = await userWithRole(app, "kai", "admin");
     jun = await userWithRole(app, "jun", "member");
@@ -296,7 +296,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
     const res = await app.fastify.inject({
       method: "DELETE",
       url: `/api/v1/orgs/default/channels/${room.channelId}/members/${kai.id}`,
-      headers: bearer(mia),
+      headers: signedIn(mia),
     });
     expect(res.statusCode, res.body).toBe(200);
     await settle();
@@ -341,7 +341,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
     const res = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/orgs/default/channels/${room.channelId}/hide`,
-      headers: bearer(kai),
+      headers: signedIn(kai),
     });
     expect(res.statusCode, res.body).toBe(200);
     await settle();
@@ -412,7 +412,7 @@ describe("참여자만 읽는 채널 — 실시간", () => {
       const res = await app.fastify.inject({
         method: "PATCH",
         url: `/api/v1/orgs/default/channels/${room.channelId}`,
-        headers: bearer(kai),
+        headers: signedIn(kai),
         payload: { prompt: `${room.mark} 새 지시` },
       });
       expect(res.statusCode, res.body).toBe(200);

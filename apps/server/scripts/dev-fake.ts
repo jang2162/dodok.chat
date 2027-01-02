@@ -177,8 +177,8 @@ import { seedOwner } from "../test/helpers/owner";
 import { makePng, PDF_BYTES } from "../test/helpers/png";
 
 const DEFAULT_APP_ORIGIN = "http://localhost:5173";
-/** 개발 전용 고정 로그인 토큰(= owner 비밀번호). 시크릿이 아니다 — 로그에 찍는다 */
-export const DEV_FAKE_LOCAL_TOKEN = "dev-fake-local-token";
+/** 개발 전용 소유자의 비밀번호. 사용자 이름은 `owner` 다. 시크릿이 아니다 — 로그에 찍는다 */
+export const DEV_FAKE_OWNER_PASSWORD = "dev-fake-owner-password";
 const DEV_FAKE_SECRET = "dev-fake-better-auth-secret-00000000";
 const DEV_FAKE_SECRET_KEYS = `dev:${Buffer.alloc(32, "dev-fake").toString("base64")}`;
 /**
@@ -220,7 +220,7 @@ export const DEV_FAKE_GATEWAYS: readonly DevFakeGatewaySpec[] = [
     ],
   },
 ];
-/** 고정 member 계정(팀 스펙 태스크 7a) — 시크릿이 아닌 개발 전용 고정값이라 owner 토큰과 같이 로그에 찍는다 */
+/** 고정 member 계정(팀 스펙 태스크 7a) — 시크릿이 아닌 개발 전용 고정값이라 owner 비밀번호와 같이 로그에 찍는다 */
 export const DEV_FAKE_MEMBER_EMAIL = "member@dodok.local";
 export const DEV_FAKE_MEMBER_PASSWORD = "dev-fake-member-password";
 export const DEV_FAKE_MEMBER_HANDLE = "mia";
@@ -271,7 +271,7 @@ const LOCAL_HTTPS = "https://localhost/dodok-dev-fake";
 /**
  * 개발 전용 — `POST { gatewayId, token }` 이면 그 Gateway 의 가짜 플러그인을 끊고 그 토큰으로 다시 붙인다(연결 페이지의 토큰 교체를
  * 브라우저로 잴 때).
- * dev:fake 에만 있다 — 운영 `createApp` 에는 없다. owner 세션(쿠키 또는 Bearer)이 있어야 한다
+ * dev:fake 에만 있다 — 운영 `createApp` 에는 없다. owner 세션(쿠키)이 있어야 한다
  */
 export const DEV_FAKE_PLUGIN_TOKEN_PATH = "/__devfake/plugin-token";
 /** 개발 전용 — 운영 사건 하나를 `app.ops.record` 로 남긴다(ops_events 를 직접 쓰지 않는다 — unacked 캐시·ops.event 팬아웃이 함께 돈다) */
@@ -3449,7 +3449,7 @@ async function prepareDevFakeDatabase(keep: boolean): Promise<string> {
   try {
     await migratePg(handle, { sqliteFile: ":memory:" });
     // 첫 설정을 마친 서버로 띄운다 — 소유자의 이름은 owner, 비밀번호는 이 값이다
-    await seedOwner(url.href, { token: DEV_FAKE_LOCAL_TOKEN });
+    await seedOwner(url.href, { password: DEV_FAKE_OWNER_PASSWORD });
   } finally {
     await handle.close();
   }
@@ -4042,7 +4042,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     {
       url: dev.url,
       web: opts.appOrigin,
-      loginToken: DEV_FAKE_LOCAL_TOKEN,
+      owner: { login: "owner", password: DEV_FAKE_OWNER_PASSWORD },
       memberEmail: DEV_FAKE_MEMBER_EMAIL,
       memberPassword: DEV_FAKE_MEMBER_PASSWORD,
       runnerToken: DEV_FAKE_RUNNER_TOKEN,

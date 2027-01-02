@@ -8,7 +8,6 @@ import {
   useSecurity,
 } from "@sillplate/auth/react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { useMe } from "@/api/queries";
 import { desktopInvoke } from "@/desktop/bridge";
 import { notifyUnauthorized } from "@/app/session";
 import { authClient } from "@/features/auth/client";
@@ -21,22 +20,16 @@ import { when } from "@/features/setup/TokenList";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 import { toast } from "@/ui/toast";
 import { ConfirmIdentity } from "./ConfirmIdentity";
-import { useLocalToken, useRevokeLocalToken } from "./localToken";
 import { PasswordDialog } from "./PasswordDialog";
 
 type Passkey = SecurityOverview["passkeys"][number];
 /** 되돌릴 수 없어 묻고 하는 일 */
-type Asking =
-  | { kind: "totp" }
-  | { kind: "codes" }
-  | { kind: "passkey"; passkey: Passkey }
-  | { kind: "token" };
+type Asking = { kind: "totp" } | { kind: "codes" } | { kind: "passkey"; passkey: Passkey };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("sv-SE");
 
-/** 설정 「보안」(`/settings/security`) — 본인의 비밀번호, 인증 앱, 복구 코드, 패스키. 소유자에게는 0.21 까지의 로컬 토큰도 보인다 */
+/** 설정 「보안」(`/settings/security`) — 본인의 비밀번호, 인증 앱, 복구 코드, 패스키 */
 export function SecurityPage() {
-  const me = useMe().data;
   const { overview, error, reload } = useSecurity({ client: authClient });
   useEffect(() => {
     if (error?.kind === "unauthenticated") notifyUnauthorized();
@@ -62,21 +55,13 @@ export function SecurityPage() {
             불러오는 중…
           </p>
         )}
-        {overview && me && <Settings overview={overview} reload={reload} owner={me.role === "owner"} />}
+        {overview && <Settings overview={overview} reload={reload} />}
       </div>
     </section>
   );
 }
 
-function Settings({
-  overview,
-  reload,
-  owner,
-}: {
-  overview: SecurityOverview;
-  reload: () => Promise<void>;
-  owner: boolean;
-}) {
+function Settings({ overview, reload }: { overview: SecurityOverview; reload: () => Promise<void> }) {
   // 바꾸는 요청은 모두 이 client 로 보낸다 — 본인 확인이 필요하면 창이 뜨고, 확인하면 하던 일이 이어진다
   const confirmation = useConfirmation({ client: authClient });
   const { client } = confirmation;
@@ -89,8 +74,6 @@ function Settings({
       void reload();
     },
   });
-  const localToken = useLocalToken(owner);
-  const revokeToken = useRevokeLocalToken();
   const [changing, setChanging] = useState(false);
   const [changed, setChanged] = useState(false);
   const [asking, setAsking] = useState<Asking>();
@@ -125,18 +108,12 @@ function Settings({
     setAsking(what);
   }
   function act(what: Asking) {
-    if (what.kind === "token")
-      return revokeToken.mutate(undefined, { onSettled: () => setAsking(undefined) });
     setAsking(undefined);
     if (what.kind === "totp") void removeTotp.submit();
     else if (what.kind === "codes") void newCodes.submit();
     else void removePasskey.submit(what.passkey.id);
   }
-  const small = (
-    label: string,
-    onClick: () => void,
-    more: { color?: "primary" | "neutral" | "danger"; name?: string } = {},
-  ) => (
+  const small = (label: string, onClick: () => void, more: { color?: "danger"; name?: string } = {}) => (
     <Button
       size="sm"
       color={more.color ?? "neutral"}
@@ -147,12 +124,9 @@ function Settings({
       {label}
     </Button>
   );
-  const usable = localToken.data?.usable;
-  const isToken = localToken.data?.isPassword === true;
 
   return (
     <>
-      {isToken && <Alert color="warn">비밀번호가 아직 로컬 토큰입니다. 새 비밀번호로 변경하세요.</Alert>}
       {problem && (
         <Alert color="danger" live="assertive">
           {problem.message}
@@ -172,23 +146,11 @@ function Settings({
               setChanged(false);
               setChanging(true);
             },
-            { color: isToken ? "primary" : "neutral", name: "비밀번호 변경" },
+            { name: "비밀번호 변경" },
           )}
         >
           변경하면 다른 기기에서는 로그아웃됩니다.
         </ListItem>
-        {usable && (
-          <ListItem
-            title="이전 로컬 토큰"
-            action={small("폐기", () => ask({ kind: "token" }), {
-              color: "danger",
-              name: "이전 로컬 토큰 폐기",
-            })}
-          >
-            스크립트에서 {day(usable.expiresAt)}까지 사용할 수 있습니다.
-            {usable.lastUsedAt && ` 마지막 사용: ${when(usable.lastUsedAt)}`}
-          </ListItem>
-        )}
       </Rows>
       <Divider />
       <Rows
@@ -272,7 +234,6 @@ function Settings({
           onChanged={() => {
             setChanging(false);
             setChanged(true);
-            void localToken.refetch();
           }}
           onExpired={notifyUnauthorized}
         />
@@ -283,7 +244,6 @@ function Settings({
             if (!open) setAsking(undefined);
           }}
           onConfirm={() => act(asking)}
-          pending={revokeToken.isPending}
           {...question(asking, overview)}
         />
       ) : codes || enrollment.step === "recovery_codes" ? (
@@ -343,13 +303,6 @@ function question(asking: Asking, { enabled, totp, passkeys }: SecurityOverview)
       title: "복구 코드를 새로 발급할까요?",
       description: "이전에 발급한 복구 코드는 모두 사용할 수 없게 됩니다.",
       confirmLabel: "새로 발급",
-    };
-  if (asking.kind === "token")
-    return {
-      destructive: true,
-      title: "이전 로컬 토큰을 폐기할까요?",
-      description: "이 토큰을 사용하는 스크립트는 더 이상 로그인할 수 없습니다. 되돌릴 수 없습니다.",
-      confirmLabel: "폐기",
     };
   const left = passkeys.length + (totp ? 1 : 0) - 1;
   const description = !enabled

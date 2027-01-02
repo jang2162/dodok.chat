@@ -30,11 +30,11 @@ type FileSpec = {
 };
 
 let app: App;
-let session: { authorization: string };
+let session: { cookie: string };
 let ownerId: string;
-let mia: { id: string; token: string };
-let jun: { id: string; token: string };
-let kai: { id: string; token: string };
+let mia: { id: string; cookie: string };
+let jun: { id: string; cookie: string };
+let kai: { id: string; cookie: string };
 let agentId: string;
 let runnerTokenId: string;
 
@@ -116,7 +116,7 @@ const get = (url: string, token?: string) =>
   app.fastify.inject({
     method: "GET",
     url,
-    headers: token === undefined ? session : { authorization: `Bearer ${token}` },
+    headers: token === undefined ? session : { cookie: token },
   });
 
 const user = (id: string): Author => ({ type: "user", id });
@@ -321,13 +321,13 @@ describe("GET /attachments — 읽을 수 있는 대화만", () => {
 
 describe("channelId 거름", () => {
   it("읽을 수 있으면 그 대화 하나 — 보관한 채널도", async () => {
-    const dm = await get(`/api/v1/attachments?channelId=${miaDm}`, mia.token);
+    const dm = await get(`/api/v1/attachments?channelId=${miaDm}`, mia.cookie);
     expect(dm.statusCode, dm.body).toBe(200);
     expect((dm.json() as { items: FileListItem[] }).items.map((i) => i.attachment.name)).toEqual([
       "mia-dm-agent.png",
       "mia-dm.pdf",
     ]);
-    const arch = await get(`/api/v1/attachments?channelId=${archived}`, mia.token);
+    const arch = await get(`/api/v1/attachments?channelId=${archived}`, mia.cookie);
     expect(arch.statusCode).toBe(200);
     expect((arch.json() as { items: FileListItem[] }).items.map((i) => i.attachment.name)).toEqual([
       "archived.zip",
@@ -337,11 +337,11 @@ describe("channelId 거름", () => {
   it("남의 DM·참여하지 않은 direct·모르는 kind·없는 id·다른 워크스페이스 → 404 NOT_FOUND(빈 목록이 아니다)", async () => {
     const cases: Array<[string, string | undefined]> = [
       [miaDm, undefined],
-      [miaJun, kai.token],
-      [junKai, mia.token],
-      [zzz, mia.token],
-      [uuid(), mia.token],
-      [foreign, mia.token],
+      [miaJun, kai.cookie],
+      [junKai, mia.cookie],
+      [zzz, mia.cookie],
+      [uuid(), mia.cookie],
+      [foreign, mia.cookie],
     ];
     for (const [channelId, token] of cases) {
       const res = await get(`/api/v1/attachments?channelId=${channelId}`, token);

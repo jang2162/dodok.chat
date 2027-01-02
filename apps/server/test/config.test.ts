@@ -7,7 +7,7 @@ import { CONFIG_DOCS, configDocs } from "../scripts/gen-config-docs";
 import { testEnv } from "./helpers/env";
 
 /** 헬퍼가 소유자를 넣을 때만 쓰는 옛 변수를 뺀 것 */
-const current = { ...testEnv, LOCAL_AUTH_TOKEN: undefined };
+const current = testEnv;
 
 describe("loadConfig", () => {
   it("기본값 — DB 는 DODOK_DATA_DIR/dodok.sqlite, 포트 3000", () => {
@@ -80,15 +80,19 @@ describe("loadConfig", () => {
     ).toBe("tmp-data/attachments");
     expect(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "/srv/blobs" }).attachmentsDir).toBe("/srv/blobs");
   });
-  it("그만 읽는 변수가 남아 있어도 뜨고, 지우라고 하지 않는다 — 0.21 로 되돌리면 그 버전이 읽는다", () => {
+  it("그만 읽는 변수가 남아 있어도 뜨고, 지워도 된다고 알린다. 값은 싣지 않는다", () => {
     const warnings: string[] = [];
     const retired = { LOCAL_AUTH_TOKEN: "short", OWNER_HANDLE: "소유자!", DODOK_WORKSPACE_NAME: "우리 팀" };
     expect(loadConfig({ ...testEnv, ...retired }, (m) => void warnings.push(m))).not.toHaveProperty(
       "LOCAL_AUTH_TOKEN",
     );
     expect(warnings).toHaveLength(3);
-    for (const name of Object.keys(retired)) expect(warnings.join("\n")).toContain(name);
-    expect(warnings.join("\n")).toContain("0.21로 되돌릴 수 있는 동안에는 지우지 마세요");
+    for (const [i, name] of Object.keys(retired).entries()) {
+      expect(warnings[i]).toContain(name);
+      expect(warnings[i]).toContain("지워도 됩니다");
+    }
+    // 옮겨 온 소유자의 비밀번호는 바꿀 때까지 이 값이다 — 먼저 지우면 들어올 길을 잃는다
+    expect(warnings[0]).toContain("비밀번호를 아직 변경하지 않았으면 이 값이 비밀번호입니다");
     expect(warnings.join("\n")).not.toContain("short");
   });
   it("DODOK_RUNNER_DIR 는 선택", () => {

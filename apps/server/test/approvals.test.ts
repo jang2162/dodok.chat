@@ -90,7 +90,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     adapter = new FakeAdapter();
     app = await bootTestApp({}, { adapters: [adapter] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ({ token } = await login(app));
+    ({ cookie: token } = await login(app));
     dev = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -439,7 +439,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.db.idle();
     await requested;
     const member = await userWithRole(app, `approver-${++n}`, "member");
-    const theirs = await connectWire(app, member.token);
+    const theirs = await connectWire(app, member.cookie);
     sockets.push(theirs);
     const before = adapter.calls.resolveApproval.length;
     expect(

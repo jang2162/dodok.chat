@@ -6,7 +6,7 @@ import { one, sole } from "../src/db/client";
 import { openPg } from "../src/db/pg";
 import { ServerLockError } from "../src/db/server-lock";
 import { opsEvents, workspaces } from "../src/db/schema";
-import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { bootTestApp, login, TEST_OWNER_PASSWORD } from "./helpers/app";
 import { adminUrlOf, newDatabaseUrl, rawSql, watchQueries } from "./helpers/db";
 import { seedOwner } from "./helpers/owner";
 import { connectWire, waitFor } from "./helpers/wire";
@@ -26,7 +26,7 @@ const boot = async (url: string, deps: AppDeps = {}) => {
 /** 소유자가 있는 새 DB */
 const urlWithOwner = async (): Promise<string> => {
   const url = await newDatabaseUrl();
-  await seedOwner(adminUrlOf(url)!, { token: TEST_LOCAL_TOKEN });
+  await seedOwner(adminUrlOf(url)!, { password: TEST_OWNER_PASSWORD });
   return url;
 };
 
@@ -134,7 +134,7 @@ describe("저장과 알림", () => {
   it("저장하지 못한 일은 알리지 않고, 답도 500 이다", async () => {
     const app = await boot(await urlWithOwner());
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    const { token, headers } = await login(app);
+    const { cookie: token, headers } = await login(app);
     const socket = await connectWire(app, token);
     closers.push(() => socket.close());
     // 커밋할 때에야 거절한다

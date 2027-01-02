@@ -292,7 +292,7 @@ describe("앱 — 운영 상태·사건 줄을 Gateway 마다(가짜 어댑터, 
   const DISCONNECT_MS = 50;
   let app: App;
   let adapter: FakeAdapter;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   afterEach(async () => {
     await app.close();
   });

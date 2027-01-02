@@ -13,10 +13,14 @@ import { importSqlite, importState, markServed } from "../src/sqlite-import/impo
 import { SqliteSource } from "../src/sqlite-import/source";
 import { canonicalJson, sqliteSchemaColumns, TABLES, unmovedColumns } from "../src/sqlite-import/tables";
 import { testEnv } from "./helpers/env";
-import { createTemplate, type TestDb } from "./helpers/pg";
+import { createDatabase, createTemplate, type TestDb } from "./helpers/pg";
 import { writeSample } from "./helpers/sqlite-sample";
+import { dropLogins } from "../scripts/drop-logins.mjs";
 
 const FIXTURES = resolve(import.meta.dirname, "fixtures/0.1.0");
+const IMPORTED_BY_022 = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "fixtures/imported-by-0.22.0.json"), "utf8"),
+) as { digest: string; tables: object[] };
 
 const dirs: string[] = [];
 const dbs: TestDb[] = [];
@@ -81,7 +85,7 @@ const edit = (file: string, sql: string, ...values: unknown[]) => {
 describe("옮길 목록", () => {
   it("옛 스키마의 모든 테이블과 열이 새 스키마로 간다", () => {
     expect(unmovedColumns(sqliteSchemaColumns)).toEqual([]);
-    expect(TABLES).toHaveLength(38);
+    expect(TABLES).toHaveLength(32);
   });
   it("부모를 먼저 넣는다", () => {
     const at = (name: string) => TABLES.findIndex((t) => t.name === name);
@@ -108,6 +112,7 @@ describe("0.1.0 의 표본을 옮긴다", () => {
   ])("%s — 모든 테이블이 같고 원본은 그대로다", async (kind, messages) => {
     const dir = tempDir();
     cpSync(join(FIXTURES, kind), dir, { recursive: true });
+    dropLogins(join(dir, "dodok.sqlite"));
     const before = hashDir(dir);
     const db = await emptyDb();
     const lines: string[] = [];
@@ -128,13 +133,6 @@ describe("0.1.0 의 표본을 옮긴다", () => {
       );
       expect(found.rows[0].n, t.name).toBe(0);
     }
-    // 계정도 이어서 옮겨져 새로 설치한 서버로 보이지 않는다 — 새 서버로 보이면 쓰던 토큰이 모두 막힌다
-    const logins = await db.pg.pool.query(
-      `SELECT u.username, u.role, a.password IS NOT DISTINCT FROM o.password AS same FROM core."user" u
-       LEFT JOIN core.account a ON a.user_id = u.id LEFT JOIN public.account o ON o.user_id = u.id
-       WHERE (SELECT setup_completed_at IS NOT NULL FROM core.instance)`,
-    );
-    expect(logins.rows).toContainEqual({ username: "owner", role: "admin", same: true });
   });
 });
 
@@ -142,6 +140,7 @@ describe("모든 테이블에 까다로운 값이 든 자료", () => {
   it("Gateway 토큰과 봇의 MCP 비밀은 암호문으로 들어가고, 풀면 원본과 같다", async () => {
     const dir = tempDir();
     cpSync(join(FIXTURES, "clean"), dir, { recursive: true });
+    dropLogins(join(dir, "dodok.sqlite"));
     const db = await emptyDb();
     await migratePg(db.pg, { sqliteFile: join(dir, "dodok.sqlite") });
     const { rows } = await db.pg.pool.query(
@@ -217,10 +216,6 @@ describe("모든 테이블에 까다로운 값이 든 자료", () => {
       `UPDATE public.message_reactions SET created_at = created_at + interval '1 ms' WHERE position = 1`,
     ],
     [
-      "로그인 세션",
-      `UPDATE public.session SET token = token || 'x' WHERE id = (SELECT id FROM public.session LIMIT 1)`,
-    ],
-    [
       "다른 조직",
       `UPDATE public.ops_events SET org_id = org_id, key = 'x' WHERE id = (SELECT id FROM public.ops_events LIMIT 1)`,
     ],
@@ -266,6 +261,68 @@ describe("모든 테이블에 까다로운 값이 든 자료", () => {
     );
     await expect(migratePg(db.pg, { sqliteFile: sampleFile() })).rejects.toThrow(/이미 데이터가 있습니다/);
     expect(await total(db)).toBe(1);
+  });
+});
+
+describe("계정이 든 자료는 옮기지 않는다", () => {
+  /** 구조까지 비었는가 — 표를 먼저 만들면 0.22.0 이 그 DB 에 옮기지 못한다 */
+  const objects = async (db: TestDb) =>
+    (
+      await db.pg.pool.query(
+        "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public', 'core', 'drizzle')",
+      )
+    ).rows;
+
+  it.each(["clean", "killed", "old-schema"])(
+    "%s — 빈 DB 에 아무것도 만들지 않고 0.22.0 을 먼저 거치라고 한다. 원본도 그대로다",
+    async (kind) => {
+      const dir = tempDir();
+      cpSync(join(FIXTURES, kind), dir, { recursive: true });
+      const before = hashDir(dir);
+      const file = join(dir, "dodok.sqlite");
+      const db = await createDatabase();
+      dbs.push(db);
+      await expect(migratePg(db.pg, { sqliteFile: file })).rejects.toThrow(
+        /계정 \d개[\s\S]*0\.22\.0으로 먼저/,
+      );
+      expect(await objects(db)).toEqual([]);
+      expect(hashDir(dir)).toEqual(before);
+      expect(existsSync(join(dir, "sqlite-import.json"))).toBe(false);
+      await expect(assertMigrated(db.pg, { sqliteFile: file })).rejects.toThrow(/0\.22\.0으로 먼저/);
+      const out: string[] = [];
+      const io = { out: (l: string) => void out.push(l), err: (l: string) => void out.push(l) };
+      expect(await runDbCommand(["sqlite", "check"], { DODOK_DB_PATH: file }, io)).toBe(1);
+      expect(out.join("\n")).toMatch(/0\.22\.0으로 먼저/);
+      expect(out.join("\n")).not.toContain("가져올 수 있습니다");
+    },
+  );
+
+  it("가입하다 끊긴 사람만 있으면 옮긴다 — 0.22.0 도 그 계정은 두고 갔다", async () => {
+    const file = sampleFile();
+    edit(
+      file,
+      "INSERT INTO user (id, name, email) VALUES (?, 'half', 'half@example.com')",
+      "0f000000-0000-7000-8000-000000000001",
+    );
+    const db = await emptyDb();
+    await migratePg(db.pg, { sqliteFile: file });
+    expect(await count(db, "sqlite_import")).toBe(1);
+  });
+
+  // 0.22.0 까지의 코드로 낸 지문이다(그 코드의 `source.check()`). 로그인의 표가 기록에 함께 있다
+  it("앞 버전이 옮긴 기록이 있으면 계정이 든 SQLite 가 남아 있어도 뜬다 — 도구로 열어 바이트가 달라져도", async () => {
+    const dir = tempDir();
+    cpSync(join(FIXTURES, "clean"), dir, { recursive: true });
+    const file = join(dir, "dodok.sqlite");
+    const db = await emptyDb();
+    await db.pg.pool.query(
+      "INSERT INTO public.sqlite_import (files, digest, tables, imported_at, served_at) VALUES ('이전', $1, $2, now(), now())",
+      [IMPORTED_BY_022.digest, JSON.stringify(IMPORTED_BY_022.tables)],
+    );
+    expect(await importState(db.pg, file)).toBe("done");
+    await expect(assertMigrated(db.pg, { sqliteFile: file })).resolves.toBeUndefined();
+    edit(file, "UPDATE channels SET topic = '그 뒤에 쓴 것'");
+    expect(await importState(db.pg, file)).toBe("conflict");
   });
 });
 

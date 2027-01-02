@@ -142,7 +142,7 @@ describe("런 관문·다시 실행", () => {
       dev: ({ index }) => (index === 0 ? { reply: "안 보냄", drop: TEST_DROP } : { reply: "했어요" }),
     });
     const { runId, notice } = await failedMention(setup, log);
-    const other = await connectWire(live.app, live.auth.token);
+    const other = await connectWire(live.app, live.auth.cookie);
     sockets.push(other);
 
     const results = await Promise.all([pressRetry(log.socket, notice), pressRetry(other, notice)]);

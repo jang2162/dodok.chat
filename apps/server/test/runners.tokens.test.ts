@@ -15,7 +15,7 @@ import {
   verifyRunnerTokenDb,
 } from "../src/modules/runners/tokens";
 import { issueBridgeToken, verifyBridgeTokenDb } from "../src/modules/setup/tokens";
-import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { bootTestApp, login, TEST_OWNER_PASSWORD } from "./helpers/app";
 import { signInWeb } from "./helpers/session";
 import { newTestDb, rawSql, inOrg } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
@@ -229,9 +229,9 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
   });
 
   it("401 with only a session cookie", async () => {
-    const { token: session } = await login(app);
+    const { cookie: session } = await login(app);
     const { token: live } = await issueRunnerToken(app.db, app.workspaceId, "live", null);
-    const cookie = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const cookie = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     // 그 쿠키는 세션으로는 통한다 — 이 경로만 세션을 받지 않는다
     expect(
       (await app.fastify.inject({ method: "GET", url: "/api/v1/setup/runner-tokens", headers: cookie }))
@@ -254,7 +254,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
   });
 
   it("does not include the token or owner fields in the body", async () => {
-    const { token: session } = await login(app);
+    const { cookie: session } = await login(app);
     const issued = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/setup/runner-tokens",

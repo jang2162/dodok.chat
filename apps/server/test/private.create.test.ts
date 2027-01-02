@@ -10,7 +10,7 @@ import { approvals, channels, messages, opsEvents } from "../src/db/schema";
 import { listMembers } from "../src/modules/channels/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { errorOf, expectOk, openRun } from "./helpers/control";
-import { bearer, type User } from "./helpers/private";
+import { signedIn, type User } from "./helpers/private";
 import { connectWire, type WireClient } from "./helpers/wire";
 
 const settle = async (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,7 +24,7 @@ describe("비공개 채널 만들기", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], privateChannels: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     mia = await userWithRole(app, "mia", "member");
   }, 60_000);
   afterAll(async () => {
@@ -36,11 +36,11 @@ describe("비공개 채널 만들기", () => {
     app.fastify.inject({
       method: method as "GET",
       url: `/api/v1/orgs/default${path}`,
-      headers: bearer(as),
+      headers: signedIn(as),
       ...(payload === undefined ? {} : { payload }),
     });
   const listen = async (user: User) => {
-    const socket = await connectWire(app, user.token);
+    const socket = await connectWire(app, user.cookie);
     sockets.push(socket);
     const seen: string[] = [];
     socket.onAny((event: string, p: unknown) => seen.push(`${event} ${JSON.stringify(p)}`));
@@ -92,7 +92,7 @@ describe("비공개 채널 만들기", () => {
     expect(card.title).toContain("비공개 채널 #처우");
     expect(card.description).toContain("공개 범위: 비공개. 초대한 사람만 볼 수 있습니다.");
     expect(card.description).toContain("에이전트는 넣지 않습니다");
-    const socket = await connectWire(app, mia.token);
+    const socket = await connectWire(app, mia.cookie);
     sockets.push(socket);
     await socket.emitWithAck("approval.resolve", { approvalId: card.id, decision: "allow-once" } as never);
     const { channel } = expectOk(await made) as { channel: { id: string; visibility: string } };

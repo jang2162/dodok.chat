@@ -203,7 +203,7 @@ describe("통합 — 자동화", () => {
     const subscribed = await live.app.fastify.inject({
       method: "POST",
       url: "/api/v1/push/subscriptions",
-      headers: { authorization: `Bearer ${mia.token}` },
+      headers: { cookie: mia.cookie },
       payload: { endpoint: MIA_ENDPOINT, keys: KEYS },
     });
     expect(subscribed.statusCode).toBe(204);

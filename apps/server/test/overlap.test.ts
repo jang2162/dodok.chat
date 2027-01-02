@@ -24,7 +24,7 @@ describe("겹쳐 온 일", () => {
   let app: App;
   let adapter: FakeAdapter;
   let token: string;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let channel: ChannelRecord;
   let dev: Agent;
   const sockets: WireClient[] = [];
@@ -39,7 +39,7 @@ describe("겹쳐 온 일", () => {
       },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ({ token, headers } = await login(app));
+    ({ cookie: token, headers } = await login(app));
     channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -190,8 +190,10 @@ describe("겹쳐 온 일", () => {
 
   it("접속과 로그아웃이 겹치면 살아남는 소켓이 없다", async () => {
     for (let round = 0; round < 5; round++) {
-      const { token: mine, headers: my } = await login(app);
-      const opened = Array.from({ length: 4 }, () => openWire(app, { token: mine, protocol: WIRE_PROTOCOL }));
+      const { cookie: mine, headers: my } = await login(app);
+      const opened = Array.from({ length: 4 }, () =>
+        openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: mine }),
+      );
       sockets.push(...opened);
       const settled = Promise.all(
         opened.map(

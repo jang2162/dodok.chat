@@ -49,7 +49,7 @@ const KEYS = {
 type Ack<T> =
   | { ok: true; data: T }
   | { ok: false; error: { code: string; message: string; details?: unknown } };
-type Person = { id: string; token: string; handle: string };
+type Person = { id: string; cookie: string; handle: string };
 
 describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
   let app: App;
@@ -69,7 +69,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [adapter], pushSend });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = { id: app.ownerUserId, token: (await login(app)).token, handle: "owner" };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie, handle: "owner" };
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -87,7 +87,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     return app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${who.token}` },
+      headers: { cookie: who.cookie },
       ...(payload === undefined ? {} : { payload: payload as object }),
     });
   }
@@ -114,7 +114,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     return (res.json() as { agent: Agent }).agent;
   }
   async function wire(who: Person): Promise<WireClient> {
-    const socket = await connectWire(app, who.token);
+    const socket = await connectWire(app, who.cookie);
     sockets.push(socket);
     return socket;
   }
@@ -572,7 +572,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const upload = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/attachments?channelId=${line.id}`,
-      headers: { authorization: `Bearer ${mia.token}`, "content-type": "image/png" },
+      headers: { cookie: mia.cookie, "content-type": "image/png" },
       payload: makePng(2, 2),
     });
     expect(upload.statusCode, upload.body).toBe(409);

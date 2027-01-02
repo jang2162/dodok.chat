@@ -22,10 +22,10 @@ type Method = "GET" | "POST" | "PATCH";
 describe("운영 API /api/v1/ops", () => {
   let app: App;
   let adapter: FakeAdapter;
-  let owner: { authorization: string };
+  let owner: { cookie: string };
   let ownerId: string;
-  let member: { authorization: string };
-  let admin: { authorization: string };
+  let member: { cookie: string };
+  let admin: { cookie: string };
 
   beforeAll(async () => {
     adapter = new FakeAdapter();
@@ -33,8 +33,8 @@ describe("운영 API /api/v1/ops", () => {
     const session = await login(app);
     owner = session.headers;
     ownerId = app.ownerUserId;
-    member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
-    admin = { authorization: `Bearer ${(await userWithRole(app, "ada", "admin")).token}` };
+    member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
+    admin = { cookie: (await userWithRole(app, "ada", "admin")).cookie };
   });
   afterAll(async () => {
     await app.close();

@@ -19,15 +19,15 @@ const URL_RE = /^\/api\/v1\/avatars\/[0-9a-f]{64}\.png$/;
 
 describe("아바타 REST", () => {
   let app: App;
-  let owner: { authorization: string };
-  let mia: { id: string; headers: { authorization: string } };
+  let owner: { cookie: string };
+  let mia: { id: string; headers: { cookie: string } };
   let clock = 0;
 
   beforeAll(async () => {
     app = await bootTestApp({}, { limitClock: () => clock });
     ({ headers: owner } = await login(app));
     const m = await userWithRole(app, "mia", "member");
-    mia = { id: m.id, headers: { authorization: `Bearer ${m.token}` } };
+    mia = { id: m.id, headers: { cookie: m.cookie } };
   });
   afterAll(async () => {
     await app.close();
@@ -36,11 +36,11 @@ describe("아바타 REST", () => {
     clock += 60_000; // 앞 시험의 업로드가 분당 상한을 채우지 않게
   });
 
-  const put = (url: string, headers: { authorization: string }, body: Buffer, type = "image/png") =>
+  const put = (url: string, headers: { cookie: string }, body: Buffer, type = "image/png") =>
     app.fastify.inject({ method: "PUT", url, headers: { ...headers, "content-type": type }, payload: body });
-  const del = (url: string, headers: { authorization: string }) =>
+  const del = (url: string, headers: { cookie: string }) =>
     app.fastify.inject({ method: "DELETE", url, headers });
-  const get = (url: string, headers: { authorization: string } = owner) =>
+  const get = (url: string, headers: { cookie: string } = owner) =>
     app.fastify.inject({ method: "GET", url, headers });
 
   it("256×256 png → 200, user.avatarUrl 이 내용 주소, GET 이 같은 바이트와 헤더 셋, people.changed", async () => {

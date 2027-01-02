@@ -190,7 +190,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       const lastSeq = Math.max(...a.created.map((m) => m.seq));
 
       a.socket.disconnect();
-      const b = await connectWire(live.app, live.auth.token);
+      const b = await connectWire(live.app, live.auth.cookie);
       sockets.push(b);
       const bLog = recordWire(b);
       await subscribe(b, channel.id);

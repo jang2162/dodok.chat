@@ -22,8 +22,8 @@ const PNG = `data:image/png;base64,${"iVBORw0KGgo".repeat(40)}`;
 describe("에이전트의 문서 도구", () => {
   const adapter = new FakeAdapter();
   let app: App;
-  let mia: { id: string; token: string };
-  let owner: { authorization: string };
+  let mia: { id: string; cookie: string };
+  let owner: { cookie: string };
   let clock = 0;
   let calls = 0;
   const root = "/api/v1/orgs/default/documents";
@@ -279,7 +279,7 @@ describe("에이전트의 문서 도구", () => {
       await app.fastify.inject({
         method: "DELETE",
         url: `/api/v1/messages/${gone.id}`,
-        headers: { authorization: `Bearer ${mia.token}` },
+        headers: { cookie: mia.cookie },
       });
       const same = (b: string) => b.replace(/"(?:requestId|instance)":"[^"]*"/g, "");
       const none = await post(uuid());

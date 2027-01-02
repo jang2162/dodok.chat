@@ -25,11 +25,11 @@ describe("me.notify — 멘션된 사람의 소켓만 받는다", () => {
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    tokens.owner = (await login(app)).token;
+    tokens.owner = (await login(app)).cookie;
     ids.owner = app.ownerUserId;
     for (const who of ["mia", "kim"] as const) {
       const user = await userWithRole(app, `wm-${who}`, "member");
-      tokens[who] = user.token;
+      tokens[who] = user.cookie;
       ids[who] = user.id;
     }
   });

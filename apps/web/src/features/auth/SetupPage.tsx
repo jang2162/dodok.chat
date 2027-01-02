@@ -1,10 +1,16 @@
 import { Alert, Button, CopyField, Field, Radio, RadioGroup } from "@develma/ui";
-import { type SessionUser, type SignInPolicy, useEnrollment, useSetup } from "@sillplate/auth/react";
+import {
+  type SessionUser,
+  type SignInPolicy,
+  useEnrollment,
+  useSetup,
+  type AuthPageConfig,
+} from "@sillplate/auth/react";
 import { Navigate } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { tellTabs } from "@/app/session";
 import { AuthCard } from "./AuthCard";
-import { AuthGate, type LoginConfig } from "./AuthGate";
+import { AuthGate } from "./AuthGate";
 import { authClient } from "./client";
 import { EnrollPage } from "./Enrollment";
 import { AuthField, CONFIRM_MISMATCH, FormError, PASSWORD_HINT, passwordProblem } from "./fields";
@@ -26,7 +32,7 @@ export function SetupPage() {
   );
 }
 
-function Steps({ config }: { config: LoginConfig }) {
+function Steps({ config }: { config: AuthPageConfig }) {
   const enterAsNew = useEnterAsNew();
   const toLogin = useToLogin();
   // 비밀번호만 쓰기로 했으면 패스키를 한 번 권한다 — 이미 로그인됐으니 건너뛰어도 된다

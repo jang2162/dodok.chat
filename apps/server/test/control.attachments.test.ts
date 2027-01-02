@@ -16,7 +16,7 @@ import { issueBridgeToken } from "../src/modules/setup/tokens";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { errorOf, expectOk, newAgent, newChannel, openRun, pat } from "./helpers/control";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
-import { bearer, makePrivate, removeSeat, type User } from "./helpers/private";
+import { signedIn, makePrivate, removeSeat, type User } from "./helpers/private";
 import { channelConversation, createDmChannelForTest, seedConversation } from "./helpers/seed";
 import { testEnv } from "./helpers/env";
 import { LIMITS } from "../src/modules/ops/limits";
@@ -45,7 +45,7 @@ beforeAll(async () => {
       },
     },
   );
-  owner = { id: app.ownerUserId, token: (await login(app)).token };
+  owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
   mia = await userWithRole(app, "mia", "member");
   kai = await userWithRole(app, "kai", "member");
   await insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
@@ -64,7 +64,7 @@ async function post(who: User, place: Place, threadRootId?: string, body = "PRIV
     method: "POST",
     url: `/api/v1/attachments?channelId=${place.channelId}`,
     headers: {
-      ...bearer(who),
+      ...signedIn(who),
       "content-type": "application/octet-stream",
       "x-dodok-file-name": encodeURIComponent("인수인계.md"),
     },
@@ -230,7 +230,7 @@ describe("읽기 범위 — read_messages 와 같다", () => {
     const del = await app.fastify.inject({
       method: "DELETE",
       url: `/api/v1/messages/${a.messageId}`,
-      headers: bearer(mia),
+      headers: signedIn(mia),
     });
     expect(del.statusCode, del.body).toBe(200);
     expect(errorOf(await call(principal, a)).code).toBe("NOT_FOUND");

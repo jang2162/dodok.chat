@@ -16,7 +16,7 @@ import { channelConversation } from "./helpers/seed";
  */
 describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let token: string;
   const sockets: WireClient[] = [];
   const logger = { warn: () => {}, error: () => {} };
@@ -25,7 +25,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ({ token, headers } = await login(app));
+    ({ cookie: token, headers } = await login(app));
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();

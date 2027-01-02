@@ -8,7 +8,7 @@
 //   DODOK_DATA_DIR/run-state.json clean:true(종료 표지 — 처리기가 번들 main 에 걸렸는지) · /mcp 를 개인 토큰으로 불러 initialize·tools/call 이
 //   200 — MCP SDK 는 요청 경로에서야 적재되므로 부팅만으로는 번들·배치에서 풀리는지 모른다
 // 단계 2: DODOK_MIGRATIONS_DIR 없이 띄우면 설정 오류로 죽는다 — 번들이 자기를 번들로 알아보는지(define·isBundled)를 이것으로 본다
-// 단계 1 앞: 0.1.0 의 표본을 `migrate` 로 옮기고(better-sqlite3 가 external 이라 프로드 설치 위에서 실제로 적재되는지는 이것으로만 안다)
+// 단계 1 앞: 계정이 든 0.1.0 의 표본은 `migrate` 가 거절하는지 보고, 계정을 뺀 것을 옮기고(better-sqlite3 가 external 이라 프로드 설치 위에서 실제로 적재되는지는 이것으로만 안다)
 //   `grant-app-login` 한 로그인으로 띄운다. 시험용 PostgreSQL 이 있어야 한다(scripts/test-db.sh)
 // 단계 3: dist/backup.js 는 새 명령을 알리고 exit 1
 // 단계 5: 카드 변환기(@a2ui/agent)가 번들에서 도는지
@@ -30,6 +30,7 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { dropLogins } from "./drop-logins.mjs";
 
 const serverDir = process.cwd(); // pnpm -F @dodok/server 이 apps/server 에서 부른다
 const repoRoot = resolve(serverDir, "../..");
@@ -219,10 +220,16 @@ const migrations = {
 async function prepareDb() {
   await admin(`CREATE DATABASE ${dbName}`);
   cpSync(join(serverDir, "test/fixtures/0.1.0/clean"), dataDir, { recursive: true });
-  const migrated = await runChild(process.execPath, ["dist/main.js", "migrate"], {
-    cwd: appDir,
-    env: { ...bundleEnv(3000, migrations), DATABASE_URL: dbUrl(), PGPASSWORD: "" },
-  });
+  const migrate = () =>
+    runChild(process.execPath, ["dist/main.js", "migrate"], {
+      cwd: appDir,
+      env: { ...bundleEnv(3000, migrations), DATABASE_URL: dbUrl(), PGPASSWORD: "" },
+    });
+  const refused = await migrate();
+  if (refused.code !== 1 || !refused.output.includes("0.22.0으로 먼저 올려"))
+    throw new Error(`계정이 든 SQLite 에 migrate 가 exit ${refused.code} — ${refused.output.slice(-600)}`);
+  dropLogins(join(dataDir, "dodok.sqlite"));
+  const migrated = await migrate();
   if (migrated.code !== 0 || !migrated.output.includes("SQLite 데이터를 모두 가져왔습니다"))
     throw new Error(`migrate 가 exit ${migrated.code ?? migrated.signal} — ${migrated.output.slice(-600)}`);
   await admin(`CREATE ROLE ${appLogin} LOGIN PASSWORD '${appPassword}'`);
@@ -329,7 +336,7 @@ async function stage1() {
   }
 }
 
-// 단계 1 의 /mcp — 명령으로 낸 링크로 owner 의 비밀번호를 정하고 로그인 → 개인 토큰 발급 → 토큰 없이 401 · initialize 200(serverInfo dodok) · tools/call list_channels 성공
+// 단계 1 의 /mcp — 명령으로 낸 키로 첫 설정을 마치고 로그인 → 개인 토큰 발급 → 토큰 없이 401 · initialize 200(serverInfo dodok) · tools/call list_channels 성공
 async function mcpLive(base) {
   const json = async (path, init) => {
     const r = await fetch(`${base}${path}`, init).catch((e) => ({
@@ -347,18 +354,19 @@ async function mcpLive(base) {
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-  // 옮긴 자료의 비밀번호는 모른다
-  const link = await runChild(process.execPath, ["dist/main.js", "admin", "reset-link", "owner"], {
+  const link = await runChild(process.execPath, ["dist/main.js", "setup", "key"], {
     cwd: appDir,
     env: { ...bundleEnv(Number(new URL(base).port), migrations) },
   });
-  const key = /\/recover#(\S+)/.exec(link.output)?.[1];
-  if (link.code !== 0 || !key)
-    return failures.push(`단계 1: admin reset-link 가 exit ${link.code} — 링크가 없다`);
+  const key = /\/setup#(\S+)/.exec(link.output)?.[1];
+  if (link.code !== 0 || !key) return failures.push(`단계 1: setup key 가 exit ${link.code} — 링크가 없다`);
   const password = randomBytes(24).toString("hex");
-  const recovered = await send("/api/auth/recover", { key, password });
-  if (recovered.status >= 300) return failures.push(`단계 1: 비밀번호 정하기가 ${recovered.status}`);
-  const login = await send("/api/auth/sign-in", { login: "owner", password });
+  // 표본의 소유자가 핸들 owner 를 쓰고 있다
+  const setup = { key, username: "smoke", password, organizationName: "smoke", signInPolicy: "password" };
+  const done = await send("/api/auth/setup", setup);
+  if (done.status !== 200)
+    return failures.push(`단계 1: 첫 설정이 ${done.status} ${JSON.stringify(done.body)}`);
+  const login = await send("/api/auth/sign-in", { login: "smoke", password });
   if (login.status !== 200) return failures.push(`단계 1: 로그인이 ${login.status}`);
   const session = { cookie: login.cookie };
   const issued = await send("/api/v1/me/tokens", { label: "bundle-smoke" }, session);

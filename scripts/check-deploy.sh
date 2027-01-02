@@ -10,7 +10,7 @@
 #   bash scripts/check-deploy.sh proxy
 #     프록시 뒤 꼴을 이 머신에서 흉내 낸다 — 이름이 dodok-check-<pid> 인 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS)·
 #     앱(-f compose.yaml + 임시 덮어쓰기 파일: ports !reset, 그 네트워크, TRUST_PROXY=<Caddy IP>/32)을 만들고, app 모드 검사에 더해
-#     0.1.0 의 표본이 든 볼륨을 먼저 만들어 migrate 가 그것을 옮기게 한다. 옮긴 자료가 보이는지, 백업이 되는지,
+#     새로 설치한 서버의 첫 설정이 되는지, 백업이 되는지,
 #     HTTPS 로그인 쿠키 Secure·WebSocket 업그레이드·20 MiB 첨부·XFF 위조 거부·config 에 호스트 포트 없음을 잰 뒤 만든 것만 지운다(trap).
 #     개발용 .env 와 부딪히지 않게 임시 env 파일을 DODOK_ENV_FILE(앱 설정)과 --env-file(변수 치환)로 준다. 호스트 포트 하나(기본 127.0.0.1:8443, DODOK_CHECK_HTTPS_PORT)
 #     를 연다. 이미지는 compose 가 빌드한다(처음이면 몇 분). 앱 컨테이너의 메모리 한도는 DODOK_CHECK_MEMORY(기본 700m).
@@ -207,7 +207,7 @@ from_neighbor() {
         const res = await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${10 + i}` },
-          body: JSON.stringify({ token: "wrong-token-xxxxxxxxxxxxxxxx" }),
+          body: JSON.stringify({ email: "nobody@example.com", password: "wrong-wrong-wrong" }),
         });
         codes.push(res.status);
       }
@@ -315,27 +315,12 @@ EOF
       return
     fi
   done
-  # 0.2.x 까지 쓰던 볼륨 — 이름과 자리가 같아야 새 compose 가 옛 자료를 찾는다
-  docker volume create --label "com.docker.compose.project=$name" --label com.docker.compose.volume=dodok-data \
-    "${name}_dodok-data" >/dev/null
-  if ! COPYFILE_DISABLE=1 tar -C "$here/apps/server/test/fixtures/0.1.0/clean" -cf - . |
-    docker run --rm -i --memory 128m -v "${name}_dodok-data:/data" postgres:17 sh -c 'tar -C /data -xf - && chown -R 1000:1000 /data' \
-      >"$tmp/seed.log" 2>&1; then
-    fail "0.1.0 의 자료를 볼륨에 넣기" "$(tail -c 300 "$tmp/seed.log")"
-    return
-  fi
   printf '…앱을 빌드하고 띄운다(%s)\n' "$name"
   if ! DODOK_ENV_FILE="$tmp/check.env" compose up -d --build --wait --wait-timeout 180 >"$tmp/up.log" 2>&1; then
     fail "앱 컨테이너 healthy" "$(tail -c 600 "$tmp/up.log")"
     return
   fi
   pass "앱 컨테이너 healthy"
-  DODOK_ENV_FILE="$tmp/check.env" compose logs --no-log-prefix migrate >"$tmp/migrate.log" 2>&1
-  if grep -qF 'SQLite 데이터를 모두 가져왔습니다' "$tmp/migrate.log" && ! grep -qE '다름|주의' "$tmp/migrate.log"; then
-    pass "migrate 가 0.1.0 의 자료와 파일을 옮겼다"
-  else
-    fail "migrate 가 0.1.0 의 자료와 파일을 옮겼다" "$(tail -c 400 "$tmp/migrate.log")"
-  fi
   if DODOK_ENV_FILE="$tmp/check.env" compose run --rm -T backup now >"$tmp/backup.log" 2>&1 && grep -qF '백업 완료' "$tmp/backup.log"; then
     pass "떠 있는 채로 백업한다"
   else
@@ -358,16 +343,16 @@ EOF
 
   app_checks "$container"
 
-  # 옮긴 자료의 비밀번호는 모른다 — 명령으로 링크를 내고 새로 정한다. 비밀번호를 잃은 소유자가 하는 것과 같다
   local key password session=""
-  key="$(DODOK_ENV_FILE="$tmp/check.env" compose exec -T app dodok-server admin reset-link owner 2>"$tmp/link.err" |
-    sed -nE 's|.*/recover#([^[:space:]]+).*|\1|p' | head -1)"
+  key="$(DODOK_ENV_FILE="$tmp/check.env" compose exec -T app dodok-server setup key 2>"$tmp/link.err" |
+    sed -nE 's|.*/setup#([^[:space:]]+).*|\1|p' | head -1)"
   password="$(rand_b64url 24)"
-  code="$(req /api/auth/recover -X POST -H 'Content-Type: application/json' --data-binary "{\"key\":\"$key\",\"password\":\"$password\"}")"
+  code="$(req /api/auth/setup -X POST -H 'Content-Type: application/json' --data-binary \
+    "{\"key\":\"$key\",\"username\":\"owner\",\"password\":\"$password\",\"organizationName\":\"check\",\"signInPolicy\":\"password\"}")"
   if [[ -n "$key" && "$code" == 2* ]]; then
-    pass "admin reset-link 의 링크로 소유자의 비밀번호를 정한다"
+    pass "setup key 의 키로 첫 설정을 마친다"
   else
-    fail "admin reset-link 의 링크로 소유자의 비밀번호를 정한다" "→ $code $(head -c 200 "$tmp/link.err")"
+    fail "setup key 의 키로 첫 설정을 마친다" "→ $code $(head -c 200 "$tmp/link.err")"
   fi
   # HTTPS 오리진이면 세션 쿠키에 Secure 가 붙는다
   code="$(req /api/auth/sign-in -X POST -H 'Content-Type: application/json' --data-binary "{\"login\":\"owner\",\"password\":\"$password\"}")"
@@ -376,14 +361,6 @@ EOF
     pass "HTTPS 로그인 · 쿠키 Secure"
   else
     fail "HTTPS 로그인 · 쿠키 Secure" "→ $code Set-Cookie '$(grep -i '^set-cookie:' "$tmp/h" | cut -c1-40 | tr -d '\r')…'"
-  fi
-
-  # 옮긴 자료가 프록시 너머에서 보이는가
-  req /api/v1/channels -H "Cookie: $session" >/dev/null
-  if [[ "$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).channels.length))}catch{}' <"$tmp/b")" -gt 0 ]]; then
-    pass "옮긴 채널이 보인다"
-  else
-    fail "옮긴 채널이 보인다" "본문 '$(body_head)'"
   fi
 
   # WebSocket 업그레이드가 프록시를 지나는가 — 101 이면 된다(그 뒤 wire 인증은 앱 몫)

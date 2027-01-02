@@ -10,7 +10,7 @@ import { channelConversation, createDmChannelForTest, seedConversation } from ".
 
 describe("GET /api/v1/messages/:id — 메시지 링크", () => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
 
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()] });
@@ -73,7 +73,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
     const conversationId = await seedConversation(app.db, dm.id, { createdBy: mia.id });
     const secret = await post(conversationId, "비밀", mia.id);
 
-    const miaHeaders = { authorization: `Bearer ${mia.token}` };
+    const miaHeaders = { cookie: mia.cookie };
     expect((await get(secret.id, miaHeaders)).statusCode).toBe(200);
     expect((await get(secret.id, miaHeaders)).json()).toMatchObject({ channelKind: "dm", channelName: "DM" });
     expect((await get(secret.id)).statusCode).toBe(404);

@@ -68,7 +68,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     adapter = new FakeAdapter();
     app = await bootTestApp({}, { adapters: [adapter], pushSend });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    tokens.owner = (await login(app)).token;
+    tokens.owner = (await login(app)).cookie;
     ids.owner = app.ownerUserId;
     for (const [who, role] of [
       ["admin", "admin"],
@@ -77,7 +77,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       ["bob", "member"],
     ] as const) {
       const user = await userWithRole(app, `dm-${who}`, role);
-      tokens[who] = user.token;
+      tokens[who] = user.cookie;
       ids[who] = user.id;
     }
     for (const who of Object.keys(tokens) as Who[]) {
@@ -105,7 +105,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     return app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${tokens[who]}` },
+      headers: { cookie: tokens[who] },
       ...(payload === undefined ? {} : { payload: payload as object }),
     });
   }
@@ -298,11 +298,11 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/dms",
-      headers: { authorization: `Bearer ${amy.token}` },
+      headers: { cookie: amy.cookie },
       payload: { agentId: agent.id },
     });
     const dm = (res.json() as { channel: Channel }).channel;
-    const socket = await connectWire(app, amy.token);
+    const socket = await connectWire(app, amy.cookie);
     sockets.push(socket);
     const first = await sent1(socket, dm.id);
     const demote = async (role: TeamRole) =>
@@ -311,8 +311,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
         .set({ role })
         .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, amy.id)));
     await demote("member");
-    const get = (url: string) =>
-      app.fastify.inject({ method: "GET", url, headers: { authorization: `Bearer ${amy.token}` } });
+    const get = (url: string) => app.fastify.inject({ method: "GET", url, headers: { cookie: amy.cookie } });
     expect((await get(`/api/v1/channels/${dm.id}`)).statusCode).toBe(200);
     expect((await get(`/api/v1/conversations/${first.message.conversationId}/messages`)).statusCode).toBe(
       200,
@@ -464,7 +463,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     const upload = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/attachments?channelId=${dm.id}`,
-      headers: { authorization: `Bearer ${tokens.bob}`, "content-type": "image/png" },
+      headers: { cookie: tokens.bob, "content-type": "image/png" },
       payload: makePng(2, 2),
     });
     expect(upload.statusCode, upload.body).toBe(409);

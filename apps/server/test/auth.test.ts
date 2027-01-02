@@ -1,14 +1,13 @@
-/** 사람의 로그인 — 화면이 쓰는 길, 업데이트하기 전에 열어 둔 화면의 길, 옛 로컬 토큰을 쓰는 스크립트의 길 */
+/** 사람의 로그인 — 화면이 쓰는 길과, 업데이트하기 전에 열어 둔 화면의 길 */
 import { User } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { DEACTIVATED_LOGIN } from "../src/auth";
-import { verifyOldHash } from "../src/auth/previous-token";
 import { RELOAD_TO_SIGN_IN } from "../src/auth/routes";
 import { memberships, users, workspaces } from "../src/db/schema";
-import { bootTestApp, joinMember, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { bootTestApp, joinMember, TEST_OWNER_PASSWORD } from "./helpers/app";
 import { cookieOf, signInWeb } from "./helpers/session";
 
 let app: App;
@@ -24,17 +23,14 @@ const me = (headers: Headers) => app.fastify.inject({ url: "/api/v1/auth/me", he
 const status = async (headers: Headers) => (await me(headers)).statusCode;
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const rows = async <T>(text: string, values: unknown[] = []) =>
-  (await app.auth.old.pool.query(text, values)).rows as T[];
-const oldHashOf = async (userId: string) =>
-  (await rows<{ password: string }>("SELECT password FROM public.account WHERE user_id = $1", [userId]))[0]!
-    .password;
+  (await app.db.pg.pool.query(text, values)).rows as T[];
 const setDeactivated = (userId: string, at: Date | null) =>
   app.db.update(memberships).set({ deactivatedAt: at }).where(eq(memberships.userId, userId));
 
 describe("웹 로그인", () => {
-  it("소유자는 owner 와 옛 토큰 값으로 들어온다. 응답에는 세션 값이 없다", async () => {
+  it("소유자는 owner 와 비밀번호로 들어온다. 응답에는 세션 값이 없다", async () => {
     app = await bootTestApp();
-    const res = await signIn("owner", TEST_LOCAL_TOKEN);
+    const res = await signIn("owner", TEST_OWNER_PASSWORD);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ status: "signed_in", user: { id: app.ownerUserId } });
     const session = res.cookies.find((c) => c.name === "dodok.session_token");
@@ -67,10 +63,10 @@ describe("웹 로그인", () => {
 
   it("PUBLIC_URL 이 https 면 쿠키에 Secure 가 붙고, http 로 온 비밀번호는 받지 않는다", async () => {
     app = await bootTestApp({ PUBLIC_URL: "https://chat.example.com", TRUST_PROXY: "127.0.0.1/32" });
-    expect((await signIn("owner", TEST_LOCAL_TOKEN)).statusCode).toBe(403);
+    expect((await signIn("owner", TEST_OWNER_PASSWORD)).statusCode).toBe(403);
     const res = await post(
       "/api/auth/sign-in",
-      { login: "owner", password: TEST_LOCAL_TOKEN },
+      { login: "owner", password: TEST_OWNER_PASSWORD },
       { "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.5" },
     );
     expect(res.statusCode).toBe(200);
@@ -80,8 +76,8 @@ describe("웹 로그인", () => {
   it("로그아웃하면 그 세션만 끝난다", async () => {
     app = await bootTestApp();
     const [one, two] = [
-      await signInWeb(app, "owner", TEST_LOCAL_TOKEN),
-      await signInWeb(app, "owner", TEST_LOCAL_TOKEN),
+      await signInWeb(app, "owner", TEST_OWNER_PASSWORD),
+      await signInWeb(app, "owner", TEST_OWNER_PASSWORD),
     ];
     const out = await post("/api/v1/auth/logout", undefined, one);
     expect([out.statusCode, out.json()]).toEqual([200, { ok: true }]);
@@ -115,7 +111,7 @@ describe("웹 로그인", () => {
 });
 
 describe("비밀번호 변경", () => {
-  it("바꾼 브라우저만 남는다. 옛 표에도 적어 앞 버전으로 되돌려도 새 비밀번호로 들어온다", async () => {
+  it("바꾼 브라우저만 남고, 그 뒤로는 새 비밀번호로만 들어온다", async () => {
     app = await bootTestApp();
     const bee = await joinMember(app);
     const other = await signInWeb(app, bee.email, bee.password);
@@ -128,22 +124,10 @@ describe("비밀번호 변경", () => {
     expect(res.statusCode, res.body).toBeLessThan(300);
     const kept = cookieOf(res.headers) || bee.cookie;
     expect([await status({ cookie: kept }), await status(other)]).toEqual([200, 401]);
-    const hash = await oldHashOf(bee.id);
-    expect([await verifyOldHash(hash, next), await verifyOldHash(hash, bee.password)]).toEqual([true, false]);
-  });
-
-  it("소유자의 것은 옛 표에 적지 않는다 — 앞 버전이 뜰 때 토큰으로 되돌린다", async () => {
-    app = await bootTestApp();
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
-    const before = await oldHashOf(app.ownerUserId);
-    const res = await post(
-      "/api/auth/change-password",
-      { currentPassword: TEST_LOCAL_TOKEN, newPassword: "chosen-by-the-boss" },
-      owner,
-    );
-    expect(res.statusCode, res.body).toBeLessThan(300);
-    expect(await oldHashOf(app.ownerUserId)).toBe(before);
-    expect((await signIn("owner", TEST_LOCAL_TOKEN)).statusCode).toBe(401);
+    expect([
+      (await signIn(bee.email, next)).statusCode,
+      (await signIn(bee.email, bee.password)).statusCode,
+    ]).toEqual([200, 401]);
   });
 
   it("업데이트하기 전에 열어 둔 화면의 주소도 같은 일을 한다 — 틀린 현재 비밀번호는 400 field current", async () => {
@@ -160,7 +144,7 @@ describe("비밀번호 변경", () => {
 
   it("바꾸면 관리자가 앞서 낸 재설정 링크가 무효가 된다", async () => {
     app = await bootTestApp({}, roomy);
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const owner = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     const bee = await joinMember(app);
     const link = await post(`/api/v1/members/${bee.id}/reset-link`, {}, owner);
     const key = (link.json() as { token: string }).token;
@@ -206,86 +190,19 @@ describe("업데이트하기 전에 열어 둔 로그인 화면", () => {
     ]);
   });
 
-  it("「소유자 로컬 토큰으로 로그인」은 새로고침하라고 답한다 — 세션을 주지 않는다", async () => {
+  it("「소유자 로컬 토큰으로 로그인」은 새로고침하라고 답한다 — 비밀번호가 그 값이어도 세션을 주지 않는다", async () => {
     app = await bootTestApp({}, roomy);
-    for (const headers of [{ origin: "http://localhost:5173" }, { "sec-fetch-site": "same-origin" }]) {
-      const res = await local({ token: TEST_LOCAL_TOKEN }, headers as unknown as Headers);
-      expect([res.statusCode, res.json().message]).toEqual([409, RELOAD_TO_SIGN_IN]);
-      expect(res.headers["set-cookie"]).toBeUndefined();
-      expect(res.body).not.toContain("sessionToken");
-    }
-  });
-});
-
-describe("옛 로컬 토큰을 쓰는 스크립트", () => {
-  it("쿠키 없이 Authorization 에서만 통하는 값을 받는다", async () => {
-    app = await bootTestApp({}, roomy);
-    const res = await local({ token: TEST_LOCAL_TOKEN });
-    expect(res.statusCode).toBe(200);
+    const res = await local({ token: TEST_OWNER_PASSWORD });
+    expect([res.statusCode, res.json()]).toEqual([400, { code: "VALIDATION", message: RELOAD_TO_SIGN_IN }]);
     expect(res.headers["set-cookie"]).toBeUndefined();
-    const { sessionToken, user } = res.json() as { sessionToken: string; user: User };
-    expect(user.id).toBe(app.ownerUserId);
-    expect(await status(bearer(sessionToken))).toBe(200);
-    for (const name of ["dodok.session", "dodok.session_token"])
-      expect(await status({ cookie: `${name}=${encodeURIComponent(sessionToken)}` }), name).toBe(401);
-    expect((await local({ token: "wrong-wrong-wrong-1" })).statusCode).toBe(401);
   });
 
-  it("비밀번호와 로그인 수단은 바꾸지 못한다", async () => {
-    app = await bootTestApp({}, roomy);
-    const { headers } = await login(app);
-    const old = { current: TEST_LOCAL_TOKEN, next: "a-brand-new-password" };
-    expect((await post("/api/v1/me/password", old, headers)).statusCode).toBe(403);
-    for (const route of app.auth.routes.filter((r) =>
-      /security|confirm|totp|passkeys$|change/.test(r.path),
-    )) {
-      const res = await app.fastify.inject({
-        method: route.method,
-        url: route.path,
-        headers,
-        ...(route.method === "POST"
-          ? { payload: { currentPassword: TEST_LOCAL_TOKEN, newPassword: "a-brand-new-password" } }
-          : {}),
-      });
-      expect(res.statusCode, route.path).toBe(401);
-    }
-    expect((await signIn("owner", TEST_LOCAL_TOKEN)).statusCode).toBe(200);
-  });
-
-  it("소유자가 비밀번호를 바꿔도 옛 토큰은 남지만, 이미 받은 값은 끊긴다", async () => {
-    app = await bootTestApp({}, roomy);
-    const script = await login(app);
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
-    const changed = await post(
-      "/api/auth/change-password",
-      { currentPassword: TEST_LOCAL_TOKEN, newPassword: "chosen-by-the-boss" },
-      owner,
-    );
-    expect(changed.statusCode, changed.body).toBeLessThan(300);
-    expect(await status(script.headers)).toBe(401);
-    expect(await status((await login(app)).headers)).toBe(200);
-  });
-
-  it("기한이 지나거나 폐기하면 통하지 않는다. 받은 값도 토큰의 기한을 넘겨 살지 않는다", async () => {
-    app = await bootTestApp({}, roomy);
-    await rows("UPDATE previous_token SET expires_at = now() + interval '1 hour'");
-    const { headers } = await login(app);
-    const [session] = await rows<{ soon: boolean }>(
-      "SELECT expires_at <= now() + interval '1 hour' AS soon FROM public.session",
-    );
-    expect(session?.soon).toBe(true);
-    expect(await status(headers)).toBe(200);
-    await rows("UPDATE previous_token SET expires_at = now() - interval '1 second'");
-    expect((await local({ token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
-    await rows("UPDATE previous_token SET expires_at = now() + interval '1 day', revoked_at = now()");
-    expect((await local({ token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
-  });
-
-  it("1분에 5회까지다. 6번째는 맞는 토큰도 429", async () => {
+  it("1분에 5회까지다. 6번째는 맞는 비밀번호도 429", async () => {
     app = await bootTestApp();
+    const bee = await joinMember(app);
     for (let i = 0; i < 5; i++)
-      expect((await local({ token: `wrong-token-${i}-xxxx` })).statusCode).toBe(401);
-    const sixth = await local({ token: TEST_LOCAL_TOKEN });
+      expect((await local({ email: bee.email, password: `wrong-wrong-${i}` })).statusCode).toBe(401);
+    const sixth = await local({ email: bee.email, password: bee.password });
     expect([sixth.statusCode, sixth.json().code]).toEqual([429, "RATE_LIMITED"]);
   });
 });
@@ -293,12 +210,10 @@ describe("옛 로컬 토큰을 쓰는 스크립트", () => {
 describe("들어올 수 없는 값", () => {
   it("DB 에 있는 값만으로는 들어오지 못한다 — 어느 표의 어느 칸도, 어느 자리에 넣어도", async () => {
     app = await bootTestApp({}, roomy);
-    await login(app);
-    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const { cookie } = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     expect(await status({ cookie })).toBe(200);
     const stored = await rows<Record<string, unknown>>(
-      `SELECT to_jsonb(s) AS row FROM public.session s UNION ALL SELECT to_jsonb(s) FROM core.session s
-       UNION ALL SELECT to_jsonb(t) FROM previous_token t`,
+      `SELECT to_jsonb(s) AS row FROM core.session s UNION ALL SELECT to_jsonb(a) FROM core.account a`,
     );
     const values = stored
       .flatMap(({ row }) => Object.values(row as object))
@@ -317,14 +232,14 @@ describe("들어올 수 없는 값", () => {
 
   it("로그인 쿠키의 값을 Authorization 으로 보내도 들어오지 못한다", async () => {
     app = await bootTestApp();
-    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const { cookie } = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     const value = decodeURIComponent(/dodok\.session_token=([^;]+)/.exec(cookie)![1]!);
     expect(await status(bearer(value))).toBe(401);
   });
 
   it("다른 사이트의 화면이 보낸 쓰기는 쿠키가 맞아도 403", async () => {
     app = await bootTestApp();
-    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const { cookie } = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     const write = (origin: string) =>
       app.fastify.inject({
         method: "PATCH",
@@ -338,7 +253,7 @@ describe("들어올 수 없는 값", () => {
 
   it("로그인 패키지가 여는 주소 말고는 /api/auth 아래에 아무것도 없다", async () => {
     app = await bootTestApp({}, roomy);
-    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const { cookie } = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     for (const path of [
       "sign-up/email",
       "sign-in/email",
@@ -369,13 +284,11 @@ describe("들어올 수 없는 값", () => {
     await local({ token: secret });
     await local({ email: "owner@example.com", password: secret });
     await signIn("owner", secret);
-    const script = await login(app);
-    const web = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
-    await me(script.headers);
+    const web = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     await me(web);
     const log = lines.join("\n");
     expect(log).toContain("auth.login_failed");
-    for (const hidden of [secret, TEST_LOCAL_TOKEN, script.token, web.cookie.split("=")[1]!.slice(0, 24)])
+    for (const hidden of [secret, TEST_OWNER_PASSWORD, web.cookie.split("=")[1]!.slice(0, 24)])
       expect(log).not.toContain(hidden);
   });
 });
@@ -389,11 +302,11 @@ describe("첫 설정을 마치기 전의 새 서버", () => {
   };
 
   it("모든 API 가 401 이고 상태 확인은 된다. 키로 마치면 소유자와 워크스페이스가 생긴다", async () => {
-    app = await bootTestApp({ LOCAL_AUTH_TOKEN: "" }, roomy, { gateway: false });
+    app = await bootTestApp({}, roomy, { gateway: false, owner: false });
     expect(app.ownerUserId).toBe("");
     for (const url of ["/api/v1/auth/me", "/api/v1/orgs/default/channels", "/api/v1/setup/status"])
       expect((await app.fastify.inject({ url })).statusCode, url).toBe(401);
-    expect((await local({ token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
+    expect((await local({ email: "a@example.com", password: TEST_OWNER_PASSWORD })).statusCode).toBe(401);
     expect((await post("/api/v1/invites/lookup", { token: "dit_x" })).statusCode).toBe(401);
     expect((await app.fastify.inject({ url: "/healthz" })).statusCode).toBe(200);
 
@@ -413,12 +326,10 @@ describe("첫 설정을 마치기 전의 새 서버", () => {
     expect(await app.db.select().from(workspaces)).toHaveLength(1);
     expect(await app.db.select().from(memberships)).toEqual([expect.objectContaining({ role: "owner" })]);
     expect((await signIn("min.su", SETUP.password)).statusCode).toBe(200);
-    // 옛 토큰은 올린 서버에만 있다
-    expect(await rows("SELECT 1 FROM previous_token")).toEqual([]);
   });
 
   it("줄을 넣다 실패하면 계정도 첫 설정도 없던 일이 되고, 같은 키로 다시 된다", async () => {
-    app = await bootTestApp({ LOCAL_AUTH_TOKEN: "" }, roomy, { gateway: false });
+    app = await bootTestApp({}, roomy, { gateway: false, owner: false });
     const key = await keyOf();
     await app.db.insert(users).values({
       id: "00000000-0000-7000-8000-000000000001",
@@ -432,7 +343,6 @@ describe("첫 설정을 마치기 전의 새 서버", () => {
     const failed = await post("/api/auth/setup", body);
     expect([failed.statusCode, failed.json().reason]).toEqual([409, "username_taken"]);
     expect(await rows('SELECT 1 FROM core."user"')).toEqual([]);
-    expect(await rows('SELECT 1 FROM public."user"')).toEqual([]);
     expect((await post("/api/auth/setup", { ...body, username: "sumin" })).statusCode).toBe(200);
   });
 });

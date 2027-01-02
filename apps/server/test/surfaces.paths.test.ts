@@ -16,7 +16,7 @@ import { LIMITS } from "../src/modules/ops/limits";
 import { newSurface, updateSurface } from "../src/modules/surfaces/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { expectOk, newAgent, pat } from "./helpers/control";
-import { bearer, makePrivate, type User } from "./helpers/private";
+import { signedIn, makePrivate, type User } from "./helpers/private";
 import { seedConversation } from "./helpers/seed";
 import { connectWire, recordEvents, type WireClient } from "./helpers/wire";
 
@@ -54,7 +54,7 @@ describe("폼으로 보낸 값이 가는 길 — 비공개 채널", () => {
       await app.fastify.inject({
         method: "GET",
         url: `/api/v1/orgs/default${path}`,
-        headers: bearer(as),
+        headers: signedIn(as),
       })
     ).body;
   const form = () =>
@@ -99,7 +99,7 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
       },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     mia = await userWithRole(app, "mia", "member");
     jun = await userWithRole(app, "jun", "admin");
     asker = await newAgent(app, "asker");
@@ -117,7 +117,7 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
     conversationId = await seedConversation(app.db, channelId);
     await makePrivate(app, channelId);
     for (const [name, user] of Object.entries({ owner, mia, jun })) {
-      const socket = await connectWire(app, user.token);
+      const socket = await connectWire(app, user.cookie);
       sockets.push(socket);
       await socket.emitWithAck("channel.subscribe", { channelId });
       events[name] = recordEvents(socket, [...EVENTS]);
@@ -223,7 +223,7 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
     await app.fastify.inject({
       method: "POST",
       url: `/api/v1/orgs/default/channels/${channelId}/board`,
-      headers: bearer(owner),
+      headers: signedIn(owner),
     });
     for (const path of [
       `/runs/${runId}`,
@@ -248,7 +248,7 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
       const res = await app.fastify.inject({
         method: "POST",
         url: `/api/v1/orgs/default${path}`,
-        headers: bearer(owner),
+        headers: signedIn(owner),
         payload,
       });
       expect(res.statusCode, res.body).toBeLessThan(300);
@@ -289,7 +289,7 @@ send = Button(Text("보내기"), action=Event("go", {memo: $/memo}))`,
       app.fastify.inject({
         method: "DELETE",
         url: `/api/v1/orgs/default/messages/${card.id}/interactions/${interactionId}`,
-        headers: bearer(as),
+        headers: signedIn(as),
       });
     expect((await erase(jun)).statusCode).toBe(404);
     events.owner!.length = 0;

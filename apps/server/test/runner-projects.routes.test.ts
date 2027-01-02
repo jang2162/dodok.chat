@@ -72,9 +72,9 @@ function tryRunner(url: string, token: string): Promise<string> {
 
 describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
   let app: App;
-  let owner: { authorization: string };
-  let admin: { authorization: string };
-  let member: { authorization: string };
+  let owner: { cookie: string };
+  let admin: { cookie: string };
+  let member: { cookie: string };
   const lines: string[] = [];
   const runners: FakeRunner[] = [];
 
@@ -83,8 +83,8 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true, logger });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
-    admin = { authorization: `Bearer ${(await userWithRole(app, "ada", "admin")).token}` };
-    member = { authorization: `Bearer ${(await userWithRole(app, "mo", "member")).token}` };
+    admin = { cookie: (await userWithRole(app, "ada", "admin")).cookie };
+    member = { cookie: (await userWithRole(app, "mo", "member")).cookie };
   });
   afterEach(() => {
     for (const runner of runners.splice(0)) runner.close();
@@ -267,7 +267,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
 
     it("사용자당 분당 60 — 61번째는 429, 다른 사용자는 따로 센다", async () => {
       const { id } = await runnerWith("browse-limit");
-      const heavy = { authorization: `Bearer ${(await userWithRole(app, "heavy", "admin")).token}` };
+      const heavy = { cookie: (await userWithRole(app, "heavy", "admin")).cookie };
       for (let i = 0; i < 60; i += 1)
         expect((await call(heavy, "GET", `/runners/${id}/fs?rootId=src`)).statusCode, `요청 ${i + 1}`).toBe(
           200,
@@ -1203,8 +1203,8 @@ describe("다시 발급과 열린 런·보관한 프로젝트의 런 [Review Foc
 
 describe("러너 워크트리 REST — POST /runner-projects/:id/worktrees·보관 [워크트리 스펙 5.4]", () => {
   let app: App;
-  let admin: { authorization: string };
-  let owner: { authorization: string };
+  let admin: { cookie: string };
+  let owner: { cookie: string };
   const runners: FakeRunner[] = [];
   const WT_CAPS = ["threads", "interrupt", "approvals", "attachments", "worktrees"] as const;
 
@@ -1212,7 +1212,7 @@ describe("러너 워크트리 REST — POST /runner-projects/:id/worktrees·보�
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
-    admin = { authorization: `Bearer ${(await userWithRole(app, "wta", "admin")).token}` };
+    admin = { cookie: (await userWithRole(app, "wta", "admin")).cookie };
   });
   afterEach(() => {
     for (const runner of runners.splice(0)) runner.close();

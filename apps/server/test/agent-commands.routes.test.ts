@@ -27,7 +27,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [adapter], runnerAdapter: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = (await login(app)).token;
+    owner = (await login(app)).cookie;
     Object.assign(mia, await userWithRole(app, "mia", "member"));
     Object.assign(noah, await userWithRole(app, "noah", "member"));
   });
@@ -37,7 +37,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   });
 
   const get = (token: string, url: string) =>
-    app.fastify.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
+    app.fastify.inject({ method: "GET", url, headers: { cookie: token } });
   const listOf = async (token: string, url: string) => {
     const res = await get(token, url);
     expect(res.statusCode, res.body).toBe(200);

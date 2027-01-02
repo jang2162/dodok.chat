@@ -28,7 +28,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
   let app: App;
   let adapter: FakeAdapter;
   let token: string;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let channel: ChannelRecord;
   let dev: Agent;
   const sockets: WireClient[] = [];
@@ -38,7 +38,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     adapter = new FakeAdapter();
     app = await bootTestApp({}, { adapters: [adapter] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ({ token, headers } = await login(app));
+    ({ cookie: token, headers } = await login(app));
     channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -383,7 +383,11 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       features: ["subagentAttribution", "모르는 기능", 3],
     });
     // features 가 배열이 아니어도 접속은 된다 — 모르는 것으로 다룬다
-    const odd = openWire(app, { token, protocol: WIRE_PROTOCOL, features: "subagentAttribution" });
+    const odd = openWire(
+      app,
+      { protocol: WIRE_PROTOCOL, features: "subagentAttribution" },
+      { cookie: token },
+    );
     sockets.push(aware, odd);
     for (const socket of [aware, odd])
       expect(await socket.emitWithAck("channel.subscribe", { channelId: channel.id })).toMatchObject({

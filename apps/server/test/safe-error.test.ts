@@ -186,8 +186,7 @@ describe("DB 에 붙지 못한 서버", () => {
       expect(output, name).not.toContain("not-logged");
       expect(output, name).not.toContain("postgres://");
       expect(output, name).not.toContain("127.0.0.1");
-      for (const secret of [testEnv.LOCAL_AUTH_TOKEN, testEnv.AUTH_SECRET])
-        expect(output, name).not.toContain(secret);
+      expect(output, name).not.toContain(testEnv.AUTH_SECRET);
     }
   }, 120_000);
 });

@@ -37,7 +37,7 @@ describe("개인 토큰", () => {
     app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
 
@@ -124,29 +124,31 @@ describe("개인 토큰", () => {
   describe("REST /api/v1/me/tokens", () => {
     it("발급 201 → 목록에 원문 없이 보임 → 폐기 204 → 목록에서 빠짐", async () => {
       const user = await someone();
-      const created = await call(user.token, "POST", "/api/v1/me/tokens", { label: "desktop" });
+      const created = await call(user.cookie, "POST", "/api/v1/me/tokens", { label: "desktop" });
       expect(created.statusCode).toBe(201);
       const issued = PersonalTokenIssued.parse(created.json());
 
-      const listed = await call(user.token, "GET", "/api/v1/me/tokens");
+      const listed = await call(user.cookie, "GET", "/api/v1/me/tokens");
       expect(listed.statusCode).toBe(200);
       expect(listed.body).not.toContain(issued.raw);
       expect(PersonalTokenSummary.array().parse(listed.json().tokens)).toEqual([issued.token]);
 
-      expect((await call(user.token, "DELETE", `/api/v1/me/tokens/${issued.token.id}`)).statusCode).toBe(204);
-      expect((await call(user.token, "GET", "/api/v1/me/tokens")).json()).toEqual({ tokens: [] });
+      expect((await call(user.cookie, "DELETE", `/api/v1/me/tokens/${issued.token.id}`)).statusCode).toBe(
+        204,
+      );
+      expect((await call(user.cookie, "GET", "/api/v1/me/tokens")).json()).toEqual({ tokens: [] });
     });
 
     it("목록은 자기 것만 — 다른 사람의 토큰은 보이지 않는다", async () => {
       const a = await someone();
       const b = await someone();
       await issuePersonalToken(app.db, a.id, "a-only");
-      expect((await call(b.token, "GET", "/api/v1/me/tokens")).json()).toEqual({ tokens: [] });
+      expect((await call(b.cookie, "GET", "/api/v1/me/tokens")).json()).toEqual({ tokens: [] });
     });
 
     it("본문이 틀리면 400, 개인 토큰을 세션처럼 쓰면 401", async () => {
       const user = await someone();
-      expect((await call(user.token, "POST", "/api/v1/me/tokens", { label: "" })).statusCode).toBe(400);
+      expect((await call(user.cookie, "POST", "/api/v1/me/tokens", { label: "" })).statusCode).toBe(400);
       const { raw } = await issuePersonalToken(app.db, user.id, "cli");
       expect((await call(raw, "GET", "/api/v1/me/tokens")).statusCode).toBe(401);
     });

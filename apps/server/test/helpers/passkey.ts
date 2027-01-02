@@ -21,7 +21,7 @@ export async function passkeyOf(app: App, userId: string): Promise<Passkey> {
     Buffer.from(y!, "base64url"),
   ]);
   const id = b64(randomBytes(32));
-  await app.auth.old.pool.query(
+  await app.db.pg.pool.query(
     `INSERT INTO core.passkey (id, user_id, credential_id, public_key, counter, rp_id, name) VALUES ($1, $2, $3, $4, 0, $5, 'Mac')`,
     [uuidv7(), userId, id, cose, hostname],
   );

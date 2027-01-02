@@ -19,10 +19,11 @@ import { DEFAULT_ORG_ID } from "../src/default-org";
 import { assertRemovable, partsOf, removeOldData, scanOldData, watchOldData } from "../src/old-data";
 import { createRelocator } from "../src/sqlite-import/files";
 import { markServed } from "../src/sqlite-import/import";
-import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { bootTestApp, login, TEST_OWNER_PASSWORD } from "./helpers/app";
 import { adminUrlOf, newDatabaseUrl } from "./helpers/db";
 import { ownerUses } from "./helpers/owner";
 import { testEnv } from "./helpers/env";
+import { dropLogins } from "../scripts/drop-logins.mjs";
 
 const FIXTURES = resolve(import.meta.dirname, "fixtures/0.1.0");
 const ORG = `orgs/${DEFAULT_ORG_ID}`;
@@ -59,6 +60,7 @@ async function moved(
   const dir = fs.mkdtempSync(join(tmpdir(), "dodok-old-data-"));
   dirs.push(dir);
   fs.cpSync(join(FIXTURES, kind), dir, { recursive: true });
+  dropLogins(join(dir, "dodok.sqlite"));
   // killed 에는 DB 만 있다. 같은 자료라 첨부와 사진은 clean 의 것이 맞는다
   for (const files of ["attachments", "avatars", "gateways"])
     fs.cpSync(join(FIXTURES, "clean", files), join(dir, files), { recursive: true });
@@ -76,7 +78,7 @@ async function moved(
   const config = loadConfig(env);
   const admin = openPg({ url: adminUrlOf(url), poolMax: 2 }, { limits: false });
   await migratePg(admin, { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) });
-  await ownerUses(admin.pool, TEST_LOCAL_TOKEN);
+  await ownerUses(admin.pool, TEST_OWNER_PASSWORD);
   if (opts.served !== false) await markServed(admin);
   await admin.close();
   const backups = join(dir, "backups");

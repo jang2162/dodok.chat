@@ -61,7 +61,7 @@ import {
   DEV_FAKE_GROUP_TEXT,
   DEV_FAKE_GATEWAY_BACKOFF,
   DEV_FAKE_GATEWAY_PATH,
-  DEV_FAKE_LOCAL_TOKEN,
+  DEV_FAKE_OWNER_PASSWORD,
   DEV_FAKE_KEYWORDS,
   DEV_FAKE_MEMBER_DISPLAY_NAME,
   DEV_FAKE_MEMBER_EMAIL,
@@ -1122,7 +1122,6 @@ type WireSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 describe("startDevFake", () => {
   let dir: string;
   let dev: DevFake;
-  let sessionToken: string;
   let cookie: string;
   const sockets: WireSocket[] = [];
 
@@ -1166,7 +1165,8 @@ describe("startDevFake", () => {
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: cookie },
     });
     sockets.push(socket);
     const res = await socket.emitWithAck("channel.subscribe", { channelId });
@@ -1177,15 +1177,7 @@ describe("startDevFake", () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
-    // /auth/local 은 5회/분 레이트리밋 — 한 번만 로그인해 두 테스트가 같이 쓴다
-    const login = await fetch(`${dev.url}/api/v1/auth/local`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-    });
-    expect(login.status).toBe(200);
-    sessionToken = ((await login.json()) as { sessionToken: string }).sessionToken;
-    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_OWNER_PASSWORD);
   });
 
   afterAll(async () => {
@@ -1436,16 +1428,13 @@ describe("startDevFake", () => {
   }, 20_000);
 });
 
-/** 로그인한 owner 로 REST 를 부른다 — /auth/local 은 5회/분이라 앱마다 한 번만 */
-async function loginOwner(url: string): Promise<{ sessionToken: string; ownerId: string; cookie: string }> {
-  const res = await fetch(`${url}/api/v1/auth/local`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
-  });
-  expect(res.status).toBe(200);
-  const { sessionToken, user } = (await res.json()) as { sessionToken: string; user: { id: string } };
-  return { sessionToken, ownerId: user.id, cookie: await signInAt(url, "owner", DEV_FAKE_LOCAL_TOKEN) };
+/** 로그인한 owner 로 REST 를 부른다 */
+async function loginOwner(url: string): Promise<{ ownerId: string; cookie: string }> {
+  const cookie = await signInAt(url, "owner", DEV_FAKE_OWNER_PASSWORD);
+  const { user } = (await (await fetch(`${url}/api/v1/auth/me`, { headers: { cookie } })).json()) as {
+    user: { id: string };
+  };
+  return { ownerId: user.id, cookie };
 }
 
 /** dev:fake 가 시작 때 등록한 에이전트의 id — 핸들로 찾는다 */
@@ -1512,7 +1501,7 @@ describe("startDevFake 푸시 — 「나 불러」", () => {
   });
 
   it("「나 불러」 → 에이전트 답의 mentions.users 에 owner, 채널을 보고 있지 않은 owner 의 구독으로 멘션 푸시 한 건", async () => {
-    const { sessionToken, ownerId, cookie } = await loginOwner(dev.url);
+    const { ownerId, cookie } = await loginOwner(dev.url);
     await restAs(dev.url, cookie, "POST", "/push/subscriptions", PUSH_SUB);
     const agent = { id: await agentIdByHandle(dev.url, cookie, "dev") };
     const { channel } = await restAs<{ channel: { id: string } }>(dev.url, cookie, "POST", "/channels", {
@@ -1528,7 +1517,8 @@ describe("startDevFake 푸시 — 「나 불러」", () => {
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: cookie },
     });
     sockets.push(socket);
     const subscribed = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
@@ -1663,7 +1653,7 @@ describe("startDevFake appOrigin", () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-origin-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", appOrigin: "http://localhost:5180" });
-    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_OWNER_PASSWORD);
   });
 
   afterAll(async () => {
@@ -1709,7 +1699,7 @@ describe("startDevFake 가짜 플러그인 토큰 바꾸기 — POST /__devfake/
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-token-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
-    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_OWNER_PASSWORD);
   });
 
   afterAll(async () => {
@@ -1819,13 +1809,13 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   let dir: string;
   let dev: DevFake;
   let cookie: string;
-  let memberAuth: string;
+  let memberCookie: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-ops-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", disconnectEventMs: DISCONNECT_MS });
-    cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
-    memberAuth = `Bearer ${(await userWithRole(dev.app, "member1", "member")).token}`;
+    cookie = await signInAt(dev.url, "owner", DEV_FAKE_OWNER_PASSWORD);
+    memberCookie = (await userWithRole(dev.app, "member1", "member")).cookie;
   });
 
   afterAll(async () => {
@@ -1863,7 +1853,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
       expect(anon.status).toBe(401);
       await expect(anon.json()).resolves.toMatchObject({ code: "UNAUTHORIZED" });
       const member = await post(path, body, {
-        authorization: memberAuth,
+        cookie: memberCookie,
         "content-type": "application/json",
       });
       expect(member.status).toBe(403);
@@ -2052,14 +2042,13 @@ describe("startDevFake 스레드 — 스레드 답·스레드 릴레이·동시 
   let dir: string;
   let dev: DevFake;
   let cookie: string;
-  let sessionToken: string;
   const sockets: WireSocket[] = [];
   const agentIds: Partial<Record<"dev" | "fin", string>> = {};
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-threads-"));
     dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
-    ({ sessionToken, cookie } = await loginOwner(dev.url));
+    ({ cookie } = await loginOwner(dev.url));
     for (const handle of ["dev", "fin"] as const)
       agentIds[handle] = await agentIdByHandle(dev.url, cookie, handle);
   });
@@ -2087,7 +2076,8 @@ describe("startDevFake 스레드 — 스레드 답·스레드 릴레이·동시 
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: cookie },
     });
     sockets.push(socket);
     const created: Message[] = [];
@@ -2295,7 +2285,7 @@ describe("startDevFake 종료 표지 — 운영 화면 「직전 종료」", () 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   async function previousClean(dev: DevFake): Promise<unknown> {
-    const cookie = await signInAt(dev.url, "owner", DEV_FAKE_LOCAL_TOKEN);
+    const cookie = await signInAt(dev.url, "owner", DEV_FAKE_OWNER_PASSWORD);
     const res = await fetch(`${dev.url}/api/v1/ops/status`, {
       headers: { cookie },
     });
@@ -2462,7 +2452,8 @@ describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(�
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: owner.cookie },
     });
     socket = s;
     const subscribed = await s.emitWithAck("channel.subscribe", { channelId: seed.id });
@@ -2549,7 +2540,8 @@ describe("startDevFake 서브세션 — 씨앗 채널 새 세션에서 @dev 서�
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: owner.cookie },
     });
     socket = s;
     expect((await s.emitWithAck("channel.subscribe", { channelId: seed.id })).ok).toBe(true);
@@ -2677,7 +2669,8 @@ describe("startDevFake 서브세션 — 릴레이 턴 한도에 걸린 open_subs
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: owner.cookie },
     });
     socket = s;
     expect((await s.emitWithAck("channel.subscribe", { channelId: seed.id })).ok).toBe(true);
@@ -2817,7 +2810,8 @@ describe("startDevFake — Gateway 를 지우고 다른 Gateway 로 옮긴 에�
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: owner.cookie },
     });
     const sub = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
     expect(sub.ok).toBe(true);
@@ -2952,9 +2946,7 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
       body: JSON.stringify({ email: DEV_FAKE_MEMBER_EMAIL, password: DEV_FAKE_MEMBER_PASSWORD }),
     });
     expect(res.status).toBe(200);
-    const { user } = (await res.json()) as { user: { id: string } };
-    const { value } = await dev!.app.auth.old.openScript(user.id);
-    return { sessionToken: value, cookie: cookieOf({ "set-cookie": res.headers.getSetCookie() }) };
+    return { cookie: cookieOf({ "set-cookie": res.headers.getSetCookie() }) };
   };
   type Dms = {
     dms: Array<{ channel: { id: string }; agent: { handle: string }; lastMessageAt: string | null }>;
@@ -3074,7 +3066,8 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: mia.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: mia.cookie },
     });
     const sub = await socket.emitWithAck("channel.subscribe", { channelId: dmId });
     expect(sub.ok).toBe(true);
@@ -3131,7 +3124,8 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: owner.cookie },
     });
     expect((await socket.emitWithAck("channel.subscribe", { channelId: coderDm.id })).ok).toBe(true);
     const coderReplied = new Promise<void>((resolve) => {
@@ -3234,7 +3228,7 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
 describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake/runner", () => {
   let dir: string;
   let dev: DevFake;
-  let owner: { sessionToken: string; cookie: string };
+  let owner: { cookie: string };
   const sockets: WireSocket[] = [];
   const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 
@@ -3275,7 +3269,8 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+      auth: { protocol: WIRE_PROTOCOL },
+      extraHeaders: { cookie: owner.cookie },
     });
     sockets.push(socket);
     const created: Message[] = [];
@@ -3583,7 +3578,8 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       transports: ["websocket"],
       reconnection: false,
       forceNew: true,
-      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken, features: [...WIRE_CLIENT_FEATURES] },
+      auth: { protocol: WIRE_PROTOCOL, features: [...WIRE_CLIENT_FEATURES] },
+      extraHeaders: { cookie: owner.cookie },
     });
     sockets.push(socket);
     const events: RunEvent[] = [];
@@ -3989,12 +3985,11 @@ describe("startDevFake 가짜 러너 — 다시 발급 뒤 --keep", () => {
 
 describe("운영 createApp 에는 dev:fake 경로가 없다", () => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   beforeAll(async () => {
     app = await bootTestApp();
     // 훅은 HTTP 서버의 request 리스너 층에 있다 — inject 는 그 층을 지나지 않으므로 실제로 듣고 fetch 로 부른다
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    // /api/v1/auth/local 은 5회/분 — 경로마다 로그인하지 않고 한 번만
     ({ headers } = await login(app));
   });
   afterAll(async () => {
@@ -4040,7 +4035,7 @@ describe("운영 createApp 에는 dev:fake 경로가 없다", () => {
 describe("startDevFake 원격 업데이트 — 가짜 러너·플러그인이 업데이트에 답한다(원격 업데이트 스펙)", () => {
   let dir: string;
   let dev: DevFake;
-  let owner: { sessionToken: string; cookie: string };
+  let owner: { cookie: string };
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-update-"));

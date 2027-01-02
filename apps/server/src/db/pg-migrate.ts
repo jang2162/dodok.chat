@@ -14,9 +14,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate as drizzleMigrate } from "drizzle-orm/node-postgres/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
-import { adoptLogins, loginsPending } from "../accounts/adopt";
+import { assertLoginsMoved } from "../accounts/old-logins";
 import { migrationsFolder } from "../runtime";
-import { importIfNeeded, importState, assertUsable } from "../sqlite-import/import";
+import {
+  assertNoLogins,
+  assertUsable,
+  importIfNeeded,
+  type ImportState,
+  importState,
+} from "../sqlite-import/import";
 import type { RelocateFiles } from "../sqlite-import/files";
 import type { Pg } from "./pg";
 
@@ -52,8 +58,7 @@ async function pendingFiles(pool: pg.Pool, dir: string): Promise<MigrationMeta[]
 }
 
 /**
- * core 다음에 도는 이 앱의 것. 옮기지 않은 SQLite 와 계정도 남은 일로 센다 — 그 전에 서버가 뜨면 빈 자료를 지금 것으로 보이거나 아무도
- * 들어오지 못한다
+ * core 다음에 도는 이 앱의 것. 옮기지 않은 SQLite 도 남은 일로 센다 — 그 전에 서버가 뜨면 빈 자료를 지금 것으로 보인다
  */
 function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): ServiceMigrator {
   const dir = opts.dir ?? migrationsFolder();
@@ -61,24 +66,30 @@ function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): Ser
     name: "dodok",
     async migrate({ pool }) {
       const pending = await pendingFiles(pool, dir);
-      await drizzleMigrate(drizzle(pool), { migrationsFolder: dir, ...RECORDS });
+      await drizzleMigrate(drizzle(pool), { migrationsFolder: dir, ...RECORDS }).catch(async (err) => {
+        // 확인한 뒤에 가입한 사람이 있으면 마이그레이션이 멈춘다. 그 까닭을 말로 낸다
+        await assertLoginsMoved(pool);
+        throw err;
+      });
       log(pending.length === 0 ? "dodok: 적용할 것이 없습니다" : `dodok: ${pending.length}건 적용`);
       await importIfNeeded(db, opts.sqliteFile, log, opts.files);
-      await adoptLogins(pool, log);
     },
     async pending({ pool }) {
       const state = await importState(db, opts.sqliteFile);
-      return (
-        (await pendingFiles(pool, dir)).length +
-        (state === "pending" || state === "stale" ? 1 : 0) +
-        ((await loginsPending(pool)) ? 1 : 0)
-      );
+      return (await pendingFiles(pool, dir)).length + (state === "pending" || state === "stale" ? 1 : 0);
     },
   };
 }
 
-/** core, 이 앱의 스키마, SQLite 옮기기, 계정 옮기기의 순서로 한다. 두 번 돌려도 된다. `limits: false` 로 연 풀을 준다 */
+/** 0.22.0 을 거치지 않은 자료면 멈춘다. 계정을 옮기는 코드가 이 버전에 없다 */
+export async function assertAfter022(db: Pg, state: ImportState, opts: MigrateOptions): Promise<void> {
+  await assertLoginsMoved(db.pool);
+  await assertNoLogins(state, opts.sqliteFile);
+}
+
+/** core, 이 앱의 스키마, SQLite 옮기기의 순서로 한다. 두 번 돌려도 된다. `limits: false` 로 연 풀을 준다 */
 export async function migratePg(db: Pg, opts: MigrateOptions, log: Log = () => {}): Promise<void> {
+  await assertAfter022(db, await importState(db, opts.sqliteFile), opts);
   await runMigrations({ pool: db.pool, sources: SOURCES, service: serviceMigrator(db, opts, log), log });
 }
 
@@ -87,7 +98,9 @@ export const pgMigrationStatus = (db: Pg, opts: MigrateOptions): Promise<Migrati
 
 /** 적용하거나 옮기지 않은 것이 있으면 할 일을 담아 던진다. 서버가 뜨기 전에 부른다 */
 export async function assertMigrated(db: Pg, opts: MigrateOptions): Promise<void> {
-  assertUsable(await importState(db, opts.sqliteFile), opts.sqliteFile);
+  const state = await importState(db, opts.sqliteFile);
+  assertUsable(state, opts.sqliteFile);
+  await assertAfter022(db, state, opts);
   await assertMigrationsApplied({
     pool: db.pool,
     sources: SOURCES,
@@ -96,16 +109,8 @@ export async function assertMigrated(db: Pg, opts: MigrateOptions): Promise<void
   });
 }
 
-/** 서버가 `withTenant` 밖에서 직접 읽고 쓰는 테이블 — 0.21 까지의 로그인과 알림 받을 기기. 조직의 것이 아니다 */
-const LOGIN_TABLES = [
-  "user",
-  "session",
-  "account",
-  "verification",
-  "previous_token",
-  "push_subscriptions",
-  "push_devices",
-].map((name) => `public."${name}"`);
+/** 서버가 `withTenant` 밖에서 직접 읽고 쓰는 테이블 — 알림 받을 기기. 사람의 것이라 조직이 없다 */
+const LOGIN_TABLES = ["public.push_subscriptions", "public.push_devices"];
 
 /**
  * 서버(`serve`) 전용 DB 로그인에 필요한 권한만 준다. `migrate` 를 돌린 로그인으로 부르고 몇 번 불러도 같다. `password` 를 주면 로그인이

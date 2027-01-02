@@ -1,5 +1,5 @@
 import {
-  DEV_FAKE_LOCAL_TOKEN,
+  DEV_FAKE_OWNER_PASSWORD,
   type DevFake,
   type DevFakeOptions,
   startDevFake,
@@ -11,6 +11,6 @@ import { seedOwner } from "./owner";
 export async function startFake(opts: DevFakeOptions & { dataDir: string }): Promise<DevFake> {
   if (!opts.keep) forgetDatabase(opts.dataDir);
   const databaseUrl = await databaseUrlFor(opts.dataDir);
-  await seedOwner(adminUrlOf(databaseUrl), { token: DEV_FAKE_LOCAL_TOKEN });
+  await seedOwner(adminUrlOf(databaseUrl), { password: DEV_FAKE_OWNER_PASSWORD });
   return startDevFake({ ...opts, databaseUrl });
 }

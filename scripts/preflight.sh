@@ -111,6 +111,7 @@ fi
 check='
 dodok-server config check >/dev/null || exit 10
 db=${DODOK_DB_PATH:-${DODOK_DATA_DIR:-/data}/dodok.sqlite}
+if [ "$1" = new ]; then dodok-server migrate status >/dev/null || exit 14; fi
 if [ -e "$(dirname "$db")/sqlite-import.json" ]; then echo "SQLite 데이터는 이미 가져왔습니다."; exit 0; fi
 if [ ! -f "$db" ]; then echo "가져올 SQLite 데이터가 없습니다: $db"; [ "$1" != old ] || exit 13; exit 0; fi
 size=$(du -cm "$db" "$db-wal" 2>/dev/null | tail -n 1 | cut -f 1)
@@ -132,6 +133,7 @@ case $code in
 11) fail 'Docker 디스크에 빈 공간이 부족합니다. SQLite 크기의 세 배와 100MB가 필요합니다.' ;;
 12) fail 'SQLite 데이터를 가져올 수 없습니다. 위의 글을 확인하세요.' ;;
 13) fail '지금 서버에는 데이터가 있지만 새 버전에서 보이지 않습니다. DODOK_DB_PATH와 override 파일을 확인하세요.' ;;
+14) fail '이 버전으로 바로 올릴 수 없습니다. 위의 글을 확인하세요.' ;;
 *) fail "새 이미지로 검사를 실행하지 못했습니다(코드 $code). 위의 글을 확인하세요." ;;
 esac
 

@@ -77,7 +77,7 @@ describe("통합 — 리액션", () => {
 
   async function openUserWire(channelId: string, handle: string): Promise<{ id: string; log: WireLog }> {
     const user = await userWithRole(live.app, handle, "member");
-    const socket = await connectWire(live.app, user.token);
+    const socket = await connectWire(live.app, user.cookie);
     sockets.push(socket);
     const log = recordWire(socket);
     await subscribe(socket, channelId);

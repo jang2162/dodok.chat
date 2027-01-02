@@ -11,7 +11,6 @@ import { readMyStatus } from "../modules/profile/status";
 import { recordRateLimit } from "../modules/ops/http-limits";
 import type { OpsService } from "../modules/ops/service";
 import type { Auth } from "./index";
-import { previousToken } from "./previous-token";
 import { isProblem } from "./problem";
 import { callAuth, sendCookies } from "./request";
 import { requireRole, requireSession, sessionUser } from "./roles";
@@ -27,8 +26,6 @@ export type AuthRouteContext = {
   workspaceId: string;
   /** /api/v1/auth/local 의 IP 버킷(createIpLimit, LIMITS.localLoginPerMin) — me/password 와 같이 쓴다 */
   loginLimit: onRequestHookHandler;
-  /** 로그아웃 뒤 그 세션의 열린 wire 소켓을 끊는다(realtime/socket.ts disconnectSessions) */
-  disconnectSessions(sessionIds: readonly string[]): void;
 };
 
 /** 이메일 모양 로그인 실패는 까닭(없는 이메일·틀린 비밀번호)을 가르지 않는다 */
@@ -54,25 +51,12 @@ export function createIpLimit(
 
 export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteContext): void {
   /**
-   * 0.21 까지의 로그인 주소. 새 화면은 `/api/auth/sign-in` 을 쓴다.
-   * - `{ email, password }`: 업데이트하기 전에 열어 둔 화면. 로그인은 새 것과 같은 처리기가 한다.
-   * - `{ token }`: 옛 로컬 토큰을 쓰는 스크립트. 쿠키를 주지 않고 `Authorization` 에서만 통하는 값을 준다. 브라우저가 보냈으면 옛 화면의
-   *   「소유자 로컬 토큰으로 로그인」이다 — 이 길로는 웹에 들어올 수 없으니 새로고침하라고 답한다.
+   * 0.21 까지의 로그인 주소 — 그때 받아 둔 화면을 여태 다시 열지 않은 기기가 부른다. 새 화면은 `/api/auth/sign-in` 을 쓰고, 로그인은 같은
+   * 처리기가 한다. 그 화면의 「소유자 로컬 토큰으로 로그인」도 여기로 온다
    */
   fastify.post("/api/v1/auth/local", { onRequest: ctx.loginLimit }, async (request, reply) => {
     const body = LocalLoginBody.safeParse(request.body);
-    if (!body.success) throw apiError("VALIDATION", "token 또는 email과 password가 필요합니다");
-    if ("token" in body.data) {
-      const until = await previousToken.verify(ctx.db.pg.pool, body.data.token);
-      if (!until) throw apiError("UNAUTHORIZED", "토큰이 맞지 않습니다");
-      if (request.headers["sec-fetch-site"] !== undefined || request.headers.origin !== undefined)
-        throw apiError("CONFLICT", RELOAD_TO_SIGN_IN);
-      const owner = await ctx.db.section(() => ownerIdOf(ctx.db, ctx.workspaceId));
-      if (!owner) throw apiError("UNAUTHORIZED", "토큰이 맞지 않습니다");
-      const session = await ctx.auth.old.openScript(owner, until);
-      reply.header("cache-control", "no-store");
-      return { sessionToken: session.value, user: await ctx.db.section(() => loadUser(ctx.db, owner)) };
-    }
+    if (!body.success) throw apiError("VALIDATION", RELOAD_TO_SIGN_IN);
     const { email, password } = body.data;
     const signed = await callAuth(ctx.auth, request, "/api/auth/sign-in", { login: email, password }).catch(
       (err: unknown) => {
@@ -102,9 +86,7 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
 
   // 같은 쿠키를 쓰는 다른 탭의 소켓도 이 세션이다 — 세션을 지운 뒤 그 세션의 소켓을 모두 끊는다
   fastify.post("/api/v1/auth/logout", { preHandler: requireSession(ctx) }, async (request, reply) => {
-    const { sessionId, script } = sessionUser(request);
-    if (script) ctx.disconnectSessions(await ctx.auth.old.end(sessionId));
-    else sendCookies(reply, await callAuth(ctx.auth, request, "/api/auth/sign-out"));
+    sendCookies(reply, await callAuth(ctx.auth, request, "/api/auth/sign-out"));
     return { ok: true };
   });
 }

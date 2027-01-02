@@ -73,6 +73,11 @@ backups() { docker exec "$name" sh -c 'ls -1A /data/backups' | grep -c -- "$1" |
 mkdir "$work/data" && cp -R apps/server/test/fixtures/0.1.0/clean/. "$work/data/"
 start "$work/data"
 want '새 설치에서는 배포 전 백업을 하지 않는다' '백업할 것이 없습니다' "$(run before-deploy)"
+# 표본에는 0.21 까지의 계정이 있다. 이 버전은 옮기지 않으므로 빈 DB 를 그대로 두고 멈춰야 한다
+if refused="$(server postgres migrate)"; then die '계정이 든 SQLite 를 옮겼다'; fi
+want '계정이 든 SQLite 는 0.22.0 을 먼저 거치라고 한다' '0.22.0으로 먼저 올려' "$refused"
+[ "$(sql "SELECT count(*) FROM pg_namespace WHERE nspname IN ('core', 'drizzle')")" = 0 ] && ok '멈춘 DB 는 빈 채다' || die '멈췄는데 DB 에 무엇을 만들었다'
+node apps/server/scripts/drop-logins.mjs "$work/data/dodok.sqlite"
 server postgres migrate >"$work/migrate.log" || die "migrate: $(cat "$work/migrate.log")"
 server postgres grant-app-login dodok_app >/dev/null
 # 옮긴 파일까지 컨테이너로. 사람이 둔 것과 0.2.x 의 백업도 섞어 둔다

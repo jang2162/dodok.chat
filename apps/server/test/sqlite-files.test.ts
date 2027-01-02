@@ -18,12 +18,13 @@ import { createRelocator } from "../src/sqlite-import/files";
 import { startAdoptingBlobs } from "../src/sqlite-import/adopt-blobs";
 import { importState } from "../src/sqlite-import/import";
 import { SqliteSource } from "../src/sqlite-import/source";
-import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { bootTestApp, login, TEST_OWNER_PASSWORD } from "./helpers/app";
 import { adminUrlOf, newDatabaseUrl } from "./helpers/db";
 import { ownerUses } from "./helpers/owner";
 import { testEnv } from "./helpers/env";
 import { MEMORY_S3_CONFIG, memoryS3 } from "./helpers/memory-s3";
 import { createTemplate, type TestDb } from "./helpers/pg";
+import { dropLogins } from "../scripts/drop-logins.mjs";
 import { openPg } from "../src/db/pg";
 
 const link = vi.hoisted(() => ({ fail: undefined as string | undefined }));
@@ -55,6 +56,7 @@ function dataDir(): string {
   const dir = fs.mkdtempSync(join(tmpdir(), "dodok-files-test-"));
   dirs.push(dir);
   fs.cpSync(FIXTURE, dir, { recursive: true });
+  dropLogins(join(dir, "dodok.sqlite"));
   return dir;
 }
 const configOf = (dir: string, extra: Record<string, string | undefined> = {}) =>
@@ -194,7 +196,7 @@ describe("옮길 때의 파일", () => {
     const admin = openPg({ url: adminUrlOf(url), poolMax: 2 }, { limits: false });
     const config = configOf(dir);
     await migratePg(admin, { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) });
-    await ownerUses(admin.pool, TEST_LOCAL_TOKEN);
+    await ownerUses(admin.pool, TEST_OWNER_PASSWORD);
     const rows = await admin.pool.query<{ id: string; sha256: string }>(
       "SELECT DISTINCT a.id, sha256 FROM public.attachments a JOIN public.channels c ON c.id = a.channel_id WHERE message_id IS NOT NULL AND c.kind = 'channel'",
     );
@@ -284,7 +286,7 @@ describe("S3 의 첨부", () => {
       { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) },
       (line) => lines.push(line),
     );
-    await ownerUses(admin.pool, TEST_LOCAL_TOKEN);
+    await ownerUses(admin.pool, TEST_OWNER_PASSWORD);
     const { rows } = await admin.pool.query<{ id: string; sha256: string }>(
       "SELECT a.id, sha256 FROM public.attachments a JOIN public.channels c ON c.id = a.channel_id WHERE message_id IS NOT NULL AND c.kind = 'channel'",
     );

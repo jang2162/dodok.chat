@@ -10,7 +10,6 @@ import {
   IssueInviteBody,
   type IssuedInvite,
   IssueResetLinkBody,
-  type LocalTokenStatus,
   TokenBody,
   UpdateMeBody,
 } from "@dodok/shared";
@@ -18,11 +17,10 @@ import type { SignInResult } from "@sillplate/auth";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
-import { previousToken } from "../../auth/previous-token";
 import { isProblem } from "../../auth/problem";
 import { callAuth, sendCookies } from "../../auth/request";
 import { loadUser, loadWorkspace } from "../../auth/routes";
-import { refuseScript, requireRole, requireSession, roleOf, sessionUser } from "../../auth/roles";
+import { requireRole, requireSession, roleOf, sessionUser } from "../../auth/roles";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
@@ -100,7 +98,6 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const me = sessionUser(request);
       if (role === "admin" && me.role !== "owner")
         throw apiError("FORBIDDEN", "관리자 초대는 소유자만 할 수 있습니다");
-      if (role === "admin") refuseScript(request);
       const { invite, token } = await issueInvite(ctx.db, {
         workspaceId: ctx.workspaceId,
         role,
@@ -143,7 +140,6 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     { preHandler: [admin, issueLimit] },
     inSection(ctx.db, async (request, reply) => {
       const { userId } = parseParams(UserParams, request.params);
-      refuseScript(request);
       const { resetSecondFactor } = parseBody(IssueResetLinkBody, request.body ?? {});
       const me = sessionUser(request);
       // 관리자가 비밀번호와 2단계 인증을 둘 다 풀 수 있으면 그 멤버로 로그인해 DM 을 읽을 수 있다
@@ -213,24 +209,6 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     return { user, signIn: (signed?.body ?? null) as SignInResult | null };
   });
 
-  const localToken = { preHandler: requireRole(ctx, "owner"), config: { orgOnly: true } };
-  fastify.get("/api/v1/orgs/:orgSlug/local-token", localToken, async (request): Promise<LocalTokenStatus> => {
-    const { usable, isPassword } = await previousToken.status(ctx.db.pg.pool, sessionUser(request).id);
-    return {
-      usable: usable && {
-        expiresAt: usable.expiresAt.toISOString(),
-        lastUsedAt: usable.lastUsedAt?.toISOString() ?? null,
-      },
-      isPassword,
-    };
-  });
-  fastify.delete("/api/v1/orgs/:orgSlug/local-token", localToken, async (request, reply) => {
-    refuseScript(request);
-    await previousToken.revoke(ctx.db.pg.pool);
-    ctx.logger.info({ by: sessionUser(request).id }, "local token revoked");
-    return reply.status(204).send();
-  });
-
   // 업데이트하기 전에 열어 둔 재설정 화면 — 새 링크는 `/recover` 다
   fastify.post("/api/v1/invites/reset", { onRequest: ctx.invitePublicLimit }, async () => {
     throw inviteNotFound();
@@ -256,7 +234,6 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     "/api/v1/me/password",
     { onRequest: ctx.loginLimit, preHandler: requireSession(ctx) },
     async (request, reply) => {
-      refuseScript(request);
       const { current, next } = parseBody(ChangePasswordBody, request.body);
       const changed = await callAuth(ctx.auth, request, "/api/auth/change-password", {
         currentPassword: current,

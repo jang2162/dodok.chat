@@ -22,7 +22,7 @@ describe("서브세션 REST", () => {
 
   beforeAll(async () => {
     app = await bootTestApp();
-    owner = (await login(app)).token;
+    owner = (await login(app)).cookie;
     Object.assign(mia, await userWithRole(app, "mia", "member"));
   });
   afterAll(async () => {
@@ -33,7 +33,7 @@ describe("서브세션 REST", () => {
     app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
 
@@ -136,7 +136,7 @@ describe("서브세션 REST", () => {
     const sub = opened.subsessions[0]?.conversationId as string;
     const noah = await userWithRole(app, `noah${uuid().slice(-6)}`, "member");
     expect(
-      (await call(noah.token, "POST", `/api/v1/conversations/${sub}/close-subsession`, {})).statusCode,
+      (await call(noah.cookie, "POST", `/api/v1/conversations/${sub}/close-subsession`, {})).statusCode,
     ).toBe(403);
     expect(
       (await call(mia.token, "POST", `/api/v1/conversations/${sub}/close-subsession`, {})).statusCode,

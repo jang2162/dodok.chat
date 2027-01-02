@@ -20,22 +20,14 @@ const ON: Partial<SecurityOverview> = { enabled: true, totp: { createdAt: AT }, 
 
 type Answers = NonNullable<Parameters<typeof loginServer>[0]>["answers"];
 /** 보안 탭을 연다. `overview` 를 바꾸면 다음에 받을 때 따라온다 */
-async function open(
-  overview: Partial<SecurityOverview> = {},
-  {
-    me = MEMBER,
-    answers = {},
-    token = { usable: null, isPassword: false },
-  }: { me?: unknown; answers?: Answers; token?: unknown } = {},
-) {
+async function open(overview: Partial<SecurityOverview> = {}, { answers = {} }: { answers?: Answers } = {}) {
   const now = { ...OVERVIEW, ...overview };
   const server = loginServer({
     loggedIn: true,
-    me,
+    me: MEMBER,
     answers: {
       "GET security": () => json(200, now),
       "GET session": () => json(200, { user: { ...USER, username: "mia", email: "mia@example.com" } }),
-      "GET /api/v1/orgs/default/local-token": () => json(200, token),
       ...answers,
     },
   });
@@ -111,44 +103,6 @@ describe("SecurityPage — 비밀번호", () => {
     await fill("old-password-12", "correct-horse-battery");
     await waitFor(() => expect(onExpired).toHaveBeenCalled());
     off();
-  });
-});
-
-describe("SecurityPage — 소유자의 로컬 토큰", () => {
-  const OWNER = { ...ME, role: "owner" };
-  const token = {
-    usable: { expiresAt: "2027-04-02T00:00:00.000Z", lastUsedAt: null },
-    isPassword: true,
-  };
-
-  it("비밀번호가 아직 토큰이면 바꾸라고 알리고, 기한과 폐기를 보인다", async () => {
-    let usable: unknown = token.usable;
-    const { server } = await open(
-      {},
-      {
-        me: OWNER,
-        answers: {
-          "GET /api/v1/orgs/default/local-token": () => json(200, { ...token, usable }),
-          "DELETE /api/v1/orgs/default/local-token": () => {
-            usable = null;
-            return done();
-          },
-        },
-      },
-    );
-    expect(await screen.findByText(/비밀번호가 아직 로컬 토큰입니다/)).toBeInTheDocument();
-    expect(screen.getByText(/스크립트에서 2027-04-02까지/)).toBeInTheDocument();
-    await press("이전 로컬 토큰 폐기");
-    const dialog = within(await screen.findByRole("alertdialog"));
-    expect(server.sent.some((s) => s.to.startsWith("DELETE"))).toBe(false);
-    await userEvent.click(dialog.getByRole("button", { name: "폐기" }));
-    await waitFor(() => expect(screen.queryByText("이전 로컬 토큰")).toBeNull());
-  });
-
-  it("멤버에게는 묻지도 보이지도 않는다", async () => {
-    const { server } = await open();
-    expect(screen.queryByText("이전 로컬 토큰")).toBeNull();
-    expect(server.sent.some((s) => s.to.includes("local-token"))).toBe(false);
   });
 });
 

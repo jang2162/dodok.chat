@@ -42,8 +42,8 @@ export const plentyOfDisk: NonNullable<AppDeps["statfs"]> = async () => ({
   blocks: 1n << 21n,
 });
 
-/** owner 비밀번호(= LOCAL_AUTH_TOKEN) 테스트 값 */
-export const TEST_LOCAL_TOKEN = testEnv.LOCAL_AUTH_TOKEN as string;
+/** 헬퍼가 넣는 소유자의 비밀번호. 사용자 이름은 `owner` 다 */
+export const TEST_OWNER_PASSWORD = "x".repeat(16);
 
 const attachmentsDirs = new WeakMap<App, string>();
 const avatarsDirs = new WeakMap<App, string>();
@@ -76,7 +76,7 @@ export function attachmentsDirOf(app: App): string | undefined {
 export async function bootTestApp(
   overrides: Partial<Record<string, string>> = {},
   deps: AppDeps = {},
-  opts: { gateway?: boolean } = {},
+  opts: OwnerOptions & { gateway?: boolean } = {},
 ): Promise<App> {
   const own = overrides.DODOK_ATTACHMENTS_DIR === undefined;
   const dir = overrides.DODOK_ATTACHMENTS_DIR ?? mkdtempSync(join(tmpdir(), "dodok-test-attachments-"));
@@ -87,7 +87,7 @@ export async function bootTestApp(
   };
   let app: App;
   try {
-    const env = await withDatabase({ ...testEnv, ...overrides, DODOK_ATTACHMENTS_DIR: dir });
+    const env = await withDatabase({ ...testEnv, ...overrides, DODOK_ATTACHMENTS_DIR: dir }, opts);
     app = await createApp(loadConfig(env), {
       ...deps,
       avatarsDir,
@@ -112,25 +112,27 @@ export async function bootTestApp(
   return app;
 }
 
+/** `owner: false` 면 소유자를 넣지 않는다 — 첫 설정을 마치기 전의 서버다 */
+type OwnerOptions = { owner?: boolean; ownerHandle?: string };
+
 /**
  * 앱마다 새 DB 를 준다. 재부팅을 재는 시험은 `DODOK_DB_PATH` 에 같은 이름을 준다 — 같은 이름이면 같은 PostgreSQL 이다(그 파일을 열지는
  * 않는다). `DATABASE_URL` 을 직접 주면 그대로 둔다
  */
 export async function withDatabase(
   env: Record<string, string | undefined>,
+  opts: OwnerOptions = {},
 ): Promise<Record<string, string | undefined>> {
   if (env.DATABASE_URL !== testEnv.DATABASE_URL) return env;
   const name = env.DODOK_DB_PATH;
   const url = name === undefined || name === ":memory:" ? await newDatabaseUrl() : await databaseUrlFor(name);
-  // 첫 설정을 마치기 전의 서버를 재는 시험은 LOCAL_AUTH_TOKEN 을 비운다
   const admin = adminUrlOf(url);
-  if (admin && env.LOCAL_AUTH_TOKEN)
+  if (admin && opts.owner !== false)
     await seedOwner(admin, {
-      token: env.LOCAL_AUTH_TOKEN,
-      ...(env.OWNER_HANDLE ? { handle: env.OWNER_HANDLE } : {}),
+      password: TEST_OWNER_PASSWORD,
+      ...(opts.ownerHandle === undefined ? {} : { handle: opts.ownerHandle }),
     });
-  const { LOCAL_AUTH_TOKEN: _token, OWNER_HANDLE: _handle, ...rest } = env;
-  return { ...rest, DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DB_PATH: ":memory:" };
+  return { ...env, DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DB_PATH: ":memory:" };
 }
 
 /** `createApp` 을 직접 부르는 시험의 설정 — 새 DB 를 준다. 뜬 앱은 `openForTest` 로 연다 */
@@ -151,35 +153,25 @@ export async function seedAppGateway(app: App): Promise<void> {
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(gateway);
 }
 
-/** 로컬 토큰으로 로그인한다. `/auth/local` 은 5회/분 레이트리밋이라 한 앱에서 여러 번 부르지 않는다. */
-export async function login(app: App): Promise<{ token: string; headers: { authorization: string } }> {
-  const res = await app.fastify.inject({
-    method: "POST",
-    url: "/api/v1/auth/local",
-    payload: { token: TEST_LOCAL_TOKEN },
-  });
-  if (res.statusCode !== 200) throw new Error(`login 실패: ${res.statusCode} ${res.body}`);
-  const { sessionToken } = res.json() as { sessionToken: string };
-  return { token: sessionToken, headers: { authorization: `Bearer ${sessionToken}` } };
+/** 소유자의 로그인한 브라우저 — 쿠키를 돌려준다. 로그인 화면의 길은 `signInWeb` 이 지난다 */
+export async function login(app: App): Promise<{ cookie: string; headers: { cookie: string } }> {
+  const { cookie } = await openSession(app, app.ownerUserId);
+  return { cookie, headers: { cookie } };
 }
 
-/** membership role 을 준 두 번째 사용자를 만들고 세션 토큰을 바로 낸다(owner 전용 표면의 member 거절을 볼 때) */
+/** membership role 을 준 두 번째 사용자를 만들고 그 쿠키를 바로 낸다(owner 전용 표면의 member 거절을 볼 때) */
 export async function userWithRole(
   app: App,
   handle: string,
   role: string,
-): Promise<{ id: string; token: string }> {
+): Promise<{ id: string; cookie: string }> {
   const id = uuid();
-  const { pool } = app.auth.old;
   // 비밀번호가 없는 계정이라 로그인 화면으로는 못 들어온다. 로그인을 재는 시험은 초대로 가입시킨다
-  for (const text of [
-    `INSERT INTO public."user" (id, name, email, email_verified, created_at, updated_at) VALUES ($1, $2, $1 || '@dodok.local', true, now(), now())`,
-    `INSERT INTO core."user" (id, name, username, email) VALUES ($1, $2, 't-' || right(replace($1, '-', ''), 20), $1 || '@dodok.local')`,
-  ])
-    await pool.query(text.replaceAll("$1", "$1::text").replace("VALUES ($1::text", "VALUES ($1::uuid"), [
-      id,
-      handle,
-    ]);
+  await app.db.pg.pool.query(
+    `INSERT INTO core."user" (id, name, username, email)
+     VALUES ($1::uuid, $2, 't-' || right(replace($1::text, '-', ''), 20), $1::text || '@dodok.local')`,
+    [id, handle],
+  );
   await app.db.insert(users).values({
     id,
     workspaceId: app.workspaceId,
@@ -189,7 +181,7 @@ export async function userWithRole(
     createdAt: new Date(),
   });
   await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
-  return { id, token: (await openSession(app, id)).token };
+  return { id, cookie: (await openSession(app, id)).cookie };
 }
 
 export const JOIN_PASSWORD = "correct-horse-battery";

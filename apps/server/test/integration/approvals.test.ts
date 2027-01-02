@@ -509,7 +509,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     const card = await log.until(async () => log.approvals.at(0), "approval.requested");
     expect(card).toMatchObject({ channelId: group.id, runId: run.id, requestedBy: live.app.ownerUserId });
 
-    const miaSocket = await connectWire(live.app, mia.token);
+    const miaSocket = await connectWire(live.app, mia.cookie);
     sockets.push(miaSocket);
     expect(
       await miaSocket.emitWithAck("approval.resolve", { approvalId: card.id, decision: "allow-once" }),

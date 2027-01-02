@@ -35,10 +35,10 @@ const ORIGIN = "http://app.test";
 
 describe("DELETE /api/v1/messages/:id — 지우기", () => {
   let app: App;
-  let owner: { authorization: string };
-  let admin: { id: string; headers: { authorization: string } };
-  let mia: { id: string; headers: { authorization: string } };
-  let bob: { id: string; headers: { authorization: string } };
+  let owner: { cookie: string };
+  let admin: { id: string; headers: { cookie: string } };
+  let mia: { id: string; headers: { cookie: string } };
+  let bob: { id: string; headers: { cookie: string } };
   let n = 0;
   const updated: Message[] = [];
   const convUpdated: Conversation[] = [];
@@ -48,7 +48,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     ({ headers: owner } = await login(app));
     const as = async (handle: string, role: "admin" | "member") => {
       const u = await userWithRole(app, handle, role);
-      return { id: u.id, headers: { authorization: `Bearer ${u.token}` } };
+      return { id: u.id, headers: { cookie: u.cookie } };
     };
     admin = await as("adm-del", "admin");
     mia = await as("mia-del", "member");
@@ -91,7 +91,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     });
   const answer = async (conversationId: string, agentId: string, bodyMd = "에이전트 답") =>
     createAgentMessage(app.db, app.bus, { conversationId, agentId, bodyMd, externalId: `ext-${++n}` });
-  const del = (id: string, headers: { authorization: string }) =>
+  const del = (id: string, headers: { cookie: string }) =>
     app.fastify.inject({ method: "DELETE", url: `/api/v1/messages/${id}`, headers });
   const row = async (id: string) => one(app.db.select().from(messages).where(eq(messages.id, id)));
   const upload = async (channelId: string, uploaderId: string, name: string) => {

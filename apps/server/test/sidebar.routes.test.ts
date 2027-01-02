@@ -32,14 +32,14 @@ describe("store — getSidebarLayout·saveSidebarLayout", () => {
 
 describe("GET·PUT /api/v1/me/sidebar", () => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let token: string;
   const sockets: WireClient[] = [];
 
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ({ headers, token } = await login(app));
+    ({ headers, cookie: token } = await login(app));
   });
   afterAll(async () => {
     for (const s of sockets) s.close();
@@ -71,7 +71,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   it("PUT 은 그 사람의 user 룸에만 me.sidebar 하나 — 본인의 다른 탭은 받고, 다른 사람은 받지 않는다", async () => {
     const other = await userWithRole(app, "noa-sidebar", "member");
     const mine = await connectWire(app, token);
-    const theirs = await connectWire(app, other.token);
+    const theirs = await connectWire(app, other.cookie);
     sockets.push(mine, theirs);
     const mineSeen = recordEvents(mine, ["me.sidebar"]);
     const theirsSeen = recordEvents(theirs, ["me.sidebar"]);
@@ -84,7 +84,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
       expect(await arrived).toEqual({ layout });
       expect(seen).toEqual([{ userId: app.ownerUserId, layout }]);
       // 다른 사람의 소켓 — 같은 서버를 한 번 더 돌고 본다
-      await put(layout, { authorization: `Bearer ${other.token}` });
+      await put(layout, { cookie: other.cookie });
       await waitFor(theirs, "me.sidebar");
       expect(mineSeen).toHaveLength(1);
       expect(theirsSeen).toHaveLength(1);
@@ -95,7 +95,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
 
   it("다른 사람의 배치와 섞이지 않는다 — 각자 자기 것만 읽는다", async () => {
     const mia = await userWithRole(app, "mia-sidebar", "member");
-    const miaHeaders = { authorization: `Bearer ${mia.token}` };
+    const miaHeaders = { cookie: mia.cookie };
     const mine = layoutOf([[(await newChannel(app)).id]]);
     await put(mine);
     expect((await get(miaHeaders)).json()).toEqual({ sections: [] });
@@ -256,7 +256,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   });
 
   it("로그인 없으면 401", async () => {
-    expect((await get({ authorization: "" })).statusCode).toBe(401);
-    expect((await put({ sections: [] }, { authorization: "" })).statusCode).toBe(401);
+    expect((await get({ cookie: "" })).statusCode).toBe(401);
+    expect((await put({ sections: [] }, { cookie: "" })).statusCode).toBe(401);
   });
 });

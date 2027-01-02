@@ -1,5 +1,12 @@
 import { Alert, Button } from "@develma/ui";
-import { AuthError, type SessionUser, type SignedIn, useAppSignIn, useSignIn } from "@sillplate/auth/react";
+import {
+  AuthError,
+  type AuthPageConfig,
+  type SessionUser,
+  type SignedIn,
+  useAppSignIn,
+  useSignIn,
+} from "@sillplate/auth/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, type RegisteredRouter, getRouteApi, useRouterState } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -9,10 +16,10 @@ import { trayName } from "@/desktop/AppSettings";
 
 import { AppSignInWait } from "./AppSignInWait";
 import { AuthCard } from "./AuthCard";
-import { AuthGate, type LoginConfig } from "./AuthGate";
+import { AuthGate } from "./AuthGate";
 import { authClient, signInClient } from "./client";
 import { EnrollPage } from "./Enrollment";
-import { AuthField, Disclosure, FormError, OrDivider } from "./fields";
+import { AuthField, FormError, OrDivider } from "./fields";
 import { openSignIn, type PasskeyWay, usePasskeyWay, useReturnedSignIn } from "./passkeyWay";
 import { RecoveryCodes } from "./RecoveryCodes";
 import { SecondStep } from "./SecondStep";
@@ -118,7 +125,7 @@ function PasswordStep({
   onSubmit,
   onPasskey,
 }: {
-  config: LoginConfig;
+  config: AuthPageConfig;
   busy: boolean;
   error: AuthError | null;
   onSubmit: (input: { login: string; password: string }) => void;
@@ -191,19 +198,6 @@ function PasswordStep({
           패스키로 로그인하려면 {trayName(info)}의 dodok 아이콘에서 앱을 업데이트하세요.
         </p>
       )}
-      {config.localToken && <LocalTokenHint />}
     </AuthCard>
-  );
-}
-
-/** 늘 누르던 자리에서 바뀐 방법을 알린다. 로컬 토큰을 쓰던 서버에만 있다 — 다음 버전에서 지운다 */
-function LocalTokenHint() {
-  return (
-    <Disclosure label="소유자 로컬 토큰으로 로그인">
-      <p className="text-sm text-ui-muted">
-        위의 칸에 입력하세요. 사용자 이름은 <b className="font-medium text-ui-fg">owner</b>, 비밀번호는 로컬
-        토큰입니다.
-      </p>
-    </Disclosure>
   );
 }

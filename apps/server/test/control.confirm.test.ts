@@ -74,8 +74,8 @@ describe("확인 카드", () => {
   let owner: string;
   let ownerHandle: string;
   let ownerToken: string;
-  let mia: { id: string; token: string };
-  let ada: { id: string; token: string };
+  let mia: { id: string; cookie: string };
+  let ada: { id: string; cookie: string };
   const sockets: WireClient[] = [];
   let clock = 0;
 
@@ -88,7 +88,7 @@ describe("확인 카드", () => {
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = app.ownerUserId;
     ownerHandle = (await userHandle(app.db, owner)) ?? "";
-    ({ token: ownerToken } = await login(app));
+    ({ cookie: ownerToken } = await login(app));
     mia = await userWithRole(app, "mia", "member");
     ada = await userWithRole(app, "ada", "admin");
   });
@@ -235,7 +235,7 @@ describe("확인 카드", () => {
     const { channel, run, principal } = await openRun(app, owner);
     const call = track(app.control.call(principal, "update_channel", { channelId: channel.id, name: "x" }));
     const card = await cardOf(app, run.id);
-    expect(await decide(ada.token, card.id, "allow-once")).toEqual({
+    expect(await decide(ada.cookie, card.id, "allow-once")).toEqual({
       ok: false,
       error: { code: "FORBIDDEN", message: "이 확인은 요청한 사람만 할 수 있습니다" },
     });
@@ -274,7 +274,7 @@ describe("확인 카드", () => {
       ok: false,
       error: { code: "FORBIDDEN" },
     });
-    expect(await decide(mia.token, card.id, "allow-once")).toMatchObject({ ok: true });
+    expect(await decide(mia.cookie, card.id, "allow-once")).toMatchObject({ ok: true });
     expectOk(await call.result);
     expect((await getChannel(app.db, channel.id))?.topic).toBe("mia 의 주제");
   });
@@ -288,7 +288,7 @@ describe("확인 카드", () => {
     const card = await cardOf(app, run.id);
     expect(card.description).toBe("새 채널 프롬프트: 새 규칙");
     await app.db.update(memberships).set({ role: "member" }).where(eq(memberships.userId, boss.id));
-    expect(await decide(boss.token, card.id, "allow-once")).toMatchObject({ ok: true });
+    expect(await decide(boss.cookie, card.id, "allow-once")).toMatchObject({ ok: true });
     expect(errorOf(await call.result)).toEqual({
       code: "FORBIDDEN",
       message: `이 일은 admin 이상만 할 수 있습니다(요청한 사람: @${await userHandle(app.db, boss.id)}, member)`,
@@ -377,7 +377,7 @@ describe("확인 카드", () => {
       `시작한 글: @mia · #${channel.name} · ${origin.seq}번째 글 「@${a.handle} 채널 주제 좀 정리해 줘」`,
       `릴레이: @${a.handle}`,
     ]);
-    expect(await decide(mia.token, card.id, "deny")).toMatchObject({ ok: true });
+    expect(await decide(mia.cookie, card.id, "deny")).toMatchObject({ ok: true });
     expect(errorOf(await call.result).code).toBe("FORBIDDEN");
   });
 
@@ -434,7 +434,7 @@ describe("확인 카드", () => {
       `시작한 글: @mia · #${channel.name} · ${origin.seq}번째 글 「@${a.handle} 주제 정리 부탁」`,
       `릴레이: @${a.handle}`,
     ]);
-    expect(await decide(mia.token, card.id, "deny")).toMatchObject({ ok: true });
+    expect(await decide(mia.cookie, card.id, "deny")).toMatchObject({ ok: true });
     expect(errorOf(await call.result).code).toBe("FORBIDDEN");
   });
 
@@ -449,7 +449,7 @@ describe("확인 카드", () => {
     const archived = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/channels/${target.id}/archive`,
-      headers: { authorization: `Bearer ${ada.token}` },
+      headers: { cookie: ada.cookie },
     });
     expect(archived.statusCode).toBe(200);
     expect((await one(app.db.select().from(approvals).where(eq(approvals.id, card.id))))?.status).toBe(
@@ -472,7 +472,7 @@ describe("확인 카드", () => {
     const { channel, run, principal } = await openRun(app, leaver.id, {
       channel: await newChannel(app, { members: [leaver.id] }),
     });
-    const socket = await wire(leaver.token);
+    const socket = await wire(leaver.cookie);
     const call = track(
       app.control.call(principal, "update_channel", { channelId: channel.id, topic: "떠남" }),
     );

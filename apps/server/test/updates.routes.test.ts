@@ -21,7 +21,7 @@ const NEW = "0.9.0";
 describe("업데이트 한꺼번에 /updates", () => {
   let app: App;
   type Who = "owner" | "admin" | "member" | "other";
-  const headers = {} as Record<Who, { authorization: string }>;
+  const headers = {} as Record<Who, { cookie: string }>;
   const ids = {} as Record<Who, string>;
   const fakes: FakeRunner[] = [];
 
@@ -39,7 +39,7 @@ describe("업데이트 한꺼번에 /updates", () => {
     ids.owner = app.ownerUserId;
     for (const who of ["admin", "member", "other"] as const) {
       const user = await userWithRole(app, `upd-${who}`, who === "admin" ? "admin" : "member");
-      headers[who] = { authorization: `Bearer ${user.token}` };
+      headers[who] = { cookie: user.cookie };
       ids[who] = user.id;
     }
   });

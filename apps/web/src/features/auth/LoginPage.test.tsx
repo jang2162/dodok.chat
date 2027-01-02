@@ -49,14 +49,13 @@ describe("LoginPage — 비밀번호", () => {
     expect(card?.querySelector('img[src="/favicon.svg"]')).toHaveAttribute("alt", "");
   });
 
-  it("칸 하나에 이메일이나 사용자 이름을 받는다 — 로컬 토큰을 쓰지 않던 서버에는 그 안내가 없다", async () => {
+  it("칸 하나에 이메일이나 사용자 이름을 받는다", async () => {
     loginServer();
     renderRoute("/login");
     const name = await screen.findByLabelText(NAME);
     expect(name).toHaveAttribute("autocomplete", "username");
     expect(name).toHaveFocus();
     expect(screen.getByLabelText("비밀번호")).toHaveAttribute("type", "password");
-    expect(screen.queryByText("소유자 로컬 토큰으로 로그인")).toBeNull();
     expect(screen.queryByRole("button", { name: "패스키로 로그인" })).toBeNull();
   });
 
@@ -155,18 +154,6 @@ describe("LoginPage — 비밀번호", () => {
     const { router } = renderRoute("/login");
     expect(await screen.findByTestId("page-home")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
-  });
-
-  it("로컬 토큰을 쓰던 서버에는 바뀐 방법을 그 자리에 접어 둔다", async () => {
-    loginServer({ auth: { localToken: true } });
-    renderRoute("/login");
-    const toggle = await screen.findByRole("button", { name: "소유자 로컬 토큰으로 로그인" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/사용자 이름은/)).toHaveTextContent("owner");
-    await userEvent.click(toggle);
-    expect(screen.queryByText(/사용자 이름은/)).toBeNull();
   });
 
   it("첫 설정을 마치지 않은 서버면 첫 설정 화면으로 보낸다", async () => {

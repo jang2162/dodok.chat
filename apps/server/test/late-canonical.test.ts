@@ -203,7 +203,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     const s = { app, adapter, pushes, ...(await seed(app)) };
     const runId = await closedRun(s, true);
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    const socket = await connectWire(app, (await login(app)).token);
+    const socket = await connectWire(app, (await login(app)).cookie);
     sockets.push(socket);
     const subscribed = await socket.emitWithAck("channel.subscribe", { channelId: s.channelId });
     expect(subscribed.ok).toBe(true);

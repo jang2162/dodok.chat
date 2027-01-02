@@ -81,9 +81,9 @@ function tryRunner(url: string, token: string): Promise<string> {
 
 describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
   let app: App;
-  let owner: { authorization: string };
-  let admin: { authorization: string };
-  let member: { authorization: string };
+  let owner: { cookie: string };
+  let admin: { cookie: string };
+  let member: { cookie: string };
   let runnerDir: string;
   let log: ReturnType<typeof captureLogger>;
   const runners: FakeRunner[] = [];
@@ -101,8 +101,8 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
-    admin = { authorization: `Bearer ${(await userWithRole(app, "ada", "admin")).token}` };
-    member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    admin = { cookie: (await userWithRole(app, "ada", "admin")).cookie };
+    member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
   });
   afterEach(() => {
     for (const runner of runners.splice(0)) runner.close();
@@ -560,7 +560,7 @@ describe("러너 파일이 없으면", () => {
 
 describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이트 스펙 U2·U3·U7·U9)", () => {
   let app: App;
-  let owner: { authorization: string };
+  let owner: { cookie: string };
   let latest: string | null = "0.9.0";
   let clockOffset = 0;
   const fakes: FakeRunner[] = [];
@@ -743,8 +743,8 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
 
 describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 시작 스펙 4.3)", () => {
   let app: App;
-  let owner: { authorization: string };
-  let member: { authorization: string };
+  let owner: { cookie: string };
+  let member: { cookie: string };
   const fakes: FakeRunner[] = [];
   const CAPS = ["threads", "interrupt", "approvals", "attachments", "remoteRestart"];
 
@@ -752,7 +752,7 @@ describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 �
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
-    member = { authorization: `Bearer ${(await userWithRole(app, "rst", "member")).token}` };
+    member = { cookie: (await userWithRole(app, "rst", "member")).cookie };
   });
   afterEach(() => {
     for (const f of fakes.splice(0)) f.close();

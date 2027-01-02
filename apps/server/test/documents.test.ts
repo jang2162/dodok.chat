@@ -37,9 +37,9 @@ describe.each(["local", "s3"] as const)("문서 — %s", (backend) => {
   let dir: string;
   let s3: MemoryS3 | undefined;
   let docs: BlobStore;
-  let owner: { authorization: string };
-  let mia: { id: string; headers: { authorization: string } };
-  let jun: { id: string; headers: { authorization: string } };
+  let owner: { cookie: string };
+  let mia: { id: string; headers: { cookie: string } };
+  let jun: { id: string; headers: { cookie: string } };
   let channelId: string;
   let conversationId: string;
   let deps: DocumentDeps;
@@ -92,7 +92,7 @@ describe.each(["local", "s3"] as const)("문서 — %s", (backend) => {
     owner = (await login(app)).headers;
     const person = async (handle: string) => {
       const u = await userWithRole(app, handle, "member");
-      return { id: u.id, headers: { authorization: `Bearer ${u.token}` } };
+      return { id: u.id, headers: { cookie: u.cookie } };
     };
     mia = await person("mia");
     jun = await person("jun");

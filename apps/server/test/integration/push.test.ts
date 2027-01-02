@@ -307,7 +307,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     await boot();
     await subscribePush();
     const { setup, log } = await startChannel();
-    const watcher = await connectWire(live.app, live.auth.token);
+    const watcher = await connectWire(live.app, live.auth.cookie);
     sockets.push(watcher);
     const conv = await sessionOf(setup.channel.id);
     presence(watcher, { visible: true, channelId: setup.channel.id, conversationId: conv });

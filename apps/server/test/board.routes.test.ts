@@ -23,7 +23,7 @@ import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { createDmChannelForTest, createRunnerAgentForTest, seedConversation } from "./helpers/seed";
 import { connectWire, recordEvents } from "./helpers/wire";
 
-type Headers = { authorization: string };
+type Headers = { cookie: string };
 type Method = "GET" | "POST" | "PATCH" | "DELETE";
 const ROOT = "/api/v1/orgs/default";
 const NOWHERE = "0199a000-0000-7000-8000-00000000dead";
@@ -31,7 +31,7 @@ const NOWHERE = "0199a000-0000-7000-8000-00000000dead";
 describe("현황판 주소", () => {
   let app: App;
   let owner: Headers;
-  let mia: { id: string; token: string; headers: Headers };
+  let mia: { id: string; cookie: string; headers: Headers };
   let channelId: string;
   let agentId: string;
   let board: NonNullable<BoardView["board"]>;
@@ -102,7 +102,7 @@ describe("현황판 주소", () => {
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
     const u = await userWithRole(app, "mia", "member");
-    mia = { ...u, headers: { authorization: `Bearer ${u.token}` } };
+    mia = { ...u, headers: { cookie: u.cookie } };
     channelId = (
       await createChannel(app.db, { workspaceId: app.workspaceId, name: "일", createdBy: app.ownerUserId })
     ).id;
@@ -288,7 +288,7 @@ describe("현황판 주소", () => {
     };
     it("내 차례와 다른 사람의 차례를 가른다. 보관하거나 지운 채널, 남의 DM 의 것은 개수로도 드러나지 않는다", async () => {
       const lee = await userWithRole(app, "lee", "member");
-      const who = { authorization: `Bearer ${lee.token}` };
+      const who = { cookie: lee.cookie };
       const before = await see(who);
       expect(before.total).toBe(0);
       const mineItem = await elsewhere("모아1", lee.id);
@@ -320,7 +320,7 @@ describe("현황판 주소", () => {
     });
     it("많으면 쪽으로 이어진다. 겹치거나 빠지지 않는다", async () => {
       const kim = await userWithRole(app, "kim", "member");
-      const who = { authorization: `Bearer ${kim.token}` };
+      const who = { cookie: kim.cookie };
       const { boardId } = await elsewhere("모아쪽", kim.id);
       const [first] = await app.db.select().from(boardItems).where(eq(boardItems.boardId, boardId));
       await app.db
@@ -423,7 +423,7 @@ describe("현황판 주소", () => {
 
     it("실시간 이벤트가 가지 않는다", async () => {
       const { itemId, channel } = await othersDm();
-      const socket = await connectWire(app, mia.token);
+      const socket = await connectWire(app, mia.cookie);
       const events = recordEvents(socket, ["board.changed", "conversation.updated", "me.notify"]);
       const joined = await new Promise((resolve) => {
         (socket as unknown as { emit(e: string, p: object, cb: (r: unknown) => void): void }).emit(

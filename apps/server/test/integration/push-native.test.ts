@@ -27,7 +27,7 @@ const IOS = { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", enviro
 
 type Booted = {
   app: App;
-  owner: { token: string; headers: { authorization: string } };
+  owner: { cookie: string; headers: { cookie: string } };
   mia: { id: string };
   channelId: string;
   mention(n?: number): Promise<void>;
@@ -145,7 +145,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
   it("받는 사람이 그 세션을 보는 중이면 보내지 않고, 보이지 않으면 보낸다", async () => {
     await register(b, IOS);
     await b.app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    const socket = await connectWire(b.app, b.owner.token);
+    const socket = await connectWire(b.app, b.owner.cookie);
     sockets.push(socket);
     const settle = () => socket.emitWithAck("channel.subscribe", { channelId: b.channelId });
     const conversationId = await channelConversation(b.app.db, b.channelId);

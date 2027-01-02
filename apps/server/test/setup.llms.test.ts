@@ -712,7 +712,7 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
 
   it("owner 세션은 둘 다 200, member 세션은 403", async () => {
     const { headers } = await login(app);
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     for (const file of ["plugin.tgz", "runner.tgz"]) {
       const url = `/api/v1/setup/${file}`;
       expect((await app.fastify.inject({ method: "GET", url, headers })).statusCode, file).toBe(200);

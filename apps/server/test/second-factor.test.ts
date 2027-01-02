@@ -2,18 +2,14 @@
 import { WIRE_PROTOCOL } from "@dodok/shared";
 import { HttpProblem } from "@sillplate/http";
 import { eq } from "drizzle-orm";
-import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adoptLogins } from "../src/accounts/adopt";
 import type { App } from "../src/app";
 import { DEACTIVATED_LOGIN } from "../src/auth";
 import { RELOAD_TO_SIGN_IN } from "../src/auth/routes";
 import { memberships } from "../src/db/schema";
 import { issueInvite } from "../src/modules/members/invites";
-import { bootTestApp, joinMember, login, TEST_LOCAL_TOKEN, userWithRole } from "./helpers/app";
-import { adminUrlOf } from "./helpers/db";
-import { oldHash } from "./helpers/owner";
-import { cookieOf, oldCookie, signInWeb } from "./helpers/session";
+import { bootTestApp, joinMember, TEST_OWNER_PASSWORD } from "./helpers/app";
+import { cookieOf, openSession, signInWeb } from "./helpers/session";
 import { totpCode } from "./helpers/totp";
 import { connectWeb, openWire, type WireClient } from "./helpers/wire";
 
@@ -74,12 +70,12 @@ function crossEveryEdge(): void {
 describe("비밀번호만으로는", () => {
   it("어느 길로도 들어오지 못하고, 코드나 복구 코드로 들어온다", async () => {
     const bee = await joinMember(app);
-    const other = await oldCookie(app, bee.id);
+    const other = await openSession(app, bee.id);
     expect(await status({ cookie: other.cookie })).toBe(200);
     const { secret, codes, cookie } = await enroll(bee.cookie);
     expect(codes.length).toBeGreaterThan(0);
     expect(await status({ cookie })).toBe(200);
-    // 켜기 전에 로그인한 다른 브라우저(업데이트하기 전의 쿠키)도 끝난다
+    // 켜기 전에 로그인한 다른 브라우저도 끝난다
     expect(await status({ cookie: other.cookie })).toBe(401);
 
     const waiting = await half(bee.email, bee.password);
@@ -149,50 +145,6 @@ describe("비밀번호만으로는", () => {
   });
 });
 
-describe("앞 버전으로 되돌렸다가 다시 올리면", () => {
-  const migrateAgain = async () => {
-    const pool = new pg.Pool({ connectionString: adminUrlOf(app.databaseUrl)!, max: 2 });
-    try {
-      await adoptLogins(pool, () => {});
-    } finally {
-      await pool.end();
-    }
-  };
-  const seen = async (userId: string) => {
-    const one = async (text: string) => (await app.auth.old.pool.query(text, [userId])).rows;
-    return {
-      hash: await one("SELECT password FROM core.account WHERE user_id = $1"),
-      user: await one('SELECT username, email, second_factor FROM core."user" WHERE id = $1'),
-      sessions: await one("SELECT id FROM core.session WHERE user_id = $1 ORDER BY id"),
-    };
-  };
-
-  it("2단계 인증을 켠 사람의 비밀번호, 켠 표시, 로그인이 그대로다", async () => {
-    const bee = await joinMember(app);
-    const { cookie } = await enroll(bee.cookie);
-    const before = await seen(bee.id);
-    expect(before.user).toMatchObject([{ second_factor: true }]);
-    expect(before.sessions.length).toBeGreaterThan(0);
-    await migrateAgain();
-    await migrateAgain();
-    expect(await seen(bee.id)).toEqual(before);
-    expect(await status({ cookie })).toBe(200);
-  });
-
-  it("그사이 앞 버전에서 비밀번호를 바꿨으면 새 비밀번호로 이어지고, 둘째 단계는 계속 묻는다", async () => {
-    const bee = await joinMember(app);
-    const { secret } = await enroll(bee.cookie);
-    await app.auth.old.pool.query("UPDATE public.account SET password = $2 WHERE user_id = $1", [
-      bee.id,
-      oldHash("changed-in-old-version"),
-    ]);
-    await migrateAgain();
-    expect((await signIn(bee.email, bee.password)).statusCode).toBe(401);
-    const waiting = await half(bee.email, "changed-in-old-version");
-    expect((await second({ code: totpCode(secret, 1) }, waiting)).statusCode).toBe(200);
-  });
-});
-
 describe("재설정 링크와 초기화", () => {
   const link = (userId: string, body: object | undefined, headers: Headers) =>
     post(`/api/v1/members/${userId}/reset-link`, body, headers);
@@ -206,7 +158,7 @@ describe("재설정 링크와 초기화", () => {
     );
 
   it("관리자가 낸 링크는 비밀번호만 바꾼다. 소유자가 고르면 2단계 인증도 풀린다", async () => {
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const owner = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     const admin = await joinMember(app, { role: "admin", handle: "ann", email: "ann@example.com" });
     const bee = await joinMember(app);
     expect(await shown(owner)).toMatchObject({ [bee.id]: false });
@@ -227,43 +179,8 @@ describe("재설정 링크와 초기화", () => {
     expect(await shown(owner)).toMatchObject({ [bee.id]: false });
   });
 
-  it("옛 로컬 토큰으로는 남의 로그인 수단도 바꾸지 못한다", async () => {
-    const bee = await joinMember(app);
-    const script = await login(app);
-    expect((await link(bee.id, undefined, script.headers)).statusCode).toBe(403);
-    expect((await link(bee.id, { resetSecondFactor: true }, script.headers)).statusCode).toBe(403);
-  });
-
-  it("옛 로컬 토큰으로는 관리자를 만들지 못한다 — 토큰을 폐기해도 그 계정은 남는다. 멤버 초대는 된다", async () => {
-    const bee = await joinMember(app);
-    const script = await login(app);
-    const setRole = (headers: Headers, role: string) =>
-      app.fastify.inject({
-        method: "PATCH",
-        url: `/api/v1/members/${bee.id}`,
-        headers,
-        payload: { role },
-      });
-    const byScript = [
-      await post("/api/v1/invites", { role: "admin" }, script.headers),
-      await setRole(script.headers, "admin"),
-      await setRole(script.headers, "member"),
-    ];
-    for (const res of byScript) {
-      expect(res.statusCode, res.body).toBe(403);
-      expect(res.json().message).toContain("이전 로컬 토큰");
-    }
-    expect((await post("/api/v1/invites", { role: "member" }, script.headers)).statusCode).toBe(201);
-    const invites = (await get("/api/v1/invites", script.headers)).json().invites as { role: string }[];
-    expect(invites.map((i) => i.role)).toEqual(["member"]);
-
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
-    expect((await post("/api/v1/invites", { role: "admin" }, owner)).statusCode).toBe(201);
-    expect((await setRole(owner, "admin")).statusCode).toBe(200);
-  });
-
   it("역할이나 활성 상태를 바꾼 응답에도 2단계 인증이 그대로 보인다", async () => {
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const owner = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     const bee = await joinMember(app);
     await enroll(bee.cookie);
     const promoted = await app.fastify.inject({
@@ -332,51 +249,10 @@ describe("필수로 바꾸면", () => {
   });
 });
 
-describe("옛 로컬 토큰의 상태", () => {
-  const URL = "/api/v1/orgs/default/local-token";
-  const change = (currentPassword: string, newPassword: string, headers: Headers) =>
-    post("/api/auth/change-password", { currentPassword, newPassword }, headers);
-
-  it("소유자가 기한을 보고 폐기한다. 폐기하면 토큰도, 그것으로 받은 값도 바로 죽는다", async () => {
-    const owner = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
-    const script = await login(app);
-    const seen = (await get(URL, owner)).json();
-    expect(seen).toMatchObject({ isPassword: true, usable: { lastUsedAt: expect.any(String) } });
-    const days = (Date.parse(seen.usable.expiresAt) - Date.now()) / 86_400_000;
-    expect(days).toBeGreaterThan(89);
-    expect(days).toBeLessThanOrEqual(90);
-
-    const revoke = (headers: Headers) => app.fastify.inject({ method: "DELETE", url: URL, headers });
-    expect((await revoke(script.headers)).statusCode).toBe(403);
-    expect((await revoke(owner)).statusCode).toBe(204);
-    expect(await status(script.headers)).toBe(401);
-    expect((await post("/api/v1/auth/local", { token: TEST_LOCAL_TOKEN })).statusCode).toBe(401);
-    expect((await get(URL, owner)).json()).toEqual({ usable: null, isPassword: true });
-    expect((await revoke(owner)).statusCode).toBe(204);
-  });
-
-  it("비밀번호를 바꿀 때까지 아직 토큰이라고 알린다 — 2단계 인증을 켜도 그대로다", async () => {
-    let cookie = (await signInWeb(app, "owner", TEST_LOCAL_TOKEN)).cookie;
-    cookie = (await enroll(cookie)).cookie;
-    expect((await get(URL, { cookie })).json()).toMatchObject({ isPassword: true });
-    const res = await change(TEST_LOCAL_TOKEN, "a-brand-new-password", { cookie });
-    expect(res.statusCode, res.body).toBeLessThan(300);
-    cookie = cookieOf(res.headers) || cookie;
-    expect((await get(URL, { cookie })).json()).toMatchObject({ isPassword: false });
-  });
-
-  it("관리자와 멤버는 볼 수 없다. 옛 주소에는 없다", async () => {
-    const admin = await userWithRole(app, "ann", "admin");
-    expect((await get(URL, { authorization: `Bearer ${admin.token}` })).statusCode).toBe(403);
-    expect((await get("/api/v1/local-token")).statusCode).toBe(404);
-  });
-
-  it("화면은 로컬 토큰을 쓰던 서버인지 로그인하기 전에 안다", async () => {
-    expect((await get("/api/config")).json().auth).toMatchObject({
-      localToken: true,
-      secondFactors: ["totp", "passkey"],
-    });
-  });
+it("화면은 켤 수 있는 수단을 로그인하기 전에 안다. 이 앱이 더 싣는 것은 없다", async () => {
+  const { auth } = (await get("/api/config")).json();
+  expect(auth).toMatchObject({ secondFactors: ["totp", "passkey"] });
+  expect(auth).not.toHaveProperty("localToken");
 });
 
 it("가입은 됐는데 로그인이 막히면(시도가 너무 많음) 가입은 끝난 것으로 답한다", async () => {

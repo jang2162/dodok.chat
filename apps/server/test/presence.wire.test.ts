@@ -9,13 +9,13 @@ import { openWire, waitFor, type WireClient } from "./helpers/wire";
 describe("presence over wire", () => {
   let app: App;
   let ownerToken: string;
-  let mia: { id: string; token: string };
+  let mia: { id: string; cookie: string };
   const sockets: WireClient[] = [];
 
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ownerToken = (await login(app)).token;
+    ownerToken = (await login(app)).cookie;
     mia = await userWithRole(app, "mia", "member");
   });
   afterAll(async () => {
@@ -25,7 +25,7 @@ describe("presence over wire", () => {
 
   /** 스냅숏은 connect 와 함께 오므로 듣기를 먼저 단다 */
   async function connect(token: string): Promise<{ socket: WireClient; snapshot: PresenceEntry[] }> {
-    const socket = openWire(app, { token, protocol: WIRE_PROTOCOL });
+    const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: token });
     sockets.push(socket);
     const snap = waitFor(socket, "presence.snapshot");
     return { socket, snapshot: (await snap).entries };
@@ -38,7 +38,7 @@ describe("presence over wire", () => {
 
   it("presence.update(보임) → 다른 사람에게 online, 숨김 → away", async () => {
     const { socket: watcher } = await connect(ownerToken);
-    const { socket: miaSocket } = await connect(mia.token);
+    const { socket: miaSocket } = await connect(mia.cookie);
     const online = waitFor(watcher, "presence.changed", (p) =>
       p.entries.some((e) => e.id === mia.id && e.state === "online"),
     );
@@ -60,7 +60,7 @@ describe("presence over wire", () => {
     const res = await app.fastify.inject({
       method: "PUT",
       url: "/api/v1/me/status",
-      headers: { authorization: `Bearer ${mia.token}` },
+      headers: { cookie: mia.cookie },
       payload: { mode: "invisible", modeUntil: until },
     });
     expect(res.statusCode).toBe(200);
@@ -70,7 +70,7 @@ describe("presence over wire", () => {
     const people = await app.fastify.inject({
       method: "GET",
       url: "/api/v1/people",
-      headers: { authorization: `Bearer ${ownerToken}` },
+      headers: { cookie: ownerToken },
     });
     expect(JSON.stringify(people.json())).not.toMatch(/invisible|statusMode|modeUntil/);
     expect(JSON.stringify(snapshot)).not.toContain(until);

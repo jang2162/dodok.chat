@@ -32,7 +32,7 @@ export type ImportState = "none" | "pending" | "done" | "stale" | "conflict" | "
 
 export const markerOf = (file: string): string => join(dirname(file), MARKER);
 
-type ImportRecord = { files: string; digest: string; served: boolean };
+type ImportRecord = { files: string; tables: TableDigest[]; served: boolean };
 
 export async function readRecord(pg: Pg): Promise<ImportRecord | undefined> {
   const { rows } = await pg.pool.query<{ ready: boolean }>(
@@ -40,7 +40,7 @@ export async function readRecord(pg: Pg): Promise<ImportRecord | undefined> {
   );
   if (!rows[0]?.ready) return undefined;
   const found = await pg.pool.query<ImportRecord>(
-    "SELECT files, digest, served_at IS NOT NULL AS served FROM public.sqlite_import",
+    "SELECT files, tables, served_at IS NOT NULL AS served FROM public.sqlite_import",
   );
   return found.rows[0];
 }
@@ -54,7 +54,9 @@ export async function importState(pg: Pg, file: string): Promise<ImportState> {
   const source = await SqliteSource.open(file);
   try {
     const { problems, digests } = source.check();
-    if (problems.length === 0 && overallDigest(digests) === record.digest) return "done";
+    // 앞 버전의 기록에는 이제 옮기지 않는 로그인의 표도 있다 — 지금 옮기는 표끼리만 견준다
+    const then = new Map(record.tables.map((t) => [t.table, t.sha256]));
+    if (problems.length === 0 && digests.every((d) => then.get(d.table) === d.sha256)) return "done";
     return record.served ? "conflict" : "stale";
   } finally {
     source.close();
@@ -163,6 +165,28 @@ export function assertImportable({ problems }: SourceCheck): void {
   );
 }
 
+/**
+ * 이 버전은 계정을 옮기지 못한다. 옮길 차례인 SQLite 에 계정이 있으면 무엇이든 쓰기 전에 던진다 — PostgreSQL 의 표를 먼저 만들면 0.22.0 도
+ * 그 DB 에 옮기지 못한다
+ */
+export async function assertNoLogins(state: ImportState, file: string): Promise<void> {
+  if (state !== "pending" && state !== "stale") return;
+  const source = await SqliteSource.open(file);
+  try {
+    refuseLogins(source);
+  } finally {
+    source.close();
+  }
+}
+
+export function refuseLogins(source: SqliteSource): void {
+  const n = source.logins();
+  if (n === 0) return;
+  throw new SqliteImportError(
+    `이 버전으로는 SQLite의 계정 ${n}개를 가져올 수 없습니다. 0.22.0으로 먼저 올려 데이터를 가져온 뒤 이 버전으로 올리세요. PostgreSQL에는 아무것도 저장하지 않았습니다.`,
+  );
+}
+
 export type ImportHooks = {
   /** 파일을 조직의 폴더로 잇는다(files.ts). 던지면 DB 도 되돌린다 */
   files?: RelocateFiles;
@@ -173,7 +197,7 @@ export type ImportHooks = {
 /**
  * SQLite 를 옮긴다. 원본은 읽기만 한다. 먼저 모든 값을 살피고, 한 트랜잭션에서 넣고 **다시 읽어 내용까지** 견준다. 하나라도 다르면 모두
  * 되돌린다. `replace` 면 앞서 옮긴 것을 같은 트랜잭션에서 비운다.
- * 조직을 가로지르는 시스템 작업(withSystem)이다 — 로그인처럼 조직이 없는 테이블까지 한 트랜잭션에 담는다
+ * 조직을 가로지르는 시스템 작업(withSystem)이다
  */
 export async function importSqlite(
   pg: Pg,
@@ -186,6 +210,7 @@ export async function importSqlite(
   log(`SQLite 데이터를 가져옵니다: ${file}`);
   const source = await SqliteSource.open(file);
   try {
+    refuseLogins(source);
     const check = source.check();
     assertImportable(check);
     for (const { column, count } of check.replaced)

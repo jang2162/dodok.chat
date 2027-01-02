@@ -42,7 +42,7 @@ globalThis.Date = class extends RealDate {
   static override now = () => RealDate.now() + offset;
 } as DateConstructor;
 
-const { startDevFake, DEV_FAKE_LOCAL_TOKEN } = await import("./dev-fake");
+const { startDevFake, DEV_FAKE_OWNER_PASSWORD } = await import("./dev-fake");
 const { eq } = await import("drizzle-orm");
 const { agents, channels, conversations } = await import("../src/db/schema");
 const { addMember, createChannel } = await import("../src/modules/channels/service");
@@ -63,10 +63,10 @@ const { app } = dev;
 const { port } = app.fastify.server.address() as AddressInfo;
 
 /** 화면의 서버를 API 로 부른다 */
-const login = await fetch(`${dev.url}/api/v1/auth/local`, {
+const login = await fetch(`${dev.url}/api/auth/sign-in`, {
   method: "POST",
   headers: { "content-type": "application/json", origin: ORIGIN },
-  body: JSON.stringify({ token: DEV_FAKE_LOCAL_TOKEN }),
+  body: JSON.stringify({ login: "owner", password: DEV_FAKE_OWNER_PASSWORD }),
 });
 const cookie = login.headers.getSetCookie()[0]!.split(";")[0]!;
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {

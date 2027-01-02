@@ -23,7 +23,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
 
   beforeAll(async () => {
     app = await bootTestApp();
-    owner = (await login(app)).token;
+    owner = (await login(app)).cookie;
     Object.assign(member, await userWithRole(app, "mia", "member"));
     Object.assign(outsider, await userWithRole(app, "noah", "member"));
     agentId = uuid();
@@ -46,7 +46,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     app.fastify.inject({
       method: "POST",
       url: `/api/v1/delegations/${id}/gather-now`,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
     });
 
   /** 그 대화에 모으는 중 위임 하나 — 위임 글 M 과 아직 도는 구성원 런 */

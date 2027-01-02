@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
 import { authorizeRead } from "../../auth/policies";
-import { refuseScript, requirePolicy, requireRole, sessionUser } from "../../auth/roles";
+import { requirePolicy, requireRole, sessionUser } from "../../auth/roles";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
@@ -90,7 +90,6 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     owner,
     inSection(ctx.db, async (request) => {
       const { userId } = parseParams(MemberParams, request.params);
-      refuseScript(request);
       const { role } = parseBody(UpdateMemberRoleBody, request.body);
       const actor = sessionUser(request);
       const member = await changeRole(ctx, actor.workspaceId, actor.id, userId, role);

@@ -50,7 +50,7 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
   const adapter = new FakeAdapter();
   const app = await bootTestApp({}, { adapters: [adapter], ...deps });
   apps.push(app);
-  const { token, headers } = await login(app);
+  const { cookie: token, headers } = await login(app);
   const inject = (
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
@@ -105,8 +105,8 @@ const archivedError = { code: "CHANNEL_ARCHIVED" };
 describe("보관·보관 해제 REST", () => {
   it("admin 이 보관하면 200·archivedAt 이 시각, 다시 해도 200(멱등), member 403, 없는 id 404", async () => {
     const { app, archive } = await setup();
-    const admin = { authorization: `Bearer ${(await userWithRole(app, "ada", "admin")).token}` };
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const admin = { cookie: (await userWithRole(app, "ada", "admin")).cookie };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
 
     expect((await archive(undefined, member)).statusCode).toBe(403);
     const first = await archive(undefined, admin);
@@ -122,7 +122,7 @@ describe("보관·보관 해제 REST", () => {
 
   it("보관 해제는 200·archivedAt null, 살아 있는 채널도 200(멱등), member 403, 없는 id 404", async () => {
     const { app, archive, unarchive } = await setup();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     await archive();
     expect((await unarchive(undefined, member)).statusCode).toBe(403);
     const back = await unarchive();
@@ -162,7 +162,7 @@ describe("보관·보관 해제 REST", () => {
       name: "live",
     });
     await archive();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     const ids = async (url: string) =>
       ((await inject("GET", url, undefined, member)).json().channels as Channel[]).map((c) => c.id);
     expect(await ids("/api/v1/channels")).toEqual([live.id]);
@@ -469,7 +469,7 @@ describe("[Review Focus 4] 보관한 채널 읽기", () => {
       clientMsgId: "live-1",
     });
     await archive();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
 
     const session = `/api/v1/conversations/${root.conversationId}`;
     const list = await inject("GET", `${session}/messages`, undefined, member);
@@ -799,7 +799,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
 
   it("보관한 채널만 지운다 — 200·두 목록에서 빠짐, 살아 있으면 409, member 403, 없는 id 404, 다시 지우면 404", async () => {
     const { app, inject, channel, archive } = await setup();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     expect((await hide(inject, channel.id)).statusCode).toBe(409);
     await archive();
     expect((await hide(inject, channel.id, member)).statusCode).toBe(403);
@@ -814,7 +814,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
 
   it("모두 지우기는 그 순간 보관한 일반 채널만 세어 지우고 살아 있는 채널은 그대로 — member 403", async () => {
     const { app, inject, archive } = await setup();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     const second = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -852,7 +852,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
     for (const id of [channel.id, second.id, third.id]) await archive(id);
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const member = await userWithRole(app, "bee", "member");
-    const socket = await connectWire(app, member.token);
+    const socket = await connectWire(app, member.cookie);
     try {
       const one = waitFor(socket, "channel.hidden");
       expect((await hide(inject, channel.id)).statusCode).toBe(200);
@@ -886,7 +886,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
     await archive(second.id);
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const member = await userWithRole(app, "bee", "member");
-    const sockets = [await connectWire(app, token), await connectWire(app, member.token)];
+    const sockets = [await connectWire(app, token), await connectWire(app, member.cookie)];
     const roomSize = (id: string) =>
       app.io.sockets.adapter.rooms.get(orgRooms(app.workspaceId).channel(id))?.size ?? 0;
     try {

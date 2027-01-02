@@ -20,8 +20,8 @@ import { channelConversation, sendTarget } from "../helpers/seed";
 
 describe("통합 — 읽지 않음 팬아웃", () => {
   let app: App;
-  let a: { id: string; token: string };
-  let b: { id: string; token: string };
+  let a: { id: string; cookie: string };
+  let b: { id: string; cookie: string };
   let a1: WireClient;
   let a2: WireClient;
   let bs: WireClient;
@@ -69,7 +69,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       ),
     );
   const ready = async () => {
-    [a1, a2, bs] = [await wire(a.token), await wire(a.token), await wire(b.token)];
+    [a1, a2, bs] = [await wire(a.cookie), await wire(a.cookie), await wire(b.cookie)];
   };
   const unwrap = <T>(res: { ok: true; data: T } | { ok: false; error: { code: string } }): T => {
     if (!res.ok) throw new Error(res.error.code);
@@ -340,10 +340,10 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       async (role) => {
         const token =
           role === "owner"
-            ? (await login(app)).token
-            : (await userWithRole(app, `reads-${role}-${++n}`, "admin")).token;
+            ? (await login(app)).cookie
+            : (await userWithRole(app, `reads-${role}-${++n}`, "admin")).cookie;
         const [s1, s2] = [await wire(token), await wire(token)];
-        bs = await wire(b.token);
+        bs = await wire(b.cookie);
         const ch = await channel();
         const ownRead = waitFor(bs, "conversation.read");
         const sent = unwrap(await send(bs, ch.id)).message;

@@ -5,9 +5,9 @@ import { v7 as uuidv7 } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import { memberships } from "../src/db/schema";
-import { bootTestApp, joinMember, login, TEST_LOCAL_TOKEN } from "./helpers/app";
-import { loginSessionsOf, oldCookie, signInWeb } from "./helpers/session";
-import { connectWeb, connectWire, openWire, type WireClient } from "./helpers/wire";
+import { bootTestApp, joinMember, TEST_OWNER_PASSWORD } from "./helpers/app";
+import { loginSessionsOf, signInWeb } from "./helpers/session";
+import { connectWeb, openWire, type WireClient } from "./helpers/wire";
 
 const ORIGIN = "http://localhost:5173";
 let app: App;
@@ -32,7 +32,7 @@ const answers = async (socket: WireClient) =>
   (await socket.timeout(2_000).emitWithAck("channel.unsubscribe", { channelId: uuidv7() })).ok;
 const post = (url: string, payload: object | undefined, cookie: string) =>
   app.fastify.inject({ method: "POST", url, headers: { cookie }, ...(payload ? { payload } : {}) });
-const sql = (text: string, values: unknown[] = []) => app.auth.old.pool.query(text, values);
+const sql = (text: string, values: unknown[] = []) => app.db.pg.pool.query(text, values);
 const DROPPED = "io server disconnect";
 
 describe("붙기", () => {
@@ -47,28 +47,21 @@ describe("붙기", () => {
       socket.once("connect_error", (err) => done((err as { data?: { code?: string } }).data?.code ?? "?"));
     });
 
-  it("로그인 쿠키, 업데이트하기 전의 쿠키, 스크립트의 값으로 붙는다. 그 밖은 UNAUTHORIZED", async () => {
+  it("로그인 쿠키로 붙는다. 그 밖은 UNAUTHORIZED", async () => {
     await boot();
-    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
-    const old = await oldCookie(app, app.ownerUserId);
-    const script = await login(app);
+    const { cookie } = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
+    const value = decodeURIComponent(/session_token=([^;]+)/.exec(cookie)![1]!);
     const origin = { origin: ORIGIN };
     expect({
       login: await attempt({}, { ...origin, cookie }),
-      old: await attempt({}, { ...origin, cookie: old.cookie }),
-      script: await attempt({ token: script.token }),
-      // 토큰이 있으면 그것만 본다
-      tokenFirst: await attempt({ token: "bogus" }, { ...origin, cookie }),
+      // 악수에 실은 값은 보지 않는다
+      token: await attempt({ token: value }, origin),
       // 쿠키는 포트를 가리지 않는다 — 같은 컴퓨터의 다른 화면이 실어 보낼 수 있다
       otherPort: await attempt({}, { origin: "http://localhost:5174", cookie }),
       otherScheme: await attempt({}, { origin: "https://localhost:5173", cookie }),
       noOrigin: await attempt({}, { cookie }),
       crossSite: await attempt({}, { origin: "https://evil.example", cookie }),
-      crossSiteOld: await attempt({}, { origin: "https://evil.example", cookie: old.cookie }),
-      scriptInCookie: await attempt(
-        {},
-        { ...origin, cookie: `dodok.session=${encodeURIComponent(script.token)}` },
-      ),
+      oldCookie: await attempt({}, { ...origin, cookie: `dodok.session=${encodeURIComponent(value)}` }),
       none: await attempt({}, origin),
       wrong: await attempt(
         {},
@@ -77,31 +70,32 @@ describe("붙기", () => {
       protocol: await attempt({ protocol: WIRE_PROTOCOL + 1 }, { ...origin, cookie }),
     }).toEqual({
       login: "connected",
-      old: "connected",
-      script: "connected",
-      tokenFirst: "UNAUTHORIZED",
+      token: "UNAUTHORIZED",
       otherPort: "UNAUTHORIZED",
       otherScheme: "UNAUTHORIZED",
       // 브라우저가 아니다
       noOrigin: "connected",
       crossSite: "UNAUTHORIZED",
-      crossSiteOld: "UNAUTHORIZED",
-      scriptInCookie: "UNAUTHORIZED",
+      oldCookie: "UNAUTHORIZED",
       none: "UNAUTHORIZED",
       wrong: "UNAUTHORIZED",
       protocol: "PROTOCOL_MISMATCH",
     });
   });
 
-  it("악수는 세션을 늘리거나 옛 쿠키를 바꾸지 않는다 — 쿠키를 실을 수 있는 응답에 남긴다", async () => {
+  it("악수는 세션을 늘리지 않는다 — 쿠키를 실을 수 있는 응답에 남긴다", async () => {
     await boot();
-    const old = await oldCookie(app, app.ownerUserId);
+    const bee = await joinMember(app);
+    await sql("UPDATE core.session SET expires_at = now() + interval '28 days' WHERE user_id = $1", [bee.id]);
+    const until = async () =>
+      (await sql("SELECT expires_at FROM core.session WHERE user_id = $1", [bee.id])).rows;
+    const before = await until();
     const res = await fetch(`${app.url}/socket.io/?EIO=4&transport=polling`, {
-      headers: { cookie: old.cookie, origin: ORIGIN },
+      headers: { cookie: bee.cookie, origin: ORIGIN },
     });
     expect(res.headers.getSetCookie()).toEqual([]);
-    await web(old.cookie);
-    expect(await loginSessionsOf(app, app.ownerUserId)).toEqual([]);
+    await web(bee.cookie);
+    expect(await until()).toEqual(before);
   });
 
   it("비활성 멤버는 살아 있는 세션으로도 붙지 못한다", async () => {
@@ -136,29 +130,30 @@ describe("끊기 — 이 서버에서 끝낸 세션은 바로", () => {
     expect(await answers(other)).toBe(true);
   });
 
-  it("비밀번호를 바꾸면 다른 기기만 끊긴다 — 업데이트하기 전의 쿠키로 붙은 것과 스크립트도", async () => {
+  it("비밀번호를 바꾸면 다른 기기만 끊긴다", async () => {
     await boot();
     const bee = await joinMember(app);
     const mine = await web(bee.cookie);
-    const ownerSocket = await web((await signInWeb(app, "owner", TEST_LOCAL_TOKEN)).cookie);
+    const ownerSocket = await web((await signInWeb(app, "owner", TEST_OWNER_PASSWORD)).cookie);
     const others = [
       await web((await signInWeb(app, bee.email, bee.password)).cookie),
-      await web((await oldCookie(app, bee.id)).cookie),
-      await connectWire(app, (await app.auth.old.openScript(bee.id)).value),
+      await web((await signInWeb(app, bee.email, bee.password)).cookie),
     ];
-    sockets.push(others[2]!);
     const reasons = Promise.all(others.map(ended));
     const body = { currentPassword: bee.password, newPassword: "a-brand-new-password" };
     const res = await post("/api/auth/change-password", body, bee.cookie);
     expect(res.statusCode, res.body).toBeLessThan(300);
-    expect(await reasons).toEqual([DROPPED, DROPPED, DROPPED]);
+    expect(await reasons).toEqual([DROPPED, DROPPED]);
     expect([await answers(mine), await answers(ownerSocket)]).toEqual([true, true]);
   });
 
   it("끊을 세션이 없으면 아무도 끊지 않는다", async () => {
     await boot();
     const bee = await joinMember(app);
-    const all = [await web(bee.cookie), await web((await signInWeb(app, "owner", TEST_LOCAL_TOKEN)).cookie)];
+    const all = [
+      await web(bee.cookie),
+      await web((await signInWeb(app, "owner", TEST_OWNER_PASSWORD)).cookie),
+    ];
     const body = { currentPassword: bee.password, newPassword: "a-brand-new-password" };
     expect((await post("/api/auth/change-password", body, bee.cookie)).statusCode).toBeLessThan(300);
     expect(await Promise.all(all.map(answers))).toEqual([true, true]);
@@ -181,37 +176,20 @@ describe("끊기 — 이 서버에서 끝낸 세션은 바로", () => {
 });
 
 describe("끊기 — 기한이 지나거나 다른 프로세스가 끝낸 세션은 다음 확인에", () => {
-  it("세 가지 세션 모두 줄이 지워지고 소켓이 끊긴다. 살아 있는 것은 남는다", async () => {
+  it("줄이 지워지고 소켓이 끊긴다. 살아 있는 것은 남는다", async () => {
     await boot({ sessionSweepIntervalMs: 30 });
     const bee = await joinMember(app);
     const late = await signInWeb(app, bee.email, bee.password);
     const gone = await signInWeb(app, bee.email, bee.password);
     const ids = await loginSessionsOf(app, bee.id);
-    const old = await oldCookie(app, bee.id);
-    const script = await app.auth.old.openScript(bee.id);
-    const kept = [
-      await web(bee.cookie),
-      await web((await oldCookie(app, bee.id)).cookie),
-      await connectWire(app, (await app.auth.old.openScript(bee.id)).value),
-    ];
-    const cut = [
-      await web(late.cookie),
-      await web(gone.cookie),
-      await web(old.cookie),
-      await connectWire(app, script.value),
-    ];
-    sockets.push(kept[2]!, cut[3]!);
+    const kept = await web(bee.cookie);
+    const cut = [await web(late.cookie), await web(gone.cookie)];
     const reasons = Promise.all(cut.map(ended));
-    const past = "expires_at = now() - interval '1 second'";
-    await sql(`UPDATE core.session SET ${past} WHERE id = $1`, [ids[1]]);
+    await sql("UPDATE core.session SET expires_at = now() - interval '1 second' WHERE id = $1", [ids[1]]);
     // 명령은 다른 프로세스라 이 서버에 알리지 못한다
     await sql("DELETE FROM core.session WHERE id = $1", [ids[2]]);
-    await sql(`UPDATE public.session SET ${past} WHERE id = ANY($1)`, [[old.id, script.id]]);
-    expect(await reasons).toEqual(Array(4).fill(DROPPED));
-    expect(await Promise.all(kept.map(answers))).toEqual([true, true, true]);
+    expect(await reasons).toEqual([DROPPED, DROPPED]);
+    expect(await answers(kept)).toBe(true);
     expect(await loginSessionsOf(app, bee.id)).toEqual([ids[0]]);
-    expect(
-      (await sql("SELECT 1 FROM public.session WHERE id = ANY($1)", [[old.id, script.id]])).rows,
-    ).toEqual([]);
   });
 });

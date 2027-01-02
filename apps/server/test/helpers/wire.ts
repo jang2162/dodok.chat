@@ -43,12 +43,12 @@ function connected(socket: WireClient): Promise<WireClient> {
 const socketDbs = new WeakMap<WireClient, DbOrTx>();
 export const wireDb = (socket: WireClient): DbOrTx | undefined => socketDbs.get(socket);
 
-/** 세션 토큰·현재 프로토콜로 접속하고 connect 를 기다린다. 닫는 건 호출자 몫. */
+/** 그 쿠키와 현재 프로토콜로 접속하고 connect 를 기다린다. 닫는 건 호출자 몫. */
 export function connectWire(
   target: { readonly url: string; readonly db?: DbOrTx },
-  sessionToken: string,
+  cookie: string,
 ): Promise<WireClient> {
-  const socket = openWire(target, { token: sessionToken, protocol: WIRE_PROTOCOL });
+  const socket = openWire(target, { protocol: WIRE_PROTOCOL }, { cookie });
   if (target.db) socketDbs.set(socket, target.db);
   return connected(socket);
 }

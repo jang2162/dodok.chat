@@ -120,7 +120,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     app = await bootTestApp();
     await listen(app);
     // 앱당 login 1회 — /auth/local 은 5회/분 레이트리밋
-    ({ token } = await login(app));
+    ({ cookie: token } = await login(app));
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -129,20 +129,25 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     await app.close();
   });
 
-  it("(a) 토큰 없음·무효 토큰은 UNAUTHORIZED, 프로토콜이 다르면 토큰보다 먼저 PROTOCOL_MISMATCH, 다른 조직은 NOT_FOUND", async () => {
+  it("(a) 쿠키가 없거나 틀리면 UNAUTHORIZED, 프로토콜이 다르면 세션보다 먼저 PROTOCOL_MISMATCH, 다른 조직은 NOT_FOUND", async () => {
     const cases = [
       { auth: { protocol: WIRE_PROTOCOL }, code: "UNAUTHORIZED" },
-      { auth: { token: "not-a-session", protocol: WIRE_PROTOCOL }, code: "UNAUTHORIZED" },
-      { auth: { token: "한글\n토큰", protocol: WIRE_PROTOCOL }, code: "UNAUTHORIZED" },
-      { auth: { token, protocol: 99 }, code: "PROTOCOL_MISMATCH" },
+      {
+        auth: { protocol: WIRE_PROTOCOL },
+        cookie: "dodok.session_token=not-a-session",
+        code: "UNAUTHORIZED",
+      },
+      // 악수에 실은 값으로는 붙지 못한다 — 0.22 까지의 스크립트가 쓰던 자리다
+      { auth: { token, protocol: WIRE_PROTOCOL }, code: "UNAUTHORIZED" },
+      { auth: { protocol: 99 }, cookie: token, code: "PROTOCOL_MISMATCH" },
       { auth: { protocol: 99 }, code: "PROTOCOL_MISMATCH" },
-      { auth: { token }, code: "PROTOCOL_MISMATCH" },
-      { auth: { token, protocol: WIRE_PROTOCOL, org: "other" }, code: "NOT_FOUND" },
-      { auth: { token, protocol: WIRE_PROTOCOL, org: 1 }, code: "NOT_FOUND" },
+      { auth: {}, cookie: token, code: "PROTOCOL_MISMATCH" },
+      { auth: { protocol: WIRE_PROTOCOL, org: "other" }, cookie: token, code: "NOT_FOUND" },
+      { auth: { protocol: WIRE_PROTOCOL, org: 1 }, cookie: token, code: "NOT_FOUND" },
       { auth: { protocol: WIRE_PROTOCOL, org: "other" }, code: "UNAUTHORIZED" },
     ];
-    for (const { auth, code } of cases) {
-      const socket = openWire(app, auth);
+    for (const { auth, cookie, code } of cases) {
+      const socket = openWire(app, auth, cookie === undefined ? {} : { cookie });
       sockets.push(socket);
       const err = await connectError(socket);
       expect(err.message).toBe(code);
@@ -158,7 +163,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
   });
 
   it("(a) 조직 이름을 실어도 기본 조직이면 붙는다", async () => {
-    const socket = openWire(app, { token, protocol: WIRE_PROTOCOL, org: "default" });
+    const socket = openWire(app, { protocol: WIRE_PROTOCOL, org: "default" }, { cookie: token });
     sockets.push(socket);
     await new Promise<void>((resolve, reject) => {
       socket.once("connect", resolve);
@@ -179,7 +184,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/channels",
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       payload: { name: "wire-created" },
     });
     expect(res.statusCode).toBe(201);
@@ -532,7 +537,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
 
   beforeAll(async () => {
     app = await bootTestApp();
-    ({ token } = await login(app));
+    ({ cookie: token } = await login(app));
   });
   afterEach(async () => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -832,7 +837,7 @@ describe("wire 백프레셔 (wireMaxPending: 3)", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { wireMaxPending: 3 });
     await listen(app);
-    ({ token } = await login(app));
+    ({ cookie: token } = await login(app));
   });
   afterAll(async () => {
     for (const socket of sockets.splice(0)) socket.close();

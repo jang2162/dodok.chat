@@ -5,12 +5,12 @@ import { approvalDeciders } from "../approvals/deciders";
 import { isClosed } from "../board/rules";
 import { currentConversation, itemOfConversation, linksOf } from "../board/store";
 import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
-import { and, asc, eq, gt, or } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
-import { loginSessionJoin } from "../../db/core-schema";
+import { loginSession } from "../../db/core-schema";
 import { type Db, type DbOrTx, one } from "../../db/client";
-import { agents, automations, channels, pushSubscriptions, runs, session, users } from "../../db/schema";
+import { agents, automations, channels, pushSubscriptions, runs, users } from "../../db/schema";
 import type { SessionRef } from "../../auth/roles";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -38,10 +38,6 @@ import {
 /** 알림 받을 기기를 등록한 사람과 그 세션. 그 세션이 끝나면 함께 지워진다 */
 export type PushOwner = { userId: string } & SessionRef;
 
-/** 세션의 표가 둘이라 칸도 둘이다. 하나만 채운다 — 까닭은 스키마 pushSubscriptions 주석 */
-export const boundTo = ({ sessionId, script }: SessionRef) =>
-  script ? { sessionId, loginSessionId: null } : { sessionId: null, loginSessionId: sessionId };
-
 /**
  * endpoint 로 upsert. 이미 다른 사용자에게 묶여 있으면 지금 사용자로 옮긴다 — 같은 브라우저에서 사람이 바뀌면
  * 앞 사람에게 뒷사람의 알림이 가지 않게(Review Focus 1). 등록한 세션도 지금 세션으로 옮긴다 — 구독은 그 세션이 사는 동안만
@@ -49,12 +45,10 @@ export const boundTo = ({ sessionId, script }: SessionRef) =>
  */
 export async function upsertSubscription(
   db: DbOrTx,
-  owner: PushOwner,
+  { userId, sessionId: loginSessionId }: PushOwner,
   input: PushSubscriptionInput,
   userAgent?: string,
 ): Promise<void> {
-  const { userId } = owner;
-  const bound = boundTo(owner);
   const now = new Date();
   const userAgentValue = userAgent ?? null;
   await db.login
@@ -62,7 +56,7 @@ export async function upsertSubscription(
     .values({
       id: uuidv7(),
       userId,
-      ...bound,
+      loginSessionId,
       endpoint: input.endpoint,
       keys: input.keys,
       userAgent: userAgentValue,
@@ -70,7 +64,7 @@ export async function upsertSubscription(
     })
     .onConflictDoUpdate({
       target: pushSubscriptions.endpoint,
-      set: { userId, ...bound, keys: input.keys, userAgent: userAgentValue, createdAt: now },
+      set: { userId, loginSessionId, keys: input.keys, userAgent: userAgentValue, createdAt: now },
     });
 }
 
@@ -93,14 +87,8 @@ export async function listSubscriptions(
   return db.login
     .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys })
     .from(pushSubscriptions)
-    .leftJoin(session, eq(session.id, pushSubscriptions.sessionId))
-    .leftJoin(loginSessionJoin, eq(loginSessionJoin.id, pushSubscriptions.loginSessionId))
-    .where(
-      and(
-        eq(pushSubscriptions.userId, userId),
-        or(gt(session.expiresAt, now), gt(loginSessionJoin.expiresAt, now)),
-      ),
-    )
+    .innerJoin(loginSession, eq(loginSession.id, pushSubscriptions.loginSessionId))
+    .where(and(eq(pushSubscriptions.userId, userId), gt(loginSession.expiresAt, now)))
     .orderBy(asc(pushSubscriptions.id));
 }
 

@@ -18,8 +18,8 @@ import { seedConversation } from "./helpers/seed";
 
 describe("PATCH /api/v1/messages/:id — 고치기", () => {
   let app: App;
-  let owner: { authorization: string };
-  let mia: { id: string; headers: { authorization: string } };
+  let owner: { cookie: string };
+  let mia: { id: string; headers: { cookie: string } };
   let n = 0;
   const updated: Message[] = [];
   const created: Message[] = [];
@@ -28,7 +28,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()] });
     ({ headers: owner } = await login(app));
     const user = await userWithRole(app, "mia-edit", "member");
-    mia = { id: user.id, headers: { authorization: `Bearer ${user.token}` } };
+    mia = { id: user.id, headers: { cookie: user.cookie } };
     app.bus.on("message.updated", ({ message }) => updated.push(message));
     app.bus.on("message.created", ({ message }) => created.push(message));
   });
@@ -88,7 +88,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     const { conversationId } = await newChannel();
     const m = await post(conversationId, mia.id, "mia 의 글");
     const other = await userWithRole(app, `bob-edit-${++n}`, "member");
-    for (const headers of [owner, { authorization: `Bearer ${other.token}` }]) {
+    for (const headers of [owner, { cookie: other.cookie }]) {
       const res = await patch(m.id, "남이 고침", headers);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });

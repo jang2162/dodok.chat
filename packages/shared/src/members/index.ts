@@ -69,11 +69,11 @@ export type AcceptInviteBody = z.infer<typeof AcceptInviteBody>;
 export const ResetPasswordBody = z.object({ token: z.string().min(1).max(200), password: Password });
 export type ResetPasswordBody = z.infer<typeof ResetPasswordBody>;
 
-/** owner 는 로컬 토큰, 멤버는 이메일+비밀번호(설계 「로그인」 절). strict — 두 모양이 섞이면 거절한다 */
-export const LocalLoginBody = z.union([
-  z.strictObject({ token: z.string().min(1).max(256) }),
-  z.strictObject({ email: z.email().max(254), password: z.string().min(1).max(256) }),
-]);
+/** 0.21 까지의 화면이 로그인할 때 보내는 것(`POST /auth/local`) */
+export const LocalLoginBody = z.strictObject({
+  email: z.email().max(254),
+  password: z.string().min(1).max(256),
+});
 export type LocalLoginBody = z.infer<typeof LocalLoginBody>;
 
 /** 워크스페이스 사람 목록 한 줄(wire `people.changed`, @멘션 해석, 참여자 표시) */
@@ -106,15 +106,6 @@ export const IssueResetLinkBody = z.object({
   resetSecondFactor: z.boolean().default(false),
 });
 export type IssueResetLinkBody = z.infer<typeof IssueResetLinkBody>;
-
-/** 0.21 까지 쓰던 로컬 토큰(`GET /local-token`, 소유자만) */
-export const LocalTokenStatus = z.object({
-  /** 아직 스크립트에서 통한다. 폐기했거나 기한이 지났으면 null */
-  usable: z.object({ expiresAt: IsoDateTime, lastUsedAt: IsoDateTime.nullable() }).nullable(),
-  /** 소유자의 비밀번호가 아직 그 토큰이다 */
-  isPassword: z.boolean(),
-});
-export type LocalTokenStatus = z.infer<typeof LocalTokenStatus>;
 
 export const UpdateMemberRoleBody = z.object({ role: z.enum(["admin", "member"]) });
 export type UpdateMemberRoleBody = z.infer<typeof UpdateMemberRoleBody>;

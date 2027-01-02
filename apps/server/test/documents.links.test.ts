@@ -89,7 +89,7 @@ describe("문서를 링크로 공개", () => {
     owner = (await login(app)).headers;
     const person = async (handle: string) => {
       const u = await userWithRole(app, handle, "member");
-      return { id: u.id, headers: { authorization: `Bearer ${u.token}` } };
+      return { id: u.id, headers: { cookie: u.cookie } };
     };
     [mia, jun] = [await person("mia"), await person("jun")];
     channelId = (
@@ -326,7 +326,7 @@ describe("문서를 링크로 공개", () => {
     const byOwner = await shared(owner);
     const second = await publish();
     const admin = await userWithRole(app, "lee", "admin");
-    const byAdmin = await shared({ authorization: `Bearer ${admin.token}` }, undefined, second);
+    const byAdmin = await shared({ cookie: admin.cookie }, undefined, second);
     for (const user of [kim.id, admin.id])
       expect((await call("POST", `/api/v1/members/${user}/deactivate`, owner)).statusCode).toBeLessThan(300);
     expect([await open(byOwner), await open(byAdmin)]).toEqual([404, 404]);

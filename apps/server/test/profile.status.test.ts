@@ -170,7 +170,7 @@ describe("expireStatuses·startStatusExpiry", () => {
 
 describe("PUT /api/v1/me/status", () => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
 
   beforeAll(async () => {
     app = await bootTestApp();
@@ -231,7 +231,7 @@ describe("PUT /api/v1/me/status", () => {
 
   it("member 도 자기 상태를 바꾼다", async () => {
     const mia = await userWithRole(app, "mia", "member");
-    const res = await put({ mode: "dnd", modeUntil: null }, { authorization: `Bearer ${mia.token}` });
+    const res = await put({ mode: "dnd", modeUntil: null }, { cookie: mia.cookie });
     expect(res.statusCode).toBe(200);
     expect(res.json().status.mode).toBe("dnd");
   });

@@ -44,7 +44,7 @@ import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, openWire, recordEvents, type WireClient } from "./helpers/wire";
 import { channelConversation, sendTarget } from "./helpers/seed";
-import { browserOf, openSession } from "./helpers/session";
+import { openSession } from "./helpers/session";
 
 describe("멤버 비활성화·다시 활성화", () => {
   let app: App;
@@ -61,7 +61,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       { adapters: [adapter], limits: { localLoginPerMin: 1000, invitePublicPerMin: 1000 } },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ownerToken = (await login(app)).token;
+    ownerToken = (await login(app)).cookie;
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -74,7 +74,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
   const open = (url: string, payload: object) => app.fastify.inject({ method: "POST", url, payload });
@@ -105,14 +105,14 @@ describe("멤버 비활성화·다시 활성화", () => {
     });
     expect(res.statusCode).toBe(200);
     const { id } = (res.json() as { user: { id: string } }).user;
-    return { id, token: (await openSession(app, id)).token, handle, email };
+    return { id, token: (await openSession(app, id)).cookie, handle, email };
   };
   const loginWith = (email: string, password: string) => open("/api/v1/auth/local", { email, password });
   const askReset = async (token: string, userId: string) =>
     app.fastify.inject({
       method: "POST",
       url: `/api/v1/members/${userId}/reset-link`,
-      headers: await browserOf(app, token),
+      headers: { cookie: token },
     });
   const issueReset = async (token: string, userId: string) => {
     const res = await askReset(token, userId);
@@ -131,14 +131,9 @@ describe("멤버 비활성화·다시 활성화", () => {
     );
   const membership = async (userId: string) =>
     one(app.db.select().from(memberships).where(eq(memberships.userId, userId)));
-  /** 로그인 세션과 스크립트 세션 모두 */
   const sessionsOf = async (userId: string) =>
-    (
-      await app.auth.old.pool.query<{ id: string }>(
-        "SELECT id FROM public.session WHERE user_id = $1 UNION ALL SELECT id::text FROM core.session WHERE user_id = $2",
-        [userId, userId],
-      )
-    ).rows;
+    (await app.db.pg.pool.query<{ id: string }>("SELECT id FROM core.session WHERE user_id = $1", [userId]))
+      .rows;
   const serviceDeps = () => ({
     db: app.db,
     auth: app.auth,
@@ -171,13 +166,13 @@ describe("멤버 비활성화·다시 활성화", () => {
           for (const target of [otherAdmin, member])
             expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
         }
-        expect((await send(admin.token, otherAdmin.id)).statusCode).toBe(403);
-        expect((await send(actorMember.token, member.id)).statusCode).toBe(403);
-        expect((await send(admin.token, app.ownerUserId)).statusCode).toBe(403);
+        expect((await send(admin.cookie, otherAdmin.id)).statusCode).toBe(403);
+        expect((await send(actorMember.cookie, member.id)).statusCode).toBe(403);
+        expect((await send(admin.cookie, app.ownerUserId)).statusCode).toBe(403);
         expect((await send(ownerToken, app.ownerUserId)).statusCode).toBe(403);
         expect((await send(ownerToken, uuid())).statusCode).toBe(404);
 
-        const ok = await send(admin.token, member.id);
+        const ok = await send(admin.cookie, member.id);
         expect(ok.statusCode).toBe(200);
         const row = (ok.json() as { member: MemberRow }).member;
         expect(row).toMatchObject({ id: member.id, role: "member" });
@@ -186,7 +181,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         expect((await membership(otherAdmin.id))?.deactivatedAt === null).toBe(send === reactivate);
         // 같은 상태로 다시 불러도 200(멱등) — 시각은 그대로
         const before = (await membership(member.id))?.deactivatedAt;
-        expect((await send(admin.token, member.id)).statusCode).toBe(200);
+        expect((await send(admin.cookie, member.id)).statusCode).toBe(200);
         expect((await membership(member.id))?.deactivatedAt).toEqual(before);
       });
     }
@@ -196,7 +191,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const member = await person("member");
       const adminSession = await openSession(app, admin.id);
       expect((await deactivate(ownerToken, admin.id)).statusCode).toBe(200);
-      expect((await deactivate(adminSession.token, member.id)).statusCode).toBe(401);
+      expect((await deactivate(adminSession.cookie, member.id)).statusCode).toBe(401);
       expect((await membership(member.id))?.deactivatedAt).toBeNull();
     });
 
@@ -222,19 +217,19 @@ describe("멤버 비활성화·다시 활성화", () => {
       const extra = await openSession(app, target.id);
       await upsertSubscription(
         app.db,
-        { userId: target.id, sessionId: extra.id, script: true },
+        { userId: target.id, sessionId: extra.id },
         { endpoint: `https://push.example/${target.handle}`, keys: { p256dh: "p", auth: "a" } },
       );
-      const issued = await call(target.token, "POST", "/api/v1/invites", { role: "member" });
+      const issued = await call(target.cookie, "POST", "/api/v1/invites", { role: "member" });
       const issuedInvite = IssuedInvite.parse(issued.json()).token;
-      const issuedReset = await issueReset(target.token, member.id);
+      const issuedReset = await issueReset(target.cookie, member.id);
       const aimedReset = await issueReset(ownerToken, target.id);
       const othersInvite = IssuedInvite.parse(
-        (await call(admin.token, "POST", "/api/v1/invites", { role: "member" })).json(),
+        (await call(admin.cookie, "POST", "/api/v1/invites", { role: "member" })).json(),
       ).token;
       const emailBefore = (await one(app.db.select().from(users).where(eq(users.id, target.id))))?.email;
 
-      const victim = await wire(target.token);
+      const victim = await wire(target.cookie);
       const disconnected = new Promise<string>((resolve) => victim.once("disconnect", resolve));
       const watcher = await wire(ownerToken);
       await new Promise<void>((resolve) =>
@@ -245,9 +240,9 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
 
       expect(await disconnected).toBe("io server disconnect");
-      expect((await call(target.token, "GET", "/api/v1/people")).statusCode).toBe(401);
-      expect((await call(extra.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
-      await expect(connectWire(app, target.token)).rejects.toMatchObject({ data: { code: "UNAUTHORIZED" } });
+      expect((await call(target.cookie, "GET", "/api/v1/people")).statusCode).toBe(401);
+      expect((await call(extra.cookie, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
+      await expect(connectWire(app, target.cookie)).rejects.toMatchObject({ data: { code: "UNAUTHORIZED" } });
       expect(await sessionsOf(target.id)).toHaveLength(0);
       expect(
         await app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, target.id)),
@@ -263,7 +258,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         email: emailBefore ?? null,
       });
       expect(
-        (await app.auth.old.pool.query('SELECT 1 FROM core."user" WHERE id = $1', [target.id])).rows,
+        (await app.db.pg.pool.query('SELECT 1 FROM core."user" WHERE id = $1', [target.id])).rows,
       ).toHaveLength(1);
       expect(
         await app.db
@@ -296,7 +291,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("비활성화 응답 뒤 그 사람의 열린 탭이 보낸 wire 요청은 하나도 닿지 않는다(Review Focus 2)", async () => {
       const member = await person("member");
       const ch = await channel("tab");
-      const victim = await wire(member.token);
+      const victim = await wire(member.cookie);
       await new Promise<void>((resolve) =>
         victim.emit("channel.subscribe", { channelId: ch.id }, () => resolve()),
       );
@@ -334,7 +329,7 @@ describe("멤버 비활성화·다시 활성화", () => {
             .where(eq(memberships.userId, member.id));
         next();
       });
-      const socket = openWire(app, { token: member.token, protocol: WIRE_PROTOCOL });
+      const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: member.cookie });
       sockets.push(socket);
       expect(await new Promise<string>((resolve) => socket.once("disconnect", resolve))).toBe(
         "io server disconnect",
@@ -344,7 +339,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("수락이 진행 중(claim 됨, used_by 없음)인 초대는 발급자를 비활성화하면 폐기된다 — 그 수락이 되돌아가도 링크는 무효, 이미 끝난 수락은 그대로", async () => {
       const admin = await person("admin");
       const issue = async () =>
-        IssuedInvite.parse((await call(admin.token, "POST", "/api/v1/invites", { role: "member" })).json())
+        IssuedInvite.parse((await call(admin.cookie, "POST", "/api/v1/invites", { role: "member" })).json())
           .token;
       const claiming = await issue();
       const claimingRow = await findValidInvite(app.db, claiming, new Date());
@@ -381,12 +376,12 @@ describe("멤버 비활성화·다시 활성화", () => {
       if (!session) throw new Error("session not found");
       await upsertSubscription(
         app.db,
-        { userId: member.id, sessionId: session.id, script: true },
+        { userId: member.id, sessionId: session.id },
         { endpoint: `https://push.example/${member.handle}`, keys: { p256dh: "p", auth: "a" } },
       );
       await upsertDevice(
         app.db,
-        { userId: member.id, sessionId: session.id, script: true },
+        { userId: member.id, sessionId: session.id },
         { platform: "android", token: "fcm-deactivate", appId: "chat.dodok.android" },
         new Date(),
       );
@@ -407,7 +402,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       ).rejects.toMatchObject({ status: 500, body: { code: "INTERNAL" } });
       expect(cut).toEqual([member.id]);
       expect((await membership(member.id))?.deactivatedAt).toBeInstanceOf(Date);
-      expect((await call(member.token, "GET", "/api/v1/people")).statusCode).toBe(401);
+      expect((await call(member.cookie, "GET", "/api/v1/people")).statusCode).toBe(401);
       const events = await app.db
         .select()
         .from(opsEvents)
@@ -649,7 +644,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("비활성 membership 의 소켓에는 역할 방 이벤트(ops.event)가 가지 않는다 — 끊기 전 틈이 있어도", async () => {
       const admin = await person("admin");
-      const socket = await wire(admin.token);
+      const socket = await wire(admin.cookie);
       const owner = await wire(ownerToken);
       const seen = recordEvents(socket, ["ops.event"]);
       const ownerSeen = recordEvents(owner, ["ops.event"]);
@@ -697,7 +692,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       const back = await loginWith(member.email, PASSWORD);
       expect(back.statusCode).toBe(200);
-      const { token } = await openSession(app, member.id);
+      const { cookie: token } = await openSession(app, member.id);
       expect((await call(token, "GET", "/api/v1/auth/me")).json()).toMatchObject({ role: "member" });
       const members = (
         (await call(token, "GET", `/api/v1/channels/${ch.id}/members`)).json() as { members: ChannelMember[] }
@@ -730,7 +725,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(await sessionsOf(member.id)).toHaveLength(1);
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect(await sessionsOf(member.id)).toHaveLength(0);
-      expect((await call(member.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
+      expect((await call(member.cookie, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
     });
 
     it("세션을 지우는 사이 행위자가 강등되면 트랜잭션 재검사가 403 — 대상은 비활성 그대로", async () => {
@@ -782,7 +777,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       // 비활성화가 세션을 지웠다 — 비밀번호로 다시 로그인한다
       const relogin = await loginWith(target.email, PASSWORD);
       expect(relogin.statusCode).toBe(200);
-      const { token } = await openSession(app, target.id);
+      const { cookie: token } = await openSession(app, target.id);
       const after = await call(token, "GET", "/api/v1/me/unread");
       expect(pick(after.json())).toEqual(before);
     });
@@ -814,8 +809,8 @@ describe("멤버 비활성화·다시 활성화", () => {
         expect(res.statusCode).toBe(201);
         return PersonalTokenIssued.parse(res.json()).raw;
       };
-      const mine = [await issue(target.token), await issue(target.token)];
-      const theirs = await issue(other.token);
+      const mine = [await issue(target.cookie), await issue(target.cookie)];
+      const theirs = await issue(other.cookie);
       for (const raw of [...mine, theirs]) expect(await verifyPersonalToken(app.db, raw)).toBeDefined();
 
       expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
@@ -891,10 +886,10 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await hide(ownerToken, member.id)).statusCode).toBe(409);
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect((await deactivate(ownerToken, otherAdmin.id)).statusCode).toBe(200);
-      expect((await hide(actorMember.token, member.id)).statusCode).toBe(403);
-      expect((await hide(admin.token, otherAdmin.id)).statusCode).toBe(403);
+      expect((await hide(actorMember.cookie, member.id)).statusCode).toBe(403);
+      expect((await hide(admin.cookie, otherAdmin.id)).statusCode).toBe(403);
       expect((await hide(ownerToken, uuid())).statusCode).toBe(404);
-      const ok = await hide(admin.token, member.id);
+      const ok = await hide(admin.cookie, member.id);
       expect(ok.statusCode).toBe(200);
       expect(ok.json()).toEqual({ ok: true });
       expect(await listed()).not.toContain(member.id);
@@ -944,8 +939,8 @@ describe("멤버 비활성화·다시 활성화", () => {
       const live = await person("member");
       for (const target of [offAdmin, offMember])
         expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
-      expect((await call(live.token, "POST", "/api/v1/members/hide-inactive")).statusCode).toBe(403);
-      const byAdmin = await call(admin.token, "POST", "/api/v1/members/hide-inactive");
+      expect((await call(live.cookie, "POST", "/api/v1/members/hide-inactive")).statusCode).toBe(403);
+      const byAdmin = await call(admin.cookie, "POST", "/api/v1/members/hide-inactive");
       expect(byAdmin.statusCode).toBe(200);
       expect((byAdmin.json() as { hidden: number }).hidden).toBeGreaterThanOrEqual(1);
       expect(await listed()).not.toContain(offMember.id);

@@ -227,7 +227,7 @@ export async function openChannelWire(
   channelId: string,
   sockets: WireClient[],
 ): Promise<WireLog> {
-  const socket = await connectWire(live.app, live.auth.token);
+  const socket = await connectWire(live.app, live.auth.cookie);
   sockets.push(socket);
   const log = recordWire(socket);
   await subscribe(socket, channelId);

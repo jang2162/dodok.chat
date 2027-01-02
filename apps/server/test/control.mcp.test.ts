@@ -29,7 +29,7 @@ describe("/mcp", () => {
   let app: App;
   let clock = 0;
   const lines: string[] = [];
-  let ownerHeaders: { authorization: string };
+  let ownerHeaders: { cookie: string };
   let n = 0;
   // 설치 파일 자리를 빈 디렉터리로 고정 — 빌드 산출물(packages/*/dist 의 tgz)이 있어도 404 가 기대대로 나오게
   const emptyDir = mkdtempSync(join(tmpdir(), "dodok-test-nofiles-"));

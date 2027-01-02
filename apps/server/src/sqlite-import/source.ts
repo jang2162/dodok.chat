@@ -88,6 +88,14 @@ export class SqliteSource {
     rmSync(this.dir, { recursive: true, force: true });
   }
 
+  /** 0.21 까지의 로그인을 가진 사람의 수. 가입하다 끊긴 사람(`users` 행이 없다)은 세지 않는다 */
+  logins(): number {
+    return this.sqlite
+      .prepare("SELECT count(*) FROM user WHERE id IN (SELECT id FROM users)")
+      .pluck()
+      .get() as number;
+  }
+
   /** 넣을 줄. 부모가 먼저 온다 */
   *insertRows(spec: TableSpec): Generator<PgRow> {
     for (const row of this.#read(spec, insertOrder(spec))) {
@@ -181,18 +189,9 @@ export class SqliteSource {
   #referenceProblems(): string[] {
     const broken = this.sqlite.pragma("foreign_key_check") as { table: string }[];
     const orgs = this.sqlite.prepare("SELECT count(*) FROM workspaces").pluck().get() as number;
-    // SQLite 에서는 users 를 가리켰다. 기기는 로그인의 것이라 이제 계정(user)을 가리킨다
-    const devices = this.sqlite
-      .prepare(
-        `SELECT count(*) FROM (SELECT user_id FROM push_subscriptions UNION ALL SELECT user_id FROM push_devices)
-         WHERE user_id NOT IN (SELECT id FROM user)`,
-      )
-      .pluck()
-      .get() as number;
     return [
       ...[...new Set(broken.map((b) => b.table))].map((t) => `${t}: 없는 것을 가리키는 행이 있습니다.`),
       ...(orgs > 1 ? [`workspaces: 워크스페이스가 ${orgs}개입니다. 하나만 가져올 수 있습니다.`] : []),
-      ...(devices > 0 ? [`알림 받을 기기 ${devices}개가 없는 계정을 가리킵니다.`] : []),
     ];
   }
 }

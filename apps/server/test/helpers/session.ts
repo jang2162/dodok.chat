@@ -1,16 +1,23 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { v7 as uuidv7 } from "uuid";
 import type { App } from "../../src/app";
-import { OLD_COOKIE } from "../../src/auth/old-session";
 import { testEnv } from "./env";
 
-/** 로그인을 거치지 않고 그 사람의 세션을 연다. token 은 `Authorization` 과 wire 에 싣는 스크립트 세션이고 id 는 그 줄의 것이다 */
-export async function openSession(app: App, userId: string): Promise<{ id: string; token: string }> {
-  const { id, value } = await app.auth.old.openScript(userId);
-  return { id, token: value };
-}
+const COOKIE = "dodok.session_token";
 
-/** 서버가 내준 스크립트 세션 값 → `public.session` 행의 token */
-export const rowTokenOf = (value: string): string => value.slice(0, value.lastIndexOf("."));
+/** 로그인을 거치지 않고 그 사람의 세션을 연다 — 로그인 패키지가 굽는 것과 같은 쿠키다. 2단계 인증을 켠 사람의 것은 통하지 않는다 */
+export async function openSession(
+  app: Pick<App, "db">,
+  userId: string,
+): Promise<{ id: string; cookie: string }> {
+  const [id, token] = [uuidv7(), randomBytes(24).toString("base64url")];
+  await app.db.pg.pool.query(
+    "INSERT INTO core.session (id, user_id, token, expires_at) VALUES ($1, $2, $3, now() + interval '30 days')",
+    [id, userId, token],
+  );
+  const signature = createHmac("sha256", testEnv.AUTH_SECRET!).update(token).digest("base64");
+  return { id, cookie: `${COOKIE}=${encodeURIComponent(`${token}.${signature}`)}` };
+}
 
 /** 응답의 `Set-Cookie` 를 다음 요청에 실을 모양으로. 지우는 것은 뺀다 */
 export const cookieOf = (headers: { "set-cookie"?: string | string[] | undefined }): string =>
@@ -31,28 +38,9 @@ export async function signInWeb(app: App, login: string, password: string): Prom
   return { cookie: cookieOf(res.headers) };
 }
 
-/** 0.21 이 구운 쿠키 — 업데이트하기 전에 로그인한 브라우저 */
-export async function oldCookie(app: App, userId: string): Promise<{ id: string; cookie: string }> {
-  const [id, token] = [randomBytes(12).toString("hex"), randomBytes(24).toString("base64url")];
-  await app.auth.old.pool.query(
-    `INSERT INTO public.session (id, token, user_id, expires_at, created_at, updated_at)
-     VALUES ($1, $2, $3, now() + interval '20 days', now(), now())`,
-    [id, token, userId],
-  );
-  const signature = createHmac("sha256", testEnv.AUTH_SECRET!).update(token).digest("base64");
-  return { id, cookie: `${OLD_COOKIE}=${encodeURIComponent(`${token}.${signature}`)}` };
-}
-
-/** 스크립트 세션을 가진 사람의 브라우저 — 스크립트로는 할 수 없는 일(로그인 수단 바꾸기)을 재는 시험이 쓴다 */
-export async function browserOf(app: App, token: string): Promise<{ cookie: string }> {
-  const script = await app.auth.old.byBearer(token);
-  if (!script) throw new Error("살아 있는 스크립트 세션이 아니다");
-  return { cookie: (await oldCookie(app, script.userId)).cookie };
-}
-
-/** 그 사람의 새 로그인 세션 — 만든 순서 */
+/** 그 사람의 로그인 세션 — 만든 순서 */
 export async function loginSessionsOf(app: App, userId: string): Promise<string[]> {
-  const { rows } = await app.auth.old.pool.query<{ id: string }>(
+  const { rows } = await app.db.pg.pool.query<{ id: string }>(
     "SELECT id FROM core.session WHERE user_id = $1 ORDER BY created_at, id",
     [userId],
   );

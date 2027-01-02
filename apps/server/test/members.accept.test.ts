@@ -10,8 +10,7 @@ import { agents, invites, memberships, users } from "../src/db/schema";
 import { createLogger } from "../src/logger";
 import { findValidInvite } from "../src/modules/members/invites";
 import { bootTestApp, joinMember, login, userWithRole } from "./helpers/app";
-import { oldHash } from "./helpers/owner";
-import { browserOf, cookieOf, oldCookie, signInWeb } from "./helpers/session";
+import { cookieOf, openSession, signInWeb } from "./helpers/session";
 
 let app: App | undefined;
 afterEach(async () => {
@@ -42,12 +41,11 @@ const joinBody = (token: string, over: Record<string, unknown> = {}) => ({
 const me = (a: App, headers: Record<string, string>) => a.fastify.inject({ url: "/api/v1/auth/me", headers });
 
 async function counts(a: App) {
-  const logins = async (table: string) => (await a.auth.old.pool.query(`SELECT 1 FROM ${table}`)).rows.length;
+  const logins = async (table: string) => (await a.db.pg.pool.query(`SELECT 1 FROM ${table}`)).rows.length;
   return {
     users: (await a.db.select().from(users)).length,
     memberships: (await a.db.select().from(memberships)).length,
     logins: await logins('core."user"'),
-    oldLogins: await logins('public."user"'),
   };
 }
 
@@ -70,7 +68,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
   it("정상 가입 → 로그인 쿠키, /auth/me 의 role 이 초대의 역할, 초대는 소비·used_by", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    const issued = await issue(app, await browserOf(app, owner.token), "admin");
+    const issued = await issue(app, { cookie: owner.cookie }, "admin");
 
     const lookup = await app.fastify.inject({
       method: "POST",
@@ -123,7 +121,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const reset = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/members/${member.id}/reset-link`,
-      headers: await browserOf(app, owner.token),
+      headers: { cookie: owner.cookie },
     });
     const resetToken = (reset.json() as { token: string }).token;
 
@@ -151,7 +149,6 @@ describe("POST /api/v1/invites/lookup·accept", () => {
       users: before.users + 1,
       memberships: before.memberships + 1,
       logins: before.logins + 1,
-      oldLogins: before.oldLogins + 1,
     });
   });
 
@@ -339,31 +336,6 @@ describe("POST /api/v1/invites/lookup·accept", () => {
 });
 
 describe("이미 있는 이메일", () => {
-  it("0.21 에서 가입하다 끊긴 계정(users 행 없음)은 지우고 가입시킨다 — 그 계정의 비밀번호로는 들어오지 못한다", async () => {
-    app = await bootTestApp({}, roomy);
-    const owner = await login(app);
-    const ghost = uuidv7();
-    const { pool } = app.auth.old;
-    await pool.query(
-      `INSERT INTO public."user" (id, name, email, email_verified, created_at, updated_at) VALUES ($1, 'ghost', 'bee@example.com', true, now(), now())`,
-      [ghost],
-    );
-    await pool.query(
-      `INSERT INTO public.account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES ($1, $2::text, 'credential', $2::uuid, $3, now(), now())`,
-      [uuidv7(), ghost, oldHash("ghost-password-123")],
-    );
-    const old = await oldCookie(app, ghost);
-    const res = await accept(
-      app,
-      joinBody((await issue(app, owner.headers)).token, { email: "Bee@Example.com" }),
-    );
-    expect(res.statusCode, res.body).toBe(200);
-    expect((await pool.query('SELECT 1 FROM public."user" WHERE id = $1', [ghost])).rows).toEqual([]);
-    expect((await me(app, old)).statusCode).toBe(401);
-    await expect(signInWeb(app, "bee@example.com", "ghost-password-123")).rejects.toThrow("401");
-    await signInWeb(app, "bee@example.com", PASSWORD);
-  });
-
   it("쓰는 사람이 있으면 409 field:email — 그 사람의 세션과 계정은 그대로이고 초대도 남는다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
@@ -411,14 +383,14 @@ describe("재설정 링크", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const bee = await joinMember(app);
-    const old = await oldCookie(app, bee.id);
-    const { url, token: key, invite } = await linkFor(bee.id, await browserOf(app, owner.token));
+    const other = await openSession(app, bee.id);
+    const { url, token: key, invite } = await linkFor(bee.id, { cookie: owner.cookie });
     expect(url).toBe(`http://localhost:5173/recover#${key}`);
     expect(invite).toMatchObject({ kind: "reset", targetUserId: bee.id });
     const done = await post("/api/auth/recover", { key, password: NEXT });
     expect(done.statusCode, done.body).toBeLessThan(300);
     expect(cookieOf(done.headers)).not.toContain("session_token");
-    for (const headers of [{ cookie: bee.cookie }, { cookie: old.cookie }])
+    for (const headers of [{ cookie: bee.cookie }, { cookie: other.cookie }])
       expect((await me(app, headers)).statusCode).toBe(401);
     await expect(signInWeb(app, bee.email, PASSWORD)).rejects.toThrow("401");
     await signInWeb(app, bee.email, NEXT);
@@ -429,7 +401,7 @@ describe("재설정 링크", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const bee = await joinMember(app);
-    const { token } = await linkFor(bee.id, await browserOf(app, owner.token));
+    const { token } = await linkFor(bee.id, { cookie: owner.cookie });
     expect((await post("/api/v1/invites/lookup", { token })).statusCode).toBe(404);
     expect((await post("/api/v1/invites/reset", { token, password: NEXT })).statusCode).toBe(404);
     expect(await usable(token)).toBe(true);
@@ -440,8 +412,8 @@ describe("재설정 링크", () => {
     const owner = await login(app);
     const bee = await joinMember(app);
     const [first, second] = [
-      await linkFor(bee.id, await browserOf(app, owner.token)),
-      await linkFor(bee.id, await browserOf(app, owner.token)),
+      await linkFor(bee.id, { cookie: owner.cookie }),
+      await linkFor(bee.id, { cookie: owner.cookie }),
     ];
     expect([await usable(first.token), await usable(second.token)]).toEqual([false, true]);
   });
@@ -450,7 +422,7 @@ describe("재설정 링크", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const bee = await joinMember(app);
-    const browser = await browserOf(app, owner.token);
+    const browser = { cookie: owner.cookie };
     for (const take of ["demote", "deactivate"] as const) {
       const admin = await joinMember(app, { handle: `admin-${take}`, role: "admin" });
       const lose = () =>
@@ -464,8 +436,8 @@ describe("재설정 링크", () => {
     }
     const admin = await joinMember(app, { handle: "admin3", role: "admin" });
     await linkFor(bee.id, { cookie: admin.cookie });
-    const byOwner = await linkFor(bee.id, await browserOf(app, owner.token));
-    await setRole(admin.id, "member", await browserOf(app, owner.token));
+    const byOwner = await linkFor(bee.id, { cookie: owner.cookie });
+    await setRole(admin.id, "member", { cookie: owner.cookie });
     expect(await usable(byOwner.token)).toBe(true);
   });
 
@@ -475,12 +447,12 @@ describe("재설정 링크", () => {
     const admin = await joinMember(app, { handle: "chief", role: "admin" });
     const bee = await joinMember(app);
     const byAdmin = await linkFor(bee.id, { cookie: admin.cookie });
-    await setRole(bee.id, "admin", await browserOf(app, owner.token));
+    await setRole(bee.id, "admin", { cookie: owner.cookie });
     expect(await usable(byAdmin.token)).toBe(false);
-    await setRole(bee.id, "member", await browserOf(app, owner.token));
+    await setRole(bee.id, "member", { cookie: owner.cookie });
     expect(await usable(byAdmin.token)).toBe(false);
-    const byOwner = await linkFor(bee.id, await browserOf(app, owner.token));
-    await setRole(bee.id, "admin", await browserOf(app, owner.token));
+    const byOwner = await linkFor(bee.id, { cookie: owner.cookie });
+    await setRole(bee.id, "admin", { cookie: owner.cookie });
     expect(await usable(byOwner.token)).toBe(true);
     await post(`/api/v1/members/${bee.id}/deactivate`, {}, owner.headers);
     expect(await usable(byOwner.token)).toBe(false);
@@ -496,7 +468,7 @@ describe("재설정 링크", () => {
     app.auth.revokeRecoveryLink = async () => {
       throw new Error("disk I/O error");
     };
-    expect((await setRole(admin.id, "member", await browserOf(app, owner.token))).statusCode).toBe(500);
+    expect((await setRole(admin.id, "member", { cookie: owner.cookie })).statusCode).toBe(500);
     app.auth.revokeRecoveryLink = revokeRecoveryLink;
     expect((await me(app, admin)).json()).toMatchObject({ role: "admin" });
   });

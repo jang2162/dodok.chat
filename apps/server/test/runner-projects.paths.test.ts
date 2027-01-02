@@ -33,7 +33,7 @@ describe("프로젝트의 폴더", () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = (await login(app)).headers;
-    member = { authorization: `Bearer ${(await userWithRole(app, "mo", "member")).token}` };
+    member = { cookie: (await userWithRole(app, "mo", "member")).cookie };
     const issued = IssueRunnerTokenResult.parse(
       (await call("POST", "/setup/runner-tokens", { label: "맥북" })).json(),
     );

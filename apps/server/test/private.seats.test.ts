@@ -16,7 +16,7 @@ import { patchOpsSettings } from "../src/modules/ops/settings";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
 import { lineUp, MANY_ROUND_TRIPS_MS } from "./helpers/db";
-import { bearer, leaks, type Room, seedRoom, type User } from "./helpers/private";
+import { signedIn, leaks, type Room, seedRoom, type User } from "./helpers/private";
 import { createRunnerAgentForTest } from "./helpers/seed";
 import { openSession } from "./helpers/session";
 import { connectWire, type WireClient } from "./helpers/wire";
@@ -50,7 +50,7 @@ describe("비공개 채널의 사람", () => {
       },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     mia = await userWithRole(app, "mia", "member");
     kai = await userWithRole(app, "kai", "admin");
     jun = await userWithRole(app, "jun", "member");
@@ -76,7 +76,7 @@ describe("비공개 채널의 사람", () => {
     app.fastify.inject({
       method: method as "GET",
       url: `/api/v1/orgs/default${path}`,
-      headers: bearer(as),
+      headers: signedIn(as),
       ...(payload === undefined ? {} : { payload }),
     });
   const at = (tail = "") => `/channels/${room.channelId}${tail}`;
@@ -96,12 +96,12 @@ describe("비공개 채널의 사람", () => {
     const res = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/members/${user.id}/${active ? "reactivate" : "deactivate"}`,
-      headers: bearer(owner),
+      headers: signedIn(owner),
     });
     expect(res.statusCode, res.body).toBe(200);
   };
   const listen = async (user: User) => {
-    const socket = await connectWire(app, user.token);
+    const socket = await connectWire(app, user.cookie);
     sockets.push(socket);
     const seen: { event: string; text: string }[] = [];
     socket.onAny((event: string, p: unknown) => seen.push({ event, text: JSON.stringify(p) ?? "" }));
@@ -260,12 +260,12 @@ describe("비공개 채널의 사람", () => {
     it("길이 열리지 않았으면 거절하고 아무것도 바꾸지 않는다", async () => {
       const shut = await bootTestApp({}, { adapters: [new FakeAdapter()], privateChannels: false });
       try {
-        const token = (await login(shut)).token;
+        const token = (await login(shut)).cookie;
         const send = async (method: "GET" | "POST", url: string, payload?: object) =>
           shut.fastify.inject({
             method,
             url: `/api/v1/orgs/default${url}`,
-            headers: { authorization: `Bearer ${token}` },
+            headers: { cookie: token },
             ...(payload ? { payload } : {}),
           });
         const { id } = (await send("POST", "/channels", { name: "공개방" })).json().channel;
@@ -345,7 +345,7 @@ describe("비공개 채널의 사람", () => {
         [...app.io.sockets.sockets.values()].filter(
           (s) => s.data.userId === kai.id && [...s.rooms].some((r) => r.includes(room.channelId)),
         ).length;
-      const socket = await connectWire(app, kai.token);
+      const socket = await connectWire(app, kai.cookie);
       sockets.push(socket);
       const subscribe = async () =>
         socket.emitWithAck("channel.subscribe", { channelId: room.channelId } as never);
@@ -464,8 +464,8 @@ describe("비공개 채널의 사람", () => {
       const [seat] = await app.db.select().from(memberships).where(eq(memberships.userId, solo.id));
       expect(seat?.deactivatedAt).toBeNull();
       expect(await seats()).toEqual([{ id: solo.id, admin: true }]);
-      const { token } = await openSession(app, solo.id);
-      expect((await call({ id: solo.id, token }, "POST", at("/unarchive"))).statusCode).toBe(200);
+      const { cookie: token } = await openSession(app, solo.id);
+      expect((await call({ id: solo.id, cookie: token }, "POST", at("/unarchive"))).statusCode).toBe(200);
     });
   });
 
@@ -577,7 +577,7 @@ describe("비공개 채널의 사람", () => {
       runId: room.runId,
     };
     await app.db.update(runs).set({ requestedBy: kai.id }).where(eq(runs.id, room.runId));
-    const socket = await connectWire(app, kai.token);
+    const socket = await connectWire(app, kai.cookie);
     sockets.push(socket);
     await settle();
     const asked = new Promise<string>((resolve) => {

@@ -6,25 +6,24 @@ import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { createUserMessage } from "../src/modules/messages/service";
-import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
+import { bootTestApp, TEST_OWNER_PASSWORD } from "./helpers/app";
 import { testEnv } from "./helpers/env";
 import { makePng } from "./helpers/png";
 import { routesOf } from "./helpers/routes";
 import { channelConversation } from "./helpers/seed";
-import { oldCookie, signInWeb } from "./helpers/session";
+import { signInWeb } from "./helpers/session";
 
 const ORIGIN = testEnv.PUBLIC_URL as string;
 /** 에이전트나 개인 토큰을 받는 주소 */
 const AGENT_TOKEN = / \/(?:bridge|runner|mcp)\b| \/api\/v1\/setup\/\w+\.tgz$/;
 
-/** 세션을 싣는 세 자리 — 스크립트의 값, 로그인 쿠키, 업데이트하기 전의 쿠키 */
+/** 그 값을 실어 볼 자리. 세션이 통하는 것은 쿠키 하나다 */
 const CARRIERS = {
   머리말: (value: string) => ({ authorization: `Bearer ${value}` }),
   쿠키: (value: string) => ({ cookie: `dodok.session_token=${encodeURIComponent(value)}` }),
   "옛 쿠키": (value: string) => ({ cookie: `dodok.session=${encodeURIComponent(value)}` }),
 };
-type Carrier = keyof typeof CARRIERS;
-const carriers = Object.keys(CARRIERS) as Carrier[];
+const carriers = Object.keys(CARRIERS) as (keyof typeof CARRIERS)[];
 const valueOf = (cookie: string, name: string) =>
   decodeURIComponent(new RegExp(`(?:^|; )${name.replace(".", "\\.")}=([^;]+)`).exec(cookie)![1]!);
 /** 서명을 뺀 것 — DB 에 있는 것은 이것이거나 이것의 해시다 */
@@ -32,8 +31,8 @@ const bare = (value: string) => value.slice(0, value.lastIndexOf("."));
 
 describe("세션을 받는 입구", () => {
   let app: App;
-  /** 자리마다 서버가 내준 값 */
-  let issued: Record<Carrier, string>;
+  /** 로그인이 구운 쿠키의 값 */
+  let issued: string;
   let attachmentId: string;
   let documentId: string;
   let avatarUrl: string;
@@ -45,12 +44,8 @@ describe("세션을 받는 입구", () => {
       { runnerAdapter: true, runnerDirs: [], limits: { restPerMin: 10_000, localLoginPerMin: 10_000 } },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    issued = {
-      머리말: (await login(app)).token,
-      쿠키: valueOf((await signInWeb(app, "owner", TEST_LOCAL_TOKEN)).cookie, "dodok.session_token"),
-      "옛 쿠키": valueOf((await oldCookie(app, app.ownerUserId)).cookie, "dodok.session"),
-    };
-    for (const value of Object.values(issued)) expect(bare(value).length).toBeGreaterThan(20);
+    issued = valueOf((await signInWeb(app, "owner", TEST_OWNER_PASSWORD)).cookie, "dodok.session_token");
+    expect(bare(issued).length).toBeGreaterThan(20);
 
     const call = async (
       method: "POST" | "PUT",
@@ -61,7 +56,7 @@ describe("세션을 받는 입구", () => {
       const res = await app.fastify.inject({
         method,
         url: `/api/v1/orgs/default${url}`,
-        headers: { ...CARRIERS.머리말(issued.머리말), "content-type": type },
+        headers: { ...CARRIERS.쿠키(issued), "content-type": type },
         payload,
       });
       if (res.statusCode >= 300) throw new Error(`${url}: ${res.statusCode} ${res.body}`);
@@ -93,16 +88,17 @@ describe("세션을 받는 입구", () => {
   };
   for (const [name, url] of Object.entries(ENTRANCES))
     for (const carrier of carriers)
-      it(`${name}, ${carrier} — 서명한 값만 받는다`, async () => {
-        expect(await get(url(), CARRIERS[carrier](issued[carrier]))).toBe(200);
-        expect(await get(url(), CARRIERS[carrier](bare(issued[carrier])))).toBe(401);
+      it(`${name}, ${carrier} — 쿠키에 실은 서명한 값만 받는다`, async () => {
+        expect(await get(url(), CARRIERS[carrier](issued))).toBe(carrier === "쿠키" ? 200 : 401);
+        expect(await get(url(), CARRIERS[carrier](bare(issued)))).toBe(401);
       });
 
-  it("설치 파일 — 서명한 값만 받는다", async () => {
+  it("설치 파일 — 쿠키에 실은 서명한 값만 받는다", async () => {
     for (const carrier of carriers) {
       // 이 앱은 품은 파일이 없다
-      expect(await get("/api/v1/setup/runner.tgz", CARRIERS[carrier](issued[carrier]))).toBe(404);
-      expect(await get("/api/v1/setup/runner.tgz", CARRIERS[carrier](bare(issued[carrier])))).toBe(401);
+      const signed = await get("/api/v1/setup/runner.tgz", CARRIERS[carrier](issued));
+      expect(signed, carrier).toBe(carrier === "쿠키" ? 404 : 401);
+      expect(await get("/api/v1/setup/runner.tgz", CARRIERS[carrier](bare(issued)))).toBe(401);
     }
   });
 
@@ -123,46 +119,36 @@ describe("세션을 받는 입구", () => {
       socket.once("connect_error", (err) => done((err as { data?: { code?: string } }).data?.code ?? "?"));
     });
 
-  it("실시간 연결 — 서명한 값만 받는다", async () => {
+  it("실시간 연결 — 쿠키에 실은 서명한 값만 받는다", async () => {
     for (const carrier of carriers) {
       const open = (value: string) =>
         carrier === "머리말"
           ? wire({ token: value })
           : wire({}, CARRIERS[carrier](value) as { cookie: string });
-      expect(await open(issued[carrier]), carrier).toBe("connected");
-      expect(await open(bare(issued[carrier])), carrier).toBe("UNAUTHORIZED");
+      expect(await open(issued), carrier).toBe(carrier === "쿠키" ? "connected" : "UNAUTHORIZED");
+      expect(await open(bare(issued)), carrier).toBe("UNAUTHORIZED");
     }
   });
 
-  it("서명이 틀린 값과 다른 자리의 값은 받지 않는다", async () => {
+  it("서명이 틀린 값은 받지 않는다", async () => {
     const sign = (text: string, key: string) => createHmac("sha256", key).update(text).digest("base64");
-    for (const carrier of carriers) {
-      const value = issued[carrier];
-      const token = bare(value);
-      const signature = value.slice(token.length + 1);
-      const wrong: Record<string, string> = {
-        "서명 없이 점만": `${token}.`,
-        "token 을 두 번": `${token}.${token}`,
-        "다른 키의 서명": `${token}.${sign(token, "another-secret-another-secret-00")}`,
-        "빈 키의 서명": `${token}.${sign(token, "\0")}`,
-        "token 을 키로 쓴 서명": `${token}.${sign(token, token)}`,
-        "한 글자 바꾼 서명": `${token}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`,
-        "잘린 서명": `${token}.${signature.slice(0, -4)}`,
-        "앞에 덧붙인 것": `x.${value}`,
-        "뒤에 덧붙인 것": `${value}.x`,
-        서명만: `.${signature}`,
-      };
-      for (const other of carriers)
-        if (other !== carrier) {
-          wrong[`${other} 자리의 값`] = issued[other];
-          wrong[`${other} 자리의 서명`] = `${token}.${issued[other].slice(bare(issued[other]).length + 1)}`;
-        }
-      for (const [what, given] of Object.entries(wrong)) {
-        const res = await app.fastify.inject({ url: "/api/v1/auth/me", headers: CARRIERS[carrier](given) });
-        expect(res.statusCode, `${carrier}: ${what}`).toBe(401);
-      }
-      expect(await get("/api/v1/auth/me", CARRIERS[carrier](value)), carrier).toBe(200);
-    }
+    const token = bare(issued);
+    const signature = issued.slice(token.length + 1);
+    const wrong: Record<string, string> = {
+      "서명 없이 점만": `${token}.`,
+      "token 을 두 번": `${token}.${token}`,
+      "다른 키의 서명": `${token}.${sign(token, "another-secret-another-secret-00")}`,
+      "빈 키의 서명": `${token}.${sign(token, "\0")}`,
+      "token 을 키로 쓴 서명": `${token}.${sign(token, token)}`,
+      "한 글자 바꾼 서명": `${token}.${signature.startsWith("A") ? "B" : "A"}${signature.slice(1)}`,
+      "잘린 서명": `${token}.${signature.slice(0, -4)}`,
+      "앞에 덧붙인 것": `x.${issued}`,
+      "뒤에 덧붙인 것": `${issued}.x`,
+      서명만: `.${signature}`,
+    };
+    for (const [what, given] of Object.entries(wrong))
+      expect(await get("/api/v1/auth/me", CARRIERS.쿠키(given)), what).toBe(401);
+    expect(await get("/api/v1/auth/me", CARRIERS.쿠키(issued))).toBe(200);
   });
 
   it("로그인이 필요한 모든 주소 — 서명 없는 값은 로그인하지 않은 것과 답이 같다", async () => {
@@ -188,7 +174,7 @@ describe("세션을 받는 입구", () => {
       if (anonymous.status !== 401) continue;
       guarded.push(route);
       for (const carrier of carriers) {
-        const got = await answer(route, CARRIERS[carrier](bare(issued[carrier])));
+        const got = await answer(route, CARRIERS[carrier](bare(issued)));
         // 에이전트 토큰을 받는 주소는 틀린 토큰을 세다가 429 로 막는다
         if (got.status === 429 && AGENT_TOKEN.test(route)) continue;
         if (got.status !== 401 || got.code !== anonymous.code)

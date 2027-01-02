@@ -34,12 +34,12 @@ describe("운영 사건 통합 — ops.event 팬아웃", () => {
   it("app.ops.record → owner·admin 소켓이 {event, unacked} 를 받고 member 소켓은 받지 않는다", async () => {
     app = await bootTestApp({}, { pluginDirs: [] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    const { token } = await login(app);
+    const { cookie: token } = await login(app);
     const owner = await connectWire(app, token);
     sockets.push(owner);
-    const admin = await connectWire(app, (await userWithRole(app, "ada", "admin")).token);
+    const admin = await connectWire(app, (await userWithRole(app, "ada", "admin")).cookie);
     sockets.push(admin);
-    const member = await connectWire(app, (await userWithRole(app, "bee", "member")).token);
+    const member = await connectWire(app, (await userWithRole(app, "bee", "member")).cookie);
     sockets.push(member);
     const memberSeen = recordEvents(member, ["ops.event"]);
 
@@ -64,7 +64,7 @@ describe("운영 사건 통합 — ops.event 팬아웃", () => {
     app = await bootTestApp({}, { pluginDirs: [] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const bee = await userWithRole(app, "bee", "member");
-    const socket = await connectWire(app, bee.token);
+    const socket = await connectWire(app, bee.cookie);
     sockets.push(socket);
     const seen = recordEvents(socket, ["ops.event"]);
     const setRole = async (role: string) =>

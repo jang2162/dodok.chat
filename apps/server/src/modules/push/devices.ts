@@ -1,11 +1,11 @@
 /** 네이티브 푸시 기기 저장(스펙 2장) — 웹 구독(service.ts)과 같은 규칙: 토큰은 전역 유일, 세션이 살아 있는 동안만 쓴다 */
 import { IosToken, type PushDeviceInput } from "@dodok/shared";
-import { and, asc, eq, gt, ne, or } from "drizzle-orm";
+import { and, asc, eq, gt, ne } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import { loginSessionJoin } from "../../db/core-schema";
+import { loginSession } from "../../db/core-schema";
 import { type Db, type DbOrTx, sole } from "../../db/client";
-import { pushDevices, session } from "../../db/schema";
-import { boundTo, type PushOwner } from "./service";
+import { pushDevices } from "../../db/schema";
+import type { PushOwner } from "./service";
 
 export type PushDeviceRow = typeof pushDevices.$inferSelect;
 
@@ -15,25 +15,24 @@ export type PushDeviceRow = typeof pushDevices.$inferSelect;
  */
 export async function upsertDevice(
   db: Db,
-  owner: PushOwner,
+  { userId, sessionId: loginSessionId }: PushOwner,
   input: PushDeviceInput,
   now: Date,
 ): Promise<PushDeviceRow> {
-  const { userId, sessionId, script } = owner;
-  const bound = boundTo(owner);
-  const column = script ? pushDevices.sessionId : pushDevices.loginSessionId;
   const environment = input.platform === "ios" ? input.environment : null;
   // 지우기와 upsert 를 한 트랜잭션으로 — upsert 가 던졌을 때 그 세션의 옛 행까지 사라져 기기가 0개로 남지 않게
   return db.login.transaction(async (tx) => {
     // 세션당 기기 1행(PN5) — 토큰이 돌았거나 거절된 옛 토큰이 세션에 쌓이지 않게
-    await tx.delete(pushDevices).where(and(eq(column, sessionId), ne(pushDevices.token, input.token)));
+    await tx
+      .delete(pushDevices)
+      .where(and(eq(pushDevices.loginSessionId, loginSessionId), ne(pushDevices.token, input.token)));
     return sole(
       tx
         .insert(pushDevices)
         .values({
           id: uuidv7(),
           userId,
-          ...bound,
+          loginSessionId,
           platform: input.platform,
           token: input.token,
           appId: input.appId,
@@ -45,7 +44,7 @@ export async function upsertDevice(
           target: pushDevices.token,
           set: {
             userId,
-            ...bound,
+            loginSessionId,
             platform: input.platform,
             appId: input.appId,
             environment,
@@ -75,14 +74,8 @@ export async function listDevices(
     await db.login
       .select({ device: pushDevices })
       .from(pushDevices)
-      .leftJoin(session, eq(session.id, pushDevices.sessionId))
-      .leftJoin(loginSessionJoin, eq(loginSessionJoin.id, pushDevices.loginSessionId))
-      .where(
-        and(
-          eq(pushDevices.userId, userId),
-          or(gt(session.expiresAt, now), gt(loginSessionJoin.expiresAt, now)),
-        ),
-      )
+      .innerJoin(loginSession, eq(loginSession.id, pushDevices.loginSessionId))
+      .where(and(eq(pushDevices.userId, userId), gt(loginSession.expiresAt, now)))
       .orderBy(asc(pushDevices.id))
   ).map((r) => r.device);
 }

@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent, pat } from "./helpers/control";
 import {
-  bearer,
+  signedIn,
   blurred,
   ghostOf,
   leaks,
@@ -63,8 +63,6 @@ const MINE = "자기 것만";
 const ROUTES: Record<string, Case> = {
   "GET /people": { list: "/people" },
   "PUT /profile/status": { none: MINE },
-  "GET /local-token": { none: "소유자의 옛 로컬 토큰 — 채널의 것을 싣지 않는다" },
-  "DELETE /local-token": { none: "소유자의 옛 로컬 토큰 — 채널의 것을 싣지 않는다" },
   "PUT /profile/avatar": { none: MINE },
   "DELETE /profile/avatar": { none: MINE },
   "GET /documents": { list: "/documents", shows: true },
@@ -392,7 +390,7 @@ describe("참여자만 읽는 채널 — 주소와 도구", () => {
       {},
       { limits: { ...LIMITS, restPerMin: many, controlPerMin: many, controlWritePerMin: many } },
     );
-    const owner = { id: app.ownerUserId, token: (await login(app)).token };
+    const owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     const mia = await userWithRole(app, "mia", "member");
     const kai = await userWithRole(app, "kai", "admin");
     const rem = await userWithRole(app, "rem", "admin");
@@ -427,7 +425,7 @@ describe("참여자만 읽는 채널 — 주소와 도구", () => {
     app.fastify.inject({
       method: method as "GET",
       url: `${prefix}${path.replace("MARK", encodeURIComponent(secret.mark))}`,
-      headers: bearer(as),
+      headers: signedIn(as),
       ...(body === undefined ? {} : { payload: body }),
     });
 

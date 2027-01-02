@@ -103,7 +103,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
 
   /** 새 탭 — 상호작용이 **끝난 뒤** 연 새 소켓의 구독 ack 에서 그 카드를 꺼낸다(이 소켓은 message.updated 를 한 번도 받지 않았다) */
   async function cardInFreshSubscribe(setup: RelayChannel, card: Message): Promise<Message | undefined> {
-    const fresh = await connectWire(live.app, live.auth.token);
+    const fresh = await connectWire(live.app, live.auth.cookie);
     sockets.push(fresh);
     // 처음 구독은 메시지를 싣지 않는다(판정 PS5) — 끊겼다 다시 붙은 탭의 재동기화(lastSeq 0)로 본다
     const page = await subscribe(fresh, setup.channel.id, 0);

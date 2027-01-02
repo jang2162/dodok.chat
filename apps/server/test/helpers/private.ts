@@ -27,8 +27,9 @@ import { FAKE_GATEWAY_ID } from "./gateways";
 import { seedConversation } from "./seed";
 import { DEPLOY } from "./surfaces";
 
-export type User = { id: string; token: string };
-export const bearer = (user: { token: string }) => ({ authorization: `Bearer ${user.token}` });
+export type User = { id: string; cookie: string };
+/** 그 사람의 쿠키를 싣는다 */
+export const signedIn = (user: { cookie: string }) => ({ cookie: user.cookie });
 
 /** 행을 직접 바꾼다 — 바꾸는 길(channels/seats.ts)과 상관없이 판정만 보는 시험이 쓴다. 만든 사람이 채널 관리자다 */
 export async function makePrivate(app: App, channelId: string): Promise<void> {
@@ -212,7 +213,7 @@ export async function seedRoom(
     const res = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/orgs/default${url}`,
-      headers: bearer(as),
+      headers: signedIn(as),
       ...(payload === undefined ? {} : { payload }),
     });
     if (res.statusCode >= 300) throw new Error(`${url} ${res.statusCode} ${res.body}`);

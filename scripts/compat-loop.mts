@@ -1,7 +1,7 @@
 /**
  * compat-loop — 이미 공개한 러너·플러그인·데스크톱 앱이 떠 있는 서버에 그대로 붙는지 끝까지 돌려 본다.
  *
- *   DODOK_LOCAL_TOKEN=<로컬 로그인 토큰> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-media] [--no-files]
+ *   DODOK_LOGIN=<사용자 이름> DODOK_PASSWORD=<비밀번호> pnpm compat-loop <서버 오리진> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface] [--no-cards] [--no-forms] [--no-media] [--no-files]
  *
  * 버전 대신 `.tgz` 의 경로를 주면 아직 공개하지 않은 것을 설치한다. `--no-cards` 는 카드 도구(a2ui)를, `--no-forms` 는 카드의 입력 칸(a2uiForms)을
  * 모르는 서버에, `--no-media` 는 카드의 표와 첨부와 차트(a2uiMedia·a2uiCharts)를 모르는 서버에, `--no-files` 는 앞선 메시지의 첨부를 읽는 도구(attachmentRead)를 모르는 서버에 붙일 때 준다.
@@ -34,7 +34,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { io, type Socket } from "socket.io-client";
-import { canSignIn, givenFrom, headersOf, signIn, wireAuth } from "./sign-in.mjs";
+import { canSignIn, givenFrom, signIn } from "./sign-in.mjs";
 
 type Json = Record<string, any>;
 
@@ -167,7 +167,7 @@ async function until<T>(what: string, ms: number, look: () => Promise<T | undefi
 
 // ── REST·wire ──
 
-/** `signIn` 이 준 머리말 한 줄 */
+/** `signIn` 이 준 쿠키 */
 let session = "";
 async function http(
   method: string,
@@ -179,7 +179,7 @@ async function http(
     method,
     headers: {
       ...(init.auth === undefined
-        ? headersOf(session)
+        ? { cookie: session }
         : init.auth
           ? { authorization: `Bearer ${init.auth}` }
           : {}),
@@ -209,7 +209,8 @@ async function api(method: string, path: string, body?: unknown): Promise<any> {
 let wire: Socket;
 async function openWire(): Promise<void> {
   wire = io(origin, {
-    ...wireAuth(session, 1),
+    auth: { protocol: 1 },
+    extraHeaders: { cookie: session },
     transports: ["websocket"],
     reconnection: false,
     forceNew: true,
@@ -1028,7 +1029,7 @@ function finish(code: number): Promise<never> {
 
 try {
   session = await signIn(origin, given);
-  secrets.push(...Object.values(headersOf(session)));
+  secrets.push(session);
   await openWire();
   for (const [name, part] of [
     ["surface", surfacePart],

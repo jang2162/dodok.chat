@@ -26,7 +26,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    token = (await login(app)).token;
+    token = (await login(app)).cookie;
     Object.assign(mia, await userWithRole(app, "mia-layout", "member"));
   });
   afterEach(() => {
@@ -36,18 +36,18 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     await app.close();
   });
 
-  const bearer = (t: string) => (t === "" ? {} : { authorization: `Bearer ${t}` });
+  const signedIn = (t: string) => (t === "" ? {} : { cookie: t });
   const get = (channelId: string, t = token) =>
     app.fastify.inject({
       method: "GET",
       url: `/api/v1/channels/${channelId}/session-layout`,
-      headers: bearer(t),
+      headers: signedIn(t),
     });
   const put = (channelId: string, payload: object, t = token) =>
     app.fastify.inject({
       method: "PUT",
       url: `/api/v1/channels/${channelId}/session-layout`,
-      headers: bearer(t),
+      headers: signedIn(t),
       payload,
     });
   const view = async (channelId: string, t = token): Promise<SessionLayoutView> =>

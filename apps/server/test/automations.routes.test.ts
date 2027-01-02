@@ -24,7 +24,7 @@ type Inject = { method: "GET" | "POST" | "PATCH" | "DELETE"; url: string; payloa
 
 describe("자동화 관리 API", () => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let n = 0;
 
   beforeAll(async () => {
@@ -428,7 +428,7 @@ describe("자동화 관리 API", () => {
 
   // 자동화는 DM 에 게시하지 않는다(에이전트 DM 스펙 5장, 계획 판정 PD5) — 남의 DM 은 없는 채널과 같은 404 가 먼저, 내 DM 은 VALIDATION
   describe("DM", () => {
-    let mia: { id: string; token: string };
+    let mia: { id: string; cookie: string };
     beforeAll(async () => {
       mia = await userWithRole(app, "auto-mia", "member");
     });
@@ -698,9 +698,9 @@ describe("자동화 관리 API", () => {
         .update(channels)
         .set({ kind: "later" as never })
         .where(eq(channels.id, channel.id));
-      for (const authorization of [headers.authorization, `Bearer ${admin.token}`]) {
+      for (const cookie of [headers.cookie, admin.cookie]) {
         const send = ({ method, url, payload }: Inject) =>
-          app.fastify.inject({ method, url: `/api/v1${url}`, headers: { authorization }, payload });
+          app.fastify.inject({ method, url: `/api/v1${url}`, headers: { cookie }, payload });
         const all = await send({ method: "GET", url: "/automations" });
         expect(all.statusCode).toBe(200);
         expect(all.body).not.toContain(automation.id);

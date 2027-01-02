@@ -13,14 +13,14 @@ import { channelConversation } from "./helpers/seed";
 describe("GET /api/v1/me/unread", () => {
   let app: App;
   let owner: string;
-  let admin: { id: string; token: string };
-  let member: { id: string; token: string };
+  let admin: { id: string; cookie: string };
+  let member: { id: string; cookie: string };
   let channelId: string;
   let conversationId: string;
 
   beforeAll(async () => {
     app = await bootTestApp();
-    owner = (await login(app)).token;
+    owner = (await login(app)).cookie;
     admin = await userWithRole(app, "reads-admin", "admin");
     member = await userWithRole(app, "reads-member", "member");
     channelId = (
@@ -48,7 +48,7 @@ describe("GET /api/v1/me/unread", () => {
     app.fastify.inject({
       method: "GET",
       url: "/api/v1/me/unread",
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+      ...(token ? { headers: { cookie: token } } : {}),
     });
   const mine = (body: unknown) =>
     UnreadSnapshot.parse(body).conversations.find((c) => c.conversationId === conversationId);
@@ -58,7 +58,7 @@ describe("GET /api/v1/me/unread", () => {
   });
 
   it("owner·admin·member 모두 자기 현황을 받고 UnreadSnapshot 으로 파싱된다", async () => {
-    for (const token of [admin.token, member.token]) {
+    for (const token of [admin.cookie, member.cookie]) {
       const res = await get(token);
       expect(res.statusCode).toBe(200);
       expect(mine(res.json())).toEqual({
@@ -78,8 +78,8 @@ describe("GET /api/v1/me/unread", () => {
 
   it("다른 사용자의 읽음 위치가 섞이지 않는다 — admin 이 읽어도 member 의 응답은 그대로", async () => {
     await markRead(app.db, app.workspaceId, admin.id, conversationId, 2, new Date());
-    expect(mine((await get(admin.token)).json())).toMatchObject({ lastReadSeq: 2, unread: false });
-    expect(mine((await get(member.token)).json())).toMatchObject({ lastReadSeq: 0, unread: true });
+    expect(mine((await get(admin.cookie)).json())).toMatchObject({ lastReadSeq: 2, unread: false });
+    expect(mine((await get(member.cookie)).json())).toMatchObject({ lastReadSeq: 0, unread: true });
   });
 
   it("스냅숏의 channels 는 보관하지 않은 채널 — 대화가 없는 채널도 든다", async () => {
@@ -90,7 +90,7 @@ describe("GET /api/v1/me/unread", () => {
         name: "reads-routes-empty",
       })
     ).id;
-    const snap = UnreadSnapshot.parse((await get(member.token)).json());
+    const snap = UnreadSnapshot.parse((await get(member.cookie)).json());
     expect(snap.channels).toEqual(expect.arrayContaining([channelId, empty]));
     expect(snap.conversations.some((c) => c.channelId === empty)).toBe(false);
   });

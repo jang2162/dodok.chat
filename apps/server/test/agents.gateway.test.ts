@@ -288,12 +288,12 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
   it("남의 Gateway 사이는 admin 이상 — member 는 403·바뀌지 않고, admin 은 옮긴다(연결 탭 통합 스펙 5.2)", async () => {
     const { app, inject, main, move } = await withChannel();
     const member = await userWithRole(app, "mia", "member");
-    const denied = await move(HOME_ID, { authorization: `Bearer ${member.token}` });
+    const denied = await move(HOME_ID, { cookie: member.cookie });
     expect(denied.statusCode).toBe(403);
     const listed = (await inject("GET", "/api/v1/agents")).json().agents as Agent[];
     expect(listed.find((a) => a.id === main.id)?.gateway?.id).toBe(FAKE_GATEWAY_ID);
     const admin = await userWithRole(app, "ada", "admin");
-    const moved = await move(HOME_ID, { authorization: `Bearer ${admin.token}` });
+    const moved = await move(HOME_ID, { cookie: admin.cookie });
     expect(moved.statusCode).toBe(200);
     expect(moved.json().agent).toMatchObject({ id: main.id, gateway: { id: HOME_ID } });
   });

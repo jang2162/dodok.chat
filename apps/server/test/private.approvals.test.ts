@@ -14,9 +14,8 @@ import { LIMITS } from "../src/modules/ops/limits";
 import { createTriggerLookups } from "../src/modules/push/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
-import { bearer, type Room, seedRoom, type User } from "./helpers/private";
+import { signedIn, type Room, seedRoom, type User } from "./helpers/private";
 import { connectWire, type WireClient } from "./helpers/wire";
-import { browserOf } from "./helpers/session";
 
 describe("비공개 채널의 도구 승인", () => {
   let app: App;
@@ -44,7 +43,7 @@ describe("비공개 채널의 도구 승인", () => {
       },
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     mia = await userWithRole(app, "mia", "member");
     jun = await userWithRole(app, "jun", "member");
     kai = await userWithRole(app, "kai", "admin");
@@ -58,7 +57,7 @@ describe("비공개 채널의 도구 승인", () => {
     const res = await app.fastify.inject({
       method: method as "GET",
       url: `/api/v1${path.startsWith("/members/") ? "" : "/orgs/default"}${path}`,
-      headers: bearer(as),
+      headers: signedIn(as),
       ...(payload === undefined ? {} : { payload }),
     });
     if (res.statusCode >= 300) throw new Error(`${method} ${path} ${res.statusCode} ${res.body}`);
@@ -73,7 +72,7 @@ describe("비공개 채널의 도구 승인", () => {
     const res = await app.fastify.inject({
       method: "PATCH",
       url: `/api/v1/members/${user.id}`,
-      headers: await browserOf(app, owner.token),
+      headers: { cookie: owner.cookie },
       payload: { role: to },
     });
     expect(res.statusCode, res.body).toBe(200);
@@ -118,7 +117,7 @@ describe("비공개 채널의 도구 승인", () => {
 
   /** 누른다 — 어댑터까지 갔으면 판정을 지난 것이다(가짜 어댑터는 심어 둔 이 승인을 모른다) */
   async function press(user: User, decision = "allow-once"): Promise<string> {
-    const socket = await connectWire(app, user.token);
+    const socket = await connectWire(app, user.cookie);
     const before = adapter.calls.resolveApproval.length;
     try {
       const ack = (await socket.emitWithAck("approval.resolve", {
@@ -134,7 +133,7 @@ describe("비공개 채널의 도구 승인", () => {
   /** 연결한 순간의 「답 필요」 */
   const needsReply = async (user: User): Promise<boolean> => (await listen(user)).now();
   async function listen(user: User) {
-    const socket = await connectWire(app, user.token);
+    const socket = await connectWire(app, user.cookie);
     sockets.push(socket);
     // 스냅숏은 비어 있어도 온다 — 그 전에 읽으면 「없다」 와 「아직 모른다」 를 가르지 못한다
     let value: boolean | undefined;
@@ -302,7 +301,7 @@ describe("비공개 채널의 도구 승인", () => {
         await app.fastify.inject({
           method: "POST",
           url: `/api/v1/orgs/default/board-questions/${room.questionId}/answer`,
-          headers: bearer(as),
+          headers: signedIn(as),
           payload: { answers: [{ questionId: "q1", optionId: "a" }] },
         })
       ).statusCode;

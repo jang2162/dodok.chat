@@ -19,7 +19,7 @@ import { LIMITS } from "../src/modules/ops/limits";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent } from "./helpers/control";
 import { testEnv } from "./helpers/env";
-import { bearer, type Room, seedRoom, type User } from "./helpers/private";
+import { signedIn, type Room, seedRoom, type User } from "./helpers/private";
 import {
   channelConversation,
   createDirectChannelForTest,
@@ -42,7 +42,7 @@ describe("홈", () => {
       {},
       { privateChannels: true, limits: { ...LIMITS, restPerMin: 100_000, searchPerMin: 100_000 } },
     );
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     admin = await userWithRole(app, "ada", "admin");
     mia = await userWithRole(app, "mia", "member");
     jun = await userWithRole(app, "jun", "member");
@@ -58,7 +58,7 @@ describe("홈", () => {
     const res = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/orgs/default${path}`,
-      headers: bearer(as),
+      headers: signedIn(as),
     });
     expect(res.statusCode, res.body).toBe(200);
     return res.json() as unknown;
@@ -83,7 +83,7 @@ describe("홈", () => {
     const res = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/orgs/default/channels/${r.channelId}/visibility`,
-      headers: bearer(creator),
+      headers: signedIn(creator),
       payload: { visibility: "private", participants: [creator, ...people].map((p) => p.id) },
     });
     expect(res.statusCode, res.body).toBeLessThan(300);
@@ -157,7 +157,7 @@ describe("홈", () => {
         app.fastify.inject({
           method: "PATCH",
           url: `/api/v1/orgs/default/agents/${agentId}`,
-          headers: bearer(owner),
+          headers: signedIn(owner),
           payload: { dmAccess },
         });
       // 판정은 읽는 순간의 값이다

@@ -97,7 +97,7 @@ async function setup() {
 }
 
 /** 그 대화의 시스템 메시지 본문 */
-async function systemLines(app: App, headers: { authorization: string }, conversationId: string) {
+async function systemLines(app: App, headers: { cookie: string }, conversationId: string) {
   const res = await app.fastify.inject({
     method: "GET",
     url: `/api/v1/conversations/${conversationId}/messages`,
@@ -189,7 +189,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
       agentId: t.dev.id,
     });
     const dmConversation = await seedConversation(t.app.db, dm.id);
-    const asMia = { authorization: `Bearer ${mia.token}` };
+    const asMia = { cookie: mia.cookie };
     for (const [method, url, payload] of [
       ["GET", `/api/v1/conversations/${dmConversation}/agents`, undefined],
       ["POST", `/api/v1/conversations/${dmConversation}/agents`, { agentId: t.guest.id }],

@@ -54,8 +54,8 @@ async function setup() {
   });
   const dmA = await seedConversation(app.db, dm.id, { title: "A" });
   const dmB = await seedConversation(app.db, dm.id, { title: "B" });
-  const { headers, token } = await login(app);
-  const as = (auth: { authorization: string }) => ({
+  const { headers, cookie: token } = await login(app);
+  const as = (auth: { cookie: string }) => ({
     invite: (conversationId: string, agentId: string) =>
       app.fastify.inject({
         method: "POST",
@@ -159,7 +159,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
   it("member 의 자기 DM — admins 에이전트는 403, everyone 에이전트는 200. 남의 DM 은 404", async () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
-    const asMia = t.as({ authorization: `Bearer ${mia.token}` });
+    const asMia = t.as({ cookie: mia.cookie });
     const miaDm = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: mia.id,
@@ -181,8 +181,8 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
     const kai = await userWithRole(t.app, "kai", "member");
-    const asMia = t.as({ authorization: `Bearer ${mia.token}` });
-    const asKai = t.as({ authorization: `Bearer ${kai.token}` });
+    const asMia = t.as({ cookie: mia.cookie });
+    const asKai = t.as({ cookie: kai.cookie });
     const group = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,

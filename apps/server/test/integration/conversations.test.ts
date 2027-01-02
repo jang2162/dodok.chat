@@ -802,7 +802,7 @@ async function restAs<T = unknown>(
   const res = await live.app.fastify.inject({
     method,
     url: `/api/v1${url}`,
-    headers: { authorization: `Bearer ${token}` },
+    headers: { cookie: token },
     ...(payload === undefined ? {} : { payload }),
   });
   return { status: res.statusCode, body: (res.body === "" ? undefined : res.json()) as T };
@@ -953,7 +953,7 @@ describe("통합 — 완료 기준(스펙 9장)", () => {
     const owner = await openChannelWire(live, channel.id, sockets);
     const mia = await userWithRole(live.app, "mia", "member");
     const noa = await userWithRole(live.app, "noa", "member");
-    const miaWire = await connectWire(live.app, mia.token);
+    const miaWire = await connectWire(live.app, mia.cookie);
     sockets.push(miaWire);
     const newSession = (socket: WireClient, title: string) =>
       socket.emitWithAck("message.send", {
@@ -979,7 +979,7 @@ describe("통합 — 완료 기준(스펙 9장)", () => {
 
     const promoted = await restAs<{ member: ChannelMember }>(
       live,
-      live.auth.token,
+      live.auth.cookie,
       "PUT",
       `/channels/${channel.id}/session-managers/${mia.id}`,
     );
@@ -993,21 +993,21 @@ describe("통합 — 완료 기준(스펙 9장)", () => {
     });
     // 남의 세션 — 세션 관리자는 닫고, 그냥 member 는 못 닫는다
     expect(
-      (await restAs(live, noa.token, "PATCH", `/conversations/${ownerSession}`, { closed: true })).status,
+      (await restAs(live, noa.cookie, "PATCH", `/conversations/${ownerSession}`, { closed: true })).status,
     ).toBe(403);
     expect(
-      (await restAs(live, mia.token, "PATCH", `/conversations/${ownerSession}`, { closed: true })).status,
+      (await restAs(live, mia.cookie, "PATCH", `/conversations/${ownerSession}`, { closed: true })).status,
     ).toBe(200);
     expect(
-      (await restAs(live, mia.token, "PATCH", `/conversations/${miaSession}`, { closed: true })).status,
+      (await restAs(live, mia.cookie, "PATCH", `/conversations/${miaSession}`, { closed: true })).status,
     ).toBe(200);
     // member 는 세션 관리자를 못 정한다(admin 이상)
     expect(
-      (await restAs(live, noa.token, "PUT", `/channels/${channel.id}/session-managers/${noa.id}`)).status,
+      (await restAs(live, noa.cookie, "PUT", `/channels/${channel.id}/session-managers/${noa.id}`)).status,
     ).toBe(403);
 
     expect(
-      (await restAs(live, live.auth.token, "DELETE", `/channels/${channel.id}/session-managers/${mia.id}`))
+      (await restAs(live, live.auth.cookie, "DELETE", `/channels/${channel.id}/session-managers/${mia.id}`))
         .status,
     ).toBe(200);
     expect(await newSession(miaWire, "해제 뒤")).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
@@ -1054,7 +1054,7 @@ describe("통합 — 완료 기준(스펙 9장)", () => {
       conversations: Array<{ conversationId: string; channelId: string; unread: boolean; mentions: number }>;
     };
     const unread = async () =>
-      (await restAs<Snapshot>(live, mia.token, "GET", "/me/unread")).body.conversations.filter(
+      (await restAs<Snapshot>(live, mia.cookie, "GET", "/me/unread")).body.conversations.filter(
         (c) => c.channelId === channel.id,
       );
     expect((await unread()).sort((x, y) => x.conversationId.localeCompare(y.conversationId))).toEqual(
@@ -1066,7 +1066,7 @@ describe("통합 — 완료 기준(스펙 9장)", () => {
         .map((e) => expect.objectContaining(e)),
     );
     // A 끝까지 읽어도 B 는 남는다(seq 는 채널 하나의 번호 — B 의 글이 A 의 글보다 뒤다)
-    const miaWire = await connectWire(live.app, mia.token);
+    const miaWire = await connectWire(live.app, mia.cookie);
     sockets.push(miaWire);
     const lastSeq = Math.max(...log.created.map((m) => m.seq));
     const read = await miaWire.emitWithAck("conversation.read", { conversationId: a, seq: lastSeq });

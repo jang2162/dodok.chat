@@ -265,15 +265,15 @@ describe("러너 설정 저장소", () => {
 
 describe("REST /api/v1/runners/:id/settings", () => {
   let app: App;
-  let owner: { authorization: string };
-  let admin: { authorization: string };
-  let member: { authorization: string; id: string };
+  let owner: { cookie: string };
+  let admin: { cookie: string };
+  let member: { cookie: string; id: string };
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
     owner = (await login(app)).headers;
-    admin = { authorization: `Bearer ${(await userWithRole(app, "ada", "admin")).token}` };
+    admin = { cookie: (await userWithRole(app, "ada", "admin")).cookie };
     const mo = await userWithRole(app, "mo", "member");
-    member = { authorization: `Bearer ${mo.token}`, id: mo.id };
+    member = { cookie: mo.cookie, id: mo.id };
   });
   afterAll(async () => {
     await app.close();
@@ -490,7 +490,7 @@ async function until(check: () => boolean, label: string): Promise<void> {
 
 describe("배선 — hello 결과 settings·settings.apply·path.check(실제 러너 어댑터)", () => {
   let app: App;
-  let owner: { authorization: string };
+  let owner: { cookie: string };
   const runners: SettingsRunner[] = [];
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
@@ -952,7 +952,7 @@ describe("path-check 레이트리밋 — 둘러보기와 같은 사용자당 한
 
   it("path-check is rate limited per user", async () => {
     const owner = (await login(app)).headers;
-    const admin = { authorization: `Bearer ${(await userWithRole(app, "lim", "admin")).token}` };
+    const admin = { cookie: (await userWithRole(app, "lim", "admin")).cookie };
     const id = await insertRunnerToken(app.db, app.workspaceId);
     const check = (headers: object) =>
       app.fastify.inject({

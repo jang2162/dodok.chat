@@ -8,7 +8,7 @@ import { bootTestApp, login } from "./helpers/app";
 // ops/status 밖의 응답도 계약 스키마로 다시 읽는다(parseStored) — 저장값이 계약을 어기면 그대로 내보내지 않고 500
 describe("GET /api/v1/ops/events — 응답 스키마 파싱", () => {
   let app: App;
-  let owner: { authorization: string };
+  let owner: { cookie: string };
 
   beforeAll(async () => {
     // 500 의 「internal error」 로그가 테스트 출력을 덮지 않게

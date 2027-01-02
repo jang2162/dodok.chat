@@ -36,11 +36,11 @@ describe("채널에서 도는 일", () => {
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    tokens.owner = (await login(app)).token;
+    tokens.owner = (await login(app)).cookie;
     ids.owner = app.ownerUserId;
     for (const who of ["admin", "member", "mia"] as const) {
       const user = await userWithRole(app, `work-${who}`, who === "admin" ? "admin" : "member");
-      tokens[who] = user.token;
+      tokens[who] = user.cookie;
       ids[who] = user.id;
     }
   });
@@ -57,7 +57,7 @@ describe("채널에서 도는 일", () => {
     seen = { owner: [], admin: [], member: [], mia: [] };
     first = {} as typeof first;
     for (const who of WHO) {
-      const socket = openWire(app, { token: tokens[who], protocol: WIRE_PROTOCOL });
+      const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: tokens[who] });
       sockets[who] = socket;
       socket.on("channel.work", (p) => seen[who].push(p));
       first[who] = await new Promise((resolve, reject) => {

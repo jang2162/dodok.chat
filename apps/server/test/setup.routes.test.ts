@@ -38,17 +38,17 @@ function tinyPluginTgz(bundle: Buffer): Buffer {
 
 /** 두 번째 사용자. role 이 null 이면 membership 이 없는 사람이다 */
 async function userWithRole(app: App, handle: string, role: string | null) {
-  const { id, token } = await personWithRole(app, handle, role ?? "member");
+  const { id, cookie: token } = await personWithRole(app, handle, role ?? "member");
   if (role === null) await app.db.delete(memberships).where(eq(memberships.userId, id));
-  return { id, headers: { authorization: `Bearer ${token}` } };
+  return { id, headers: { cookie: token } };
 }
 
 describe("설정 API /api/v1/setup", () => {
   let app: App;
   let adapter: FakeAdapter;
-  let owner: { authorization: string };
-  let member: { authorization: string };
-  let noMembership: { authorization: string };
+  let owner: { cookie: string };
+  let member: { cookie: string };
+  let noMembership: { cookie: string };
   let pluginDir: string;
   let log: ReturnType<typeof captureLogger>;
   const BUNDLE = Buffer.from("export const dodok = 1;\n");

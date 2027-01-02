@@ -5,7 +5,7 @@ import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-
 import * as authSchema from "./auth-schema";
 import { mapBotSecrets, seal, type SecretField, unseal } from "../db/secrets";
 import { storable, storableJson } from "../db/storable";
-import { loginSession } from "../db/core-schema";
+import { loginSession, loginUser } from "../db/core-schema";
 import * as pgSchema from "../db/schema";
 import * as sqliteSchema from "./schema.sqlite";
 import { DEFAULT_ORG_ID } from "../default-org";
@@ -64,7 +64,11 @@ const SECRETS = new Map<PgColumn, SecretField>([
 /** PostgreSQL 로 옮긴 뒤에 생긴 테이블 — SQLite 에 없으니 옮기지 않는다. 새 테이블을 더하면 여기에도 적는다(빠뜨리면 서버가 뜨지 않는다) */
 const SINCE_PG: ReadonlySet<unknown> = new Set<unknown>([
   // core 의 표 — 푸시 구독의 외래 키를 따라 들어온다
+  loginUser,
   loginSession,
+  // 기기는 로그인에 딸린 것이다(LOGIN_TABLES)
+  pgSchema.pushSubscriptions,
+  pgSchema.pushDevices,
   pgSchema.sqliteImport,
   pgSchema.documents,
   pgSchema.documentVersions,
@@ -82,7 +86,6 @@ const SINCE_PG: ReadonlySet<unknown> = new Set<unknown>([
   pgSchema.surfaceUpdates,
   pgSchema.agentProgramSessions,
   pgSchema.proactiveSessions,
-  pgSchema.previousToken,
 ]);
 
 /** 있던 테이블에 PostgreSQL 로 옮긴 뒤에 더한 열 — 기본값으로 둔다. 여기에 적지 않으면 서버가 뜨지 않는다 */
@@ -116,8 +119,6 @@ const COLUMNS_SINCE_PG: ReadonlySet<PgColumn> = new Set<PgColumn>([
   pgSchema.runnerTokens.updateTarget,
   pgSchema.automations.sessionJson,
   pgSchema.automations.sessionSince,
-  pgSchema.pushSubscriptions.loginSessionId,
-  pgSchema.pushDevices.loginSessionId,
 ]);
 
 function specOf(table: PgTable): TableSpec {
@@ -176,10 +177,21 @@ export const TABLES: TableSpec[] = inInsertOrder(
   (Object.values(pgSchema) as unknown[]).filter((t): t is PgTable => is(t, PgTable) && !SINCE_PG.has(t)),
 ).map(specOf);
 
+/** 0.21 까지의 로그인과 거기 묶인 기기 — 옮길 자리가 없다. 계정이 든 파일은 통째로 거절한다(source.ts `logins`) */
+const LOGIN_TABLES = new Set([
+  "user",
+  "session",
+  "account",
+  "verification",
+  "push_subscriptions",
+  "push_devices",
+]);
+
 /** 옛 스키마에는 있는데 옮기지 않는 것. `workspace_id` 는 `org_id` 가 대신한다 */
 export function unmovedColumns(actual: ReadonlyMap<string, Iterable<string>>): string[] {
   const out: string[] = [];
   for (const [table, columns] of actual) {
+    if (LOGIN_TABLES.has(table)) continue;
     const spec = TABLES.find((t) => t.name === table);
     if (!spec) {
       out.push(table);

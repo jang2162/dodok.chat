@@ -27,7 +27,7 @@ const SAME: AutomationSession = { mode: "same" };
 
 describe("자동화가 게시할 세션", () => {
   let app: App;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let dev: string;
   let n = 0;
 

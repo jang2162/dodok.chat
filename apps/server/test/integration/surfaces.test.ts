@@ -69,7 +69,7 @@ describe("A2UI 카드의 전 구간", () => {
       data: { surfaceId, revision: 2 },
     });
     await log.until(async () => log.updated.find((m) => m.id === messageId && progress(m) === 8), "8/8");
-    const fresh = await connectWire(live.app, live.auth.token);
+    const fresh = await connectWire(live.app, live.auth.cookie);
     sockets.push(fresh);
     const page = await subscribe(fresh, channel.id, 0);
     expect(progress(page.messages.find((m) => m.id === messageId))).toBe(8);

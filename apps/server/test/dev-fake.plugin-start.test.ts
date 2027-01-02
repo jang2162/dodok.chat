@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEV_FAKE_HOME_GATEWAY_ID,
-  DEV_FAKE_LOCAL_TOKEN,
+  DEV_FAKE_OWNER_PASSWORD,
   DEV_FAKE_OFFICE_GATEWAY_ID,
   type DevFake,
 } from "../scripts/dev-fake";
@@ -40,7 +40,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const ownerCookie = (url: string) => signInAt(url, "owner", DEV_FAKE_LOCAL_TOKEN);
+const ownerCookie = (url: string) => signInAt(url, "owner", DEV_FAKE_OWNER_PASSWORD);
 
 async function call(url: string, cookie: string, method: string, path: string, body?: unknown) {
   const res = await fetch(`${url}/api/v1${path}`, {

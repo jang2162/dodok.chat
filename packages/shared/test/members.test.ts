@@ -18,16 +18,10 @@ describe("roleAtLeast", () => {
 });
 
 describe("LocalLoginBody", () => {
-  it("{token} 을 받는다", () => {
-    expect(LocalLoginBody.safeParse({ token: "x".repeat(32) }).success).toBe(true);
-  });
-  it("{email, password} 를 받는다", () => {
+  it("이메일과 비밀번호만 받는다 — 0.21 까지의 로컬 토큰은 받지 않는다", () => {
     expect(LocalLoginBody.safeParse({ email: "a@example.com", password: "pw" }).success).toBe(true);
-  });
-  it("섞인 모양·빈 값을 거절한다", () => {
-    expect(LocalLoginBody.safeParse({ token: "x".repeat(32), email: "a@example.com" }).success).toBe(false);
+    expect(LocalLoginBody.safeParse({ token: "x".repeat(32) }).success).toBe(false);
     expect(LocalLoginBody.safeParse({}).success).toBe(false);
-    expect(LocalLoginBody.safeParse({ token: "" }).success).toBe(false);
     expect(LocalLoginBody.safeParse({ email: "a@example.com", password: "" }).success).toBe(false);
   });
 });

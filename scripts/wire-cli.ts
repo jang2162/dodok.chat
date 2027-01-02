@@ -1,9 +1,9 @@
 /**
  * wire-cli — 떠 있는 dodok 서버의 REST·wire 를 손으로 두드리는 CLI (서버 코어 스펙 9.3, docs/guides/live-smoke.md 「`wire-cli`」 절).
  *
- *   pnpm wire-cli <origin> [localToken] <명령> …
+ *   pnpm wire-cli <origin> <명령> …
  *
- * 로그인은 env DODOK_LOGIN·DODOK_PASSWORD 로 한다. 없으면 localToken 이나 env DODOK_LOCAL_TOKEN 을 쓴다(scripts/sign-in.mts).
+ * 로그인은 env DODOK_LOGIN·DODOK_PASSWORD 로 한다(scripts/sign-in.mts).
  * 로그인은 레이트리밋이 걸려 있어서 세션을 data/wire-cli-session.json(ignored, 0600)에 오리진별로 캐시하고, `GET /auth/me` 가 401 이면 다시 로그인한다.
  * 토큰류는 어디에도 출력하지 않는다. @dodok/shared 는 루트에서 풀리지 않으므로 이벤트는 받은 JSON 을 그대로 요약해 찍는다.
  * 실패는 `{ code, message }` 를 stderr 에 찍고 exit 1.
@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { io, type Socket } from "socket.io-client";
-import { canSignIn, type Given, givenFrom, headersOf, signIn, wireAuth } from "./sign-in.mjs";
+import { canSignIn, type Given, givenFrom, signIn } from "./sign-in.mjs";
 
 /** packages/shared WIRE_PROTOCOL 과 같은 값 */
 const WIRE_PROTOCOL = 1;
@@ -22,7 +22,7 @@ const SESSION_FILE = resolve(import.meta.dirname, "../data/wire-cli-session.json
 
 type Json = Record<string, any>;
 
-const USAGE = `사용: pnpm wire-cli <origin> [localToken] <명령> …   (로그인은 env DODOK_LOGIN·DODOK_PASSWORD, 없으면 localToken 이나 env DODOK_LOCAL_TOKEN)
+const USAGE = `사용: pnpm wire-cli <origin> <명령> …   (로그인은 env DODOK_LOGIN·DODOK_PASSWORD)
 
   login                                            세션을 새로 얻고 me 출력
   channels                                         GET /channels
@@ -107,17 +107,14 @@ function parseArgs(argv: string[]): Args {
     fail("USAGE", "--conversation 과 --new-session 은 함께 쓸 수 없다");
   // 새 세션에는 루트가 있을 수 없다 — 서버가 VALIDATION 으로 거절하기 전에 막는다
   if (threadRootId !== undefined && newSession) fail("USAGE", "--thread 와 --new-session 은 함께 쓸 수 없다");
-  const [origin, second, ...others] = positional;
-  if (!origin || !second) fail("USAGE", "origin 과 명령이 필요하다");
-  // 토큰은 16자 이상이라 명령 이름과 겹치지 않는다
-  const tokenGiven = !COMMANDS.has(second);
-  const command = tokenGiven ? others.shift() : second;
-  if (!command || !COMMANDS.has(command)) fail("USAGE", `모르는 명령: ${command ?? "(없음)"}`);
+  const [origin, command, ...rest] = positional;
+  if (!origin || !command) fail("USAGE", "origin 과 명령이 필요하다");
+  if (!COMMANDS.has(command)) fail("USAGE", `모르는 명령: ${command}`);
   return {
     origin: origin.replace(/\/+$/, ""),
-    given: { ...givenFrom(process.env), ...(tokenGiven ? { localToken: second } : {}) },
+    given: givenFrom(process.env),
     command,
-    rest: others,
+    rest,
     watchMs,
     conversationId,
     newSession,
@@ -140,7 +137,7 @@ async function request(
   path: string,
   opts: { session?: string; body?: unknown } = {},
 ): Promise<RestResult> {
-  const headers: Record<string, string> = opts.session ? headersOf(opts.session) : {};
+  const headers: Record<string, string> = opts.session ? { cookie: opts.session } : {};
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   let res: Response;
   try {
@@ -221,7 +218,8 @@ type Wire = Socket;
 
 function connectWire(origin: string, session: string): Promise<Wire> {
   const socket = io(origin, {
-    ...wireAuth(session, WIRE_PROTOCOL),
+    auth: { protocol: WIRE_PROTOCOL },
+    extraHeaders: { cookie: session },
     transports: ["websocket"],
     reconnection: false,
     forceNew: true,

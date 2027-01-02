@@ -726,14 +726,14 @@ describe("DB — 스레드 열·세션 유일성", () => {
 describe("wire·REST — 스레드", () => {
   let app: App;
   let token: string;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   const sockets: WireClient[] = [];
 
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     // 앱당 login 1회 — /auth/local 은 5회/분 레이트리밋
-    ({ token, headers } = await login(app));
+    ({ cookie: token, headers } = await login(app));
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();

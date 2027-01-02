@@ -11,16 +11,7 @@ import { appLogin, createDatabase, createLogin, type TestDb } from "./helpers/pg
 
 const NO_SQLITE = { sqliteFile: ":memory:" };
 /** 조직의 것이 아닌 테이블 — 로그인과 기기, 이 DB 의 상태. 여기에 더하려면 까닭이 있어야 한다 */
-const NOT_TENANT = [
-  "account",
-  "previous_token",
-  "push_devices",
-  "push_subscriptions",
-  "session",
-  "sqlite_import",
-  "user",
-  "verification",
-];
+const NOT_TENANT = ["push_devices", "push_subscriptions", "sqlite_import"];
 
 const tables = (Object.values(schema) as unknown[])
   .filter((t): t is PgTable => is(t, PgTable))

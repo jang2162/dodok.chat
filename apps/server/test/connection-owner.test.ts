@@ -25,9 +25,9 @@ describe("연결의 주인 — REST·제어 도구", () => {
   let app: App;
   let adapter: FakeAdapter;
   let ownerToken: string;
-  let mia: { id: string; token: string };
-  let bob: { id: string; token: string };
-  let ada: { id: string; token: string };
+  let mia: { id: string; cookie: string };
+  let bob: { id: string; cookie: string };
+  let ada: { id: string; cookie: string };
   const fakeRunners: FakeRunner[] = [];
   /** mia 의 붙은 러너 둘, owner 의 붙은 러너 하나 */
   let miaRunnerA = "";
@@ -39,7 +39,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     adapter = new FakeAdapter();
     app = await bootTestApp({}, { adapters: [adapter], runnerAdapter: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ownerToken = (await login(app)).token;
+    ownerToken = (await login(app)).cookie;
     mia = await userWithRole(app, "mia", "member");
     bob = await userWithRole(app, "bob", "member");
     ada = await userWithRole(app, "ada", "admin");
@@ -61,7 +61,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     app.fastify.inject({
       method,
       url: `/api/v1${url}`,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
   const lastUpsert = () => adapter.calls.upsertGateway.at(-1);
@@ -105,7 +105,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     });
 
   it("member can create a gateway and a runner token — 주인은 그 사람, Gateway 는 승인 대기라 어댑터에는 꺼진 채로 간다", async () => {
-    const created = await call(mia.token, "POST", "/gateways", {
+    const created = await call(mia.cookie, "POST", "/gateways", {
       name: "mia 집",
       url: "ws://10.0.0.5:18789",
       token: "s",
@@ -115,19 +115,19 @@ describe("연결의 주인 — REST·제어 도구", () => {
     expect(gateway).toMatchObject({ ownerUserId: mia.id, approved: false, enabled: true });
     expect(lastUpsert()).toMatchObject({ id: gateway.id, enabled: false });
 
-    const issued = await call(mia.token, "POST", "/setup/runner-tokens", { label: "mia 맥북" });
+    const issued = await call(mia.cookie, "POST", "/setup/runner-tokens", { label: "mia 맥북" });
     expect(issued.statusCode).toBe(201);
     expect(IssueRunnerTokenResult.parse(issued.json()).record.ownerUserId).toBe(mia.id);
   });
 
   it("member changing url of own approved gateway drops approval and disconnects — 같은 PATCH 의 enabled:true 로도 접속하지 않는다", async () => {
     const id = await gatewayOf(mia.id);
-    const approved = await approve(ada.token, id);
+    const approved = await approve(ada.cookie, id);
     expect(approved.statusCode).toBe(200);
     expect(GatewaySummary.parse(approved.json()).approved).toBe(true);
     expect(lastUpsert()).toMatchObject({ id, enabled: true });
 
-    const moved = await call(mia.token, "PATCH", `/gateways/${id}`, {
+    const moved = await call(mia.cookie, "PATCH", `/gateways/${id}`, {
       url: "ws://169.254.169.254:80",
       enabled: true,
     });
@@ -136,13 +136,13 @@ describe("연결의 주인 — REST·제어 도구", () => {
     expect(lastUpsert()).toMatchObject({ id, url: "ws://169.254.169.254:80", enabled: false });
 
     // 이름만 바꾸면 승인 상태는 그대로(여기서는 이미 미승인) — 다시 켜지지 않는다
-    await call(mia.token, "PATCH", `/gateways/${id}`, { name: `renamed${++n}` });
+    await call(mia.cookie, "PATCH", `/gateways/${id}`, { name: `renamed${++n}` });
     expect(lastUpsert()).toMatchObject({ id, enabled: false });
   });
 
   it("member cannot approve — 자기 Gateway 도. admin 이상만", async () => {
     const id = await gatewayOf(mia.id);
-    expect((await approve(mia.token, id)).statusCode).toBe(403);
+    expect((await approve(mia.cookie, id)).statusCode).toBe(403);
     expect(lastUpsert()?.id === id && lastUpsert()?.enabled).not.toBe(true);
     expect((await approve(ownerToken, id)).statusCode).toBe(200);
   });
@@ -151,7 +151,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     const id = await gatewayOf(mia.id);
     const seen = (await getGatewayRow(app.db, app.workspaceId, id))?.url ?? "";
     expect(
-      (await call(mia.token, "PATCH", `/gateways/${id}`, { url: "ws://169.254.169.254:80" })).statusCode,
+      (await call(mia.cookie, "PATCH", `/gateways/${id}`, { url: "ws://169.254.169.254:80" })).statusCode,
     ).toBe(200);
     const upserts = adapter.calls.upsertGateway.length;
     const stale = await approve(ownerToken, id, seen);
@@ -176,7 +176,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     const others = await gatewayOf(bob.id);
     const ownUrl = (await getGatewayRow(app.db, app.workspaceId, own))?.url ?? "";
     const othersUrl = (await getGatewayRow(app.db, app.workspaceId, others))?.url ?? "";
-    const asMia = await call(mia.token, "GET", "/gateways");
+    const asMia = await call(mia.cookie, "GET", "/gateways");
     expect(asMia.statusCode).toBe(200);
     const miaIds = (asMia.json() as GatewaySummary[]).map((g) => g.id);
     expect(miaIds).toContain(own);
@@ -186,7 +186,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     expect(asMia.body).not.toContain(FAKE_GATEWAY_ID);
     expect((asMia.json() as GatewaySummary[]).every((g) => g.ownerUserId === mia.id)).toBe(true);
 
-    const asAda = await call(ada.token, "GET", "/gateways");
+    const asAda = await call(ada.cookie, "GET", "/gateways");
     const adaIds = (asAda.json() as GatewaySummary[]).map((g) => g.id);
     expect(adaIds).toEqual(expect.arrayContaining([own, others, FAKE_GATEWAY_ID]));
     expect(asAda.body).toContain(othersUrl);
@@ -203,34 +203,34 @@ describe("연결의 주인 — REST·제어 도구", () => {
       ["GET", `/gateways/${others}/bridge-tokens`, undefined],
       ["POST", `/gateways/${others}/bridge-tokens`, { label: "x" }],
     ] as const)
-      expect((await call(mia.token, method, url, payload)).statusCode, `${method} ${url}`).toBe(403);
+      expect((await call(mia.cookie, method, url, payload)).statusCode, `${method} ${url}`).toBe(403);
 
-    const issued = await call(mia.token, "POST", `/gateways/${own}/bridge-tokens`, { label: "집" });
+    const issued = await call(mia.cookie, "POST", `/gateways/${own}/bridge-tokens`, { label: "집" });
     expect(issued.statusCode).toBe(201);
-    expect((await call(mia.token, "GET", `/gateways/${own}/bridge-tokens`)).statusCode).toBe(200);
-    expect((await call(bob.token, "GET", `/gateways/${own}/bridge-tokens`)).statusCode).toBe(403);
-    expect((await call(ada.token, "GET", `/gateways/${own}/bridge-tokens`)).statusCode).toBe(200);
-    expect((await call(mia.token, "DELETE", `/gateways/${own}`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "GET", `/gateways/${own}/bridge-tokens`)).statusCode).toBe(200);
+    expect((await call(bob.cookie, "GET", `/gateways/${own}/bridge-tokens`)).statusCode).toBe(403);
+    expect((await call(ada.cookie, "GET", `/gateways/${own}/bridge-tokens`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "DELETE", `/gateways/${own}`)).statusCode).toBe(200);
   });
 
   it("member reissues and revokes own runner token but not another's", async () => {
     const own = (await issueRunnerToken(app.db, app.workspaceId, `own${++n}`, mia.id)).record.id;
     const others = (await issueRunnerToken(app.db, app.workspaceId, `theirs${++n}`, bob.id)).record.id;
-    expect((await call(mia.token, "POST", `/setup/runner-tokens/${others}/reissue`)).statusCode).toBe(403);
-    expect((await call(mia.token, "DELETE", `/setup/runner-tokens/${others}`)).statusCode).toBe(403);
-    expect((await call(mia.token, "POST", `/setup/runner-tokens/${own}/reissue`)).statusCode).toBe(200);
-    expect((await call(mia.token, "DELETE", `/setup/runner-tokens/${own}`)).statusCode).toBe(204);
-    expect((await call(ada.token, "DELETE", `/setup/runner-tokens/${others}`)).statusCode).toBe(204);
+    expect((await call(mia.cookie, "POST", `/setup/runner-tokens/${others}/reissue`)).statusCode).toBe(403);
+    expect((await call(mia.cookie, "DELETE", `/setup/runner-tokens/${others}`)).statusCode).toBe(403);
+    expect((await call(mia.cookie, "POST", `/setup/runner-tokens/${own}/reissue`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "DELETE", `/setup/runner-tokens/${own}`)).statusCode).toBe(204);
+    expect((await call(ada.cookie, "DELETE", `/setup/runner-tokens/${others}`)).statusCode).toBe(204);
   });
 
   it("member can manage agents on own runner but not on others'", async () => {
-    const added = await call(mia.token, "POST", `/runners/${miaRunnerA}/projects`, {
+    const added = await call(mia.cookie, "POST", `/runners/${miaRunnerA}/projects`, {
       rootId: "src",
       relPath: `mine-${++n}`,
     });
     expect(added.statusCode).toBe(201);
     const projectId = (added.json() as { project: { id: string } }).project.id;
-    const made = await call(mia.token, "POST", "/agents", {
+    const made = await call(mia.cookie, "POST", "/agents", {
       provider: "runner",
       runnerProjectId: projectId,
       program: "claude",
@@ -239,9 +239,9 @@ describe("연결의 주인 — REST·제어 도구", () => {
     });
     expect(made.statusCode).toBe(201);
     const agentId = (made.json() as { agent: Agent }).agent.id;
-    expect((await call(mia.token, "PATCH", `/agents/${agentId}`, { name: "바꿈" })).statusCode).toBe(200);
-    expect((await call(mia.token, "POST", `/runner-projects/${projectId}/check`)).statusCode).toBe(200);
-    expect((await call(mia.token, "GET", `/runners/${miaRunnerA}/projects`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "PATCH", `/agents/${agentId}`, { name: "바꿈" })).statusCode).toBe(200);
+    expect((await call(mia.cookie, "POST", `/runner-projects/${projectId}/check`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "GET", `/runners/${miaRunnerA}/projects`)).statusCode).toBe(200);
 
     const theirs = await runnerAgentOn(ownerRunner);
     const theirProject = await projectOn(ownerRunner);
@@ -265,9 +265,9 @@ describe("연결의 주인 — REST·제어 도구", () => {
       ["PATCH", `/agents/${theirs.id}`, { name: "x" }],
       ["DELETE", `/agents/${theirs.id}`, undefined],
     ] as const)
-      expect((await call(mia.token, method, url, payload)).statusCode, `${method} ${url}`).toBe(403);
+      expect((await call(mia.cookie, method, url, payload)).statusCode, `${method} ${url}`).toBe(403);
 
-    expect((await call(mia.token, "DELETE", `/agents/${agentId}`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "DELETE", `/agents/${agentId}`)).statusCode).toBe(200);
   });
 
   it("member creates and archives a worktree on own runner — 남의 러너의 저장소는 403", async () => {
@@ -280,21 +280,21 @@ describe("연결의 주인 — REST·제어 도구", () => {
         tree: { src: { children: { repo: { git: true, children: {} } } } },
       }),
     );
-    const added = await call(mia.token, "POST", `/runners/${issued.record.id}/projects`, {
+    const added = await call(mia.cookie, "POST", `/runners/${issued.record.id}/projects`, {
       rootId: "src",
       relPath: "repo",
     });
     expect(added.statusCode, added.body).toBe(201);
     const parentId = (added.json() as { project: { id: string; isGit: boolean } }).project.id;
-    const made = await call(mia.token, "POST", `/runner-projects/${parentId}/worktrees`, { label: "feat" });
+    const made = await call(mia.cookie, "POST", `/runner-projects/${parentId}/worktrees`, { label: "feat" });
     expect(made.statusCode, made.body).toBe(201);
     const worktreeId = (made.json() as { project: { id: string } }).project.id;
     // 남(bob)은 mia 의 러너의 워크트리를 만들지도 보관하지도 못한다
     expect(
-      (await call(bob.token, "POST", `/runner-projects/${parentId}/worktrees`, { label: "x" })).statusCode,
+      (await call(bob.cookie, "POST", `/runner-projects/${parentId}/worktrees`, { label: "x" })).statusCode,
     ).toBe(403);
-    expect((await call(bob.token, "POST", `/runner-projects/${worktreeId}/archive`)).statusCode).toBe(403);
-    const archived = await call(mia.token, "POST", `/runner-projects/${worktreeId}/archive`);
+    expect((await call(bob.cookie, "POST", `/runner-projects/${worktreeId}/archive`)).statusCode).toBe(403);
+    const archived = await call(mia.cookie, "POST", `/runner-projects/${worktreeId}/archive`);
     expect(archived.statusCode, archived.body).toBe(200);
     expect((archived.json() as { project: { archivedAt: string | null } }).project.archivedAt).not.toBeNull();
   });
@@ -302,9 +302,9 @@ describe("연결의 주인 — REST·제어 도구", () => {
   it("admin can manage agents on a member's runner", async () => {
     const agent = await runnerAgentOn(miaRunnerA);
     expect(
-      (await call(ada.token, "PATCH", `/agents/${agent.id}`, { name: "admin 이 바꿈" })).statusCode,
+      (await call(ada.cookie, "PATCH", `/agents/${agent.id}`, { name: "admin 이 바꿈" })).statusCode,
     ).toBe(200);
-    expect((await call(bob.token, "PATCH", `/agents/${agent.id}`, { name: "x" })).statusCode).toBe(403);
+    expect((await call(bob.cookie, "PATCH", `/agents/${agent.id}`, { name: "x" })).statusCode).toBe(403);
   });
 
   it("member's runner agent definition is shown to the runner owner and admins only", async () => {
@@ -314,10 +314,10 @@ describe("연결의 주인 — REST·제어 도구", () => {
       new Map(
         ((await call(token, "GET", "/agents")).json() as { agents: Agent[] }).agents.map((a) => [a.id, a]),
       );
-    const forMia = await listed(mia.token);
+    const forMia = await listed(mia.cookie);
     expect(forMia.get(own.id)?.runnerAgent).toBeDefined();
     expect(forMia.get(theirs.id)?.runnerAgent).toBeUndefined();
-    expect((await listed(bob.token)).get(own.id)?.runnerAgent).toBeUndefined();
+    expect((await listed(bob.cookie)).get(own.id)?.runnerAgent).toBeUndefined();
   });
 
   it("member moves agent between own gateways only", async () => {
@@ -325,39 +325,39 @@ describe("연결의 주인 — REST·제어 도구", () => {
     const g2 = await gatewayOf(mia.id);
     const theirs = await gatewayOf(bob.id);
     const own = await openclawAgent(g1);
-    expect((await call(mia.token, "PUT", `/agents/${own.id}/gateway`, { gatewayId: g2 })).statusCode).toBe(
+    expect((await call(mia.cookie, "PUT", `/agents/${own.id}/gateway`, { gatewayId: g2 })).statusCode).toBe(
       200,
     );
     expect(
-      (await call(mia.token, "PUT", `/agents/${own.id}/gateway`, { gatewayId: theirs })).statusCode,
+      (await call(mia.cookie, "PUT", `/agents/${own.id}/gateway`, { gatewayId: theirs })).statusCode,
     ).toBe(403);
     const onOwners = await openclawAgent(FAKE_GATEWAY_ID);
     expect(
-      (await call(mia.token, "PUT", `/agents/${onOwners.id}/gateway`, { gatewayId: g1 })).statusCode,
+      (await call(mia.cookie, "PUT", `/agents/${onOwners.id}/gateway`, { gatewayId: g1 })).statusCode,
     ).toBe(403);
     const orphan = await openclawAgent(null);
-    expect((await call(mia.token, "PUT", `/agents/${orphan.id}/gateway`, { gatewayId: g1 })).statusCode).toBe(
-      403,
-    );
+    expect(
+      (await call(mia.cookie, "PUT", `/agents/${orphan.id}/gateway`, { gatewayId: g1 })).statusCode,
+    ).toBe(403);
     // admin 은 owner 만이던 옮기기를 이제 한다(스펙 5.2)
-    expect((await call(ada.token, "PUT", `/agents/${orphan.id}/gateway`, { gatewayId: g1 })).statusCode).toBe(
-      200,
-    );
+    expect(
+      (await call(ada.cookie, "PUT", `/agents/${orphan.id}/gateway`, { gatewayId: g1 })).statusCode,
+    ).toBe(200);
   });
 
   it("project move needs both runners to be the member's own", async () => {
     const mine = await projectOn(miaRunnerA);
     expect(
-      (await call(mia.token, "POST", `/runner-projects/${mine.id}/move`, { runnerId: miaRunnerB }))
+      (await call(mia.cookie, "POST", `/runner-projects/${mine.id}/move`, { runnerId: miaRunnerB }))
         .statusCode,
     ).toBe(200);
     const again = await projectOn(miaRunnerA);
     expect(
-      (await call(mia.token, "POST", `/runner-projects/${again.id}/move`, { runnerId: ownerRunner }))
+      (await call(mia.cookie, "POST", `/runner-projects/${again.id}/move`, { runnerId: ownerRunner }))
         .statusCode,
     ).toBe(403);
     expect(
-      (await call(ada.token, "POST", `/runner-projects/${again.id}/move`, { runnerId: ownerRunner }))
+      (await call(ada.cookie, "POST", `/runner-projects/${again.id}/move`, { runnerId: ownerRunner }))
         .statusCode,
     ).toBe(200);
   });
@@ -368,10 +368,10 @@ describe("연결의 주인 — REST·제어 도구", () => {
     const orphan = await openclawAgent(null);
     for (const agent of [own, theirs, orphan])
       expect((await call(ownerToken, "DELETE", `/agents/${agent.id}`)).statusCode).toBe(200);
-    expect((await call(mia.token, "POST", `/agents/${own.id}/restore`)).statusCode).toBe(200);
-    expect((await call(mia.token, "POST", `/agents/${theirs.id}/restore`)).statusCode).toBe(403);
-    expect((await call(mia.token, "POST", `/agents/${orphan.id}/restore`)).statusCode).toBe(403);
-    expect((await call(ada.token, "POST", `/agents/${orphan.id}/restore`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "POST", `/agents/${own.id}/restore`)).statusCode).toBe(200);
+    expect((await call(mia.cookie, "POST", `/agents/${theirs.id}/restore`)).statusCode).toBe(403);
+    expect((await call(mia.cookie, "POST", `/agents/${orphan.id}/restore`)).statusCode).toBe(403);
+    expect((await call(ada.cookie, "POST", `/agents/${orphan.id}/restore`)).statusCode).toBe(200);
   });
 
   it("member lists only own runners in GET /runners — admin sees all", async () => {
@@ -379,11 +379,11 @@ describe("연결의 주인 — REST·제어 도구", () => {
       ((await call(token, "GET", "/runners")).json() as { runners: RunnerSummary[] }).runners.map(
         (r) => r.id,
       );
-    const forMia = await ids(mia.token);
+    const forMia = await ids(mia.cookie);
     expect(forMia).toContain(miaRunnerA);
     expect(forMia).toContain(miaRunnerB);
     expect(forMia).not.toContain(ownerRunner);
-    expect(await ids(ada.token)).toContain(ownerRunner);
+    expect(await ids(ada.cookie)).toContain(ownerRunner);
   });
 
   it("control tool register follows the same owner rule", async () => {

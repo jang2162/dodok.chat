@@ -94,7 +94,7 @@ function gatewaysOf(app: App): OpenClawGateways {
   return adapter;
 }
 
-type Live = { app: App; dir: string; lines: string[]; headers: { authorization: string } };
+type Live = { app: App; dir: string; lines: string[]; headers: { cookie: string } };
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -395,7 +395,7 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
     expect((await hide(a.id, kept)).statusCode).toBe(409);
     for (const id of [gone, gone2]) await api(live, "DELETE", `/gateways/${a.id}/bridge-tokens/${id}`);
     expect((await hide(b.id, gone)).statusCode).toBe(404);
-    const member = { authorization: `Bearer ${(await userWithRole(live.app, "mo", "member")).token}` };
+    const member = { cookie: (await userWithRole(live.app, "mo", "member")).cookie };
     expect(
       (await api({ app: live.app, headers: member }, "POST", `/gateways/${a.id}/bridge-tokens/${gone}/hide`))
         .statusCode,
@@ -873,7 +873,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
         return bodies.map((body) => body.includes(detail));
       };
       const as = async (role: "admin" | "member") => ({
-        authorization: `Bearer ${(await userWithRole(t.app, `log-${role}`, role)).token}`,
+        cookie: (await userWithRole(t.app, `log-${role}`, role)).cookie,
       });
       expect(await seen(t.owner)).toEqual([true, true]);
       expect(await seen(await as("admin"))).toEqual([true, true]);

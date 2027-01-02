@@ -73,7 +73,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   let openclaw: FakeAdapter;
   let claude: FakeAdapter<"runner">;
   let token: string;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
   let dev: Agent;
   let coder: Agent;
   const sockets: WireClient[] = [];
@@ -84,7 +84,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     claude = new FakeAdapter({ provider: "runner" });
     app = await bootTestApp({}, { adapters: [openclaw, claude] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ({ token, headers } = await login(app));
+    ({ cookie: token, headers } = await login(app));
     dev = await agentOf("openclaw", "dev");
     coder = await agentOf("runner", "coder");
   });
@@ -435,7 +435,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     const bare = await bootTestApp({}, { adapters: [only] });
     try {
       await bare.fastify.listen({ host: "127.0.0.1", port: 0 });
-      const { token: bareToken } = await login(bare);
+      const { cookie: bareToken } = await login(bare);
       const { agent: loner } = await createRunnerAgentForTest(bare.db, {
         workspaceId: bare.workspaceId,
         handle: "loner",

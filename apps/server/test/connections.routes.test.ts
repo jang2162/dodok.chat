@@ -25,9 +25,9 @@ const MIA_GATEWAY_URL = "ws://mia-home.lan:18789";
 describe("연결 목록·걸러진 설정 상태", () => {
   let app: App;
   let ownerToken: string;
-  let mia: { id: string; token: string };
-  let bob: { id: string; token: string };
-  let ada: { id: string; token: string };
+  let mia: { id: string; cookie: string };
+  let bob: { id: string; cookie: string };
+  let ada: { id: string; cookie: string };
   let ownerGateway = "";
   let miaGateway = "";
   let ownerRunner = { id: "", token: "", prefix: "" };
@@ -40,7 +40,7 @@ describe("연결 목록·걸러진 설정 상태", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true }, { gateway: false });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ownerToken = (await login(app)).token;
+    ownerToken = (await login(app)).cookie;
     mia = await userWithRole(app, "mia", "member");
     bob = await userWithRole(app, "bob", "member");
     ada = await userWithRole(app, "ada", "admin");
@@ -88,7 +88,7 @@ describe("연결 목록·걸러진 설정 상태", () => {
     app.fastify.inject({
       method,
       url: `/api/v1${url}`,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
   const statusFor = async (token: string) => {
@@ -103,7 +103,7 @@ describe("연결 목록·걸러진 설정 상태", () => {
   };
 
   it("member reads all connections without urls or tokens — 이름·상태·주인·승인 대기, 프로젝트는 id·이름·러너", async () => {
-    const res = await call(bob.token, "GET", "/connections");
+    const res = await call(bob.cookie, "GET", "/connections");
     expect(res.statusCode).toBe(200);
     const body = ConnectionsResponse.parse(res.json());
     expect(body.gateways).toEqual(
@@ -161,14 +161,14 @@ describe("연결 목록·걸러진 설정 상태", () => {
   });
 
   it("unapproved gateway is listed with approved false — 설정 상태에서는 꺼진 채(접속하지 않는다)", async () => {
-    const listed = ConnectionsResponse.parse((await call(mia.token, "GET", "/connections")).json());
+    const listed = ConnectionsResponse.parse((await call(mia.cookie, "GET", "/connections")).json());
     expect(listed.gateways.find((g) => g.id === miaGateway)?.approved).toBe(false);
-    const own = (await statusFor(mia.token)).gateways.find((g) => g.id === miaGateway);
+    const own = (await statusFor(mia.cookie)).gateways.find((g) => g.id === miaGateway);
     expect(own).toMatchObject({ approved: false, gateway: { state: "disabled" } });
   });
 
   it("member sees only own gateways and runners in setup status — 남의 주소·러너 연결 정보는 없다", async () => {
-    const res = await call(mia.token, "GET", "/setup/status");
+    const res = await call(mia.cookie, "GET", "/setup/status");
     expect(res.statusCode).toBe(200);
     const status = SetupStatus.parse(res.json());
     expect(status.gateways.map((g) => g.id)).toEqual([miaGateway]);
@@ -176,35 +176,35 @@ describe("연결 목록·걸러진 설정 상태", () => {
     expect(res.body).not.toContain(OWNER_GATEWAY_URL);
     expect(res.body).not.toContain("secret-host");
     // 아무것도 갖지 않은 member 는 빈 목록 — 머리 값(브리지 주소·품은 파일)만
-    const empty = await statusFor(bob.token);
+    const empty = await statusFor(bob.cookie);
     expect(empty.gateways).toEqual([]);
     expect(empty.runners.list).toEqual([]);
   });
 
   it("admin sees all in setup status", async () => {
-    const status = await statusFor(ada.token);
+    const status = await statusFor(ada.cookie);
     expect(status.gateways.map((g) => g.id).sort()).toEqual([miaGateway, ownerGateway].sort());
     expect(status.runners.list.map((r) => r.tokenId).sort()).toEqual([miaRunner.id, ownerRunner.id].sort());
   });
 
   it("member's runner token list has only own runners — admin sees all", async () => {
-    expect((await runnerTokensFor(mia.token)).map((t) => t.id)).toEqual([miaRunner.id]);
-    expect(await runnerTokensFor(bob.token)).toEqual([]);
-    expect((await runnerTokensFor(ada.token)).map((t) => t.id).sort()).toEqual(
+    expect((await runnerTokensFor(mia.cookie)).map((t) => t.id)).toEqual([miaRunner.id]);
+    expect(await runnerTokensFor(bob.cookie)).toEqual([]);
+    expect((await runnerTokensFor(ada.cookie)).map((t) => t.id).sort()).toEqual(
       [miaRunner.id, ownerRunner.id].sort(),
     );
   });
 
   it("member asking another's gateway bridge tokens gets 403 and no token rows", async () => {
-    const res = await call(mia.token, "GET", `/gateways/${ownerGateway}/bridge-tokens`);
+    const res = await call(mia.cookie, "GET", `/gateways/${ownerGateway}/bridge-tokens`);
     expect(res.statusCode).toBe(403);
     expect(res.body).not.toContain(ownerBridgePrefix);
   });
 
   it("setup.status 실시간은 사람마다 걸러진다 — member 는 자기 것만(가진 연결이 없으면 받지 않는다), admin 은 모두", async () => {
-    const miaSocket = await connectWire(app, mia.token);
-    const adaSocket = await connectWire(app, ada.token);
-    const bobSocket = await connectWire(app, bob.token);
+    const miaSocket = await connectWire(app, mia.cookie);
+    const adaSocket = await connectWire(app, ada.cookie);
+    const bobSocket = await connectWire(app, bob.cookie);
     sockets.push(miaSocket, adaSocket, bobSocket);
     const forMia = waitFor(miaSocket, "setup.status");
     const forAda = waitFor(adaSocket, "setup.status");
@@ -236,7 +236,7 @@ describe("연결 목록·걸러진 설정 상태", () => {
       await step(
         "POST /gateways",
         async () => {
-          const res = await call(mia.token, "POST", "/gateways", {
+          const res = await call(mia.cookie, "POST", "/gateways", {
             name: `새${++n}`,
             url: "ws://x:1",
             token: "t",
@@ -248,20 +248,20 @@ describe("연결 목록·걸러진 설정 상태", () => {
       );
       await step(
         "approve",
-        () => call(ada.token, "POST", `/gateways/${gatewayId}/approve`, { url: "ws://x:1" }),
+        () => call(ada.cookie, "POST", `/gateways/${gatewayId}/approve`, { url: "ws://x:1" }),
         200,
       );
       await step(
         "PATCH /gateways",
-        () => call(mia.token, "PATCH", `/gateways/${gatewayId}`, { name: `바꿈${++n}` }),
+        () => call(mia.cookie, "PATCH", `/gateways/${gatewayId}`, { name: `바꿈${++n}` }),
         200,
       );
-      await step("DELETE /gateways", () => call(mia.token, "DELETE", `/gateways/${gatewayId}`), 200);
+      await step("DELETE /gateways", () => call(mia.cookie, "DELETE", `/gateways/${gatewayId}`), 200);
       let runnerId = "";
       await step(
         "POST /setup/runner-tokens",
         async () => {
-          const res = await call(mia.token, "POST", "/setup/runner-tokens", { label: `r${++n}` });
+          const res = await call(mia.cookie, "POST", "/setup/runner-tokens", { label: `r${++n}` });
           runnerId = (res.json() as { record: { id: string } }).record.id;
           return res;
         },
@@ -269,14 +269,14 @@ describe("연결 목록·걸러진 설정 상태", () => {
       );
       await step(
         "DELETE /setup/runner-tokens",
-        () => call(mia.token, "DELETE", `/setup/runner-tokens/${runnerId}`),
+        () => call(mia.cookie, "DELETE", `/setup/runner-tokens/${runnerId}`),
         204,
       );
       let projectId = "";
       await step(
         "POST /runners/:id/projects",
         async () => {
-          const res = await call(mia.token, "POST", `/runners/${miaRunner.id}/projects`, {
+          const res = await call(mia.cookie, "POST", `/runners/${miaRunner.id}/projects`, {
             rootId: "src",
             relPath: `p${++n}`,
           });
@@ -287,25 +287,25 @@ describe("연결 목록·걸러진 설정 상태", () => {
       );
       await step(
         "PATCH /runner-projects",
-        () => call(mia.token, "PATCH", `/runner-projects/${projectId}`, { label: "새 이름" }),
+        () => call(mia.cookie, "PATCH", `/runner-projects/${projectId}`, { label: "새 이름" }),
         200,
       );
-      await step("archive", () => call(mia.token, "POST", `/runner-projects/${projectId}/archive`), 200);
+      await step("archive", () => call(mia.cookie, "POST", `/runner-projects/${projectId}/archive`), 200);
     } finally {
       off();
     }
   });
 
   it("connections.changed 는 워크스페이스의 모든 멤버에게 간다(본문 없음)", async () => {
-    const bobSocket = await connectWire(app, bob.token);
+    const bobSocket = await connectWire(app, bob.cookie);
     sockets.push(bobSocket);
     const got = waitFor(bobSocket, "connections.changed");
-    await call(mia.token, "POST", "/setup/runner-tokens", { label: `w${++n}` });
+    await call(mia.cookie, "POST", "/setup/runner-tokens", { label: `w${++n}` });
     expect(await got).toEqual({});
   });
 
   it("워크트리 프로젝트는 parentProjectId 로 부모를 가리킨다 — member 트리도 부모 아래로 묶는다 [워크트리 스펙 5.5]", async () => {
-    const memberToken = (await userWithRole(app, `wt-reader-${Date.now()}`, "member")).token;
+    const memberToken = (await userWithRole(app, `wt-reader-${Date.now()}`, "member")).cookie;
     const before = ConnectionsResponse.parse((await call(memberToken, "GET", "/connections")).json());
     const parent = before.projects.find((p) => p.label === "dodok");
     const wt = await createProject(app.db, {

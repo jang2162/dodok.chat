@@ -13,7 +13,7 @@ import { LIMITS } from "../src/modules/ops/limits";
 import { testEnv } from "./helpers/env";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { errorOf, expectOk, newAgent, newChannel, openRun } from "./helpers/control";
-import { bearer, leaks, makePrivate, removeSeat, type Room, seedRoom, type User } from "./helpers/private";
+import { signedIn, leaks, makePrivate, removeSeat, type Room, seedRoom, type User } from "./helpers/private";
 import { seedConversation } from "./helpers/seed";
 import { surfaceSetup } from "./helpers/surfaces";
 
@@ -46,7 +46,7 @@ describe("참여자만 읽는 채널 — 에이전트", () => {
       {},
       { limits: { ...LIMITS, restPerMin: many, controlPerMin: many, controlWritePerMin: many } },
     );
-    owner = { id: app.ownerUserId, token: (await login(app)).token };
+    owner = { id: app.ownerUserId, cookie: (await login(app)).cookie };
     mia = await userWithRole(app, "mia", "member");
     kai = await userWithRole(app, "kai", "admin");
     scribe = await newAgent(app, "scribe");
@@ -264,7 +264,7 @@ describe("참여자만 읽는 채널 — 에이전트", () => {
     const rows = await app.fastify.inject({
       method: "GET",
       url: "/api/v1/orgs/default/ops/runs?days=7",
-      headers: bearer(owner),
+      headers: signedIn(owner),
     });
     expect(leaks(rows.body, room)).toEqual([]);
   });
@@ -284,7 +284,7 @@ describe("참여자만 읽는 채널 — 에이전트", () => {
     const got = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/orgs/default/channels/${marked.id}`,
-      headers: bearer(kai),
+      headers: signedIn(kai),
     });
     expect(got.json().channel).toMatchObject({ kind: "channel", visibility: "public" });
     // 고치는 요청이 표시를 지우지 않는다 — 지우면 물어볼 것이 사라진다
@@ -292,7 +292,7 @@ describe("참여자만 읽는 채널 — 에이전트", () => {
       const res = await app.fastify.inject({
         method: "PATCH",
         url: `/api/v1/orgs/default/channels/${marked.id}`,
-        headers: bearer(kai),
+        headers: signedIn(kai),
         payload,
       });
       expect(res.statusCode, res.body).toBe(200);

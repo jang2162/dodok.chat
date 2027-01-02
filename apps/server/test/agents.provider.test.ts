@@ -81,7 +81,7 @@ describe("createAgent — providerAgentId 는 같은 제공자 안에서 유일�
 describe("REST — 러너 에이전트 등록과 discover?provider [P9]", () => {
   let app: App;
   let runner: FakeAdapter<"runner">;
-  let headers: { authorization: string };
+  let headers: { cookie: string };
 
   beforeAll(async () => {
     runner = new FakeAdapter({ provider: "runner" });

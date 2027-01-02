@@ -36,7 +36,7 @@ const KEYS = {
 };
 const MCP_ACCEPT = "application/json, text/event-stream";
 
-type Person = { id: string; handle: string; token: string; headers: { authorization: string } };
+type Person = { id: string; handle: string; token: string; headers: { cookie: string } };
 type Sent = { endpoint: string; payload: PushPayload };
 type Delivery = { groupDm: boolean; participants: string[]; conversationId: string; sender: string };
 
@@ -59,8 +59,8 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
   };
 
   async function person(handle: string, role: string): Promise<Person> {
-    const { id, token } = await userWithRole(live.app, handle, role);
-    return { id, handle, token, headers: { authorization: `Bearer ${token}` } };
+    const { id, cookie: token } = await userWithRole(live.app, handle, role);
+    return { id, handle, token, headers: { cookie: token } };
   }
 
   /** 대본 — 기본은 받은 글을 되말하는 답. 테스트가 `next` 로 다음 한 턴만 바꾼다 */
@@ -71,7 +71,12 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
     deliveries = [];
     next = undefined;
     live = await bootLiveApp({ deps: { pushSend } });
-    owner = { id: live.app.ownerUserId, handle: "owner", token: live.auth.token, headers: live.auth.headers };
+    owner = {
+      id: live.app.ownerUserId,
+      handle: "owner",
+      token: live.auth.cookie,
+      headers: live.auth.headers,
+    };
     ada = await person("ada", "admin");
     mia = await person("mia", "member");
     kim = await person("kim", "member");

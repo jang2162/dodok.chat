@@ -51,7 +51,7 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
 
   it("플러그인이 임계보다 오래 끊기면 plugin_down 1줄이 owner 소켓에 가고, 다시 붙으면 그 줄이 닫힌다(downMs)", async () => {
     const l = await boot({ deps: { disconnectEventMs: 300 } });
-    const owner = await connectWire(l.app, l.auth.token);
+    const owner = await connectWire(l.app, l.auth.cookie);
     sockets.push(owner);
 
     // 임계가 300ms 라 병렬 부하에서는 부팅 때 Gateway·플러그인 첫 접속이 늦어 끊김 줄이 열렸다 닫힐 수 있다.

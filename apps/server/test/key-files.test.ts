@@ -276,7 +276,7 @@ describe("서버", () => {
     gateway.requests
       .filter((r) => r.method === "connect")
       .map((r) => (r.params as { device?: { id?: string } }).device?.id);
-  const vapidOf = async (a: App, headers: { authorization: string }) =>
+  const vapidOf = async (a: App, headers: { cookie: string }) =>
     a.fastify.inject({ url: "/api/v1/push/vapid-public-key", headers });
 
   it("파일을 모두 잃어도 사본에서 되살려 같은 기기로 붙고 같은 푸시 키를 낸다. 키가 틀리면 새로 만들지 않는다", async () => {

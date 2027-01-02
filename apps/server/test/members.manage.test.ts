@@ -10,7 +10,6 @@ import { changeRole } from "../src/modules/members/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, recordEvents, type WireClient } from "./helpers/wire";
-import { browserOf } from "./helpers/session";
 
 // 멤버 관리(팀 스펙 「멤버 관리」 절) — 목록·역할 바꾸기, 그리고 에이전트 등록 쪽 핸들 유일(Review Focus 2 반대쪽).
 // 비활성화·다시 활성화는 members.deactivate.test.ts
@@ -25,7 +24,7 @@ describe("멤버 관리 REST", () => {
     // 조회·수락·재설정(초대 경로 IP 버킷)과 로그인을 이 파일이 여러 번 부른다
     app = await bootTestApp({}, { limits: { localLoginPerMin: 1000, invitePublicPerMin: 1000 } });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    ownerToken = (await login(app)).token;
+    ownerToken = (await login(app)).cookie;
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -38,7 +37,7 @@ describe("멤버 관리 REST", () => {
     app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
   /** 역할 바꾸기는 스크립트 세션을 받지 않는다 — 그 사람의 브라우저로 부른다 */
@@ -46,7 +45,7 @@ describe("멤버 관리 REST", () => {
     app.fastify.inject({
       method: "PATCH",
       url: `/api/v1/members/${userId}`,
-      headers: await browserOf(app, token),
+      headers: { cookie: token },
       payload: { role },
     });
   /** 역할을 준 새 사용자 — 이메일도 우리 행에 싣는다 */
@@ -78,7 +77,7 @@ describe("멤버 관리 REST", () => {
     app.fastify.inject({
       method: "POST",
       url: `/api/v1/members/${userId}/reset-link`,
-      headers: await browserOf(app, token),
+      headers: { cookie: token },
     });
   const issueReset = async (token: string, userId: string) => {
     const res = await askReset(token, userId);
@@ -102,7 +101,7 @@ describe("멤버 관리 REST", () => {
     it("admin 은 멤버 표를 받는다 — 역할·이메일·가입 시각, 비활성 멤버도 deactivatedAt 과 함께", async () => {
       const admin = await person("admin");
       const member = await person("member");
-      const res = await call(admin.token, "GET", "/api/v1/members");
+      const res = await call(admin.cookie, "GET", "/api/v1/members");
       expect(res.statusCode).toBe(200);
       const rows = (res.json() as { members: MemberRow[] }).members;
       const mine = rows.find((r) => r.id === member.id);
@@ -116,16 +115,16 @@ describe("멤버 관리 REST", () => {
 
       expect(mine?.deactivatedAt).toBeNull();
 
-      expect((await call(admin.token, "POST", `/api/v1/members/${member.id}/deactivate`)).statusCode).toBe(
+      expect((await call(admin.cookie, "POST", `/api/v1/members/${member.id}/deactivate`)).statusCode).toBe(
         200,
       );
-      const after = (await call(admin.token, "GET", "/api/v1/members")).json() as { members: MemberRow[] };
+      const after = (await call(admin.cookie, "GET", "/api/v1/members")).json() as { members: MemberRow[] };
       expect(after.members.find((r) => r.id === member.id)?.deactivatedAt).toEqual(expect.any(String));
     });
 
     it("member 는 403", async () => {
       const member = await person("member");
-      const res = await call(member.token, "GET", "/api/v1/members");
+      const res = await call(member.cookie, "GET", "/api/v1/members");
       expect(res.statusCode).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
     });
@@ -134,21 +133,21 @@ describe("멤버 관리 REST", () => {
   describe("PATCH /members/:userId", () => {
     it("owner 가 member 를 admin 으로 — 그 세션의 다음 요청부터 admin 이다", async () => {
       const member = await person("member");
-      expect((await call(member.token, "GET", "/api/v1/members")).statusCode).toBe(403);
+      expect((await call(member.cookie, "GET", "/api/v1/members")).statusCode).toBe(403);
       const res = await setRole(ownerToken, member.id, "admin");
       expect(res.statusCode).toBe(200);
       expect((res.json() as { member: MemberRow }).member).toMatchObject({ id: member.id, role: "admin" });
-      expect((await call(member.token, "GET", "/api/v1/members")).statusCode).toBe(200);
+      expect((await call(member.cookie, "GET", "/api/v1/members")).statusCode).toBe(200);
 
       const down = await setRole(ownerToken, member.id, "member");
       expect(down.statusCode).toBe(200);
-      expect((await call(member.token, "GET", "/api/v1/members")).statusCode).toBe(403);
+      expect((await call(member.cookie, "GET", "/api/v1/members")).statusCode).toBe(403);
     });
 
     it("admin 은 역할을 못 바꾼다(403)", async () => {
       const admin = await person("admin");
       const member = await person("member");
-      const res = await setRole(admin.token, member.id, "admin");
+      const res = await setRole(admin.cookie, member.id, "admin");
       expect(res.statusCode).toBe(403);
       expect(
         (await one(app.db.select().from(memberships).where(eq(memberships.userId, member.id))))?.role,
@@ -173,10 +172,10 @@ describe("멤버 관리 REST", () => {
       const admin = await person("admin");
       const kept = await person("admin");
       const member = await person("member");
-      const invite = await issueInvite(admin.token);
-      const reset = await issueReset(admin.token, member.id);
-      const keptInvite = await issueInvite(kept.token);
-      const used = await issueInvite(admin.token);
+      const invite = await issueInvite(admin.cookie);
+      const reset = await issueReset(admin.cookie, member.id);
+      const keptInvite = await issueInvite(kept.cookie);
+      const used = await issueInvite(admin.cookie);
       const usedRow = await findValidInvite(app.db, used, new Date());
       if (!usedRow) throw new Error("invite not found");
       expect((await open("/api/v1/invites/accept", joinBody(used, `used${++n}`))).statusCode).toBe(200);
@@ -196,28 +195,28 @@ describe("멤버 관리 REST", () => {
     it("admin 이 member 에게 낸 재설정 링크는 대상이 admin 으로 오르면 쓸 수 없다 — 대상의 세션은 그대로다", async () => {
       const admin = await person("admin");
       const target = await person("member");
-      const reset = await issueReset(admin.token, target.id);
+      const reset = await issueReset(admin.cookie, target.id);
 
       expect((await setRole(ownerToken, target.id, "admin")).statusCode).toBe(200);
       // 새 발급은 규칙대로 403 — 앞서 받은 링크도 같은 규칙으로 막혀야 한다
-      expect((await askReset(admin.token, target.id)).statusCode).toBe(403);
+      expect((await askReset(admin.cookie, target.id)).statusCode).toBe(403);
       expect(await usable(reset)).toBe(false);
-      expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
+      expect((await call(target.cookie, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
     });
 
     it("admin 이 낸 재설정 링크는 대상이 admin 으로 오를 때 폐기된다 — 다시 member 로 내려가도 되살아나지 않는다", async () => {
       const admin = await person("admin");
       const target = await person("member");
-      const reset = await issueReset(admin.token, target.id);
+      const reset = await issueReset(admin.cookie, target.id);
       const ownerReset = await issueReset(ownerToken, (await person("member")).id);
       // 같은 admin 이 다른 member 에게 낸 링크 — owner 거르기에 안 걸려 대상 범위만이 이것을 남긴다
-      const otherReset = await issueReset(admin.token, (await person("member")).id);
+      const otherReset = await issueReset(admin.cookie, (await person("member")).id);
 
       for (const role of ["admin", "member"] as const) {
         expect((await setRole(ownerToken, target.id, role)).statusCode).toBe(200);
       }
       expect(await usable(reset)).toBe(false);
-      expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
+      expect((await call(target.cookie, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
       // 다른 사람을 겨눈 링크는 그대로
       expect([await usable(otherReset), await usable(ownerReset)]).toEqual([true, true]);
     });
@@ -229,7 +228,7 @@ describe("멤버 관리 REST", () => {
       expect((await open("/api/auth/recover", { key: reset, password: PASSWORD })).statusCode).toBeLessThan(
         300,
       );
-      expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
+      expect((await call(target.cookie, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
     });
 
     it("서비스도 직접 막는다 — admin 행위자의 역할 바꾸기는 403", async () => {
@@ -305,7 +304,7 @@ describe("멤버 관리 REST", () => {
       const member = await person("member");
       const watcher = await wire(ownerToken);
       const seen = recordEvents(watcher, ["people.changed"]);
-      const res = await call(member.token, "PATCH", "/api/v1/me", { displayName: "새 이름" });
+      const res = await call(member.cookie, "PATCH", "/api/v1/me", { displayName: "새 이름" });
       expect(res.statusCode).toBe(200);
       await roundTrip(watcher);
       expect(seen).toHaveLength(1);

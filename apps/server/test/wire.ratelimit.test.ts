@@ -57,7 +57,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
 
   beforeAll(async () => {
     app = await bootTestApp();
-    ({ token } = await login(app));
+    ({ cookie: token } = await login(app));
   });
   afterEach(async () => {
     for (const socket of sockets.splice(0)) socket.close();

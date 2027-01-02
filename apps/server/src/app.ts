@@ -13,9 +13,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { Server } from "socket.io";
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
-import { unlockAfterUpgrade } from "./accounts/rollback";
 import { type Auth, createAuth } from "./auth";
-import { previousToken } from "./auth/previous-token";
 import { toHttpError } from "./auth/problem";
 import { toAuthRequest } from "./auth/request";
 import { createIpLimit, ownerIdOf, registerAuthRoutes } from "./auth/routes";
@@ -270,9 +268,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     /** 소켓 서버가 생기면 채운다. 그 전에는 닫을 소켓이 없다 */
     let closeSockets: (sessionIds: readonly string[]) => void = () => {};
     const auth = createAuth({ db, config, logger, onSessionsEnded: (ids) => closeSockets(ids) });
-    // 되돌렸다가 다시 올린 서버 — 앞 버전은 이제 떠 있지 않다
-    const unlocked = await unlockAfterUpgrade(pg.pool);
-    if (unlocked > 0) logger.info({ count: unlocked }, "accounts locked for rollback unlocked");
     const ownerUserId = (await db.section(() => ownerIdOf(db, workspaceId))) ?? "";
     // 핸드셰이크와 첨부 HTTP 가 같은 검증을 쓴다 — 토큰 id 와 그 토큰의 Gateway. 꺼진·승인 전 Gateway 의 토큰은 핸드셰이크에서
     // 어댑터가, 첨부 HTTP 에서 acceptBridgeGateway 가 거절한다. DB 오류는 던지고, 부르는 쪽이 거절로 본다
@@ -690,7 +685,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 만료 세션: 지금 한 번, 그 뒤 주기마다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
     let sweeping: Promise<void> | undefined;
     const sweepOnceMore = () =>
-      (sweeping ??= sweepSessions(io, { auth, appOrigin: config.PUBLIC_URL })
+      (sweeping ??= sweepSessions(io, { auth, db })
         .then(
           (count) => void (count > 0 && logger.info({ count }, "sockets of ended sessions closed")),
           (err: unknown) => logger.error({ err }, "session sweep failed"),
@@ -729,7 +724,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       workspaceId,
       loginLimit,
-      disconnectSessions: (sessionIds) => db.afterCommit(() => disconnectSessions(io, sessionIds)),
     });
     registerMemberRoutes(fastify, {
       auth,
@@ -877,14 +871,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     });
     // 새 오류 형식(problem+json)과 예약 경로 검사는 이 안에만 걸린다. 바깥에 걸면 없는 주소에 온 깨진 본문까지 새 형식으로 나가,
     // 이미 나간 러너·플러그인·데스크톱 앱이 읽는 { code, message } 가 바뀐다
-    const localToken = await previousToken.known(db.pg.pool);
     await fastify.register(async (core) => {
       await registerCore(core, {
-        publicConfig: async () => {
-          const login = await auth.publicConfig();
-          // 소유자가 늘 누르던 자리에 바뀐 방법을 알린다(apps/web LoginPage)
-          return { ...config.publicValues, ...login, auth: { ...login.auth, localToken } };
-        },
+        publicConfig: async () => ({ ...config.publicValues, ...(await auth.publicConfig()) }),
         readiness: [
           {
             name: "database",

@@ -45,11 +45,11 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   beforeAll(async () => {
     app = await bootTestApp();
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    tokens.owner = (await login(app)).token;
+    tokens.owner = (await login(app)).cookie;
     ids.owner = app.ownerUserId;
     for (const who of ["admin", "member", "mia"] as const) {
       const user = await userWithRole(app, `fan-${who}`, who === "admin" ? "admin" : "member");
-      tokens[who] = user.token;
+      tokens[who] = user.cookie;
       ids[who] = user.id;
     }
   });

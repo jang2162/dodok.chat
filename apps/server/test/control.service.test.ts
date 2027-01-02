@@ -41,9 +41,9 @@ describe("제어 서비스", () => {
   let app: App;
   let owner: string;
   let ownerHandle: string;
-  let mia: { id: string; token: string };
-  let ada: { id: string; token: string };
-  let headers: { authorization: string };
+  let mia: { id: string; cookie: string };
+  let ada: { id: string; cookie: string };
+  let headers: { cookie: string };
   /** 레이트 시계 — 테스트마다 1분씩 넘겨 앞 테스트의 호출이 상한을 채우지 않게 */
   let clock = 0;
 
@@ -1037,7 +1037,7 @@ describe("러너 제어 도구", () => {
     );
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = app.ownerUserId;
-    ({ token: ownerToken } = await login(app));
+    ({ cookie: ownerToken } = await login(app));
   });
   beforeEach(() => {
     clock += 60_000;
@@ -1054,7 +1054,7 @@ describe("러너 제어 도구", () => {
     app.fastify.inject({
       method,
       url: `/api/v1${url}`,
-      headers: { authorization: `Bearer ${ownerToken}` },
+      headers: { cookie: ownerToken },
       ...(payload === undefined ? {} : { payload }),
     });
   /** 러너 하나 — 토큰 발급(REST) + 가짜 러너 접속 */

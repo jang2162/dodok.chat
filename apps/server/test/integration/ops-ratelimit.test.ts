@@ -275,10 +275,13 @@ describe("레이트리밋 통합", () => {
   });
 
   it("로컬 로그인 /api/v1/auth/local — LIMITS.localLoginPerMin 을 넘으면 429 와 사건 한 줄", async () => {
-    // 부팅이 로그인을 한 번 쓴다(bootLiveApp → login)
-    const l = await boot({ limits: { localLoginPerMin: 2 } });
+    const l = await boot({ limits: { localLoginPerMin: 1 } });
     const attempt = () =>
-      l.app.fastify.inject({ method: "POST", url: "/api/v1/auth/local", payload: { token: "wrong" } });
+      l.app.fastify.inject({
+        method: "POST",
+        url: "/api/v1/auth/local",
+        payload: { email: "nobody@example.com", password: "wrong-wrong-wrong" },
+      });
     expect((await attempt()).statusCode).toBe(401);
     const limited = await attempt();
     expect(limited.statusCode).toBe(429);
@@ -290,8 +293,8 @@ describe("레이트리밋 통합", () => {
 
   it("같은 사용자의 wire 소켓 21번째는 핸드셰이크에서 RATE_LIMITED 로 거절된다", async () => {
     const l = await boot();
-    for (let i = 0; i < LIMITS.socketsPerUser; i++) sockets.push(await connectWire(l.app, l.auth.token));
-    const extra = openWire(l.app, { token: l.auth.token, protocol: WIRE_PROTOCOL });
+    for (let i = 0; i < LIMITS.socketsPerUser; i++) sockets.push(await connectWire(l.app, l.auth.cookie));
+    const extra = openWire(l.app, { protocol: WIRE_PROTOCOL }, { cookie: l.auth.cookie });
     sockets.push(extra);
     const error = await new Promise<Error & { data?: unknown }>((resolve) =>
       extra.once("connect_error", resolve),
@@ -302,18 +305,18 @@ describe("레이트리밋 통합", () => {
     // 하나를 닫으면 다시 들어온다
     sockets.shift()?.close();
     await vi.waitFor(async () => {
-      const again = await connectWire(l.app, l.auth.token);
+      const again = await connectWire(l.app, l.auth.cookie);
       sockets.push(again);
     });
   });
 
   it("wire — TRUST_PROXY 면 소켓 상한 사건의 주소가 프록시가 덧붙인 X-Forwarded-For 의 오른쪽 값이다", async () => {
     const l = await boot({}, { TRUST_PROXY: "127.0.0.1" });
-    for (let i = 0; i < LIMITS.socketsPerUser; i++) sockets.push(await connectWire(l.app, l.auth.token));
+    for (let i = 0; i < LIMITS.socketsPerUser; i++) sockets.push(await connectWire(l.app, l.auth.cookie));
     const extra = io(l.app.url, {
-      auth: { token: l.auth.token, protocol: WIRE_PROTOCOL },
+      auth: { protocol: WIRE_PROTOCOL },
       transports: ["websocket"],
-      extraHeaders: { "x-forwarded-for": "10.9.9.9, 198.51.100.7" },
+      extraHeaders: { cookie: l.auth.cookie, "x-forwarded-for": "10.9.9.9, 198.51.100.7" },
       reconnection: false,
       forceNew: true,
     });

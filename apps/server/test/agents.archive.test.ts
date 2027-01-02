@@ -37,7 +37,7 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
   const adapter = new FakeAdapter();
   const app = await bootTestApp({}, { adapters: [adapter], ...deps });
   apps.push(app);
-  const { token, headers } = await login(app);
+  const { cookie: token, headers } = await login(app);
   const inject = (
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
@@ -121,8 +121,8 @@ describe("보관·되살리기 REST", () => {
 
   it("admin 이 보관하면 200·archivedAt 이 시각, 다시 해도 200(멱등), member 403, 없는 id 404", async () => {
     const { app, dev, archive } = await setup();
-    const admin = { authorization: `Bearer ${(await userWithRole(app, "ada", "admin")).token}` };
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const admin = { cookie: (await userWithRole(app, "ada", "admin")).cookie };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
 
     expect((await archive(dev.id, member)).statusCode).toBe(403);
     const first = await archive(dev.id, admin);
@@ -149,7 +149,7 @@ describe("보관·되살리기 REST", () => {
 
   it("되살리면 200·archivedAt null, 살아 있는 것을 되살려도 200, member 403, 없는 id 404", async () => {
     const { app, dev, fin, archive, restore } = await setup();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     await archive(dev.id);
     expect((await restore(dev.id, member)).statusCode).toBe(403);
     const back = await restore(dev.id);
@@ -780,7 +780,7 @@ describe("보관 목록에서 지우기(비활성 항목 숨김 스펙 4.3)", ()
 
   it("보관한 에이전트만 — 200 뒤에도 목록에 hiddenAt 과 함께 남는다(작성자 풀이), 살아 있으면 409·member 403·없는 id 404", async () => {
     const { app, inject, dev, fin, archive } = await setup();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     const hide = (id: string, h?: Record<string, string>) =>
       inject("POST", `/api/v1/agents/${id}/hide`, undefined, h);
     expect((await hide(dev.id)).statusCode).toBe(409);
@@ -801,7 +801,7 @@ describe("보관 목록에서 지우기(비활성 항목 숨김 스펙 4.3)", ()
 
   it("되살리면 hiddenAt 이 비고, 모두 지우기는 그 순간 보관한 것만 센다 — member 는 자기 연결 것만(여기선 0)", async () => {
     const { app, inject, dev, fin, archive } = await setup();
-    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const member = { cookie: (await userWithRole(app, "bee", "member")).cookie };
     await archive(dev.id);
     await archive(fin.id);
     expect((await inject("POST", `/api/v1/agents/${dev.id}/hide`)).statusCode).toBe(200);

@@ -7,7 +7,7 @@ import pino from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { isLocalVapidSubject, loadConfig } from "../src/config";
-import { session as authSession } from "../src/db/schema";
+import { loginSession } from "../src/db/core-schema";
 import { pushDevices, pushSubscriptions } from "../src/db/schema";
 import { listSubscriptions } from "../src/modules/push/service";
 import { sweepSessions } from "../src/realtime/socket";
@@ -29,18 +29,15 @@ function captureLogger() {
 }
 
 /** 두 번째 사용자(member) — membership 이 없는 세션은 401 이라 userWithRole 로 만든다 */
-async function secondUser(
-  app: App,
-  handle: string,
-): Promise<{ id: string; headers: { authorization: string } }> {
-  const { id, token } = await userWithRole(app, handle, "member");
-  return { id, headers: { authorization: `Bearer ${token}` } };
+async function secondUser(app: App, handle: string): Promise<{ id: string; headers: { cookie: string } }> {
+  const { id, cookie: token } = await userWithRole(app, handle, "member");
+  return { id, headers: { cookie: token } };
 }
 
 describe("푸시 경로 /api/v1/push", () => {
   let app: App;
-  let a: { id: string; headers: { authorization: string } };
-  let b: { id: string; headers: { authorization: string } };
+  let a: { id: string; headers: { cookie: string } };
+  let b: { id: string; headers: { cookie: string } };
 
   beforeAll(async () => {
     app = await bootTestApp();
@@ -52,7 +49,7 @@ describe("푸시 경로 /api/v1/push", () => {
   });
 
   const call = (
-    who: { headers: { authorization: string } } | undefined,
+    who: { headers: { cookie: string } } | undefined,
     method: "GET" | "POST" | "DELETE",
     url: string,
     payload?: object,
@@ -180,9 +177,9 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
 
   const newSession = async () => {
     const s = await openSession(app, userId);
-    return { id: s.id, token: s.token, headers: { authorization: `Bearer ${s.token}` } };
+    return { id: s.id, token: s.cookie, headers: { cookie: s.cookie } };
   };
-  const subscribe = async (who: { headers: { authorization: string } }, endpoint: string) => {
+  const subscribe = async (who: { headers: { cookie: string } }, endpoint: string) => {
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/push/subscriptions",
@@ -199,9 +196,9 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     const s1 = await newSession();
     const s2 = await newSession();
     await subscribe(s1, "https://push.example/move");
-    expect(await rowOf("https://push.example/move")).toMatchObject({ userId, sessionId: s1.id });
+    expect(await rowOf("https://push.example/move")).toMatchObject({ userId, loginSessionId: s1.id });
     await subscribe(s2, "https://push.example/move");
-    expect(await rowOf("https://push.example/move")).toMatchObject({ userId, sessionId: s2.id });
+    expect(await rowOf("https://push.example/move")).toMatchObject({ userId, loginSessionId: s2.id });
   });
 
   it("로그아웃하면 그 세션의 구독만 지워진다 — 다른 세션의 구독은 남는다", async () => {
@@ -212,7 +209,7 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     const res = await app.fastify.inject({ method: "POST", url: "/api/v1/auth/logout", headers: s1.headers });
     expect(res.statusCode).toBe(200);
     expect(await rowOf("https://push.example/logout-1")).toBeUndefined();
-    expect(await rowOf("https://push.example/logout-2")).toMatchObject({ sessionId: s2.id });
+    expect(await rowOf("https://push.example/logout-2")).toMatchObject({ loginSessionId: s2.id });
   });
 
   it("사용자의 세션을 모두 지우면(재설정·비활성화) 그 사용자의 구독이 모두 지워진다", async () => {
@@ -230,23 +227,23 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     await subscribe(live, "https://push.example/exp-live");
     await subscribe(stale, "https://push.example/exp-stale");
     await app.db.login
-      .update(authSession)
+      .update(loginSession)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(authSession.id, stale.id));
+      .where(eq(loginSession.id, stale.id));
     expect(await endpoints()).toContain("https://push.example/exp-live");
     expect(await endpoints()).not.toContain("https://push.example/exp-stale");
     expect(await rowOf("https://push.example/exp-stale")).toBeDefined();
 
-    await sweepSessions(app.io, { auth: app.auth, appOrigin: testEnv.PUBLIC_URL! });
+    await sweepSessions(app.io, app);
     expect(await rowOf("https://push.example/exp-stale")).toBeUndefined();
-    expect(await rowOf("https://push.example/exp-live")).toMatchObject({ sessionId: live.id });
+    expect(await rowOf("https://push.example/exp-live")).toMatchObject({ loginSessionId: live.id });
   });
 });
 
 describe("기기 경로 /api/v1/push/capabilities·devices", () => {
   let app: App;
-  let a: { id: string; headers: { authorization: string } };
-  let b: { id: string; headers: { authorization: string } };
+  let a: { id: string; headers: { cookie: string } };
+  let b: { id: string; headers: { cookie: string } };
   const TOKEN = "cd".repeat(32);
   const IOS = { platform: "ios", token: TOKEN, appId: "chat.dodok.app", environment: "production" };
   const ANDROID = { platform: "android", token: "fcm-token-route", appId: "chat.dodok.android" };
@@ -261,7 +258,7 @@ describe("기기 경로 /api/v1/push/capabilities·devices", () => {
   });
 
   const call = (
-    who: { headers: { authorization: string } } | undefined,
+    who: { headers: { cookie: string } } | undefined,
     method: "GET" | "POST" | "DELETE",
     url: string,
     payload?: object,

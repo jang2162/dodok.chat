@@ -490,8 +490,8 @@ describe("통합 시나리오 11 — 첨부", () => {
     expect((await rest(l, "PATCH", `/agents/${setup.dev.id}`, { dmAccess: "everyone" })).status).toBe(200);
     createScenario({ gateway: l.gateway, plugin: l.plugin, agents: { dev: () => ({ reply: "받았어요" }) } });
     const mia = await userWithRole(l.app, "mia", "member");
-    const miaHeaders = { authorization: `Bearer ${mia.token}` };
-    const socket = await connectWire(l.app, mia.token);
+    const miaHeaders = { cookie: mia.cookie };
+    const socket = await connectWire(l.app, mia.cookie);
     sockets.push(socket);
 
     // mia 가 일반 채널에 PDF 를 올려 dev 에게 보낸다

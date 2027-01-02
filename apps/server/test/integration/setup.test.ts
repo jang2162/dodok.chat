@@ -90,10 +90,10 @@ describe("설정 마법사 통합 — 브리지 토큰 겹침 교체·폐기", (
       ((await call("GET", tokensPath)).json() as { tokens: BridgeTokenRecord[] }).tokens;
     const pluginOf = (status: SetupStatus) => status.gateways[0]?.bridge.plugin ?? null;
 
-    const ownerWire = await connectWire(app, live.auth.token);
+    const ownerWire = await connectWire(app, live.auth.cookie);
     sockets.push(ownerWire);
     const member = await userWithRole(app, "bee", "member");
-    const memberWire = await connectWire(app, member.token);
+    const memberWire = await connectWire(app, member.cookie);
     sockets.push(memberWire);
     const memberSeen = recordEvents(memberWire, ["setup.status"]);
     const ownerSeen = recordEvents(ownerWire, ["setup.status"]);
@@ -248,14 +248,14 @@ describe("설정 마법사 통합 — 어댑터 setup 이벤트", () => {
     const sockets: WireClient[] = [];
     try {
       await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-      const { token } = await login(app);
+      const { cookie: token } = await login(app);
       const owner = await connectWire(app, token);
       sockets.push(owner);
-      const member = await connectWire(app, (await userWithRole(app, "bee", "member")).token);
+      const member = await connectWire(app, (await userWithRole(app, "bee", "member")).cookie);
       sockets.push(member);
       const memberSeen = recordEvents(member, ["setup.status"]);
       // admin 은 모든 연결을 관리한다(연결 탭 통합 스펙 5.2) — 전체 상태를 받는다. member 는 자기 연결만 받고, 연결이 없으면 받지 않는다
-      const admin = await connectWire(app, (await userWithRole(app, "ada", "admin")).token);
+      const admin = await connectWire(app, (await userWithRole(app, "ada", "admin")).cookie);
       sockets.push(admin);
       const adminSeen = recordEvents(admin, ["setup.status"]);
 
@@ -277,7 +277,7 @@ describe("설정 마법사 통합 — 어댑터 setup 이벤트", () => {
       const rest = await app.fastify.inject({
         method: "GET",
         url: "/api/v1/setup/status",
-        headers: { authorization: `Bearer ${token}` },
+        headers: { cookie: token },
       });
       expect(SetupStatus.parse(rest.json()).gateways[0]?.gateway.pairing).toEqual({
         requestId: "req-1",
@@ -307,7 +307,7 @@ describe("설정 마법사 통합 — 어댑터 setup 이벤트", () => {
     const sockets: WireClient[] = [];
     try {
       await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-      const { token, headers } = await login(app);
+      const { cookie: token, headers } = await login(app);
       const owner = await connectWire(app, token);
       sockets.push(owner);
       const seen = recordEvents(owner, ["setup.status"]);

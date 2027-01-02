@@ -1,15 +1,13 @@
 import { type Auth as Logins, createAuth as createLogins } from "@sillplate/auth";
-import { saveAccount, saveOldPassword } from "../accounts/create";
+import { saveAccount } from "../accounts/create";
 import type { ServerConfig } from "../config";
 import type { Db } from "../db/client";
 import { parseTrustProxy } from "../http/client-address";
 import type { Logger } from "../logger";
 import { withoutValues } from "../safe-error";
-import { createOldSessions, OLD_COOKIE, type OldSessions } from "./old-session";
 import { membershipOf } from "./roles";
 
 export type Auth = Logins & {
-  readonly old: OldSessions;
   /** 로그인하는 이름 — 한글 핸들인 사람은 핸들과 다르다 */
   usernameOf(userId: string): Promise<string>;
   /** 그 가운데 2단계 인증을 켠 사람. 비밀번호만으로도 들어오는 패스키는 켠 것이 아니다 */
@@ -22,8 +20,6 @@ export const DEACTIVATED_LOGIN = "비활성화된 계정입니다. 관리자에�
 /**
  * 사람의 로그인. 서버와 명령(`admin …`)이 같은 것을 쓴다. 계정과 세션은 core 의 표에 있고, 누가 멤버인지와 역할은 이 앱의
  * `memberships` 만 정한다 — core 에도 역할 칸이 있지만 읽지 않는다.
- *
- * `previous` 는 0.21 에서 올린 서버와, 그 버전으로 되돌릴 서버를 위한 것이다. 둘 다 그만두는 버전에서 지운다.
  */
 export function createAuth(deps: {
   db: Db;
@@ -38,8 +34,6 @@ export function createAuth(deps: {
   const { db, config, logger } = deps;
   const { pool } = db.pg;
   const proxies = parseTrustProxy(config.TRUST_PROXY);
-  const old = createOldSessions(pool, config.AUTH_SECRET);
-  const ended = (ids: string[]) => deps.onSessionsEnded?.(ids);
   const logins: Logins = createLogins({
     pool,
     config: {
@@ -53,25 +47,13 @@ export function createAuth(deps: {
     secondFactor: { encryptionKeys: config.SECRET_ENCRYPTION_KEYS },
     // 데스크톱 앱의 웹뷰는 패스키를 쓸 수 없다 — 브라우저에서 확인하고 앱으로 돌아온다
     appSignIn: true,
-    previous: {
-      savePassword: (client, { userId, hash }) => saveOldPassword(client, userId, hash),
-      sessions: {
-        find: async (request) => (await old.byCookie(request))?.userId ?? null,
-        revoke: async (request) => {
-          const session = await old.byCookie(request);
-          if (session) ended(await old.end(session.id));
-          return [`${OLD_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`];
-        },
-        revokeAll: async (client, userId) => ended(await old.endAll(client, userId)),
-      },
-    },
     blockSignIn: async ({ id }) => {
       const membership = await db.section(() => membershipOf(db, db.orgId, id));
       if (!membership) return { userMessage: "이 워크스페이스의 멤버가 아닙니다." };
       return membership.deactivatedAt === null ? null : { userMessage: DEACTIVATED_LOGIN };
     },
     saveAccount: (client, account) => saveAccount(client, account),
-    onSessionsEnded: ended,
+    onSessionsEnded: (ids) => deps.onSessionsEnded?.(ids),
     onEvent: async ({ action, outcome, user, method, throughBrowser }) => {
       logger.info(
         {
@@ -94,7 +76,6 @@ export function createAuth(deps: {
   });
   return {
     ...logins,
-    old,
     async usernameOf(userId) {
       const { rows } = await pool.query<{ username: string }>(
         'SELECT username FROM core."user" WHERE id = $1',

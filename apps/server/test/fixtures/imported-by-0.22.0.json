@@ -1,0 +1,195 @@
+{
+  "digest": "b53554ec6ac1f1f12a98b47cf5e68731e856efb66256a4349d43cdb3af4d9840",
+  "tables": [
+    {
+      "table": "user",
+      "rows": 2,
+      "sha256": "e9bb7dd46497728bbfa441cec3d904227a03c169bfb721871b32a0e3e266a112"
+    },
+    {
+      "table": "account",
+      "rows": 2,
+      "sha256": "45bdf9d430dffeeecf2080e4150acd632425705c2a0071e00bbbda1836a1806b"
+    },
+    {
+      "table": "workspaces",
+      "rows": 1,
+      "sha256": "c40cdfe9e7a938deef1f0823b07a2a857414f81654c389152c62893a9b3f8b6f"
+    },
+    {
+      "table": "users",
+      "rows": 2,
+      "sha256": "598d435753a95237a6f53dc15ad2193cf3cd3e9787bdf12f1f3cca15340ee4ee"
+    },
+    {
+      "table": "runner_tokens",
+      "rows": 2,
+      "sha256": "929c2f93455a479694ff62594152af60092466ee19ad6327f4ba3ca92aeb56a4"
+    },
+    {
+      "table": "gateways",
+      "rows": 2,
+      "sha256": "32ffbd01d41af9bf77de5262f24851796edbe65f3bb5b6536d91b09d25dcf1ae"
+    },
+    {
+      "table": "runner_projects",
+      "rows": 2,
+      "sha256": "d91b3509e1489beab8e1b5b4d4d86dc167a28dde7dd32e845481c972027b9aec"
+    },
+    {
+      "table": "agents",
+      "rows": 6,
+      "sha256": "4a699098d47ded4c6ef45be68b899fccab3702fd98d8166d52bc30904232f1bb"
+    },
+    {
+      "table": "channels",
+      "rows": 6,
+      "sha256": "8f53f034d1682a4d4472f6ed27e563e623f770001acdf2d38161e4668c75c180"
+    },
+    {
+      "table": "conversations",
+      "rows": 7,
+      "sha256": "eb02218a9e29766c49a311a36e0712fc5eb89dc5d84e66501afe1c623bb07bcb"
+    },
+    {
+      "table": "agent_sessions",
+      "rows": 4,
+      "sha256": "182c1cc2fccf8c861be1f6dee93ab6ce9f44c2f3c87690b82b098e2f23a6ce8b"
+    },
+    {
+      "table": "runs",
+      "rows": 4,
+      "sha256": "79c5243776c31da034e12e8f999c1494d5c6bc0bfca65346b8a9f098bbfd4f0b"
+    },
+    {
+      "table": "approvals",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "messages",
+      "rows": 17,
+      "sha256": "534e59895eb8ba301648e5b8caaa81d488fb74e7f8ce51c796e5f12d68c7dcd1"
+    },
+    {
+      "table": "attachments",
+      "rows": 5,
+      "sha256": "e0efe62dacbf5be0542e044e52f2e953e67d1ac1f01e30d5611850bbe605b7db"
+    },
+    {
+      "table": "automations",
+      "rows": 2,
+      "sha256": "aa102bf9f61e952be769acb291fc4d878198f5f17d204e09bcfa02f3afb0f3ae"
+    },
+    {
+      "table": "bridge_tokens",
+      "rows": 2,
+      "sha256": "35b608535efe5e5fda8b18f68d55a85ca6f26474c162658d0f54d34254f31735"
+    },
+    {
+      "table": "channel_members",
+      "rows": 14,
+      "sha256": "6bb1be26a6558d38a48faf546d32af51576792b12f301faa6df36e63a3669c43"
+    },
+    {
+      "table": "component_interactions",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "conversation_agent_settings",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "conversation_agents",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "conversation_reads",
+      "rows": 1,
+      "sha256": "ec35b620007d5f95e4e4139dfeaabe22c2b615de2b2545f5c586220c2e490137"
+    },
+    {
+      "table": "delegations",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "delegation_members",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "invites",
+      "rows": 1,
+      "sha256": "cff4237481fde37fc380fc7f7cff677d33a9162347fdf3acd1f380be74eec541"
+    },
+    {
+      "table": "memberships",
+      "rows": 2,
+      "sha256": "ad50dfa3615ccacc7e6ca5e5a66da3ff3b6b23901429a0b7af99de42b26a50f3"
+    },
+    {
+      "table": "message_reactions",
+      "rows": 2,
+      "sha256": "84aadb5f2e73703666b97e45c7763f43e87577586fbfba88310d2f06ff49b5db"
+    },
+    {
+      "table": "ops_events",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "personal_tokens",
+      "rows": 1,
+      "sha256": "3e4242b37dd09b291ff6bc96af8e34f60063ffc1b7023dd995145fa3d306a3b3"
+    },
+    {
+      "table": "session",
+      "rows": 2,
+      "sha256": "5b7f3ab3659be799eb4afa80947fe02c94f26cb937584a394492f1a1ac08fa0d"
+    },
+    {
+      "table": "push_devices",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "push_subscriptions",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "run_events",
+      "rows": 41,
+      "sha256": "3a0a21324a78644545d3b779e607f128bfd24be77fbda66710a633ab56df3b34"
+    },
+    {
+      "table": "runner_settings",
+      "rows": 2,
+      "sha256": "77167a5b51b7a07d573ab18e5c9dc8397f3af099a7bab4725835906a34c455fe"
+    },
+    {
+      "table": "subsession_agents",
+      "rows": 1,
+      "sha256": "2e69f32b645f092d126ad2057bd51cb41f98b4ee5f5e4279c6cfa5e8c32bca26"
+    },
+    {
+      "table": "user_session_layouts",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "user_sidebar_layouts",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "table": "verification",
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

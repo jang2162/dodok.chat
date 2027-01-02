@@ -24,7 +24,7 @@ describe("GET /people", () => {
 
   beforeAll(async () => {
     app = await bootTestApp();
-    ownerToken = (await login(app)).token;
+    ownerToken = (await login(app)).cookie;
   });
   afterAll(async () => {
     await app.close();
@@ -36,14 +36,14 @@ describe("GET /people", () => {
     const deactivated = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/members/${gone.id}/deactivate`,
-      headers: { authorization: `Bearer ${ownerToken}` },
+      headers: { cookie: ownerToken },
     });
     expect(deactivated.statusCode).toBe(200);
 
     const res = await app.fastify.inject({
       method: "GET",
       url: "/api/v1/people",
-      headers: { authorization: `Bearer ${member.token}` },
+      headers: { cookie: member.cookie },
     });
     expect(res.statusCode).toBe(200);
     const people = (res.json() as { people: Person[] }).people;
@@ -72,28 +72,28 @@ describe("GET /people", () => {
       app.fastify.inject({
         method,
         url,
-        headers: { authorization: `Bearer ${token}` },
+        headers: { cookie: token },
         ...(payload === undefined ? {} : { payload }),
       });
-    const created = await as(member.token, "POST", "/api/v1/channels", { name: `people-${uuid()}` });
+    const created = await as(member.cookie, "POST", "/api/v1/channels", { name: `people-${uuid()}` });
     expect(created.statusCode).toBe(201);
     const channelId = (created.json() as { channel: { id: string } }).channel.id;
     expect((await as(ownerToken, "POST", `/api/v1/members/${gone.id}/deactivate`)).statusCode).toBe(200);
 
-    const left = await as(member.token, "POST", `/api/v1/channels/${channelId}/members`, {
+    const left = await as(member.cookie, "POST", `/api/v1/channels/${channelId}/members`, {
       memberType: "user",
       memberId: gone.id,
     });
     expect(left.statusCode).toBe(404);
     expect(await isChannelMember(app.db, channelId, gone.id)).toBe(false);
 
-    const added = await as(member.token, "POST", `/api/v1/channels/${channelId}/members`, {
+    const added = await as(member.cookie, "POST", `/api/v1/channels/${channelId}/members`, {
       memberType: "user",
       memberId: friend.id,
     });
     expect(added.statusCode).toBe(201);
     expect(
-      (await as(member.token, "DELETE", `/api/v1/channels/${channelId}/members/${friend.id}`)).statusCode,
+      (await as(member.cookie, "DELETE", `/api/v1/channels/${channelId}/members/${friend.id}`)).statusCode,
     ).toBe(200);
     expect(await isChannelMember(app.db, channelId, friend.id)).toBe(false);
   });

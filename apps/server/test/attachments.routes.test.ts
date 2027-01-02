@@ -27,7 +27,7 @@ import {
   bootTestApp,
   orgBlobPath as blobPath,
   login,
-  TEST_LOCAL_TOKEN,
+  TEST_OWNER_PASSWORD,
   testConfig,
 } from "./helpers/app";
 import { signInWeb } from "./helpers/session";
@@ -79,7 +79,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     if (s3) s3.objects.set(s3Key(sha), { bytes, lastModified: new Date() });
     else writeFileSync(blobPath(dir, sha), bytes);
   };
-  let session: { authorization: string };
+  let session: { cookie: string };
   let sessionToken: string;
   let ch: string;
   let seq = 0;
@@ -95,7 +95,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     BRIDGE_TOKEN = (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw")).token;
     const l = await login(app);
     session = l.headers;
-    sessionToken = l.token;
+    sessionToken = l.cookie;
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/channels",
@@ -170,7 +170,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
   });
 
   it("사람: 세션 쿠키로도 올리고 받는다(인증이 onRequest 에 있어도 쿠키는 파싱돼 있다)", async () => {
-    const { cookie } = await signInWeb(app, "owner", TEST_LOCAL_TOKEN);
+    const { cookie } = await signInWeb(app, "owner", TEST_OWNER_PASSWORD);
     const up = await app.fastify.inject({
       method: "POST",
       url: `/api/v1/attachments?channelId=${ch}`,
@@ -640,7 +640,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
 describe("S3 내려받기 — 끊김(S3 스펙 S5)", () => {
   let app: App;
   let s3: MemoryS3;
-  let session: { authorization: string };
+  let session: { cookie: string };
   let ch: string;
   let port: number;
 

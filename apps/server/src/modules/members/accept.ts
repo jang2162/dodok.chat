@@ -7,7 +7,6 @@ import { enterTenantClient, getDbMode } from "@sillplate/db";
 import { and, eq } from "drizzle-orm";
 import type pg from "pg";
 import { v7 as uuidv7 } from "uuid";
-import { insertOldLogin } from "../../accounts/create";
 import type { Auth } from "../../auth";
 import { isProblem } from "../../auth/problem";
 import { membershipOf } from "../../auth/roles";
@@ -95,11 +94,6 @@ export async function acceptInvite(deps: AcceptDeps, body: AcceptInviteBody): Pr
     inClient(db.pg.pool, async (client) => {
       const mode = await getDbMode(client);
       if (!mode) throw new Error("DB 모드가 없습니다");
-      // 0.21 까지의 가입이 중간에 끊겨 남은 줄 — 두면 이 이메일로 다시 가입하지 못한다. 옮긴 계정은 core 에도 있어 걸리지 않는다
-      await client.query(
-        `DELETE FROM public."user" u WHERE lower(u.email) = $1 AND NOT EXISTS (SELECT FROM core."user" c WHERE c.id = u.id)`,
-        [email],
-      );
       const made = await auth
         .createAccount(client, {
           usernameHint: body.handle,
@@ -111,7 +105,6 @@ export async function acceptInvite(deps: AcceptDeps, body: AcceptInviteBody): Pr
         .catch((err: unknown) => {
           throw asFieldError(err);
         });
-      await insertOldLogin(client, { id: made.id, name: body.displayName, email, hash: made.passwordHash });
       await db.section(async () => {
         await enterTenantClient(client, workspaceId, mode);
         const tx = { ...db, ...statementsOn((text, values) => client.query(text as never, values)) } as Db;

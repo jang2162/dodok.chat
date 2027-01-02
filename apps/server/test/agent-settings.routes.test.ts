@@ -50,7 +50,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    owner = (await login(app)).token;
+    owner = (await login(app)).cookie;
     Object.assign(admin, await userWithRole(app, "ada", "admin"));
     Object.assign(mia, await userWithRole(app, "mia", "member"));
     Object.assign(noah, await userWithRole(app, "noah", "member"));
@@ -98,7 +98,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     app.fastify.inject({
       method,
       url,
-      headers: { authorization: `Bearer ${token}` },
+      headers: { cookie: token },
       ...(payload === undefined ? {} : { payload }),
     });
   /** 러너 에이전트 하나가 든 새 채널과 그 대화 */
@@ -323,7 +323,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       const invited = await app.fastify.inject({
         method: "POST",
         url: `/api/v1/conversations/${base.conversationId}/agents`,
-        headers: { authorization: `Bearer ${owner}` },
+        headers: { cookie: owner },
         payload: { agentId: guest.id },
       });
       expect(invited.statusCode, invited.body).toBe(200);
@@ -366,7 +366,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it("내보내면 목록에서 빠지고 설정 행은 남는다 — 다시 초대하면 그 값이 돌아온다", async () => {
       const t = await invitedSetup();
       expect((await patch(owner, t.conversationId, t.guest.id, { model: "opus" })).statusCode).toBe(200);
-      const headers = { authorization: `Bearer ${owner}` };
+      const headers = { cookie: owner };
       const kicked = await app.fastify.inject({
         method: "DELETE",
         url: `/api/v1/conversations/${t.conversationId}/agents/${t.guest.id}`,

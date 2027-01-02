@@ -1,7 +1,6 @@
 import { one } from "../src/db/client";
 import { Invite, IssuedInvite } from "@dodok/shared";
 import { eq, isNull } from "drizzle-orm";
-import { browserOf } from "./helpers/session";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { invites } from "../src/db/schema";
@@ -24,7 +23,7 @@ afterEach(async () => {
 });
 
 const DAY = 24 * 60 * 60 * 1000;
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const signedIn = (token: string) => ({ cookie: token });
 
 describe("tokens", () => {
   it("초대 dit_·재설정 drt_ + 32바이트 base64url, 해시는 sha256 hex, prefix 는 원문 앞 8자", () => {
@@ -113,7 +112,7 @@ describe("canIssueResetLink", () => {
 describe("invites REST", () => {
   it("owner 발급 — 201·no-store·원문 dit_·url 은 PUBLIC_URL/join/<token>, 목록엔 원문 없음, 폐기 뒤 목록에서 빠짐", async () => {
     app = await bootTestApp();
-    const headers = await browserOf(app, (await login(app)).token);
+    const headers = { cookie: (await login(app)).cookie };
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/invites",
@@ -158,24 +157,24 @@ describe("invites REST", () => {
     const issue = (headers: Record<string, string>, role: string) =>
       app!.fastify.inject({ method: "POST", url: "/api/v1/invites", headers, payload: { role } });
 
-    expect((await issue(bearer(admin.token), "admin")).statusCode).toBe(403);
-    const memberInvite = await issue(bearer(admin.token), "member");
+    expect((await issue(signedIn(admin.cookie), "admin")).statusCode).toBe(403);
+    const memberInvite = await issue(signedIn(admin.cookie), "member");
     expect(memberInvite.statusCode).toBe(201);
-    expect((await issue(bearer(member.token), "member")).statusCode).toBe(403);
+    expect((await issue(signedIn(member.cookie), "member")).statusCode).toBe(403);
     expect(
-      (await app.fastify.inject({ method: "GET", url: "/api/v1/invites", headers: bearer(member.token) }))
+      (await app.fastify.inject({ method: "GET", url: "/api/v1/invites", headers: signedIn(member.cookie) }))
         .statusCode,
     ).toBe(403);
 
-    const adminInvite = IssuedInvite.parse((await issue(await browserOf(app, owner.token), "admin")).json());
+    const adminInvite = IssuedInvite.parse((await issue({ cookie: owner.cookie }, "admin")).json());
     const revoke = (headers: Record<string, string>, id: string) =>
       app!.fastify.inject({ method: "DELETE", url: `/api/v1/invites/${id}`, headers });
-    expect((await revoke(bearer(admin.token), adminInvite.invite.id)).statusCode).toBe(403);
-    expect((await revoke(bearer(member.token), adminInvite.invite.id)).statusCode).toBe(403);
+    expect((await revoke(signedIn(admin.cookie), adminInvite.invite.id)).statusCode).toBe(403);
+    expect((await revoke(signedIn(member.cookie), adminInvite.invite.id)).statusCode).toBe(403);
     // 막힌 폐기는 초대를 건드리지 않는다
     expect((await findValidInvite(app.db, adminInvite.token, new Date()))?.id).toBe(adminInvite.invite.id);
     const memberInviteId = IssuedInvite.parse(memberInvite.json()).invite.id;
-    expect((await revoke(bearer(admin.token), memberInviteId)).statusCode).toBe(204);
+    expect((await revoke(signedIn(admin.cookie), memberInviteId)).statusCode).toBe(204);
   });
 
   it("재설정 링크 — owner 는 admin·member 에게, admin 은 member 에게만, owner 계정 대상은 403, 없는 사용자 404", async () => {
@@ -188,27 +187,27 @@ describe("invites REST", () => {
       app!.fastify.inject({
         method: "POST",
         url: `/api/v1/members/${userId}/reset-link`,
-        headers: await browserOf(app!, token),
+        headers: { cookie: token },
       });
 
-    const byOwner = await reset(owner.token, admin.id);
+    const byOwner = await reset(owner.cookie, admin.id);
     expect(byOwner.statusCode).toBe(201);
     expect(byOwner.headers["cache-control"]).toBe("no-store");
     const issued = IssuedInvite.parse(byOwner.json());
     expect(issued.url).toBe(`http://localhost:5173/recover#${issued.token}`);
 
-    expect((await reset(owner.token, app.ownerUserId)).statusCode).toBe(403);
-    expect((await reset(admin.token, app.ownerUserId)).statusCode).toBe(403);
-    expect((await reset(admin.token, admin2.id)).statusCode).toBe(403);
-    expect((await reset(admin.token, member.id)).statusCode).toBe(201);
-    expect((await reset(member.token, member.id)).statusCode).toBe(403);
-    expect((await reset(owner.token, "0190a000-0000-7000-8000-000000000000")).statusCode).toBe(404);
+    expect((await reset(owner.cookie, app.ownerUserId)).statusCode).toBe(403);
+    expect((await reset(admin.cookie, app.ownerUserId)).statusCode).toBe(403);
+    expect((await reset(admin.cookie, admin2.id)).statusCode).toBe(403);
+    expect((await reset(admin.cookie, member.id)).statusCode).toBe(201);
+    expect((await reset(member.cookie, member.id)).statusCode).toBe(403);
+    expect((await reset(owner.cookie, "0190a000-0000-7000-8000-000000000000")).statusCode).toBe(404);
   });
 
   it("발급은 사용자당 분당 inviteIssuePerMin — 초대와 재설정 링크가 같은 버킷", async () => {
     let clock = 0;
     app = await bootTestApp({}, { limits: { inviteIssuePerMin: 2 }, limitClock: () => clock });
-    const headers = await browserOf(app, (await login(app)).token);
+    const headers = { cookie: (await login(app)).cookie };
     const member = await userWithRole(app, "mem", "member");
     const issue = () =>
       app!.fastify.inject({ method: "POST", url: "/api/v1/invites", headers, payload: { role: "member" } });

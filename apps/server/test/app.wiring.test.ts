@@ -52,7 +52,7 @@ async function authed(app: App) {
       headers: session.headers,
       ...(payload === undefined ? {} : { payload }),
     });
-  return { token: session.token, api };
+  return { token: session.cookie, api };
 }
 
 function tempDir(): string {
@@ -560,7 +560,7 @@ describe("종료·실패 정리", () => {
     const adapter = new FakeAdapter();
     const app = await bootTestApp({}, { adapters: [adapter] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
-    const { token } = await login(app);
+    const { cookie: token } = await login(app);
     const existing = await connectWire(app, token);
     const late: WireClient[] = [];
     try {
@@ -578,7 +578,7 @@ describe("종료·실패 정리", () => {
       await vi.waitFor(() => expect(adapterClose).toHaveBeenCalled());
 
       // 어댑터를 닫는 중 — 새 wire 연결은 거부, 기존 연결은 아직 살아 있다
-      const socket = openWire(app, { token, protocol: WIRE_PROTOCOL });
+      const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: token });
       late.push(socket);
       const refused = await new Promise<Error & { data?: unknown }>((resolve, reject) => {
         socket.once("connect", () => reject(new Error("종료 중인데 접속됐다")));
@@ -660,7 +660,7 @@ describe("종료·실패 정리", () => {
         method: "POST",
         url: "/api/v1/auth/local",
         headers: { "x-forwarded-for": ip },
-        payload: { token: "wrong-token-xxxxxxxxxx" },
+        payload: { email: "nobody@example.com", password: "wrong-wrong-wrong" },
       });
     try {
       for (const app of [off, on]) {

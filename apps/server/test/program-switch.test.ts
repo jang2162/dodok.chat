@@ -594,15 +594,15 @@ describe("바꿀 수 있는 사람과 프로그램", () => {
         method,
         url: `/api/v1${url}`,
         payload,
-        headers: bearer === undefined ? {} : { authorization: `Bearer ${bearer}` },
+        headers: bearer === undefined ? {} : { cookie: bearer },
       });
-    expect((await as("PATCH", settingsUrl(), { program: "codex" }, mia.token)).statusCode).toBe(200);
+    expect((await as("PATCH", settingsUrl(), { program: "codex" }, mia.cookie)).statusCode).toBe(200);
     expect((await as("PATCH", settingsUrl(), { program: "claude" })).statusCode).toBe(401);
-    expect((await as("PATCH", settingsUrl(randomUUID()), { program: "claude" }, mia.token)).statusCode).toBe(
+    expect((await as("PATCH", settingsUrl(randomUUID()), { program: "claude" }, mia.cookie)).statusCode).toBe(
       404,
     );
     // 에이전트의 프로그램은 연결의 소유자와 관리자만
-    expect((await as("PATCH", `/agents/${agentId}`, { program: "codex" }, mia.token)).statusCode).toBe(403);
+    expect((await as("PATCH", `/agents/${agentId}`, { program: "codex" }, mia.cookie)).statusCode).toBe(403);
   });
 
   it("권한이 그 프로그램의 최대 권한보다 높으면 거절한다 — 함께 낮추면 된다", async () => {
@@ -797,7 +797,7 @@ describe("비공개 채널에서", () => {
       socket.onAny((event: string, p: unknown) => seen.push(`${event} ${JSON.stringify(p)}`));
       return { socket, seen };
     };
-    return { mia: await wire(mia.token), jun: await wire(jun.token) };
+    return { mia: await wire(mia.cookie), jun: await wire(jun.cookie) };
   }
 
   it("세 프로그램이 모두 비공개 채널의 줄을 받고, 바꾸면 그 세션의 대화만 넘어간다. 한 줄 안내도 참여자에게만 간다", async () => {

@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { v7 as uuidv7 } from "uuid";
+import { dropLogins } from "../../scripts/drop-logins.mjs";
 import { openSqlite } from "../../src/sqlite-import/open";
 
 /** JSON 열에 넣을 값 — 열쇠의 순서, 큰 수, 이스케이프, 겹친 구조 */
@@ -7,9 +8,10 @@ export const TRICKY_JSON = `{"z":1,"a":{"d":[1.50,-0.1,1e3,12345678901234567890]
 
 /**
  * 모든 테이블에 줄이 있는 SQLite 를 만든다. 스키마를 읽어 채우므로 새 테이블·열이 생겨도 저절로 든다. 외래 키는 이미 넣은 부모를 가리키고,
- * NULL 이 되는 열은 줄마다 번갈아 비운다. 글자에는 PostgreSQL 이 다르게 다룰 만한 것을 섞는다
+ * NULL 이 되는 열은 줄마다 번갈아 비운다. `logins` 를 주지 않으면 로그인의 표는 비운다 — 계정이 든 것은 옮기지 못한다. 글자에는 PostgreSQL 이 다르게 다룰 만한 것을 섞는다
  */
-export function writeSample(file: string, perTable = 4): void {
+export function writeSample(file: string, opts: { logins?: boolean } = {}): void {
+  const perTable = 4;
   const db = openSqlite(file);
   const sqlite = db.$client;
   const ids = new Map<string, unknown[]>();
@@ -70,6 +72,7 @@ export function writeSample(file: string, perTable = 4): void {
   const broken = sqlite.pragma("foreign_key_check") as unknown[];
   if (broken.length > 0) throw new Error(`표본의 외래 키가 깨졌다: ${JSON.stringify(broken[0])}`);
   sqlite.close();
+  if (opts.logins !== true) dropLogins(file);
 }
 
 const TEXT_IDS = new Set([

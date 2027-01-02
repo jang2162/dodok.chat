@@ -149,11 +149,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
       }),
     );
     wideRunnerId = wide.record.id;
-    tokens.owner = (await login(app)).token;
+    tokens.owner = (await login(app)).cookie;
     ids.owner = app.ownerUserId;
     for (const role of ["admin", "member"] as const) {
       const user = await userWithRole(app, `role-${role}`, role);
-      tokens[role] = user.token;
+      tokens[role] = user.cookie;
       ids[role] = user.id;
     }
   });
@@ -169,7 +169,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     app.fastify.inject({
       method: req.method,
       url: req.url,
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+      ...(token ? { headers: { cookie: token } } : {}),
       ...(req.payload === undefined ? {} : { payload: req.payload }),
     });
 
@@ -1318,13 +1318,6 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({ method: "POST", url: "/api/v1/me/tokens", payload: { label: `m${++n}` } }),
     },
-    // 0.21 까지의 로컬 토큰 — 소유자만. DELETE 는 토큰으로 받은 세션을 받지 않아 second-factor.test.ts 가 본다
-    {
-      name: "GET /orgs/default/local-token",
-      min: "owner",
-      ok: 200,
-      request: async () => ({ method: "GET", url: "/api/v1/orgs/default/local-token" }),
-    },
     // 네이티브 푸시 기기(네이티브 푸시 스펙 5장) — 누구나, 자기 세션
     {
       name: "GET /push/capabilities",
@@ -1738,7 +1731,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   it("역할을 member 로 내린 직후 같은 세션의 admin 경로는 403, 다시 올리면 통과 [Review Focus 5]", async () => {
     const bee = await userWithRole(app, `demoted${++n}`, "admin");
     const patch = async () =>
-      call(bee.token, {
+      call(bee.cookie, {
         method: "PATCH",
         url: `/api/v1/agents/${(await newAgent()).id}`,
         payload: { name: "x" },
@@ -1777,7 +1770,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   });
 
   describe("membership 이 없는 세션", () => {
-    let gone: { id: string; token: string };
+    let gone: { id: string; cookie: string };
     beforeAll(async () => {
       gone = await userWithRole(app, "gone", "member");
       await app.db
@@ -1786,7 +1779,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
 
     it("/auth/me 401", async () => {
-      const res = await call(gone.token, { method: "GET", url: "/api/v1/auth/me" });
+      const res = await call(gone.cookie, { method: "GET", url: "/api/v1/auth/me" });
       expect(res.statusCode).toBe(401);
       expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
     });
@@ -1794,19 +1787,19 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it("membership role 이 guest 면 /auth/me 401 — 모르는 역할은 membership 이 없는 것과 같다", async () => {
       const guest = await userWithRole(app, `guest${++n}`, "member");
       await setRole(guest.id, "guest");
-      const res = await call(guest.token, { method: "GET", url: "/api/v1/auth/me" });
+      const res = await call(guest.cookie, { method: "GET", url: "/api/v1/auth/me" });
       expect(res.statusCode).toBe(401);
       expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
     });
 
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
-      const res = await call(gone.token, await c.request());
+      const res = await call(gone.cookie, await c.request());
       expect(res.statusCode).toBe(401);
       expect(errorOf(res)).toMatchObject({ code: "UNAUTHORIZED" });
     });
 
     it("wire 핸드셰이크 거절(UNAUTHORIZED)", async () => {
-      const socket = openWire(app, { token: gone.token, protocol: WIRE_PROTOCOL });
+      const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: gone.cookie });
       sockets.push(socket);
       const err = await new Promise<Error & { data?: unknown }>((resolve, reject) => {
         socket.once("connect", () => reject(new Error("접속이 거부되지 않았다")));
@@ -1818,7 +1811,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     // wire 이벤트는 membership 을 핸드셰이크·connection 에서 본다 — 그 문을 못 지나면 reaction.set 처리기에 닿지 않는다
     it("reaction.set — 핸드셰이크에서 막혀 반응이 생기지 않는다", async () => {
       const answer = await agentAnswer();
-      const socket = openWire(app, { token: gone.token, protocol: WIRE_PROTOCOL });
+      const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: gone.cookie });
       sockets.push(socket);
       const err = await new Promise<Error & { data?: unknown }>((resolve, reject) => {
         socket.once("connect", () => reject(new Error("접속이 거부되지 않았다")));
@@ -1979,7 +1972,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   // 비활성 membership 은 없는 것과 같다(채널 보관·멤버 비활성화 계획 판정 PC3) — owner 역할이어도 막히는지 보려고 admin 이 아니라 owner 로 둔다
   describe("비활성 membership 의 세션", () => {
-    let inactive: { id: string; token: string };
+    let inactive: { id: string; cookie: string };
     beforeAll(async () => {
       inactive = await userWithRole(app, "inactive", "owner");
       await app.db
@@ -1989,14 +1982,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
 
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
-      const res = await call(inactive.token, await c.request());
+      const res = await call(inactive.cookie, await c.request());
       expect(res.statusCode).toBe(401);
       expect(errorOf(res)).toMatchObject({ code: "UNAUTHORIZED" });
     });
 
     it("/auth/me 401·wire 핸드셰이크 거절(UNAUTHORIZED)", async () => {
-      expect((await call(inactive.token, { method: "GET", url: "/api/v1/auth/me" })).statusCode).toBe(401);
-      const socket = openWire(app, { token: inactive.token, protocol: WIRE_PROTOCOL });
+      expect((await call(inactive.cookie, { method: "GET", url: "/api/v1/auth/me" })).statusCode).toBe(401);
+      const socket = openWire(app, { protocol: WIRE_PROTOCOL }, { cookie: inactive.cookie });
       sockets.push(socket);
       const err = await new Promise<Error & { data?: unknown }>((resolve, reject) => {
         socket.once("connect", () => reject(new Error("접속이 거부되지 않았다")));
@@ -2105,7 +2098,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   // (wire 는 ack NOT_FOUND). 역할 판정(403)보다 먼저다 — admin 만 되는 경로에 member 도 403 이 아니라 404 다. 주인 mia 는 케이스마다
   // 적은 결과(owner)를 정확히 받는다 — 채널 관리 경로는 DM 에 VALIDATION(400), DM 의 PATCH {prompt} 는 역할과 무관하게 주인만(계획 판정 PD9)
   describe("남의 DM — DM_CASES", () => {
-    let mia: { id: string; token: string };
+    let mia: { id: string; cookie: string };
     beforeAll(async () => {
       mia = await userWithRole(app, `dm-mia${++n}`, "member");
     });
@@ -2166,7 +2159,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         method: "POST",
         url: `/api/v1/attachments?channelId=${fx.channelId}`,
         headers: {
-          authorization: `Bearer ${mia.token}`,
+          cookie: mia.cookie,
           "content-type": "image/png",
           ...(name === undefined ? {} : { "x-dodok-file-name": name }),
         },
@@ -2189,7 +2182,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       const made = await app.fastify.inject({
         method: "POST",
         url: "/api/v1/orgs/default/documents/from-attachment",
-        headers: { authorization: `Bearer ${mia.token}` },
+        headers: { cookie: mia.cookie },
         payload: { attachmentId: await dmAttachment(fx, "a.md") },
       });
       expect(made.statusCode, made.body).toBe(200);
@@ -2469,7 +2462,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       app.fastify.inject({
         method: req.method,
         url: req.url,
-        headers: { authorization: `Bearer ${token}`, ...req.headers },
+        headers: { cookie: token, ...req.headers },
         ...(req.payload === undefined ? {} : { payload: req.payload }),
       });
 
@@ -2486,7 +2479,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(DM_CASES.map((c) => [c.name, c.owner, c] as const))(
       "%s — 주인 mia 는 %d",
       async (_name, _owner, c) => {
-        const res = await dmCall(mia.token, await c.request(await dmFixture()));
+        const res = await dmCall(mia.cookie, await c.request(await dmFixture()));
         expect(res.statusCode, res.body).toBe(c.owner);
         if (c.owner === 400) expect(res.json()).toMatchObject({ code: "VALIDATION" });
       },
@@ -2593,7 +2586,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       "wire %s — 주인 mia 는 %s",
       async (_name, _owner, c) => {
         const fx = await dmFixture();
-        const socket = await connectWire(app, mia.token);
+        const socket = await connectWire(app, mia.cookie);
         sockets.push(socket);
         const res = (await c.emit(socket, fx)) as { ok: boolean; error?: { code: string } };
         expect(res.ok ? "ok" : res.error?.code, JSON.stringify(res)).toBe(c.owner);
@@ -2624,7 +2617,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     it("주인 mia 는 구독 뒤 그 DM 의 message.created 를 받는다(위 단언의 대조)", async () => {
       const fx = await dmFixture();
-      const socket = await connectWire(app, mia.token);
+      const socket = await connectWire(app, mia.cookie);
       sockets.push(socket);
       await socket.emitWithAck("channel.subscribe", { channelId: fx.channelId });
       const created = waitFor(socket, "message.created", (p) => p.message.channelId === fx.channelId);
@@ -2701,7 +2694,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     it("approval.resolve — member 주인 mia 가 결정한다(DM 의 승인은 역할과 무관하게 주인 — 계획 판정 PD7)", async () => {
       const approval = await dmApproval();
-      const socket = await connectWire(app, mia.token);
+      const socket = await connectWire(app, mia.cookie);
       sockets.push(socket);
       const res = (await socket.emitWithAck("approval.resolve", {
         approvalId: approval.id,
@@ -2714,7 +2707,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     // ── 목록 ──
     it("GET /channels 에는 DM 이 없다 — 주인 mia 에게도(DM 은 따로 받는다, 계획 판정 PD3)", async () => {
       const fx = await dmFixture();
-      for (const token of [...ROLES.map((r) => tokens[r]), mia.token]) {
+      for (const token of [...ROLES.map((r) => tokens[r]), mia.cookie]) {
         const res = await dmCall(token, { method: "GET", url: "/api/v1/channels" });
         expect(res.statusCode).toBe(200);
         const listed = (res.json() as { channels: Channel[] }).channels;
@@ -2738,7 +2731,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(res.statusCode, res.body).toBe(200);
         expect((res.json() as SearchResult).hits).toEqual([]);
       }
-      const own = await search(mia.token);
+      const own = await search(mia.cookie);
       expect((own.json() as SearchResult).hits.map((h) => h.channelId)).toEqual([fx.channelId]);
     });
 
@@ -2759,7 +2752,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         ].map((body) => body.includes(fx.channelId));
       };
       for (const role of ROLES) expect(await read(tokens[role]), role).toEqual([false, false, false]);
-      expect(await read(mia.token)).toEqual([true, true, true]);
+      expect(await read(mia.cookie)).toEqual([true, true, true]);
     });
 
     it("GET /me/unread — 그 DM 의 대화·채널은 주인의 스냅숏에만", async () => {
@@ -2771,7 +2764,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(snap.channels).not.toContain(fx.channelId);
       }
       const own = (
-        await dmCall(mia.token, { method: "GET", url: "/api/v1/me/unread" })
+        await dmCall(mia.cookie, { method: "GET", url: "/api/v1/me/unread" })
       ).json() as UnreadSnapshot;
       expect(own.conversations.map((c) => c.conversationId)).toContain(fx.conversationId);
       expect(own.channels).toContain(fx.channelId);
@@ -3242,7 +3235,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     // 에이전트 DM 의 경로·wire·제어 목록(DM_CASES·WIRE_CASES·CONTROL_CASES)을 그대로 direct 에 친다 — 참여하지 않은 owner·admin·member 는
     // 모두 404(wire·제어는 NOT_FOUND), 사람 참여자 mia 는 404 가 아니다. 1:1(mia·jun)과 그룹(mia·jun·에이전트) 둘 다
     describe("남의 direct — DIRECT_CASES", () => {
-      let jun: { id: string; token: string };
+      let jun: { id: string; cookie: string };
       beforeAll(async () => {
         jun = await userWithRole(app, `direct-jun${++n}`, "member");
       });
@@ -3327,7 +3320,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       it.each(SHAPES.flatMap((shape) => DM_CASES.map((c) => [shape, c.name, c] as const)))(
         "%s %s — 참여자 mia 는 404 가 아니다(채널 관리는 400 VALIDATION)",
         async (shape, _name, c) => {
-          const res = await dmCall(mia.token, await c.request(await directFixture(shape)));
+          const res = await dmCall(mia.cookie, await c.request(await directFixture(shape)));
           // direct 에는 바꿀 채널 설정이 없다 — DM 에서 주인이 받는 prompt 도(사람 간 DM 스펙 4.3)
           if (c.owner === 400 || c.name.startsWith("PATCH /channels/:id {prompt}")) {
             expect(res.statusCode, res.body).toBe(400);
@@ -3351,7 +3344,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         "wire %s %s — 참여자 mia 는 NOT_FOUND 가 아니다",
         async (shape, _name, c) => {
           const fx = await directFixture(shape);
-          const socket = await connectWire(app, mia.token);
+          const socket = await connectWire(app, mia.cookie);
           sockets.push(socket);
           const res = (await c.emit(socket, fx)) as { ok: boolean; error?: { code: string } };
           expect(res.ok ? "ok" : res.error?.code, JSON.stringify(res)).not.toBe("NOT_FOUND");
@@ -3465,7 +3458,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       it("approval.resolve — 그 런을 시킨 참여자 mia(member)는 결정한다 — requestedBy 가 mia, Gateway 로 간다(사람 간 DM 결정 7)", async () => {
         const approval = await directApproval();
         expect(approval.requestedBy).toBe(mia.id);
-        const socket = await connectWire(app, mia.token);
+        const socket = await connectWire(app, mia.cookie);
         sockets.push(socket);
         const sent = adapter.calls.resolveApproval.length;
         const res = await socket.emitWithAck("approval.resolve", {
@@ -3498,7 +3491,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       it("GET /channels 에는 direct 가 없다 — 참여자에게도", async () => {
         const fx = await directFixture("1:1");
         const group = await directFixture("group");
-        for (const token of [...ROLES.map((r) => tokens[r]), mia.token, jun.token]) {
+        for (const token of [...ROLES.map((r) => tokens[r]), mia.cookie, jun.cookie]) {
           const res = await dmCall(token, { method: "GET", url: "/api/v1/channels" });
           expect(res.statusCode).toBe(200);
           const listed = (res.json() as { channels: Channel[] }).channels;
@@ -3532,8 +3525,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
           expect(hitChannels(await controlAs(ids[role], "search_messages", { q: word }))).toEqual([]);
         }
         // jun 은 글을 쓰지 않은 참여자 — mia 의 글이 그에게 읽지 않음이다
-        expect(await search(jun.token)).toEqual([fx.channelId]);
-        expect((await unread(jun.token)).conversations.map((c) => c.conversationId)).toContain(
+        expect(await search(jun.cookie)).toEqual([fx.channelId]);
+        expect((await unread(jun.cookie)).conversations.map((c) => c.conversationId)).toContain(
           fx.conversationId,
         );
         expect(channelIds(await controlAs(jun.id, "list_channels", {}))).toContain(fx.channelId);
@@ -3574,7 +3567,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       await app.db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${id}`);
       for (const [token, userId] of [
         ...ROLES.map((r) => [tokens[r], ids[r]] as const),
-        [mia.token, mia.id] as const,
+        [mia.cookie, mia.id] as const,
       ]) {
         expect((await dmCall(token, { method: "GET", url: `/api/v1/channels/${id}` })).statusCode).toBe(404);
         const listed = (await dmCall(token, { method: "GET", url: "/api/v1/channels" })).json() as {
