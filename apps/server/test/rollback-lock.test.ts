@@ -22,7 +22,7 @@ const post = (url: string, payload: object | undefined, cookie = "") =>
   app.fastify.inject({ method: "POST", url, headers: { cookie }, ...(payload ? { payload } : {}) });
 async function enroll(cookie: string): Promise<{ cookie: string; secret: string }> {
   const { secret, state } = (await post("/api/auth/totp/setup", undefined, cookie)).json();
-  const done = await post("/api/auth/totp", { state, code: totpCode(secret, -1) }, cookie);
+  const done = await post("/api/auth/totp", { state, code: totpCode(secret, 0) }, cookie);
   expect(done.statusCode, done.body).toBe(200);
   return { secret, cookie: cookieOf(done.headers) || cookie };
 }
@@ -65,7 +65,7 @@ describe("admin lock-for-rollback", () => {
     expect(waiting.json()).toMatchObject({ status: "second_factor_required" });
     const done = await post(
       "/api/auth/sign-in/second-factor",
-      { code: totpCode(secret) },
+      { code: totpCode(secret, 1) },
       cookieOf(waiting.headers),
     );
     expect(done.statusCode).toBe(200);

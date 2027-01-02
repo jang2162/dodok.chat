@@ -3,7 +3,7 @@ import { WIRE_PROTOCOL } from "@dodok/shared";
 import { HttpProblem } from "@sillplate/http";
 import { eq } from "drizzle-orm";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptLogins } from "../src/accounts/adopt";
 import type { App } from "../src/app";
 import { DEACTIVATED_LOGIN } from "../src/auth";
@@ -26,6 +26,7 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
+  vi.useRealTimers();
   for (const s of sockets.splice(0)) s.close();
   await app.close();
 });
@@ -44,7 +45,7 @@ async function enroll(cookie: string): Promise<{ secret: string; codes: string[]
   const setup = await post("/api/auth/totp/setup", undefined, { cookie });
   expect(setup.statusCode, setup.body).toBe(200);
   const { secret, state } = setup.json() as { secret: string; state: string };
-  const done = await post("/api/auth/totp", { state, code: totpCode(secret, -1) }, { cookie });
+  const done = await post("/api/auth/totp", { state, code: totpCode(secret, 0) }, { cookie });
   expect(done.statusCode, done.body).toBe(200);
   return { secret, codes: done.json().recoveryCodes, cookie: cookieOf(done.headers) || cookie };
 }
@@ -56,6 +57,19 @@ async function half(name: string, password: string): Promise<string> {
 }
 const second = (payload: object, cookie: string) =>
   post("/api/auth/sign-in/second-factor", payload, { cookie });
+/** 이제부터 모든 요청이 30초 경계를 넘는다 — 코드는 경계 바로 앞에서 내고, 서버는 경계에서 본다 */
+function crossEveryEdge(): void {
+  let edge = (Math.floor(Date.now() / 30_000) + 1) * 30_000;
+  vi.useFakeTimers({ toFake: ["Date"], now: edge - 1 });
+  const inject = app.fastify.inject.bind(app.fastify) as (request: object) => Promise<unknown>;
+  const crossing = async (request: object) => {
+    vi.setSystemTime(edge);
+    const res = await inject(request);
+    vi.setSystemTime((edge += 30_000) - 1);
+    return res;
+  };
+  vi.spyOn(app.fastify, "inject").mockImplementation(crossing as never);
+}
 
 describe("비밀번호만으로는", () => {
   it("어느 길로도 들어오지 못하고, 코드나 복구 코드로 들어온다", async () => {
@@ -89,12 +103,21 @@ describe("비밀번호만으로는", () => {
     expect(old.headers["set-cookie"]).toBeUndefined();
 
     expect((await second({ code: "000000" }, waiting)).statusCode).toBe(401);
-    const done = await second({ code: totpCode(secret) }, waiting);
+    const done = await second({ code: totpCode(secret, 1) }, waiting);
     expect(done.statusCode, done.body).toBe(200);
     expect(await status({ cookie: cookieOf(done.headers) })).toBe(200);
     const again = await half(bee.email, bee.password);
     const byCode = await second({ recoveryCode: codes[0] }, again);
     expect(byCode.json()).toMatchObject({ status: "signed_in", recoveryCodesLeft: codes.length - 1 });
+  });
+
+  it("코드를 보내는 사이 30초가 바뀌어도 등록하고 들어온다", async () => {
+    const bee = await joinMember(app);
+    crossEveryEdge();
+    const { secret } = await enroll(bee.cookie);
+    const waiting = await half(bee.email, bee.password);
+    const done = await second({ code: totpCode(secret, 1) }, waiting);
+    expect(done.statusCode, done.body).toBe(200);
   });
 
   it("실시간 연결에도 붙지 못한다", async () => {
@@ -120,7 +143,7 @@ describe("비밀번호만으로는", () => {
     const { secret } = await enroll(bee.cookie);
     const waiting = await half(bee.email, bee.password);
     await app.db.update(memberships).set({ deactivatedAt: new Date() }).where(eq(memberships.userId, bee.id));
-    const res = await second({ code: totpCode(secret) }, waiting);
+    const res = await second({ code: totpCode(secret, 1) }, waiting);
     expect([res.statusCode, res.json().userMessage]).toEqual([403, DEACTIVATED_LOGIN]);
     expect(await status({ cookie: joined(waiting, cookieOf(res.headers)) })).toBe(401);
   });
@@ -166,7 +189,7 @@ describe("앞 버전으로 되돌렸다가 다시 올리면", () => {
     await migrateAgain();
     expect((await signIn(bee.email, bee.password)).statusCode).toBe(401);
     const waiting = await half(bee.email, "changed-in-old-version");
-    expect((await second({ code: totpCode(secret) }, waiting)).statusCode).toBe(200);
+    expect((await second({ code: totpCode(secret, 1) }, waiting)).statusCode).toBe(200);
   });
 });
 
