@@ -222,5 +222,11 @@ mod tests {
             payload,
             serde_json::json!({ "request": TAG, "code": "048320" })
         );
+
+        // The address was just changed: the old server's page is up until the app restarts.
+        app.state::<ServerOrigin>()
+            .set(Some("https://new.example.com".into()));
+        assert!(!returned(app.handle(), of("https://dodok.example.com")));
+        assert!(quiet());
     }
 }
