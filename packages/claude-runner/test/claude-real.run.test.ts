@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareVersions } from "@dodok/shared";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { ARGS_MAX, LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../src/approval-text";
 import { type ClaudeLab, claudeBins, claudeLab, type LabRun, type Step } from "./helpers/claude-lab";
 
 // 진짜 Claude Code 로 보는 러너의 동작 — SDK 를 올릴 때 바뀌지 않아야 하는 것(helpers/claude-lab.ts)
@@ -51,6 +52,33 @@ it.each(bins)("권한 모드 %#", TIMEOUT, async (bin) => {
     bypassPermissions: "읽는 명령 실행, 쓰는 명령 실행, 안에 쓰기 실행, 밖을 읽기 실행",
   });
 });
+
+it.each(bins)(
+  "다 보일 수 없는 명령은 묻지 않고 거부하고, 에이전트는 이어서 한다 %#",
+  TIMEOUT,
+  async (bin) => {
+    const cli = await lab.open(bin);
+    const long = (file: string) => bash(`touch "$PWD/${file}" # ${"x".repeat(ARGS_MAX)}`);
+    const r = await cli.run({ does: [long("long-asked"), bash(`touch "$PWD/short"`)] });
+    expect(r.asked).toHaveLength(1);
+    expect(r.asked[0]).toContain("short");
+    expect(["long-asked", "short"].map((f) => existsSync(join(lab.workdir, f)))).toEqual([false, true]);
+    expect(r.said[1]).toContain(LONG_COMMAND_NOTE);
+    const results = r.events.filter((e) => e.type === "TOOL_CALL_RESULT");
+    expect(results.map((e) => e.ok)).toEqual([false, true]);
+    expect(results[0]!.content).toBe(LONG_COMMAND_REASON);
+    expect([r.error, r.final?.text]).toEqual([undefined, "끝"]);
+
+    // 묻지 않는 모드의 명령과 파일 도구의 긴 내용은 그대로다
+    const open = await cli.run({ permissionMode: "bypassPermissions", does: [long("long-open")] });
+    expect([open.asked, existsSync(join(lab.workdir, "long-open"))]).toEqual([[], true]);
+    const file = join(lab.workdir, "long.txt");
+    const write = await cli.run({
+      does: [{ tool: "Write", input: { file_path: file, content: "y".repeat(20_000) } }],
+    });
+    expect([write.asked.length, readFileSync(file, "utf8").length]).toEqual([1, 20_000]);
+  },
+);
 
 it.each(bins)("사람의 설정과 프로젝트의 설정을 읽지 않는다 %#", TIMEOUT, async (bin) => {
   const cli = await lab.open(bin);

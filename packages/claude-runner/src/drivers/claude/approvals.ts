@@ -1,6 +1,15 @@
 import { resolve } from "node:path";
 import type { RunnerApprovalRequested } from "@dodok/shared";
-import { clip, cutArgs, elide, revealHidden, SUMMARY_MAX } from "../../approval-text";
+import {
+  clip,
+  cutArgs,
+  elide,
+  LONG_COMMAND_NOTE,
+  LONG_COMMAND_REASON,
+  revealHidden,
+  SUMMARY_MAX,
+  tooLongToShow,
+} from "../../approval-text";
 import type { PathMasker } from "../../mask";
 import { type ApprovalOutcome, workdirMasker } from "../../sink";
 import type { CanUseTool } from "./sdk";
@@ -8,7 +17,7 @@ import type { CanUseTool } from "./sdk";
 // 도구 승인(러너 스펙 6장). CLI 가 canUseTool 로 묻는 것을 approval.requested 로 사람에게 전하고 결정을 기다린다 —
 // 무엇을 묻는가는 러너 설정과 CLI 가 정한다. 기한은 서버(러너 어댑터)가 쥐고 지나면 deny + reason "expired" 를 보낸다
 
-export const APPROVAL_DENIED_MESSAGE = "사람이 거절했습니다";
+export const APPROVAL_DENIED_MESSAGE = "사람이 거부했습니다";
 export const APPROVAL_EXPIRED_MESSAGE = "승인 시간이 지났습니다";
 /** 런이 멈춰 카드를 거뒀다 — CLI 는 이미 턴을 끝내는 중이라 모델이 이 글을 볼 일은 드물다 */
 export const APPROVAL_WITHDRAWN_MESSAGE = "승인 요청이 철회됐습니다";
@@ -24,6 +33,9 @@ const FILE_TOOL_PATH_KEY: Record<string, string> = {
   NotebookEdit: "notebook_path",
 };
 
+/** 셸에서 도는 글을 `command` 로 받는 도구 */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor"]);
+
 export { elide } from "../../approval-text";
 export type { ApprovalOutcome };
 
@@ -37,6 +49,8 @@ export type CanUseToolDeps = {
   withdraw: (providerApprovalId: string) => void;
   /** 결정이 오면 풀리고 signal 이 끊기면 거절된다 */
   waitDecision: (providerApprovalId: string, signal: AbortSignal) => Promise<ApprovalOutcome>;
+  /** 묻지 않고 거부한 까닭 */
+  onRefused?: (reason: string) => void;
   /** 런의 signal(중지·연결 끊김). SDK 가 콜백 signal 을 끊는 것은 CLI 의 취소 요청이 온 뒤라 따로 본다 */
   signal?: AbortSignal;
   /**
@@ -105,8 +119,10 @@ export function summarizeToolInput(
  * 전체 보기에서 호스트 경로가 보이면 안 된다). ARGS_MAX(UTF-16)를 넘으면 끝을 자르고 표시를 남긴다 — 앞쪽 요약이 이미 꼬리를 보인다
  */
 export function fullToolArgs(input: unknown, workdir: string, mask = workdirMasker(workdir)): string {
-  return cutArgs(revealHidden(mask.json(JSON.stringify(input) ?? "null")));
+  return cutArgs(shownArgs(input, mask));
 }
+const shownArgs = (input: unknown, mask: PathMasker): string =>
+  revealHidden(mask.json(JSON.stringify(input) ?? "null"));
 
 export function createCanUseTool(deps: CanUseToolDeps): CanUseTool {
   return async (toolName, input, options) => {
@@ -115,6 +131,11 @@ export function createCanUseTool(deps: CanUseToolDeps): CanUseTool {
     if (signal.aborted) return { behavior: "deny", message: APPROVAL_WITHDRAWN_MESSAGE };
     const key = alwaysAllowKey(toolName, input, deps.workdir);
     if (deps.alwaysAllowed?.has(key)) return { behavior: "allow", updatedInput: input };
+    const args = shownArgs(input, deps.mask ?? workdirMasker(deps.workdir));
+    if (SHELL_TOOLS.has(toolName) && typeof input?.command === "string" && tooLongToShow(args)) {
+      deps.onRefused?.(LONG_COMMAND_REASON);
+      return { behavior: "deny", message: LONG_COMMAND_NOTE };
+    }
     const suggestions = options.suggestions ?? [];
     // suppressAlwaysAllowRule — 그 규칙이 이 요청보다 넓은 것을 허용한다고 CLI 가 알린 경우
     const canAllowAlways =
@@ -129,7 +150,7 @@ export function createCanUseTool(deps: CanUseToolDeps): CanUseTool {
       toolCallId: id,
       toolName: clip(toolName, TOOL_NAME_MAX),
       summary: summarizeToolInput(toolName, input, deps.workdir, deps.mask),
-      args: fullToolArgs(input, deps.workdir, deps.mask),
+      args: cutArgs(args),
       canAllowAlways,
     });
     let outcome: ApprovalOutcome;

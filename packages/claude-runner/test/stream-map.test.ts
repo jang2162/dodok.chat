@@ -1,5 +1,6 @@
 import { RunEventBodySchema } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
+import { LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../src/approval-text";
 import { createPathMasker, type PathMasker } from "../src/mask";
 import { createStreamMapper } from "../src/drivers/claude/stream-map";
 import { script, sdkMsg } from "./helpers/fake-query";
@@ -109,6 +110,15 @@ describe("createStreamMapper — ADR 0007 6.4 대응표", () => {
       ok: false,
       content: "첫째\n[image]\n둘째",
     });
+  });
+
+  it("러너가 막은 명령은 에이전트에게 준 글 대신 사람이 읽을 까닭을 보인다", () => {
+    const m = mapper();
+    const shown = (text: string, failed: boolean) =>
+      m.map(script.toolResult("toolu_x", text, failed))[0]?.event;
+    expect(shown(LONG_COMMAND_NOTE, true)).toMatchObject({ ok: false, content: LONG_COMMAND_REASON });
+    // 그 글을 읽은 것일 뿐이면 그대로다
+    expect(shown(LONG_COMMAND_NOTE, false)).toMatchObject({ ok: true, content: LONG_COMMAND_NOTE });
   });
 
   it("도구 결과는 2000자로 자른다", () => {

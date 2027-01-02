@@ -15,6 +15,7 @@ import {
   fullToolArgs,
   summarizeToolInput,
 } from "../src/drivers/claude/approvals";
+import { ARGS_MAX, LONG_COMMAND_NOTE, LONG_COMMAND_REASON } from "../src/approval-text";
 import { OUTSIDE_WORKDIR } from "../src/mask";
 import type { CanUseTool } from "../src/drivers/claude/sdk";
 
@@ -31,6 +32,7 @@ const SUGGESTION: Suggestion = {
 };
 
 function harness(opts: { runSignal?: AbortSignal; workdir?: string; alwaysAllowed?: AlwaysAllowed } = {}) {
+  const refused: string[] = [];
   const requested: RunnerApprovalRequested[] = [];
   const withdrawn: string[] = [];
   const waiting = new Map<string, { resolve: (o: ApprovalOutcome) => void; signal: AbortSignal }>();
@@ -44,6 +46,7 @@ function harness(opts: { runSignal?: AbortSignal; workdir?: string; alwaysAllowe
       requested.push(RunnerApprovalRequested.parse(p));
     },
     withdraw: (id) => void withdrawn.push(id),
+    onRefused: (reason) => void refused.push(reason),
     waitDecision: (id, signal) => {
       order.push("wait");
       return new Promise<ApprovalOutcome>((resolve, reject) => {
@@ -72,7 +75,7 @@ function harness(opts: { runSignal?: AbortSignal; workdir?: string; alwaysAllowe
     while (!waiting.has(id)) await new Promise((r) => setTimeout(r, 1));
     waiting.get(id)!.resolve(o);
   };
-  return { canUseTool, requested, withdrawn, waiting, order, ask, decide };
+  return { canUseTool, requested, withdrawn, refused, waiting, order, ask, decide };
 }
 
 describe("createCanUseTool", () => {
@@ -218,12 +221,12 @@ describe("createCanUseTool", () => {
     });
   });
 
-  it("deny → 「사람이 거절했습니다」", async () => {
+  it("deny → 「사람이 거부했습니다」", async () => {
     const h = harness();
     const { result } = h.ask("Bash", { command: "rm -rf /" });
     await h.decide({ decision: "deny" });
     expect(await result).toEqual({ behavior: "deny", message: APPROVAL_DENIED_MESSAGE });
-    expect(APPROVAL_DENIED_MESSAGE).toBe("사람이 거절했습니다");
+    expect(APPROVAL_DENIED_MESSAGE).toBe("사람이 거부했습니다");
   });
 
   it("기한 deny(reason expired) → 「승인 시간이 지났습니다」(Review Focus 4)", async () => {
@@ -291,6 +294,71 @@ describe("createCanUseTool", () => {
     expect(req.args?.endsWith('end"}')).toBe(true);
     // 요약은 그대로 줄인 것이다
     expect(req.summary).toMatch(/ …\(가운데 \d+자 생략\)… /);
+  });
+});
+
+describe("다 보일 수 없는 명령", () => {
+  /** 카드에 보일 글이 꼭 그 길이인 입력 */
+  const sized = (length: number, make: (pad: string) => Record<string, unknown>) => {
+    const input = make("x".repeat(length - JSON.stringify(make("")).length));
+    expect(JSON.stringify(input)).toHaveLength(length);
+    return input;
+  };
+  const REFUSED = { behavior: "deny", message: LONG_COMMAND_NOTE };
+
+  it.each(["Bash", "PowerShell", "Monitor"])(
+    "%s — 16,000자까지는 묻고, 넘으면 묻지 않고 거부한다",
+    async (tool) => {
+      const h = harness();
+      const command = (pad: string) => ({ command: `echo ${pad}`, description: "d" });
+      const fits = h.ask(tool, sized(ARGS_MAX, command));
+      await h.decide({ decision: "allow-once" });
+      expect(await fits.result).toMatchObject({ behavior: "allow" });
+      expect(h.requested[0]!.args).toBe(JSON.stringify(sized(ARGS_MAX, command)));
+
+      const over = h.ask(tool, sized(ARGS_MAX + 1, command), { toolUseID: "toolu_02" });
+      expect(await over.result).toEqual(REFUSED);
+      expect([h.requested.length, h.waiting.size, h.refused]).toEqual([1, 1, [LONG_COMMAND_REASON]]);
+    },
+  );
+
+  it("숨는 글자를 드러낸 뒤의 길이로 잰다 — 카드에 보이는 것이 그것이다", async () => {
+    const h = harness();
+    expect(await h.ask("Bash", { command: `echo ${"\u202E".repeat(2_000)}` }).result).toEqual(REFUSED);
+    expect(h.requested).toEqual([]);
+  });
+
+  it("까닭과 다음에 할 일을 함께 준다", () => {
+    expect(LONG_COMMAND_NOTE).toMatch(/too long/);
+    expect(LONG_COMMAND_NOTE).toMatch(/16,000/);
+    expect(LONG_COMMAND_NOTE).toMatch(/shorter commands/);
+    expect(LONG_COMMAND_NOTE).toMatch(/to a file/);
+  });
+
+  it("명령이 아닌 도구의 긴 입력은 지금처럼 끝을 잘라 묻는다", async () => {
+    const h = harness();
+    const long = "y".repeat(20_000);
+    for (const [i, [tool, input]] of (
+      [
+        ["Write", { file_path: "a.txt", content: long }],
+        ["Edit", { file_path: "a.txt", old_string: "a", new_string: long }],
+        ["mcp__x__run", { command: long }],
+        ["Monitor", { description: long, timeout_ms: 1 }],
+      ] as [string, Record<string, unknown>][]
+    ).entries()) {
+      const { result } = h.ask(tool, input, { toolUseID: `t${i}` });
+      await h.decide({ decision: "allow-once" }, `t${i}`);
+      expect(await result, tool).toMatchObject({ behavior: "allow" });
+      expect(h.requested[i]!.args, tool).toMatch(/ …\(뒤 \d+자 생략\)$/);
+    }
+    expect(h.refused).toEqual([]);
+  });
+
+  it("묻지 않고 도는 명령은 그대로다 — 이미 「항상 허용」 한 것", async () => {
+    const input = { command: `echo ${"x".repeat(ARGS_MAX)}` };
+    const h = harness({ alwaysAllowed: new Set([alwaysAllowKey("Bash", input, WORKDIR)]) });
+    expect(await h.ask("Bash", input).result).toEqual({ behavior: "allow", updatedInput: input });
+    expect(h.refused).toEqual([]);
   });
 });
 
